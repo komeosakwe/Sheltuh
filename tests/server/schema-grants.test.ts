@@ -769,9 +769,11 @@ describe("Data API lock-out", () => {
       "checkout_attempt_state",
       "fail_checkout_attempt",
       "finish_checkout_attempt",
+      "place_free_order_once",
       "purge_operational_data",
       "queue_checkout_surge_alert",
       "release_checkout_order",
+      "request_free_order_once",
       "take_checkout_attempt",
       "take_checkout_limits",
     ];

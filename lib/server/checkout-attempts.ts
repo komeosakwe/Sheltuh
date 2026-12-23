@@ -16,7 +16,7 @@ import { payoutsSchemaMissing } from "./payout-schema";
 import type { CheckoutResult, EventRecord, OrderLineItem, TicketSeat } from "./types";
 
 /**
- * Paid checkout idempotency (docs/architecture.md, "Checkout idempotency";
+ * Paid checkout idempotency (free checkouts share the keys and this table: handlers/free-orders.ts; docs/architecture.md, "Checkout idempotency";
  * supabase/migrations/20261109000400_checkout_attempts.sql).
  *
  * Every paid checkout, general admission or seated, runs as one attempt per
@@ -179,6 +179,11 @@ export function idempotencyKey(req: Request): string {
   return key;
 }
 
+/** Whether the client sent a key at all: a free checkout without one records no attempt. */
+export function hasIdempotencyKey(req: Request): boolean {
+  return req.headers.has(IDEMPOTENCY_KEY_HEADER);
+}
+
 export interface CheckoutBasket {
   kind: "ga" | "seated";
   eventId: string;
@@ -240,18 +245,39 @@ interface AttemptRow {
   order_status: string | null;
 }
 
+/** An attempt as peekCheckoutAttempt reads it. */
+export interface PeekedAttempt extends AttemptRow {
+  /**
+   * What a free checkout answered (answerFromAttempt, handlers/free-orders.ts, decides those: their `state` is only
+   * right for the paid functions); null for a paid attempt.
+   */
+  free_answer: "placed" | "confirmation_sent" | null;
+  /** The account that placed a `placed` free order. */
+  member_id: string | null;
+  /** The key was used for this very basket, buyer and event. */
+  same_basket: boolean;
+  /** A guest's emailed link has lapsed. */
+  lapsed: boolean;
+}
+
 /**
  * The attempt for this key, if any, as this client (`clientKey`, see
  * requestClientKey) should see it: read before the request's own checks, so
  * a replay isn't refused for seats its own order holds or tickets sold
  * since. Plain read; begin_checkout_attempt decides again under the row lock.
+ *
+ * free_answer and member_id are read through to_jsonb: they're null, not an
+ * error, before 20261225000000_free_order_keys.sql is applied, when every
+ * attempt is a paid one.
  */
 export async function peekCheckoutAttempt(db: Db, key: string, fingerprint: string, clientKey: string | null) {
   // By key alone: a key reused for another event is found too (its fingerprint, which covers the event, differs).
-  const [row] = await db.query<AttemptRow>(
+  const [row] = await db.query<PeekedAttempt>(
     `select private.checkout_attempt_state(a, $2, $3) as state, a.order_id, a.session_url, a.hold_expires_at,
             greatest(1, ceil(extract(epoch from a.lease_expires_at - now())))::integer as retry_after_seconds,
-            (select o.status::text from public.orders o where o.id = a.order_id) as order_status
+            (select o.status::text from public.orders o where o.id = a.order_id) as order_status,
+            to_jsonb(a) ->> 'free_answer' as free_answer, to_jsonb(a) ->> 'member_id' as member_id,
+            a.fingerprint = $2 as same_basket, coalesce(a.session_expires_at <= now(), false) as lapsed
        from private.checkout_attempts a
       where a.idempotency_key = $1::uuid`,
     [key, fingerprint, clientKey],

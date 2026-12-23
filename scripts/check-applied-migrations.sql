@@ -356,6 +356,12 @@ select version, file, coalesce(applied, false) as applied
       and to_regclass('public.event_moderation_log_edited_idx') is not null),
     ('20261219000400', 'live_edit_log_digest',
       exists (select 1 from fn where proname = 'live_edit_log_value')
-      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%'))
+      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%')),
+    ('20261225000000', 'free_order_keys',
+      exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'free_answer')
+      and exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'member_id')
+      and exists (select 1 from pg_constraint where conname = 'checkout_attempts_free')
+      and exists (select 1 from fn where proname = 'place_free_order_once')
+      and exists (select 1 from fn where proname = 'request_free_order_once'))
   ) as m(version, file, applied)
  order by version;

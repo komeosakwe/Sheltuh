@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { MAX_FREE_TICKETS_PER_ORDER } from "@/lib/api/types";
 import type { Caller } from "../auth";
-import { pgConstraint, pgErrorCode, PG_UNIQUE_VIOLATION } from "../db";
+import { peekCheckoutAttempt, replayAccessSecret, settledAttemptResponse, type PeekedAttempt, type RequestClient } from "../checkout-attempts";
+import { pgConstraint, pgErrorCode, PG_UNDEFINED_FUNCTION, PG_UNIQUE_VIOLATION, type Db } from "../db";
 import type { Deps } from "../deps";
 import type { EmailMessage } from "../email";
 import { redactForLog } from "../email-address";
@@ -91,6 +92,128 @@ const SOLD_OUT = "Those tickets just ran out.";
 const LINK_NOT_FOUND = "This link isn't valid. Check it's the whole link from your email.";
 const PERSON_LIMIT = `You can have up to ${FREE_LIMITS.perPersonPerEvent} free tickets for this event, and this email address already has them.`;
 
+/** A checkout's Idempotency-Key, with what its attempt is matched on (../checkout-attempts.ts). */
+export interface CheckoutKey {
+  key: string;
+  fingerprint: string;
+  client: RequestClient;
+}
+
+const REPLAYED = { ...PRIVATE_NO_STORE, "idempotent-replayed": "true" };
+
+/** A guest's 202, the same whether a link was sent or the address already had its links for the hour. */
+const CONFIRMATION_SENT: CheckoutResult = { status: "confirmation_sent", expiresInHours: FREE_LIMITS.confirmHours };
+
+/**
+ * The answer to a checkout whose key already has an attempt, free or paid
+ * (whichever the basket is now: a ticket's price may have changed between two
+ * tries), or undefined to go ahead (a paid attempt that may be retried).
+ *
+ * A free attempt answers as it did the first time (the same status and body,
+ * `Idempotent-Replayed: true`), sending and counting nothing:
+ * - a member's order only to the account that placed it: its URL holds the
+ *   order id, which opens the order. Bound to the account, not the connection
+ *   as a paid attempt is, so a phone moving from wifi to mobile data still
+ *   gets its order. Anyone else: 409 `checkout_other_client`, nothing given
+ *   out.
+ * - a guest's "check your email" to whoever sends the same key and basket
+ *   (the email included): it names no order and says nothing about one.
+ * Another basket is a 422 `idempotency_key_reused`; an order since refunded,
+ * or gone, or a link since lapsed, is a 409 as for a paid checkout.
+ */
+export async function answerFromAttempt(
+  req: Request,
+  deps: Deps,
+  attempt: PeekedAttempt,
+  client: RequestClient,
+): Promise<Response | undefined> {
+  const settled = (state: string) => settledAttemptResponse({ ...attempt, state }, replayAccessSecret(deps, client));
+  if (!attempt.free_answer) return settled(attempt.state);
+  if (!attempt.same_basket) return settled("mismatch");
+  if (attempt.free_answer === "confirmation_sent") {
+    return attempt.lapsed ? settled("expired") : Response.json(CONFIRMATION_SENT, { status: 202, headers: REPLAYED });
+  }
+  const caller = await optionalCaller(req, deps);
+  if (!caller || caller.userId !== attempt.member_id) return settled("other_client");
+  if (attempt.order_status === "paid" && attempt.order_id) {
+    return Response.json({ url: successUrl(deps, attempt.order_id) } satisfies CheckoutResult, { status: 201, headers: REPLAYED });
+  }
+  return settled(attempt.order_status === "refunded" ? "completed" : "expired");
+}
+
+/**
+ * Runs a free checkout's checks and booking. A request refused (409) because
+ * its own twin just took the last tickets, or the seats, gets the twin's
+ * answer instead.
+ */
+export async function orTwinsAnswer(
+  req: Request,
+  deps: Deps,
+  attempt: CheckoutKey | null,
+  work: () => Promise<Response>,
+): Promise<Response> {
+  try {
+    return await work();
+  } catch (err) {
+    if (!attempt || !(err instanceof HttpError) || err.statusCode !== 409) throw err;
+    const twin = await peekCheckoutAttempt(deps.db, attempt.key, attempt.fingerprint, attempt.client.key);
+    const answer = twin && (await answerFromAttempt(req, deps, twin, attempt.client));
+    if (answer) return answer;
+    throw err;
+  }
+}
+
+/** The answer when the database found the key used already (`existing`). */
+async function existingAttemptAnswer(req: Request, deps: Deps, { key, fingerprint, client }: CheckoutKey): Promise<Response> {
+  const attempt = await peekCheckoutAttempt(deps.db, key, fingerprint, client.key);
+  const answer = attempt && (await answerFromAttempt(req, deps, attempt, client));
+  if (answer) return answer;
+  // A paid checkout that failed while its tickets became free: this key is done with.
+  throw new HttpError(409, "This checkout has ended. Start a new checkout.", undefined, { code: "checkout_expired" });
+}
+
+/** Logged once per process while the database lacks the migration. */
+let keysMissingWarned = false;
+
+/** True when `err` is an undefined function and the catalogue confirms 20261225000000_free_order_keys.sql isn't applied. */
+async function freeKeysMissing(db: Db, err: unknown): Promise<boolean> {
+  if (pgErrorCode(err) !== PG_UNDEFINED_FUNCTION) return false;
+  try {
+    const [row] = await db.query<{ missing: boolean }>(
+      `select not exists (select 1 from pg_proc p where p.pronamespace = to_regnamespace('private')
+                             and p.proname in ('place_free_order_once', 'request_free_order_once')) as missing`,
+    );
+    if (row?.missing !== true) return false;
+  } catch {
+    return false;
+  }
+  if (!keysMissingWarned) {
+    keysMissingWarned = true;
+    console.warn("Free orders: migration 20261225000000_free_order_keys.sql isn't applied; the Idempotency-Key is ignored until it is.");
+  }
+  return true;
+}
+
+/**
+ * Books through `once` (the database's once-per-key form) when the request
+ * has a key, or through `plain`: without one, and, as before keys were
+ * honoured, on a database without the migration (`once` then did nothing).
+ */
+async function oncePerKey<T>(
+  db: Db,
+  attempt: CheckoutKey | null,
+  once: (keyParams: [key: string, fingerprint: string, clientKey: string | null]) => Promise<T>,
+  plain: () => Promise<T>,
+): Promise<T> {
+  if (!attempt) return plain();
+  try {
+    return await once([attempt.key, attempt.fingerprint, attempt.client.key]);
+  } catch (err) {
+    if (!(await freeKeysMissing(db, err))) throw err;
+    return plain();
+  }
+}
+
 interface FreeOrderInput {
   event: EventRecord;
   lineItems: OrderLineItem[];
@@ -100,6 +223,8 @@ interface FreeOrderInput {
   trackingCode: string | null;
   /** A seated order's seats (reserved seating): taken at once for a member, at confirmation for a guest. */
   seats?: { seatIds: string[]; labels: TicketSeat[] };
+  /** The request's Idempotency-Key, when it sent one: the same key never books twice. Null: every request books. */
+  attempt: CheckoutKey | null;
 }
 
 /** The seats of a free seated order went to someone else (409; the body names them, SeatErrorDetails). */
@@ -109,10 +234,11 @@ const SEATS_GONE_AT_CONFIRM = "Some of your seats were booked by someone else be
 /**
  * The free branch of POST /api/events/[eventId]/checkout, after the line
  * items (including assertFreeTicketsPerOrder), the email and availability
- * have been checked.
+ * have been checked, and the key's attempt, if any, has been answered from
+ * (answerFromAttempt). A key used since then is answered the same way.
  */
 export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrderInput): Promise<Response> {
-  const { event, lineItems, buyerEmail, buyerName, trackingCode, seats } = input;
+  const { event, lineItems, buyerEmail, buyerName, trackingCode, seats, attempt } = input;
   const orderId = `ord_${crypto.randomUUID().replace(/-/g, "")}`;
   const caller = await optionalCaller(req, deps);
   const isOwnVerifiedEmail =
@@ -120,31 +246,43 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
 
   if (caller && isOwnVerifiedEmail) {
     const result = await withTicketCodes(lineItems, async (tickets) => {
-      const [row] = await deps.db.query<{ result: string }>(
-        seats
-          ? `select private.place_free_seated_order($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9::text::jsonb, $10, $11,
-               $12::interval, $13::text[], $14) as result`
-          : `select private.place_free_order($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9::text::jsonb, $10, $11, $12::interval,
-               $13) as result`,
-        [
-          orderId,
-          event.eventId,
-          event.organiserId,
-          event.title,
-          JSON.stringify(lineItems),
-          buyerEmail,
-          trackingCode,
-          caller.userId,
-          JSON.stringify(tickets),
-          FREE_LIMITS.perPersonPerEvent,
-          FREE_LIMITS.memberDaily.hits,
-          FREE_LIMITS.memberDaily.window,
-          ...(seats ? [seats.seatIds] : []),
-          buyerName,
-        ],
+      const params = [
+        orderId,
+        event.eventId,
+        event.organiserId,
+        event.title,
+        JSON.stringify(lineItems),
+        buyerEmail,
+        trackingCode,
+        caller.userId,
+        JSON.stringify(tickets),
+        FREE_LIMITS.perPersonPerEvent,
+        FREE_LIMITS.memberDaily.hits,
+        FREE_LIMITS.memberDaily.window,
+      ];
+      const [row] = await oncePerKey(
+        deps.db,
+        attempt,
+        (keyParams) =>
+          deps.db.query<{ result: string }>(
+            `select private.place_free_order_once($1::uuid, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10, $11, $12::text::jsonb,
+               $13, $14, $15::interval, $16::text[], $17) as result`,
+            [...keyParams, ...params, seats?.seatIds ?? null, buyerName],
+          ),
+        () =>
+          deps.db.query<{ result: string }>(
+            seats
+              ? `select private.place_free_seated_order($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9::text::jsonb, $10, $11,
+                   $12::interval, $13::text[], $14) as result`
+              : `select private.place_free_order($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9::text::jsonb, $10, $11, $12::interval,
+                   $13) as result`,
+            [...params, ...(seats ? [seats.seatIds] : []), buyerName],
+          ),
       );
       return row.result;
     });
+    // Outside the switch, so `attempt` is known to be set (only a request with a key gets `existing`).
+    if (result === "existing" && attempt) return existingAttemptAnswer(req, deps, attempt);
     switch (result) {
       case "paid":
         sendTicketEmailSoon(deps, orderId);
@@ -166,40 +304,50 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
   }
 
   const token = randomBytes(32).toString("base64url");
-  const [{ result }] = await deps.db.query<{ result: string }>(
-    seats
-      ? `select private.request_free_seated_order($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9::interval, $10, $11::interval,
-           $12, $13::interval, $14, $15::interval, $16::text[], $17) as result`
-      : `select private.request_free_order($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9::interval, $10, $11::interval,
-           $12, $13::interval, $14, $15::interval, $16) as result`,
-    [
-      orderId,
-      event.eventId,
-      event.organiserId,
-      event.title,
-      JSON.stringify(lineItems),
-      buyerEmail,
-      trackingCode,
-      hashToken(token),
-      `${FREE_LIMITS.confirmHours} hours`,
-      FREE_LIMITS.addressHourly.hits,
-      FREE_LIMITS.addressHourly.window,
-      FREE_LIMITS.platformHourly.hits,
-      FREE_LIMITS.platformHourly.window,
-      FREE_LIMITS.platformDaily.hits,
-      FREE_LIMITS.platformDaily.window,
-      ...(seats ? [seats.seatIds] : []),
-      buyerName,
-    ],
+  const params = [
+    orderId,
+    event.eventId,
+    event.organiserId,
+    event.title,
+    JSON.stringify(lineItems),
+    buyerEmail,
+    trackingCode,
+    hashToken(token),
+    `${FREE_LIMITS.confirmHours} hours`,
+    FREE_LIMITS.addressHourly.hits,
+    FREE_LIMITS.addressHourly.window,
+    FREE_LIMITS.platformHourly.hits,
+    FREE_LIMITS.platformHourly.window,
+    FREE_LIMITS.platformDaily.hits,
+    FREE_LIMITS.platformDaily.window,
+  ];
+  const [{ result }] = await oncePerKey(
+    deps.db,
+    attempt,
+    (keyParams) =>
+      deps.db.query<{ result: string }>(
+        `select private.request_free_order_once($1::uuid, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10, $11, $12::interval,
+           $13, $14::interval, $15, $16::interval, $17, $18::interval, $19::text[], $20) as result`,
+        [...keyParams, ...params, seats?.seatIds ?? null, buyerName],
+      ),
+    () =>
+      deps.db.query<{ result: string }>(
+        seats
+          ? `select private.request_free_seated_order($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9::interval, $10, $11::interval,
+               $12, $13::interval, $14, $15::interval, $16::text[], $17) as result`
+          : `select private.request_free_order($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9::interval, $10, $11::interval,
+               $12, $13::interval, $14, $15::interval, $16) as result`,
+        [...params, ...(seats ? [seats.seatIds] : []), buyerName],
+      ),
   );
-  const sent: CheckoutResult = { status: "confirmation_sent", expiresInHours: FREE_LIMITS.confirmHours };
+  if (result === "existing" && attempt) return existingAttemptAnswer(req, deps, attempt);
   switch (result) {
     case "requested":
       break;
     // The same answer as a sent link: whether an address has had links
     // recently is nobody else's business. Its owner already has 3 in their inbox.
     case "address_limited":
-      return Response.json(sent, { status: 202, headers: PRIVATE_NO_STORE });
+      return Response.json(CONFIRMATION_SENT, { status: 202, headers: PRIVATE_NO_STORE });
     case "platform_limited":
     case "platform_daily_limited":
       throw new HttpError(503, "Free bookings are busy right now. Try again in a few minutes.");
@@ -217,12 +365,12 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
     FREE_LIMITS.confirmHours,
     seats?.labels,
   );
-  deps.defer(() => sendFreeConfirmation(deps, orderId, message));
-  return Response.json(sent, { status: 202, headers: PRIVATE_NO_STORE });
+  deps.defer(() => sendFreeConfirmation(deps, orderId, message, attempt));
+  return Response.json(CONFIRMATION_SENT, { status: 202, headers: PRIVATE_NO_STORE });
 }
 
 /** A guest's confirmation link, after the response. Never throws: logged by short reference, never the address. */
-async function sendFreeConfirmation(deps: Deps, orderId: string, message: EmailMessage) {
+async function sendFreeConfirmation(deps: Deps, orderId: string, message: EmailMessage, attempt: CheckoutKey | null) {
   try {
     await deps.sendEmail(message);
   } catch (err) {
@@ -231,7 +379,12 @@ async function sendFreeConfirmation(deps: Deps, orderId: string, message: EmailM
       redactForLog(err instanceof Error ? err.message : "unknown error"),
     );
     try {
-      await deps.db.query(`delete from public.orders where id = $1 and status = 'pending'`, [orderId]);
+      // With its key's attempt, if any: the same key then books again rather than promising a link that never went.
+      await deps.db.query(
+        `with dropped as (delete from public.orders where id = $1 and status = 'pending' returning id)
+         delete from private.checkout_attempts a using dropped d where a.idempotency_key = $2::uuid and a.order_id = d.id`,
+        [orderId, attempt?.key ?? null],
+      );
     } catch {
       console.error(`Free order ${orderReference(orderId)} could not be dropped after its email failed.`);
     }
