@@ -11,10 +11,16 @@ import { TabPlaceholder } from "~/fan/member/TabState";
 import { MenuRow, MenuRows } from "~/fan/MenuRow";
 import type { MemberPrivacy } from "~/shared";
 import { AppText } from "~/ui/AppText";
+import { DialogSheet } from "~/ui/DialogSheet";
 import { StateMessage } from "~/ui/StateMessage";
 import { ToggleRow } from "~/ui/Toggle";
 import { SettingsScreen } from "./SettingsScreen";
 
+/** Asked before Been to is shown (our addition: F6 has only the switch): what turning it on lets others see. */
+export const SHOW_BEEN_TO = {
+  title: "Show Been to?",
+  body: "People who can see your profile will see past events where your ticket was scanned, even ones where you didn’t show yourself as going.",
+};
 const CHANGE_FAILED = "Couldn’t change that. Try again.";
 
 /** F6's three settings, in its order and words. */
@@ -30,7 +36,7 @@ export const PRIVACY_ROWS: readonly { key: keyof MemberPrivacy; title: string; h
 
 /**
  * Privacy (App v8 F6): the three choices, each saved as it's flipped (and put back, with why, if it can't be), then
- * Blocked people with how many there are.
+ * Blocked people with how many there are. Turning Been to on asks first; turning it off never does.
  */
 export function PrivacyScreen() {
   const api = useApiClient();
@@ -81,6 +87,7 @@ function Choices({ api }: { api: ApiClient }) {
   const [state, setState] = useState<ChoicesState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState<keyof MemberPrivacy | null>(null);
+  const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<{ key: keyof MemberPrivacy; text: string } | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
@@ -145,12 +152,36 @@ function Choices({ api }: { api: ApiClient }) {
       },
     );
   };
-  return PRIVACY_ROWS.map(({ key, title, help }) => [
-    <ToggleRow key={key} row title={title} help={help} value={settings[key]} disabled={saving === key} onChange={(value) => change(key, value)} />,
-    failed?.key === key ? (
-      <AppText key={`${key}:failed`} variant="fBodyS" tone="danger">
-        {failed.text}
-      </AppText>
-    ) : null,
-  ]);
+  const flip = (key: keyof MemberPrivacy, value: boolean) => {
+    if (key !== "showBeenTo" || !value) return change(key, value);
+    if (!saving) setAsking(true);
+  };
+  return (
+    <>
+      {PRIVACY_ROWS.map(({ key, title, help }) => [
+        <ToggleRow key={key} row title={title} help={help} value={settings[key]} disabled={saving === key} onChange={(value) => flip(key, value)} />,
+        failed?.key === key ? (
+          <AppText key={`${key}:failed`} variant="fBodyS" tone="danger">
+            {failed.text}
+          </AppText>
+        ) : null,
+      ])}
+      <DialogSheet
+        visible={asking}
+        title={SHOW_BEEN_TO.title}
+        body={SHOW_BEEN_TO.body}
+        secondary={{ label: "Cancel", onPress: () => setAsking(false) }}
+        primary={{
+          label: "Show",
+          hint: "Shows Been to on your profile",
+          onPress: () => {
+            setAsking(false);
+            change("showBeenTo", true);
+          },
+        }}
+        dismissLabel="Cancel"
+        onDismiss={() => setAsking(false)}
+      />
+    </>
+  );
 }

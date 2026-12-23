@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { AccessibilityInfo, Alert, BackHandler, Linking, type AlertButton } from "react-native";
 import { ApiError, OFFLINE_MESSAGE, type RequestOptions } from "~/api/client";
@@ -574,10 +574,69 @@ describe("Privacy", () => {
     expect(sent("PUT")).toEqual([{ path: "/me/privacy", body: { showAsGoing: false } }]);
     await waitFor(() => expect(toggle("Show me as going").props.accessibilityState).toMatchObject({ checked: false, disabled: false }));
     fail = true;
-    await fireEvent.press(toggle("Show Been to on my profile"));
+    await fireEvent.press(toggle("Anyone can follow me"));
     expect(await screen.findByText("Couldn’t change that. Try again.")).toBeTruthy();
-    expect(toggle("Show Been to on my profile").props.accessibilityState).toMatchObject({ checked: false });
+    expect(toggle("Anyone can follow me").props.accessibilityState).toMatchObject({ checked: true });
     expect(announce).toHaveBeenCalledWith("Couldn’t change that. Try again.");
+  });
+
+  describe("Show Been to", () => {
+    const BEEN_TO = "Show Been to on my profile";
+    let fail: boolean;
+    const open = async (showBeenTo: boolean) => {
+      let settings = { ...DEFAULTS, showBeenTo };
+      mockApi = api((path, options) => {
+        if (path === "/blocks") return { items: [] };
+        if (path !== "/me/privacy") return undefined;
+        if (options.method && fail) throw new ApiError(500, "Boom");
+        settings = { ...settings, ...(options.body as Partial<MemberPrivacy> | undefined) };
+        return settings;
+      });
+      await show(<PrivacyRoute />);
+      await fireEvent.press(await screen.findByRole("switch", { name: new RegExp(`^${BEEN_TO}`) }));
+    };
+    const asked = () => screen.queryByRole("header", { name: "Show Been to?" });
+    const checked = () => toggle(BEEN_TO).props.accessibilityState.checked;
+    beforeEach(() => {
+      fail = false;
+    });
+
+    it("turning it on asks first, then saves it", async () => {
+      await open(false);
+      expect(asked()).toBeTruthy();
+      expect(screen.getByText("People who can see your profile will see past events where your ticket was scanned, even ones where you didn’t show yourself as going.")).toBeTruthy();
+      expect(sent("PUT")).toEqual([]);
+      await press("button", "Show");
+      await waitFor(() => expect(checked()).toBe(true));
+      expect(asked()).toBeNull();
+      expect(sent("PUT")).toEqual([{ path: "/me/privacy", body: { showBeenTo: true } }]);
+    });
+
+    it("Cancel leaves it off and sends nothing", async () => {
+      await open(false);
+      // The button; the dimmed page behind says Cancel too.
+      await fireEvent.press(within(screen.getByTestId("dialog-sheet")).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(asked()).toBeNull());
+      expect(checked()).toBe(false);
+      expect(sent("PUT")).toEqual([]);
+    });
+
+    it("turning it off never asks", async () => {
+      await open(true);
+      expect(asked()).toBeNull();
+      await waitFor(() => expect(checked()).toBe(false));
+      expect(sent("PUT")).toEqual([{ path: "/me/privacy", body: { showBeenTo: false } }]);
+    });
+
+    it("a save that fails puts it back off, with why", async () => {
+      fail = true;
+      await open(false);
+      await press("button", "Show");
+      expect(await screen.findByText("Couldn’t change that. Try again.")).toBeTruthy();
+      expect(announce).toHaveBeenCalledWith("Couldn’t change that. Try again.");
+      expect(asked()).toBeNull();
+      expect(checked()).toBe(false);
+    });
   });
 
   it("on a server without the switches yet (503) says so, with Blocked people still there", async () => {
