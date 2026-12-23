@@ -1,3 +1,4 @@
+import { queryWithExtraPhotos } from "../event-extra-photos";
 import { HttpError, okPrivate, okPublic } from "../http";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
 import { EVENT_DETAIL_SELECT, eventSelectWith, toPublicEventDetailFromRow, toPublicEventFromRow } from "../records";
@@ -192,8 +193,8 @@ export const listPublicEvents: Handler = async (req, _params, { db }) => {
 export const getPublicEventBySlug: Handler<{ slug: string }> = async (_req, { slug }, { db }) => {
   // The one public read that also carries the Organiser card's extras (the
   // organiser's website, social links and a bio excerpt, for an approved
-  // organiser only); lists don't.
-  const [row] = await db.query(`${EVENT_DETAIL_SELECT} where e.slug = $1 and e.status = 'published'`, [slug]);
+  // organiser only) and the extra photos; lists don't.
+  const [row] = await queryWithExtraPhotos(db, `${EVENT_DETAIL_SELECT} where e.slug = $1 and e.status = 'published'`, [slug]);
   if (!row) throw new HttpError(404, "Event not found.");
   return okPublic(toPublicEventDetailFromRow(row), PUBLIC_EVENT_CACHE_CONTROL);
 };

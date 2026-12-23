@@ -22,7 +22,8 @@
 -- PUBLIC, anon and authenticated.
 --
 -- Additive: no existing table, column, function or row changes. Apply it
--- BEFORE deploying the code that reads the table. Reversible: drop both
+-- before or after deploying the code: until then no event has extra photos and
+-- adding one is a 503 (lib/server/event-extra-photos.ts). Reversible: drop both
 -- functions, then the table (destructive: the extra photos are lost).
 
 create table private.event_extra_photos (

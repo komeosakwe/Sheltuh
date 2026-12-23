@@ -4707,7 +4707,12 @@ Admins create events themselves, for any organiser
   under the main photo's access rule and cache. The admin editor sends them
   one at a time after the event and its main photo are saved; the event page
   shows them under "More photos". No reordering, and organisers can't add
-  their own yet.
+  their own yet. **Before the migration** no event has any: the event page,
+  the lists, the admin editor and its saves answer as before, and only adding
+  one is refused (503). `lib/server/event-extra-photos.ts` runs the read again
+  without the photos, only for an undefined-table or -function error that the
+  catalogue confirms; the answer isn't remembered, so the first read after
+  the migration finds the table.
 - **Photo focus and banner fit** (`PATCH /admin/events/{id}/image`,
   `PUT …/image?fx=&fy=`): see "Photo focus"; logged `edited` with
   `changes.imageFocus` (`{x, y}` or null, each side) and/or

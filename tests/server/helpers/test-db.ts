@@ -6,17 +6,22 @@ import { createPostgresDb, type Db } from "@/lib/server/db";
 
 const SUPABASE_DIR = path.resolve(import.meta.dirname, "../../../supabase");
 
-/** Supabase's auth stubs, then every migration in order: what a test database is built from (also the journey harness, journey/). */
-export function setupSql(): string[] {
+/**
+ * Supabase's auth stubs, then every migration in order: what a test database is built from (also the journey harness, journey/).
+ * `without`: a migration's file name to leave out.
+ */
+export function setupSql(without?: string): string[] {
   const migrationsDir = path.join(SUPABASE_DIR, "migrations");
   return [
     readFileSync(path.join(SUPABASE_DIR, "test/supabase-stubs.sql"), "utf8"),
     ...readdirSync(migrationsDir)
-      .filter((f) => f.endsWith(".sql"))
+      .filter((f) => f.endsWith(".sql") && f !== without)
       .sort()
       .map((f) => readFileSync(path.join(migrationsDir, f), "utf8")),
   ];
 }
+
+const migrationSql = (file: string) => readFileSync(path.join(SUPABASE_DIR, "migrations", file), "utf8");
 
 const RESET_SQL = `truncate private.user_reports, private.report_photos, public.messages, public.conversations, private.conversation_pairs, public.user_blocks,
   private.rate_limits, private.platform_rate_limits, private.client_rate_limits, private.checkout_attempts, private.checkout_expiry_checks, private.free_order_refusals, private.social_suspensions, private.external_event_going, public.event_attendees, public.profiles,
@@ -39,29 +44,37 @@ const RESET_SQL = `truncate private.user_reports, private.report_photos, public.
  * TEST_DATABASE_URL to a Postgres server you can create databases on to run
  * the same suite through the production driver (postgres.js) instead; each
  * test file gets its own throwaway database.
+ *
+ * `without` leaves one migration out (its file name), for the app on a
+ * database that doesn't have it yet; `applyMissing` then applies it.
  */
-export async function createTestDb(): Promise<{
+export async function createTestDb({ without }: { without?: string } = {}): Promise<{
   db: Db;
   reset: () => Promise<void>;
+  applyMissing: () => Promise<void>;
   /** The throwaway database's URL when running against a real server (TEST_DATABASE_URL), for tests that need their own connections. */
   url?: string;
 }> {
   const serverUrl = process.env.TEST_DATABASE_URL;
-  return serverUrl ? createServerTestDb(serverUrl) : createPgliteTestDb();
+  return serverUrl ? createServerTestDb(serverUrl, without) : createPgliteTestDb(without);
 }
 
-async function createPgliteTestDb() {
+async function createPgliteTestDb(without?: string) {
   const pg = new PGlite();
-  for (const sql of setupSql()) await pg.exec(sql);
+  for (const sql of setupSql(without)) await pg.exec(sql);
   const db: Db = {
     async query<T>(text: string, params: unknown[] = []) {
       return (await pg.query(text, params)).rows as T[];
     },
   };
-  return { db, reset: async () => void (await pg.exec(RESET_SQL)) };
+  return {
+    db,
+    reset: async () => void (await pg.exec(RESET_SQL)),
+    applyMissing: async () => void (without && (await pg.exec(migrationSql(without)))),
+  };
 }
 
-async function createServerTestDb(serverUrl: string) {
+async function createServerTestDb(serverUrl: string, without?: string) {
   const name = `sheltuh_test_${crypto.randomUUID().replace(/-/g, "")}`;
   const admin = postgres(serverUrl, { max: 1, onnotice: () => {} });
   await admin.unsafe(`create database ${name}`);
@@ -70,9 +83,15 @@ async function createServerTestDb(serverUrl: string) {
   const url = new URL(serverUrl);
   url.pathname = `/${name}`;
   const setup = postgres(url.toString(), { max: 1, onnotice: () => {} });
-  for (const sql of setupSql()) await setup.unsafe(sql);
+  for (const sql of setupSql(without)) await setup.unsafe(sql);
   await setup.end();
 
   const db = createPostgresDb(url.toString());
-  return { db, reset: async () => void (await db.query(RESET_SQL)), url: url.toString() };
+  const applyMissing = async () => {
+    if (!without) return;
+    const sql = postgres(url.toString(), { max: 1, onnotice: () => {} });
+    await sql.unsafe(migrationSql(without));
+    await sql.end();
+  };
+  return { db, reset: async () => void (await db.query(RESET_SQL)), applyMissing, url: url.toString() };
 }

@@ -8,6 +8,7 @@
 import { requireAdmin } from "../auth";
 import { PG_CHECK_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
 import { sendFollowerEmailsSoon, sendPublishEmailsSoon } from "../email-outbox";
+import { queryWithExtraPhotos } from "../event-extra-photos";
 import { parseEventInput, storedAdmitsOf, storedPlaceOf, type EventInput, type ParseEventOptions } from "../event-input";
 import { createdPrivate, HttpError, okPrivate, readJson } from "../http";
 import { parseMessageText } from "../message-input";
@@ -50,7 +51,7 @@ export const EVENT_NOT_FOUND = "Event not found.";
 
 async function findAdminEvent(db: Db, eventId: string): Promise<AdminEventRecord | undefined> {
   if (!isUuid(eventId)) return undefined;
-  const [row] = await db.query(`${ADMIN_EVENT_ONE_SELECT} where e.id = $1`, [eventId]);
+  const [row] = await queryWithExtraPhotos(db, `${ADMIN_EVENT_ONE_SELECT} where e.id = $1`, [eventId]);
   return row ? toAdminEvent(row) : undefined;
 }
 

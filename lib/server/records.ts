@@ -477,9 +477,10 @@ const EVENT_SINGLE_COLUMNS = "e.sections";
 /**
  * The extra photos (private.event_extra_photos), in the order added, for the
  * event page and the admin's editor only (EVENT_DETAIL_SELECT,
- * ADMIN_EVENT_ONE_SELECT): their ids and descriptions, never the bytes.
+ * ADMIN_EVENT_ONE_SELECT): their ids and descriptions, never the bytes. Read
+ * both through queryWithExtraPhotos, which copes without the table.
  */
-const EXTRA_PHOTOS_COLUMN = `(select json_agg(json_build_object('id', p.id, 'description', p.description) order by p.seq)
+export const EXTRA_PHOTOS_COLUMN = `(select json_agg(json_build_object('id', p.id, 'description', p.description) order by p.seq)
             from private.event_extra_photos p where p.event_id = e.id) as extra_photos`;
 
 /**
