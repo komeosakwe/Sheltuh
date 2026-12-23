@@ -1455,6 +1455,13 @@ behaviours aren't covered by the automated tests):
      cancelled). Web checkouts' own payment intents also send these
      events; the webhook ignores them.
    - Its signing secret (`whsec_…`) → `STRIPE_WEBHOOK_SECRET`
+   - A second endpoint for hosts' accounts: the same URL, listening to
+     **Connected accounts** (not "Your account"), event `account.updated`
+     only. Its own signing secret → `STRIPE_CONNECT_WEBHOOK_SECRET`. It
+     keeps a host's payout status right when Stripe verifies or pauses
+     their account; without it the status is refreshed only when the host
+     opens Payouts. Set the variable and redeploy before adding the
+     endpoint, or its first deliveries are 400s (Stripe sends them again).
 
    For local testing: `stripe listen --forward-to localhost:3000/api/stripe/webhook`
    prints a temporary signing secret to use instead.

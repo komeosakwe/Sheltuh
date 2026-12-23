@@ -2444,6 +2444,13 @@ gives its turn back.
   minutes each, for two weeks. Those paid are alerted about, then settled by
   the webhook's own functions (the same amount check, `fulfil_order` and
   refund keys), so the event arriving as well changes nothing twice.
+- **Connected accounts' events** come from a second endpoint with its own
+  signing secret (`STRIPE_CONNECT_WEBHOOK_SECRET`, optional, tried after the
+  first). An event with an `account` never touches an order:
+  `account.updated` re-reads that host's account and sets
+  `organisers.payouts_enabled` (`syncConnectedAccount`), as opening Payouts
+  does; anything else is a 200 that changes nothing. A host whose payouts
+  Stripe pauses can't sell paid tickets until they're back (checkout's 409).
 - **Telling the buyer.** An order charged but not fulfillable (sold out, or
   the event stopped taking bookings, before the payment) gets one email
   saying so and that it's refunded in full

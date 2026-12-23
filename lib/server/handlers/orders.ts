@@ -63,6 +63,7 @@ import { fail, requireEmail } from "../validation";
 import { EVENT_ENDED, findEventById, refuseEndedEvent } from "./event-queries";
 import { assertFreeTicketsPerOrder, createFreeOrder, withTicketCodes } from "./free-orders";
 import { findOrganiserById } from "./organiser-guard";
+import { syncConnectedAccount } from "./organisers";
 
 /**
  * The platform's cut is the booking fee whoever nominally pays it: a
@@ -1241,6 +1242,25 @@ async function refuseOtherMode(deps: Deps, event: Stripe.Event, action: "retry" 
 }
 
 /**
+ * The event, when it's signed by our endpoint, or by the one for connected
+ * accounts (its own signing secret, when there is one); else undefined.
+ */
+function verifiedEvent(deps: Deps, rawBody: string, signature: string): (Stripe.Event & { fromConnectEndpoint: boolean }) | undefined {
+  const { webhooks } = deps.stripe();
+  const connectSecret = deps.stripeConnectWebhookSecret();
+  try {
+    return { ...webhooks.constructEvent(rawBody, signature, deps.stripeWebhookSecret()), fromConnectEndpoint: false };
+  } catch {
+    if (!connectSecret) return undefined;
+  }
+  try {
+    return { ...webhooks.constructEvent(rawBody, signature, connectSecret), fromConnectEndpoint: true };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * POST /api/stripe/webhook — Stripe calls this directly; the signature is
  * the only trust boundary. Payment confirmation is the only point an order
  * becomes paid and inventory is taken, so an abandoned checkout never holds
@@ -1249,24 +1269,27 @@ async function refuseOtherMode(deps: Deps, event: Stripe.Event, action: "retry" 
  * (moneyMismatch); otherwise nothing is issued, the order fails, an
  * `amount_mismatch` payment exception is opened and the payment is refunded
  * in full. An event of the other Stripe mode (test or live) settles nothing
- * (refuseOtherMode).
+ * (refuseOtherMode). A connected account's own events settle nothing either:
+ * its `account.updated` refreshes that host's payout status
+ * (syncConnectedAccount, ./organisers.ts).
  */
 export const stripeWebhook: Handler = async (req, _params, deps) => {
   const signature = req.headers.get("stripe-signature");
   if (!signature) throw new HttpError(400, "Missing Stripe-Signature header.");
   const rawBody = await req.text();
 
-  let event: Stripe.Event;
-  try {
-    event = deps.stripe().webhooks.constructEvent(rawBody, signature, deps.stripeWebhookSecret());
-  } catch {
-    throw new HttpError(400, "Invalid webhook signature.");
-  }
-
+  const event = verifiedEvent(deps, rawBody, signature);
+  if (!event) throw new HttpError(400, "Invalid webhook signature.");
   const received = ok({ received: true });
 
   const action = webhookModeAction(event, deps.stripeKeyMode(), deps.testPaymentsAllowed());
   if (action !== "ok") return refuseOtherMode(deps, event, action, received);
+
+  // A connected account's own event: only ever about that host's account, never one of our orders.
+  if (event.account || event.fromConnectEndpoint) {
+    if (event.type === "account.updated" && event.account) await syncConnectedAccount(deps, event.account);
+    return received;
+  }
 
   // A refund's status changed: ours (metadata.orderId) or one made in the Stripe dashboard.
   if (event.type === "refund.updated" || event.type === "refund.failed" || event.type === "charge.refund.updated") {

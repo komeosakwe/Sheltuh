@@ -30,6 +30,8 @@ export interface Deps {
   verifyAccessToken: VerifyAccessToken;
   stripe(): Stripe;
   stripeWebhookSecret(): string;
+  /** The signing secret of the endpoint for connected accounts' events (hosts' payout status); undefined when there isn't one. */
+  stripeConnectWebhookSecret(): string | undefined;
   /**
    * The Stripe publishable key the payment page mounts Stripe's form with,
    * or undefined when it's unset or its mode (test or live) isn't the secret
@@ -218,6 +220,7 @@ export function getDeps(): Deps {
       return stripe;
     },
     stripeWebhookSecret: () => requireEnv("STRIPE_WEBHOOK_SECRET"),
+    stripeConnectWebhookSecret: () => process.env.STRIPE_CONNECT_WEBHOOK_SECRET || undefined,
     // A literal process.env.NEXT_PUBLIC_… reference: Next inlines it at build time, so the server checks the
     // same value the browser's bundle was built with.
     stripePublishableKey: () => {
