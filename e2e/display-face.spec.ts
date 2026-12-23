@@ -143,3 +143,24 @@ test("the brand headlines on /events and /map are Bootzy; an ordinary page title
   await page.evaluate(() => document.fonts.ready);
   expect(await fontFamily(page, "main h1")).toMatch(/^"Instrument Sans", /);
 });
+
+test("everything in Bootzy has +2% letter spacing, whatever it sits in; on a 390px phone \"Your community.\" keeps to one line", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ["/", "/events", "/map", "/community", "/organisers/apply"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const spacings = await page.locator("body *").evaluateAll((els) =>
+      els
+        .map((el) => getComputedStyle(el))
+        .filter((style) => /^"?bootzy\b/i.test(style.fontFamily))
+        .map((style) => (parseFloat(style.letterSpacing) / parseFloat(style.fontSize)).toFixed(3)),
+    );
+    expect(spacings.length, path).toBeGreaterThan(0);
+    expect([...new Set(spacings)], path).toEqual(["0.020"]);
+  }
+  // The For organisers h1: two lines of 56px, one for each sentence, and nothing past the screen's edge.
+  const h1 = page.getByRole("heading", { level: 1 });
+  expect((await h1.boundingBox())?.height).toBeCloseTo(112, 0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
