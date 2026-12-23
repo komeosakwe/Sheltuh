@@ -34,7 +34,9 @@
 --     'cover' and 'links'), private.resolve_report (from
 --     20261003000000_messages.sql: action 'action' closes an event report as
 --     actioned and suspends nobody; 'suspend' isn't for events nor 'action'
---     for members, 'not_applicable'), private.purge_social_data (from
+--     for members, 'not_applicable'; now a wrapper over the new
+--     private.resolve_report_seen, which also refuses to close a report
+--     something was added to since the admin saw it), private.purge_social_data (from
 --     20261223000000_member_social.sql: keeps a photo copy a report's cover
 --     uses; its schedule is unaffected).
 --
@@ -290,7 +292,15 @@ $$;
 -- as actioned (what was done is the note's and the event's own controls'),
 -- and suspends nobody. 'not_applicable': 'suspend' for an event report, or
 -- 'action' for any other.
-create or replace function private.resolve_report(p_report_id uuid, p_admin_id uuid, p_action text, p_note text)
+--
+-- p_additions_seen: how many of the report's additions the admin was looking
+-- at, or null (a caller that doesn't say). More than that now is 'changed',
+-- and nothing is closed. The row lock makes the two one step: whoever adds to
+-- a report locks it first (file_event_report, file_profile_report), so an
+-- addition is either counted here or waits, finds the report closed, and is
+-- filed as a new one.
+create function private.resolve_report_seen(
+  p_report_id uuid, p_admin_id uuid, p_action text, p_note text, p_additions_seen integer)
 returns text
 language plpgsql
 set search_path = ''
@@ -298,18 +308,28 @@ as $$
 declare
   v_reported uuid;
   v_target text;
+  v_status text;
 begin
   if p_action is null or p_action not in ('dismiss', 'suspend', 'action') then
-    raise exception 'resolve_report: unknown action %', p_action using errcode = '22023';
+    raise exception 'resolve_report_seen: unknown action %', p_action using errcode = '22023';
   end if;
 
-  -- A report's target never changes.
-  select r.target_type into v_target from private.user_reports r where r.id = p_report_id;
+  select r.target_type, r.status into v_target, v_status
+    from private.user_reports r where r.id = p_report_id
+     for no key update;
   if not found then
     return 'not_found';
   end if;
   if (v_target = 'event' and p_action = 'suspend') or (v_target <> 'event' and p_action = 'action') then
     return 'not_applicable';
+  end if;
+  if v_status <> 'open' then
+    return 'not_open';
+  end if;
+  -- A statement of its own, after the lock, so it sees every addition made before it.
+  if p_additions_seen is not null
+     and (select count(*) from private.user_report_additions a where a.report_id = p_report_id) > p_additions_seen then
+    return 'changed';
   end if;
 
   update private.user_reports r
@@ -317,14 +337,8 @@ begin
          resolved_by = p_admin_id,
          resolved_at = now(),
          resolution_note = p_note
-   where r.id = p_report_id and r.status = 'open'
+   where r.id = p_report_id
   returning r.reported_user_id into v_reported;
-  if not found then
-    if exists (select 1 from private.user_reports r where r.id = p_report_id) then
-      return 'not_open';
-    end if;
-    return 'not_found';
-  end if;
 
   -- A reported member who has since deleted their account has nothing left to suspend.
   if p_action = 'suspend' and v_reported is not null then
@@ -335,6 +349,17 @@ begin
 
   return 'resolved';
 end;
+$$;
+
+-- The four-argument call the app before this file makes (and
+-- docs/supabase-setup.md): the same, without the count. A different name
+-- rather than an overload, so no call is ever ambiguous.
+create or replace function private.resolve_report(p_report_id uuid, p_admin_id uuid, p_action text, p_note text)
+returns text
+language sql
+set search_path = ''
+as $$
+  select private.resolve_report_seen(p_report_id, p_admin_id, p_action, p_note, null);
 $$;
 
 -- As in 20261201000100_member_usernames.sql, plus copies of the cover and
@@ -631,6 +656,7 @@ revoke all on function private.profile_interests_ok(text[]) from public, anon, a
 revoke all on function private.profile_links_ok(text[]) from public, anon, authenticated;
 revoke all on function private.add_to_open_report(uuid, uuid, text, text, integer, interval) from public, anon, authenticated;
 revoke all on function private.file_event_report(uuid, text, uuid, text, text, integer, interval) from public, anon, authenticated;
+revoke all on function private.resolve_report_seen(uuid, uuid, text, text, integer) from public, anon, authenticated;
 revoke all on function private.resolve_report(uuid, uuid, text, text) from public, anon, authenticated;
 revoke all on function private.file_profile_report(uuid, uuid, text, text, integer, interval) from public, anon, authenticated;
 revoke all on function private.admin_remove_profile_content(uuid, uuid, text[], text) from public, anon, authenticated;

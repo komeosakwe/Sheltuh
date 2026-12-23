@@ -2867,11 +2867,15 @@ export interface AdminReport {
  * POST /api/admin/reports/{reportId}/resolve. `suspend` also suspends the
  * reported member (not for event reports); `action` closes an event report
  * as dealt with (event reports only). 400 fieldErrors.action otherwise.
+ * 409 when it's already resolved, or (`code: "report_changed"`, still open)
+ * when it has more additions than `additionsSeen`.
  */
 export interface ResolveReportInput {
   action: "dismiss" | "suspend" | "action";
   /** Optional, up to 1000 characters; admin-only. */
   note?: string;
+  /** How many `additions` the admin is looking at (0 for none). Left out: not checked. */
+  additionsSeen?: number;
 }
 
 // ---------------------------------------------------------------------------

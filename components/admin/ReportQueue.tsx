@@ -6,7 +6,7 @@ import MessageField from "@/components/messages/MessageField";
 import { reportReasonLabel } from "@/components/messages/shared";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Section";
-import { adminListReports, adminResolveReport } from "@/lib/api/admin";
+import { adminGetReport, adminListReports, adminResolveReport } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
 import type { AdminReport, ReportStatus, ResolveReportInput } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -40,6 +40,8 @@ const RESOLVED: Record<ResolveAction, string> = {
   suspend: "Member suspended. Report closed.",
   action: "Report closed as dealt with.",
 };
+
+const REPORT_CHANGED = "Something was added to this report.";
 
 type LoadState =
   | { status: "loading" }
@@ -122,6 +124,13 @@ export default function ReportQueue() {
     pendingFocus.current = next ? next.reportId : "heading";
   }
 
+  /** Something was added to a report since it was loaded: show it as it is now, from its heading. */
+  function changed(report: AdminReport) {
+    setItems((current) => current.map((r) => (r.reportId === report.reportId ? report : r)));
+    setAnnouncement(`${REPORT_CHANGED} It’s still open.`);
+    pendingFocus.current = report.reportId;
+  }
+
   async function loadMore() {
     if (state.status !== "ready" || !state.nextCursor || loadingMore) return;
     setLoadingMore(true);
@@ -201,6 +210,7 @@ export default function ReportQueue() {
                 onResolved={(resolved, action) =>
                   removed(resolved, items, RESOLVED[action])
                 }
+                onChanged={changed}
                 onGone={(gone) => removed(gone, items, "That report was already resolved by someone else.")}
               />
             ))}
@@ -229,17 +239,20 @@ function ReportItem({
   getToken,
   onResolved,
   onGone,
+  onChanged,
 }: {
   report: AdminReport;
   getToken: () => Promise<string>;
   onResolved: (report: AdminReport, action: ResolveAction) => void;
   onGone: (report: AdminReport) => void;
+  onChanged: (report: AdminReport) => void;
 }) {
   const [note, setNote] = useState("");
   const [noteError, setNoteError] = useState<string | null>(null);
   const [confirmSuspend, setConfirmSuspend] = useState(false);
   const [busy, setBusy] = useState<ResolveAction | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [added, setAdded] = useState(false);
   const isEvent = report.targetType === "event";
   const name = isEvent ? (report.eventTitle ?? "Unknown event") : (report.reportedDisplayName ?? "Unknown member");
   const open = report.status === "open";
@@ -256,9 +269,31 @@ function ReportItem({
     element.focus();
   }, [confirmSuspend]);
 
+  /** Not closed: something was added that wasn't on screen. Loads the report again; a decision is made afresh. */
+  async function reload() {
+    setConfirmSuspend(false);
+    try {
+      const fresh = await adminGetReport(report.reportId, getToken);
+      if (fresh.status !== "open") {
+        onGone(report);
+        return;
+      }
+      setAdded(true);
+      onChanged(fresh);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        onGone(report);
+        return;
+      }
+      setError(`${REPORT_CHANGED} It couldn’t be loaded, so the report is still open. Reload the page to read it.`);
+    }
+    setBusy(null);
+  }
+
   async function resolve(action: ResolveAction) {
     if (busy) return;
     setError(null);
+    setAdded(false);
     const invalid = validateMessage(note, { label: "Notes", optional: true });
     setNoteError(invalid);
     if (invalid) {
@@ -267,10 +302,15 @@ function ReportItem({
     }
     setBusy(action);
     try {
-      await adminResolveReport(report.reportId, { action, note: note.trim() || undefined }, getToken);
+      await adminResolveReport(
+        report.reportId,
+        { action, note: note.trim() || undefined, additionsSeen: report.additions?.length ?? 0 },
+        getToken,
+      );
       onResolved(report, action);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
+        if (err.body?.code === "report_changed") return reload();
         onGone(report);
         return;
       }
@@ -381,6 +421,13 @@ function ReportItem({
               error={noteError}
               rows={2}
             />
+            {/* Said by the queue's status message, with focus on the report's heading. */}
+            {added && (
+              <Notice>
+                <strong>{REPORT_CHANGED}</strong> It&rsquo;s under &ldquo;Reported again&rdquo; above. The report is still open:
+                read it, then choose.
+              </Notice>
+            )}
             {error && (
               <Notice tone="danger" role="alert">
                 {error}

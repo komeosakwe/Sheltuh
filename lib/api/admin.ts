@@ -403,7 +403,17 @@ export async function adminListReports(status: ReportStatus, getToken: GetToken,
   return apiFetch<Paginated<AdminReport>>(`/admin/reports?${qs}`, { token });
 }
 
-/** Dismisses a report, or suspends the reported member. ApiError 409 if it's already been resolved. */
+/** One report as it is now. ApiError 404 if it's gone. */
+export async function adminGetReport(reportId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<AdminReport>(`/admin/reports/${encodeURIComponent(reportId)}`, { token });
+}
+
+/**
+ * Closes a report (ResolveReportInput). ApiError 409 if it's already been
+ * resolved, or with body `code: "report_changed"` if something was added to
+ * it since: it's still open (adminGetReport has it as it is now).
+ */
 export async function adminResolveReport(reportId: string, input: ResolveReportInput, getToken: GetToken) {
   const token = await getToken();
   return apiFetch<AdminReport>(`/admin/reports/${encodeURIComponent(reportId)}/resolve`, {

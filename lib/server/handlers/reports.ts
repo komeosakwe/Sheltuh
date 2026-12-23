@@ -140,13 +140,24 @@ export const adminListReports: Handler = async (req, _params, { db, verifyAccess
   return okPrivate(toPage(rows.map(toAdminReport), offset, limit));
 };
 
+/** GET /api/admin/reports/[reportId] — admin: one report as it is now, as in the list. */
+export const adminGetReport: Handler<{ reportId: string }> = async (req, { reportId }, { db, verifyAccessToken }) => {
+  await requireAdmin(req, verifyAccessToken);
+  const [row] = isUuid(reportId)
+    ? await db.query(`${adminReportSelect(await profileExtrasReady(db))} where r.id = $1`, [reportId])
+    : [];
+  if (!row) throw new HttpError(404, REPORT_NOT_FOUND);
+  return okPrivate(toAdminReport(row));
+};
+
 /**
- * POST /api/admin/reports/[reportId]/resolve {action: "dismiss" | "suspend" | "action", note?}.
+ * POST /api/admin/reports/[reportId]/resolve {action: "dismiss" | "suspend" | "action", note?, additionsSeen?}.
  * An event report is dismissed or closed as dealt with (`action`, which
  * changes nothing else); any other, dismissed or its member suspended. 400 on
  * `action` for the wrong one.
  * Only an open report can be resolved (409 otherwise), so two admins can't
- * both act on one.
+ * both act on one. With `additionsSeen` (how many `additions` the admin was
+ * looking at), one that has more now stays open: 409 `report_changed`.
  */
 export const adminResolveReport: Handler<{ reportId: string }> = async (
   req,
@@ -159,12 +170,21 @@ export const adminResolveReport: Handler<{ reportId: string }> = async (
 
   // Only event reports take it, and there are none without the migration.
   if (input.action === "action") await requireProfileExtras(db);
-  const [{ result }] = await db.query<{ result: string }>(
-    `select private.resolve_report($1, $2, $3, $4) as result`,
-    [reportId, admin.userId, input.action, input.note ?? null],
-  );
+  const args = [reportId, admin.userId, input.action, input.note ?? null];
+  // Nothing can be added to a report without the migration.
+  const [{ result }] = (await profileExtrasReady(db))
+    ? await db.query<{ result: string }>(`select private.resolve_report_seen($1, $2, $3, $4, $5) as result`, [
+        ...args,
+        input.additionsSeen ?? null,
+      ])
+    : await db.query<{ result: string }>(`select private.resolve_report($1, $2, $3, $4) as result`, args);
   if (result === "not_found") throw new HttpError(404, REPORT_NOT_FOUND);
   if (result === "not_open") throw new HttpError(409, "This report has already been resolved.");
+  if (result === "changed") {
+    throw new HttpError(409, "Something was added to this report. Read it before you close it.", undefined, {
+      code: "report_changed",
+    });
+  }
   if (result === "not_applicable") {
     fail({ action: input.action === "suspend" ? "An event report has no member to suspend." : "Dismiss this, or suspend the member." });
   }

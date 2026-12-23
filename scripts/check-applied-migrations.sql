@@ -443,7 +443,7 @@ select version, file, coalesce(applied, false) as applied,
       and exists (select 1 from fn where proname = 'file_event_report')
       and exists (select 1 from fn where proname = 'file_profile_report' and prosrc like '%add_to_open_report%')
       and exists (select 1 from fn where proname = 'admin_remove_profile_content' and prosrc like '%private.profile_covers%')
-      and exists (select 1 from fn where proname = 'resolve_report' and prosrc like '%not_applicable%')
+      and exists (select 1 from fn where proname = 'resolve_report_seen')
       and exists (select 1 from fn where proname = 'purge_social_data' and prosrc like '%reported_cover_sha256%'))
   ) as m(version, file, applied)
  order by version;

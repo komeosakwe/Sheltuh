@@ -210,7 +210,7 @@ export function parseReport(body: Record<string, unknown>, notFound: string) {
 }
 
 /** POST /api/admin/reports/{id}/resolve body. */
-export function parseResolveReport(body: Record<string, unknown>): { action: ResolveReportInput["action"]; note?: string } {
+export function parseResolveReport(body: Record<string, unknown>): ResolveReportInput {
   const errors: Record<string, string> = {};
   const action = body.action;
   if (action !== "dismiss" && action !== "suspend" && action !== "action") errors.action = "Choose dismiss, suspend or action.";
@@ -218,6 +218,11 @@ export function parseResolveReport(body: Record<string, unknown>): { action: Res
   if (body.note !== undefined && body.note !== null && body.note !== "") {
     note = parseMessageText(body.note, "note", errors, { allowLinks: true, label: "Notes" }) || undefined;
   }
+  // Left out by clients from before it.
+  const seen = body.additionsSeen ?? undefined;
+  if (seen !== undefined && !(Number.isInteger(seen) && (seen as number) >= 0 && (seen as number) <= 1_000_000)) {
+    errors.additionsSeen = "Must be a whole number.";
+  }
   if (Object.keys(errors).length > 0) fail(errors);
-  return { action: action as ResolveReportInput["action"], note };
+  return { action: action as ResolveReportInput["action"], note, additionsSeen: seen as number | undefined };
 }
