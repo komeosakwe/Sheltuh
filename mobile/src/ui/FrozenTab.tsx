@@ -31,8 +31,10 @@ const Held = memo(
  * A tab's screen, at rest while another tab is showing: it keeps its state and scroll, but doesn't render again with
  * each tab switch until it's shown. A page opened over the tabs (an event) changes nothing: the tab under it stays as
  * it was, and is shown as it was on Back.
- * - The map (KEPT_UP) is held: still mounted, so it's back at once. react-native-screens takes the whole screen out of
- *   the window meanwhile, so nothing is drawn or panned behind the other tab.
+ * - The map (KEPT_UP) is held: still mounted, so there's no new map to build on the way back. That's read from the
+ *   libraries' source for iOS; how quickly it's back on Android (Google's map, which react-native-maps may pause while
+ *   its screen is out of the window) hasn't been measured on a phone. What it would go on doing out of sight is stopped
+ *   by the screen itself: the person's location (ShownMap) and the minute's redraw (useShownNow).
  * - The others are frozen (react-freeze, what react-native-screens' `freezeOnBlur` uses): they render nothing at all,
  *   but their native views are built again when they show, which is why the photos and logos are kept in memory too
  *   and don't fade in from a cache (ui/image-cache.ts). A tab built ahead of its first visit (the tabs layout's

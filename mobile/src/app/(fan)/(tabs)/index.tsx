@@ -1,10 +1,10 @@
-import { useRouter } from "expo-router";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useIsFocused, useRouter } from "expo-router";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
-import { useNow } from "~/ui/useNow";
+import { useShownNow } from "~/ui/useNow";
 import { FeedItem } from "~/fan/FeedItem";
 import { clusterEvents, comingUpCount, nearbyHeading, regionAround, START_REGION, type EventCluster, type MapRegion } from "~/fan/map/clusters";
 import { EventMap } from "~/fan/map/EventMap";
@@ -37,6 +37,16 @@ import { useTabRetap } from "~/ui/useTabRetap";
  */
 const StillMap = memo(EventMap);
 
+/**
+ * The map stays mounted while another tab or page shows (ui/FrozenTab.tsx), and Apple's map goes on reading the phone's
+ * location for as long as it's asked to show the person's dot: so only while the map is on screen. Focus is read here,
+ * so the rest of the screen isn't drawn again as tabs change.
+ */
+const ShownMap = memo(function ShownMap({ showsUser, ...props }: ComponentProps<typeof EventMap>) {
+  const focused = useIsFocused();
+  return <StillMap {...props} showsUser={showsUser && focused} />;
+});
+
 /** The list's side padding (App v8: 16). */
 const LIST_PADDING = space(2);
 /** How long a scroll down the open feed runs before the Map button gets out of the way. */
@@ -59,7 +69,7 @@ export default function SceneScreen() {
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const tabBarSpace = useTabBarSpace();
-  const nowMs = useNow();
+  const nowMs = useShownNow();
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [filters, setFilters] = useState<EventFilters>(NO_FILTERS);
   const { state, reload, loadMore } = useEventFeed(api, filters);
@@ -225,7 +235,7 @@ export default function SceneScreen() {
 
   return (
     <View style={[styles.fill, { backgroundColor: palette.background }]} onLayout={(layout) => setScreenHeight(layout.nativeEvent.layout.height)}>
-      <StillMap
+      <ShownMap
         clusters={clusters}
         selectedId={first?.id ?? null}
         focus={focus}

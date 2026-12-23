@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import type { ReactElement } from "react";
 import { AccessibilityInfo, FlatList, Linking, StyleSheet } from "react-native";
 import SceneScreen, { MAP_BUTTON_HIDE_MS } from "~/app/(fan)/(tabs)/index";
+import * as FeedItemModule from "~/fan/FeedItem";
 import { eventCache } from "~/fan/event-cache";
 import { clusterEvents, comingUpCount, nearbyHeading, pinLabel, regionAround, START_REGION } from "~/fan/map/clusters";
 import { adaptPublicEvent, type PublicEvent } from "~/shared";
@@ -10,6 +11,7 @@ import { FanProviders } from "./member-harness";
 import { Image } from "expo-image";
 import { forgetPrefetched, PREFETCH_CARDS } from "~/ui/image-cache";
 import { AROUND_ME } from "~/fan/map/locate";
+import { SHOWN_AGAIN_MS } from "~/ui/useNow";
 import { SQUARE_OFF, squaredOff } from "~/fan/map/FeedSheet";
 import { DENIED_NOTE } from "~/fan/map/LocateButton";
 
@@ -29,18 +31,39 @@ const mockPush = jest.fn();
 /** The Map tab's own presses in the bar, heard by the screen. */
 const mockTabPresses = new Set<() => void>();
 let mockFocused = true;
+/** What hears the screen come and go (focus, blur), and what reads whether it's on screen (useIsFocused). */
+const mockFocusListeners = { focus: new Set<() => void>(), blur: new Set<() => void>() };
+const mockFocusReaders = new Set<() => void>();
+/** Another tab shows, or this one again. */
+const setShown = (shown: boolean) =>
+  act(async () => {
+    mockFocused = shown;
+    for (const listener of mockFocusListeners[shown ? "focus" : "blur"]) listener();
+    for (const reader of mockFocusReaders) reader();
+  });
 const mockNavigation = {
   getState: () => undefined,
   isFocused: () => mockFocused,
   addListener: (type: string, listener: () => void) => {
-    if (type === "tabPress") mockTabPresses.add(listener);
-    return () => void mockTabPresses.delete(listener);
+    const listeners = type === "tabPress" ? mockTabPresses : mockFocusListeners[type as "focus" | "blur"];
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
   },
 };
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useLocalSearchParams: () => ({}),
   useNavigation: () => mockNavigation,
+  useIsFocused: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import("react")>("react");
+    return useSyncExternalStore(
+      (changed) => {
+        mockFocusReaders.add(changed);
+        return () => void mockFocusReaders.delete(changed);
+      },
+      () => mockFocused,
+    );
+  },
 }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
 
@@ -226,6 +249,30 @@ describe("Scene as a map", () => {
     expect(inner).toMatchObject({ borderTopLeftRadius: 0, borderTopRightRadius: 0, backgroundColor: "#000000" });
   });
 
+  it("stands still while another tab shows: no redraw each minute, one just after it's back", async () => {
+    const cards = jest.spyOn(FeedItemModule, "FeedItem");
+    try {
+      await show(<SceneScreen />);
+      await screen.findByRole("header", { name: "For you" });
+      const minutes = (n: number) => act(async () => jest.advanceTimersByTime(n * 60_000));
+      await minutes(1);
+      await setShown(false);
+      cards.mockClear();
+      await minutes(5);
+      await setShown(true);
+      expect(cards).not.toHaveBeenCalled();
+      await act(async () => jest.advanceTimersByTime(SHOWN_AGAIN_MS));
+      expect(cards).toHaveBeenCalled();
+      expect(cards.mock.lastCall?.[0].now.getTime()).toBe(Date.now());
+      // Still on screen: each minute as before.
+      cards.mockClear();
+      await minutes(1);
+      expect(cards).toHaveBeenCalled();
+    } finally {
+      cards.mockRestore();
+    }
+  });
+
   describe("locate me", () => {
     beforeEach(() => {
       mockPermission = { granted: true, canAskAgain: true };
@@ -250,6 +297,18 @@ describe("Scene as a map", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Zoom out to all events" }));
       expect(mockAnimateToRegion).toHaveBeenLastCalledWith(START_REGION, 450);
       expect(screen.getByRole("button", { name: "Show where I am" })).toBeTruthy();
+    });
+
+    it("stops reading the location while another tab shows (the map stays mounted), and shows the dot again on the way back", async () => {
+      await show(<SceneScreen />);
+      await screen.findByRole("header", { name: "For you" });
+      await fireEvent.press(screen.getByRole("button", { name: "Show where I am" }));
+      const dot = () => screen.getByTestId("event-map").props.showsUserLocation;
+      await waitFor(() => expect(dot()).toBe(true));
+      await setShown(false);
+      expect(dot()).toBe(false);
+      await setShown(true);
+      expect(dot()).toBe(true);
     });
 
     it("says quietly when location is off for the app, with a way to Settings, and shows no dot", async () => {
