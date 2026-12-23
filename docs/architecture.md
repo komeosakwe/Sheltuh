@@ -6892,7 +6892,11 @@ or as tested elsewhere.
 - **Database connection.** `DATABASE_URL` is Supabase's transaction pooler
   (port 6543): `prepare: false`, 5 connections per instance (one pool per
   process, shared by every route and page), fail-fast connect
-  (`lib/server/db.ts`). **TLS:** for any host that isn't this machine, TLS
+  (`lib/server/db.ts`). A query still running after 20 seconds, or whose
+  caller gives up, is cancelled and its connection retired: a cancel request
+  can arrive after its query has finished, and would otherwise cancel the
+  next request's (`tests/server/db-cancel-race.test.ts`). A new connection
+  takes its place at once. **TLS:** for any host that isn't this machine, TLS
   is always required. postgres.js connects in plain text unless told
   otherwise, so `connectPostgres` (used by the app and by
   `scripts/seed-dev-data.ts`) reads how postgres.js itself resolved the

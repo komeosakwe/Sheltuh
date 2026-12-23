@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * for postgres.js that records what it was asked: an aborted query is
  * cancelled on the server (postgres.js `cancel()`), one aborted before it gets
  * a connection never starts, and a finished query is never cancelled. The real
- * driver's cancel is exercised by API tests run with TEST_DATABASE_URL.
+ * driver's cancel: db-cancel-race.test.ts (TEST_DATABASE_URL).
  */
 
 interface FakeQuery extends Promise<unknown[]> {
@@ -18,6 +18,7 @@ const driver = vi.hoisted(() => ({ queries: [] as { text: string; query: FakeQue
 vi.mock("postgres", () => ({
   default: () => ({
     options: { host: ["127.0.0.1"], path: false, ssl: false },
+    end: async () => {},
     unsafe(text: string) {
       let resolveWith: (rows: unknown[]) => void = () => {};
       let rejectWith: (err: Error) => void = () => {};

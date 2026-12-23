@@ -121,6 +121,8 @@ export function connectPostgres(
 export const POOL_MAX = 5;
 /** A query still running after this is cancelled, so a request fails fast instead of hanging to the platform's limit. */
 export const QUERY_TIMEOUT_MS = 20_000;
+/** How long a cancelled query has to stop before its connection is closed on it, so its request ends even if the cancel never arrived. */
+export const CANCEL_GRACE_SECONDS = 5;
 
 /**
  * At most `max` of the given tasks run at once; the rest wait their turn, in order.
@@ -141,18 +143,55 @@ export function concurrencyLimit(max: number) {
   };
 }
 
-export function createPostgresDb(databaseUrl: string): Db {
-  const sql = connectPostgres(databaseUrl, {
-    // Supabase's transaction-mode pooler (port 6543), which serverless
-    // hosting should use, doesn't support prepared statements.
-    prepare: false,
-    max: POOL_MAX,
-    idle_timeout: 20,
-    // Fail fast (seconds) when the database can't be reached, e.g. a paused
-    // project, instead of holding the request open for postgres.js's 30s default.
-    connect_timeout: 10,
+type SqlQuery = ReturnType<postgres.Sql["unsafe"]>;
+
+/**
+ * Asks the server to cancel `query`, over a connection of its own (as
+ * Postgres requires). Best effort: a request that can't be sent is logged by
+ * its code. postgres.js's own `cancel()` drops the promise that says so, an
+ * unhandled rejection, so this calls the function behind it.
+ */
+function requestCancel(query: SqlQuery) {
+  const internals = query as unknown as { canceller?: ((query: SqlQuery) => Promise<void>) | null };
+  const send = internals.canceller;
+  if (typeof send !== "function") return void query.cancel();
+  internals.canceller = null;
+  send(query).catch((err: unknown) => {
+    // The code only: the message can name the host.
+    console.warn(`Database: a cancel request couldn't be sent (${pgErrorCode(err) ?? "unknown error"}).`);
   });
-  // Never more queries in flight than connections: past that postgres.js pipelines further
+}
+
+/**
+ * The app's pool: POOL_MAX postgres.js clients of one connection each, not
+ * one client of POOL_MAX connections, so that a single connection can be
+ * retired.
+ *
+ * A cancel request names a connection, not a query, and travels separately:
+ * it can arrive once its query has finished, and would then cancel whatever
+ * that connection runs next, someone else's request. So a connection that a
+ * cancel was ever sent for runs nothing more: it's closed as soon as its
+ * query ends (or after CANCEL_GRACE_SECONDS), and a new one takes its place
+ * at once, so a slow spell never shrinks the pool. Through the transaction
+ * pooler the same holds: the pooler finds the query by our connection, and
+ * passes on nothing for one that is idle or gone.
+ */
+export function createPostgresDb(databaseUrl: string): Db {
+  const connect = () =>
+    connectPostgres(databaseUrl, {
+      // Supabase's transaction-mode pooler (port 6543), which serverless
+      // hosting should use, doesn't support prepared statements.
+      prepare: false,
+      max: 1,
+      idle_timeout: 20,
+      // Fail fast (seconds) when the database can't be reached, e.g. a paused
+      // project, instead of holding the request open for postgres.js's 30s default.
+      connect_timeout: 10,
+    });
+  // Clients not running anything, the last used on top, so the rest can time out. The first is made now
+  // (it doesn't connect yet), so a DATABASE_URL or certificate that can't be used fails here.
+  const idle = [connect()];
+  // Never more queries in flight than connections: past that postgres.js used to pipeline further
   // queries onto busy connections, and through Supabase's transaction pooler a pipelined
   // query can stall until the platform kills the request (organiser analytics, which runs
   // a dozen queries at once, hung for 300s in production, 31 Oct 2026, with the database idle).
@@ -162,8 +201,16 @@ export function createPostgresDb(databaseUrl: string): Db {
       const { signal } = options;
       return limit(async () => {
         signal?.throwIfAborted();
+        const sql = idle.pop() ?? connect();
         const pending = sql.unsafe(text, params as postgres.ParameterOrJSON<never>[]);
-        const cancel = () => void pending.cancel();
+        let retired = false;
+        const cancel = () => {
+          if (retired) return;
+          retired = true;
+          requestCancel(pending);
+          // Waits for the query, then closes; past the grace it closes anyway, and the query rejects.
+          sql.end({ timeout: CANCEL_GRACE_SECONDS }).catch(() => {});
+        };
         const timer = setTimeout(cancel, QUERY_TIMEOUT_MS);
         signal?.addEventListener("abort", cancel, { once: true });
         try {
@@ -172,6 +219,7 @@ export function createPostgresDb(databaseUrl: string): Db {
         } finally {
           clearTimeout(timer);
           signal?.removeEventListener("abort", cancel);
+          if (!retired) idle.push(sql);
         }
       });
     },
