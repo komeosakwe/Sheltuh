@@ -4700,13 +4700,19 @@ Admins create events themselves, for any organiser
   an event has one main photo; admins can add up to 6 more, any event, any
   status, by the main photo's upload rules (errors under
   `fieldErrors.extraPhotos`), 409 past 6. The same image again adds nothing,
-  so a retried upload is safe. Logged `edited` with `changes.extraPhotos`,
+  so a retried upload is safe; with a different description it's a 409
+  rather than quietly keeping the saved one. Logged `edited` with `changes.extraPhotos`,
   and a new version of the event, like any photo change. `extraPhotos` is on
   single-event reads only (the event page's `GET /events/slug/{slug}` and the
-  admin's), never in lists. `GET /events/{id}/photos/{photoId}` serves one
+  admin's), never in lists. `GET /events/{id}/photos/{photoId}`
+  (`handlers/event-extra-photo-view.ts`, apart from the admin code) serves one
   under the main photo's access rule and cache. The admin editor sends them
-  one at a time after the event and its main photo are saved; the event page
-  shows them under "More photos". No reordering, and organisers can't add
+  one at a time after the event and its main photo are saved. If a photo or
+  clip request then gets no answer (or a 5xx), the event may have a version
+  the editor hasn't seen, so the next save reads it again first: with the same
+  details it goes on from the photos (saving the details only if they were
+  edited here), and with different ones it's refused as stale. The event page
+  shows them under "More photos", leaving out any that don't load. No reordering, and organisers can't add
   their own yet. **Before the migration** no event has any: the event page,
   the lists, the admin editor and its saves answer as before, and only adding
   one is refused (503). `lib/server/event-extra-photos.ts` runs the read again
@@ -6735,6 +6741,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /organisers/me/events` · `GET /organisers/me/events/{id}` | organiser (own events), `private, no-store` |
 | `PUT /events/{id}/image[?fx=&fy=]` · `PATCH /events/{id}/image` (`{focus?, bannerFit?}`, at least one) · `DELETE /events/{id}/image` | organiser (own events, while draft or rejected). The photo is re-encoded with no metadata before it's stored (see `event_images`): 400 if it doesn't decode (or takes over 10 seconds), 413 over 2 MB, 429 (PUT) over 50 uploads a day per account (`Retry-After`), 503 when the decode queue is full. Admins: `…/admin/events/{id}/image`. See "Photo focus". PATCH: 200 with the event; 400 `fieldErrors.imageFocus` / `bannerFit`; 404; 409 locked or no photo |
 | `GET /events/{id}/image?v=` | public once published: at the current `v` (as `imageUrl` gives it) `public, max-age=3600, s-maxage=3600`, with any other `v` or none the same image but `private, max-age=3600` (never shared: a guessed future version can't be cached ahead of a replacement); before that, the owning organiser or an admin, `private, no-store`. ETag `"<version>"` and Last-Modified; a matching `If-None-Match` (RFC 9110 §13.1.2: any tag of a list, weak or strong, or `*`; parsed by `lib/server/if-none-match.ts`, which ignores headers over 1 KB or 32 tags) is a 304 with the same headers (after the same access check, and without reading the bytes) |
+| `GET /events/{id}/photos/{photoId}` | as the photo above: public once published (`public, max-age=3600, s-maxage=3600`), before that the owning organiser or an admin (`private, no-store`). An extra photo (see "Extra event photos"); its bytes never change, so its id is its ETag (a match is a 304). 404 |
 | `GET /events/{id}/going` | public (published only): `{count, closed, countHidden}`. No cache header (not CDN-cached, so the count keeps up with the names list) |
 | `GET /events/{id}/going/attendees?cursor` | verified email with a profile that isn't suspended (403 otherwise); published only; 429 when rate-limited |
 | `GET /events/{id}/going/me` · `DELETE /events/{id}/going/me` | signed in (own opt-in) |
@@ -6809,6 +6816,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `POST /organiser-links/join` `{token, displayName?, categories?}` | verified email (any address). 200 `{organiserId, displayName}` (idempotent for the account that used the link); 400 fieldErrors `displayName` / `categories` (the application's rules, plus no control or invisible characters in the name, no name only Sheltüh may use, and at most 6 categories as sent, repeats dropped; required when the account has no organiser, ignored for a pending application); 401; 403 unverified; 404 `code: "unavailable"` (as view); 409 `code` `already_organiser` / `rejected` (rejected, taken down, or pending again after a takedown; the link stays unused) or `conflict` (an application arrived at the same moment); 429 over 10 an hour per account or 30 per client (every attempt counts) |
 | `GET /admin/events/{id}` · `POST /admin/events` · `PATCH /admin/events/{id}` | admin (see "Admin authoring"). `AdminEventRecord`. The event body's `state` and `timeZone` as the organiser's (see "Events: state and time zone"; PATCH without them keeps the stored place). The body's optional `location` as the organiser's (400 / 503 as there; an admin's publish needs none). POST: the event body plus `organiserId`, `publish?`; 201; 400 fieldErrors (`organiserId` unknown; `ticketTypes` paid for a platform-managed organiser); 409 organiser not approved. PATCH: the event body with `ticketingMode` required, `expectedUpdatedAt`, `publish?`, `reason?` (≤500); 200 (unchanged if nothing changes); 400 fieldErrors (incl. `reason` to change an approved event's mode or link); 404; 409 stale version (`fieldErrors.expectedUpdatedAt`), orders on a switch to external, sold ticket types, or organiser not approved when publishing |
 | `PUT /admin/events/{id}/image` · `PATCH /admin/events/{id}/image` (`{focus?, bannerFit?}`) · `DELETE /admin/events/{id}/image` | admin, any status. As the organiser's (413, 400, 503; re-encoded with no metadata, see `event_images`), but with no daily limit, logged `edited` (PATCH: nothing logged when unchanged); 404; PATCH 409 no photo |
+| `POST /admin/events/{id}/photos[?description=]` · `DELETE /admin/events/{id}/photos/{photoId}` | admin, any status (see "Extra event photos"). POST: raw image bytes, the main photo's rules (400, 413, 503), `description` at most 100 characters without links; errors under `fieldErrors.extraPhotos`; 409 with 6 already, or the same image with another description (with the same one: nothing added); 503 before the migration. DELETE: nothing changes when the event hasn't that photo. Both 200 with the event, logged `edited`; 404 |
 | `GET /admin/events/{id}/curation` · `PUT …/curation` `{boost, excluded, reason}` | admin, any status (see "Trending"). `{eventId, boost, excluded, updatedAt, log}` (newest 20 changes). PUT: 200 (unchanged, nothing logged, if nothing changes; logged `curated` otherwise); 400 fieldErrors (`boost` a number from 0.5 to 2, rounded to 2 places; `excluded` a boolean; `reason` 1–500 characters); 404 |
 | `PATCH /admin/events/{id}/ticketing` `{ticketingMode, externalTicketUrl?, externalFree?, externalPriceFromCents?, reason}` | admin. Any status. 200 with the event (logged as `ticketing_changed`; unchanged, and nothing logged, if nothing would change); 400 fields (`ticketingMode` is required) or reason (1–500 characters); 404; 409 switching to external an event with orders |
 
@@ -7299,11 +7307,12 @@ Events can be anywhere in Australia (owner plan, steps S3 and S4;
   `/api/events/[eventId]` (PATCH), `/api/events/[eventId]/submit`,
   `/api/organisers/me/events` and `/api/organisers/me/events/[eventId]`,
   `/api/admin/events` (GET, POST), `/api/admin/events/[eventId]` (GET,
-  PATCH), `/api/admin/events/[eventId]/image` and `/api/admin/organisers`
-  (GET, POST). Of the pages, only `/search` loads it in its server render;
+  PATCH), `/api/admin/events/[eventId]/image`,
+  `/api/admin/events/[eventId]/photos` and `…/photos/[photoId]`, and
+  `/api/admin/organisers` (GET, POST). Of the pages, only `/search` loads it in its server render;
   client components load it on demand (`lib/location-loader.ts`).
   Accepted. Submit, the organiser's two event reads, the admin's event
-  image and the organisers list only load it because their route file
+  image and extra photos and the organisers list only load it because their route file
   shares a handler module with a write; moving them out means splitting
   those modules and their route imports. Ticketing input
   (`lib/server/ticketing-input.ts`) and the payouts errors

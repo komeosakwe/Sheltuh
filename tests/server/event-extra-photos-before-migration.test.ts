@@ -7,8 +7,8 @@ import {
   adminDeleteEventExtraPhoto,
   adminPostEventExtraPhoto,
   EXTRA_PHOTOS_UNAVAILABLE,
-  getEventExtraPhoto,
 } from "@/lib/server/handlers/event-extra-photos";
+import { getEventExtraPhoto } from "@/lib/server/handlers/event-extra-photo-view";
 import { getPublicEventBySlug, listPublicEvents } from "@/lib/server/handlers/public-events";
 import type { AdminEventRecord, PublicEvent } from "@/lib/server/types";
 import { SITE_URL, TestApi } from "./helpers/api";

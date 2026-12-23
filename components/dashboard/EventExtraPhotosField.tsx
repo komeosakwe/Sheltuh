@@ -34,22 +34,31 @@ export function useExtraPhotos() {
   /**
    * Sends the changes one at a time, removals first (they make room), and
    * returns the latest record. Each is done with as soon as it's saved, so a
-   * retry sends only the rest; when one fails, `kept` gets the last saved
-   * record (its version is the next save's), the main photo's change included.
+   * retry sends only the rest. `kept` gets the record as it is before the
+   * first and after each (what to show, and its version is the next save's);
+   * `stopped`, when one fails, the last of those.
    */
-  async function sync(record: AdminEventRecord, routes: ExtraPhotoRoutes, kept: (record: AdminEventRecord) => void) {
+  async function sync(
+    record: AdminEventRecord,
+    routes: ExtraPhotoRoutes,
+    kept: (record: AdminEventRecord) => void,
+    stopped: (record: AdminEventRecord) => void,
+  ) {
     let latest = record;
+    kept(latest);
     try {
       for (const photoId of removed) {
         latest = await routes.remove(record.eventId, photoId);
         setRemoved((prev) => prev.filter((id) => id !== photoId));
+        kept(latest);
       }
       for (const photo of pending) {
         latest = await routes.add(record.eventId, photo.image, photo.description);
         setPending((prev) => prev.filter((p) => p.key !== photo.key));
+        kept(latest);
       }
     } catch (err) {
-      kept(latest);
+      stopped(latest);
       throw err;
     }
     return latest;

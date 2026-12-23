@@ -57,3 +57,13 @@ export async function queryWithExtraPhotos(db: Db, sql: string, params: unknown[
     throw err;
   }
 }
+
+/** Runs `work`; `missing`'s answer (or throw) instead when it fails because the migration isn't applied yet. */
+export async function orBeforeMigration<T>(db: Db, work: () => Promise<T>, missing: () => T): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    if (await extraPhotosMissing(db, err)) return missing();
+    throw err;
+  }
+}

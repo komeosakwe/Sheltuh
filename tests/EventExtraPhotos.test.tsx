@@ -22,6 +22,7 @@ vi.mock("@/lib/api/events", async (importOriginal) => ({
 }));
 
 const api = vi.hoisted(() => ({
+  adminGetEvent: vi.fn(),
   adminUpdateEvent: vi.fn(),
   adminUploadEventImage: vi.fn(),
   adminAddEventExtraPhoto: vi.fn(),
@@ -152,6 +153,116 @@ describe("the admin editor on a live event", () => {
     expect((api.adminAddEventExtraPhoto.mock.calls[2][1] as File).name).toBe("b.jpg");
   });
 
+  it("shows each photo as saved while the next one goes up", async () => {
+    api.adminUpdateEvent.mockResolvedValueOnce({ ...EVENT, updatedAt: v(2) });
+    let finish: (record: AdminEventRecord) => void = () => {};
+    api.adminAddEventExtraPhoto
+      .mockResolvedValueOnce({ ...EVENT, extraPhotos: [photo(1)], updatedAt: v(3) })
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    editor(EVENT);
+    fireEvent.change(picker(), { target: { files: [file("a.jpg"), file("b.jpg")] } });
+    await screen.findByRole("textbox", { name: /Extra photo 2/ });
+    save();
+    await waitFor(() => expect(api.adminAddEventExtraPhoto).toHaveBeenCalledTimes(2));
+    const rows = () => within(screen.getByRole("group", { name: "More photos" })).getAllByRole("listitem");
+    expect(rows()).toHaveLength(2);
+    expect(within(rows()[0]).getByText("Photo 1")).toBeInTheDocument();
+    finish({ ...EVENT, extraPhotos: [photo(1), photo(2)], updatedAt: v(4) });
+    await saved();
+    expect(rows()).toHaveLength(2);
+  });
+
+  describe("when a photo went through but its answer was lost", () => {
+    const LOST = () => new ApiError(0, "Couldn't reach the server.");
+    const stale = () => new ApiError(409, "Changed.", { expectedUpdatedAt: "Changed." });
+    /** The server's side of the save: a stale version is refused, as the API does. */
+    function serve(current: { record: AdminEventRecord }) {
+      api.adminGetEvent.mockImplementation(async () => current.record);
+      api.adminUpdateEvent.mockImplementation(async (_id: string, input: { title: string; expectedUpdatedAt: string }) => {
+        if (input.expectedUpdatedAt !== current.record.updatedAt) throw stale();
+        return (current.record = { ...current.record, title: input.title, updatedAt: next(current.record) });
+      });
+    }
+    const next = (record: AdminEventRecord) => new Date(Date.parse(record.updatedAt) + 60_000).toISOString();
+
+    /** Two extra photos chosen and saved; the first is stored, but its answer never comes. */
+    async function loseTheFirst(current: { record: AdminEventRecord }) {
+      serve(current);
+      const add = async (_id: string, image: File) => {
+        const have = current.record.extraPhotos ?? [];
+        const photoId = image.name;
+        if (have.some((p) => p.photoId === photoId)) return current.record;
+        return (current.record = { ...current.record, extraPhotos: [...have, { photoId, url: `/p/${photoId}` }], updatedAt: next(current.record) });
+      };
+      api.adminAddEventExtraPhoto.mockImplementation(add).mockImplementationOnce(async (id: string, image: File) => {
+        await add(id, image);
+        throw LOST();
+      });
+      const onSaved = editor(EVENT);
+      fireEvent.change(picker(), { target: { files: [file("a.jpg"), file("b.jpg")] } });
+      await screen.findByRole("textbox", { name: /Extra photo 2/ });
+      save();
+      await screen.findByText("Couldn't reach the server.");
+      await saved();
+      return onSaved;
+    }
+
+    it("the next save goes on from the photos: no false conflict, each photo once", async () => {
+      const current = { record: EVENT };
+      await loseTheFirst(current);
+      save();
+      await waitFor(() => expect(current.record.extraPhotos).toHaveLength(2));
+      await saved();
+      expect(current.record.extraPhotos!.map((p) => p.photoId)).toEqual(["a.jpg", "b.jpg"]);
+      expect(api.adminUpdateEvent).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/changed this event/)).toBeNull();
+      // And the save after that is against the last photo's version.
+      save();
+      await waitFor(() => expect(api.adminUpdateEvent).toHaveBeenCalledTimes(2));
+      await saved();
+      expect(screen.queryByText(/changed this event/)).toBeNull();
+    });
+
+    it("details edited before the retry are saved too", async () => {
+      const current = { record: EVENT };
+      await loseTheFirst(current);
+      fireEvent.change(screen.getByDisplayValue("Neon Static"), { target: { value: "Neon Static II" } });
+      save();
+      await waitFor(() => expect(current.record.extraPhotos).toHaveLength(2));
+      await saved();
+      expect(current.record.title).toBe("Neon Static II");
+    });
+
+    it("someone else's change meanwhile is still a conflict, and isn't overwritten", async () => {
+      const current = { record: EVENT };
+      await loseTheFirst(current);
+      current.record = { ...current.record, description: "Five bands.", updatedAt: next(current.record) };
+      save();
+      expect(await screen.findByText(/changed this event/)).toBeInTheDocument();
+      expect(current.record.description).toBe("Five bands.");
+    });
+
+    it("the main photo too", async () => {
+      const current = { record: EVENT };
+      serve(current);
+      const upload = async () => (current.record = { ...current.record, imageUrl: "/api/events/evt-1/image?v=2", updatedAt: next(current.record) });
+      api.adminUploadEventImage.mockImplementation(upload).mockImplementationOnce(async () => {
+        await upload();
+        throw LOST();
+      });
+      const onSaved = editor(EVENT);
+      fireEvent.change(document.getElementById("event-image")!, { target: { files: [file("main.jpg")] } });
+      await screen.findByRole("button", { name: "Discard new photo" });
+      save();
+      await screen.findByText("Couldn't reach the server.");
+      await saved();
+      save();
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(api.adminUploadEventImage).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(/changed this event/)).toBeNull();
+    });
+  });
+
   it("stops at the limit and says so", async () => {
     editor({ ...EVENT, extraPhotos: Array.from({ length: MAX_EVENT_EXTRA_PHOTOS - 1 }, (_, i) => photo(i)) });
     fireEvent.change(picker(), { target: { files: [file("a.jpg"), file("b.jpg")] } });
@@ -169,5 +280,14 @@ describe("the event page's More photos", () => {
     expect(screen.getByRole("heading", { name: "More photos" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /^The band/ })).toHaveAttribute("href", "/api/events/evt-1/photos/p1");
     expect(screen.getByRole("img", { name: "Neon Static, extra photo 2" })).toBeInTheDocument();
+  });
+
+  it("leaves out a photo that doesn't load, and the heading when none do", () => {
+    const { container } = render(<EventExtraPhotos photos={[photo(1), photo(2)]} title="Neon Static" />);
+    fireEvent.error(screen.getByRole("img", { name: "Neon Static, extra photo 1" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByRole("img", { name: "Neon Static, extra photo 2" })).toBeInTheDocument();
+    fireEvent.error(screen.getByRole("img", { name: "Neon Static, extra photo 2" }));
+    expect(container).toBeEmptyDOMElement();
   });
 });

@@ -1,9 +1,11 @@
+import postgres from "postgres";
 import sharp from "sharp";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MAX_EVENT_EXTRA_PHOTOS } from "@/lib/event-extra-photos";
 import { adminUnpublishEvent } from "@/lib/server/handlers/admin";
 import { adminCreateEvent, adminCreateOrganiser, adminGetEvent, adminUpdateEvent } from "@/lib/server/handlers/admin-authoring";
-import { adminDeleteEventExtraPhoto, adminPostEventExtraPhoto, getEventExtraPhoto } from "@/lib/server/handlers/event-extra-photos";
+import { adminDeleteEventExtraPhoto, adminPostEventExtraPhoto, EXTRA_PHOTO_EXISTS } from "@/lib/server/handlers/event-extra-photos";
+import { getEventExtraPhoto } from "@/lib/server/handlers/event-extra-photo-view";
 import { EVENT_IMAGE_CACHE } from "@/lib/server/handlers/event-images";
 import { getPublicEventBySlug } from "@/lib/server/handlers/public-events";
 import type { AdminEventRecord } from "@/lib/server/types";
@@ -22,12 +24,14 @@ const FREE_TICKETS = [{ id: "free", name: "Free entry", priceCents: 0, feePolicy
 
 let api: TestApi;
 let reset: () => Promise<void>;
+let serverUrl: string | undefined;
 let admin: { token: string; userId: string };
 let organiser: { token: string; userId: string; organiserId: string };
 
 beforeAll(async () => {
   const testDb = await createTestDb();
   reset = testDb.reset;
+  serverUrl = testDb.url;
   api = new TestApi(testDb.db);
 });
 
@@ -140,6 +144,19 @@ describe("adding extra photos", () => {
     );
   });
 
+  it("the same photo with another description is refused in plain words (409), never quietly kept; with the same one, it's a retry", async () => {
+    const event = await adminMadeLiveEvent();
+    const first = await add(event.eventId, testPng(1), { description: "The crowd" });
+    for (const description of ["The band", undefined]) {
+      const refused = await add(event.eventId, testPng(1), { description });
+      expect([refused.status, refused.body.fieldErrors]).toEqual([409, { extraPhotos: EXTRA_PHOTO_EXISTS }]);
+    }
+    expect((await add(event.eventId, testPng(1), { description: "The crowd" })).body).toEqual(first.body);
+    // As the message says: the saved one removed, it goes in with the new description.
+    await remove(event.eventId, first.body.extraPhotos[0].photoId);
+    expect((await add(event.eventId, testPng(1), { description: "The band" })).body.extraPhotos).toMatchObject([{ description: "The band" }]);
+  });
+
   it("refuses what the main photo refuses, under its own field, and a description with a link", async () => {
     const event = await adminMadeLiveEvent();
     const notImage = await add(event.eventId, new Uint8Array([1, 2, 3, 4]));
@@ -210,5 +227,41 @@ describe("removing and reading extra photos", () => {
     await add(event.eventId, testPng());
     await api.db.query(`delete from public.events where id = $1`, [event.eventId]);
     expect(await api.db.query(`select 1 from private.event_extra_photos`)).toEqual([]);
+  });
+});
+
+// Two sessions need a real server (PGlite is one connection): TEST_DATABASE_URL (CLAUDE.md, "Quality gates").
+describe.skipIf(!process.env.TEST_DATABASE_URL)("two photos at once for the last place (real Postgres only)", () => {
+  it("the second waits on the event row, then is refused: one added, one full", async () => {
+    const event = await adminMadeLiveEvent();
+    for (let i = 1; i < MAX_EVENT_EXTRA_PHOTOS; i++) expect((await add(event.eventId, testPng(i))).status).toBe(200);
+    const addOn = (conn: postgres.Sql, n: number) =>
+      conn.unsafe(`select private.admin_add_event_photo($1, $2, 'image/png', $3::bytea, null) as result`, [
+        event.eventId,
+        admin.userId,
+        Buffer.from(testPng(n)),
+      ]);
+    const [one, two] = [postgres(serverUrl!, { max: 1, onnotice: () => {} }), postgres(serverUrl!, { max: 1, onnotice: () => {} })];
+    try {
+      const [{ pid }] = await two.unsafe("select pg_backend_pid() as pid");
+      await one.unsafe("begin");
+      expect((await addOn(one, 101))[0].result).toBe("added");
+      const second = addOn(two, 102).execute();
+      for (let i = 0; ; i++) {
+        const [row] = await api.db.query<{ wait_event_type: string | null }>(
+          `select wait_event_type from pg_stat_activity where pid = $1`,
+          [pid],
+        );
+        if (row?.wait_event_type === "Lock") break;
+        if (i > 200) throw new Error("never blocked");
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      await one.unsafe("commit");
+      expect((await second)[0].result).toBe("full");
+    } finally {
+      await one.end();
+      await two.end();
+    }
+    expect((await read(event.eventId)).extraPhotos).toHaveLength(MAX_EVENT_EXTRA_PHOTOS);
   });
 });
