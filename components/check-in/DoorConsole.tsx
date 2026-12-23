@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { NotApprovedOrganiser } from "@/components/analytics/AnalyticsGate";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { EmptyState } from "@/components/ui/Section";
+import { EmptyState, Notice } from "@/components/ui/Section";
+import { useMinuteNow } from "@/components/ui/useMinuteNow";
 import { undoCheckIn } from "@/lib/api/check-ins";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import type { CheckInResult } from "@/lib/api/types";
 import { resultAnnouncement, toneOf, type DoorResult, type UndoTarget } from "@/lib/check-in/door-copy";
 import { canVibrate, DoorSound, vibrateFor } from "@/lib/check-in/feedback";
+import { FEW_SCANNED_MEANS, fewScannedAtDoor, fewScannedNotice } from "@/lib/check-in/low-scans";
 import { eventZone } from "@/lib/format";
 import { withNext } from "@/lib/safe-next-path";
 import { CheckInCounters, CheckInTitle } from "./CheckInHeader";
@@ -38,6 +40,8 @@ export function checkInPath(eventId: string): string {
 }
 
 type FocusTarget = "stop" | "start" | "state-heading" | "recent-heading" | null;
+
+const CAMERA_ON = "Camera on. Hold the ticket’s QR code inside the frame.";
 
 /**
  * The door scanner once the viewer is an approved organiser
@@ -133,21 +137,32 @@ export default function DoorConsole({
     }
     setUndoTarget(null);
   }
-  const camera = useCamera({ videoRef, slotRef, onDecode: scan.submitDecoded, accepting: scan.acceptingDecodes });
+  const camera = useCamera({
+    videoRef,
+    slotRef,
+    onDecode: scan.submitDecoded,
+    accepting: scan.acceptingDecodes,
+    covered: scan.display.kind !== "none",
+  });
 
   // A camera problem is announced politely (focus alone only reads its heading, and "No camera found" has no
   // button to land on). If the control that had focus went with the old state (Stop camera when the scanner
   // fails while live), focus goes to the problem's heading rather than the page.
+  // The scanner restarting itself after a stall is said too, and focus follows its controls the same way.
   const previousCameraState = useRef(camera.state);
+  const restarting = useRef(false);
   useEffect(() => {
     const before = previousCameraState.current;
     previousCameraState.current = camera.state;
     if (before === camera.state) return;
+    const restarted = restarting.current && camera.state === "live";
+    restarting.current = before === "live" && camera.state === "starting";
     const problem = cameraProblemAnnouncement(camera.state);
-    if (!problem) return;
-    announcePolite(problem);
+    if (!problem && !restarting.current && !restarted) return;
+    announcePolite(problem ?? (restarted ? CAMERA_ON : "The camera stopped. Starting it again…"));
     const active = document.activeElement;
-    if (!pendingFocus.current && (active === null || active === document.body)) pendingFocus.current = "state-heading";
+    if (pendingFocus.current || (active !== null && active !== document.body)) return;
+    pendingFocus.current = problem ? "state-heading" : restarted ? "stop" : "start";
   }, [announcePolite, camera.state]);
 
   // "Checking…" (shown once a request takes over 250ms) is said politely; the result follows assertively.
@@ -155,6 +170,13 @@ export default function DoorConsole({
   useEffect(() => {
     if (checkingShown) announcePolite("Checking…");
   }, [announcePolite, checkingShown]);
+
+  const counts = summary.summary;
+  const now = useMinuteNow();
+  const fewScanned = counts !== null && now !== null && fewScannedAtDoor(counts, counts.event, now);
+  useEffect(() => {
+    if (fewScanned) announcePolite(`Few tickets are checked in. ${FEW_SCANNED_MEANS}`);
+  }, [announcePolite, fewScanned]);
 
   // Moves focus only where §5.A13 says: Start ↔ Stop, error headings, the Recent scans heading after an undo.
   useEffect(() => {
@@ -194,7 +216,7 @@ export default function DoorConsole({
     const next = await camera.start();
     if (next === "live") {
       pendingFocus.current = "stop";
-      announcePolite("Camera on. Hold the ticket’s QR code inside the frame.");
+      announcePolite(CAMERA_ON);
     } else if (next === "paused") {
       pendingFocus.current = "start";
     } else {
@@ -278,6 +300,11 @@ export default function DoorConsole({
         <div className="md:mt-6 md:grid md:grid-cols-12 md:grid-rows-[auto_auto_1fr] md:gap-x-8 md:gap-y-8">
           <div className="mt-3 md:col-span-5 md:col-start-8 md:row-start-1 md:mt-0">
             <CheckInCounters summary={data} updatedAt={summary.updatedAt} refreshFailed={summary.refreshFailed} />
+            {fewScanned && (
+              <div className="mt-3">
+                <Notice>{fewScannedNotice(counts)}</Notice>
+              </div>
+            )}
           </div>
           <div className="mt-4 flex flex-col gap-4 md:col-span-7 md:col-start-1 md:row-span-2 md:row-start-1 md:mt-0">
             <Scanner

@@ -282,6 +282,10 @@ Same order as phones. The viewfinder stays 4:3 (528×396).
   - Counts use `formatCount` (never abbreviated).
   - **No sales:** "0" and "of 0 checked in", no "to come"; under `sm` the muted line is "Capacity 300". Under the
     bar, `text-sm text-muted`: "No tickets have been sold for this event yet."
+- **Few tickets checked in** (`lib/check-in/low-scans.ts`): a `Notice` under the counters (`mt-3`), from 30 minutes
+  after the start until the end, when at least 20 tickets are sold and under 10% are checked in: "Only 2 of 140
+  tickets are checked in. If people are already inside, their tickets weren't scanned." It doesn't block the scanner.
+  Said politely once as it appears, without the numbers.
 - **Polite announcement:** a visually hidden `aria-live="polite" aria-atomic="true"` region. It's set to "129 of
   240 checked in." only when `checkedIn` changes, debounced 1500ms, and never on page load.
 
@@ -303,6 +307,14 @@ clipping.
 - Keep the screen awake with `navigator.wakeLock.request("screen")` while live. Release it on stop or when the page
   is hidden, and fail silently.
 - When the page is hidden, stop the stream and go to Paused.
+- **Never look live when it can't scan** (`lib/check-in/camera-watch.ts`, limits in `lib/check-in/timing.ts`). While
+  live, the camera is checked every second. It has stopped if its track ended, if it gave no moving picture for 8s
+  (muted, paused, frozen or never started; not counted while the slot is off screen or under a result), or if one
+  decode has been running for 15s. Time is counted in checks, so a slow phone whose reader blocks the page isn't
+  mistaken for a stopped one. The scanner then restarts itself (Starting, then Live), at most once in two minutes;
+  if that fails, or it stops again sooner, it shows Stopped by itself.
+- Starting ends too: 30s for the camera to answer (Didn't start), 5s for the browser's own reader to say what it
+  reads (then ours is used), 45s for ours to load (Scanner failed to load).
 
 **States.** Each one fills the slot: `bg-surface p-4 sm:p-6 flex flex-col justify-center gap-3`, text left-aligned
 and `max-w-sm`.
@@ -319,12 +331,15 @@ and `max-w-sm`.
 | Unsupported (no `mediaDevices.getUserMedia`, typical of in-app browsers) | h2 + body | h2 "This browser can't use the camera here". Body "Open this page in Safari (iPhone) or Chrome (Android), or type codes below." | — |
 | No camera (`NotFoundError`, `OverconstrainedError`) | h2 + body | h2 "No camera found". Body "Type codes below." | Moves to the h2 (there's no button to land on) |
 | Camera busy (`NotReadableError`) | h2 + body + button | h2 "The camera is in use". Body "Close any other app using the camera, then try again." Button "Try again" | Moves to the h2 |
+| Didn't start (no answer from the camera in 30s) | h2 with the `alert` icon + body + button | h2 "The camera didn't start". Body "If your browser is asking to use the camera, tap Allow, then try again. Or type codes below." Button "Try again" | Moves to the h2 |
+| Stopped by itself (see "Never look live" above) | h2 with the `alert` icon + body + button | h2 "The scanner stopped". Body "Tickets aren't being scanned. Resume the camera, or type codes below. If it stops again, reload this page." Button "Resume camera" | Moves to the h2, if focus was on a control that went |
 | Scanner failed to load (polyfill import or WASM error) | h2 + body + button | h2 "The scanner couldn't load". Body "Check your connection and try again, or type codes below." Button "Try again" | Moves to the h2 |
 
 The Insecure and Unsupported checks run on mount, so those states replace Idle and Start is never offered.
 
-Every state reached by a failed start (blocked, no camera, in use, failed to load) is also said politely as
-"{h2}. {body}", because focus on the heading alone reads only the heading.
+Every state reached by a failed start (blocked, no camera, in use, didn't start, failed to load), and Stopped by
+itself, is also said politely as "{h2}. {body}", because focus on the heading alone reads only the heading. A restart
+by the scanner says "The camera stopped. Starting it again…", then the Live status.
 
 **Live controls:** `absolute bottom-2 right-2 flex gap-2`, each `Button size="sm" variant="outline"` with
 `min-h-11 bg-background`. The reticle is sized to stay clear of them (§4).
@@ -490,7 +505,8 @@ focus in the input.
 | · 400 or 413 | "… This scan couldn't be sent. Type the code instead." |
 | · unknown outcome | "… Reload the page, then check the code again." |
 
-- **Polite:** counters (§5.A2), camera on and off, "Back online.", and undo outcomes (§5.A10).
+- **Polite:** counters and few tickets checked in (§5.A2), camera on, off, restarting and problems (§5.A3),
+  "Back online.", and undo outcomes (§5.A10).
 - **Assertive is reserved for results.** Field errors use `aria-describedby`, plus focus that is already in the
   field.
 

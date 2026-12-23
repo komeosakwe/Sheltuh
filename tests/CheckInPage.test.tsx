@@ -298,6 +298,38 @@ describe("header and counters", () => {
   });
 });
 
+describe("few tickets checked in", () => {
+  const NOTICE = "Only 2 of 140 tickets are checked in. If people are already inside, their tickets weren’t scanned.";
+  // The fixture's event started almost two hours before NOW.
+  const few = { checkedIn: 2, ticketsSold: 140 };
+
+  it("says so, once out loud, with the scanner and typing still there", async () => {
+    api.getCheckInSummary.mockResolvedValue(summary(few));
+    await renderPage();
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+    await nextFrame();
+    expect(statusAnnouncer()).toHaveTextContent(
+      "Few tickets are checked in. If people are already inside, their tickets weren’t scanned.",
+    );
+    expect(screen.getByRole("button", { name: "Start camera" })).toBeEnabled();
+    expect(input()).toBeEnabled();
+  });
+
+  it("appears 30 minutes after the start, on its own", async () => {
+    const startsAt = new Date(NOW.getTime() - 28 * 60_000).toISOString();
+    api.getCheckInSummary.mockResolvedValue(summary({ ...few, event: { ...summary().event, startsAt } }));
+    await renderPage();
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    await advance(2 * 60_000);
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+  });
+
+  it("not once enough are checked in", async () => {
+    await renderPage();
+    expect(screen.queryByText(/weren’t scanned/)).toBeNull();
+  });
+});
+
 describe("manual entry", () => {
   it.each([
     ["7kqm2hxd", "a bare code without the hyphen"],
