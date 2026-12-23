@@ -1540,7 +1540,8 @@ recorded in `private.payment_exceptions` and listed by
 ones): a refund Stripe reports `failed`, `canceled` or `requires_action`
 (`urgent` when its order was already voided: the buyer has neither tickets
 nor their money), a partial refund, an automatic refund the app couldn't
-request, or a payment whose amount or currency wasn't the order's
+request, a card dispute (`payment_dispute`: always `urgent`; it resolves
+itself if it's won), or a payment whose amount or currency wasn't the order's
 (`amount_mismatch`, below: always `urgent`; its payment is refunded
 automatically as it opens). Details include the order's total and its
 Support Sheltüh amount (`supportCents`), for splitting a refund. Each new one emails an ops alert to `OPS_ALERT_EMAIL` (at most 20 a

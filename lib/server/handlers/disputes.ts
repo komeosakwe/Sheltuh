@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { PG_UNDEFINED_FUNCTION, pgErrorCode } from "../db";
 import type { Deps } from "../deps";
 import { reportOpsNotice } from "../monitoring";
 import { emailOpsNotice } from "../ops-notice";
@@ -10,8 +11,9 @@ import { emailWeekdayTime } from "../ticket-email";
  * Card disputes (docs/architecture.md, "Payment checks and alerts"): a buyer
  * asked their bank for the money back. They're answered in Stripe's
  * dashboard, by a date the bank sets, so the admins are emailed when one
- * opens and when it's decided. Nothing else happens: the order stays as it
- * is, its tickets work, and nothing is refunded or taken from the organiser.
+ * opens and when it's decided, and it's listed with the payment exceptions
+ * until then. Nothing else happens: the order stays as it is, its tickets
+ * work, and nothing is refunded or taken from the organiser.
  */
 
 export type DisputeEventType = "charge.dispute.created" | "charge.dispute.closed";
@@ -20,8 +22,13 @@ export function isDisputeEvent(type: string): type is DisputeEventType {
   return type === "charge.dispute.created" || type === "charge.dispute.closed";
 }
 
-/** Stripe's own short codes only (a reason, a status): anything else isn't repeated. */
-const code = (value: unknown) => (typeof value === "string" && /^[a-z_]{1,40}$/.test(value) ? value.replaceAll("_", " ") : undefined);
+/** Stripe's own short codes only (a reason, a status): anything else isn't repeated or stored. */
+const shortCode = (value: unknown) => (typeof value === "string" && /^[a-z_]{1,40}$/.test(value) ? value : undefined);
+const code = (value: unknown) => shortCode(value)?.replaceAll("_", " ");
+
+/** Closed without costing us the payment: won, or an inquiry that never became a dispute. */
+const wasWon = (event: Stripe.Event, dispute: Stripe.Dispute) =>
+  event.type === "charge.dispute.closed" && (dispute.status === "won" || dispute.status === "warning_closed");
 
 /** How long a delivery that was emailed is remembered: Stripe's repeats of it send nothing more. */
 const REMEMBER = "3 days";
@@ -37,9 +44,38 @@ async function disputedOrder(deps: Deps, dispute: Stripe.Dispute): Promise<{ id:
   return order;
 }
 
+/**
+ * Keeps the dispute as a `payment_dispute` exception: open until it's won or
+ * an admin resolves it. Safe to repeat, and an older event changes nothing.
+ * Without 20261226000000_payment_disputes.sql only the email is sent.
+ */
+async function recordDispute(deps: Deps, event: Stripe.Event, dispute: Stripe.Dispute, order: { id: string; status: string }) {
+  const paymentIntentId = typeof dispute.payment_intent === "string" ? dispute.payment_intent : dispute.payment_intent?.id;
+  const details = {
+    disputeStatus: shortCode(dispute.status),
+    disputeReason: shortCode(dispute.reason),
+    disputeAmountCents: dispute.amount,
+    currency: shortCode(dispute.currency),
+    orderStatus: order.status,
+  };
+  try {
+    await deps.db.query(`select private.record_payment_dispute($1, $2, $3, $4, $5, $6, $7::text::jsonb) as result`, [
+      order.id,
+      paymentIntentId ?? null,
+      dispute.id,
+      event.id,
+      new Date(event.created * 1000).toISOString(),
+      wasWon(event, dispute),
+      JSON.stringify(details),
+    ]);
+  } catch (err) {
+    if (pgErrorCode(err) !== PG_UNDEFINED_FUNCTION) throw err;
+  }
+}
+
 function disputeNotice(event: Stripe.Event, dispute: Stripe.Dispute, order: { id: string; status: string } | undefined): OpsNotice {
   const closed = event.type === "charge.dispute.closed";
-  const won = closed && (dispute.status === "won" || dispute.status === "warning_closed");
+  const won = wasWon(event, dispute);
   const dueBy = dispute.evidence_details?.due_by;
   const reason = code(dispute.reason);
   const status = code(dispute.status);
@@ -73,6 +109,7 @@ function disputeNotice(event: Stripe.Event, dispute: Stripe.Dispute, order: { id
       : [
           "The order isn't changed: its tickets still work. If the event hasn't happened, tell the organiser.",
           "To recover the organiser's share, see docs/supabase-setup.md, \"Lost dispute\".",
+          "When that's settled, resolve its payment exception with a note.",
         ],
   };
 }
@@ -86,6 +123,7 @@ function disputeNotice(event: Stripe.Event, dispute: Stripe.Dispute, order: { id
 export async function handleDispute(deps: Deps, event: Stripe.Event): Promise<void> {
   const dispute = event.data.object as Stripe.Dispute;
   const order = await disputedOrder(deps, dispute);
+  if (order) await recordDispute(deps, event, dispute, order);
   const notice = disputeNotice(event, dispute, order);
   const bucket = `dispute:${event.id}`.slice(0, 64);
   const [{ allowed }] = await deps.db.query<{ allowed: boolean }>(

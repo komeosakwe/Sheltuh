@@ -755,6 +755,11 @@ describe("Data API lock-out", () => {
     expect(policies.n).toBe(0);
   });
 
+  it("the dispute record function pins search_path and isn't client-executable", async () => {
+    const names = ["record_payment_dispute"];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+  });
+
   it("the email outbox health function exists, pins search_path and isn't client-executable; cron_runs has no policies", async () => {
     expect(await privateFunctions(["email_outbox_health"])).toEqual(locked(["email_outbox_health"]));
     const [policies] = await db.query<{ n: number }>(

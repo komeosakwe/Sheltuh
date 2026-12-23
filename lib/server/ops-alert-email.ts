@@ -57,6 +57,7 @@ const TITLES: Record<PaymentExceptionKind, string> = {
   amount_mismatch: "Payment amount mismatch",
   transfer_failed: "Organiser payout failed",
   transfer_reversal_required: "Transfer to reverse",
+  payment_dispute: "Payment disputed",
 };
 
 const ACTIONS: Record<PaymentExceptionKind, string> = {
@@ -92,6 +93,9 @@ const ACTIONS: Record<PaymentExceptionKind, string> = {
     "have been made (a request whose answer was lost): the payout is held and nothing was cancelled. Cancel it in " +
     "the admin transfers list: the app asks Stripe first, and if Stripe has the transfer it is recorded as sent and " +
     "this exception becomes a reversal to do; if Stripe has none the payout is cancelled and this exception resolves.",
+  payment_dispute:
+    "A buyer's bank disputed this payment. Answer it in the Stripe dashboard (Payments, Disputes) by its date. The order " +
+    "isn't changed. It resolves itself if it's won; if it's lost, settle it with the organiser, then resolve it with a note.",
 };
 
 const URGENT: Partial<Record<PaymentExceptionKind, string>> = {
@@ -99,6 +103,7 @@ const URGENT: Partial<Record<PaymentExceptionKind, string>> = {
   amount_mismatch: "URGENT: a payment didn't match its order. Check it, and its automatic refund, in Stripe.",
   transfer_reversal_required:
     "URGENT: an organiser holds money they shouldn't (a refunded order, or a cancelled payout that was sent anyway). Reverse the transfer in the Stripe dashboard.",
+  payment_dispute: "URGENT: a payment is disputed. It's lost unless it's answered in Stripe by its date.",
 };
 
 function dollars(cents: number): string {

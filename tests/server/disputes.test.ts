@@ -1,5 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { stripeWebhook } from "@/lib/server/handlers/orders";
+import { adminListPaymentExceptions, adminResolvePaymentException } from "@/lib/server/handlers/payment-exceptions";
+import type { AdminPaymentException } from "@/lib/api/types";
 import { orderReference } from "@/lib/server/order-reference";
 import { OPS_ALERT_EMAIL, stripeWebhookRequest, TestApi } from "./helpers/api";
 import { approvedOrganiser, enablePayouts, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
@@ -11,6 +13,7 @@ import { createTestDb } from "./helpers/test-db";
 let api: TestApi;
 let reset: () => Promise<void>;
 let orderId: string;
+let adminToken: string;
 
 beforeAll(async () => {
   const testDb = await createTestDb();
@@ -23,6 +26,7 @@ beforeEach(async () => {
   api = new TestApi(api.db);
   for (const level of ["info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
   const admin = await signUpAdmin(api);
+  adminToken = admin.token;
   const organiser = await approvedOrganiser(api, admin);
   await enablePayouts(api, organiser.organiserId);
   const event = await publishedEvent(api, organiser, admin);
@@ -34,12 +38,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function dispute(type: "created" | "closed", overrides: Record<string, unknown> = {}, id = `evt_dispute_${type}`) {
+function dispute(
+  type: "created" | "closed",
+  overrides: Record<string, unknown> = {},
+  id = `evt_dispute_${type}`,
+  ageSeconds = type === "created" ? 0 : 60,
+) {
   return api.send(
     stripeWebhook,
     stripeWebhookRequest({
       id,
       type: `charge.dispute.${type}`,
+      created: Math.floor(Date.now() / 1000) + ageSeconds,
       data: {
         object: {
           id: "du_1",
@@ -105,5 +115,65 @@ describe("charge.dispute.*", () => {
     expect((await dispute("created", {}, "evt_dispute_quiet")).status).toBe(200);
     expect(emails()).toHaveLength(1);
     expect(vi.mocked(console.error).mock.calls.flat().join("\n")).toContain("OPS_ALERT_EMAIL isn't set");
+  });
+});
+
+describe("on record (payment_dispute exceptions)", () => {
+  const list = async (status: "open" | "resolved") =>
+    (await api.call(adminListPaymentExceptions, { token: adminToken, query: { status } })).body
+      .items as AdminPaymentException[];
+
+  it("open while it's undecided, with Stripe's codes only; resolved by itself when won; a late or repeated event changes nothing", async () => {
+    await dispute("created");
+    await dispute("created", {}, "evt_dispute_again");
+    expect(await list("open")).toEqual([
+      expect.objectContaining({
+        kind: "payment_dispute",
+        urgent: true,
+        orderReference: orderReference(orderId),
+        paymentIntentId: "pi_disputed",
+        details: { disputeStatus: "needs_response", disputeReason: "fraudulent", disputeAmountCents: 3230, currency: "aud", orderStatus: "paid" },
+      }),
+    ]);
+    await dispute("closed", { status: "won" });
+    await dispute("created", {}, "evt_dispute_late", -60);
+    expect(await list("open")).toEqual([]);
+    expect(await list("resolved")).toEqual([expect.objectContaining({ resolution: "auto", details: expect.objectContaining({ disputeStatus: "won" }) })]);
+    const jobs = await api.db.query(`select 1 from private.email_outbox where kind = 'ops_alert'`);
+    expect(jobs).toEqual([]);
+    await unchanged();
+  });
+
+  it("won before we heard it was opened: the earlier event, delivered late, doesn't open it", async () => {
+    await dispute("closed", { status: "won" });
+    await dispute("created");
+    expect(await list("open")).toEqual([]);
+    expect(await list("resolved")).toHaveLength(1);
+  });
+
+  it("lost: stays open until an admin resolves it, and then stays resolved", async () => {
+    await dispute("created");
+    await dispute("closed", { status: "lost" });
+    const [open] = await list("open");
+    expect(open.details.disputeStatus).toBe("lost");
+    const resolved = await api.call(adminResolvePaymentException, {
+      token: adminToken,
+      params: { exceptionId: open.exceptionId },
+      body: { note: "Settled with the organiser." },
+    });
+    expect(resolved.status).toBe(200);
+    await dispute("closed", { status: "lost" }, "evt_dispute_lost_again", 120);
+    expect(await list("open")).toEqual([]);
+  });
+
+  it("before the migration: the email still goes and the webhook is acknowledged", async () => {
+    await api.db.query(`alter function private.record_payment_dispute(text, text, text, text, timestamptz, boolean, jsonb) rename to not_there_yet`);
+    try {
+      expect((await dispute("created")).status).toBe(200);
+      expect(emails()).toHaveLength(1);
+      expect(await list("open")).toEqual([]);
+    } finally {
+      await api.db.query(`alter function private.not_there_yet(text, text, text, text, timestamptz, boolean, jsonb) rename to record_payment_dispute`);
+    }
   });
 });

@@ -356,6 +356,10 @@ select version, file, coalesce(applied, false) as applied
       and to_regclass('public.event_moderation_log_edited_idx') is not null),
     ('20261219000400', 'live_edit_log_digest',
       exists (select 1 from fn where proname = 'live_edit_log_value')
-      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%'))
+      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%')),
+    ('20261226000000', 'payment_disputes',
+      exists (select 1 from fn where proname = 'record_payment_dispute')
+      and exists (select 1 from pg_constraint where conname = 'payment_exceptions_kind_check'
+                   and pg_get_constraintdef(oid) like '%payment_dispute%'))
   ) as m(version, file, applied)
  order by version;
