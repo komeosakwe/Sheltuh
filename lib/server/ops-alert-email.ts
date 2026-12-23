@@ -127,7 +127,9 @@ const UNSETTLED: Record<string, { title: string; action: string }> = {
     action:
       "Stripe says this order's checkout was completed, but its webhook event never settled the order and the payment " +
       "couldn't be checked or settled without it: no tickets were issued. Look the payment up in the Stripe dashboard. If it " +
-      "stands, resend its event (Developers, Webhooks); if not, refund the rest there. Then resolve the exception with a note. " +
+      "stands, resend its event (Developers, Webhooks); if not, refund the rest there. Refund it only in the Stripe dashboard, " +
+      "never by bank transfer or cash: Sheltüh can't see those, and the order may still settle by itself, which closes this " +
+      "exception. Otherwise resolve it with a note. " +
       RESOLVING_ENDS_REFUNDS,
   },
 };

@@ -6,6 +6,7 @@ import { redactForLog } from "../email-address";
 import { emailOpsNoticeOnce } from "../ops-notice";
 import { orderReference } from "../order-reference";
 import {
+  closeUncheckedPayments,
   findUnreportedPayment,
   flagRefundForPerson,
   flagUnsettledPayment,
@@ -30,15 +31,16 @@ export const RECOVERY_STRIPE_REQUEST = { timeout: 10_000, maxNetworkRetries: 0 }
 /**
  * An automatic refund that never got through to Stripe is tried again from an
  * hour after its order was made (its webhook event has its own retries until
- * then) for a week, once an hour, and flagged for a person after a day.
+ * then), once an hour, and flagged for a person after a day. For longer than
+ * UNREPORTED_PAYMENT lasts: an order settled on its last day may be owed one.
  */
-export const STUCK_REFUND = { from: "1 hour", until: "7 days", flagAfter: "24 hours", every: "1 hour" } as const;
+export const STUCK_REFUND = { from: "1 hour", until: "16 days", flagAfter: "24 hours", every: "1 hour" } as const;
 
 /**
  * Orders owed a refund that Stripe has no record of (no refund id) and nobody
  * has been told about: charged but not fulfillable, or paid after they had
  * failed. An exception about anything else, or another payment, doesn't stop
- * it; one a person has resolved for this payment does, as it stops the
+ * it; one an admin has resolved for this payment does, as it stops the
  * refund itself (settledByPerson, ./orders.ts). At most hourly (a scan of `orders`: such an order is rare, so it
  * has no index of its own).
  */
@@ -61,7 +63,7 @@ export async function retryStuckRefunds(deps: Deps, deadline: number): Promise<n
         and not exists (select 1 from private.payment_exceptions e
                          where e.order_id = o.id and e.kind = 'manual_refund_required'
                            and (e.details ->> 'reason' in ('refund_refused', 'refund_unconfirmed', 'refund_not_repeated')
-                                or (e.status = 'resolved'
+                                or (e.resolution = 'admin'
                                     and (e.payment_intent_id is null or e.payment_intent_id = o.stripe_payment_intent_id))))
       order by o.created_at, o.id
       limit $4`,
@@ -103,8 +105,9 @@ export const UNREPORTED_PAYMENT = {
  * the webhook would have (findUnreportedPayment): tickets issued, or refunded
  * when they can't be. One whose event has ended, or whose payment is disputed
  * or can't be judged, is only flagged for a person; those already flagged are
- * looked at last (a refund made in Stripe since settles them). So is one that
- * keeps failing here for a day.
+ * looked at last (a refund made in Stripe since settles them) and left out of
+ * the email. So is one that keeps failing here for a day; that flag closes
+ * once the order has settled, here or by its event (closeUncheckedPayments).
  *
  * The run can be cut off at any point, so what tells people comes first: a
  * flag is stored with its alert, and the email about the others is sent
@@ -114,15 +117,16 @@ export const UNREPORTED_PAYMENT = {
  * order that wasn't reached gives its turn back, so the next run has it.
  */
 export async function settleUnreportedPayments(deps: Deps, deadline: number): Promise<number> {
-  const orders = await deps.db.query<{ id: string; intent: string | null; overdue: boolean }>(
+  await closeUncheckedPayments(deps);
+  const orders = await deps.db.query<{ id: string; intent: string | null; overdue: boolean; flagged: boolean }>(
     `select o.id, o.created_at < now() - $3::interval as overdue,
+            exists (select 1 from private.payment_exceptions e where e.order_id = o.id and e.kind = 'manual_refund_required') as flagged,
             case when starts_with(o.stripe_checkout_session_id, 'pi_') then o.stripe_checkout_session_id end as intent
        from private.checkout_expiry_checks c
        join public.orders o on o.id = c.order_id
       where c.last_outcome = 'complete' and c.next_check_at is null and o.status = 'pending'
         and o.created_at between now() - $2::interval and now() - $1::interval
-      order by exists (select 1 from private.payment_exceptions e where e.order_id = o.id and e.kind = 'manual_refund_required'),
-               o.created_at, o.id
+      order by flagged, o.created_at, o.id
       limit 50`,
     [UNREPORTED_PAYMENT.from, UNREPORTED_PAYMENT.until, UNREPORTED_PAYMENT.flagAfter],
   );
@@ -148,23 +152,26 @@ export async function settleUnreportedPayments(deps: Deps, deadline: number): Pr
       await flagIfOverdue(order);
     }
   }
-  if (paid.length === 0) return 0;
-  try {
-    const sent = emailOpsNoticeOnce(deps, "unreported-payment", "1 hour", {
-      title: "Paid orders weren't confirmed by Stripe's webhook",
-      lead: "Stripe has these payments, but their webhook event didn't settle the order. They're settled next, without it, unless one turns out to need a person (that's a separate email).",
-      facts: paid.map(({ order }) => `Order: ${orderReference(order.id)}`),
-      todo: [
-        "Check each order: its tickets are issued, or it's refunded if they couldn't be.",
-        "In Stripe, Developers, Webhooks: check that the endpoint is enabled and see why its deliveries failed.",
-        "This is sent at most once an hour: later orders are in the log.",
-      ],
-      raisedAt: new Date(),
-    });
-    await within(ALERT_WAIT_MS, sent);
-  } catch (err) {
-    // The buyers' tickets matter more than the email; the next order found this way sends it.
-    console.error("The alert about unreported payments wasn't emailed:", redactForLog(err instanceof Error ? err.message : "unknown error"));
+  // Those a person has been told about already aren't news every hour.
+  const news = paid.filter(({ order }) => !order.flagged);
+  if (news.length > 0) {
+    try {
+      const sent = emailOpsNoticeOnce(deps, "unreported-payment", "1 hour", {
+        title: "Paid orders weren't confirmed by Stripe's webhook",
+        lead: "Stripe has these payments, but their webhook event didn't settle the order. They're settled next, without it, unless one turns out to need a person (that's a separate email).",
+        facts: news.map(({ order }) => `Order: ${orderReference(order.id)}`),
+        todo: [
+          "Check each order: its tickets are issued, or it's refunded if they couldn't be.",
+          "In Stripe, Developers, Webhooks: check that the endpoint is enabled and see why its deliveries failed.",
+          "This is sent at most once an hour: later orders are in the log.",
+        ],
+        raisedAt: new Date(),
+      });
+      await within(ALERT_WAIT_MS, sent);
+    } catch (err) {
+      // The buyers' tickets matter more than the email; the next order found this way sends it.
+      console.error("The alert about unreported payments wasn't emailed:", redactForLog(err instanceof Error ? err.message : "unknown error"));
+    }
   }
   let settled = 0;
   for (const [i, { order, settle }] of paid.entries()) {
