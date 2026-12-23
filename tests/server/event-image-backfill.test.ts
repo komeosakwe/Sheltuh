@@ -230,13 +230,12 @@ function expectNoLeak(bytes: Buffer) {
 }
 
 async function imageUrl(eventId: string): Promise<string | undefined> {
-  const res = await runHandler(
-    getEventImage,
-    new Request(`${SITE_URL}/api/test`, { headers: { authorization: `Bearer ${organiser.token}` } }),
-    { eventId },
-    api.deps,
-  );
-  return res.headers.get("etag") ?? undefined;
+  const read = (url: string) =>
+    runHandler(getEventImage, new Request(url, { headers: { authorization: `Bearer ${organiser.token}` } }), { eventId }, api.deps);
+  const res = await read(`${SITE_URL}/api/test`);
+  // A published event's photo is served at its current version: no `v` is sent there.
+  const current = res.status === 307 ? await read(res.headers.get("location")!) : res;
+  return current.headers.get("etag") ?? undefined;
 }
 
 async function moderationLogCount(): Promise<number> {

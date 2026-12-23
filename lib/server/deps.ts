@@ -11,7 +11,7 @@ import { createSmtpSender, type SendEmail } from "./email";
 import { isPlainEmailAddress, redactForLog } from "./email-address";
 import { createMailDomainLookup, type MailDomainAnswer } from "./mail-domain";
 import { createPlaces, type Places } from "./places";
-import { matchingPublishableKey } from "./stripe-keys";
+import { matchingPublishableKey, stripeSecretKeyMode, testPaymentsAllowed, type StripeMode } from "./stripe-keys";
 import {
   appleWalletGetter,
   googleWalletConfigFromEnv,
@@ -30,6 +30,8 @@ export interface Deps {
   verifyAccessToken: VerifyAccessToken;
   stripe(): Stripe;
   stripeWebhookSecret(): string;
+  /** The signing secret of the endpoint for connected accounts' events (hosts' payout status); undefined when there isn't one. */
+  stripeConnectWebhookSecret(): string | undefined;
   /**
    * The Stripe publishable key the payment page mounts Stripe's form with,
    * or undefined when it's unset or its mode (test or live) isn't the secret
@@ -37,6 +39,10 @@ export interface Deps {
    * before anything is written when it's undefined.
    */
   stripePublishableKey(): string | undefined;
+  /** STRIPE_SECRET_KEY's mode; undefined when it can't be told. The webhook settles only events of this mode. */
+  stripeKeyMode(): StripeMode | undefined;
+  /** Whether Stripe test payments count here: not on Vercel's Production, unless STRIPE_ALLOW_TEST_MODE=1 (./stripe-keys.ts). */
+  testPaymentsAllowed(): boolean;
   /** Public origin of this app, for Stripe redirect URLs, e.g. https://sheltuh.com.au */
   siteUrl(): string;
   /** Transactional email (ticket delivery). Throws if SMTP isn't configured. */
@@ -214,10 +220,19 @@ export function getDeps(): Deps {
       return stripe;
     },
     stripeWebhookSecret: () => requireEnv("STRIPE_WEBHOOK_SECRET"),
+    stripeConnectWebhookSecret: () => process.env.STRIPE_CONNECT_WEBHOOK_SECRET || undefined,
     // A literal process.env.NEXT_PUBLIC_… reference: Next inlines it at build time, so the server checks the
     // same value the browser's bundle was built with.
-    stripePublishableKey: () =>
-      matchingPublishableKey(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY, process.env.STRIPE_SECRET_KEY),
+    stripePublishableKey: () => {
+      if (stripeSecretKeyMode(process.env.STRIPE_SECRET_KEY) === "test" && !testPaymentsAllowed(process.env)) {
+        // Its payments wouldn't be fulfilled (stripeWebhook), so none is started.
+        console.error("Card payments are off: STRIPE_SECRET_KEY is a test key on the production deployment.");
+        return undefined;
+      }
+      return matchingPublishableKey(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY, process.env.STRIPE_SECRET_KEY);
+    },
+    stripeKeyMode: () => stripeSecretKeyMode(process.env.STRIPE_SECRET_KEY),
+    testPaymentsAllowed: () => testPaymentsAllowed(process.env),
     siteUrl: () => requireEnv("NEXT_PUBLIC_SITE_URL").replace(/\/+$/, ""),
     // Without SMTP, sending fails (and is logged) rather than silently
     // succeeding, so the order's tickets_emailed_at stays null.

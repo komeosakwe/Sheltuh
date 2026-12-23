@@ -67,7 +67,8 @@ const ACTIONS: Record<PaymentExceptionKind, string> = {
     "The order stays paid and its tickets stay valid. Decide whether to refund the rest in the Stripe " +
     "dashboard (that voids the order), then resolve the exception with a note.",
   manual_refund_required:
-    "The automatic refund couldn't be requested. Refund the payment in the Stripe dashboard, " +
+    "The automatic refund couldn't be made: it couldn't be requested, Stripe refused it, or it hadn't gone through " +
+    "after a day. Check the payment in the Stripe dashboard, refund it there if it hasn't been, " +
     "then resolve the exception with a note.",
   amount_mismatch:
     "Stripe charged a different amount or currency from the order's total, so no tickets were issued, the " +
@@ -110,7 +111,7 @@ function dollars(cents: number): string {
  * zero-decimal amount isn't divided by 100. A code Intl can't format: the
  * raw minor units.
  */
-function minorUnits(amount: number, currency: string): string {
+export function minorUnits(amount: number, currency: string): string {
   const code = currency.toUpperCase();
   try {
     const digits = new Intl.NumberFormat("en-AU", { style: "currency", currency: code }).resolvedOptions().maximumFractionDigits ?? 2;
@@ -320,4 +321,45 @@ export function buildCheckoutSurgeAlertEmail(to: string, alert: CheckoutSurgeAle
     siteUrl,
   });
   return { to, subject, text, html, inlineImages: [ticketWordmarkImage()] };
+}
+
+/**
+ * A one-off alert about the payment set-up or a payment, with no payment
+ * exception behind it (lib/server/ops-notice.ts). As thin as the others:
+ * short order references, amounts and Stripe's own ids; never a buyer.
+ */
+export interface OpsNotice {
+  /** A fixed title: also the log line and the Sentry issue. */
+  title: string;
+  /** One sentence under the heading. */
+  lead: string;
+  /** "Label: value" lines. */
+  facts: string[];
+  /** What to do, a line each. */
+  todo: string[];
+  stripeEventId?: string;
+  raisedAt: Date;
+}
+
+export function buildOpsNoticeEmail(to: string, notice: OpsNotice, siteUrl: string): EmailMessage {
+  const eventId = stripeEventId(notice.stripeEventId);
+  const { text, html } = renderOpsEmail({
+    title: notice.title,
+    preheader: notice.lead,
+    banner: { text: "Ops alert · Payments", tone: "orange" },
+    dot: "orange",
+    status: "Payments · Needs a look",
+    heading: `${notice.title}.`,
+    lead: notice.lead,
+    rows: [
+      ...rowsOf(notice.facts),
+      ...(eventId ? [{ label: "Stripe event", value: eventId, mono: true }] : []),
+      { label: "Raised", value: emailWeekdayTime(notice.raisedAt), mono: true },
+    ],
+    box: { title: "What to do", lines: notice.todo },
+    buttons: [{ label: "Open in Stripe", href: stripeLink(eventId), kind: "primary" }],
+    path: "Admin → Payouts",
+    siteUrl,
+  });
+  return { to, subject: subjectLine(`Sheltüh ops alert: ${notice.title}`), text, html, inlineImages: [ticketWordmarkImage()] };
 }

@@ -30,6 +30,7 @@ export const EMAIL_DISPLAY = {
   moreThanTickets: { path: "/email/display/more-than-tickets.png", width: 246, height: 102, alt: "More than tickets." },
   thatsAWrap: { path: "/email/display/thats-a-wrap.png", width: 328, height: 52, alt: "That’s a wrap." },
   greatToMeetYou: { path: "/email/display/great-to-meet-you.png", width: 217, height: 102, alt: "Great to meet you." },
+  notReserved: { path: "/email/display/not-reserved.png", width: 327, height: 102, alt: "Tickets not reserved." },
   bandTellAFriend: { path: "/email/display/band-tell-a-friend.png", width: 600, height: 188, alt: "Tell a friend." },
   bandComeAsUAre: { path: "/email/display/band-come-as-u-are.png", width: 600, height: 197, alt: "Come as you are." },
   admitOne: { path: "/email/display/admit-one.png", width: 600, height: 58, alt: "Admit one" },

@@ -1,6 +1,8 @@
+import type Stripe from "stripe";
 import { featuredVideoKey, parseFeaturedVideoUrl, type FeaturedVideo } from "@/lib/api/featured-video";
 import { requireCaller } from "../auth";
 import { PG_UNIQUE_VIOLATION, pgErrorCode, type Db } from "../db";
+import type { Deps } from "../deps";
 import { sendOnboardingEmailsSoon, sendReviewEmailsSoon } from "../email-outbox";
 import { redactForLog } from "../email-address";
 import { created, HttpError, ok, okPrivate, readJson } from "../http";
@@ -343,6 +345,31 @@ export const connectOnboard: Handler = async (req, _params, deps) => {
   return ok({ url: link.url });
 };
 
+/** Whether Stripe lets the account take payments and be paid out: both, or the host's paid tickets aren't sold. */
+function payoutsEnabledOf(account: Stripe.Account): boolean {
+  return Boolean(account.charges_enabled && account.payouts_enabled);
+}
+
+/**
+ * The webhook's `account.updated`: Stripe changed something about a host's
+ * account (verified it, or paused it for missing details), so its payout
+ * status is read again, as connectRefresh does when the host opens Payouts.
+ * The account is fetched rather than taken from the event: events can arrive
+ * late or out of order. An account that isn't a host's is ignored. Throws
+ * when Stripe can't be asked, so the event is delivered again.
+ */
+export async function syncConnectedAccount(deps: Deps, accountId: string): Promise<void> {
+  const [organiser] = await deps.db.query(`select 1 from public.organisers where stripe_account_id = $1`, [accountId]);
+  if (!organiser) return;
+  const payoutsEnabled = payoutsEnabledOf(await deps.stripe().accounts.retrieve(accountId));
+  const changed = await deps.db.query(
+    `update public.organisers set payouts_enabled = $2
+      where stripe_account_id = $1 and payouts_enabled is distinct from $2 returning id`,
+    [accountId, payoutsEnabled],
+  );
+  if (changed.length > 0) console.info(`A host's payouts were switched ${payoutsEnabled ? "on" : "off"} by Stripe.`);
+}
+
 /**
  * POST /api/organisers/me/connect/refresh — re-syncs payoutsEnabled from
  * Stripe, the only source of truth for whether the organiser can be paid.
@@ -352,8 +379,7 @@ export const connectRefresh: Handler = async (req, _params, deps) => {
   const record = await requireApprovedOrganiser(deps.db, caller);
   if (!record.stripeAccountId) return ok(toOwnOrganiserView(record));
 
-  const account = await deps.stripe().accounts.retrieve(record.stripeAccountId);
-  const payoutsEnabled = Boolean(account.charges_enabled && account.payouts_enabled);
+  const payoutsEnabled = payoutsEnabledOf(await deps.stripe().accounts.retrieve(record.stripeAccountId));
   await deps.db.query(`update public.organisers set payouts_enabled = $2 where id = $1`, [
     record.organiserId,
     payoutsEnabled,

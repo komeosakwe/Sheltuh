@@ -5,6 +5,9 @@ One page to work through before and on launch day. The detailed steps live in
 what to check. Nothing here has run against real Supabase, Stripe or Vercel
 yet: treat the first pass as **test mode**, and only then go live.
 
+Cancelling an event and refunding everyone, and backing up and restoring:
+[`runbooks.md`](runbooks.md).
+
 ## Status (as of the last push to the branch)
 
 - Built and reviewed: phone home redesign, photos, Who's Going, messaging

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SheltuhEvent } from "@/lib/types";
 
 /*
@@ -11,13 +11,25 @@ import type { SheltuhEvent } from "@/lib/types";
  * SceneMap (demo path), as tests/SceneMap.test.tsx does for the markers.
  */
 
+/** Each address the map writes (history.replaceState). */
 const replace = vi.fn();
+/** Navigating with the router: the map never does for its own address. */
+const navigate = vi.fn();
 let params = new URLSearchParams();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace, push: vi.fn() }),
+  useRouter: () => ({ replace: navigate, push: navigate }),
   usePathname: () => "/map",
   useSearchParams: () => params,
 }));
+
+const replaceState = window.history.replaceState.bind(window.history);
+beforeEach(() => {
+  replaceState(null, "", "/map");
+  vi.spyOn(window.history, "replaceState").mockImplementation((state, title, url) => {
+    replace(String(url));
+    replaceState(state, title, url);
+  });
+});
 
 let mockEvents: SheltuhEvent[] = [];
 // The demo map lists upcoming events only: getEvents (everything) also has one that has ended.
@@ -84,6 +96,7 @@ afterAll(() => {
 afterEach(() => {
   cleanup();
   replace.mockClear();
+  navigate.mockClear();
   params = new URLSearchParams();
 });
 
@@ -118,11 +131,11 @@ describe("/map around the map", () => {
     fireEvent.click(second);
     expect(second).toHaveAttribute("aria-pressed", "true");
     // The map is written to the URL so it can be shared; the list, the default, isn't.
-    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map?view=map", { scroll: false }));
+    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map?view=map"));
     // The map view keeps a visible way back to the list below the map.
     fireEvent.click(screen.getByRole("button", { name: "Show the list of 2 events" }));
     expect(first).toHaveAttribute("aria-pressed", "true");
-    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map", { scroll: false }));
+    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map"));
   });
 
   it("opens the map for a shared ?view=map", async () => {
@@ -322,6 +335,11 @@ describe("/map results and controls", () => {
     await renderMap();
     const search = screen.getByRole("searchbox", { name: "Search events, venues or suburbs" });
     expect(search).toHaveAttribute("placeholder", "Search events, venues or suburbs");
+    // Each letter updates the address, never a navigation (a request to the server each time).
+    for (const value of ["p", "pa", "paid"]) fireEvent.change(search, { target: { value } });
+    await waitFor(() => expect(window.location.search).toBe("?q=paid"));
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.change(search, { target: { value: "" } });
     expect(document.querySelector('label[for="scene-search"]')).toHaveClass("sr-only");
   });
 

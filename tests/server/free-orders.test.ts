@@ -1,9 +1,10 @@
 import postgres from "postgres";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { clientKey } from "@/lib/server/client-key";
 import { confirmFreeOrder, FREE_LIMITS } from "@/lib/server/handlers/free-orders";
 import { createCheckout, getOrderBySession } from "@/lib/server/handlers/orders";
 import type { EventRecord } from "@/lib/server/types";
-import { SITE_URL, TestApi } from "./helpers/api";
+import { SITE_URL, TestApi, WEBHOOK_SECRET } from "./helpers/api";
 import { approvedOrganiser, publishedEvent, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
@@ -435,6 +436,36 @@ describe("caps", () => {
     await api.db.query(`update public.orders set created_at = now() - interval '61 minutes'`);
     await book("fan@example.com");
     expect(links()).toBe(6);
+  });
+
+  it("one visitor's guest bookings are limited on their own, leaving everyone else's allowance", async () => {
+    const from = (ip: string, email: string, token?: string) =>
+      api.call(createCheckout, {
+        token,
+        params: { eventId: event.eventId },
+        body: { lineItems: [{ ticketTypeId: "rsvp", quantity: 1 }], buyerEmail: email },
+        headers: { "x-forwarded-for": ip },
+      });
+    for (const limit of FREE_LIMITS.perClient) {
+      await api.db.query(`delete from private.client_rate_limits`);
+      await api.db.query(
+        `insert into private.client_rate_limits (client_key, bucket, window_started_at, hits) values ($1, $2, now(), $3)`,
+        [clientKey("203.0.113.7", WEBHOOK_SECRET), limit.bucket, limit.hits - 1],
+      );
+      expect((await from("203.0.113.7", "last@example.com")).status).toBe(202);
+      const before = [await orders(), await buckets()];
+      const refused = await from("203.0.113.7", "next@example.com");
+      expect(refused.status).toBe(429);
+      expect(refused.body.code).toBe("client_rate_limited");
+      expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+      expect([await orders(), await buckets()]).toEqual(before);
+    }
+    // Another visitor, and a member on the same connection, aren't affected.
+    expect((await from("198.51.100.20", "other@example.com")).status).toBe(202);
+    const member = await api.signUp({ email: "mia@example.com" });
+    expect((await from("203.0.113.7", "mia@example.com", member.token)).status).toBe(201);
+    // One visitor never gets more than half of the platform's hour.
+    expect(FREE_LIMITS.perClient[0].hits * 2).toBeLessThanOrEqual(FREE_LIMITS.platformHourly.hits);
   });
 
   it("at most 60 confirmation emails an hour platform-wide: then 503, nothing recorded", async () => {
