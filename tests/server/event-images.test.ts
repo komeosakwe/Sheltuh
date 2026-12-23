@@ -138,8 +138,9 @@ describe("event images", () => {
       const res = await getRaw(draft.eventId, undefined, v);
       expect([v, res.status, res.headers.get("cache-control")]).toEqual([v, 307, "no-store"]);
       expect((await res.arrayBuffer()).byteLength).toBe(0);
-      const target = new URL(res.headers.get("location")!);
-      expect(target.origin).toBe(new URL(SITE).origin);
+      // Relative: whatever host the request came in on, never one we read from it.
+      expect(res.headers.get("location")).toMatch(/^\/api\/events\/[0-9a-f-]+\/image\?/);
+      const target = new URL(res.headers.get("location")!, SITE);
       expect(target.searchParams.getAll("v")).toEqual([version]);
     }
 

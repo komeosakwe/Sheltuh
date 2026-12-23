@@ -245,7 +245,8 @@ export const getEventImage: Handler<{ eventId: string }> = async (req, { eventId
     url.searchParams.set("v", row.version);
     return new Response(null, {
       status: 307,
-      headers: { location: url.toString(), "cache-control": EVENT_IMAGE_REDIRECT_CACHE },
+      // Relative, so it stays on whichever address the browser used.
+      headers: { location: `/api/events/${encodeURIComponent(eventId)}/image?${url.searchParams}`, "cache-control": EVENT_IMAGE_REDIRECT_CACHE },
     });
   }
   const headers = {
