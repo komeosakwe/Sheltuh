@@ -1466,6 +1466,8 @@ behaviours aren't covered by the automated tests):
      their account; without it the status is refreshed only when the host
      opens Payouts. Set the variable and redeploy before adding the
      endpoint, or its first deliveries are 400s (Stripe sends them again).
+     Listen to connected accounts only here: an event of your own account
+     arriving at this one is refused with a 500 and an email.
 
    For local testing: `stripe listen --forward-to localhost:3000/api/stripe/webhook`
    prints a temporary signing secret to use instead.

@@ -2421,8 +2421,10 @@ Alerts that have no payment exception behind them go through
 `lib/server/ops-notice.ts`: a log line, a Sentry issue (when it's on) and an
 email to `OPS_ALERT_EMAIL`, holding short order references and Stripe's own
 ids, never a buyer's details. One that would repeat is emailed once per
-window (`platform_rate_limits`, bucket `ops_notice:{key}`); a failed email
-gives its turn back.
+window (`platform_rate_limits`, bucket `ops_notice:{key}`, kept a day, so no
+window is longer); a failed email gives its turn back. Where the alert mustn't
+be lost, `emailOpsNoticeOnce` sends it before going on and records it only
+once it has gone.
 
 - **Stripe's mode.** Every webhook event is checked against the secret key's
   mode before anything is read or changed (`webhookModeAction`,
@@ -2443,10 +2445,25 @@ gives its turn back.
   pending whose checkout the sweeper found complete, at most every 30
   minutes each, for two weeks. Those paid are alerted about, then settled by
   the webhook's own functions (the same amount check, `fulfil_order` and
-  refund keys), so the event arriving as well changes nothing twice.
+  refund keys), so the event arriving as well changes nothing twice. A session
+  stays `paid` whatever happens to the money later, so its charge is read
+  first (`findUnreportedPayment`):
+  - refunded: recorded as its `charge.refunded` would have been, so in full
+    the order becomes `refunded` and nothing is issued, and in part the
+    tickets are issued with a `partial_refund` exception ("Before the payment
+    is recorded", below);
+  - disputed (`payment_disputed`), for an event that has ended
+    (`event_ended`), or not readable (`payment_unchecked`): a
+    `manual_refund_required` exception with that reason, alerted once.
+    Nothing is issued, emailed or refunded, and the order stays `pending`
+    until a refund in Stripe settles it or a person does.
+  A run stops starting work at its time limit (15 seconds); an order it
+  didn't reach is the next run's. `docs/runbooks.md`, "Paid orders that were
+  never confirmed", lists what's waiting.
 - **Disputes (chargebacks).** `charge.dispute.created` and
   `charge.dispute.closed` are each emailed to the admins once
-  (`lib/server/handlers/disputes.ts`): the order's reference, the amount,
+  (`lib/server/handlers/disputes.ts`; an event resent more than a day later is
+  emailed again): the order's reference, the amount,
   Stripe's reason and the date to answer by. A dispute has a deadline, so if
   the email can't be sent the webhook answers 500 and Stripe delivers it
   again. Nothing is refunded, voided or taken from the organiser
@@ -2457,10 +2474,15 @@ gives its turn back.
   `account.updated` re-reads that host's account and sets
   `organisers.payouts_enabled` (`syncConnectedAccount`), as opening Payouts
   does; anything else is a 200 that changes nothing. A host whose payouts
-  Stripe pauses can't sell paid tickets until they're back (checkout's 409).
+  Stripe pauses can't sell paid tickets until they're back (checkout's 409),
+  so if they have a paid event on sale the admins are emailed, at most once a
+  day per host; if that email fails, the event is a 500 and comes again. An
+  event signed with this secret but with no `account` is our own, sent to the
+  wrong endpoint: a 500 and an alert until the endpoints or their secrets are
+  put right, so none is lost.
 - **Telling the buyer.** An order charged but not fulfillable (sold out, or
   the event stopped taking bookings, before the payment) gets one email
-  saying so and that it's refunded in full
+  saying so and that they'll get everything they paid back
   (`lib/server/order-refund-email.ts`), queued before the refund is asked
   for. It's the order's `ticket_email` job (one per order), which sends this
   instead of tickets; a paid order refunded later in Stripe's dashboard
@@ -2474,7 +2496,12 @@ gives its turn back.
   hourly by the checkout-expiry cron
   (`lib/server/handlers/payment-recovery.ts`, the same idempotency key) from
   an hour to a week after the order, and becomes an exception, reason
-  `refund_unconfirmed`, after a day.
+  `refund_unconfirmed`, after a day. One Stripe says was already refunded in
+  full is recorded on the order and not asked about again. Once a person
+  resolves a `manual_refund_required` exception for a payment, no automatic
+  refund of it is asked for again, however often its event comes
+  (`settledByPerson`): refund these only in Stripe, where a second refund of
+  the same payment is refused.
 
 ## Refunds made in Stripe
 
@@ -2698,11 +2725,15 @@ with a generous limit per visitor beside them, and without a CAPTCHA
   the same whichever address asks, and they're only taken for a link that's
   about to be sent.
 - **Per visitor**: a guest's bookings also count against their connection
-  (its keyed IP address, `lib/server/client-limits.ts`): 30 an hour and 130 a
-  day (`FREE_LIMITS.perClient`), so one visitor can't use up the platform's
-  allowance for everyone. Half the platform's hour, because a venue's or
-  campus's Wi-Fi puts many people behind one address. Over it: 429
-  `client_rate_limited`, the same whatever the address, nothing recorded.
+  (its keyed IP address, `lib/server/client-limits.ts`): 300 a day
+  (`FREE_LIMITS.perClient`) of the platform's 400, so one visitor can't use up
+  the whole day. A queue at a door is one connection (the venue's Wi-Fi, or a
+  phone network's shared address), so there's no hourly limit per visitor:
+  the platform's own 60 an hour comes first, and 300 is five such hours in a
+  row. Only bookings that are accepted count, so mistakes and refusals cost
+  the people behind them nothing. The platform's caps are the hard bound,
+  taken atomically. Over it: 429 `client_rate_limited`, the same whatever the address, nothing
+  recorded.
   Members booking with their own email aren't counted. It fails open without
   a client IP or the secret, like the other per-client limits.
 - **No enumeration**: a guest is never told anything about an address's
