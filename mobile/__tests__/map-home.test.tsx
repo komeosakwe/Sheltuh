@@ -31,15 +31,13 @@ const mockPush = jest.fn();
 /** The Map tab's own presses in the bar, heard by the screen. */
 const mockTabPresses = new Set<() => void>();
 let mockFocused = true;
-/** What hears the screen come and go (focus, blur), and what reads whether it's on screen (useIsFocused). */
+/** What hears the screen come and go. */
 const mockFocusListeners = { focus: new Set<() => void>(), blur: new Set<() => void>() };
-const mockFocusReaders = new Set<() => void>();
 /** Another tab shows, or this one again. */
 const setShown = (shown: boolean) =>
   act(async () => {
     mockFocused = shown;
     for (const listener of mockFocusListeners[shown ? "focus" : "blur"]) listener();
-    for (const reader of mockFocusReaders) reader();
   });
 const mockNavigation = {
   getState: () => undefined,
@@ -54,16 +52,6 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useLocalSearchParams: () => ({}),
   useNavigation: () => mockNavigation,
-  useIsFocused: () => {
-    const { useSyncExternalStore } = jest.requireActual<typeof import("react")>("react");
-    return useSyncExternalStore(
-      (changed) => {
-        mockFocusReaders.add(changed);
-        return () => void mockFocusReaders.delete(changed);
-      },
-      () => mockFocused,
-    );
-  },
 }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
 

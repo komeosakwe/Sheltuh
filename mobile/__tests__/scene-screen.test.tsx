@@ -20,7 +20,6 @@ let mockParams: Record<string, string> = {};
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, navigate: mockNavigate, back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useLocalSearchParams: () => mockParams,
-  useIsFocused: () => true,
   useNavigation: () => ({ getState: () => undefined, isFocused: () => true, addListener: () => () => undefined }),
   // The event page reads itself again on a return to it (from the checkout).
   useFocusEffect: (effect: () => void) => {

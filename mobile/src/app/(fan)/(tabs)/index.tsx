@@ -1,5 +1,5 @@
-import { useIsFocused, useRouter } from "expo-router";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useNavigation, useRouter } from "expo-router";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -37,14 +37,28 @@ import { useTabRetap } from "~/ui/useTabRetap";
  */
 const StillMap = memo(EventMap);
 
+/** What of the tab's navigation ShownMap needs. */
+interface FocusNavigation {
+  isFocused: () => boolean;
+  addListener: (type: "focus" | "blur", listener: () => void) => () => void;
+}
+
 /**
  * The map stays mounted while another tab or page shows (ui/FrozenTab.tsx), and Apple's map goes on reading the phone's
- * location for as long as it's asked to show the person's dot: so only while the map is on screen. Focus is read here,
- * so the rest of the screen isn't drawn again as tabs change.
+ * location for as long as it's asked to show the person's dot: so only while the map is on screen. Read here, so the
+ * rest of the screen isn't drawn again as tabs change; and with no dot to show, nor is this.
  */
 const ShownMap = memo(function ShownMap({ showsUser, ...props }: ComponentProps<typeof EventMap>) {
-  const focused = useIsFocused();
-  return <StillMap {...props} showsUser={showsUser && focused} />;
+  const navigation = useNavigation<FocusNavigation>();
+  const subscribe = useCallback(
+    (changed: () => void) => {
+      const stops = [navigation.addListener("focus", changed), navigation.addListener("blur", changed)];
+      return () => stops.forEach((stop) => stop());
+    },
+    [navigation],
+  );
+  const dot = useSyncExternalStore(subscribe, () => showsUser && navigation.isFocused());
+  return <StillMap {...props} showsUser={dot} />;
 });
 
 /** The list's side padding (App v8: 16). */

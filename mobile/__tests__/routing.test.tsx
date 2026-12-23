@@ -51,6 +51,10 @@ const Reanimated = jest.requireMock<typeof import("react-native-reanimated")>("r
 const Haptics = jest.requireActual<typeof import("expo-haptics")>("expo-haptics");
 
 // The fonts are there at once; the crypto polyfill needs no native module.
+jest.mock("~/fan/map/locate", () => ({
+  ...jest.requireActual<typeof import("~/fan/map/locate")>("~/fan/map/locate"),
+  locateMe: async () => ({ status: "found", region: { latitude: -37.767, longitude: 144.961, latitudeDelta: 0.05, longitudeDelta: 0.05 } }),
+}));
 jest.mock("expo-font", () => ({ useFonts: () => [true, null] }));
 jest.mock("expo-crypto", () => ({ getRandomValues: <T,>(array: T) => array, randomUUID: () => "00000000-0000-4000-8000-000000000000" }));
 
@@ -459,6 +463,22 @@ describe("the app's routes", () => {
       expect(map()).toBe(before);
     }
     expect(renders).not.toHaveBeenCalled();
+  });
+
+  it("shows the person's dot on the map only while the map's on screen: not behind another tab, nor an event", async () => {
+    mockInitialAuth = SIGNED_IN;
+    mockApi = api();
+    await renderRouter(APP, { initialUrl: "/" });
+    const card = await screen.findByRole("link", { name: /^Here & Now, / });
+    const dot = () => screen.getByTestId("event-map", { includeHiddenElements: true }).props.showsUserLocation;
+    await fireEvent.press(screen.getByRole("button", { name: "Show where I am" }));
+    await waitFor(() => expect(dot()).toBe(true));
+    await fireEvent.press(screen.getByRole("tab", { name: "Search" }));
+    await waitFor(() => expect(dot()).toBe(false));
+    await fireEvent.press(screen.getByRole("tab", { name: "Map" }));
+    await waitFor(() => expect(dot()).toBe(true));
+    await fireEvent.press(card);
+    await waitFor(() => expect(dot()).toBe(false));
   });
 
   it("jumps the selected square with Reduce Motion on", async () => {
