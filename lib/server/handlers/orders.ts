@@ -34,10 +34,12 @@ import {
   requirePaymentSheetDetails,
 } from "../order-input";
 import { parseCheckoutSeats } from "../seat-map-input";
+import { raiseOpsNotice } from "../ops-notice";
 import { ORDER_ID_PATTERN, orderReference } from "../order-reference";
 import { payoutsSchemaMissing } from "../payout-schema";
 import { CUSTOMER_ORDER_SELECT, eventPlaceOf, ORDER_SELECT, toCustomerOrder, toOrder } from "../records";
 import type { Handler } from "../route";
+import { webhookModeAction } from "../stripe-keys";
 import { parseTrackingCode } from "../tracking-codes";
 import type {
   CancelOrderResult,
@@ -1135,6 +1137,45 @@ export async function ticketPageOrder(
 }
 
 /**
+ * A signed event of the other Stripe mode (webhookModeAction, ../stripe-keys.ts):
+ * nothing is read or changed for it, and the admins are told (at most one
+ * email an hour, or a day for test events). A live event is thrown back as a
+ * 500 so Stripe keeps delivering it; a test one is acknowledged.
+ */
+async function refuseOtherMode(deps: Deps, event: Stripe.Event, action: "retry" | "ignore", received: Response): Promise<Response> {
+  if (action === "retry") {
+    await raiseOpsNotice(deps, "stripe-live-event-test-key", "1 hour", {
+      title: "Live payment events can't be processed",
+      lead: "Stripe sent a live event, but this deployment has a test secret key. Tickets aren't issued until that's fixed.",
+      facts: [`Event type: ${event.type}`],
+      todo: [
+        "Set STRIPE_SECRET_KEY, NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY and STRIPE_WEBHOOK_SECRET to the live ones and redeploy.",
+        "Nothing is lost: Stripe sends each event again for up to 3 days. After the redeploy, resend any that are still failing from Stripe, Developers, Webhooks.",
+      ],
+      stripeEventId: event.id,
+      raisedAt: new Date(),
+    });
+    throw new HttpError(500, "This event can't be processed yet.");
+  }
+  console.warn(`Stripe ${event.id}: a test-mode ${event.type} event was ignored: only live payments count here.`);
+  // A live Connect endpoint is sent its accounts' test events too: expected, so no alert.
+  if (!event.account) {
+    await raiseOpsNotice(deps, "stripe-test-event-ignored", "1 day", {
+      title: "Test payment events are being ignored",
+      lead: "A Stripe test-mode event reached a deployment that only takes live payments. No tickets were issued for it.",
+      facts: [`Event type: ${event.type}`],
+      todo: [
+        "Check that STRIPE_WEBHOOK_SECRET is the live endpoint's signing secret and STRIPE_SECRET_KEY the live key: with a test one here, live payments fail their checks.",
+        "Point the test-mode webhook endpoint at the preview site, or delete it.",
+      ],
+      stripeEventId: event.id,
+      raisedAt: new Date(),
+    });
+  }
+  return received;
+}
+
+/**
  * POST /api/stripe/webhook — Stripe calls this directly; the signature is
  * the only trust boundary. Payment confirmation is the only point an order
  * becomes paid and inventory is taken, so an abandoned checkout never holds
@@ -1142,7 +1183,8 @@ export async function ticketPageOrder(
  * fulfilled only when it charged exactly the order's stored total in AUD
  * (moneyMismatch); otherwise nothing is issued, the order fails, an
  * `amount_mismatch` payment exception is opened and the payment is refunded
- * in full.
+ * in full. An event of the other Stripe mode (test or live) settles nothing
+ * (refuseOtherMode).
  */
 export const stripeWebhook: Handler = async (req, _params, deps) => {
   const signature = req.headers.get("stripe-signature");
@@ -1157,6 +1199,9 @@ export const stripeWebhook: Handler = async (req, _params, deps) => {
   }
 
   const received = ok({ received: true });
+
+  const action = webhookModeAction(event, deps.stripeKeyMode(), deps.testPaymentsAllowed());
+  if (action !== "ok") return refuseOtherMode(deps, event, action, received);
 
   // A refund's status changed: ours (metadata.orderId) or one made in the Stripe dashboard.
   if (event.type === "refund.updated" || event.type === "refund.failed" || event.type === "charge.refund.updated") {

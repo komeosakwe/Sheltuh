@@ -585,6 +585,10 @@ export class TestApi {
   cronSecret: string | undefined = CRON_SECRET;
   /** The Stripe publishable key as Deps reports it; undefined to simulate it unset or of the wrong mode. */
   stripePublishableKey: string | undefined = PUBLISHABLE_KEY;
+  /** STRIPE_SECRET_KEY's mode as Deps reports it (the same as PUBLISHABLE_KEY's). */
+  stripeKeyMode: "test" | "live" | undefined = "test";
+  /** Whether test payments count here (false simulates Vercel's Production). */
+  testPaymentsAllowed = true;
   /** DELAYED_PAYOUTS as Deps reports it: false (today's destination charges) unless a test turns it on. */
   delayedPayouts = false;
   /** Event clips' Storage; undefined to simulate SUPABASE_CLIP_STORAGE_KEY being unset. */
@@ -631,6 +635,8 @@ export class TestApi {
       stripe: () => this.stripe as unknown as Stripe,
       stripeWebhookSecret: () => WEBHOOK_SECRET,
       stripePublishableKey: () => this.stripePublishableKey,
+      stripeKeyMode: () => this.stripeKeyMode,
+      testPaymentsAllowed: () => this.testPaymentsAllowed,
       siteUrl: () => SITE_URL,
       sendEmail: this.sendEmail,
       defer: (task) => {

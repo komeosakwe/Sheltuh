@@ -321,3 +321,44 @@ export function buildCheckoutSurgeAlertEmail(to: string, alert: CheckoutSurgeAle
   });
   return { to, subject, text, html, inlineImages: [ticketWordmarkImage()] };
 }
+
+/**
+ * A one-off alert about the payment set-up or a payment, with no payment
+ * exception behind it (lib/server/ops-notice.ts). As thin as the others:
+ * short order references, amounts and Stripe's own ids; never a buyer.
+ */
+export interface OpsNotice {
+  /** A fixed title: also the log line and the Sentry issue. */
+  title: string;
+  /** One sentence under the heading. */
+  lead: string;
+  /** "Label: value" lines. */
+  facts: string[];
+  /** What to do, a line each. */
+  todo: string[];
+  stripeEventId?: string;
+  raisedAt: Date;
+}
+
+export function buildOpsNoticeEmail(to: string, notice: OpsNotice, siteUrl: string): EmailMessage {
+  const eventId = stripeEventId(notice.stripeEventId);
+  const { text, html } = renderOpsEmail({
+    title: notice.title,
+    preheader: notice.lead,
+    banner: { text: "Ops alert · Payments", tone: "orange" },
+    dot: "orange",
+    status: "Payments · Needs a look",
+    heading: `${notice.title}.`,
+    lead: notice.lead,
+    rows: [
+      ...rowsOf(notice.facts),
+      ...(eventId ? [{ label: "Stripe event", value: eventId, mono: true }] : []),
+      { label: "Raised", value: emailWeekdayTime(notice.raisedAt), mono: true },
+    ],
+    box: { title: "What to do", lines: notice.todo },
+    buttons: [{ label: "Open in Stripe", href: stripeLink(eventId), kind: "primary" }],
+    path: "Admin → Payouts",
+    siteUrl,
+  });
+  return { to, subject: subjectLine(`Sheltüh ops alert: ${notice.title}`), text, html, inlineImages: [ticketWordmarkImage()] };
+}

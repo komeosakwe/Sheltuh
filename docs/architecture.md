@@ -2414,6 +2414,28 @@ and the device that paid keeps a token for the order in its browser storage.
   break the SQL editor runbook's filename order. No project ran it under the
   old name.
 
+## Payment checks and alerts
+
+Alerts that have no payment exception behind them go through
+`lib/server/ops-notice.ts`: a log line, a Sentry issue (when it's on) and an
+email to `OPS_ALERT_EMAIL`, holding short order references and Stripe's own
+ids, never a buyer's details. One that would repeat is emailed once per
+window (`platform_rate_limits`, bucket `ops_notice:{key}`); a failed email
+gives its turn back.
+
+- **Stripe's mode.** Every webhook event is checked against the secret key's
+  mode before anything is read or changed (`webhookModeAction`,
+  `lib/server/stripe-keys.ts`), by the event's `livemode` and its object's:
+  - a live event on a deployment with a test key is a **500** and an alert:
+    nothing is settled with the wrong key, and Stripe delivers it again for
+    up to 3 days, so it settles once the key is right;
+  - a test event where only live payments count (a live key, or Vercel's
+    Production) is a **200** that changes nothing, with an alert, unless it's
+    a connected account's (Stripe sends those to live Connect endpoints too).
+  - On Production a test secret key also turns card checkouts off (503), so
+    nobody starts a payment that wouldn't be fulfilled.
+    `STRIPE_ALLOW_TEST_MODE=1` allows test payments there for a smoke test.
+
 ## Refunds made in Stripe
 
 Refunds of paid orders are made in the Stripe dashboard (there's no refund
