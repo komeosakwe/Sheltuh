@@ -11,6 +11,7 @@ import {
   RequestAbortedError,
   SERVER_FAILED_MESSAGE,
   SignedOutError,
+  SignInNotRenewedError,
   SIGNED_OUT_MESSAGE,
   TIMED_OUT_MESSAGE,
 } from "~/api/client";
@@ -120,6 +121,22 @@ describe("the API client", () => {
     const threw = createApiClient({ origin: ORIGIN, getToken: () => Promise.reject(new Error("storage exploded")), fetch });
     await expect(threw.request("/x")).rejects.toMatchObject({ status: 0, message: OFFLINE_MESSAGE });
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("says when it stopped still waiting for the token: the request was never sent", async () => {
+    const { fetch } = fakeFetch(async () => json(200, {}));
+    const never = createApiClient({ origin: ORIGIN, getToken: () => new Promise<string>(() => undefined), fetch });
+    const controller = new AbortController();
+    const cancelled = never.request("/x", { signal: controller.signal }).catch((e: unknown) => e);
+    controller.abort();
+    expect(await cancelled).toMatchObject({ name: "AbortError", duringSignIn: true });
+    expect(await never.request("/x", { timeoutMs: 1 }).catch((e: unknown) => e)).toBeInstanceOf(SignInNotRenewedError);
+    const threw = createApiClient({ origin: ORIGIN, getToken: () => Promise.reject(new Error("storage exploded")), fetch });
+    expect(await threw.request("/x").catch((e: unknown) => e)).toBeInstanceOf(SignInNotRenewedError);
+    expect(fetch).not.toHaveBeenCalled();
+    // Stopped once it had been sent: not the sign-in.
+    const hanging = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch: () => new Promise<Response>(() => undefined) });
+    expect(await hanging.request("/x", { timeoutMs: 5 }).catch((e: unknown) => e)).not.toBeInstanceOf(SignInNotRenewedError);
   });
 
   it.each([

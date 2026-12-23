@@ -11,7 +11,7 @@ import {
   type CheckInTicket,
   type DoorTone,
 } from "~/shared";
-import { toneOf, type AppDoorResult, type Sighting } from "./door-result";
+import { toneOf, type AppDoorResult, type AppUnverifiedReason, type Sighting } from "./door-result";
 
 export const HEADLINE: Record<DoorTone, string> = { admit: "Let in", refuse: "Don’t let in", hold: "Not verified" };
 
@@ -21,6 +21,13 @@ export const HEADLINE: Record<DoorTone, string> = { admit: "Let in", refuse: "Do
  */
 export const SIGNED_OUT_DETAIL = "Sheltüh didn’t accept this sign-in. Nothing was marked. Check again: if it’s still good, the scan is sent again.";
 export const SIGNED_OUT_SPOKEN = "Not verified. Don’t let in yet. Sheltüh didn’t accept this sign-in. Check again.";
+
+/** The sign-in expired and couldn't be renewed: not Sheltüh out of reach, and not (yet) signed out. */
+export const SIGN_IN_EXPIRED_DETAIL =
+  "Your sign-in has expired and couldn’t be renewed. Nothing was marked. Check your connection, then check again: if the sign-in is good, the scan is sent again.";
+export const SIGN_IN_EXPIRED_SPOKEN = "Not verified. Don’t let in yet. Your sign-in has expired and couldn’t be renewed. Check again.";
+/** The same on the door's other screens, where there's no scan. */
+export const SIGN_IN_EXPIRED = "Your sign-in has expired and couldn’t be renewed. Check your connection, then try again.";
 
 /** "Checked in on this phone 4 sec ago." (the web's ownScanNote, in the app's word for it). */
 export function ownScanNote(agoMs: number): string {
@@ -55,6 +62,11 @@ function ticketLines(ticket: CheckInTicket): PanelLine[] {
   ];
 }
 
+function unverifiedDetail(reason: AppUnverifiedReason): string {
+  if (reason === "signed-out") return SIGNED_OUT_DETAIL;
+  return reason === "sign-in-expired" ? SIGN_IN_EXPIRED_DETAIL : UNVERIFIED_DETAIL[reason];
+}
+
 const isoOf = (ms: number) => new Date(ms).toISOString();
 
 /** "This phone let them in at 8:42 pm." */
@@ -82,7 +94,7 @@ export function panelCopy(result: AppDoorResult, now: Date, timeZone: string): P
       return {
         headline,
         reason: "Don’t let in yet",
-        lines: [{ text: result.reason === "signed-out" ? SIGNED_OUT_DETAIL : UNVERIFIED_DETAIL[result.reason] }],
+        lines: [{ text: unverifiedDetail(result.reason) }],
       };
     case "offline":
       return {
@@ -94,7 +106,12 @@ export function panelCopy(result: AppDoorResult, now: Date, timeZone: string): P
             : result.problem === "save-failed"
               ? [{ text: "Sheltüh can’t be reached, and this phone couldn’t save the let-in. Don’t let in yet: try again, or check the code later." }]
               : [
-                  { text: "Sheltüh can’t be reached, so this ticket can’t be checked. Nothing was marked." },
+                  {
+                    text:
+                      result.reason === "sign-in-expired"
+                        ? "Your sign-in has expired and couldn’t be renewed, so this ticket can’t be checked. Nothing was marked."
+                        : "Sheltüh can’t be reached, so this ticket can’t be checked. Nothing was marked.",
+                  },
                   { text: "If you let them in, Sheltüh checks the ticket when this phone is back online and flags it if it wasn’t valid." },
                 ],
       };
@@ -174,7 +191,9 @@ export function announcementFor(result: AppDoorResult, timeZone: string): string
     case "queued":
       return "Let in offline. Sheltüh checks it when this phone is back online.";
     case "unverified":
-      return result.reason === "signed-out" ? SIGNED_OUT_SPOKEN : resultAnnouncement(result, timeZone);
+      if (result.reason === "signed-out") return SIGNED_OUT_SPOKEN;
+      if (result.reason === "sign-in-expired") return SIGN_IN_EXPIRED_SPOKEN;
+      return resultAnnouncement({ ...result, reason: result.reason }, timeZone);
     case "server":
       if (toneOf(result) === "hold") return "Not verified. Don’t let in yet. Update the app, then check the code again.";
       return resultAnnouncement(result, timeZone);

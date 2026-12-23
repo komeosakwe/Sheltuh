@@ -110,6 +110,7 @@ export { MAX_MEMBER_INTERESTS, MAX_PROFILE_LINKS, MEMBER_INTERESTS, type MemberI
 export type { ListPublicEventsParams, PublicEvent, PublicTicketType } from "@/lib/api/public-events";
 export { parseTicketCode, ticketQrPayload, TICKET_CODE_PATTERN, TICKET_QR_PREFIX } from "@/lib/ticket-code";
 export { DOOR_TIMING } from "@/lib/check-in/timing";
+export { FEW_SCANNED_MEANS, fewScannedAtDoor, fewScannedNotice } from "@/lib/check-in/low-scans";
 export {
   classifyDecode,
   isInsideReticle,

@@ -52,9 +52,23 @@ export function isRouteMissing(error: unknown): boolean {
   return error instanceof ApiError && error.bodyMissing && (error.status === 404 || error.status === 405);
 }
 
+/**
+ * No answer (status 0) because the signed-in account's token couldn't be had: it had expired, and renewing it failed or
+ * took too long. Sheltüh itself was never asked, so "couldn't reach Sheltüh" may be untrue; the session may still be
+ * good, so it isn't signed out either. The message is the offline one: a screen that can say more checks the class.
+ */
+export class SignInNotRenewedError extends ApiError {
+  constructor(message = OFFLINE_MESSAGE) {
+    super(0, message);
+  }
+}
+
 /** Thrown when the caller's own signal aborts the request (never an ApiError). */
 export class RequestAbortedError extends Error {
-  constructor() {
+  constructor(
+    /** It was still waiting for the account's token: the request was never sent. */
+    public duringSignIn = false,
+  ) {
     super("The request was cancelled.");
     this.name = "AbortError";
   }
@@ -208,11 +222,12 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
           token = await Promise.race([(options.getToken ?? getToken)(), stopped]);
         } catch (error) {
           const stop = stopReason();
-          if (stop) throw stop;
+          if (stop instanceof RequestAbortedError) throw new RequestAbortedError(true);
+          if (stop) throw new SignInNotRenewedError(TIMED_OUT_MESSAGE);
           if (error instanceof SignedOutError) throw new ApiError(401, SIGNED_OUT_MESSAGE);
           if (error instanceof ApiError) throw error;
           // Anything else (a refresh that threw): no answer for now, not signed out.
-          throw new ApiError(0, OFFLINE_MESSAGE);
+          throw new SignInNotRenewedError();
         }
         headers.authorization = `Bearer ${token}`;
       }

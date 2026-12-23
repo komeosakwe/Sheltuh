@@ -75,10 +75,13 @@ export interface ScanMachineOptions {
   offline?: OfflineDoorHooks;
 }
 
-/** Rejects once `signal` aborts, so a stuck token refresh can't outlast the timeout. */
+/**
+ * Rejects once `signal` aborts, so a stuck token refresh can't outlast the timeout. A moment after it, so a request
+ * that stops with the signal says why itself (it was still renewing the sign-in, say).
+ */
 function untilAborted(signal: AbortSignal): Promise<never> {
   return new Promise((_, reject) => {
-    const fail = () => reject(new Error("The check-in took too long."));
+    const fail = () => setImmediate(() => reject(new Error("The check-in took too long.")));
     if (signal.aborted) fail();
     else signal.addEventListener("abort", fail);
   });

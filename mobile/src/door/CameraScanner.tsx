@@ -1,5 +1,5 @@
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from "expo-camera";
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import {
   AccessibilityInfo,
   AppState,
@@ -17,11 +17,44 @@ import { radius, space, strokeControl, TARGET_MIN } from "~/theme/tokens";
 import { announceQueued, focusOn } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
+import { TextLink } from "~/ui/TextLink";
 import { DoorIcon } from "./DoorIcon";
+import { useDoorCamera, useLasting, type CameraFailure } from "./useDoorCamera";
 
 /** Said when the camera comes on, and when it's turned off. */
 export const CAMERA_ON = "Camera on. Hold the ticket’s QR code inside the frame.";
 export const CAMERA_OFF = "Camera off. You can still type codes below.";
+/** Said when the camera stopped, or didn't start, and is started once more by itself. */
+export const CAMERA_RESTARTING = "The camera stopped. Starting it again…";
+export const RESTART_CAMERA = "Not scanning? Restart camera";
+/** Under the live camera: how to scan, or that nothing has been read for a while (CAMERA_QUIET_MS). */
+export const HOW_TO_SCAN = "Hold the ticket’s QR code inside the frame.";
+export const NOTHING_READ = "No codes read for over a minute.";
+
+/** The door isn't taking codes, with nothing over the camera to say why, for this long: said. */
+export const NOT_TAKING_CODES_MS = 1000;
+
+/** Never a new object, so the native camera isn't sent the same settings again on each render. */
+const QR_ONLY = { barcodeTypes: ["qr" as const] };
+
+/** Each way the camera can fail, in words, with the action that starts it again. */
+const FAILED: Record<CameraFailure, { title: string; body: string; action: string }> = {
+  mount: {
+    title: "The camera couldn’t start",
+    body: "Close any other app using the camera, then try again. Until then, type codes below.",
+    action: "Try again",
+  },
+  "no-start": {
+    title: "The camera didn’t start",
+    body: "Tickets aren’t being scanned. Close any other app using the camera, then try again, or type codes below.",
+    action: "Try again",
+  },
+  stopped: {
+    title: "The camera stopped",
+    body: "Tickets aren’t being scanned. Resume the camera, or type codes below. If it stops again, close and reopen the app.",
+    action: "Resume camera",
+  },
+};
 
 interface Size {
   width: number;
@@ -110,6 +143,11 @@ interface Props {
  * off in Settings, failing, or stopped), typing a code below still works, and its result shows here. Nothing is
  * recorded: the camera's frames never leave the phone, only a decoded ticket code is sent. The camera stops while
  * the app is in the background.
+ *
+ * It never looks live when it can't scan: the reticle shows only once the camera has said it's ready
+ * (useDoorCamera), and goes when codes aren't being taken. The native scanner stays on throughout, and codes that
+ * aren't wanted are dropped here: turning it off and on around every ticket made expo-camera take its reader out of
+ * the running camera and put it back (iOS), or rebuild the whole camera (Android), twice a ticket.
  */
 export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
   const palette = usePalette();
@@ -120,43 +158,70 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
     if (active) void getPermission().catch(() => undefined);
   }, [active, getPermission]);
   const [torch, setTorch] = useState(false);
-  const [mountError, setMountError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   const [slot, setSlot] = useState<LayoutRectangle | null>(null);
   const [asking, setAsking] = useState(false);
-  // Turned off by the person at the door: the camera unmounts (and the torch with it) until Start camera.
-  const [stopped, setStopped] = useState(false);
+  // Whether the camera's next start is said: the first one, and any after a stop or a restart, but not each return
+  // to the app.
+  const sayOn = useRef<"first" | "again" | null>("first");
+  const onRestarting = useCallback(() => {
+    sayOn.current = "again";
+    announceQueued(CAMERA_RESTARTING);
+  }, []);
+  const granted = permission?.granted === true;
+  const camera = useDoorCamera({ allowed: granted && active, onRestarting });
+  const { status, live } = camera;
+  const stopped = status.kind === "off";
+  const failure = status.kind === "failed" ? status.why : null;
   const stopRef = useRef<PressableInstance>(null);
   const startRef = useRef<PressableInstance>(null);
   const toggled = useRef<"stop" | "start" | null>(null);
   const [controlSizes, setControlSizes] = useState<{ torch?: Size; stop?: Size }>({});
   const [band, setBand] = useState(0);
 
-  const live = permission?.granted === true && !mountError && !stopped;
+  // The camera is wanted: running, or on its way (and its controls show).
+  const on = granted && !stopped && failure === null;
+  const notTaking = useLasting(live && !accepting && !overlay, NOT_TAKING_CODES_MS);
   const below = Boolean(slot && controlSizes.torch && controlSizes.stop && !controlsFitOver(slot.width, [controlSizes.torch, controlSizes.stop]));
-  const controlsBand = live && below ? band : 0;
+  const controlsBand = on && below ? band : 0;
   const previewHeight = slot ? Math.max(240, Math.round(slot.width * 0.75)) : 240;
   const minHeight = previewHeight + controlsBand;
 
-  // Said as the camera comes on. After Stop or Start, the button that replaced the pressed one takes VoiceOver's
-  // focus first, then the change is said after it (queued), so neither cuts the other off.
+  // After Stop, Start or Try again, the button that replaced the pressed one takes VoiceOver's focus.
   useEffect(() => {
     const toggle = toggled.current;
     toggled.current = null;
+    // "Camera off" is said after the move (queued), so neither cuts the other off.
     if (toggle === "stop") return focusOn(startRef, () => announceQueued(CAMERA_OFF));
-    if (toggle === "start") return focusOn(stopRef, () => announceQueued(CAMERA_ON));
-    if (live) AccessibilityInfo.announceForAccessibility(CAMERA_ON);
-  }, [live, stopped]);
+    if (toggle === "start") return focusOn(stopRef);
+  }, [on]);
+
+  // Said once the camera is ready, not before.
+  useEffect(() => {
+    if (!live || sayOn.current === null) return;
+    if (sayOn.current === "first") AccessibilityInfo.announceForAccessibility(CAMERA_ON);
+    else announceQueued(CAMERA_ON);
+    sayOn.current = null;
+  }, [live]);
+
+  useEffect(() => {
+    if (failure) announceQueued(`${FAILED[failure].title}. ${FAILED[failure].body}`);
+  }, [failure]);
 
   function stop() {
     toggled.current = "stop";
     setTorch(false);
-    setStopped(true);
+    camera.stop();
   }
 
   function start() {
     toggled.current = "start";
-    setStopped(false);
+    sayOn.current = "again";
+    camera.restart();
+  }
+
+  function restart() {
+    sayOn.current = "again";
+    camera.restart();
   }
 
   function measured(control: "torch" | "stop") {
@@ -194,46 +259,41 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
         actionRole="link"
       />
     );
-  } else if (mountError) {
-    body = (
-      <State
-        alert
-        title="The camera couldn’t start"
-        body="Close any other app using the camera, then try again. Until then, type codes below."
-        action={{
-          label: "Try again",
-          onPress: () => {
-            setMountError(false);
-            setAttempt((n) => n + 1);
-          },
-        }}
-      />
-    );
+  } else if (failure) {
+    const { title, body: why, action } = FAILED[failure];
+    body = <State alert title={title} body={why} action={{ label: action, onPress: start }} />;
   } else if (stopped) {
     body = <State title="Camera off" body="You can still type codes below." action={{ label: "Start camera", onPress: start }} actionRef={startRef} />;
   } else {
     const reticle = slot ? reticleIn(slot, controlsBand) : null;
     body = (
       <>
-        <CameraView
-          key={attempt}
-          testID="door-camera"
-          style={StyleSheet.absoluteFill}
-          facing="back"
-          active={active}
-          enableTorch={torch && active}
-          barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-          onBarcodeScanned={
-            accepting
-              ? (scanned: BarcodeScanningResult) => {
-                  if (decodeCounts(scanned.bounds, slot, controlsBand)) onDecoded(scanned.data);
-                }
-              : undefined
-          }
-          onMountError={() => setMountError(true)}
-        />
-        {reticle ? (
+        {camera.mounted ? (
+          <CameraView
+            testID="door-camera"
+            style={StyleSheet.absoluteFill}
+            facing="back"
+            enableTorch={torch}
+            barcodeScannerSettings={QR_ONLY}
+            onCameraReady={camera.onReady}
+            onBarcodeScanned={(scanned: BarcodeScanningResult) => {
+              camera.onRead();
+              if (accepting && decodeCounts(scanned.bounds, slot, controlsBand)) onDecoded(scanned.data);
+            }}
+            onMountError={camera.onMountError}
+          />
+        ) : null}
+        {!live || notTaking ? (
+          <View testID="camera-cover" style={[styles.cover, { bottom: controlsBand, backgroundColor: palette.surface }]}>
+            {live ? (
+              <State title="Not scanning yet" body="The door isn’t taking codes. If this stays, go back to your events and open the door again." />
+            ) : (
+              <State title="Starting the camera…" />
+            )}
+          </View>
+        ) : reticle ? (
           <View
+            testID="camera-reticle"
             pointerEvents="none"
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
@@ -287,15 +347,27 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
   }
 
   return (
-    <View
-      testID="scanner-slot"
-      style={[styles.slot, { minHeight, backgroundColor: palette.surface }]}
-      onLayout={(event) => setSlot(event.nativeEvent.layout)}
-    >
-      {/* The camera stays running under a result (no restart between scans); a camera message gives way to it. */}
-      {overlay && !live ? null : body}
-      {overlay ? <View style={[styles.overlay, { minHeight }]}>{overlay}</View> : null}
-    </View>
+    <>
+      <View
+        testID="scanner-slot"
+        style={[styles.slot, { minHeight, backgroundColor: palette.surface }]}
+        onLayout={(event) => setSlot(event.nativeEvent.layout)}
+      >
+        {/* The camera stays running under a result (no restart between scans); a camera message gives way to it. */}
+        {overlay && !on ? null : body}
+        {overlay ? <View style={[styles.overlay, { minHeight }]}>{overlay}</View> : null}
+      </View>
+      {/* Always there with the camera, so nothing moves under a thumb when it's needed. expo-camera can't say that a
+          running camera has frozen: the person at the door can. */}
+      {on ? (
+        <View style={styles.help}>
+          <AppText variant="bodyS" tone={camera.quiet ? "foreground" : "muted"}>
+            {camera.quiet ? NOTHING_READ : HOW_TO_SCAN}
+          </AppText>
+          <TextLink label={RESTART_CAMERA} role="button" onPress={restart} variant="label" />
+        </View>
+      ) : null}
+    </>
   );
 }
 
@@ -341,6 +413,8 @@ function State({
 const styles = StyleSheet.create({
   slot: { overflow: "hidden", justifyContent: "center", borderRadius: radius.card },
   overlay: { flexGrow: 1 },
+  cover: { position: "absolute", top: 0, left: 0, right: 0, justifyContent: "center" },
+  help: { paddingTop: space(1) },
   state: { padding: space(2), rowGap: space(1.5) },
   stateTitle: { flexDirection: "row", alignItems: "center", columnGap: space(1) },
   flexText: { flexShrink: 1 },

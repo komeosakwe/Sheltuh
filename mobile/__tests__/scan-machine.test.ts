@@ -1,4 +1,4 @@
-import { ApiError } from "~/api/client";
+import { ApiError, RequestAbortedError } from "~/api/client";
 import type { AppDoorResult, Sighting } from "~/door/door-result";
 import { ScanMachine, toneOf, type ManualOutcome, type OfflineDoorHooks, type ScanDisplay } from "~/door/scan-machine";
 import type { CheckInResult, DoorScan } from "~/shared";
@@ -467,6 +467,18 @@ describe("the Offline door (staff override)", () => {
     send.mockRejectedValue(new ApiError(status, "x"));
     await type("7KQM-2HXD");
     expect(result()?.kind).toBe("unverified");
+  });
+
+  it.each([
+    [false, "unverified"],
+    [true, "offline"],
+  ])("timed out still renewing the sign-in (Offline door on: %s): the reason is the sign-in, not Sheltüh", async (on, kind) => {
+    enabled = on;
+    // As the API client does: it stops with the signal, saying it never got the token.
+    send.mockImplementation((_scan, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new RequestAbortedError(true)))));
+    await type("7KQM-2HXD");
+    await advance(8000);
+    expect(result()).toMatchObject({ kind, reason: "sign-in-expired" });
   });
 
   it("the timeout counts as unreachable", async () => {

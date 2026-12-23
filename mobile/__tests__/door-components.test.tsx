@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { Counters, COUNT_QUIET_AFTER_RESULT_MS } from "~/door/Counters";
+import { Counters, COUNT_QUIET_AFTER_RESULT_MS, FewScanned } from "~/door/Counters";
 import { DoorEventList } from "~/door/DoorEventList";
 import { DoorSettings } from "~/door/DoorSettings";
 import { parseDoorEvents } from "~/door/cached-door-events";
@@ -8,10 +8,11 @@ import { groupDoorEvents } from "~/door/picker";
 import { useState, type ReactElement } from "react";
 import { AccessibilityInfo, Alert, AppState, Linking, StyleSheet, Text, type AlertButton, type AlertOptions, type HostInstance } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { ApiError } from "~/api/client";
+import { ApiError, SignInNotRenewedError } from "~/api/client";
 import {
   CAMERA_OFF,
   CAMERA_ON,
+  CAMERA_RESTARTING,
   CameraScanner,
   controlsFitOver,
   decodeCounts,
@@ -40,13 +41,20 @@ let mockPermission: Permission | null = null;
 const mockRequestPermission = jest.fn();
 const mockGetPermission = jest.fn(async () => mockPermission);
 let mockCameraProps: Record<string, unknown> | null = null;
+/** How many times a camera was mounted, and whether it then says it's ready, as a real one does. */
+let mockCameraMounts = 0;
+let mockCameraGetsReady = true;
 jest.mock("expo-camera", () => {
-  const { createElement } = jest.requireActual<typeof import("react")>("react");
+  const { createElement, useEffect } = jest.requireActual<typeof import("react")>("react");
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   return {
     useCameraPermissions: () => [mockPermission, mockRequestPermission, mockGetPermission],
     CameraView: (props: Record<string, unknown>) => {
       mockCameraProps = props;
+      useEffect(() => {
+        mockCameraMounts += 1;
+        if (mockCameraGetsReady) (mockCameraProps?.onCameraReady as (() => void) | undefined)?.();
+      }, []);
       return createElement(View, { testID: "door-camera" });
     },
   };
@@ -93,6 +101,8 @@ beforeEach(() => {
   Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
   mockPermission = null;
   mockCameraProps = null;
+  mockCameraMounts = 0;
+  mockCameraGetsReady = true;
   mockRequestPermission.mockReset().mockResolvedValue({ granted: true });
   afterFocus = [];
   jest.mocked(focusOn).mockReset().mockImplementation((_ref, after) => {
@@ -113,6 +123,10 @@ const permission = (granted: boolean, canAskAgain: boolean): Permission => ({
 async function layOut() {
   await fireEvent(screen.getByTestId("scanner-slot"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 292 } } });
 }
+
+/** The camera reads a code (by default one it can't place, which counts). */
+const read = (data: string, bounds = { origin: { x: 0, y: 0 }, size: { width: 0, height: 0 } }) =>
+  act(async () => (mockCameraProps?.onBarcodeScanned as (r: unknown) => void)({ data, type: "qr", cornerPoints: [], bounds }));
 
 describe("the camera scanner", () => {
   it("asks for the camera only on a tap, saying what it's for", async () => {
@@ -152,17 +166,24 @@ describe("the camera scanner", () => {
     const onDecoded = jest.fn();
     await wrap(<CameraScanner accepting onDecoded={onDecoded} overlay={null} />);
     await layOut();
-    const scan = (r: unknown) => (mockCameraProps?.onBarcodeScanned as (r: unknown) => void)(r);
-    scan({ data: "SH1:7KQM-2HXD", type: "qr", cornerPoints: [], bounds: { origin: { x: 150, y: 100 }, size: { width: 90, height: 90 } } });
+    const scan = (r: unknown) => act(async () => (mockCameraProps?.onBarcodeScanned as (r: unknown) => void)(r));
+    await scan({ data: "SH1:7KQM-2HXD", type: "qr", cornerPoints: [], bounds: { origin: { x: 150, y: 100 }, size: { width: 90, height: 90 } } });
     expect(onDecoded).toHaveBeenCalledWith("SH1:7KQM-2HXD");
-    scan({ data: "SH1:ABCD-EFGH", type: "qr", cornerPoints: [], bounds: { origin: { x: 0, y: 0 }, size: { width: 40, height: 40 } } });
+    await scan({ data: "SH1:ABCD-EFGH", type: "qr", cornerPoints: [], bounds: { origin: { x: 0, y: 0 }, size: { width: 40, height: 40 } } });
     expect(onDecoded).toHaveBeenCalledTimes(1);
   });
 
-  it("stops listening for codes while it isn't taking them", async () => {
+  it("drops codes while it isn't taking them, without turning the native reader off (which rebuilds the camera)", async () => {
     mockPermission = permission(true, true);
-    await wrap(<CameraScanner accepting={false} onDecoded={jest.fn()} overlay={null} />);
-    expect(mockCameraProps?.onBarcodeScanned).toBeUndefined();
+    const onDecoded = jest.fn();
+    const view = await wrap(<CameraScanner accepting onDecoded={onDecoded} overlay={null} />);
+    await view.rerender(wrapped(<CameraScanner accepting={false} onDecoded={onDecoded} overlay={null} />));
+    await read("SH1:7KQM-2HXD");
+    expect(onDecoded).not.toHaveBeenCalled();
+    await view.rerender(wrapped(<CameraScanner accepting onDecoded={onDecoded} overlay={null} />));
+    await read("SH1:7KQM-2HXD");
+    expect(onDecoded).toHaveBeenCalledTimes(1);
+    expect(mockCameraMounts).toBe(1);
   });
 
   it("the torch is a toggle with a fixed name", async () => {
@@ -197,17 +218,19 @@ describe("the camera scanner", () => {
 
     mockCameraProps = null;
     await fireEvent.press(screen.getByRole("button", { name: "Start camera" }));
-    expect(screen.getByTestId("door-camera")).toBeTruthy();
-    // The torch stayed off: it doesn't come back on with the camera.
-    expect(mockCameraProps).toMatchObject({ enableTorch: false });
-    expect(screen.getByRole("switch", { name: "Torch" }).props.accessibilityState).toMatchObject({ checked: false });
     expect(screen.getByRole("button", { name: "Stop camera" })).toBeTruthy();
     expect(focusOn).toHaveBeenCalledTimes(2);
     expect(focusedProps()?.accessibilityLabel).toBe("Stop camera");
-    // Not said straight away (it would cut off "Stop camera, button"): queued, after the move.
-    expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalled();
-    expect(AccessibilityInfo.announceForAccessibilityWithOptions).not.toHaveBeenCalled();
+    // "Camera on" waits until it is: half a second between two cameras, then ready.
     finishFocus();
+    expect(AccessibilityInfo.announceForAccessibilityWithOptions).not.toHaveBeenCalled();
+    expect(await screen.findByTestId("door-camera")).toBeTruthy();
+    // The torch stayed off: it doesn't come back on with the camera.
+    expect(mockCameraProps).toMatchObject({ enableTorch: false });
+    expect(screen.getByRole("switch", { name: "Torch" }).props.accessibilityState).toMatchObject({ checked: false });
+    expect(focusOn).toHaveBeenCalledTimes(2);
+    // Queued, so it doesn't cut off "Stop camera, button".
+    expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalled();
     expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith(CAMERA_ON, { queue: true });
     expect(screen.getByRole("button", { name: "Stop camera" }).props.accessibilityHint).toBe("Turns off the camera and torch");
   });
@@ -285,11 +308,13 @@ describe("the camera scanner", () => {
 
   it("a camera that won't start: says so, and Try again starts it afresh", async () => {
     mockPermission = permission(true, true);
+    mockCameraGetsReady = false;
     await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />);
     await act(async () => (mockCameraProps?.onMountError as (e: { message: string }) => void)({ message: "busy" }));
     expect(await screen.findByRole("header", { name: "The camera couldn’t start" })).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
-    expect(screen.getByTestId("door-camera")).toBeTruthy();
+    expect(await screen.findByTestId("door-camera")).toBeTruthy();
+    expect(mockCameraMounts).toBe(2);
   });
 
   it.each([
@@ -299,6 +324,185 @@ describe("the camera scanner", () => {
     ["outside the view (another coordinate space)", { origin: { x: 2000, y: 3000 }, size: { width: 200, height: 200 } }, true],
   ])("decodeCounts: a code %s", (_label, bounds, counts) => {
     expect(decodeCounts(bounds, { width: 390, height: 292 })).toBe(counts);
+  });
+});
+
+describe("the camera scanner never looks live when it can't scan", () => {
+  const said = () => jest.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mock.calls.map(([message]) => message);
+  const isLive = () => screen.queryByTestId("camera-reticle", shown) !== null;
+  const mountFails = () => act(async () => (mockCameraProps?.onMountError as (e: { message: string }) => void)({ message: "Camera session was reset" }));
+  let appState: (state: string) => void;
+
+  async function pass(ms: number) {
+    await act(async () => jest.advanceTimersByTime(ms));
+  }
+
+  async function open(props: { accepting?: boolean; onDecoded?: (data: string) => void } = {}) {
+    const view = await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} {...props} />);
+    await layOut();
+    return view;
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW });
+    jest.mocked(AccessibilityInfo.announceForAccessibility).mockClear();
+    mockPermission = permission(true, true);
+    const listeners = new Set<(state: "active" | "inactive" | "background") => void>();
+    jest.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+      listeners.add(listener as (state: "active" | "inactive" | "background") => void);
+      return { remove: () => listeners.delete(listener as (state: "active" | "inactive" | "background") => void) } as ReturnType<typeof AppState.addEventListener>;
+    });
+    appState = (state) => listeners.forEach((listener) => listener(state as "active"));
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("isn't live, or said to be on, until the camera says it's ready", async () => {
+    mockCameraGetsReady = false;
+    await open();
+    expect(isLive()).toBe(false);
+    expect(screen.getByRole("header", { name: "Starting the camera…" })).toBeTruthy();
+    expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalled();
+    await act(async () => (mockCameraProps?.onCameraReady as () => void)());
+    expect(isLive()).toBe(true);
+    expect(screen.queryByText("Starting the camera…")).toBeNull();
+    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(CAMERA_ON);
+  });
+
+  it("never ready: starts once more by itself, then says it didn't start", async () => {
+    mockCameraGetsReady = false;
+    await open();
+    await pass(10_000);
+    expect(said()).toEqual([CAMERA_RESTARTING]);
+    // The old camera is gone before the new one is mounted.
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+    await pass(500);
+    expect(mockCameraMounts).toBe(2);
+    await pass(10_000);
+    expect(screen.getByRole("header", { name: "The camera didn’t start" })).toBeTruthy();
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+    expect(said().at(-1)).toMatch(/^The camera didn’t start\. Tickets aren’t being scanned\./);
+    mockCameraGetsReady = true;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    await pass(500);
+    expect(isLive()).toBe(true);
+  });
+
+  it("the session stops while live: restarted once by itself; again within two minutes, said to have stopped", async () => {
+    await open();
+    expect(isLive()).toBe(true);
+    await mountFails();
+    expect(isLive()).toBe(false);
+    expect(said()).toEqual([CAMERA_RESTARTING]);
+    await pass(500);
+    expect(isLive()).toBe(true);
+    expect(said()).toEqual([CAMERA_RESTARTING, CAMERA_ON]);
+    await mountFails();
+    expect(screen.getByRole("header", { name: "The camera stopped" })).toBeTruthy();
+    expect(isLive()).toBe(false);
+    await fireEvent.press(screen.getByRole("button", { name: "Resume camera" }));
+    await pass(500);
+    expect(isLive()).toBe(true);
+    // Two minutes on, it may restart itself again.
+    await pass(120_000);
+    await mountFails();
+    await pass(500);
+    expect(isLive()).toBe(true);
+  });
+
+  it.each(["inactive", "background"])("back from %s (a call, another app): a new camera, live only once it's ready", async (away) => {
+    await open();
+    await act(async () => appState(away));
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+    expect(isLive()).toBe(false);
+    // Time away isn't time spent failing to start.
+    await pass(60_000);
+    expect(said()).toEqual([]);
+    mockCameraGetsReady = false;
+    await act(async () => appState("active"));
+    await pass(0);
+    expect(mockCameraMounts).toBe(2);
+    expect(isLive()).toBe(false);
+    await act(async () => (mockCameraProps?.onCameraReady as () => void)());
+    expect(isLive()).toBe(true);
+  });
+
+  it("the permission goes while it's live: says so, with no camera", async () => {
+    const view = await open();
+    mockPermission = permission(false, false);
+    await view.rerender(wrapped(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />));
+    expect(screen.getByRole("header", { name: "Camera access is off" })).toBeTruthy();
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+  });
+
+  it("the door not taking codes, with nothing over the camera to say so: not shown as live", async () => {
+    const view = await open({ accepting: false });
+    // A moment of it is normal, between a scan and its answer.
+    expect(isLive()).toBe(true);
+    await pass(1000);
+    expect(isLive()).toBe(false);
+    expect(screen.getByRole("header", { name: "Not scanning yet" })).toBeTruthy();
+    await view.rerender(wrapped(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />));
+    expect(isLive()).toBe(true);
+  });
+
+  it("no code read for a minute: says so beside Restart camera, until any code is read", async () => {
+    await open();
+    expect(screen.getByRole("button", { name: "Not scanning? Restart camera" })).toBeTruthy();
+    await pass(55_000);
+    expect(screen.queryByText("No codes read for over a minute.")).toBeNull();
+    // A poster's code at the edge isn't a scan, but it shows the camera reads.
+    await read("https://example.com", { origin: { x: 0, y: 0 }, size: { width: 40, height: 40 } });
+    await pass(55_000);
+    expect(screen.queryByText("No codes read for over a minute.")).toBeNull();
+    await pass(10_000);
+    expect(screen.getByText("No codes read for over a minute.")).toBeTruthy();
+    await read("SH1:7KQM-2HXD");
+    expect(screen.queryByText("No codes read for over a minute.")).toBeNull();
+  });
+
+  it("Restart camera takes the old one out before a new one starts, however often it's pressed", async () => {
+    await open();
+    const restart = () => fireEvent.press(screen.getByRole("button", { name: "Not scanning? Restart camera" }));
+    await restart();
+    await restart();
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+    expect(isLive()).toBe(false);
+    await pass(500);
+    expect(mockCameraMounts).toBe(2);
+    expect(isLive()).toBe(true);
+    expect(said()).toEqual([CAMERA_ON]);
+  });
+});
+
+describe("few tickets checked in, well into the event (the web's rule)", () => {
+  const event = summary().event;
+  const midway = Date.parse(event.startsAt) + 31 * 60_000;
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("says how few, and says it once to VoiceOver without the numbers", async () => {
+    jest.useFakeTimers({ now: midway });
+    await wrap(<FewScanned summary={summary({ checkedIn: 2, ticketsSold: 140 })} unsynced={0} />);
+    expect(screen.getByText("Only 2 of 140 tickets are checked in. If people are already inside, their tickets weren’t scanned.")).toBeTruthy();
+    expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledTimes(1);
+    expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith(
+      "Few tickets are checked in. If people are already inside, their tickets weren’t scanned.",
+      { queue: true },
+    );
+  });
+
+  it.each([
+    ["before half an hour in", midway - 2 * 60_000, 2, 0],
+    ["once a tenth are checked in", midway, 14, 0],
+    ["when this phone's unsynced let-ins make up the tenth", midway, 2, 12],
+    ["after the event", Date.parse(event.endsAt), 2, 0],
+  ])("says nothing %s", async (_label, now, checkedIn, unsynced) => {
+    jest.useFakeTimers({ now });
+    await wrap(<FewScanned summary={summary({ checkedIn, ticketsSold: 140 })} unsynced={unsynced} />);
+    expect(screen.queryByText(/tickets are checked in/)).toBeNull();
   });
 });
 
@@ -392,6 +596,12 @@ describe("the result panel", () => {
     ["429", new ApiError(429, "x"), "Too many scans in the last few minutes. Nothing was marked. Wait a few seconds, then retry.", ["Retry", "Scan another"]],
     ["5xx", new ApiError(502, "x"), "Sheltüh had a problem. Nothing was marked. Retry in a moment.", ["Retry", "Scan another"]],
     ["400", new ApiError(400, "x"), "This scan couldn’t be sent. Nothing was marked. Type the code below instead.", ["Scan another"]],
+    [
+      "an expired sign-in",
+      new SignInNotRenewedError(),
+      "Your sign-in has expired and couldn’t be renewed. Nothing was marked. Check your connection, then check again: if the sign-in is good, the scan is sent again.",
+      ["Check again", "Scan another"],
+    ],
     [
       "401",
       new ApiError(401, "x"),

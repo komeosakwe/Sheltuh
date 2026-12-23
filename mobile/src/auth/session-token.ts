@@ -1,5 +1,5 @@
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
-import { ApiError, OFFLINE_MESSAGE, SignedOutError } from "~/api/client";
+import { SignedOutError, SignInNotRenewedError } from "~/api/client";
 
 export { SignedOutError };
 
@@ -14,7 +14,7 @@ export interface SessionRead {
  * refreshes it first if it's expired. Concurrent callers share one read, so a burst of requests never turns into
  * a burst of refreshes.
  *
- * A refresh that couldn't reach Supabase (AuthRetryableFetchError), or a read that threw, is ApiError 0: the
+ * A refresh that couldn't reach Supabase (AuthRetryableFetchError), or a read that threw, is SignInNotRenewedError (an ApiError 0): the
  * session is still stored and may well be good, so the phone is offline, not signed out. Only no session with no
  * retryable failure behind it is SignedOutError. (The web's lib/auth/session-token.ts reads every failure as an
  * expired session, which is why the app doesn't share it.)
@@ -26,11 +26,11 @@ export function createAccessTokenReader(getSession: () => Promise<SessionRead>):
       .then(
         ({ data, error }) => {
           if (data.session?.access_token) return data.session.access_token;
-          if (error && isAuthRetryableFetchError(error)) throw new ApiError(0, OFFLINE_MESSAGE);
+          if (error && isAuthRetryableFetchError(error)) throw new SignInNotRenewedError();
           throw new SignedOutError();
         },
         () => {
-          throw new ApiError(0, OFFLINE_MESSAGE);
+          throw new SignInNotRenewedError();
         },
       )
       .finally(() => {

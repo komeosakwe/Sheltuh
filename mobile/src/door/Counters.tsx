@@ -1,11 +1,23 @@
 import { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
-import { checkedInPercent, DOOR_TIMING, eventZone, formatEventTime, type CheckInSummary } from "~/shared";
+import {
+  checkedInPercent,
+  DOOR_TIMING,
+  eventZone,
+  FEW_SCANNED_MEANS,
+  fewScannedAtDoor,
+  fewScannedNotice,
+  formatEventTime,
+  type CheckInSummary,
+} from "~/shared";
+import { SIGN_IN_EXPIRED } from "./door-words";
+import { DoorIcon } from "./DoorIcon";
 import { usePalette } from "~/theme/palette";
-import { space } from "~/theme/tokens";
+import { radius, space, strokeControl } from "~/theme/tokens";
 import { announceQueued } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { TextLink } from "~/ui/TextLink";
+import { useNow } from "~/ui/useNow";
 
 /** A changed count isn't said this soon after a result (the result's own announcement comes first). */
 export const COUNT_QUIET_AFTER_RESULT_MS = 4000;
@@ -96,21 +108,47 @@ const styles = StyleSheet.create({
   labels: { flexShrink: 1, paddingBottom: space(0.5) },
   track: { height: 4, width: "100%" },
   fill: { height: 4 },
+  notice: { flexDirection: "row", columnGap: space(1), padding: space(1.5), borderWidth: strokeControl, borderRadius: radius.control },
+  noticeText: { flex: 1 },
 });
 
 /**
- * No counts yet: Sheltüh couldn't be reached when the door opened. The door still works (typing, the camera, the
- * Offline door); the counts come when it answers (back online, or Try again).
+ * Well into the event with almost nothing checked in (the web's rule and words, lib/check-in/low-scans.ts): said on
+ * the door, without getting in the scanner's way. This phone's let-ins still waiting to sync were scanned, so they
+ * count towards the rule. VoiceOver hears it once as it appears, without the numbers.
  */
-export function CountsUnavailable({ onRetry }: { onRetry: () => void }) {
+export function FewScanned({ summary, unsynced }: { summary: CheckInSummary; unsynced: number }) {
+  const palette = usePalette();
+  const now = useNow();
+  const { checkedIn, ticketsSold, event } = summary;
+  const few = fewScannedAtDoor({ checkedIn: checkedIn + unsynced, ticketsSold }, event, now);
+  useEffect(() => {
+    if (few) announceQueued(`Few tickets are checked in. ${FEW_SCANNED_MEANS}`);
+  }, [few]);
+  if (!few) return null;
+  return (
+    <View style={[styles.notice, { borderColor: palette.foreground }]}>
+      <DoorIcon name="alert" size={20} color={palette.foreground} />
+      <AppText style={styles.noticeText}>{fewScannedNotice(summary)}</AppText>
+    </View>
+  );
+}
+
+/**
+ * No counts yet: Sheltüh couldn't be reached when the door opened. The door still works (typing, the camera, the
+ * Offline door); the counts come when it answers (back online, or Try again). `signInExpired`: it was never asked,
+ * because the sign-in had expired and couldn't be renewed.
+ */
+export function CountsUnavailable({ onRetry, signInExpired = false }: { onRetry: () => void; signInExpired?: boolean }) {
+  const why = signInExpired ? `Counts unavailable. ${SIGN_IN_EXPIRED}` : "Counts unavailable: Sheltüh can’t be reached";
   return (
     <View style={styles.box}>
-      <View accessible accessibilityLabel="Counts unavailable: Sheltüh can’t be reached." style={styles.row}>
+      <View accessible accessibilityLabel={signInExpired ? why : `${why}.`} style={styles.row}>
         <AppText variant="numeral" tone="muted">
           —
         </AppText>
         <View style={styles.labels}>
-          <AppText variant="bodyS">Counts unavailable: Sheltüh can’t be reached</AppText>
+          <AppText variant="bodyS">{why}</AppText>
         </View>
       </View>
       <TextLink label="Try again" role="button" onPress={onRetry} />

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { ApiError, type ApiClient } from "~/api/client";
+import { SIGN_IN_EXPIRED } from "./door-words";
 import { loadDoorEvents, NotAnOrganiserError, type DoorContinuation } from "./load-door-events";
 import { mergeDoorEvents, type DoorEvent } from "./picker";
+import { isSignInExpired } from "./scan-errors";
 
 export type DoorEventsState =
   | { status: "loading" }
@@ -29,6 +31,7 @@ const FAILED = "Check your connection, then try again.";
 
 /** An error's words for the screen: the client's own for a request that got no answer, fixed copy otherwise. */
 function messageOf(error: unknown): string {
+  if (isSignInExpired(error)) return SIGN_IN_EXPIRED;
   return error instanceof ApiError && error.status === 0 ? error.message : FAILED;
 }
 

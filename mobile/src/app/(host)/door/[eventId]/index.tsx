@@ -7,7 +7,7 @@ import { useApiClient } from "~/api/useApiClient";
 import { useSavedEventZone } from "~/door/cached-door-events";
 import { CameraScanner } from "~/door/CameraScanner";
 import { doorProblemOf } from "~/door/check-in-errors";
-import { Counters, CountsUnavailable } from "~/door/Counters";
+import { Counters, CountsUnavailable, FewScanned } from "~/door/Counters";
 import { DoorSettings } from "~/door/DoorSettings";
 import { ManualEntry } from "~/door/ManualEntry";
 import { useOfflineDoor } from "~/door/offline/OfflineDoorProvider";
@@ -15,6 +15,7 @@ import { useEventLog } from "~/door/offline/useEventLog";
 import { OfflineBanner, SyncStatus } from "~/door/OfflineStatus";
 import { RecentScans } from "~/door/RecentScans";
 import { ResultPanel } from "~/door/ResultPanel";
+import { isSignInExpired } from "~/door/scan-errors";
 import { SessionCheck } from "~/door/SessionCheck";
 import { undoErrorOutcome, type UndoOutcome } from "~/door/undo-reason";
 import { UndoSheet } from "~/door/UndoSheet";
@@ -275,9 +276,10 @@ export default function EventDoorScreen() {
               unsynced={log?.pending() ?? 0}
               lastResultAt={lastResultAt}
             />
+            <FewScanned summary={data} unsynced={log?.pending() ?? 0} />
           </>
         ) : problem ? (
-          <CountsUnavailable onRetry={summary.retryFirstLoad} />
+          <CountsUnavailable onRetry={summary.retryFirstLoad} signInExpired={isSignInExpired(firstError)} />
         ) : (
           <AppText tone="muted" accessibilityLiveRegion="polite">
             Loading check-in…
