@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { AccessibilityInfo, Linking } from "react-native";
 import { ApiError, OFFLINE_MESSAGE, type RequestOptions } from "~/api/client";
 import FollowersRoute from "~/app/(fan)/people/followers";
@@ -395,6 +395,75 @@ describe("followers and following (F4)", () => {
     expect(sent().map(([method, path]) => [method, path])).toEqual([["PUT", `/me/follow-requests/${theo.profileId}`], ["DELETE", `/me/follow-requests/${ines.profileId}`]]);
   });
 
+  describe("Decline all", () => {
+    const theo = member(5, "Theo", { status: "none", followsYou: false });
+    const ines = member(6, "Ines", { status: "none", followsYou: false });
+    /** `waiting` people; DELETE on the whole list answers with `decline`. */
+    const waiting = (count: () => number, decline: () => null = () => null) =>
+      lists((path, options) => {
+        if (path === "/me/social") return { ...COUNTS, followRequestCount: count() };
+        if (path === "/me/follow-requests") return options.method === "DELETE" ? decline() : { items: [theo, ines].slice(0, count()) };
+        return undefined;
+      });
+    const ask = async () => {
+      await fireEvent.press(await screen.findByRole("button", { name: "Decline all" }));
+      expect(await screen.findByRole("header", { name: "Decline all 2 requests?" })).toBeTruthy();
+    };
+    const confirm = () => fireEvent.press(within(screen.getByTestId("dialog-sheet")).getByRole("button", { name: "Decline all" }));
+
+    it("asks first; Cancel changes nothing; then everyone waiting is gone", async () => {
+      let left = 2;
+      mockApi = waiting(() => left, () => ((left = 0), null));
+      await open();
+      await ask();
+      await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("header", { name: "Decline all 2 requests?" })).toBeNull());
+      expect(sent()).toEqual([]);
+      await ask();
+      await confirm();
+      await waitFor(() => expect(screen.queryByRole("header", { name: /^Want to follow you/ })).toBeNull());
+      expect(sent()).toEqual([["DELETE", "/me/follow-requests", undefined]]);
+      expect(screen.getByRole("link", { name: "Mia, mia" })).toBeTruthy();
+    });
+
+    it("isn't there for one person", async () => {
+      mockApi = waiting(() => 1);
+      await open();
+      expect(await screen.findByRole("button", { name: "Decline Theo" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Decline all" })).toBeNull();
+    });
+
+    it("a failure says why in the question, keeps everyone, and can be tried again", async () => {
+      const errors = [new ApiError(500, "x"), new ApiError(0, OFFLINE_MESSAGE)];
+      mockApi = waiting(() => 2, () => {
+        throw errors.shift();
+      });
+      await open();
+      await ask();
+      for (const words of ["Couldn’t do that. Try again.", OFFLINE_MESSAGE]) {
+        await confirm();
+        expect(await screen.findByText(words)).toBeTruthy();
+        expect(announce).toHaveBeenLastCalledWith(words);
+      }
+      await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+      expect(await screen.findByRole("button", { name: "Decline Theo" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Decline Ines" })).toBeTruthy();
+    });
+  });
+
+  it("someone with too many requests waiting: the server's words, and no time to try again", async () => {
+    const full = "They can't take any more follow requests right now.";
+    mockApi = lists((path, options) => {
+      if (path === `/profiles/${mia.profileId}/follow` && options.method === "POST") throw new ApiError(429, full, undefined, { code: "requests_full" });
+      return undefined;
+    });
+    await open();
+    await fireEvent.press(await screen.findByRole("button", { name: "Follow back Mia" }));
+    expect(await screen.findByText(full)).toBeTruthy();
+    expect(screen.queryByText(/try again/i)).toBeNull();
+    expect(screen.getByRole("button", { name: "Follow back Mia" })).toBeEnabled();
+  });
+
   it("a request taken back meanwhile goes, saying so; a failed answer stays with why", async () => {
     let status = 500;
     const theo = member(5, "Theo", { status: "none", followsYou: false });
@@ -500,6 +569,31 @@ describe("reporting an event (H9, H10)", () => {
       expect(screen.queryByRole("button", { name: EMAIL_REPORT })).toBeNull();
     }
   });
+});
+
+it.each([
+  ["an event", { event: { eventId: eventId(1), slug: "here-and-now", title: "Here & Now" } }, "Safety concern"],
+  ["a person", { target: { profileId: SAM_ID }, name: "Sam Lee" }, "Spam or a scam"],
+])("the day's limit on a report about %s: says so, and keeps the reason and what was typed", async (_, subject, reason) => {
+  const limit = "You've sent a lot of reports today. Try again tomorrow.";
+  let full = true;
+  peopleStore.reportOn(subject);
+  mockApi = api((path) => {
+    if (path !== "/reports") return undefined;
+    if (full) throw new ApiError(429, limit);
+    return { reportId: eventId(5) };
+  });
+  await show(<ReportRoute />);
+  await fireEvent.press(screen.getByRole("radio", { name: reason }));
+  await fireEvent.changeText(screen.getByLabelText(/^Tell us more/), "It happened twice.");
+  await fireEvent.press(screen.getByRole("button", { name: "Send report" }));
+  expect(await screen.findByText(limit)).toBeTruthy();
+  expect(screen.getByRole("radio", { name: reason }).props.accessibilityState.checked).toBe(true);
+  expect(screen.getByLabelText(/^Tell us more/).props.value).toBe("It happened twice.");
+  // The same report can go as it is, later.
+  full = false;
+  await fireEvent.press(screen.getByRole("button", { name: "Send report" }));
+  expect(await screen.findByRole("header", { name: "Thanks for telling us" })).toBeTruthy();
 });
 
 describe("covers, links and interests on a profile", () => {

@@ -2,7 +2,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
 import { ApiError, type ApiClient } from "~/api/client";
-import { approveRequest, declineRequest, getMemberList, getSocialCounts, type MemberList } from "~/api/social";
+import { approveRequest, declineAllRequests, declineRequest, getMemberList, getSocialCounts, type MemberList } from "~/api/social";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { SettingsScreen } from "~/fan/account/SettingsScreen";
@@ -16,6 +16,7 @@ import { space } from "~/theme/tokens";
 import { announceQueued } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
+import { DialogSheet } from "~/ui/DialogSheet";
 import { StateMessage } from "~/ui/StateMessage";
 import { TextLink } from "~/ui/TextLink";
 import { MemberFollowButton, type FollowProblem } from "./MemberFollowButton";
@@ -26,6 +27,8 @@ type Tab = "followers" | "following";
 const keyOf = (member: FollowMember) => member.profileId;
 const named = (label: string, count: number | undefined) => (count === undefined ? label : `${label} · ${count.toLocaleString("en-AU")}`);
 const ANSWER_FAILED = "Couldn’t do that. Try again.";
+/** What a failed answer says: the server's own words, unless it's the server that failed. */
+const answerFailed = (error: unknown) => (error instanceof ApiError && error.status < 500 && error.message ? error.message : ANSWER_FAILED);
 
 /**
  * Followers and Following (App v8 F4): the account's own two lists of members, each with its Follow. People waiting for the
@@ -80,7 +83,17 @@ function Lists({ api, start }: { api: ApiClient; start: Tab }) {
           onSelect={setTab}
         />
       </View>
-      {tab === "followers" && counts && counts.followRequestCount > 0 ? <Requests api={api} count={counts.followRequestCount} onAnswered={recount} /> : null}
+      {tab === "followers" && counts && counts.followRequestCount > 0 ? (
+        <Requests
+          api={api}
+          count={counts.followRequestCount}
+          onAnswered={recount}
+          onDeclinedAll={() => {
+            setCounts((now) => now && { ...now, followRequestCount: 0 });
+            recount();
+          }}
+        />
+      ) : null}
       <Members key={tab === "followers" ? `followers:${counts?.followerCount ?? ""}` : "following"} api={api} list={tab} />
     </View>
   );
@@ -160,13 +173,16 @@ function Person({ member }: { member: FollowMember }) {
   );
 }
 
-function Requests({ api, count, onAnswered }: { api: ApiClient; count: number; onAnswered: () => void }) {
+function Requests({ api, count, onAnswered, onDeclinedAll }: { api: ApiClient; count: number; onAnswered: () => void; onDeclinedAll: () => void }) {
   const { state, reload, loadMore, remove } = useMembers(api, "requests");
   return (
     <View style={styles.requests}>
-      <AppText variant="fBodyS" tone="muted" accessibilityRole="header">
-        {`Want to follow you · ${count.toLocaleString("en-AU")}`}
-      </AppText>
+      <View style={styles.heading}>
+        <AppText variant="fBodyS" tone="muted" accessibilityRole="header" style={styles.headingWords}>
+          {`Want to follow you · ${count.toLocaleString("en-AU")}`}
+        </AppText>
+        {count > 1 ? <DeclineAll api={api} count={count} onDone={onDeclinedAll} /> : null}
+      </View>
       {state.status === "loading" ? (
         <TabPlaceholder label="Loading follow requests" />
       ) : state.status === "error" ? (
@@ -191,6 +207,58 @@ function Requests({ api, count, onAnswered }: { api: ApiClient; count: number; o
   );
 }
 
+/** Declines everyone waiting, after asking (our addition: the Figma draws no requests). One request has its own Decline. */
+function DeclineAll({ api, count, onDone }: { api: ApiClient; count: number; onDone: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const close = () => {
+    if (busy) return;
+    setAsking(false);
+    setFailed(null);
+  };
+  const decline = () => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(null);
+    declineAllRequests(api).then(
+      () => {
+        setBusy(false);
+        setAsking(false);
+        announceQueued("Declined all follow requests");
+        onDone();
+      },
+      (error: unknown) => {
+        const text = answerFailed(error);
+        AccessibilityInfo.announceForAccessibility(text);
+        setBusy(false);
+        setFailed(text);
+      },
+    );
+  };
+  return (
+    <>
+      <TextLink role="button" label="Decline all" hint="Declines everyone waiting, after asking" onPress={() => setAsking(true)} />
+      <DialogSheet
+        visible={asking}
+        title={`Decline all ${count.toLocaleString("en-AU")} requests?`}
+        body="Everyone waiting is declined. They aren’t told. If they ask again in the next 30 days, you won’t see it."
+        secondary={{ label: "Cancel", onPress: close }}
+        primary={{ label: "Decline all", hint: "Declines everyone waiting", onPress: decline }}
+        dismissLabel="Cancel"
+        busyLabel={busy ? "Declining…" : undefined}
+        onDismiss={close}
+      >
+        {failed ? (
+          <AppText variant="fBodyS" tone="danger" style={styles.failed}>
+            {failed}
+          </AppText>
+        ) : null}
+      </DialogSheet>
+    </>
+  );
+}
+
 function RequestRow({ api, member, onDone }: { api: ApiClient; member: FollowMember; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -207,7 +275,7 @@ function RequestRow({ api, member, onDone }: { api: ApiClient; member: FollowMem
       (error: unknown) => {
         // 404: they took it back, so there's nothing left to answer.
         const gone = error instanceof ApiError && error.status === 404;
-        const text = gone ? `${name} took their request back.` : error instanceof ApiError && error.status < 500 && error.message ? error.message : ANSWER_FAILED;
+        const text = gone ? `${name} took their request back.` : answerFailed(error);
         AccessibilityInfo.announceForAccessibility(text);
         if (gone) {
           onDone();
@@ -240,6 +308,9 @@ const styles = StyleSheet.create({
   // F4: the tabs edge to edge, straight under the header.
   tabs: { marginHorizontal: -space(2), marginTop: -space(1), marginBottom: space(1) },
   requests: { paddingTop: space(1), paddingBottom: space(2), rowGap: space(1) },
+  heading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", columnGap: space(2) },
+  headingWords: { flexShrink: 1 },
+  failed: { marginTop: space(1) },
   // A 40 photo in a 56 row, 8 between rows.
   row: { minHeight: 56, marginBottom: space(1), flexDirection: "row", alignItems: "center", columnGap: space(2) },
   person: { flex: 1, flexDirection: "row", alignItems: "center", columnGap: space(2) },

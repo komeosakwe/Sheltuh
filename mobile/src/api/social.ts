@@ -14,7 +14,7 @@ const checked = (profileId: string): string => {
   return profileId;
 };
 
-/** The API's own word for what went wrong (`no_profile`, `profile_hidden`, `follow_limit`, `member_social_unavailable`). */
+/** The API's own word for what went wrong (`no_profile`, `profile_hidden`, `follow_limit`, `requests_full`, `member_social_unavailable`). */
 export function errorCode(error: unknown): string | null {
   return error instanceof ApiError && typeof error.body?.code === "string" ? error.body.code : null;
 }
@@ -27,7 +27,7 @@ export function getSocialCounts(api: ApiClient, signal?: AbortSignal): Promise<M
   return api.request<MemberSocialCounts>("/me/social", { signal });
 }
 
-/** Follows, or asks to (`requested`, when they approve their followers). 409: `no_profile`, `profile_hidden`, `follow_limit`. */
+/** Follows, or asks to (`requested`, when they approve their followers). 409: `no_profile`, `profile_hidden`, `follow_limit`. 429 `requests_full`: too many people already wait for them, and no wait lifts it. */
 export async function followMember(api: ApiClient, profileId: string): Promise<MemberFollow> {
   return api.request<MemberFollow>(`/profiles/${checked(profileId)}/follow`, { method: "POST" });
 }
@@ -53,6 +53,11 @@ export async function approveRequest(api: ApiClient, profileId: string): Promise
 /** Declines (they aren't told). */
 export async function declineRequest(api: ApiClient, profileId: string): Promise<void> {
   await api.request<void>(`/me/follow-requests/${checked(profileId)}`, { method: "DELETE", noContent: true });
+}
+
+/** Declines everyone waiting (they aren't told; idempotent). */
+export function declineAllRequests(api: ApiClient): Promise<void> {
+  return api.request<void>("/me/follow-requests", { method: "DELETE", noContent: true });
 }
 
 /** Takes a follower off the account's list (they aren't told). */

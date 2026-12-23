@@ -21,14 +21,14 @@ export async function getAttendees(api: ApiClient, eventId: string, cursor?: str
 /** Who's being reported or blocked: the member behind a visible profile, or behind a place on an event's list. */
 export type MemberTarget = { profileId: string } | { attendeeId: string };
 
-/** Files a report about a member. ApiError 404 when they can't be seen any more, 429 past 20 a day. */
+/** Files a report about a member. ApiError 404 when they can't be seen any more, 429 past 20 a day (one added to an open report counts). */
 export function reportMember(api: ApiClient, target: MemberTarget, report: Pick<ReportInput, "reason" | "details">): Promise<ReportReceipt> {
   const body: ReportInput = { ...target, ...report };
   return api.request<ReportReceipt>("/reports", { method: "POST", body });
 }
 
 /**
- * Files a report about an event; only Sheltüh sees it. Already reported by this account: the same answer (200).
+ * Files a report about an event; only Sheltüh sees it. Already reported by this account: this is added to it, and the same answer (200).
  * NotFoundError for an event it can't be about (not published, and no ticket for it); ApiError 400 for the account's
  * own, 429 past 20 a day, 503 `profile_extras_unavailable` on a server that doesn't take them yet.
  */
