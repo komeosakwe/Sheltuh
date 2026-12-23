@@ -118,20 +118,21 @@ function Choices({ api }: { api: ApiClient }) {
   }, [api, attempt, recheckSession]);
 
   if (state.status === "loading") return <TabPlaceholder label="Loading your privacy settings" />;
-  if (state.status === "missing") return <StateMessage title={CHOICES_NOT_READY.title} body={CHOICES_NOT_READY.body} />;
+  const tryAgain = {
+    label: "Try again",
+    onPress: () => {
+      setState({ status: "loading" });
+      setAttempt((n) => n + 1);
+    },
+  };
+  if (state.status === "missing") return <StateMessage title={CHOICES_NOT_READY.title} body={CHOICES_NOT_READY.body} action={tryAgain} />;
   if (state.status === "error") {
     return (
       <StateMessage
         alert
         title="Couldn’t load your settings"
         body={state.message}
-        action={{
-          label: "Try again",
-          onPress: () => {
-            setState({ status: "loading" });
-            setAttempt((n) => n + 1);
-          },
-        }}
+        action={tryAgain}
       />
     );
   }

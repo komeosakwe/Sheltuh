@@ -314,7 +314,13 @@ export function DeleteAccountScreen() {
         {header}
         <Screen>
           {title}
-          <StateMessage title={BY_EMAIL_TITLE} body={BY_EMAIL_BODY} action={{ label: SUPPORT_LINK, onPress: openSupportEmail }} />
+          {/* Try again too: a page in the way (a proxy, a Wi-Fi sign-in) can look like a server without the route. */}
+          <StateMessage
+            title={BY_EMAIL_TITLE}
+            body={BY_EMAIL_BODY}
+            action={{ label: SUPPORT_LINK, onPress: openSupportEmail }}
+            quietAction={{ label: "Try again", onPress: () => void reload() }}
+          />
         </Screen>
       </>
     );

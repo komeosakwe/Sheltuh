@@ -653,17 +653,22 @@ describe("Privacy", () => {
 });
 
 describe("Privacy on a server from before its choices", () => {
-  it("says they aren't ready, with nothing to try again, and Blocked people still there", async () => {
+  it("says they aren't ready, with Blocked people still there; Try again reads them again (a page in the way looks the same)", async () => {
+    let missing = true;
     mockApi = api((path) => {
       if (path === "/blocks") return { items: [] };
-      if (path === "/me/privacy") throw new ApiError(404, "No such page.", undefined, undefined, null, true);
+      if (path === "/me/privacy" && missing) throw new ApiError(404, "No such page.", undefined, undefined, null, true);
       return undefined;
     });
     await show(<PrivacyRoute />);
     expect(await screen.findByRole("header", { name: CHOICES_NOT_READY.title })).toBeTruthy();
     expect(screen.queryByText("No such page.")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(await screen.findByRole("link", { name: "Blocked people, 0" })).toBeTruthy();
+    missing = false;
+    const reads = mockApi.calls.filter((call) => call.path === "/me/privacy").length;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("header", { name: CHOICES_NOT_READY.title })).toBeNull());
+    expect(mockApi.calls.filter((call) => call.path === "/me/privacy")).toHaveLength(reads + 1);
   });
 });
 

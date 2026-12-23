@@ -1189,17 +1189,22 @@ describe("Delete account", () => {
       expect(screen.queryByText("An error page.")).toBeNull();
     });
 
-    it("on a server that can't delete accounts yet (no such route), says to email support, with no Try again", async () => {
+    it("on a server that can't delete accounts yet (no such route), says to email support, and Try again reads it again (a page in the way looks the same)", async () => {
       const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+      let missing = true;
       api(() => {
+        if (!missing) return deletionState();
         throw new ApiError(404, "No such page.", undefined, undefined, null, true);
       });
       await renderScreen(signedIn());
       expect(await screen.findByRole("header", { name: BY_EMAIL_TITLE })).toBeTruthy();
       expect(screen.queryByText("No such page.")).toBeNull();
-      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
       await fireEvent.press(screen.getByRole("button", { name: SUPPORT_LINK }));
       expect(openURL).toHaveBeenCalledWith(SUPPORT_MAILTO);
+      missing = false;
+      await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.queryByRole("header", { name: BY_EMAIL_TITLE })).toBeNull());
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     });
 
     it("ends the confirmation once a deletion the app was sent to the background during is refused", async () => {

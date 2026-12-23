@@ -46,7 +46,8 @@ export class ApiError extends Error {
 /**
  * The server has no such route: its page for an unknown address (a 404 that isn't the API's JSON), or a route it knows
  * without this method (405). The app can be newer than the server, so each call to a new route has something to show for
- * this. An API's own 404 ("Event not found.") is never one.
+ * this. An API's own 404 ("Event not found.") is never one. A proxy's or a Wi-Fi page's 404 looks the same, so what
+ * shows for this always has a way to try again.
  */
 export function isRouteMissing(error: unknown): boolean {
   return error instanceof ApiError && error.bodyMissing && (error.status === 404 || error.status === 405);

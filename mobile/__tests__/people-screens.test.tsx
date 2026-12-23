@@ -363,14 +363,18 @@ describe("followers and following (F4)", () => {
     return show(<FollowersRoute />);
   };
 
-  it("on a server from before member follows, says so instead of failing", async () => {
+  it("on a server from before member follows, says so instead of failing; Try again reads it again (a page in the way looks the same)", async () => {
+    let missing = true;
     mockApi = lists((path) => {
-      if (path === "/me/followers" || path === "/me/social") throw new ApiError(404, "No such page.", undefined, undefined, null, true);
+      if (missing && (path === "/me/followers" || path === "/me/social")) throw new ApiError(404, "No such page.", undefined, undefined, null, true);
       return undefined;
     });
     await open();
     expect(await screen.findByRole("header", { name: "Following people isn’t ready yet" })).toBeTruthy();
     expect(screen.queryByText("No such page.")).toBeNull();
+    missing = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("header", { name: "Following people isn’t ready yet" })).toBeNull());
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
