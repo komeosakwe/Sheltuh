@@ -1630,6 +1630,21 @@ export const DRAIN_DEFAULT_MAX_JOBS = 100;
 export const BULK_SHARE_OF_DRAIN = 0.6;
 
 /**
+ * Whether any job is waiting to be leased now: a pending job that is due, or
+ * a lease that has run out (a worker that died mid-send). One statement, two
+ * `exists` probes on the outbox's partial indexes (email_outbox_due_idx,
+ * email_outbox_leased_idx), so the 5-minute cron run that finds nothing to
+ * send costs one cheap query instead of a lease attempt per drain phase.
+ */
+export async function anyEmailJobDue(deps: Pick<Deps, "db">): Promise<boolean> {
+  const [row] = await deps.db.query<{ due: boolean }>(
+    `select exists (select 1 from private.email_outbox where status = 'pending' and next_attempt_at <= now())
+         or exists (select 1 from private.email_outbox where status = 'sending' and lease_expires_at <= now()) as due`,
+  );
+  return row?.due === true;
+}
+
+/**
  * Leases due jobs and sends them, until none are due, `maxJobs` have been
  * taken or `budgetMs` has passed. With `orderId`, only that order's job (the
  * attempt straight after payment); with `kind`, only jobs of that kind.
@@ -1653,6 +1668,8 @@ export async function drainEmailOutbox(
   const { orderId, kind, maxJobs = DRAIN_DEFAULT_MAX_JOBS, budgetMs = DRAIN_BUDGET_MS, random = Math.random } = options;
   const deadline = Date.now() + budgetMs;
   const summary: DrainSummary = { claimed: 0, sent: 0, retrying: 0, failed: 0 };
+  // The full drain (the cron's) checks first whether there's anything at all to lease (anyEmailJobDue).
+  if (!kind && !orderId && !(await anyEmailJobDue(deps))) return summary;
   const order: (EmailJobKind | null)[] = kind
     ? [kind]
     : orderId

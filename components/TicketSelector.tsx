@@ -24,6 +24,7 @@ import { peekPendingCheckout, releasePendingCheckout, rememberPendingCheckout } 
 import { calculateOrderSummary, describeBookingFee, describeBookingFeeNote, sumOrderSummaries } from "@/lib/fees";
 import { formatAud, formatAudExact } from "@/lib/format";
 import { formatTicketHeadline, getTicketBuyerTotalCents, isSoldOut, pricedTicketTypes } from "@/lib/pricing";
+import { rememberSharePrompt } from "@/lib/share-prompt";
 import { admitsOf, groupSavingLabel, groupTicketsLabel, isGroupTicket, peopleFor } from "@/lib/ticket-groups";
 import {
   FREE_TICKETS_LIMIT_TEXT,
@@ -434,6 +435,7 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
         // A paid checkout holds its tickets: coming Back releases them (releasePending, above).
         if (result.orderId) rememberPendingCheckout(result.orderId, event.slug);
         rememberCheckoutStarted(result);
+        rememberSharePrompt(result);
         window.location.href = result.url;
         // Deliberately no setLoading(false) here — the page is navigating
         // away, and re-enabling the button would just invite a double-click.

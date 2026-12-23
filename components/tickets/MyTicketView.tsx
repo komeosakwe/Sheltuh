@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import EventArt from "@/components/EventArt";
 import ShareStoryBox from "@/components/share/ShareStoryBox";
-import { storyShareEvent } from "@/components/share/StoryShare";
+import { orderShareEvent } from "@/components/share/StoryShare";
 import FullTicket from "@/components/tickets/FullTicket";
 import TicketCalendarCard, { useTicketCalendar } from "@/components/tickets/TicketCalendarCard";
 import TicketFullScreen from "@/components/tickets/TicketFullScreen";
@@ -99,6 +99,8 @@ interface MyTicketViewProps {
   cancelling?: number | null;
   /** Why a ticket's offer couldn't be cancelled, said under Cancel send. */
   transferError?: { ticketNumber: number; message: string } | null;
+  /** The tickets' region, for the caller to move focus to (the share prompt closing). */
+  regionRef?: RefObject<HTMLElement | null>;
   /** The page's toast (components/ui/Toast.tsx), for where it's shown: the page, and over the full-screen ticket while that's open. */
   toast?: (placement: ToastPlacement) => ReactNode;
 }
@@ -140,6 +142,7 @@ export default function MyTicketView({
   onCancelTransfer,
   cancelling = null,
   transferError = null,
+  regionRef,
   toast,
 }: MyTicketViewProps) {
   const [sheet, setSheet] = useState<"manage" | "receipt" | null>(null);
@@ -176,7 +179,8 @@ export default function MyTicketView({
 
   // "Cancel send" goes once its offer is taken back (or accepted): focus was on it, so it would fall to the page.
   // A frame later, if it's nowhere, it comes to the tickets.
-  const ticketsRef = useRef<HTMLElement>(null);
+  const ownTicketsRef = useRef<HTMLElement>(null);
+  const ticketsRef = regionRef ?? ownTicketsRef;
   const stripFor = offer && current ? current.number : null;
   const hadStrip = useRef(stripFor);
   useEffect(() => {
@@ -188,7 +192,7 @@ export default function MyTicketView({
       if (!active || active === document.body) ticketsRef.current?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [stripFor]);
+  }, [stripFor, ticketsRef]);
 
   // The full-screen ticket shows only tickets that can be shown at the door: once the last of them goes on offer
   // (sent from its own Send), it closes (adjusting state while rendering), and a frame later focus (on the dialog,
@@ -205,7 +209,7 @@ export default function MyTicketView({
       if (!active || active === document.body) ticketsRef.current?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [refocusTickets]);
+  }, [refocusTickets, ticketsRef]);
   const hasWallet = Boolean(sessionId && !unlisted && (order.wallet?.apple || order.wallet?.google));
   const paid = order.totalCents > 0;
   // The refund policy: only where something was paid (a free order has nothing to refund) and the event is listed.
@@ -302,27 +306,10 @@ export default function MyTicketView({
   // Every ticket sent on: the event's practical cards are for whoever holds them now.
   const holdsAny = order.tickets.length > 0;
   const sentShown = shown?.kind === "sent";
-  // "Tell people you’re going" is for an event still to come (or on now): once it has ended there's nothing to share.
   const now = useMinuteNow();
-  const endsAt = order.eventEndsAt ?? startsAt;
-  const upcoming = now !== null && endsAt !== undefined && Date.parse(endsAt) > now;
   const beforeYouGo = !unlisted && holdsAny && !sentShown ? (order.beforeYouGo ?? []) : [];
   const shownTicket = shown ? (shown.kind === "live" ? shown.ticket : shown.sent) : null;
-  const shareEvent =
-    showable && upcoming && startsAt && order.eventSlug && !unlisted
-      ? storyShareEvent(
-          listedEvent ?? {
-            slug: order.eventSlug,
-            title: order.eventTitle,
-            startsAt,
-            endsAt: order.eventEndsAt,
-            timeZone: order.eventTimeZone,
-            state: order.eventState ?? "VIC",
-            venueName: order.venueName ?? "",
-            suburb: order.suburb ?? "",
-          },
-        )
-      : null;
+  const shareEvent = showable ? orderShareEvent(order, listedEvent, now) : null;
   const totalPaid = paid ? `${formatAudExact(order.totalCents)}${order.buyerFeeCents > 0 ? " incl. fees" : ""}` : "Free";
 
   return (

@@ -6,6 +6,7 @@ import StripePreconnect from "@/components/checkout/StripePreconnect";
 import { ApiError } from "@/lib/api/client";
 import type { OrderPaymentLookup } from "@/lib/api/types";
 import { REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
+import { takeSharePrompt } from "@/lib/share-prompt";
 
 /**
  * /checkout/pay (docs/design/checkout-pay.md): every state, with Stripe.js
@@ -238,6 +239,8 @@ describe("CheckoutPayment: open", () => {
     expect(form.querySelector("[data-payment-slot]")).not.toHaveClass("min-h-144");
     // Reads only.
     noWrites();
+    // Paid for in this tab: the order's page opens on the share prompt.
+    expect(takeSharePrompt(ORDER_ID)).toBe(true);
   });
 
   it("says what's being bought, and the all-inclusive total is the loudest number", async () => {

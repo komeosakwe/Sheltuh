@@ -2,6 +2,7 @@ import { isApiConfigured } from "@/lib/api/client";
 import { listPublicEvents } from "@/lib/api/public-events";
 import { getUpcomingEvents, isUpcomingEvent } from "@/lib/data";
 import { categoryLabel } from "@/lib/event-card";
+import { onePerGroup } from "@/lib/event-group";
 import { distanceKm } from "@/lib/geo";
 import { NEAR_FRAME_RADIUS_KM } from "@/lib/map-near";
 import { bySoonest } from "@/lib/home-sections";
@@ -66,7 +67,7 @@ const CITY_CATEGORIES_MAX = 3;
 
 export interface CityScene {
   city: CommunityCity;
-  /** The city's upcoming events, soonest first. */
+  /** The city's upcoming events, soonest first, one with several dates there once. */
   events: SheltuhEvent[];
   /** Their categories' labels, most events first (ties: the label), at most three. */
   categories: string[];
@@ -87,13 +88,17 @@ export interface CityScenes {
 export function cityScenes(
   events: readonly SheltuhEvent[],
   positionOf: (event: SheltuhEvent) => Coordinates | null,
+  now: Date = new Date(),
 ): CityScenes {
   const placed = events.map((event) => ({ event, position: positionOf(event) }));
   const scenes = COMMUNITY_CITIES.map((city) => {
-    const near = placed
-      .filter(({ position }) => position !== null && distanceKm(city.centre, position) <= NEAR_FRAME_RADIUS_KM)
-      .map(({ event }) => event)
-      .sort(bySoonest);
+    const near = onePerGroup(
+      placed
+        .filter(({ position }) => position !== null && distanceKm(city.centre, position) <= NEAR_FRAME_RADIUS_KM)
+        .map(({ event }) => event)
+        .sort(bySoonest),
+      now,
+    );
     const tally = new Map<string, number>();
     for (const event of near) tally.set(categoryLabel(event), (tally.get(categoryLabel(event)) ?? 0) + 1);
     const categories = [...tally]

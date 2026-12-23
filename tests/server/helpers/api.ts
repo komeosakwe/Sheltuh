@@ -621,6 +621,14 @@ export class TestApi {
   readonly mailDomainAnswers = new Map<string, MailDomainAnswer>();
   /** Every domain looked up, in order. */
   readonly mailDomainLookups: string[] = [];
+  /**
+   * EVENT_REMINDER_FROM_HOUR as Deps reports it. 0 (from local midnight) unless a test sets it, so a test's cron run
+   * queues the reminders its events are due whatever the time of day it runs at; production's default is 8
+   * (DEFAULT_EVENT_REMINDER_FROM_HOUR).
+   */
+  eventReminderFromHour = 0;
+  /** How many times a handler marked the public event pages stale (Deps.revalidateEventPages). */
+  eventPageRevalidations = 0;
   private readonly callers = new Map<string, Caller>();
   /**
    * The account lookup behind verifyAccessToken, bound once: a test that
@@ -667,6 +675,10 @@ export class TestApi {
         return this.mailDomainAnswers.get(domain) ?? "accepts";
       },
       appleSignIn: () => this.appleSignIn,
+      eventReminderFromHour: () => this.eventReminderFromHour,
+      revalidateEventPages: () => {
+        this.eventPageRevalidations += 1;
+      },
     };
   }
 

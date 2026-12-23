@@ -25,6 +25,7 @@ import { getFollow, listFollowingEvents, listMyFollowing, listMyFollowingIds } f
 import { getMyExternalGoing } from "@/lib/server/handlers/external-going";
 import { getMyGoing, listGoingAttendees } from "@/lib/server/handlers/going";
 import { getMyInterest } from "@/lib/server/handlers/interest";
+import { getHealth } from "@/lib/server/handlers/health";
 import { adminListInvites } from "@/lib/server/handlers/invites";
 import { getMe } from "@/lib/server/handlers/me";
 import { listMyTickets } from "@/lib/server/handlers/my-tickets";
@@ -193,6 +194,13 @@ const PUBLIC_GETS = new Set([
   "assetLinksRoute", // app-links.test.ts likewise
 ]);
 
+/**
+ * Public GETs that answer `no-store`: the same for every caller (they never
+ * read a token) and never kept by any cache, because each answer must be
+ * fresh (an uptime monitor's probe). health.test.ts covers the failure paths.
+ */
+const PUBLIC_NO_STORE_GETS: Case[] = [{ name: "getHealth", handler: h(getHealth), as: asMember }];
+
 /** Private GETs that need more state than a table row; each file named asserts the header. */
 const COVERED_ELSEWHERE: Record<string, string> = {
   getMessages: "messages.test.ts (a conversation between two members)",
@@ -226,6 +234,29 @@ describe("authenticated GETs are private", () => {
       const res = await runHandler(c.handler, req, c.params?.() ?? {}, api.deps);
       expect([c.name, res.status]).toEqual([c.name, 200]);
       expect(res.headers.get("cache-control") ?? "").toMatch(/(^|,\s*)private(\s*,|$)/);
+    });
+  }
+});
+
+describe("public GETs that are never stored", () => {
+  for (const c of PUBLIC_NO_STORE_GETS) {
+    it(c.name, async () => {
+      const responses = await Promise.all(
+        [undefined, c.as()].map((token) =>
+          runHandler(
+            c.handler,
+            new Request(`${SITE_URL}/api/test`, { headers: token ? { authorization: `Bearer ${token}` } : {} }),
+            c.params?.() ?? {},
+            api.deps,
+          ),
+        ),
+      );
+      for (const res of responses) {
+        expect([c.name, res.status, res.headers.get("cache-control")]).toEqual([c.name, 200, "no-store"]);
+      }
+      // Nothing in it depends on who asks.
+      const [anonymous, signedIn] = await Promise.all(responses.map((res) => res.json()));
+      expect(signedIn).toEqual(anonymous);
     });
   }
 });
@@ -299,6 +330,7 @@ describe("every GET route is classified", () => {
     const listed = new Set([
       ...PRIVATE_GETS.map((c) => c.name),
       ...PUBLIC_GETS,
+      ...PUBLIC_NO_STORE_GETS.map((c) => c.name),
       ...Object.keys(COVERED_ELSEWHERE),
     ]);
     const routes = getRouteHandlers();

@@ -38,6 +38,18 @@ export function adaptPublicEvent(event: PublicEvent): SheltuhEvent {
     ...(event.organiserLogoThumbUrl ? { organiserLogoThumbUrl: event.organiserLogoThumbUrl } : {}),
     // Only on feed events with at least 3 going: absent means no count to show.
     ...(typeof event.goingCount === "number" ? { goingCount: event.goingCount } : {}),
+    // Only with other dates: an event without them adapts exactly as before.
+    ...(event.group
+      ? {
+          group: {
+            id: event.group.id,
+            moreDates: event.group.moreDates,
+            ...(event.group.title ? { title: event.group.title } : {}),
+            ...(event.group.cities ? { cities: event.group.cities } : {}),
+            ...(event.group.dates ? { dates: event.group.dates.map((date) => ({ ...date })) } : {}),
+          },
+        }
+      : {}),
     // Host card extras, only on the single-event route and only when set.
     ...(event.organiserWebsiteUrl ? { organiserWebsiteUrl: event.organiserWebsiteUrl } : {}),
     ...(event.organiserSocialLinks && Object.keys(event.organiserSocialLinks).length > 0

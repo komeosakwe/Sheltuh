@@ -1,6 +1,7 @@
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import { isPaymentIntentId, stripeErrorLabel } from "../checkout-attempts";
 import { requireCronSecret } from "../cron-auth";
+import { CRON_MONITORS, withCronMonitor } from "../monitoring";
 import type { Deps } from "../deps";
 import { okPrivate } from "../http";
 import type { Handler } from "../route";
@@ -272,10 +273,11 @@ async function warnTicketHoldsHigh(deps: Deps): Promise<number> {
  * GET /api/cron/checkout-expiry — closes card checkouts whose pay deadline
  * (CHECKOUT_PAY_MINUTES) has passed (runCheckoutExpiry). Bearer CRON_SECRET
  * (lib/server/cron-auth.ts), like the other cron routes. Called by Vercel
- * Cron every 2 minutes (vercel.json; Vercel Pro). Returns the run's counts
- * only, `private, no-store`.
+ * Cron every 2 minutes (vercel.json; Vercel Pro), inside a Sentry Crons
+ * check-in (CRON_MONITORS.checkoutExpiry). Returns the run's counts only,
+ * `private, no-store`.
  */
 export const runCheckoutExpiryCron: Handler = async (req, _params, deps) => {
   requireCronSecret(req, deps.cronSecret());
-  return okPrivate(await runCheckoutExpiry(deps));
+  return withCronMonitor(CRON_MONITORS.checkoutExpiry, deps, async () => okPrivate(await runCheckoutExpiry(deps)));
 };

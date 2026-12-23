@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD, PHASE_PRODUCTION_SERVER } from "next/constants";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import config, { assertOAuthLogos, assertStripePublishableKey, nextConfig } from "../next.config";
+import config, { assertOAuthLogos, assertStripePublishableKey, nextConfig, withErrorTracking } from "../next.config";
 
 async function headersFor(source: string) {
   const rules = await nextConfig.headers?.();
@@ -244,6 +244,21 @@ describe("next.config: the official sign-in logos must be there for each provide
     vi.stubEnv("NEXT_PUBLIC_AUTH_PROVIDERS", "");
     rmSync(path.join(publicDir(), "auth"), { recursive: true });
     expect(config(PHASE_PRODUCTION_BUILD)).toBe(nextConfig);
+  });
+});
+
+describe("error tracking's build step (withErrorTracking)", () => {
+  it("without SENTRY_AUTH_TOKEN the config is exactly nextConfig: no Sentry plugin, no source map upload", () => {
+    expect(withErrorTracking(nextConfig, {})).toBe(nextConfig);
+    expect(withErrorTracking(nextConfig, { SENTRY_AUTH_TOKEN: "  ", SENTRY_DSN: "https://k@o1.ingest.sentry.io/2" })).toBe(nextConfig);
+  });
+
+  it("with SENTRY_AUTH_TOKEN it's wrapped by Sentry's plugin, keeping our own settings", () => {
+    const wrapped = withErrorTracking(nextConfig, { SENTRY_AUTH_TOKEN: "sntrys_test", SENTRY_ORG: "sheltuh", SENTRY_PROJECT: "web" });
+    expect(wrapped).not.toBe(nextConfig);
+    expect(wrapped.images).toEqual(nextConfig.images);
+    expect(wrapped.htmlLimitedBots).toEqual(nextConfig.htmlLimitedBots);
+    expect(wrapped.headers).toBeTypeOf("function");
   });
 });
 

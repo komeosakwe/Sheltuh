@@ -80,6 +80,9 @@ export const updateLiveEvent: Handler<{ eventId: string }> = async (req, { event
 
   switch (row.result) {
     case "updated":
+      // The description is in the page's cached link preview.
+      deps.revalidateEventPages();
+      return okPrivate(await requireEvent(deps.db, eventId));
     case "unchanged":
       return okPrivate(await requireEvent(deps.db, eventId));
     case "not_found":

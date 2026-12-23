@@ -125,7 +125,8 @@ export default function LiveEventDetails({ slug }: { slug: string }) {
           </p>
         </div>
       ) : (
-        <EventDetailsView event={state.event} demo={false} />
+        // A page of its own per event: another date of the same event never keeps this one's ticket choice.
+        <EventDetailsView key={state.event.id} event={state.event} demo={false} />
       )}
     </div>
   );

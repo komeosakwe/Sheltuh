@@ -2,6 +2,7 @@ import { requireAdmin } from "../auth";
 import { requireCronSecret } from "../cron-auth";
 import type { Db } from "../db";
 import type { Deps } from "../deps";
+import { withEventGroups } from "../event-groups";
 import { HttpError, okPrivate, readJson } from "../http";
 import { parseMessageText } from "../message-input";
 import { isUuid } from "../pagination";
@@ -57,8 +58,8 @@ const EVENT_NOT_FOUND = "Event not found.";
  * Going is always closed), else "just-announced" (first approved within 72
  * hours), else "popular".
  */
-export const getTrendingEvents: Handler = async (_req, _params, { db }) => {
-  const rows = await db.query(
+export const getTrendingEvents: Handler = async (req, _params, deps) => {
+  const rows = await deps.db.query(
     `${eventSelectWith(`${WHOS_GOING_OPEN} as going_open,
          (select count(*)::int from public.event_attendees a
            where a.event_id = e.id and not ${SUSPENDED_ATTENDEE}) as going_count,
@@ -83,7 +84,8 @@ export const getTrendingEvents: Handler = async (_req, _params, { db }) => {
           const justAnnounced = firstApproval !== null && now - new Date(firstApproval).getTime() <= JUST_ANNOUNCED_MS;
           return { event: toPublicEventFromRow(row), label: justAnnounced ? "just-announced" : "popular" };
         });
-  const body: TrendingResponse = { items };
+  const events = await withEventGroups(items.map((item) => item.event), req, deps);
+  const body: TrendingResponse = { items: items.map((item, i) => ({ ...item, event: events[i] })) };
   return Response.json(body, { status: 200, headers: { "cache-control": TRENDING_CACHE_CONTROL } });
 };
 

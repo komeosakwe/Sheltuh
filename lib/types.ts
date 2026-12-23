@@ -39,6 +39,46 @@ export type PosterPattern =
   | "curtain"
   | "halftone";
 
+/** One date of an event that has several (EventGroup.dates). Its page is `/events/{slug}`. */
+export interface EventGroupDate {
+  eventId: string;
+  slug: string;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  /** The zone to show `startsAt` and `endsAt` in. */
+  timeZone: AustralianTimeZone;
+  state: StateCode;
+  venueName: string;
+  suburb: string;
+  /** As PublicEvent.soldOut: never true for an event ticketed on another site. */
+  soldOut: boolean;
+}
+
+/**
+ * An event that's one of several dates of the same event: the same organiser
+ * and title (docs/architecture.md, "Dates of the same event"). Each date is its
+ * own event, with its own page and tickets; events with the same `id` can
+ * share one card.
+ */
+export interface EventGroup {
+  id: string;
+  /**
+   * How many other dates are published and haven't ended. In lists it can be 0: its only other dates ended
+   * recently (they still share one card). The single event's group always has at least 1.
+   */
+  moreDates: number;
+  /**
+   * What one card for them all is called, only when their own titles differ: "Fashion Thrift Society" for
+   * "Fashion Thrift Society Perth" and "Fashion Thrift Society Canberra". Never with `moreDates` 0.
+   */
+  title?: string;
+  /** How many cities the dates to come are in, only when each one is in a different state. Lists say "2 cities" with it. */
+  cities?: number;
+  /** The single event only (GET /events/slug/{slug}): this date and the others, soonest first. */
+  dates?: EventGroupDate[];
+}
+
 /** Local CSS/SVG poster artwork for an event — no remote image dependency. */
 export interface EventPoster {
   pattern: PosterPattern;
@@ -209,6 +249,8 @@ export interface SheltuhEvent {
    * doesn't show it.
    */
   goingCount?: number;
+  /** The event's other dates (EventGroup). Live events only, absent when there are none (and in the demo). */
+  group?: EventGroup;
   /**
    * The Host card's extras (live event pages only, from GET /events/slug/{slug};
    * never on list events): the organiser's website, their social links (https

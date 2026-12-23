@@ -52,6 +52,7 @@ import {
   totalIncludesWords,
   type SupportChoice,
 } from "@/lib/support-choice";
+import { rememberSharePrompt } from "@/lib/share-prompt";
 import { isSupportSheltuhEnabled } from "@/lib/support";
 import { flattenSeats, MAX_SEATS_PER_ORDER, type FlatSeat, type SeatKind, type SeatMapTemplate } from "@/lib/seating/template";
 import { freeTicketsIn, ownLimit, ownLimitHint, type Quantities } from "@/lib/ticket-limits";
@@ -682,6 +683,7 @@ export default function SeatPicker({
         // Coming Back from the payment page resets it and releases the hold (releasePending).
         if (result.orderId) rememberPendingCheckout(result.orderId, event.slug);
         rememberCheckoutStarted(result);
+        rememberSharePrompt(result);
         window.location.assign(result.url);
         return;
       }

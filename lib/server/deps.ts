@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import Stripe from "stripe";
 import { parseAdminNotifyEmails } from "./admin-review-email";
@@ -138,7 +139,41 @@ export interface Deps {
    * revocation and still happens.
    */
   appleSignIn(): AppleSignIn | undefined;
+  /**
+   * The local hour (0 to 23, in each event's own time zone) from which an
+   * event that is tomorrow gets its day-before reminder
+   * (private.queue_event_reminders' p_from_hour): EVENT_REMINDER_FROM_HOUR
+   * (server-only), else DEFAULT_EVENT_REMINDER_FROM_HOUR (8), so the
+   * 5-minute email cron doesn't send reminders in the night. An invalid value
+   * is ignored (the default, with a warning once).
+   */
+  eventReminderFromHour(): number;
+  /**
+   * Marks every public event page (/events/[slug], cached for
+   * EVENT_PAGE_REVALIDATE_SECONDS) as stale, so the next visit to each
+   * renders it again: called after a change to what a page's cached HTML
+   * holds (whether an event is published, its title, description, venue,
+   * time or photo). Must be called while handling a request (Next's
+   * revalidatePath); never throws.
+   */
+  revalidateEventPages(): void;
 }
+
+/** EVENT_REMINDER_FROM_HOUR when it isn't set: reminders for tomorrow's events from 8 am in the event's zone. */
+export const DEFAULT_EVENT_REMINDER_FROM_HOUR = 8;
+
+/** EVENT_REMINDER_FROM_HOUR read: a whole hour from 0 to 23, else the default (`invalid` says it was set but unusable). */
+export function parseEventReminderFromHour(raw: string | undefined): { hour: number; invalid: boolean } {
+  const text = raw?.trim();
+  if (!text) return { hour: DEFAULT_EVENT_REMINDER_FROM_HOUR, invalid: false };
+  if (!/^\d{1,2}$/.test(text) || Number(text) > 23) return { hour: DEFAULT_EVENT_REMINDER_FROM_HOUR, invalid: true };
+  return { hour: Number(text), invalid: false };
+}
+
+/** The public event page's route, as revalidatePath takes a route pattern (every slug at once). */
+export const EVENT_PAGE_ROUTE = "/events/[slug]";
+/** How long a cached event page is served before it's rendered again (app/events/[slug]/page.tsx `revalidate`). */
+export const EVENT_PAGE_REVALIDATE_SECONDS = 60;
 
 /**
  * A required environment variable, trimmed: a space or line break pasted into a dashboard
@@ -170,6 +205,7 @@ export function getDeps(): Deps {
   let googleWallet: GoogleWalletConfig | null | undefined;
   let places: Places | null | undefined;
   let appleSignIn: AppleSignIn | null | undefined;
+  let reminderFromHour: number | undefined;
   const smtp = createSmtpSender();
   const appleWallet = appleWalletGetter(async () =>
     hasAppleWalletVariables() ? (await import("./wallet/apple")).loadAppleWallet() : undefined,
@@ -260,6 +296,24 @@ export function getDeps(): Deps {
     appleSignIn() {
       if (appleSignIn === undefined) appleSignIn = createAppleSignIn() ?? null;
       return appleSignIn ?? undefined;
+    },
+    eventReminderFromHour() {
+      if (reminderFromHour === undefined) {
+        const parsed = parseEventReminderFromHour(process.env.EVENT_REMINDER_FROM_HOUR);
+        if (parsed.invalid) {
+          console.warn(`EVENT_REMINDER_FROM_HOUR isn't a whole hour from 0 to 23: using ${parsed.hour}.`);
+        }
+        reminderFromHour = parsed.hour;
+      }
+      return reminderFromHour;
+    },
+    revalidateEventPages() {
+      try {
+        revalidatePath(EVENT_PAGE_ROUTE, "page");
+      } catch (err) {
+        // The change itself is saved; the pages catch up within EVENT_PAGE_REVALIDATE_SECONDS.
+        console.error("Event pages not revalidated:", redactForLog(err instanceof Error ? err.message : "unknown error"));
+      }
     },
   };
   return cached;

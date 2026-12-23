@@ -5,6 +5,7 @@ import TicketSelector from "@/components/TicketSelector";
 import { ApiError } from "@/lib/api/client";
 import { describeBookingFeeNote } from "@/lib/fees";
 import { sampleEvents } from "@/lib/sample-events";
+import { takeSharePrompt } from "@/lib/share-prompt";
 import { setTrackingRef } from "@/lib/tracking-ref";
 import type { SheltuhEvent } from "@/lib/types";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
@@ -144,6 +145,8 @@ describe("TicketSelector: usage analytics", () => {
     await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
     expect(track).toHaveBeenCalledWith("checkout_started", expect.objectContaining({ event_slug: "neon-static", ticket_count: 1, free: false }));
     expect(rememberCheckoutStarted).toHaveBeenCalledWith(result);
+    // And its page opens on the share prompt.
+    expect(takeSharePrompt("ord_1")).toBe(true);
     quiet.mockRestore();
   });
 

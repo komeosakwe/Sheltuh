@@ -4,11 +4,31 @@ import EventDetailsView from "@/components/EventDetailsView";
 import LiveEventDetails from "@/components/LiveEventDetails";
 import { isApiConfigured } from "@/lib/api/client";
 import { getEventBySlug } from "@/lib/data";
-import { liveEventMetadata } from "@/lib/server/share-metadata";
+import { isEventSlug, liveEventMetadata } from "@/lib/server/share-metadata";
 import { EVENT_NOT_FOUND_METADATA, eventMetadata, siteOrigin } from "@/lib/share-metadata";
 
 interface EventDetailsPageProps {
   params: Promise<{ slug: string }>;
+}
+
+/**
+ * Cached for everyone (Incremental Static Regeneration), so a visit doesn't
+ * render the page and read the database again: the HTML is the same for every
+ * visitor, because live mode's server render is only the link-preview metadata
+ * (a published event's public fields) and the client-side shell; the event
+ * itself, and everything about the visitor (signed in, going, saved, Who's
+ * Going) loads in the browser (components/LiveEventDetails.tsx). A cached page
+ * is served for up to 60 seconds (EVENT_PAGE_REVALIDATE_SECONDS,
+ * lib/server/deps.ts), then rendered again in the background; a publish, an
+ * edit of a published event, an image change or a takedown marks every event
+ * page stale at once (Deps.revalidateEventPages). Next needs this value as a
+ * literal.
+ */
+export const revalidate = 60;
+
+/** No event is rendered at build time: each is rendered on its first visit, then cached (ISR for every slug). */
+export function generateStaticParams(): { slug: string }[] {
+  return [];
 }
 
 /**
@@ -30,11 +50,15 @@ export async function generateMetadata({ params }: EventDetailsPageProps): Promi
 
 export default async function EventDetailsPage({ params }: EventDetailsPageProps) {
   const { slug } = await params;
+  // Something that can't be an event's slug (events_slug_check: every real event's matches) is a 404 straight
+  // away, never the page's shell: random paths don't each become a cached page.
+  if (!isEventSlug(slug)) notFound();
 
   if (isApiConfigured) {
     // Live mode fetches (and shows loading/error states) client-side —
     // see components/LiveEventDetails.tsx.
-    return <LiveEventDetails slug={slug} />;
+    // Keyed, so going from one date of an event to another loads that page afresh.
+    return <LiveEventDetails key={slug} slug={slug} />;
   }
 
   const event = await getEventBySlug(slug);
