@@ -1,4 +1,5 @@
 import { rateLimitSecret, takeClientLimit, type KeyedLimit } from "../client-limits";
+import { withEventGroupDates, withEventGroups } from "../event-groups";
 import { HttpError, okPrivate, okPublic, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
 import { EVENT_DETAIL_SELECT, eventSelectWith, toPublicEventDetailFromRow, toPublicEventFromRow } from "../records";
@@ -194,8 +195,9 @@ export const listPublicEvents: Handler = async (req, _params, deps) => {
          order by e.starts_at, e.id limit ${limitParam} offset ${offsetParam}`,
     params,
   );
-  // One statement for the page, its going counts included (FEED_GOING_COUNT).
-  const page = toPage(rows.map(feedItemOf), offset, limit);
+  // One statement for the page, its going counts included (FEED_GOING_COUNT), and one for its events' other dates.
+  const feed = toPage(rows.map(feedItemOf), offset, limit);
+  const page = { ...feed, items: await withEventGroups(feed.items, req, deps) };
   // A search is never shared: a CDN copy under `?q=…` would tell anyone who
   // asks for the same URL (Age, x-vercel-cache) that someone searched for
   // that term a moment ago. Any non-empty `q` counts, blank-after-trim too.
@@ -208,11 +210,11 @@ export const listPublicEvents: Handler = async (req, _params, deps) => {
  * 404 (never cached, so a newly published event shows at once). A 200 is
  * shared at the CDN (PUBLIC_EVENT_CACHE_CONTROL).
  */
-export const getPublicEventBySlug: Handler<{ slug: string }> = async (_req, { slug }, { db }) => {
+export const getPublicEventBySlug: Handler<{ slug: string }> = async (req, { slug }, deps) => {
   // The one public read that also carries the Organiser card's extras (the
   // organiser's website, social links and a bio excerpt, for an approved
   // organiser only); lists don't.
-  const [row] = await db.query(`${EVENT_DETAIL_SELECT} where e.slug = $1 and e.status = 'published'`, [slug]);
+  const [row] = await deps.db.query(`${EVENT_DETAIL_SELECT} where e.slug = $1 and e.status = 'published'`, [slug]);
   if (!row) throw new HttpError(404, "Event not found.");
-  return okPublic(toPublicEventDetailFromRow(row), PUBLIC_EVENT_CACHE_CONTROL);
+  return okPublic(await withEventGroupDates(toPublicEventDetailFromRow(row), req, deps), PUBLIC_EVENT_CACHE_CONTROL);
 };

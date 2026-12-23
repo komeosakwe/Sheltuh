@@ -12,9 +12,10 @@ import { orderReference } from "./order-reference";
  * the event sold out, or stopped taking bookings, first
  * (docs/architecture.md, "Payment checks and alerts"). Says what the order's
  * page says (components/CheckoutConfirmation.tsx): no tickets, refunded in
- * full. Transactional. Sent when the refund is asked for, so it says when to
- * expect the money, never that it has arrived. The event page is linked only
- * while it's public.
+ * full. Transactional. Sent before Stripe has taken the refund (which it may
+ * refuse, leaving it to a person), so it says what the buyer will get, never
+ * that it's under way or has arrived. The event page is linked only while
+ * it's public.
  */
 export function buildOrderNotReservedEmail(
   to: string,
@@ -26,10 +27,10 @@ export function buildOrderNotReservedEmail(
   const headline = "We couldn’t reserve your tickets.";
   const total = formatAudExact(order.totalCents);
   const reference = orderReference(order.orderId);
-  const lead = `${title} sold out or stopped taking bookings before your payment was confirmed, so no tickets were issued. You’re being refunded in full.`;
+  const lead = `${title} sold out or stopped taking bookings before your payment was confirmed, so no tickets were issued. You’ll get everything you paid back.`;
   const refund = [
     `Refund: ${total}, everything you paid.`,
-    "It goes back to the card you paid with. Banks usually take 5 to 10 business days to show it.",
+    "It goes back to the card you paid with. Once it’s sent, banks usually take 5 to 10 business days to show it.",
     `Order ${reference}. You don’t need to do anything.`,
   ];
   const eventLink = event?.status === "published" && event.slug ? publicEventUrl(event.slug, siteUrl) : null;
@@ -50,7 +51,7 @@ export function buildOrderNotReservedEmail(
   ].join("\n");
   const html = kitPage({
     title: headline,
-    preheader: `You’re being refunded ${total} in full.`,
+    preheader: `You’ll get the ${total} you paid back.`,
     siteUrl,
     tone: "customer",
     body: kitStack([

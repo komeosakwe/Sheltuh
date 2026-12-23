@@ -4,7 +4,7 @@ import { clientKey } from "@/lib/server/client-key";
 import { confirmFreeOrder, FREE_LIMITS } from "@/lib/server/handlers/free-orders";
 import { createCheckout, getOrderBySession } from "@/lib/server/handlers/orders";
 import type { EventRecord } from "@/lib/server/types";
-import { SITE_URL, TestApi, WEBHOOK_SECRET } from "./helpers/api";
+import { OPS_ALERT_EMAIL, SITE_URL, TestApi, WEBHOOK_SECRET } from "./helpers/api";
 import { approvedOrganiser, publishedEvent, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
@@ -114,6 +114,8 @@ async function bookAndConfirm(email: string, quantity = 1, ticketTypeId = "rsvp"
   expect(res.status).toBe(202);
   return confirm(tokenFromEmail());
 }
+
+const alerts = () => api.sendEmail.mock.calls.map(([message]) => message).filter((message) => message.to === OPS_ALERT_EMAIL);
 
 describe("guest: book, then confirm by email", () => {
   it("records a pending order holding nothing, emails a link, and issues the tickets only on confirmation", async () => {
@@ -464,8 +466,39 @@ describe("caps", () => {
     expect((await from("198.51.100.20", "other@example.com")).status).toBe(202);
     const member = await api.signUp({ email: "mia@example.com" });
     expect((await from("203.0.113.7", "mia@example.com", member.token)).status).toBe(201);
-    // One visitor never gets more than half of the platform's hour.
-    expect(FREE_LIMITS.perClient[0].hits * 2).toBeLessThanOrEqual(FREE_LIMITS.platformHourly.hits);
+    // A busy door never meets it before the platform's own hour (which is everyone's), and one visitor can't have the whole day.
+    expect(FREE_LIMITS.perClient).toEqual([{ bucket: "free_guest_bookings:day", hits: 300, window: "24 hours" }]);
+    expect(FREE_LIMITS.perClient[0].hits).toBeGreaterThan(FREE_LIMITS.platformHourly.hits * 4);
+    expect(FREE_LIMITS.perClient[0].hits).toBeLessThan(FREE_LIMITS.platformDaily.hits);
+  });
+
+  it("a door's shared connection: 60 people in an hour all get their link, and refused tries don't use it up", async () => {
+    const from = (email: string, quantity = 1) =>
+      api.call(createCheckout, {
+        params: { eventId: event.eventId },
+        body: { lineItems: [{ ticketTypeId: "rsvp", quantity }], buyerEmail: email },
+        headers: { "x-forwarded-for": "203.0.113.7" },
+      });
+    const hits = async () =>
+      (await api.db.query<{ hits: number }>(`select hits from private.client_rate_limits where bucket = $1`, [FREE_LIMITS.perClient[0].bucket]))[0]?.hits ?? 0;
+    for (let i = 0; i < FREE_LIMITS.platformHourly.hits; i += 1) expect((await from(`person${i}@example.com`)).status).toBe(202);
+    expect(await hits()).toBe(FREE_LIMITS.platformHourly.hits);
+    // The platform's hour is spent: refused, and not counted against the connection.
+    expect((await from("late@example.com")).status).toBe(503);
+    expect((await from("late@example.com", 99)).status).toBe(400);
+    expect(await hits()).toBe(FREE_LIMITS.platformHourly.hits);
+  });
+
+  it("one address asked for again and again doesn't use up the connection's day", async () => {
+    const from = (email: string) =>
+      api.call(createCheckout, {
+        params: { eventId: event.eventId },
+        body: { lineItems: [{ ticketTypeId: "rsvp", quantity: 1 }], buyerEmail: email },
+        headers: { "x-forwarded-for": "203.0.113.7" },
+      });
+    for (let i = 0; i < 8; i += 1) expect((await from("same@example.com")).status).toBe(202);
+    const [{ hits }] = await api.db.query<{ hits: number }>(`select hits from private.client_rate_limits where bucket = $1`, [FREE_LIMITS.perClient[0].bucket]);
+    expect(hits).toBe(FREE_LIMITS.addressHourly.hits); // the links that were sent
   });
 
   it("at most 60 confirmation emails an hour platform-wide: then 503, nothing recorded", async () => {
@@ -477,7 +510,8 @@ describe("caps", () => {
     const res = await book("fan@example.com");
     expect(res.status).toBe(503);
     expect(await orders()).toEqual([]);
-    expect(api.sendEmail).not.toHaveBeenCalled();
+    expect(api.sendEmail.mock.calls.map(([message]) => message.to)).toEqual([OPS_ALERT_EMAIL]); // nothing to the guest
+    expect(alerts()[0].text).toContain("60 in an hour");
     // Members aren't affected (no email needed to confirm).
     const member = await api.signUp({ email: "mia@example.com" });
     expect((await book("mia@example.com", 1, { token: member.token })).status).toBe(201);
@@ -496,10 +530,15 @@ describe("caps", () => {
     );
     const res = await book("fan@example.com");
     expect(res.status).toBe(503);
-    expect(res.body.error).toBe("Free bookings are busy right now. Try again in a few minutes.");
+    expect(res.body.error).toBe("Free bookings are busy right now. Sign in to book now, or try again later.");
+    // The admins are told, once.
+    expect((await book("another@example.com")).status).toBe(503);
+    expect(alerts()).toHaveLength(1);
+    expect(alerts()[0].text).toContain("400 in 24 hours");
+    expect(JSON.stringify(alerts())).not.toContain("example.com");
     expect(await orders()).toHaveLength(1);
-    expect(api.sendEmail).toHaveBeenCalledTimes(1);
-    expect(await refusals()).toEqual({ platform_daily_limit: 1 });
+    expect(api.sendEmail).toHaveBeenCalledTimes(2); // the first guest's link, and the alert
+    expect(await refusals()).toEqual({ platform_daily_limit: 2 });
     // The hourly bucket isn't spent on a refusal.
     expect((await buckets()).free_order_confirmations).toBe(1);
     // Members aren't affected.

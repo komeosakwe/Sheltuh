@@ -124,6 +124,31 @@ describe("/organisers/[organiserId] (live)", () => {
     expect(screen.getByText(/Loud nights in small rooms\./)).toBeInTheDocument();
   });
 
+  it("shows one card for an event with several dates, and every past date on its own row", async () => {
+    // Far off, so the card is a date to come whatever the real clock says.
+    const next = { group: { id: "g", moreDates: 1 }, startsAt: "2099-08-01T09:00:00.000Z", endsAt: "2099-08-01T12:00:00.000Z" };
+    const past = { startsAt: "2025-08-01T09:00:00.000Z", endsAt: "2025-08-01T12:00:00.000Z" };
+    getOrganiserProfile.mockResolvedValue(
+      profile({
+        upcomingEvents: [publicEvent("mel", next), publicEvent("syd", next), publicEvent("other")],
+        recentEvents: [publicEvent("gone-1", past), publicEvent("gone-2", past)],
+      }),
+    );
+    await renderPage();
+    const upcoming = await screen.findByRole("region", { name: "Upcoming events" });
+    expect(within(upcoming).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Event mel", "Event other"]);
+    expect(within(upcoming).getByText("2 dates")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Past events" })).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("tags no count when an event's only other date has ended (moreDates 0)", async () => {
+    getOrganiserProfile.mockResolvedValue(profile({ upcomingEvents: [publicEvent("mel", { group: { id: "g", moreDates: 0 } })] }));
+    await renderPage();
+    const upcoming = await screen.findByRole("region", { name: "Upcoming events" });
+    expect(within(upcoming).getByRole("heading", { level: 3 })).toHaveTextContent("Event mel");
+    expect(within(upcoming).queryByText(/dates$/)).toBeNull();
+  });
+
   it("shows the bio's bold, italic and underline, as text (never HTML), with its line breaks", async () => {
     getOrganiserProfile.mockResolvedValue(
       profile({ description: "**Loud** nights in *small* rooms.\n__All ages__ where we can. <b>no</b>" }),

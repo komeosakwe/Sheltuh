@@ -5,6 +5,7 @@ import { ButtonLink } from "@/components/ui/Button";
 import CardPrice from "@/components/ui/CardPrice";
 import PlaceLines from "@/components/ui/PlaceLines";
 import { cardDateLabel, categoryLabel } from "@/lib/event-card";
+import { cardTitle, datesLabel } from "@/lib/event-group";
 import { SWIPE_PHOTO_SIZES } from "@/lib/responsive-image";
 import type { SheltuhEvent } from "@/lib/types";
 import { clearSwipePosition } from "./swipePosition";
@@ -48,7 +49,7 @@ export default function SwipeScreen({
   const date = cardDateLabel(event, now);
   return (
     <article
-      aria-label={event.title}
+      aria-label={cardTitle(event)}
       aria-posinset={position}
       aria-setsize={total}
       data-swipe-screen=""
@@ -72,9 +73,9 @@ export default function SwipeScreen({
       {/* The top padding keeps the text below the Close button (0.75rem + 44px) however short the window. */}
       <div className="relative flex flex-col px-5 pt-[calc(4.5rem+env(safe-area-inset-top))] pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         <p className="text-sm leading-5 font-semibold">
-          <span data-swipe-section="">{section}</span> · {categoryLabel(event)}
+          <span data-swipe-section="">{section}</span> · {[categoryLabel(event), datesLabel(event, now)].filter(Boolean).join(" · ")}
         </p>
-        <h2 className="mt-1 line-clamp-3 text-3xl leading-9 font-bold tracking-[-0.02em] break-words">{event.title}</h2>
+        <h2 className="mt-1 line-clamp-3 text-3xl leading-9 font-bold tracking-[-0.02em] break-words">{cardTitle(event)}</h2>
         <p data-swipe-date="" className="mt-3 text-base leading-6 font-semibold">
           {"running" in date ? date.running : [date.date, date.time, date.zone].filter(Boolean).join(" · ")}
         </p>
@@ -84,7 +85,7 @@ export default function SwipeScreen({
           <ButtonLink href={`/events/${event.slug}`} variant="signal" size="lg" className="min-w-0 flex-1">
             {/* One inline run inside the button's flex box, so the hidden title keeps its space. */}
             <span>
-              View event <span className="sr-only">{event.title}</span>
+              View event <span className="sr-only">{cardTitle(event)}</span>
             </span>
           </ButtonLink>
           <SaveButton event={{ id: event.id, title: event.title, slug: event.slug }} variant="overlay" />

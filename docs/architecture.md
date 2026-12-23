@@ -208,7 +208,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `record_order_export` | The Orders CSV's audit, rate limit and budget in one step: a hit on the account's `order_exports` bucket (`take_rate_limit`, 10 an hour), then `take_order_detail_budget` for the export's row count, then, within both, the `private.order_detail_exports` row. Returns `recorded`, `rate_limited` or `budget_exceeded` (nothing written beyond the hit). The API reads the rows and sends the file only after `recorded`, so an export that can't be logged is not served. |
 | `place_free_order` | A member's free order, created and fulfilled in one step under an advisory lock on (event, person): the per-person cap, then the daily allowance, then `fulfil_order`. A refusal or sell-out writes nothing (beyond a refusal count). Returns `paid`, `person_event_limit`, `member_daily_limit` or `sold_out`. `20261122000000_order_buyer_details.sql` added a trailing `p_buyer_name text default null` (stored as `orders.buyer_name`; the old argument lists still work, and `request_free_order` keeps its 13-argument delegating form). |
 | `request_free_order` | A guest's pending free order: the platform's hourly and 24-hour caps (read-only), then, under an advisory lock on the address, the hourly link limit, then a hit on each platform cap. Returns `requested`, `address_limited`, `platform_limited` or `platform_daily_limited`. (The previous 13-argument form delegates to it with the same daily cap, for the deploy window; the app doesn't call it.) `20261122000000_order_buyer_details.sql` added a trailing `p_buyer_name text default null` (stored as `orders.buyer_name`; the old argument lists still work, and `request_free_order` keeps its 13-argument delegating form). |
-| `place_free_order_once`, `request_free_order_once` | `place_free_order` / `request_free_order` (or their seated forms, when seats are passed) once per `Idempotency-Key` (`20261225000000_free_order_keys.sql`; see "Checkout idempotency", "Free orders"): an advisory lock on the key, `existing` if it has an attempt already (nothing written), otherwise the booking and, last, its attempt row in the same transaction. A refusal records no attempt. Return what they call returns, or `existing`. |
+| `place_free_order_once`, `request_free_order_once` | `place_free_order` / `request_free_order` (or their seated forms, when seats are passed) once per `Idempotency-Key` (`20261225000000_free_order_keys.sql`; see "Checkout idempotency", "Free orders"): an advisory lock on the key, `existing` if it has an attempt already (nothing written), otherwise the booking and, last, its attempt row in the same transaction. A refusal records no attempt. Return what they call returns, or `existing`; the second also `client_address_limited` (one visitor's limit for one address, taken with the booking), nothing written. |
 | `renew_free_order_link`, `claim_free_order_link` | A guest's link under an `Idempotency-Key`, sent once (same migration). Renew: for a repeat whose booking's link was never sent, a new token (24 hours from now) on the pending order, returning what the email needs; one row of nulls otherwise. Claim: just before the email goes out, true for the order's current token only, and marks the link sent, after which it can't be renewed; the same token can claim again, for when the answer was lost. Both lock the attempt, then read or update the order. |
 | `confirm_free_order` | Confirms by token hash: locks the order, then (event, person), then the event (share) to check every ticket type is still free, then `fulfil_order`'s locks. Idempotent within the link's 24 hours. Returns `confirmed`, `already_confirmed`, `expired_confirmed`, `not_found`, `expired`, `unavailable`, `ended` (the event ended before the link was confirmed: read before the allowance, and again under the event's share lock), `person_event_limit`, `no_longer_free`, `seats_taken` (a seated order's seats went to someone else since the link was sent) or `sold_out` (the last five mark the order `failed`). A seated order takes the seat lock before the order row. |
 | `purge_operational_data` | Retention for free-ticket and outbox data (see "Free tickets" and "Payment flow"); sent outbox jobs after 90 days, failed ones after a year; per-client counters (`client_rate_limits`) idle for a day; account invites 90 days after they were accepted, revoked or expired (`account_invites_deleted`, `20261108000000_account_invites.sql`); early refund rows and refund status marks 35 days after their last update; resolved payment exceptions 2 years after resolution (open ones never); checkout attempts 2 days after creation, first failing any order a failed attempt kept pending with no session recorded (no Checkout Session lives that long); organiser links 90 days after they were used or cancelled, or expired (`organiser_invite_links_deleted`, `20261111000500_organiser_invite_links.sql`). Idempotent; Supabase Cron daily. |
@@ -1797,8 +1797,8 @@ refused for the tickets or seats its own first try had taken).
   try again. A guest's 202 names no order, so it isn't bound to a connection
   (and none is recorded). It is recorded and repeated the same way when the
   address had used up its hourly links, so the header doesn't tell the two
-  apart. The per-visitor limit on guest bookings ("Free tickets") comes
-  first, so it bounds those rows too.
+  apart. Those rows are
+  bounded by a limit per visitor and address ("Free tickets", per visitor).
 - **A guest's link is sent once.** The booking is recorded before its email
   goes out, so a request can keep the booking and never send the link (it
   lost the database's answer, or stopped). A repeat then puts a new token on
@@ -2481,8 +2481,10 @@ Alerts that have no payment exception behind them go through
 `lib/server/ops-notice.ts`: a log line, a Sentry issue (when it's on) and an
 email to `OPS_ALERT_EMAIL`, holding short order references and Stripe's own
 ids, never a buyer's details. One that would repeat is emailed once per
-window (`platform_rate_limits`, bucket `ops_notice:{key}`); a failed email
-gives its turn back.
+window (`platform_rate_limits`, bucket `ops_notice:{key}`, kept a day, so no
+window is longer); a failed email gives its turn back. Where the alert mustn't
+be lost, `emailOpsNoticeOnce` sends it before going on and records it only
+once it has gone.
 
 - **Stripe's mode.** Every webhook event is checked against the secret key's
   mode before anything is read or changed (`webhookModeAction`,
@@ -2503,24 +2505,50 @@ gives its turn back.
   pending whose checkout the sweeper found complete, at most every 30
   minutes each, for two weeks. Those paid are alerted about, then settled by
   the webhook's own functions (the same amount check, `fulfil_order` and
-  refund keys), so the event arriving as well changes nothing twice.
+  refund keys), so the event arriving as well changes nothing twice. A session
+  stays `paid` whatever happens to the money later, so its charge is read
+  first (`findUnreportedPayment`):
+  - refunded: recorded as its `charge.refunded` would have been, so in full
+    the order becomes `refunded` and nothing is issued, and in part the
+    tickets are issued with a `partial_refund` exception ("Before the payment
+    is recorded", below);
+  - disputed (`payment_disputed`), for an event that has ended
+    (`event_ended`), or not readable (`payment_unchecked`): a
+    `manual_refund_required` exception with that reason, alerted once.
+    Nothing is issued, emailed or refunded, and the order stays `pending`
+    until a refund in Stripe settles it or a person does. So does one that
+    still can't be checked or settled a day after the order
+    (`payment_unchecked`).
+  The charge is read again just before the order is settled. The alert is
+  waited for at most 5 seconds. A run stops starting work at its time limit
+  (15 seconds), but always settles one order it found; one it didn't reach is
+  the next run's. `docs/runbooks.md`, "Paid orders that were
+  never confirmed", lists what's waiting.
 - **Disputes (chargebacks).** `charge.dispute.created` and
   `charge.dispute.closed` are each emailed to the admins once
-  (`lib/server/handlers/disputes.ts`): the order's reference, the amount,
+  (`lib/server/handlers/disputes.ts`; an event resent more than a day later is
+  emailed again): the order's reference, the amount,
   Stripe's reason and the date to answer by. A dispute has a deadline, so if
   the email can't be sent the webhook answers 500 and Stripe delivers it
   again. Nothing is refunded, voided or taken from the organiser
-  automatically.
+  automatically. One closed in our favour whose payment no order has on
+  record says to look for an open exception: its buyer may have paid without
+  getting tickets.
 - **Connected accounts' events** come from a second endpoint with its own
   signing secret (`STRIPE_CONNECT_WEBHOOK_SECRET`, optional, tried after the
   first). An event with an `account` never touches an order:
   `account.updated` re-reads that host's account and sets
   `organisers.payouts_enabled` (`syncConnectedAccount`), as opening Payouts
   does; anything else is a 200 that changes nothing. A host whose payouts
-  Stripe pauses can't sell paid tickets until they're back (checkout's 409).
+  Stripe pauses can't sell paid tickets until they're back (checkout's 409),
+  so if they have a paid event on sale the admins are emailed, at most once a
+  day per host; if that email fails, the event is a 500 and comes again. An
+  event signed with this secret but with no `account` is our own, sent to the
+  wrong endpoint: a 500 and an alert until the endpoints or their secrets are
+  put right, so none is lost.
 - **Telling the buyer.** An order charged but not fulfillable (sold out, or
   the event stopped taking bookings, before the payment) gets one email
-  saying so and that it's refunded in full
+  saying so and that they'll get everything they paid back
   (`lib/server/order-refund-email.ts`), queued before the refund is asked
   for. It's the order's `ticket_email` job (one per order), which sends this
   instead of tickets; a paid order refunded later in Stripe's dashboard
@@ -2530,11 +2558,17 @@ gives its turn back.
   `canceled` or needing action is a `refund_not_completed` exception (below).
   One Stripe refuses when asked (a 4xx) is a `manual_refund_required`
   exception, reason `refund_refused`, alerted once per order however often
-  the event is redelivered. One that never reached Stripe is tried again
+  the event is redelivered; once a person refunds it in full in Stripe, its
+  `charge.refunded` marks the order `refunded` (`settleRefundByPerson`). One that never reached Stripe is tried again
   hourly by the checkout-expiry cron
   (`lib/server/handlers/payment-recovery.ts`, the same idempotency key) from
   an hour to a week after the order, and becomes an exception, reason
-  `refund_unconfirmed`, after a day.
+  `refund_unconfirmed`, after a day. One Stripe says was already refunded in
+  full is recorded on the order and not asked about again. Once a person
+  resolves a `manual_refund_required` exception for a payment, no automatic
+  refund of it is asked for again, however often its event comes
+  (`settledByPerson`): refund these only in Stripe, where a second refund of
+  the same payment is refused.
 
 ## Refunds made in Stripe
 
@@ -2546,9 +2580,10 @@ carries its payment intent, its cumulative `amount_refunded`, and `refunded`
 
 - **Order states.** `pending` → `paid` (fulfilled) → `refunded` (refunded in
   full). The automatic path for orders that couldn't be fulfilled is
-  separate and unchanged: `oversold_refund_required` → `refunded`, settled by
+  separate: `oversold_refund_required` → `refunded`, settled by
   `refund.updated` / `refund.failed` by refund id. `charge.refunded` only
-  ever changes a `paid` order.
+  ever changes a `paid` order, or one whose refund was left to a person (a
+  `manual_refund_required` exception), refunded in full by hand.
 - **Full refund** of a paid order: it becomes `refunded`, the amount is
   recorded, and its inventory is released (each line item's quantity off its
   ticket type's `quantity_sold`), so the tickets can be sold again. Its ticket
@@ -2753,17 +2788,31 @@ with a generous limit per visitor beside them, and without a CAPTCHA
   `@`, as for `+promo@…`, the whole local part is kept) under an advisory
   lock on (event, person); 3 unconfirmed links per address per hour; 60
   confirmation emails per hour and 400 per 24 hours platform-wide (503
-  either way; `FREE_LIMITS` in `free-orders.ts`). The platform caps are
+  either way, suggesting signing in, and an ops notice at most once a window;
+  `FREE_LIMITS` in `free-orders.ts`). The platform caps are
   checked (read-only) before anything about the address, so their 503 is
   the same whichever address asks, and they're only taken for a link that's
   about to be sent.
 - **Per visitor**: a guest's bookings also count against their connection
-  (its keyed IP address, `lib/server/client-limits.ts`): 30 an hour and 130 a
-  day (`FREE_LIMITS.perClient`), so one visitor can't use up the platform's
-  allowance for everyone. Half the platform's hour, because a venue's or
-  campus's Wi-Fi puts many people behind one address. Over it: 429
-  `client_rate_limited`, the same whatever the address, nothing recorded.
-  Members booking with their own email aren't counted. It fails open without
+  (its keyed IP address, `lib/server/client-limits.ts`): 300 a day
+  (`FREE_LIMITS.perClient`) of the platform's 400, so one visitor can't use up
+  the whole day. A queue at a door is one connection (the venue's Wi-Fi, or a
+  phone network's shared address), so there's no hourly limit per visitor:
+  the platform's own 60 an hour comes first, and 300 is five such hours in a
+  row. Only bookings sent a link count, so mistakes, refusals and one address
+  asked for repeatedly cost the people behind them nothing. The platform's caps are the hard bound,
+  taken atomically. Over it: 429 `client_rate_limited`, the same whatever the address, nothing
+  recorded.
+  A booking with an `Idempotency-Key` is recorded under it even when the
+  address had used up its links ("Checkout idempotency", "Free orders"), and
+  those take nothing from any cap, so one visitor also gets 10 keyed bookings
+  an hour per email address (`FREE_LIMITS.perClientAddress`), links sent and
+  used up counted alike and in the same transaction
+  (`request_free_order_once`). Past that: 429 `client_rate_limited`, nothing
+  written. It depends only on what that connection asked for, so it doesn't
+  say whether the address had used up its links, and nobody else on the
+  connection is held up.
+  Members booking with their own email aren't counted. The daily limit fails open without
   a client IP or the secret, like the other per-client limits.
 - **No enumeration**: a guest is never told anything about an address's
   history. Over the hourly link limit, the response is the same 202 and no
@@ -4012,6 +4061,56 @@ in the address opens a filter.
   `tests/server/organiser-summary.test.ts` checks the plans with sequential
   scans discouraged.
 
+## Dates of the same event
+
+The same event on several dates, or in several cities, is one card in every
+list, and its page offers the other dates. It's worked out from the events
+themselves: no table, no step for the organiser (`lib/auto-event-groups.ts`
+is the rule, `lib/server/event-groups.ts` applies it). Each date stays its own
+event, with its own page, address, tickets, orders and payouts.
+
+**The rule**: published events by the same organiser whose titles are the
+same, ignoring case, spaces and trailing punctuation, or are the same once a
+place at the end is left off, if it's that event's own: its suburb, its
+state's capital, or its state ("Fashion Thrift Society Perth" in WA with
+"Fashion Thrift Society Canberra" in the ACT). Never different organisers,
+never a similar title: "Night 1" and "Night 2" stay apart. "Taste of Sydney"
+keeps its place: what's left wouldn't be a name.
+
+**The API**: `PublicEvent.group` `{id, moreDates, title?, cities?}` on the
+feed, trending, an organiser profile's upcoming events and followed
+organisers' events; the single event also has `dates`, soonest first.
+`moreDates` counts the other dates that are published and haven't ended, so a
+draft is never revealed. `title` is the shared name, only when the dates'
+titles differ, there's another date to come, and what's left is a name ("We
+Love Perth" keeps its full title on the card, though its dates still share
+one). `cities` is there only when every date is in a different
+state, when the number is certain. An event with no other date has no `group`.
+**Lists stay one item per event** (the phone app and paging rely on it): a
+client that shows one card per `group.id` folds what it has loaded. The group
+always comes from all the organiser's dates, in one more query for the page
+(`events_organiser_created_idx`), never from the page itself, so `id` and the
+counts are the same on every page and filter. Same CDN windows as before.
+**Grouping is optional**: if that query fails or takes over 2 seconds
+(`EVENT_GROUPS_TIMEOUT_MS`, which cancels it), the events are still answered,
+without `group`, and the error is logged and reported to error tracking.
+Favourites and member profiles don't carry `group`. In lists, an event
+whose other dates all ended in the last `RECENT_EVENT_DAYS` has `moreDates` 0,
+so /events, which lists those too, still shows one card.
+
+**On the web**: `lib/event-group.ts` `onePerGroup` folds a list after its own
+filters and sorting, so the card is the first date that matched. A sold-out
+date gives way to the group's next one with tickets, but never to one in
+another distance band or, with a saved state, another state. It folds /events,
+/search, the home, /swipe, /community, Nearby's list, an organiser's upcoming
+events, the event page's rows and the search suggestions. The map has one pin
+per place (`onePerPlace`). Saved events, past events and link addresses are
+still by date. The card says "5 dates" or "2 cities"
+(`datesLabel`); the event page lists them (`components/events/EventDates.tsx`).
+The feed's "Load more" reads past pages that hold only other dates of what's
+shown (at most 10 a press). The demo's sample events are all one-offs, so
+nothing groups there.
+
 ## Trending
 
 The home page's Trending section (`lib/server/handlers/trending.ts`,
@@ -4728,6 +4827,35 @@ template on the square). The share screens in `components/share/` use it
   Vercel (`tests/next-config.test.ts` pins it); `npm run build` lists them in
   `.next/server/app/events/[slug]/story-card/route.js.nft.json`. The route
   runs on the Node runtime (the default; sharp and `fs` need it), never edge.
+
+### The share prompt after buying
+
+As soon as an order is confirmed, its page (`/checkout/success`) opens on
+"You’re going." (`components/share/BookedSharePrompt.tsx`): that they're
+booked, the event's story card, Share to story, and "View your ticket",
+which leaves the ticket focused (✕ and Escape too). On a phone or tablet the
+card is downloaded as the prompt opens, so the tap opens the share sheet at
+once (iOS Safari refuses one asked for after a slow download); where a file
+can't be shared, the image is saved and the event link copied. With a mouse:
+Download image, Copy event link and the QR of `/events/{slug}/share`.
+
+- **Who sees it.** Only the tab that checked the order out, once per order.
+  `lib/share-prompt.ts` notes the order (a short fingerprint in
+  `sessionStorage`, never the id) when checkout starts (`TicketSelector`,
+  `SeatPicker`), when Stripe's form opens (`CheckoutPayment`) and when a
+  guest confirms free tickets (`FreeOrderConfirm`); `CheckoutConfirmation`
+  takes the note once the order is `paid`. The ticket opened from its email
+  or My tickets, maybe at the door, goes straight to the QR code. Without
+  storage, a full page load loses the note: no prompt, and the ticket page's
+  own box still offers the share.
+- **When not.** An order that's pending, failed or refunded, an event no
+  longer listed or already ended (`orderShareEvent`, the ticket page box's
+  rule too), or a `?send=` link. The demo has no orders, so no prompt.
+- **What's shared** is the public card and the event's public link, as
+  everywhere else: no ticket code, order, name or email.
+
+Tests: `tests/share-prompt.test.ts`, `tests/BookedSharePrompt.test.tsx`,
+`e2e/share-after-buying.spec.ts`.
 
 ### Accepted risks (story card)
 

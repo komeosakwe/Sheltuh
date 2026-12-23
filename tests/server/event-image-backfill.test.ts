@@ -234,7 +234,7 @@ async function imageUrl(eventId: string): Promise<string | undefined> {
     runHandler(getEventImage, new Request(url, { headers: { authorization: `Bearer ${organiser.token}` } }), { eventId }, api.deps);
   const res = await read(`${SITE_URL}/api/test`);
   // A published event's photo is served at its current version: no `v` is sent there.
-  const current = res.status === 307 ? await read(res.headers.get("location")!) : res;
+  const current = res.status === 307 ? await read(new URL(res.headers.get("location")!, SITE_URL).toString()) : res;
   return current.headers.get("etag") ?? undefined;
 }
 

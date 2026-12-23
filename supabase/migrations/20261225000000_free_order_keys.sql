@@ -32,7 +32,16 @@
 --     (free or paid): nothing is written, and the API reads the attempt to
 --     answer. A refusal records nothing, so the key can be tried again.
 --   * private.request_free_order_once: the same over private.request_free_order
---     and request_free_seated_order.
+--     and request_free_seated_order. Also 'client_address_limited', with
+--     nothing written: p_client_key (the visitor's keyed IP address) has had
+--     p_client_limit bookings for this email address within p_client_window.
+--     A booking for an address that has used up its links is recorded too (it
+--     must answer a repeat as a sent one does) but takes nothing from the
+--     platform's caps, so this bounds those rows. Both are counted alike, so
+--     the refusal says nothing about the address; and per address, so a
+--     venue's shared connection isn't held up. Counted in
+--     private.client_rate_limits, under a hash of the two. Without a
+--     p_client_key, such visitors share one count per address.
 --   * private.renew_free_order_link: for a repeat of a guest's booking whose
 --     link was never sent (the booking was kept, but the request that made it
 --     lost the database's answer or stopped): puts a new token on the pending
@@ -145,7 +154,8 @@ create function private.request_free_order_once(
   p_buyer_email text, p_tracking_code text, p_token_hash text, p_ttl interval,
   p_address_limit integer, p_address_window interval, p_platform_limit integer, p_platform_window interval,
   p_platform_daily_limit integer, p_platform_daily_window interval,
-  p_seat_ids text[], p_buyer_name text
+  p_seat_ids text[], p_buyer_name text,
+  p_client_key text, p_client_limit integer, p_client_window interval
 ) returns text
 language plpgsql
 set search_path = ''
@@ -173,6 +183,11 @@ begin
   if v_result is null or v_result not in ('requested', 'address_limited') then
     return v_result;
   end if;
+  if not private.take_client_rate_limit(
+    encode(sha256(convert_to(coalesce(p_client_key, '') || ' ' || private.email_key(p_buyer_email), 'UTF8')), 'hex'),
+    'free_guest_address', p_client_limit, p_client_window) then
+    raise exception 'visitor and address limit' using errcode = 'SH451';
+  end if;
 
   insert into private.checkout_attempts
     (event_id, idempotency_key, kind, fingerprint, status, order_id, session_expires_at, free_answer)
@@ -186,11 +201,13 @@ begin
 exception
   when sqlstate 'SH450' then
     return 'existing';
+  when sqlstate 'SH451' then
+    return 'client_address_limited';
 end;
 $$;
 
 revoke all on function private.request_free_order_once(uuid, text, text, uuid, uuid, text, jsonb, text, text, text,
-  interval, integer, interval, integer, interval, integer, interval, text[], text) from public, anon, authenticated;
+  interval, integer, interval, integer, interval, integer, interval, text[], text, text, integer, interval) from public, anon, authenticated;
 
 create function private.renew_free_order_link(
   p_key uuid, p_token_hash text, p_ttl interval,

@@ -1,9 +1,27 @@
 # Runbooks
 
-Written steps for two things worth having ready before they're needed:
+Written steps for things worth having ready before they're needed:
 [cancelling an event and refunding everyone](#cancelling-an-event-and-refunding-everyone),
+[paid orders that were never confirmed](#paid-orders-that-were-never-confirmed),
 and [backing up and restoring the database](#backing-up-and-restoring).
-Try each once in test mode, on the preview site and its own database.
+Try each once on a [practice project](#a-practice-project), not on the preview
+site: previews use the same database as the live site.
+
+### A practice project
+
+A separate Supabase project made for the exercise and deleted after it:
+
+- its own `DATABASE_URL` and Supabase variables, in a `.env.local` on your
+  computer, never in Vercel;
+- Stripe **test** keys only (`sk_test_…`), so nothing can be charged or
+  refunded for real;
+- no `SMTP_*` variables, so nobody is emailed;
+- no scheduled jobs: `select jobname from cron.job;` should return nothing
+  (an error that `cron` doesn't exist is fine too). If a restored copy brought
+  some, `select cron.unschedule(jobid) from cron.job;` before anything else.
+
+If it holds a copy of real data, treat it like an export: only you open it,
+and delete the project the same day.
 
 ## Cancelling an event and refunding everyone
 
@@ -77,6 +95,46 @@ the event down, refund every payment in Stripe, check nobody was missed.
 A postponed event is different: buyers who can't make the new date are
 refunded one at a time (step 5), the rest keep their tickets.
 
+## Paid orders that were never confirmed
+
+An order is confirmed when Stripe tells the site it was paid. If that message
+is lost, the site finds the payment itself, within about an hour, for two
+weeks after the order: it issues the tickets and emails them, and emails the
+admins. Some it leaves to a person. This lists every one still waiting
+(Supabase → SQL Editor; it only reads):
+
+```sql
+select o.id, o.created_at, o.event_title, e.ends_at <= now() as event_ended,
+       o.created_at < now() - interval '14 days' as too_old_to_settle_itself,
+       o.total_cents, o.stripe_checkout_session_id,
+       (select string_agg(x.details ->> 'reason', ', ') from private.payment_exceptions x
+         where x.order_id = o.id and x.status = 'open') as waiting_for_a_person
+  from private.checkout_expiry_checks c
+  join public.orders o on o.id = c.order_id
+  join public.events e on e.id = o.event_id
+ where c.last_outcome = 'complete' and c.next_check_at is null and o.status = 'pending'
+ order by o.created_at;
+```
+
+Run it before the first deploy of the version that settles these by itself,
+after an outage, and in step 6 of a restore. For each row, look the payment up
+in Stripe (search the `cs_…` or `pi_…`), and take the first line that fits:
+
+| In Stripe, or in the row | What to do |
+|---|---|
+| Not paid | Nothing |
+| Refunded in full | Nothing. Under two weeks old, the site marks it refunded; older, resend its `charge.refunded` and then its payment event |
+| Disputed, still open | Don't refund it. Accept or answer the dispute in Stripe by its date |
+| Disputed, closed in our favour | The buyer has paid and has no tickets, and the site won't settle it by itself: resend the payment's event to issue them, or refund it in full if they're no use now |
+| `event_ended` is true | Ask the organiser whether the buyer got in. If not, refund it in full in Stripe and email the buyer |
+| `too_old_to_settle_itself` is true, event still to come | Email the buyer first. If they still want to go, resend the payment's event (Developers → Webhooks → the endpoint → the event → Resend); if not, or Stripe no longer has the event, refund it in full |
+| Anything else | Nothing: it settles by itself within about an hour. If it's still here after two, look at Admin → payment exceptions and the logs |
+
+Refund only in Stripe, never by bank transfer or cash: the site can only see
+Stripe's refunds. Once a row's exception is settled, resolve it with a note
+saying what was done. Resolving it ends automatic refunds of that payment: any
+refund after that is yours to make in Stripe.
+
 ## Backing up and restoring
 
 ### What is kept where
@@ -97,17 +155,21 @@ refunded one at a time (step 5), the rest keep their tickets.
    Decide how much you can afford to lose once tickets are on sale.
 2. Once a month, and before any large migration, take an export too, so a
    copy exists outside Supabase. Use the **session** connection string
-   (Connect → Session pooler), typed at the prompt, never saved in a file:
+   (Connect → Session pooler), typed at the prompt, never saved in a file.
+   Exports go in a folder of their own in your home folder, outside the code:
 
    ```sh
+   mkdir -p ~/sheltuh-backups && chmod 700 ~/sheltuh-backups
    read -rs DB_URL
-   pg_dump "$DB_URL" --format=custom --no-owner --file "sheltuh-$(date +%F).dump"
+   pg_dump "$DB_URL" --format=custom --no-owner --file ~/sheltuh-backups/sheltuh-$(date +%F-%H%M).dump
+   unset DB_URL
    ```
 
    It holds personal information: store it encrypted, limit who can open it,
    and delete it after 90 days.
-3. Twice a year, restore one into a new, empty project and open the site
-   against it. A backup nobody has restored isn't known to work.
+3. Twice a year, restore one into a [practice project](#a-practice-project)
+   and open the site against it on your computer. A backup nobody has restored
+   isn't known to work.
 
 ### Restoring
 
@@ -130,17 +192,77 @@ refunded one at a time (step 5), the rest keep their tickets.
    - in Stripe → Payments, filter from the backup's time to now;
    - an order that's in the database but not paid settles when its event is
      sent again: Developers → Webhooks → the endpoint → the event → Resend
-     (Stripe keeps recent events only), or by itself within about an hour,
-     with an alert, if it's under two weeks old;
+     (Stripe keeps recent events only). If it's under two weeks old it also
+     settles by itself once the site is back, usually within about an hour.
+     Run the list in
+     [Paid orders that were never confirmed](#paid-orders-that-were-never-confirmed)
+     when the site has been back for two hours, and work through what's left;
+   - tickets issued again have new codes, and are emailed again. The codes
+     from the first email won't scan, so tell those buyers to use the newest
+     one;
    - a payment whose order isn't in the database at all can't be settled by
      resending. Copy the order from step 3's export, or refund the payment in
      Stripe and tell the buyer;
    - refunds since the backup: resend their `charge.refunded` events, or the
      tickets still work at the door.
-7. **Check before reopening**: sign in, open an event, open a recent order's
+7. **Bring back what people decided since the backup**, before anyone can use
+   the site. Restore step 3's export into a second project (with no scheduled
+   jobs, as for a practice project) and compare the two, from the backup's
+   time on:
+
+   | What | Where it is |
+   |---|---|
+   | Admins added or removed (*) | `auth.users`, `raw_app_meta_data ->> 'role'` |
+   | Passwords and emails changed (*) | `auth.users`, `encrypted_password` and `email`, by `updated_at` |
+   | Accounts deleted | in the restored `auth.users`, not in the export's |
+   | Invites cancelled | `private.account_invites` (`status` `revoked`), `private.organiser_invite_links` (`status` `cancelled`) |
+   | Profile photos, bios and handles removed | `private.profile_moderation_log` says which, for whom: take them out of `profiles`, `private.profile_avatars` and `private.profile_photos` again |
+   | Buyers' and holders' details withdrawn | `orders.buyer_name`, `private.ticket_transfers.holder_details_withdrawn_at`: run "Withdrawing someone's details" ([`supabase-setup.md`](supabase-setup.md)) again for each address |
+   | Emails people turned off | `private.holder_message_suppressions`, `private.event_waitlist.unsubscribed_at`, `organiser_follows` (rows gone, and `notify_new_events`) |
+   | People no longer shown as going, blocks, suspensions | `event_attendees` (rows gone), `user_blocks`, `private.social_suspensions` |
+   | Events and organisers taken down | `events.status`, `organisers.status`, and why in `event_moderation_log` |
+   | Tickets already scanned | `ticket_check_ins` and `tickets.checked_in_at` |
+   | Tickets sent to someone else | `private.ticket_transfers`, and the `tickets` rows they changed |
+   | Buyers' emails corrected | `private.order_email_changes`: make each change again in `/admin/emails` |
+
+   (*) If someone who shouldn't have may have had access, don't copy these
+   three across from the export: admins, passwords and emails. Set the admins
+   from your own list (`scripts/promote-admin.ts`), and let people choose a
+   new password with "Forgot password". Anyone who changed their email since
+   the backup asks support, who checks it's them. Read the other rows before
+   copying them too, and change the keys and passwords kept in Vercel before
+   reopening.
+
+   Copy rows across with their ids. Removals matter as much as additions: take
+   out what the export no longer has. If the export couldn't be restored, use
+   your own records and the support inbox, and say so in step 10.
+
+   Then sign everyone out, so only sign-ins made from now on count:
+
+   ```sql
+   delete from auth.sessions;
+   ```
+
+8. **If it's a new project, set up again what a backup doesn't carry**:
+   - Auth settings, email templates and SMTP, the sign-in providers and the
+     CAPTCHA ([`supabase-setup.md`](supabase-setup.md), "Auth settings"), the
+     scheduled jobs and their Vault secrets, and the clips bucket;
+   - the site reads the database only through its own server. This should
+     return nothing:
+
+   ```sql
+   select grantee, table_schema, table_name, privilege_type
+     from information_schema.role_table_grants
+    where grantee in ('anon', 'authenticated') and table_schema in ('public', 'private');
+   ```
+
+   If it returns rows, revoke them before going on:
+   `revoke all on all tables in schema public, private from anon, authenticated;`
+
+9. **Check before reopening**: sign in, open an event, open a recent order's
    tickets, scan one, and look at Admin → payment exceptions. Then resume the
    project and watch the next real order go through.
-8. **Afterwards**: write down what was lost and for how long. If personal
-   information was exposed or lost, check whether it has to be reported under
-   the Notifiable Data Breaches scheme: an assessment has to be finished
-   within 30 days.
+10. **Afterwards**: write down what was lost and for how long, and delete the
+    second project. If personal information was exposed or lost, check whether
+    it has to be reported under the Notifiable Data Breaches scheme: an
+    assessment has to be finished within 30 days.

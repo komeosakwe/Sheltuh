@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SeatPicker from "@/components/seating/SeatPicker";
+import { takeSharePrompt } from "@/lib/share-prompt";
 import { ApiError } from "@/lib/api/client";
 import { SAMPLE_SEAT_MAPS } from "@/lib/sample-seat-maps";
 import { sampleEvents } from "@/lib/sample-events";
@@ -372,6 +373,22 @@ describe("seat page: checkout (§5.11)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("You’ve tried to hold seats a lot in a short time. Wait a few minutes and try again.");
   });
 
+  it("a guest over the free-booking limit is told that, not that they held seats", async () => {
+    createSeatedCheckout.mockRejectedValue(new ApiError(429, "Too many.", undefined, { code: "client_rate_limited" }));
+    const free: SheltuhEvent = { ...live, ticketTypes: live.ticketTypes?.map((type) => ({ ...type, priceCents: 0 })) };
+    renderPicker({ event: free, mode: "live" });
+    showList();
+    fireEvent.click(within(row("North, Row A")).getByRole("checkbox", { name: /^Seat 1, / }));
+    await act(async () => {
+      typeName();
+      fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "There have been a lot of free bookings from your connection. Sign in and book with your account’s email, or try again later.",
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent("hold seats");
+  });
+
   it("preview: checkout is off and labelled as a preview", () => {
     renderPicker({ mode: "preview" });
     expect(screen.getByText("Preview · what buyers see")).toBeInTheDocument();
@@ -659,6 +676,8 @@ describe("seat page: usage analytics", () => {
     expect(track).toHaveBeenCalledTimes(1);
     expect(track).toHaveBeenCalledWith("checkout_started", { event_slug: event.slug, ticket_count: 1, has_support: false, free: false });
     expect(rememberCheckoutStarted).toHaveBeenCalledWith(result);
+    // And its page opens on the share prompt.
+    expect(takeSharePrompt(result.orderId)).toBe(true);
     expect(JSON.stringify(track.mock.calls)).not.toContain("ord_");
     quiet.mockRestore();
   });

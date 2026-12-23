@@ -282,17 +282,75 @@ describe("what is kept", () => {
     await post(basket(1, { buyerEmail: "new@example.com" }), { key: OTHER_KEY, ip: "203.0.113.7" });
     expect(await api.db.query(`select client_key from private.checkout_attempts`)).toEqual([{ client_key: null }, { client_key: null }]);
   });
+});
 
-  it("one visitor's guest bookings write rows only up to their limit, links used up or not", async () => {
-    const limit = FREE_LIMITS.perClient[0].hits;
+describe("a flood of guest bookings with fresh keys", () => {
+  const WIFI = "203.0.113.7";
+  const book = (email: string, { ip = WIFI, key = crypto.randomUUID() as string } = {}) => post(basket(1, { buyerEmail: email }), { key, ip });
+  const linksCounted = async () =>
+    (await api.db.query<{ hits: number }>(`select hits from private.client_rate_limits where bucket = $1`, [FREE_LIMITS.perClient[0].bucket]))[0]?.hits ?? 0;
+  const { hits: perAddress } = FREE_LIMITS.perClientAddress;
+  const links = FREE_LIMITS.addressHourly.hits;
+
+  it("for one address: a few rows from one connection, then 429; nobody else on it is held up", async () => {
     const results = [];
-    for (let i = 0; i < limit + 10; i++) results.push(await post(basket(), { key: crypto.randomUUID(), ip: "203.0.113.7" }));
-    expect(results.map((r) => r.status)).toEqual([...Array(limit).fill(202), ...Array(10).fill(429)]);
-    expect(await attempts()).toHaveLength(limit);
-    expect(await orders()).toHaveLength(FREE_LIMITS.addressHourly.hits);
-    // A repeat of a booking already made isn't another one.
-    const [{ idempotency_key: used }] = await attempts();
-    expect((await post(basket(), { key: used, ip: "203.0.113.7" })).status).toBe(202);
+    for (let i = 0; i < perAddress + 15; i++) results.push(await book(EMAIL));
+    expect(results.map((r) => r.status)).toEqual([...Array(perAddress).fill(202), ...Array(15).fill(429)]);
+    expect(results.at(-1)?.body.code).toBe("client_rate_limited");
+    expect(results.at(-1)?.headers.get("retry-after")).toBe("3600");
+    expect(await attempts()).toHaveLength(perAddress);
+    expect(await orders()).toHaveLength(links);
+    // Another spelling of the same inbox is the same address.
+    expect((await book(EMAIL.toUpperCase())).status).toBe(429);
+    expect(await attempts()).toHaveLength(perAddress);
+
+    // The venue's wifi: everyone else on it books, and only links sent have counted against it.
+    for (let i = 0; i < 12; i++) expect((await book(`guest${i}@example.com`)).status).toBe(202);
+    expect(await linksCounted()).toBe(links + 12);
+    // The address's owner, on their own connection.
+    expect((await book(EMAIL, { ip: "198.51.100.20" })).status).toBe(202);
+  });
+
+  it("all at once: never a row more", async () => {
+    const results = await Promise.all(Array.from({ length: perAddress * 3 }, () => book(EMAIL)));
+    expect(results.filter((r) => r.status === 202)).toHaveLength(perAddress);
+    expect(results.filter((r) => r.status === 429)).toHaveLength(perAddress * 2);
+    expect(await attempts()).toHaveLength(perAddress);
+  });
+
+  it("answers the same, repeats included, whether or not the address had used up its links before", async () => {
+    for (let i = 0; i < links; i++) await book("used@example.com", { ip: "198.51.100.20" });
+    const probe = async (email: string) => {
+      const answers = [];
+      const keys = Array.from({ length: perAddress + 2 }, () => crypto.randomUUID() as string);
+      for (const key of keys) answers.push(seen(await book(email, { key })));
+      for (const key of keys) answers.push(seen(await book(email, { key })));
+      return answers;
+    };
+    expect(await probe("used@example.com")).toEqual(await probe("fresh@example.com"));
+  });
+
+  it("for many addresses: the site's hourly cap bounds the rows, and a refusal costs the connection nothing", async () => {
+    const { hits: hourly } = FREE_LIMITS.platformHourly;
+    const results = [];
+    for (let i = 0; i < hourly + 5; i++) results.push(await book(`person${i}@example.com`));
+    expect(results.map((r) => r.status)).toEqual([...Array(hourly).fill(202), ...Array(5).fill(503)]);
+    expect(await attempts()).toHaveLength(hourly);
+    expect(await linksCounted()).toBe(hourly);
+  });
+
+  it("a connection's day counts links sent, not repeats or used-up addresses; once spent, 429 and no row, but repeats still answer", async () => {
+    const key = crypto.randomUUID();
+    for (let i = 0; i < 4; i++) await book(EMAIL, { key });
+    expect(await linksCounted()).toBe(1);
+    for (let i = 0; i < links + 2; i++) await book(EMAIL);
+    expect(await linksCounted()).toBe(links);
+
+    const rows = (await attempts()).length;
+    await api.db.query(`update private.client_rate_limits set hits = $1 where bucket = $2`, [FREE_LIMITS.perClient[0].hits, FREE_LIMITS.perClient[0].bucket]);
+    for (const email of [EMAIL, "new@example.com"]) expect((await book(email)).status).toBe(429);
+    expect(await attempts()).toHaveLength(rows);
+    expect((await book(EMAIL, { key })).status).toBe(202);
   });
 });
 
@@ -560,7 +618,8 @@ describe("a key whose first try booked nothing can be tried again", () => {
     expect((await post(basket())).status).toBe(503);
     await api.db.query(`delete from private.platform_rate_limits`);
     expect((await post(basket())).status).toBe(202);
-    expect(await emails()).toHaveLength(1);
+    // Beside the admins' notice that the cap was reached.
+    expect((await emails()).filter((subject) => subject.startsWith("Confirm your free tickets"))).toHaveLength(1);
   });
 
   it("a confirmation email that couldn't be sent: the same key sends a new link", async () => {

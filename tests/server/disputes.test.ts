@@ -91,6 +91,29 @@ describe("charge.dispute.*", () => {
     await unchanged();
   });
 
+  it("won, with no order for the payment: says to look for a buyer left without tickets, not that there's nothing to do", async () => {
+    await dispute("closed", { status: "won", payment_intent: "pi_unknown" });
+    expect(emails()[0].text).not.toContain("Nothing to do");
+    expect(emails()[0].text).toContain("open payment exception");
+    expect(emails()[0].text).toMatch(/resend .*payment event.*or refund/i);
+    await dispute("closed", { status: "won" }, "evt_dispute_matched");
+    expect(emails()[1].text).toContain("Nothing to do");
+  });
+
+  it("remembers what it sent for as long as the counters are kept", async () => {
+    await dispute("created");
+    const age = (interval: string) =>
+      api.db.query(`update private.platform_rate_limits set window_started_at = window_started_at - $1::interval`, [interval]);
+    await age("23 hours");
+    await api.db.query(`select private.purge_operational_data()`);
+    await dispute("created");
+    expect(emails()).toHaveLength(1);
+    // The daily purge forgets it after a day, and so does the window: neither outlives the other.
+    await age("2 hours");
+    await dispute("created");
+    expect(emails()).toHaveLength(2);
+  });
+
   it("the email fails: 500, so Stripe sends it again, and then it goes", async () => {
     api.sendEmail.mockRejectedValueOnce(new Error("smtp down"));
     expect((await dispute("created")).status).toBe(500);

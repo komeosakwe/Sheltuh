@@ -10,13 +10,14 @@ import {
   type RequestClient,
 } from "../checkout-attempts";
 import { pgConstraint, pgErrorCode, PG_UNDEFINED_FUNCTION, PG_UNIQUE_VIOLATION, type Db } from "../db";
-import { overClientLimits } from "../client-limits";
+import { overClientLimits, reachedClientLimit } from "../client-limits";
 import type { Deps } from "../deps";
 import type { EmailMessage } from "../email";
 import { redactForLog } from "../email-address";
 import { sendTicketEmailSoon } from "../email-outbox";
 import { buildFreeConfirmationEmail, freeOrderConfirmLink } from "../free-confirmation-email";
 import { HttpError, PRIVATE_NO_STORE, readJson, tooManyRequests, windowSeconds } from "../http";
+import { raiseOpsNotice } from "../ops-notice";
 import { orderReference } from "../order-reference";
 import type { Handler } from "../route";
 import { issueTickets } from "../ticket-issuance";
@@ -46,15 +47,23 @@ export const FREE_LIMITS = {
   platformDaily: { hits: 400, window: "24 hours" },
   /**
    * Guest bookings per visitor (their keyed IP address, ../client-limits.ts),
-   * so one can't use up the platform's allowance for everyone else. Half the
-   * platform's hour and a third of its day: a group on one venue's or
-   * campus's Wi-Fi shares an address. Members booking with their own email
-   * aren't counted.
+   * so one can't use up the platform's whole day. A door is the case it must
+   * never stop: a queue on the venue's Wi-Fi, or on one phone network, is one
+   * address. So there's no hourly limit (the platform's own hour, everyone's,
+   * is reached first), and a day's is five of those hours in a row, more
+   * than one evening can use. Only bookings sent a link count. Members
+   * booking with their own email aren't counted.
    */
-  perClient: [
-    { bucket: "free_guest_bookings", hits: 30, window: "1 hour" },
-    { bucket: "free_guest_bookings:day", hits: 130, window: "24 hours" },
-  ],
+  perClient: [{ bucket: "free_guest_bookings:day", hits: 300, window: "24 hours" }],
+  /**
+   * Guest bookings with an Idempotency-Key by one visitor for one address,
+   * counted alike whether a link was sent or the address had used up its own
+   * (addressHourly). Each is recorded under its key, and the second kind
+   * counts towards nothing else, so this is what bounds those records
+   * (private.request_free_order_once counts it, with the booking). By
+   * address too, so nobody else on a shared connection is held up.
+   */
+  perClientAddress: { hits: 10, window: "1 hour" },
   confirmHours: 24,
 } as const;
 
@@ -254,7 +263,7 @@ export const FREE_KEY_FUNCTIONS = [
   `private.place_free_order_once(uuid, text, text, uuid, uuid, text, jsonb, text, text, uuid, jsonb,
      integer, integer, interval, text[], text)`,
   `private.request_free_order_once(uuid, text, text, uuid, uuid, text, jsonb, text, text, text, interval,
-     integer, interval, integer, interval, integer, interval, text[], text)`,
+     integer, interval, integer, interval, integer, interval, text[], text, text, integer, interval)`,
 ];
 
 /** Logged once per process while the database lacks the migration. */
@@ -298,8 +307,29 @@ async function oncePerKey<T>(
     return plain();
   }
 }
+
 const CLIENT_LIMIT = "There have been a lot of free bookings from your connection. Sign in to book now, or try again later.";
 
+const CLIENT_ADDRESS_LIMIT =
+  "There have been a lot of bookings with this email address from your connection. Check its inbox and spam folder, or try again in an hour.";
+
+/** A platform cap is spent (either one). A member booking with their own email needs no confirmation email, so isn't limited by it. */
+const FREE_BUSY = "Free bookings are busy right now. Sign in to book now, or try again later.";
+
+/** Tells the admins that guests everywhere are being turned away: at most one email per cap's own window. */
+async function raiseCapReached(deps: Deps, cap: "hour" | "day"): Promise<void> {
+  const { hits, window } = cap === "hour" ? FREE_LIMITS.platformHourly : FREE_LIMITS.platformDaily;
+  await raiseOpsNotice(deps, `free-bookings-${cap}`, window, {
+    title: "Guests can't book free tickets right now",
+    lead: `The site has reached its limit of confirmation emails for free bookings: ${hits} in ${cap === "hour" ? "an hour" : "24 hours"}, across all events.`,
+    facts: ["Affects: guests booking free tickets", "Not affected: people signed in and booking with their own email, and paid tickets"],
+    todo: [
+      `It clears by itself within ${cap === "hour" ? "the hour" : "24 hours"}. If an event is on now, tell its organiser that guests can sign in to book.`,
+      "If it's a busy event rather than something odd, the limits can be raised (FREE_LIMITS in the code), within what the email provider allows a day.",
+    ],
+    raisedAt: new Date(),
+  });
+}
 
 interface FreeOrderInput {
   event: EventRecord;
@@ -391,7 +421,7 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
   }
 
   // The same answer whatever the address, so it says nothing about one.
-  const over = await overClientLimits(req, deps, FREE_LIMITS.perClient, "A guest free booking");
+  const over = await reachedClientLimit(req, deps, FREE_LIMITS.perClient, "A guest free booking");
   if (over) {
     throw tooManyRequests(CLIENT_LIMIT, windowSeconds(over.window), undefined, { code: "client_rate_limited" });
   }
@@ -422,8 +452,16 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
     async (keyParams) => {
       const rows = await deps.db.query<{ result: string }>(
         `select private.request_free_order_once($1::uuid, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9, $10, $11::interval,
-           $12, $13::interval, $14, $15::interval, $16, $17::interval, $18::text[], $19) as result`,
-        [...keyParams, ...params, seats?.seatIds ?? null, buyerName],
+           $12, $13::interval, $14, $15::interval, $16, $17::interval, $18::text[], $19, $20, $21, $22::interval) as result`,
+        [
+          ...keyParams,
+          ...params,
+          seats?.seatIds ?? null,
+          buyerName,
+          attempt?.client.key ?? null,
+          FREE_LIMITS.perClientAddress.hits,
+          FREE_LIMITS.perClientAddress.window,
+        ],
       );
       recordedKey = keyParams[0];
       return rows;
@@ -446,12 +484,23 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
     // recently is nobody else's business. Its owner already has 3 in their inbox.
     case "address_limited":
       return Response.json(CONFIRMATION_SENT, { status: 202, headers: PRIVATE_NO_STORE });
+    // Counted alike for either answer above, and only against this visitor and this address.
+    case "client_address_limited":
+      throw tooManyRequests(CLIENT_ADDRESS_LIMIT, windowSeconds(FREE_LIMITS.perClientAddress.window), undefined, {
+        code: "client_rate_limited",
+      });
     case "platform_limited":
+      await raiseCapReached(deps, "hour");
+      throw new HttpError(503, FREE_BUSY);
     case "platform_daily_limited":
-      throw new HttpError(503, "Free bookings are busy right now. Try again in a few minutes.");
+      await raiseCapReached(deps, "day");
+      throw new HttpError(503, FREE_BUSY);
     default:
       throw new Error(`Unexpected request_free_order result: ${result}`);
   }
+  // Counted only for a link that's about to be sent: a refusal, or one address asked for over and over, costs a
+  // shared connection nothing.
+  await overClientLimits(req, deps, FREE_LIMITS.perClient, "A guest free booking");
 
   sendLinkSoon(deps, { orderId, event, lineItems, buyerEmail, labels: seats?.labels, token, key: recordedKey });
   return Response.json(CONFIRMATION_SENT, { status: 202, headers: PRIVATE_NO_STORE });
