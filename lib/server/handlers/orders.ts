@@ -457,7 +457,8 @@ async function settledByPerson(deps: Deps, orderId: string, paymentIntentId: str
  * has looked (UnsettledReason): flagged and alerted once per order and
  * reason. Not once the order has settled (its own paths flag what's wrong
  * then), and `payment_unchecked` says nothing new about an order already
- * flagged for a more telling reason. An exception and its outbox job, so
+ * flagged for a more telling reason, nor takes over an open exception about
+ * another payment (`unrecorded_payment_intent`). An exception and its outbox job, so
  * nothing is lost if the run that found it is cut off.
  */
 export async function flagUnsettledPayment(deps: Deps, orderId: string, paymentIntentId: string | undefined, reason: UnsettledReason) {
@@ -467,7 +468,9 @@ export async function flagUnsettledPayment(deps: Deps, orderId: string, paymentI
         and not exists (select 1 from private.payment_exceptions e
                          where e.order_id = o.id and e.kind = 'manual_refund_required'
                            and (e.details ->> 'reason' = $2
-                                or ($2 = 'payment_unchecked' and e.details ->> 'reason' in ('event_ended', 'payment_disputed'))))`,
+                                or ($2 = 'payment_unchecked'
+                                    and (e.details ->> 'reason' in ('event_ended', 'payment_disputed')
+                                         or (e.details ->> 'reason' = 'unrecorded_payment_intent' and e.status = 'open')))))`,
     [orderId, reason],
   );
   if (!toFlag) return;
@@ -484,9 +487,10 @@ export async function flagUnsettledPayment(deps: Deps, orderId: string, paymentI
 /**
  * Closes the `payment_unchecked` exception of an order that has settled since
  * (every such order, without `orderId`): what it advises, sending the event
- * again or refunding, is no longer wanted. An order that settled as owed a
- * refund is flagged by that refund if it doesn't go through. A failed one
- * counts once its payment is on it, which is when its refund is asked for.
+ * again or refunding, is no longer wanted. Only once its tickets are issued or
+ * its refund is made (a failed order stays `failed`, with the refund on it):
+ * until then it's what tells a person. And only when it's about the order's
+ * own payment.
  */
 export async function closeUncheckedPayments(deps: Deps, orderId?: string): Promise<void> {
   await deps.db.query(
@@ -495,8 +499,9 @@ export async function closeUncheckedPayments(deps: Deps, orderId?: string): Prom
        from public.orders o
       where e.kind = 'manual_refund_required' and e.status = 'open' and e.details ->> 'reason' = 'payment_unchecked'
         and o.id = e.order_id and ($1::text is null or o.id = $1)
-        and (o.status in ('paid', 'refunded', 'oversold_refund_required')
-             or (o.status = 'failed' and o.stripe_payment_intent_id is not null))`,
+        and (e.payment_intent_id is null or e.payment_intent_id = o.stripe_payment_intent_id)
+        and (o.status in ('paid', 'refunded')
+             or (o.status = 'failed' and (o.stripe_refund_id is not null or o.amount_refunded_cents >= o.total_cents)))`,
     [orderId ?? null],
   );
 }
@@ -1700,7 +1705,6 @@ async function settlePayment(
   const { status, alertQueued } = await fulfilOrder(deps.db, order, { buyerEmail: options.buyerEmail, paymentIntentId });
   // A partial refund recorded before the payment opened a payment exception and queued its alert.
   if (alertQueued) sendOpsAlertsSoon(deps);
-  await closeUncheckedPayments(deps, order.orderId);
   if (status === "paid") {
     // Queued by fulfil_order in the same transaction; this is just the first try.
     sendTicketEmailSoon(deps, order.orderId);
@@ -1711,6 +1715,7 @@ async function settlePayment(
     // Refunded in full in Stripe before this payment was recorded (or, for a redelivery, since): nothing to issue or refund.
     console.info(`Order ${orderReference(order.orderId)} is refunded in Stripe: nothing issued for this payment.`);
   }
+  await closeUncheckedPayments(deps, order.orderId);
 }
 
 /**
