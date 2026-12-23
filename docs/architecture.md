@@ -2614,9 +2614,8 @@ carries its payment intent, its cumulative `amount_refunded`, and `refunded`
 
 ## Free tickets
 
-Free tickets are rate-limited without IP addresses (forwarded headers are
-only trustworthy when Vercel is the first hop, and shared Wi-Fi puts many
-people behind one address) and without a CAPTCHA
+Free tickets are rate-limited by account, by email address and platform-wide,
+with a generous limit per visitor beside them, and without a CAPTCHA
 (`lib/server/handlers/free-orders.ts`,
 `supabase/migrations/20261014000100_free_order_protection.sql`,
 `supabase/migrations/20261017000000_free_order_caps.sql`):
@@ -2658,6 +2657,14 @@ people behind one address) and without a CAPTCHA
   checked (read-only) before anything about the address, so their 503 is
   the same whichever address asks, and they're only taken for a link that's
   about to be sent.
+- **Per visitor**: a guest's bookings also count against their connection
+  (its keyed IP address, `lib/server/client-limits.ts`): 30 an hour and 130 a
+  day (`FREE_LIMITS.perClient`), so one visitor can't use up the platform's
+  allowance for everyone. Half the platform's hour, because a venue's or
+  campus's Wi-Fi puts many people behind one address. Over it: 429
+  `client_rate_limited`, the same whatever the address, nothing recorded.
+  Members booking with their own email aren't counted. It fails open without
+  a client IP or the secret, like the other per-client limits.
 - **No enumeration**: a guest is never told anything about an address's
   history. Over the hourly link limit, the response is the same 202 and no
   email is sent (the owner already has 3 links). The per-person cap is only

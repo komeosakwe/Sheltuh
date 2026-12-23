@@ -56,3 +56,23 @@ export async function takeClientLimit(
   }
   return takeKeyedLimit(deps.db, clientKey(ip, secret), limit);
 }
+
+/**
+ * One hit on each of the client's `limits` in turn: the first it's over, or
+ * null when it's within them all. For the anonymous forms that send an email
+ * to whoever is typed in (guest free bookings, the waitlist): the site's own
+ * caps are for everyone together, these stop one visitor using them up.
+ * Fails open as takeClientLimit does.
+ */
+export async function overClientLimits(
+  req: Request,
+  deps: Deps,
+  limits: readonly KeyedLimit[],
+  what: string,
+): Promise<KeyedLimit | null> {
+  const secret = rateLimitSecret(deps, `${what}: the per-client limits were skipped`);
+  for (const limit of limits) {
+    if (!(await takeClientLimit(req, deps, secret, limit, what))) return limit;
+  }
+  return null;
+}

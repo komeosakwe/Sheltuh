@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { MAX_FREE_TICKETS_PER_ORDER } from "@/lib/api/types";
 import type { Caller } from "../auth";
 import { pgConstraint, pgErrorCode, PG_UNIQUE_VIOLATION } from "../db";
+import { overClientLimits } from "../client-limits";
 import type { Deps } from "../deps";
 import type { EmailMessage } from "../email";
 import { redactForLog } from "../email-address";
@@ -35,6 +36,17 @@ export const FREE_LIMITS = {
    */
   platformHourly: { hits: 60, window: "1 hour" },
   platformDaily: { hits: 400, window: "24 hours" },
+  /**
+   * Guest bookings per visitor (their keyed IP address, ../client-limits.ts),
+   * so one can't use up the platform's allowance for everyone else. Half the
+   * platform's hour and a third of its day: a group on one venue's or
+   * campus's Wi-Fi shares an address. Members booking with their own email
+   * aren't counted.
+   */
+  perClient: [
+    { bucket: "free_guest_bookings", hits: 30, window: "1 hour" },
+    { bucket: "free_guest_bookings:day", hits: 130, window: "24 hours" },
+  ],
   confirmHours: 24,
 } as const;
 
@@ -90,6 +102,8 @@ export async function assertFreeTicketsPerOrder(deps: Deps, lineItems: OrderLine
 const SOLD_OUT = "Those tickets just ran out.";
 const LINK_NOT_FOUND = "This link isn't valid. Check it's the whole link from your email.";
 const PERSON_LIMIT = `You can have up to ${FREE_LIMITS.perPersonPerEvent} free tickets for this event, and this email address already has them.`;
+
+const CLIENT_LIMIT = "There have been a lot of free bookings from your connection. Sign in to book now, or try again later.";
 
 interface FreeOrderInput {
   event: EventRecord;
@@ -163,6 +177,12 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
       default:
         throw new Error(`Unexpected place_free_order result: ${result}`);
     }
+  }
+
+  // The same answer whatever the address, so it says nothing about one.
+  const over = await overClientLimits(req, deps, FREE_LIMITS.perClient, "A guest free booking");
+  if (over) {
+    throw tooManyRequests(CLIENT_LIMIT, windowSeconds(over.window), undefined, { code: "client_rate_limited" });
   }
 
   const token = randomBytes(32).toString("base64url");

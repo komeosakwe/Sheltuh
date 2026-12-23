@@ -6,9 +6,10 @@ import type {
   WaitlistStatus,
 } from "@/lib/api/types";
 import { requireCaller, type Caller } from "../auth";
+import { overClientLimits } from "../client-limits";
 import type { Deps } from "../deps";
 import { maskEmail, redactForLog } from "../email-address";
-import { HttpError, noContentPrivate, okPrivate, PRIVATE_NO_STORE, readJson } from "../http";
+import { HttpError, noContentPrivate, okPrivate, PRIVATE_NO_STORE, readJson, tooManyRequests, windowSeconds } from "../http";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
 import { fail, requireEmail } from "../validation";
@@ -36,6 +37,11 @@ export const WAITLIST_LIMITS = {
    */
   platformHourly: { hits: 30, window: "1 hour" },
   platformDaily: { hits: 200, window: "24 hours" },
+  /** Guest joins per visitor (their keyed IP address), as FREE_LIMITS.perClient (./free-orders.ts): half the platform's hour, a third of its day. */
+  perClient: [
+    { bucket: "waitlist_guest_joins", hits: 15, window: "1 hour" },
+    { bucket: "waitlist_guest_joins:day", hits: 65, window: "24 hours" },
+  ],
 } as const;
 
 /**
@@ -56,6 +62,8 @@ const LINK_NOT_FOUND = "This link isn't valid. Check it's the whole link from yo
 export const WAITLIST_CLOSED = "The waitlist for this event is closed.";
 export const WAITLIST_NOT_SOLD_OUT = "Tickets for this event are still on sale, so there's no waitlist.";
 export const WAITLIST_EXTERNAL = "Tickets for this event are sold on another site, so there's no Sheltüh waitlist.";
+
+const CLIENT_LIMIT = "A lot of people have joined from your connection. Sign in to join now, or try again later.";
 
 /** A refusal from private.waitlist_join_state: about the event, never the address. */
 function refuseJoin(state: string): never {
@@ -126,6 +134,12 @@ export const joinWaitlist: Handler<{ eventId: string }> = async (req, { eventId 
     if (result !== "joined" && result !== "already_joined") refuseJoin(result);
     const joined: JoinWaitlistResult = { status: "joined", maskedEmail: maskEmail(email), alreadyJoined: result === "already_joined" };
     return Response.json(joined, { status: result === "joined" ? 201 : 200, headers: PRIVATE_NO_STORE });
+  }
+
+  // The same answer whatever the address, so it says nothing about one.
+  const over = await overClientLimits(req, deps, WAITLIST_LIMITS.perClient, "A guest waitlist join");
+  if (over) {
+    throw tooManyRequests(CLIENT_LIMIT, windowSeconds(over.window), undefined, { code: "client_rate_limited" });
   }
 
   const token = randomBytes(32).toString("base64url");
