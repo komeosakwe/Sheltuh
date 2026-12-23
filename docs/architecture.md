@@ -619,17 +619,15 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
    - The first attempt runs straight after the response (`Deps.defer`, Next's
      `after()`), for that order only. `GET /api/cron/email-outbox` (bearer
      `CRON_SECRET` compared in constant time) sends everything else that's
-     due, and records the run in `private.cron_runs`. Two schedulers call it:
-     Vercel Cron (`vercel.json`: daily at 21:00 UTC, the Hobby plan's limit;
-     every 5 minutes once on Pro, which needs `vercel.json` edited and
-     redeployed: the plan change alone does nothing) and, on Hobby, Supabase
-     Cron with `pg_net` every 5 minutes, with the secret in Supabase Vault,
-     set up by the owner (`docs/supabase-setup.md` §3; no migration schedules
-     it). Calling it every 5 minutes, or from both at once, is safe: a run
-     takes at most 100 jobs, stops claiming after 30 seconds (so the last
-     one claimed can still be sent within the route's 60-second
-     `maxDuration`), and with nothing due is two indexed claims and one
-     upsert. There's no in-request retry: a second SMTP attempt inside
+     due, and records the run in `private.cron_runs`. Vercel Cron calls it
+     every 5 minutes (`vercel.json`, Vercel Pro; docs/schedules.md); on
+     Hobby, Supabase Cron with `pg_net` did, with the secret in Supabase
+     Vault (`docs/supabase-setup.md` §3; unschedule it on Pro). Calling it
+     every 5 minutes, or from both at once, is safe: a run takes at most 100
+     jobs, stops claiming after 30 seconds (so the last one claimed can
+     still be sent within the route's 120-second `maxDuration`), and with
+     nothing due its drain is one indexed "anything due?" probe
+     (`anyEmailJobDue`) instead of a lease attempt per phase. There's no in-request retry: a second SMTP attempt inside
      `after()` would share the route's `maxDuration` with the first (each can
      take about 20 seconds of timeouts), a failure after the server accepted
      the message would mean a duplicate email, and the 5-minute runner
@@ -652,9 +650,15 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      per kind and in total, due, overdue (more than 15 minutes), the oldest
      overdue age, waiting, sending, expired leases and failed jobs, when the
      cron route last finished a run, and whether `CRON_SECRET` is set. Counts
-     only. Overdue or failed jobs don't raise an ops alert (alerts are tied
-     to payment exceptions); check the endpoint after go-live and when
-     buyers report a missing email.
+     only. Overdue jobs don't raise an ops email (those are tied to payment
+     exceptions), but with `SENTRY_DSN` set the cron run reports them to
+     Sentry: after a run that had something to send, if any job is still
+     overdue (15 minutes; 2 hours for reminders and organiser messages,
+     `BULK_EMAIL_OVERDUE_AFTER_MINUTES`), one "Email queue overdue" issue
+     with the counts (`checkEmailQueueOverdue`, `lib/server/monitoring.ts`).
+     The run itself checks in with Sentry Crons (`email-outbox`), so a
+     missed or failing run is noticed too (docs/DEPLOYMENT.md, "Error
+     tracking (Sentry)").
    - Delivery is at-least-once: a crash between SMTP accepting the message
      and recording it means it's sent again.
    - A mail failure never touches the order. `tickets_emailed_at` is set when
@@ -1216,7 +1220,7 @@ Organisers are paid about 2 days after their event ends, not when each ticket is
 
 **The checkout session** of a `transfer` order has `payment_intent_data: {transfer_group: <order id>, metadata: {orderId, eventId}}` and no `transfer_data`, `application_fee_amount` or `on_behalf_of`. The metadata (which the charge inherits) and the group are how a refund and a transfer are matched to the order, since the charge no longer names the organiser.
 
-**When a transfer is due** (`private.due_transfer_orders`): the order is `paid`, a `transfer` order, with a payment intent, nothing refunded (not even in part), and a share above zero; its event is still `published` and ended at least 48 hours ago; its organiser is `approved` with payouts enabled and an account. Anything else is not due: an unpublished or rejected event, a suspended organiser or one whose payouts went off, simply isn't claimed until it is right again. The job runs daily (`vercel.json`, 21:30 UTC, 8:30 am AEDT), so a share arrives 2 to 3 days after the event ends, and Stripe then pays the organiser's bank on its own schedule (usually 1 to 3 business days).
+**When a transfer is due** (`private.due_transfer_orders`): the order is `paid`, a `transfer` order, with a payment intent, nothing refunded (not even in part), and a share above zero; its event is still `published` and ended at least 48 hours ago; its organiser is `approved` with payouts enabled and an account. Anything else is not due: an unpublished or rejected event, a suspended organiser or one whose payouts went off, simply isn't claimed until it is right again. The job runs hourly (`vercel.json`, at half past), so a share is sent within an hour of becoming due, about 2 days after the event ends, and Stripe then pays the organiser's bank on its own schedule (usually 1 to 3 business days).
 
 **The job** (`runOrderTransfers`, `GET /api/cron/payouts`, `CRON_SECRET`; `maxDuration` 60 s): up to 50 transfers a run, 4 at once, no new one started after 25 seconds (so the run ends within 55: three Stripe calls of 10 s at most can follow the last start). Each worker leases one row (`claim_due_transfers`: `skip locked`, a row made on the spot for a newly due order with attempt 1, a lapsed lease taken over) and then:
 
@@ -3941,13 +3945,9 @@ favourites).
 
 **Refresh**: Vercel Cron's email outbox run (`GET /api/cron/email-outbox`, after its drain; `GET /api/cron/trending` still works when called, but the payouts job took its `vercel.json` slot) (`CRON_SECRET`, through
 `lib/server/cron-auth.ts`) calls `private.refresh_trending()`. The project is
-on Vercel's Hobby plan, which allows daily crons only, so `vercel.json` runs
-the email run daily at 21:00 UTC (8:00 am AEDT, 7:00 am AEST), so Trending is
-refreshed then, ahead of the 21:30 UTC payouts run. **On the Pro plan, the 5-minute email run refreshes it every
-5 minutes, or add `/api/cron/trending` as a third cron at `*/15 * * * *`.** On Hobby, Supabase Cron can call
-`select private.refresh_trending();` more often instead
-(`docs/supabase-setup.md`). The public list works from a day-old snapshot:
-the read-time checks below keep it correct, it only reacts more slowly.
+on Vercel Pro and `vercel.json` runs the email run every 5 minutes, so the
+snapshot is refreshed every 5 minutes. The read-time checks below keep the
+public list correct whatever the snapshot's age.
 
 **Public read** (`GET /api/events/trending`): the snapshot in rank order,
 re-checked at read time (published, not ended, organiser approved, not
@@ -6193,13 +6193,15 @@ job kind `event_reminder`, one job per recipient, no new cron route.
   An order must be at least 6 hours old (the ticket email isn't followed by a
   reminder minutes later); a buyer who comes later is reminded in a later run
   if their order is 6 hours old while the event is still more than 3 hours
-  away, otherwise gets none. `p_from_hour` (`EVENT_REMINDER_FROM_HOUR`,
-  default 0) holds events that are *tomorrow* (not today) until the event's
-  local clock reaches that hour. **Owner decision:** with 0, a frequent runner
-  (every 5 minutes) sends the reminder just after local midnight; with the
-  daily 21:00 UTC Vercel run (8 am in Melbourne in summer, 7 am in winter; owner decision, Nov 2026: a morning reminder the day before) it goes out at that run.
-  Setting 8 with a 5-minute runner sends it in the morning; setting it with
-  only the daily run would delay the reminder to the morning of the event.
+  away, otherwise gets none. `p_from_hour` (`Deps.eventReminderFromHour`:
+  `EVENT_REMINDER_FROM_HOUR`, default 8) holds events that are *tomorrow*
+  (not today) until the event's local clock reaches that hour. With the
+  5-minute runner (`vercel.json`, Pro), the reminder for a Friday-night event
+  goes out from 8 am on Thursday in the event's own zone, never just after
+  midnight (owner decision, Nov 2026: a morning reminder the day before). An
+  event that is already today never waits: an order that turns 6 hours old
+  after local midnight for an event that morning can still be reminded in the
+  night (rare; docs/schedules.md).
 - **Once.** `private.event_reminders (event_id, recipient_hash)` is unique and
   the outbox job hangs off it (`email_outbox.reminder_id`, unique); the row
   and its job are inserted by one statement, under a transaction-level advisory
@@ -6683,9 +6685,10 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `POST /me/received-tickets/{transferId}/ticket-transfers` | verified. 409 `resend_not_allowed` while recipients may not re-send (the owner's rule); the route exists so the rule is a one-line change |
 | `GET /orders/by-session/{orderId}/wallet/google?ticket={n}` · `…/wallet/apple?ticket={n}` | public (id is the credential, as the ticket page; see "Wallet passes"). Google: 302 to `https://pay.google.com/gp/v/save/{jwt}`; Apple: 200 `application/vnd.apple.pkpass`. `private, no-store`. 404 malformed (no query), the wallet not configured (no query), unknown, not paid, the event not published, or no ticket `n`; 400 `fieldErrors.ticket`; 429 over 30 a minute from this client, or 60 a minute for this order |
 | `GET /orders/by-session/{orderId}/payment` | public (id is the credential), read-only. `OrderPaymentLookup` (see "Payment flow", step 2), `private, no-store`: `{status: "open", clientSecret, expiresAt, …summary}`, `{status: "processing", delayed}`, `{status: "done"}`, or `{status: "closed" \| "sold_out", eventTitle, eventSlug?, seated}` (`closed` also when the event is no longer published or has ended while the session is open); 404 malformed (no query), unknown or a guest's free booking; 409 still being set up; 429 over 30 reads a minute from this client, or 20 Stripe reads a minute for this order; 500 an open session without a client secret |
-| `GET /cron/email-outbox` | Vercel Cron, and on Hobby Supabase Cron + `pg_net` (`Authorization: Bearer $CRON_SECRET`, 401 otherwise): sends due outbox jobs (ops alerts first, then tickets, waitlist, followers, admin review emails, then the admins' `event_published` and `organiser_joined` emails, then event reminders, messages to ticket holders and the welcome emails), first queueing member welcomes (`queue_member_welcomes`) and event reminders (`queue_event_reminders`), records the run, then refreshes Trending and sweeps stale clip objects (see "Trending"), returns counts `{claimed, sent, retrying, failed}`. Daily at 21:00 UTC |
+| `GET /health` | public, for an uptime monitor: one hit on a per-client limit (30 a minute per keyed IP, `client_rate_limits` bucket `health`; fails open like the others), then `select 1`, both within a 3-second limit after which the queries are cancelled; 200 `{ok: true}`, 429 `{ok: false}` with `Retry-After` past the limit, else 503 `{ok: false}` (the failure logged with its SQLSTATE only); `no-store`, nothing else in the body (`lib/server/handlers/health.ts`; docs/DEPLOYMENT.md, "Uptime monitoring") |
+| `GET /cron/email-outbox` | Vercel Cron, and on Hobby Supabase Cron + `pg_net` (`Authorization: Bearer $CRON_SECRET`, 401 otherwise): sends due outbox jobs (ops alerts first, then tickets, waitlist, followers, admin review emails, then the admins' `event_published` and `organiser_joined` emails, then event reminders, messages to ticket holders and the welcome emails), first queueing member welcomes (`queue_member_welcomes`) and event reminders (`queue_event_reminders`), records the run, then refreshes Trending and sweeps stale clip objects (see "Trending"), returns counts `{claimed, sent, retrying, failed}`; after a run that sent something, reports still-overdue jobs to Sentry. Every 5 minutes |
 | `GET /cron/trending` | The same secret, 401 otherwise: rebuilds the trending snapshot, returns `{eligible, ranked}`. Callable but no longer scheduled in `vercel.json`: the email outbox's daily run refreshes trending (and sweeps stale clip objects) after its drain, since the payouts job took trending's slot (the Hobby plan allows two crons) |
-| `GET /cron/payouts` | Vercel Cron, daily 21:30 UTC (same secret, 401 otherwise): sends the organiser shares that are due (see "Delayed payouts"), returns `{claimed, sent, retrying, held, failed, leaseLost}`, records the run for `GET /admin/transfers` |
+| `GET /cron/payouts` | Vercel Cron, hourly at :30 UTC (same secret, 401 otherwise): sends the organiser shares that are due (see "Delayed payouts"), returns `{claimed, sent, retrying, held, failed, leaseLost}`, records the run for `GET /admin/transfers` |
 | `GET /organisers/me/payouts?limit&cursor` | organiser (404 without an application). `OrganiserPayouts`: per event paid out / pending / sent, before refunds, refunded, fees absorbed, paid at; this year's totals and the statement years; 429 over 60 a minute; `private, no-store` (see "Delayed payouts") |
 | `GET /organisers/me/payouts/statement.csv?year=YYYY` | organiser (404 without an application). One year's statement as CSV: per event, gross, refunds, fees absorbed, amount, paid or due date; no buyer data; 400 bad year; 429 over 20 an hour; `private, no-store` (see "Delayed payouts") |
 | `GET /admin/transfers?status&limit&cursor` · `POST /admin/transfers/{transferId}/action` `{action}` | admin. The delayed payouts queue and its retry / release / cancel (see "Delayed payouts"); 409 `code`: `transfer_in_progress`, `transfer_state_conflict`, `transfer_not_payable`, `transfer_exists_in_stripe`; 503 `transfer_stripe_unavailable` |
@@ -6867,6 +6870,7 @@ the same URL that someone ran that search moments ago.
 | Feed `GET /events` (home, /events, map; not a search with `q`, which is `private, no-store`) | `public, max-age=0, s-maxage=60, stale-while-revalidate=120` | about 3 minutes (its items' `goingCount` too) |
 | Organiser profile `GET /organisers/{id}/profile` | the same | about 3 minutes |
 | Event `GET /events/slug/{slug}` (event and seat pages) | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (the seat page's reload after a map change adds `?seatMapVersion={v}`, a new cache key, so it never gets a copy from before the change) |
+| Event page HTML `/events/{slug}` (a page, not the API: its link-preview metadata and the client-side shell) | Next's ISR, `revalidate = 60` (`app/events/[slug]/page.tsx`): served from Vercel's cache, rendered again in the background once 60 seconds old; every event page is marked stale at once (`Deps.revalidateEventPages`, `revalidatePath("/events/[slug]", "page")`) by a publish, an admin's approval, edit, photo change or unpublish, a live edit that changed something and an organiser's suspension that took events down (`tests/server/event-page-cache.test.ts`) | about 1 minute when nothing marked it stale; the next visit after a change otherwise. Nothing about the visitor is in it: the event, Who's Going, "I'm going" and saved state all load in the browser (`components/LiveEventDetails.tsx`; `tests/EventPageCache.test.tsx`). A path that can't be an event's slug (`events_slug_check`, at most 200 characters; `isEventSlug`, `lib/server/share-metadata.ts`) is a 404 straight away, never the shell |
 | Trending | `public, max-age=0, s-maxage=300, stale-while-revalidate=600` | 15 minutes (plus the snapshot's own age; see "Trending") |
 | Seat availability | `public, max-age=0, s-maxage=5` | 5 seconds |
 | Event image, organiser logo and cover (current `v` only) | `public, max-age=3600, s-maxage=3600`, ETag (304) | about an hour (two at most, if the CDN dropped `Age`) |
