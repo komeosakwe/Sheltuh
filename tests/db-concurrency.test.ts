@@ -34,4 +34,26 @@ describe("concurrencyLimit", () => {
     await expect(failed).rejects.toThrow("boom");
     await expect(next).resolves.toBe("ok");
   });
+
+  it("a task arriving just as another finishes doesn't slip in beside the one that was waiting", async () => {
+    const run = concurrencyLimit(1);
+    let active = 0;
+    let peak = 0;
+    const order: string[] = [];
+    const task = (name: string) => async () => {
+      order.push(name);
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active -= 1;
+    };
+    let finish = () => {};
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const first = run(() => gate);
+    const waiting = run(task("waiting"));
+    // Runs after the first task's slot is given up, and before the waiting one resumes.
+    const late = gate.then(() => run(task("late")));
+    finish();
+    await Promise.all([first, waiting, late]);
+    expect([peak, order]).toEqual([1, ["waiting", "late"]]);
+  });
 });

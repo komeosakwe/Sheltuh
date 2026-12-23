@@ -19,6 +19,11 @@ class CancelProxy {
   private readonly sockets = new Set<net.Socket>();
   private holding = false;
   private held: (() => void)[] = [];
+  /** Connections are accepted, but nothing is ever answered: they stay half open. */
+  silent = false;
+  /** Connections the pool has open right now. */
+  open = 0;
+  accepted = 0;
   private port = 0;
   readonly name = `cancel-race-${crypto.randomUUID()}`;
   /** Cancel requests delivered: the server has acted on them and hung up. */
@@ -61,6 +66,10 @@ class CancelProxy {
 
   private accept(client: net.Socket) {
     this.track(client);
+    this.open += 1;
+    this.accepted += 1;
+    client.once("close", () => (this.open -= 1));
+    if (this.silent) return void client.resume();
     client.once("data", (first) => {
       client.pause();
       const cancel = isCancelRequest(first);
@@ -171,6 +180,21 @@ describe.skipIf(!serverUrl)("a cancelled query never costs another one", () => {
       );
       expect(n).toBeLessThanOrEqual(POOL_MAX);
     });
+  });
+
+  it("connections aborted while still opening are closed at once, not kept beside their replacements", async () => {
+    proxy.silent = true;
+    for (let round = 0; round < 4; round++) {
+      const controller = new AbortController();
+      const early = Promise.allSettled(Array.from({ length: POOL_MAX }, () => sleep(0, controller.signal)));
+      // This round's are open, and the last round's are gone.
+      await vi.waitFor(() => expect([proxy.accepted, proxy.open]).toEqual([POOL_MAX * (round + 1), POOL_MAX]));
+      controller.abort();
+      for (const result of await early) expect(result.status).toBe("rejected");
+    }
+    await vi.waitFor(() => expect(proxy.open).toBe(0));
+    proxy.silent = false;
+    expect(await sleep(0)).toEqual([{ ok: 1 }]);
   });
 
   it("queries cancelled while still connecting leave the pool whole", async () => {

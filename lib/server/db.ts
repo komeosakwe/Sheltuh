@@ -13,6 +13,7 @@ import postgres from "postgres";
  * re-encoding the string as a JSON string literal.
  */
 export interface Db {
+  /** One statement a call. Never a bare `begin`, which nothing here stops: the next call may use another connection. */
   query<T = Record<string, unknown>>(text: string, params?: unknown[], options?: QueryOptions): Promise<T[]>;
 }
 
@@ -132,13 +133,15 @@ export function concurrencyLimit(max: number) {
   let active = 0;
   const waiting: (() => void)[] = [];
   return async function run<T>(task: () => Promise<T>): Promise<T> {
+    // A finishing task hands its slot straight to the next in line, so nothing that arrives in between can take it too.
     if (active >= max) await new Promise<void>((resolve) => waiting.push(resolve));
-    active += 1;
+    else active += 1;
     try {
       return await task();
     } finally {
-      active -= 1;
-      waiting.shift()?.();
+      const next = waiting.shift();
+      if (next) next();
+      else active -= 1;
     }
   };
 }
@@ -147,16 +150,20 @@ type SqlQuery = ReturnType<postgres.Sql["unsafe"]>;
 
 /**
  * Asks the server to cancel `query`, over a connection of its own (as
- * Postgres requires). Best effort: a request that can't be sent is logged by
- * its code. postgres.js's own `cancel()` drops the promise that says so, an
- * unhandled rejection, so this calls the function behind it.
+ * Postgres requires). Best effort, and never throws: a request that can't be
+ * sent is logged by its code. postgres.js's own `cancel()` drops the promise
+ * that says so, an unhandled rejection, so this calls the function behind it
+ * (and falls back to `cancel()` should a later version not have it).
  */
 function requestCancel(query: SqlQuery) {
-  const internals = query as unknown as { canceller?: ((query: SqlQuery) => Promise<void>) | null };
-  const send = internals.canceller;
-  if (typeof send !== "function") return void query.cancel();
-  internals.canceller = null;
-  send(query).catch((err: unknown) => {
+  const internals = query as unknown as { canceller?: ((query: SqlQuery) => unknown) | null };
+  // The constructor turns a throw into a rejection too.
+  new Promise((resolve) => {
+    const send = internals.canceller;
+    if (typeof send !== "function") return resolve(query.cancel());
+    internals.canceller = null;
+    resolve(send(query));
+  }).catch((err: unknown) => {
     // The code only: the message can name the host.
     console.warn(`Database: a cancel request couldn't be sent (${pgErrorCode(err) ?? "unknown error"}).`);
   });
@@ -171,10 +178,14 @@ function requestCancel(query: SqlQuery) {
  * it can arrive once its query has finished, and would then cancel whatever
  * that connection runs next, someone else's request. So a connection that a
  * cancel was ever sent for runs nothing more: it's closed as soon as its
- * query ends (or after CANCEL_GRACE_SECONDS), and a new one takes its place
- * at once, so a slow spell never shrinks the pool. Through the transaction
- * pooler the same holds: the pooler finds the query by our connection, and
- * passes on nothing for one that is idle or gone.
+ * query settles (or after CANCEL_GRACE_SECONDS), and only then does its slot
+ * go to a new one, so a slow spell neither shrinks the pool nor piles up
+ * connections.
+ *
+ * Behind the transaction pooler this nearly closes the gap: the pooler looks
+ * the query up by our connection, so a cancel for one that is idle or gone
+ * goes nowhere. What's left is the pooler's own: a cancel it is passing on
+ * just as it gives the server connection to someone else.
  */
 export function createPostgresDb(databaseUrl: string): Db {
   const connect = () =>
@@ -204,12 +215,14 @@ export function createPostgresDb(databaseUrl: string): Db {
         const sql = idle.pop() ?? connect();
         const pending = sql.unsafe(text, params as postgres.ParameterOrJSON<never>[]);
         let retired = false;
+        let grace: ReturnType<typeof setTimeout> | undefined;
+        const close = () => void sql.end({ timeout: 0 }).catch(() => {});
         const cancel = () => {
           if (retired) return;
           retired = true;
+          // The backstop, set first: a query that hasn't stopped by then is closed on, and rejects.
+          grace = setTimeout(close, CANCEL_GRACE_SECONDS * 1000);
           requestCancel(pending);
-          // Waits for the query, then closes; past the grace it closes anyway, and the query rejects.
-          sql.end({ timeout: CANCEL_GRACE_SECONDS }).catch(() => {});
         };
         const timer = setTimeout(cancel, QUERY_TIMEOUT_MS);
         signal?.addEventListener("abort", cancel, { once: true });
@@ -219,7 +232,11 @@ export function createPostgresDb(databaseUrl: string): Db {
         } finally {
           clearTimeout(timer);
           signal?.removeEventListener("abort", cancel);
-          if (!retired) idle.push(sql);
+          clearTimeout(grace);
+          // Closed now, not after the grace: it may be half open still, beside its replacement. (One whose
+          // TCP connect hasn't been answered yet is out of reach: postgres.js drops it at connect_timeout.)
+          if (retired) close();
+          else idle.push(sql);
         }
       });
     },
