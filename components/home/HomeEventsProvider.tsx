@@ -27,6 +27,8 @@ export type HomeEventsState =
        * demo: the sample events with the most people going). Empty when trending failed.
        */
       trending: TrendingItem[];
+      /** The followed organisers' upcoming events as loaded, to split the sections again under the home's filters. */
+      following: SheltuhEvent[];
       /** The saved suburb's state the sections were split for, or null (none, or the server render). */
       preferredState: StateCode | null;
     };
@@ -97,6 +99,7 @@ export function HomeEventsProvider({ children }: { children: ReactNode }) {
       ),
       complete: feed.complete,
       trending,
+      following,
       preferredState,
     };
   }, [load, preferredState]);

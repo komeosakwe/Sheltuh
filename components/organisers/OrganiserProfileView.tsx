@@ -16,6 +16,7 @@ import SectionHead from "@/components/ui/SectionHead";
 import Strap from "@/components/ui/Strap";
 import { organiserTagLabel, tagsForEventCategories } from "@/lib/api/organiser-tags";
 import { SUPPORT_EMAIL } from "@/lib/contact";
+import { onePerGroup } from "@/lib/event-group";
 import { eventZone, formatDayWithYear } from "@/lib/format";
 import {
   formatMemberSince,
@@ -44,7 +45,7 @@ function fact(n: number, one: string, many: string) {
  * bottom-left corner; then who they are (name, a line of facts: events,
  * followers once there are 10, member since), Follow and Share, their
  * categories, bio and links; then their events: `upcoming` (soonest first)
- * as cards, their featured video, `past` (most recent first) as a list of
+ * as cards (one for an event with several dates; each past date keeps its own row), their featured video, `past` (most recent first) as a list of
  * up to 12, and a link to report them. The events come already in the
  * screens' shape (a live profile's adapted by LiveOrganiserProfile, or the
  * demo's sample events). `headingRef` makes the h1 focusable from script
@@ -78,6 +79,7 @@ export default function OrganiserProfileView({
   const followers =
     typeof profile.followerCount === "number" ? fact(profile.followerCount, "follower", "followers") : null;
   const now = new Date();
+  const upcomingCards = onePerGroup(upcoming, now);
 
   return (
     <div className="page-container flex flex-col pt-2 pb-12 md:pt-4 md:pb-16 lg:pt-6 lg:pb-24">
@@ -215,9 +217,9 @@ export default function OrganiserProfileView({
 
       <section aria-labelledby="organiser-upcoming" className={SECTION_GAP}>
         <SectionHead id="organiser-upcoming" title="Upcoming events" />
-        {upcoming.length > 0 ? (
+        {upcomingCards.length > 0 ? (
           <ul className={HOME_GRID}>
-            {upcoming.map((event) => (
+            {upcomingCards.map((event) => (
               <li key={event.id} className="flex min-w-0">
                 <EventCard event={event} />
               </li>

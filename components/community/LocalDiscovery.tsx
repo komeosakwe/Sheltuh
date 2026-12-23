@@ -7,6 +7,7 @@ import EventCard, { EventCardPlaceholder } from "@/components/ui/EventCard";
 import { Notice } from "@/components/ui/Section";
 import ScrollHint from "@/components/ui/ScrollHint";
 import { ArrowRightIcon } from "@/components/home/icons";
+import { onePerGroup, stateArea } from "@/lib/event-group";
 import { preferState } from "@/lib/home-sections";
 import { readStoredNearState, subscribeStoredNear } from "@/lib/near-storage";
 import { useCommunityEvents } from "./CommunityEventsProvider";
@@ -23,7 +24,7 @@ const serverNull = () => null;
  * "Local discovery" (the proposal's panel, redesign PR 3): its title and line, then the soonest
  * upcoming events as a sideways row of the one EventCard on cream (`surface="cream"`, Round 2 §1.5:
  * outlined white cards, 272px each, so a card's foot stays on one line), the saved suburb's state first (read in the browser, never sent; as the home), and
- * "See events on Nearby". A cream panel (--hover), as tall as the panel beside it. While loading, placeholders; on failure, the error with Try again; with
+ * "See events on Nearby". An event with several dates is one card. A cream panel (--hover), as tall as the panel beside it. While loading, placeholders; on failure, the error with Try again; with
  * nothing upcoming, a line saying so.
  */
 export default function LocalDiscovery({ className = "" }: { className?: string }) {
@@ -31,7 +32,7 @@ export default function LocalDiscovery({ className = "" }: { className?: string 
   const preferredState = useSyncExternalStore(subscribeStoredNear, readStoredNearState, serverNull);
   const events =
     state.status === "ready"
-      ? preferState(state.feed.events, preferredState, (event) => event).slice(0, LOCAL_DISCOVERY_MAX)
+      ? onePerGroup(preferState(state.feed.events, preferredState, (event) => event), state.now, (event) => event, stateArea(preferredState)).slice(0, LOCAL_DISCOVERY_MAX)
       : [];
 
   return (

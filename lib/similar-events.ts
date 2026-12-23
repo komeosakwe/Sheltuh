@@ -1,3 +1,4 @@
+import { onePerGroup, sameGroup } from "./event-group";
 import { distanceKm, findListedSuburb, resolveEventCoordinates, type SuburbLookup } from "./geo";
 import type { SheltuhEvent } from "./types";
 
@@ -35,7 +36,8 @@ function upcoming(event: SheltuhEvent, now: Date): boolean {
  * first, at most EVENT_ROW_MAX. Positions are an event's own coordinates, else its suburb's centre from the
  * hand-entered Melbourne list (lib/geo.ts `findListedSuburb`), so the page never loads the Australia-wide
  * suburb table for this. An event that can't be placed is left out; if `current` itself can't be placed,
- * nothing is near it. Events by the same organiser are left out too: "More from {organiser}" shows those.
+ * nothing is near it. Events by the same organiser are left out too: "More from {organiser}" shows those. So are
+ * `current`'s own other dates (its page lists them), and another event with several dates is one card.
  * Pure: doesn't change `candidates`.
  */
 export function similarNearby(
@@ -51,17 +53,23 @@ export function similarNearby(
   for (const event of candidates) {
     if (seen.has(event.id)) continue;
     seen.add(event.id);
-    if (event.category !== current.category || sameOrganiser(event, current) || !upcoming(event, now)) continue;
+    if (event.category !== current.category || sameOrganiser(event, current) || sameGroup(event, current) || !upcoming(event, now)) continue;
     const position = resolveEventCoordinates(event, findSuburb);
     if (position && distanceKm(origin, position) <= SIMILAR_RADIUS_KM) near.push(event);
   }
-  return near.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)).slice(0, EVENT_ROW_MAX);
+  near.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  return onePerGroup(near, now).slice(0, EVENT_ROW_MAX);
 }
 
 /**
  * "More from {organiser}": the organiser's other upcoming events (their profile's list, soonest first),
- * without `current`, at most EVENT_ROW_MAX.
+ * without `current` or its own other dates (its page lists them), one card per event, at most EVENT_ROW_MAX.
  */
-export function moreFromOrganiser(current: Pick<SheltuhEvent, "id">, upcomingEvents: readonly SheltuhEvent[], now: Date): SheltuhEvent[] {
-  return upcomingEvents.filter((event) => event.id !== current.id && upcoming(event, now)).slice(0, EVENT_ROW_MAX);
+export function moreFromOrganiser(
+  current: Pick<SheltuhEvent, "id" | "group">,
+  upcomingEvents: readonly SheltuhEvent[],
+  now: Date,
+): SheltuhEvent[] {
+  const others = upcomingEvents.filter((event) => event.id !== current.id && !sameGroup(event, current) && upcoming(event, now));
+  return onePerGroup(others, now).slice(0, EVENT_ROW_MAX);
 }

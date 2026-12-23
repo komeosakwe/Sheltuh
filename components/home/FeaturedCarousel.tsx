@@ -7,6 +7,7 @@ import { useClipViewer } from "@/components/events/ClipViewer";
 import { ButtonLink } from "@/components/ui/Button";
 import { useMotionOk } from "@/components/ui/useMotionOk";
 import { cardCta, categoryLabel, slideFacts } from "@/lib/event-card";
+import { cardTitle, datesLabel } from "@/lib/event-group";
 import { FEATURED_MAX } from "@/lib/home-sections";
 import { BANNER_COVER_PHOTO_SIZES, BANNER_PHOTO_SIZES } from "@/lib/responsive-image";
 import { useVisibleInterval } from "@/lib/use-visible-interval";
@@ -115,7 +116,7 @@ export default function FeaturedCarousel({
   className?: string;
 }) {
   const slides: Slide[] = [
-    ...events.slice(0, CAROUSEL_MAX).map((event): Slide => ({ kind: "event", key: event.id, name: event.title, event })),
+    ...events.slice(0, CAROUSEL_MAX).map((event): Slide => ({ kind: "event", key: event.id, name: cardTitle(event), event })),
     { kind: "organisers", key: ORGANISERS_KEY, name: HOME_ORGANISERS_SLIDE.title },
   ];
   const count = slides.length;
@@ -381,7 +382,7 @@ function EventSlide({ event, now, priority }: { event: SheltuhEvent; now: Date; 
       <div data-slide-content="" className="mt-auto flex items-end justify-between gap-4 pt-6 md:gap-8">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <p data-slide-category="" className="banner-meta text-signal">
-            {categoryLabel(event)}
+            {[categoryLabel(event), datesLabel(event, now)].filter(Boolean).join(" · ")}
           </p>
           {/* The clamp is on the link, not the h3: its overflow would clip the link's focus ring. The link stays
               unpositioned, so its ::after still stretches over the slide; w-fit, so the ring hugs the words. */}
@@ -392,7 +393,7 @@ function EventSlide({ event, now, priority }: { event: SheltuhEvent; now: Date; 
               data-banner-link=""
               className="line-clamp-2 w-fit break-words underline decoration-transparent underline-offset-4 group-hover/slide:decoration-current focus-visible:decoration-current after:absolute after:inset-0 after:z-0 after:content-[''] motion-safe:transition-colors motion-safe:duration-200"
             >
-              {event.title}
+              {cardTitle(event)}
             </Link>
           </h3>
           <p data-slide-facts="" className="banner-meta text-foreground">
@@ -406,7 +407,7 @@ function EventSlide({ event, now, priority }: { event: SheltuhEvent; now: Date; 
             href={cta.href}
             variant={cta.tone === "signal" ? "signal" : "outline"}
             size="md"
-            aria-label={`${cta.label}: ${event.title}`}
+            aria-label={`${cta.label}: ${cardTitle(event)}`}
             className={`relative z-10 ${CTA}`}
           >
             {cta.label}
