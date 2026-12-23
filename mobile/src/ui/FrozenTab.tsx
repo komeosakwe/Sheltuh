@@ -1,5 +1,5 @@
 import { usePathname } from "expo-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import { Freeze } from "react-freeze";
 
 /** Each tab's path, by its route name. */
@@ -12,15 +12,31 @@ export function tabAt(pathname: string): string | null {
 }
 
 /**
- * A tab's screen, frozen while another tab is showing: it keeps its state, scroll and map, but doesn't render
- * again until it's shown (react-freeze, what react-native-screens' `freezeOnBlur` uses). Without it, every tab
- * switch rendered every tab visited so far, the map and its pins too. A page opened over the tabs (an event)
- * freezes nothing new: the tab under it stays as it was, and is shown as it was on Back. A tab built ahead of its
- * first visit (the tabs layout's `lazy: false`) renders once before it freezes, so it's ready when it's tapped.
- *
- * React keeps a frozen tab's state, but React Native hides it with `display: none`, and on iOS (the new architecture)
- * a hidden view isn't mounted: its native views come down and are built again when the tab shows. That's why the
- * photos and logos are kept in memory too and don't fade in from a cache (ui/image-cache.ts).
+ * The tabs whose native views stay up while another tab shows: the map's. Freezing hides a tab with `display: none`,
+ * and on iOS (the new architecture) a hidden view isn't mounted: React Native takes its native views down and builds
+ * them again on the way back, and react-native-maps drops its MKMapView with them (RNMapsMapView prepareForRecycle). So
+ * every return to the map waited for a new map, its tiles, every pin and the feed under it, after the bar had moved.
+ */
+const KEPT_UP = new Set(["index"]);
+
+/** Its children as they were when `held` began, until it ends: not rendered from above, still mounted and on hand. */
+const Held = memo(
+  function Held({ children }: { held: boolean; children: ReactNode }) {
+    return children;
+  },
+  (_before, next) => next.held,
+);
+
+/**
+ * A tab's screen, at rest while another tab is showing: it keeps its state and scroll, but doesn't render again with
+ * each tab switch until it's shown. A page opened over the tabs (an event) changes nothing: the tab under it stays as
+ * it was, and is shown as it was on Back.
+ * - The map (KEPT_UP) is held: still mounted, so it's back at once. react-native-screens takes the whole screen out of
+ *   the window meanwhile, so nothing is drawn or panned behind the other tab.
+ * - The others are frozen (react-freeze, what react-native-screens' `freezeOnBlur` uses): they render nothing at all,
+ *   but their native views are built again when they show, which is why the photos and logos are kept in memory too
+ *   and don't fade in from a cache (ui/image-cache.ts). A tab built ahead of its first visit (the tabs layout's
+ *   `lazy: false`) renders once before it freezes, so it's ready when it's tapped.
  */
 export function FrozenTab({ tab, children }: { tab: string; children: ReactNode }) {
   const shown = tabAt(usePathname());
@@ -31,5 +47,7 @@ export function FrozenTab({ tab, children }: { tab: string; children: ReactNode 
     const frame = requestAnimationFrame(() => setBuilt(true));
     return () => cancelAnimationFrame(frame);
   }, []);
-  return <Freeze freeze={built && (shown ?? lastTab) !== tab}>{children}</Freeze>;
+  const away = built && (shown ?? lastTab) !== tab;
+  if (KEPT_UP.has(tab)) return <Held held={away}>{children}</Held>;
+  return <Freeze freeze={away}>{children}</Freeze>;
 }

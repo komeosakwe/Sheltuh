@@ -1,4 +1,4 @@
-import { useRouter, useScrollToTop } from "expo-router";
+import { useRouter } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
@@ -29,10 +29,11 @@ import { StateMessage } from "~/ui/StateMessage";
 import { topBarTop } from "~/ui/Screen";
 import { useTabBarSpace } from "~/ui/TabBar";
 import { useReducedMotion } from "~/ui/useReducedMotion";
+import { useTabRetap } from "~/ui/useTabRetap";
 
 /**
- * The map, drawn again only when its own props change: the screen renders again as it comes back into view (a
- * tab switch), and the map and its pins are the dearest part of it.
+ * The map, drawn again only when its own props change: the screen renders again as the sheet moves or a save lands,
+ * and the map and its pins are the dearest part of it.
  */
 const StillMap = memo(EventMap);
 
@@ -71,14 +72,7 @@ export default function SceneScreen() {
 
   const list = useRef<FlatList<SheltuhEvent>>(null);
   // The tab's re-tap: to the top, animated unless Reduce Motion is on.
-  const animateScroll = useRef(!reducedMotion);
-  useEffect(() => {
-    animateScroll.current = !reducedMotion;
-  }, [reducedMotion]);
-  const scrollTarget = useRef({
-    scrollToOffset: ({ offset }: { offset: number }) => list.current?.scrollToOffset({ offset, animated: animateScroll.current }),
-  });
-  useScrollToTop(scrollTarget);
+  useTabRetap(() => list.current?.scrollToOffset({ offset: 0, animated: !reducedMotion }));
 
   // The map: where it shows (for its stacks), the tapped stack and where to move to.
   const [region, setRegion] = useState<MapRegion>(START_REGION);

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import type { ReactElement } from "react";
-import { AccessibilityInfo, Linking, StyleSheet } from "react-native";
+import { AccessibilityInfo, FlatList, Linking, StyleSheet } from "react-native";
 import SceneScreen, { MAP_BUTTON_HIDE_MS } from "~/app/(fan)/(tabs)/index";
 import { eventCache } from "~/fan/event-cache";
 import { clusterEvents, comingUpCount, nearbyHeading, pinLabel, regionAround, START_REGION } from "~/fan/map/clusters";
@@ -26,11 +26,21 @@ jest.mock("expo-location", () => ({
 }));
 
 const mockPush = jest.fn();
+/** The Map tab's own presses in the bar, heard by the screen. */
+const mockTabPresses = new Set<() => void>();
+let mockFocused = true;
+const mockNavigation = {
+  getState: () => undefined,
+  isFocused: () => mockFocused,
+  addListener: (type: string, listener: () => void) => {
+    if (type === "tabPress") mockTabPresses.add(listener);
+    return () => void mockTabPresses.delete(listener);
+  },
+};
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useLocalSearchParams: () => ({}),
-  useScrollToTop: jest.fn(),
-  useNavigation: () => ({ getState: () => undefined }),
+  useNavigation: () => mockNavigation,
 }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
 
@@ -104,6 +114,28 @@ describe("Scene as a map", () => {
     // Collapsed, the feed doesn't scroll: a drag moves the sheet. No Map button yet.
     expect(screen.getByTestId("scene-feed").props.scrollEnabled).toBe(false);
     expect(screen.queryByRole("button", { name: "Map" })).toBeNull();
+  });
+
+  it("scrolls the feed to the top when the Map tab is pressed again, not when it's pressed from another tab", async () => {
+    const scroll = jest.spyOn(FlatList.prototype, "scrollToOffset").mockImplementation(() => undefined);
+    try {
+      await show(<SceneScreen />);
+      await screen.findByRole("header", { name: "For you" });
+      const press = () =>
+        act(async () => {
+          for (const listener of mockTabPresses) listener();
+          jest.advanceTimersByTime(50);
+        });
+      mockFocused = false;
+      await press();
+      expect(scroll).not.toHaveBeenCalled();
+      mockFocused = true;
+      await press();
+      expect(scroll).toHaveBeenCalledWith({ offset: 0, animated: true });
+    } finally {
+      mockFocused = true;
+      scroll.mockRestore();
+    }
   });
 
   it("loads only the first few cards' photos ahead, however long the feed", async () => {

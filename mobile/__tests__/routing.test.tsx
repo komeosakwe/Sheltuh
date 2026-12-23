@@ -352,7 +352,7 @@ describe("the app's routes", () => {
     expect(StyleSheet.flatten(screen.getByTestId("tab-tint-1").props.style).opacity).toBe(0);
   });
 
-  it("builds every tab at the start, and a switch renders only the tab coming in (the others stay frozen)", async () => {
+  it("builds every tab at the start, and a switch renders only the tab coming in (the map, still up, not even that)", async () => {
     // Each tab's screen in a Profiler: how often it mounts and renders.
     const renders: Record<string, { mount: number; update: number }> = {};
     const profiled = (name: string, route: { default: ComponentType }) => ({
@@ -384,11 +384,12 @@ describe("the app's routes", () => {
       await act(async () => void jest.advanceTimersByTime(100));
     }
     for (const key of Object.keys(renders)) delete renders[key];
-    // The second time round: each switch renders the tab coming in, once, and nothing else.
+    // The second time round: each switch renders the tab coming in, once, and nothing else. The map stays mounted, so
+    // it has nothing to render.
     for (const [tab, name] of [["Saved", "saved"], ["Me", "me"], ["Map", "map"]] as const) {
       await fireEvent.press(screen.getByRole("tab", { name: tab }));
       await act(async () => void jest.advanceTimersByTime(100));
-      expect(renders).toEqual({ [name]: { mount: 0, update: 1 } });
+      expect(renders).toEqual(name === "map" ? {} : { [name]: { mount: 0, update: 1 } });
       delete renders[name];
     }
   });
@@ -424,6 +425,40 @@ describe("the app's routes", () => {
     } finally {
       prefetch.mockRestore();
     }
+  });
+
+  // display: none takes a view's native side down on iOS (and react-native-maps drops its MKMapView with it), so a map
+  // hidden that way was built again, pins and all, on every way back.
+  it("keeps the map and its pins mounted on a tab round trip: never hidden, and not rendered again", async () => {
+    const renders = jest.fn();
+    const scene = APP["(fan)/(tabs)/index"];
+    const Counted = () => (
+      <Profiler id="map-tab" onRender={renders}>
+        <Scene.default />
+      </Profiler>
+    );
+    mockInitialAuth = SIGNED_IN;
+    mockApi = api();
+    await renderRouter({ ...APP, "(fan)/(tabs)/index": { ...scene, default: Counted } }, { initialUrl: "/" });
+    await screen.findByRole("link", { name: /^Here & Now, / });
+    await act(async () => void jest.advanceTimersByTime(3000));
+    const map = () => screen.getByTestId("event-map", { includeHiddenElements: true });
+    const hidden = () => {
+      for (let at: ReturnType<typeof map> | null = map(); at; at = at.parent) if (StyleSheet.flatten(at.props.style)?.display === "none") return true;
+      return false;
+    };
+    const before = map();
+    // Once round first: Me's first visit reads the account's host, which every tab may use.
+    for (const tab of ["Search", "Saved", "Me", "Map", "Search", "Saved", "Me"]) {
+      if (tab === "Search") renders.mockClear();
+      await fireEvent.press(screen.getByRole("tab", { name: tab }));
+      await act(async () => void jest.advanceTimersByTime(100));
+      expect(hidden()).toBe(false);
+      await fireEvent.press(screen.getByRole("tab", { name: "Map" }));
+      await act(async () => void jest.advanceTimersByTime(100));
+      expect(map()).toBe(before);
+    }
+    expect(renders).not.toHaveBeenCalled();
   });
 
   it("jumps the selected square with Reduce Motion on", async () => {

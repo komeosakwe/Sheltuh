@@ -5,8 +5,8 @@ import { TabBar } from "~/ui/TabBar";
 
 /**
  * Smooth tab switches: every tab is mounted at the start (`lazy: false`, while the opening page shows), so the
- * first visit to one doesn't build it on the tap; a tab not showing is frozen (FrozenTab), so a switch renders
- * only the tab coming in; and the bar's square slides on the UI thread (TabBar).
+ * first visit to one doesn't build it on the tap; a tab not showing is at rest (FrozenTab: the map stays mounted, the
+ * others are frozen), so a switch renders only the tab coming in; and the bar's square slides on the UI thread (TabBar).
  *
  * App v8's four tabs: Map (the For you feed), Search, Saved and Me, each its icon over its name. Post stays a route
  * (Me → Host on Sheltüh opens it) but isn't a tab: posting isn't in the MVP.
