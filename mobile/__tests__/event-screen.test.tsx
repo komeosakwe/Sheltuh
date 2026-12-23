@@ -1311,6 +1311,21 @@ describe("the event page", () => {
       }
     });
 
+    it.each([
+      [false, "row"],
+      [true, "column"],
+    ])("with large text %s: the price has room beside or over Buy tickets, and never splits", async (large, direction) => {
+      mockLargeText = large;
+      try {
+        await openEvent(publicEvent(1));
+        expect(StyleSheet.flatten((await screen.findByTestId("price-row")).props.style).flexDirection).toBe(direction);
+        await buyPanel();
+        expect(StyleSheet.flatten(screen.getByTestId("sheet-total-row").props.style).flexDirection).toBe(direction);
+      } finally {
+        mockLargeText = false;
+      }
+    });
+
     it("an ended event's bar leads to the host's soonest other event", async () => {
       jest.setSystemTime(Date.parse("2026-11-15T00:00:00.000Z"));
       const later = publicEvent(3, { title: "January", startsAt: "2027-01-09T06:00:00.000Z", endsAt: "2027-01-09T10:00:00.000Z" });

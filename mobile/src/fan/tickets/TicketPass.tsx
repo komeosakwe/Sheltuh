@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, View, type AccessibilityActionEvent } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type AccessibilityActionEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatMessageTime, formatSeatLine, speakSeatLine, ticketNameWithGroup, ticketQrLabel } from "~/shared";
 import { usePalette } from "~/theme/palette";
-import { brand, figma, light, radius, space } from "~/theme/tokens";
+import { brand, figma, light, radius, space, type } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Icon } from "~/ui/Icon";
 import { IconButton } from "~/ui/IconButton";
@@ -36,6 +36,25 @@ interface Props {
 
 /** The poster on the card: App v8 F3 draws it square, 296 by 296, over a 176 stub (the card 296 by 472). */
 export const POSTER_ASPECT = 1;
+/** The most the card's title and its mono lines grow. */
+const MAX_TITLE_SCALE = 1.6;
+const MAX_LINE_SCALE = 2;
+/** The QR's width on the card, and the space at its left and at each side of the paper. */
+const SMALL_QR = 112;
+const PAPER_PAD = space(2);
+
+/**
+ * Whether every word fits in the column beside the QR on a card `width` wide. The lines are IBM Plex Mono, 0.6 of its
+ * size a character; the title (Instrument Sans) is about 0.5. If one doesn't, the QR goes under the words.
+ */
+export function wordsFitBesideQr(title: string, lines: string[], width: number, fontScale: number): boolean {
+  const room = width - SMALL_QR - 3 * PAPER_PAD;
+  const longest = (text: string) => Math.max(...text.split(/\s+/).map((word) => Array.from(word).length));
+  const titleWidth = longest(title) * 0.5 * type.fH4.fontSize * Math.min(fontScale, MAX_TITLE_SCALE);
+  const lineWidth = longest(lines.join(" ")) * 0.6 * type.fMono.fontSize * Math.min(fontScale, MAX_LINE_SCALE);
+  return titleWidth <= room && lineWidth <= room;
+}
+
 /** The poster's shortest, when a short window gives it less room. */
 const POSTER_MIN = 96;
 
@@ -46,6 +65,7 @@ const POSTER_MIN = 96;
  */
 export function TicketPass({ ticket, holderName, timeZone, now, width, card }: Props) {
   const checkedIn = ticket.checkedInAt !== null;
+  const { fontScale } = useWindowDimensions();
   const [paperHeight, setPaperHeight] = useState(0);
   // The QR full screen, at its scanning size.
   const [big, setBig] = useState(false);
@@ -122,6 +142,7 @@ export function TicketPass({ ticket, holderName, timeZone, now, width, card }: P
   const offerLine = !checkedIn && ticket.offerTo !== undefined ? "Waiting" : null;
   const seatLine = ticket.seat ? { text: formatSeatLine(ticket.seat), said: speakSeatLine(ticket.seat) } : null;
   const lines = [...card.lines, holderName ?? null, seatLine?.text ?? null, offerLine, checkedInLine].filter((line): line is string => Boolean(line));
+  const beside = wordsFitBesideQr(card.title, lines, width, fontScale);
   // The words are one stop for a screen reader; the seat is said in words there ("Row F, Seat 12"), not its dots.
   const said = lines.map((line) => (seatLine && line === seatLine.text ? seatLine.said : line));
   const steps = card.steps;
@@ -142,15 +163,15 @@ export function TicketPass({ ticket, holderName, timeZone, now, width, card }: P
         <View style={[styles.notch, styles.notchLeft]} />
         <View style={[styles.notch, styles.notchRight]} />
         <View style={[styles.notch, styles.notchFoot]} />
-        <View style={styles.paperRow}>
+        <View testID="ticket-paper" style={[styles.paperRow, !beside && styles.paperStack]}>
           <View
-            style={styles.words}
+            style={beside ? styles.words : styles.wordsOver}
             accessible
             accessibilityLabel={[card.title, ...said].join(", ")}
             accessibilityActions={actions.length > 0 ? actions : undefined}
             onAccessibilityAction={actions.length > 0 ? onAction : undefined}
           >
-            <AppText variant="fH4" style={styles.ink} maxFontSizeMultiplier={1.6}>
+            <AppText variant="fH4" style={styles.ink} maxFontSizeMultiplier={MAX_TITLE_SCALE}>
               {card.title}
             </AppText>
             <View style={styles.lines}>
@@ -158,6 +179,7 @@ export function TicketPass({ ticket, holderName, timeZone, now, width, card }: P
                 <AppText
                   key={line}
                   variant="fMono"
+                  maxFontSizeMultiplier={MAX_LINE_SCALE}
                   style={at < card.lines.length ? styles.ink : styles.lightMuted}
                   accessibilityLabel={said[at] === line ? undefined : said[at]}
                 >
@@ -232,7 +254,10 @@ const styles = StyleSheet.create({
   notchFoot: { bottom: -FOOT, left: "50%", marginLeft: -FOOT, width: FOOT * 2, height: FOOT * 2, borderRadius: FOOT },
   // F3's stub: 176 tall, 24 over and 32 under its content, the words and the 112 QR 16 apart.
   paperRow: { flexDirection: "row", alignItems: "center", columnGap: space(2), minHeight: 176, paddingTop: 24, paddingBottom: 32, paddingHorizontal: space(2) },
+  // Where a word is wider than the column beside the QR: the words across the paper, the QR centred under them.
+  paperStack: { flexDirection: "column", rowGap: space(2) },
   words: { flex: 1, rowGap: space(1) },
+  wordsOver: { alignSelf: "stretch", rowGap: space(1) },
   lines: {},
   smallQr: { borderRadius: 2 },
   pressed: { opacity: 0.8 },

@@ -35,7 +35,7 @@ export function MenuRow({ title, onPress, role = "link", badge, icon, hint }: Pr
         style={({ pressed }) => [styles.row, pressed && { backgroundColor: palette.hover }]}
       >
         {icon ? <Icon name={icon} size={20} color={palette.foreground} /> : null}
-        <AppText variant="fBodyM" style={styles.title}>
+        <AppText variant="fBodyM" style={[styles.title, badge ? null : styles.wraps]}>
           {title}
         </AppText>
         {badge ? (
@@ -61,6 +61,8 @@ const styles = StyleSheet.create({
   line: { borderBottomWidth: 1, borderBottomColor: figma.line },
   row: { minHeight: 53, paddingVertical: space(2), flexDirection: "row", alignItems: "center", columnGap: space(2), marginHorizontal: -space(1), paddingHorizontal: space(1) },
   title: { flexGrow: 1, flexShrink: 0 },
+  // With no badge to shorten, a long title wraps before the chevron.
+  wraps: { flexShrink: 1 },
   // A long email shortens, never the title.
   badge: { flexShrink: 1, minHeight: 24, justifyContent: "center", paddingHorizontal: space(1), borderRadius: 4, backgroundColor: figma.line },
 });

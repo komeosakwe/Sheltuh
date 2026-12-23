@@ -189,6 +189,7 @@ function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) 
   const firstPlus = useRef<PressableInstance>(null);
   const work = usePressWork(OPEN_FAILED_MESSAGE);
   const inSheet = useContext(InSheet);
+  const large = useLargeText();
   const count = chosenCount(quantities);
   const chosen = count > 0;
   const totals = selectionTotals(event.ticketTypes, quantities);
@@ -236,9 +237,9 @@ function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) 
         // App v8 E3's foot: the total (16 medium) over "2 tickets · incl. fees" (mono), Checkout at the right, 17 under
         // the bar's hairline.
         <View style={[styles.checkout, styles.sheetFoot]}>
-          <View style={styles.action}>
+          <View testID="sheet-total-row" style={[styles.action, large && styles.actionStacked]}>
             {/* Checkout's name and hint say the total and the fee: hidden here, so they aren't read twice. */}
-            <View style={styles.buttonSlot} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <View style={large ? undefined : styles.buttonSlot} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
               {chosen ? (
                 <>
                   <AppText variant="fBodyMStrong">{totals.totalCents === 0 ? "Free" : formatAudExact(totals.totalCents)}</AppText>
@@ -249,16 +250,18 @@ function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) 
               ) : null}
             </View>
             {onCheckout ? (
-              <Button
-                hug
-                variant="signal"
-                label="Checkout"
-                accessibilityLabel={button.label}
-                hint={button.hint}
-                busy={work.busy}
-                busyLabel="Opening…"
-                onPress={press}
-              />
+              <View>
+                <Button
+                  hug
+                  variant="signal"
+                  label="Checkout"
+                  accessibilityLabel={button.label}
+                  hint={button.hint}
+                  busy={work.busy}
+                  busyLabel="Opening…"
+                  onPress={press}
+                />
+              </View>
             ) : (
               <AppText variant="bodyS" tone="muted">
                 {CHECKOUT_UNAVAILABLE}
@@ -516,5 +519,7 @@ const styles = StyleSheet.create({
   checkout: { rowGap: space(0.5) },
   sheetFoot: { paddingTop: 5 },
   action: { flexDirection: "row", alignItems: "center", columnGap: space(1.5) },
+  // At large text: the total, then Checkout under it, so the total never splits.
+  actionStacked: { flexDirection: "column", alignItems: "flex-start", rowGap: space(1) },
   buttonSlot: { flex: 1 },
 });

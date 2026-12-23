@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { useKeepAwake } from "expo-keep-awake";
 import type { ReactNode } from "react";
-import { AccessibilityInfo, Alert, Linking, Share, Text } from "react-native";
+import { AccessibilityInfo, Alert, Linking, Share, StyleSheet, Text } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, type ApiClient, type RequestOptions } from "~/api/client";
 import { AuthContext, type AuthContextValue, type AuthState } from "~/auth/AuthProvider";
@@ -24,6 +24,8 @@ import { eventId, publicEvent } from "./fan-fixtures";
 
 const mockRouter = { push: jest.fn(), navigate: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true };
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useIsFocused: () => true }));
+let mockLargeText = false;
+jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
 jest.mock("expo-keep-awake", () => ({ useKeepAwake: jest.fn() }));
 
 const mockRequest = jest.fn<Promise<unknown>, [string, RequestOptions | undefined]>();
@@ -433,6 +435,19 @@ describe("Ticket", () => {
       return cache;
     }
     const posts = () => mockRequest.mock.calls.filter(([, options]) => options?.method === "POST").map(([path, options]) => [path, options?.body]);
+
+    it.each([
+      [false, "row"],
+      [true, "column"],
+    ])("with large text %s, Send it to a friend is beside or under the ticket's number, and never cut off", async (large, direction) => {
+      mockLargeText = large;
+      try {
+        await openTicket(sendable);
+        expect(StyleSheet.flatten(screen.getAllByTestId("ticket-top")[0]?.props.style).flexDirection).toBe(direction);
+      } finally {
+        mockLargeText = false;
+      }
+    });
 
     it("sends the ticket with their email alone, says it went (H12), then shows Waiting in the wallet; no id or email is saved on the phone", async () => {
       const cache = await openTicket(sendable, () => ({ transferId: TRANSFER_ID, order: onOffer }));

@@ -34,6 +34,7 @@ export function EventActionBar({ ref, ...props }: Props) {
   const { event, target, panel, onOpen, now } = props;
   const palette = usePalette();
   const insets = useSafeAreaInsets();
+  const large = useLargeText();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -78,8 +79,8 @@ export function EventActionBar({ ref, ...props }: Props) {
           {OPEN_FAILED_MESSAGE}
         </AppText>
       ) : null}
-      <View style={styles.row}>
-        <View style={styles.price}>
+      <View testID="price-row" style={[styles.row, large && styles.stack]}>
+        <View style={large ? undefined : styles.price}>
           {amount ? <AppText variant="fBodyMStrong">{amount}</AppText> : null}
           {external ? (
             <AppText variant="fMono" tone="muted" testID="external-site-note">
@@ -91,16 +92,18 @@ export function EventActionBar({ ref, ...props }: Props) {
             </AppText>
           ) : null}
         </View>
-        <Button
-          ref={button}
-          hug
-          variant="signal"
-          label={target.label}
-          hint={target.kind === "external" ? `Opens ${target.site} in a browser` : panel ? "Opens the ticket options" : "Opens checkout in a browser"}
-          busy={busy}
-          busyLabel="Opening…"
-          onPress={press}
-        />
+        <View>
+          <Button
+            ref={button}
+            hug
+            variant="signal"
+            label={target.label}
+            hint={target.kind === "external" ? `Opens ${target.site} in a browser` : panel ? "Opens the ticket options" : "Opens checkout in a browser"}
+            busy={busy}
+            busyLabel="Opening…"
+            onPress={press}
+          />
+        </View>
       </View>
       {panel ? (
         <Sheet visible={open} title="Tickets" subtitle={`${event.title} · ${whenLine(event, now)}`} onClose={() => setOpen(false)} returnFocusTo={button}>

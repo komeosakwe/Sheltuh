@@ -42,6 +42,7 @@ import { Sheet } from "~/ui/Sheet";
 import { KEYBOARD_BEHAVIOR, KEYBOARD_DISMISS_MODE, topBarTop } from "~/ui/Screen";
 import { factColor } from "../fact-tone";
 import { FanHeader } from "../FanHeader";
+import { useLargeText } from "../large-text";
 import { peopleStore } from "../people/people-store";
 import { CachedNotice } from "./CachedNotice";
 import { deviceTicketsCache } from "./device";
@@ -251,12 +252,13 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
       {/* F3's line over the bottom row, when there's another ticket to swipe to: the hint, and which one is in view. */}
       {passes.length > 1 && passes[shown] ? (
         <View style={styles.hint}>
-          <AppText variant="fMono" tone="muted">
+          <AppText variant="fMono" tone="muted" style={styles.hintWords}>
             Swipe for your next ticket
           </AppText>
           <AppText
             variant="fMono"
             tone="muted"
+            style={styles.whole}
             accessibilityLabel={pagerLine(shown, passes.length, passes[shown].checkedInAt !== null)}
             accessibilityLiveRegion={Platform.OS === "android" ? "polite" : undefined}
           >
@@ -682,13 +684,14 @@ function TicketInformation({
   sendingClosed: boolean;
   onSend: (at: number) => void;
 }) {
+  const large = useLargeText();
   const holder = view.kind === "order" ? view.buyerName : view.holderName;
   return (
     <View style={styles.menu}>
       {passes.map((pass, at) => (
         <View key={pass.ticketCode} style={styles.ticketInfo}>
-          <View style={styles.ticketTop}>
-            <AppText variant="fMonoRegular" tone="muted" style={styles.flex}>
+          <View testID="ticket-top" style={[styles.ticketTop, large && styles.ticketTopStacked]}>
+            <AppText variant="fMonoRegular" tone="muted" style={large ? undefined : styles.flex}>
               {`Ticket ${at + 1} of ${passes.length}`}
             </AppText>
             {sendable(pass.ticketCode) ? (
@@ -1013,7 +1016,12 @@ const styles = StyleSheet.create({
     paddingTop: space(2),
   },
   // F3: the hint at the left, "1 of 3" at the right, over the buttons.
-  hint: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space(2) },
+  // At large text: "Send it to a friend" under which ticket it is.
+  ticketTopStacked: { flexDirection: "column", alignItems: "flex-start", rowGap: space(1) },
+  hint: { flexDirection: "row", justifyContent: "space-between", columnGap: space(2), paddingHorizontal: space(2) },
+  // The hint wraps, never "1 of 2".
+  hintWords: { flexShrink: 1 },
+  whole: { flexShrink: 0 },
   bleed: { marginHorizontal: -space(2) },
   deck: { alignItems: "center" },
   behind: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },

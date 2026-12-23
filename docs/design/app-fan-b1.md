@@ -92,8 +92,8 @@ the shape change (outline to filled) plus the announced state carry it, and the 
 > and the feed card's -2.5%. `DISPLAY_TRACKING` in `tokens.ts` is the only place it's set, and
 > `__tests__/bootzy.test.tsx` fails on any other. Sizes stay. Instrument Sans, IBM Plex Mono and the logo artwork are
 > unchanged. Names come out wider, so: a page name that no longer fits centred takes the empty side of its bar, and a
-> username shrinks to its line (`FanHeader`); a feed card's name gets a third line where the photo has room
-> (`nameLines`); at large text the event page's two dots sit over its name, which grows to 1.5 times rather than 1.6,
+> username shrinks to its line (`FanHeader`); a feed card's name stays at two lines at most (the owner's standing
+> decision), with its price tag over every shade; at large text the event page's two dots sit over its name, which grows to 1.5 times rather than 1.6,
 > and "This night's over." sits over its button.
 
 Existing styles stay. RN `letterSpacing` is in pt.

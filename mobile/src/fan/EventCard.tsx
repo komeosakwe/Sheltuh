@@ -1,9 +1,9 @@
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { cardState, type SheltuhEvent } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
-import { figma, radius, space, type } from "~/theme/tokens";
+import { figma, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { cardAccessibilityLabel, cardPrice } from "./card-labels";
 import { stateTags } from "./CategoryTag";
@@ -37,16 +37,6 @@ export function cardWhenCaps(event: SheltuhEvent, now: Date): string {
   return whenLine(event, now).toUpperCase();
 }
 
-/**
- * How many lines a name can have on a photo `width` wide: two (the owner's look), and a third when all the words still
- * end under the price tag (36 from the top), as at 390. Bootzy's +2% tracking makes long names a line longer.
- */
-export function nameLines(width: number, fontScale: number): 2 | 3 {
-  const words = space(2) + space(1) + (2 * type.fMonoRegular.lineHeight + 3 * type.fDisplayS.lineHeight) * fontScale;
-  return width / PHOTO_ASPECT - words >= PRICE_TAG_END ? 3 : 2;
-}
-const PRICE_TAG_END = 36;
-
 /** Where, under the name: "The Tote, Collingwood" (either alone when the other is missing). */
 export function cardWhere(event: Pick<SheltuhEvent, "venueName" | "suburb">): string {
   return [event.venueName.trim(), event.suburb.trim()].filter(Boolean).join(", ");
@@ -55,7 +45,7 @@ export function cardWhere(event: Pick<SheltuhEvent, "venueName" | "suburb">): st
 /**
  * The feed's event card, the owner's pick of the editorial look (21 Dec 2026) in App v8's photo frame (342 × 184,
  * radius 8: "the one we made, the size of Latte's"), with the
- * words on its shaded foot: the mono "when" in capitals, the event's name in Bootzy (fDisplayS, two lines, or a third where the photo has room: nameLines)
+ * words on its shaded foot: the mono "when" in capitals, the event's name in Bootzy (fDisplayS, two lines at most)
  * and the mono "venue, suburb"; the all-inclusive price (or Free, Sold out, Ended) in a black tag at the top right,
  * in orange mono. One link, one label. The host row above and the actions below are its siblings (FeedItem). At
  * large text the words move under the photo, where they can grow without covering it.
@@ -64,7 +54,6 @@ export function EventCard({ event, imageUri, now, onPress }: Props) {
   const palette = usePalette();
   const fanLook = useFanLook();
   const large = useLargeText();
-  const { width, fontScale } = useWindowDimensions();
   const price = cardPrice(event, now) ?? stateTags(event, now)[0] ?? null;
   const state = cardState(event, now);
   const where = cardWhere(event);
@@ -73,7 +62,7 @@ export function EventCard({ event, imageUri, now, onPress }: Props) {
       <AppText variant="fMonoRegular" numberOfLines={large ? 3 : 1} style={[styles.caps, { color: large ? palette.muted : ON_PHOTO.line }]}>
         {cardWhenCaps(event, now)}
       </AppText>
-      <AppText variant="fDisplayS" numberOfLines={large ? 4 : nameLines(width - 2 * space(2), fontScale)} maxFontSizeMultiplier={1.5} style={{ color: large ? palette.foreground : ON_PHOTO.name }}>
+      <AppText variant="fDisplayS" numberOfLines={large ? 4 : 2} maxFontSizeMultiplier={1.5} style={{ color: large ? palette.foreground : ON_PHOTO.name }}>
         {event.title}
       </AppText>
       {where ? (
@@ -93,13 +82,6 @@ export function EventCard({ event, imageUri, now, onPress }: Props) {
       <View style={styles.photo}>
         <EventImage event={event} uri={imageUri} aspect={PHOTO_ASPECT} radius={radius.control} dimmed={state === "sold-out" || state === "ended"} />
         <Shade id={`card-top-${event.id}`} stops={[[0, SHADE.top], [1, 0]]} style={styles.topShade} />
-        {price ? (
-          <View testID="card-price" style={styles.priceTag}>
-            <AppText variant="fMono" style={{ color: factColor(fanLook, palette) }}>
-              {price}
-            </AppText>
-          </View>
-        ) : null}
         {large ? null : (
           <View testID="card-words" style={styles.words}>
             <Shade id={`card-fade-${event.id}`} stops={[[0, 0], [1, SHADE.under]]} style={styles.fadeIn} />
@@ -107,6 +89,14 @@ export function EventCard({ event, imageUri, now, onPress }: Props) {
             {words}
           </View>
         )}
+        {/* Over every shade, so none dims it. */}
+        {price ? (
+          <View testID="card-price" style={styles.priceTag}>
+            <AppText variant="fMono" style={{ color: factColor(fanLook, palette) }}>
+              {price}
+            </AppText>
+          </View>
+        ) : null}
       </View>
       {large ? <View style={styles.wordsUnder}>{words}</View> : null}
     </Pressable>
