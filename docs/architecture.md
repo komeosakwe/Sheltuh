@@ -2456,9 +2456,13 @@ once it has gone.
     (`event_ended`), or not readable (`payment_unchecked`): a
     `manual_refund_required` exception with that reason, alerted once.
     Nothing is issued, emailed or refunded, and the order stays `pending`
-    until a refund in Stripe settles it or a person does.
-  A run stops starting work at its time limit (15 seconds); an order it
-  didn't reach is the next run's. `docs/runbooks.md`, "Paid orders that were
+    until a refund in Stripe settles it or a person does. So does one that
+    still can't be checked or settled a day after the order
+    (`payment_unchecked`).
+  The charge is read again just before the order is settled. The alert is
+  waited for at most 5 seconds. A run stops starting work at its time limit
+  (15 seconds), but always settles one order it found; one it didn't reach is
+  the next run's. `docs/runbooks.md`, "Paid orders that were
   never confirmed", lists what's waiting.
 - **Disputes (chargebacks).** `charge.dispute.created` and
   `charge.dispute.closed` are each emailed to the admins once
@@ -2467,7 +2471,9 @@ once it has gone.
   Stripe's reason and the date to answer by. A dispute has a deadline, so if
   the email can't be sent the webhook answers 500 and Stripe delivers it
   again. Nothing is refunded, voided or taken from the organiser
-  automatically.
+  automatically. One closed in our favour whose payment no order has on
+  record says to look for an open exception: its buyer may have paid without
+  getting tickets.
 - **Connected accounts' events** come from a second endpoint with its own
   signing secret (`STRIPE_CONNECT_WEBHOOK_SECRET`, optional, tried after the
   first). An event with an `account` never touches an order:
@@ -2492,7 +2498,8 @@ once it has gone.
   `canceled` or needing action is a `refund_not_completed` exception (below).
   One Stripe refuses when asked (a 4xx) is a `manual_refund_required`
   exception, reason `refund_refused`, alerted once per order however often
-  the event is redelivered. One that never reached Stripe is tried again
+  the event is redelivered; once a person refunds it in full in Stripe, its
+  `charge.refunded` marks the order `refunded` (`settleRefundByPerson`). One that never reached Stripe is tried again
   hourly by the checkout-expiry cron
   (`lib/server/handlers/payment-recovery.ts`, the same idempotency key) from
   an hour to a week after the order, and becomes an exception, reason
@@ -2513,9 +2520,10 @@ carries its payment intent, its cumulative `amount_refunded`, and `refunded`
 
 - **Order states.** `pending` → `paid` (fulfilled) → `refunded` (refunded in
   full). The automatic path for orders that couldn't be fulfilled is
-  separate and unchanged: `oversold_refund_required` → `refunded`, settled by
+  separate: `oversold_refund_required` → `refunded`, settled by
   `refund.updated` / `refund.failed` by refund id. `charge.refunded` only
-  ever changes a `paid` order.
+  ever changes a `paid` order, or one whose refund was left to a person (a
+  `manual_refund_required` exception), refunded in full by hand.
 - **Full refund** of a paid order: it becomes `refunded`, the amount is
   recorded, and its inventory is released (each line item's quantity off its
   ticket type's `quantity_sold`), so the tickets can be sold again. Its ticket
@@ -2720,7 +2728,8 @@ with a generous limit per visitor beside them, and without a CAPTCHA
   `@`, as for `+promo@…`, the whole local part is kept) under an advisory
   lock on (event, person); 3 unconfirmed links per address per hour; 60
   confirmation emails per hour and 400 per 24 hours platform-wide (503
-  either way; `FREE_LIMITS` in `free-orders.ts`). The platform caps are
+  either way, suggesting signing in, and an ops notice at most once a window;
+  `FREE_LIMITS` in `free-orders.ts`). The platform caps are
   checked (read-only) before anything about the address, so their 503 is
   the same whichever address asks, and they're only taken for a link that's
   about to be sent.
@@ -2730,8 +2739,8 @@ with a generous limit per visitor beside them, and without a CAPTCHA
   the whole day. A queue at a door is one connection (the venue's Wi-Fi, or a
   phone network's shared address), so there's no hourly limit per visitor:
   the platform's own 60 an hour comes first, and 300 is five such hours in a
-  row. Only bookings that are accepted count, so mistakes and refusals cost
-  the people behind them nothing. The platform's caps are the hard bound,
+  row. Only bookings sent a link count, so mistakes, refusals and one address
+  asked for repeatedly cost the people behind them nothing. The platform's caps are the hard bound,
   taken atomically. Over it: 429 `client_rate_limited`, the same whatever the address, nothing
   recorded.
   Members booking with their own email aren't counted. It fails open without

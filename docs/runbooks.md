@@ -124,14 +124,16 @@ in Stripe (search the `cs_…` or `pi_…`), and take the first line that fits:
 |---|---|
 | Not paid | Nothing |
 | Refunded in full | Nothing. Under two weeks old, the site marks it refunded; older, resend its `charge.refunded` and then its payment event |
-| Disputed | Don't refund it. Accept or answer the dispute in Stripe by its date |
+| Disputed, still open | Don't refund it. Accept or answer the dispute in Stripe by its date |
+| Disputed, closed in our favour | The buyer has paid and has no tickets, and the site won't settle it by itself: resend the payment's event to issue them, or refund it in full if they're no use now |
 | `event_ended` is true | Ask the organiser whether the buyer got in. If not, refund it in full in Stripe and email the buyer |
 | `too_old_to_settle_itself` is true, event still to come | Email the buyer first. If they still want to go, resend the payment's event (Developers → Webhooks → the endpoint → the event → Resend); if not, or Stripe no longer has the event, refund it in full |
 | Anything else | Nothing: it settles by itself within about an hour. If it's still here after two, look at Admin → payment exceptions and the logs |
 
 Refund only in Stripe, never by bank transfer or cash: the site can only see
 Stripe's refunds. Once a row's exception is settled, resolve it with a note
-saying what was done.
+saying what was done. Resolving it ends automatic refunds of that payment: any
+refund after that is yours to make in Stripe.
 
 ## Backing up and restoring
 
@@ -210,9 +212,11 @@ saying what was done.
 
    | What | Where it is |
    |---|---|
-   | Admins added or removed | `auth.users`, `raw_app_meta_data ->> 'role'` |
-   | Passwords and emails changed | `auth.users`, `encrypted_password` and `email`, by `updated_at` |
+   | Admins added or removed (*) | `auth.users`, `raw_app_meta_data ->> 'role'` |
+   | Passwords and emails changed (*) | `auth.users`, `encrypted_password` and `email`, by `updated_at` |
    | Accounts deleted | in the restored `auth.users`, not in the export's |
+   | Invites cancelled | `private.account_invites` (`status` `revoked`), `private.organiser_invite_links` (`status` `cancelled`) |
+   | Profile photos, bios and handles removed | `private.profile_moderation_log` says which, for whom: take them out of `profiles`, `private.profile_avatars` and `private.profile_photos` again |
    | Buyers' and holders' details withdrawn | `orders.buyer_name`, `private.ticket_transfers.holder_details_withdrawn_at`: run "Withdrawing someone's details" ([`supabase-setup.md`](supabase-setup.md)) again for each address |
    | Emails people turned off | `private.holder_message_suppressions`, `private.event_waitlist.unsubscribed_at`, `organiser_follows` (rows gone, and `notify_new_events`) |
    | People no longer shown as going, blocks, suspensions | `event_attendees` (rows gone), `user_blocks`, `private.social_suspensions` |
@@ -220,6 +224,14 @@ saying what was done.
    | Tickets already scanned | `ticket_check_ins` and `tickets.checked_in_at` |
    | Tickets sent to someone else | `private.ticket_transfers`, and the `tickets` rows they changed |
    | Buyers' emails corrected | `private.order_email_changes`: make each change again in `/admin/emails` |
+
+   (*) If someone who shouldn't have may have had access, don't copy these
+   three across from the export: admins, passwords and emails. Set the admins
+   from your own list (`scripts/promote-admin.ts`), and let people choose a
+   new password with "Forgot password". Anyone who changed their email since
+   the backup asks support, who checks it's them. Read the other rows before
+   copying them too, and change the keys and passwords kept in Vercel before
+   reopening.
 
    Copy rows across with their ids. Removals matter as much as additions: take
    out what the export no longer has. If the export couldn't be restored, use
