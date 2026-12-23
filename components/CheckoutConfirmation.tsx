@@ -6,10 +6,11 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref }
 import { flushSync } from "react-dom";
 import OrderEmail from "@/components/checkout/OrderEmail";
 import { useOptionalNavAccount } from "@/components/nav/useNavAccount";
+import BookedSharePrompt from "@/components/share/BookedSharePrompt";
 import MyTicketView from "@/components/tickets/MyTicketView";
 import MyTicketsBackLink from "@/components/tickets/MyTicketsBackLink";
 import SendTicketDialog, { type SendTicketFields } from "@/components/tickets/SendTicketDialog";
-import { useTicketEvent } from "@/components/tickets/useTicketEvent";
+import { useTicketEventStatus } from "@/components/tickets/useTicketEvent";
 import { ButtonLink, buttonClass } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import Toast, { useToast } from "@/components/ui/Toast";
@@ -36,6 +37,7 @@ import { firstName } from "@/lib/person-name";
 import { withNext } from "@/lib/safe-next-path";
 import { formatSeatLine } from "@/lib/seating/format";
 import { forgetPendingCheckout } from "@/lib/seating/pending-checkout";
+import { takeSharePrompt } from "@/lib/share-prompt";
 import { rememberReturnOrder, sendParam, takeReturnOrder } from "@/lib/ticket-transfer-return";
 import type { CustomerOrder, StateCode } from "@/lib/api/types";
 
@@ -149,6 +151,9 @@ export default function CheckoutConfirmation() {
     state: { status: "loading" },
   });
   const state: LoadState = loaded.sessionId === sessionId ? loaded.state : { status: "loading" };
+  /** The order just bought in this tab, while its page asks to share it (lib/share-prompt.ts: once per order). */
+  const [sharePromptFor, setSharePromptFor] = useState<string | null>(null);
+  const ticketsRef = useRef<HTMLElement>(null);
   const pollCount = useRef(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
   // The visit the page is on now: an email change's answer from an earlier one (another order, or this one
@@ -172,7 +177,7 @@ export default function CheckoutConfirmation() {
     if (paidOrder && sessionId) trackOrderCompleted(sessionId, orderCompletedProperties(paidOrder));
   }, [paidOrder, sessionId]);
   // The event's public details (image, street address, map links) for a listed event's tickets: optional extras.
-  const ticketEvent = useTicketEvent(paidOrder && paidOrder.eventListed !== false ? paidOrder.eventSlug : null);
+  const { event: ticketEvent, settled: ticketEventSettled } = useTicketEventStatus(paidOrder && paidOrder.eventListed !== false ? paidOrder.eventSlug : null);
 
   useEffect(() => {
     let cancelled = false;
@@ -280,6 +285,8 @@ export default function CheckoutConfirmation() {
           // The server says the token can't change anything any more: this device stops keeping it.
           if (access) forgetOrderAccessIfFinal(sessionId as string, order.emailChange, needsAccessForTickets(order));
           setState({ status: "ready", order, access });
+          // Not on the way back to send a ticket: that opens Send.
+          if (!sendAsked && takeSharePrompt(sessionId as string)) setSharePromptFor(sessionId);
         } else if (order.status === "oversold_refund_required" || order.status === "refunded") {
           setState({ status: "oversold", order });
         } else {
@@ -592,6 +599,7 @@ export default function CheckoutConfirmation() {
         onSignInToSend={sessionId && transfers?.reason === "sign_in" ? signInToSend : undefined}
         signedInAsOther={signedIn}
         showTicket={sendAsked}
+        regionRef={ticketsRef}
         onCancelTransfer={sessionId ? (ticketNumber, transferId) => void cancel(ticketNumber, transferId) : undefined}
         cancelling={cancelling}
         transferError={transferError}
@@ -623,6 +631,18 @@ export default function CheckoutConfirmation() {
           )
         }
       />
+      {sharePromptFor !== null && sharePromptFor === sessionId && (
+        <BookedSharePrompt
+          order={order}
+          event={ticketEvent}
+          eventSettled={ticketEventSettled}
+          onClose={() => {
+            // Closed first, so the ticket is there to take focus.
+            flushSync(() => setSharePromptFor(null));
+            ticketsRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
       <SendTicketDialog
         open={sendFor !== null}
         onClose={() => setSendFor(null)}
