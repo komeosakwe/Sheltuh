@@ -1,8 +1,11 @@
 import { stripeErrorLabel } from "../checkout-attempts";
+import { orderKey } from "../client-key";
+import { rateLimitSecret, takeKeyedLimit } from "../client-limits";
 import type { Deps } from "../deps";
 import { redactForLog } from "../email-address";
+import { raiseOpsNotice } from "../ops-notice";
 import { orderReference } from "../order-reference";
-import { flagRefundForPerson, refundOversoldOrder, refundPaymentForFailedOrder } from "./orders";
+import { findUnreportedPayment, flagRefundForPerson, refundOversoldOrder, refundPaymentForFailedOrder } from "./orders";
 
 /**
  * Payments nobody comes back to by themselves (docs/architecture.md, "Payment
@@ -63,10 +66,81 @@ export async function retryStuckRefunds(deps: Deps, deadline: number): Promise<n
   return tried;
 }
 
+/**
+ * A paid checkout whose webhook never settled it, from this long after its
+ * order was made (Stripe's event normally takes seconds) and for two weeks.
+ * Each order is asked about at most once per `perOrder` window.
+ */
+export const UNREPORTED_PAYMENT = {
+  from: "30 minutes",
+  until: "14 days",
+  perOrder: { bucket: "unreported_payment", hits: 1, window: "30 minutes" },
+} as const;
+
+/**
+ * Orders still pending although Stripe told the sweeper their checkout is
+ * complete (private.checkout_expiry_checks): the event was lost, or keeps
+ * failing here. Those Stripe reports paid are alerted about, then settled as
+ * the webhook would have (findUnreportedPayment): tickets issued, or refunded
+ * when they can't be. The alert goes first, at most one email an hour.
+ */
+export async function settleUnreportedPayments(deps: Deps, deadline: number): Promise<number> {
+  const orders = await deps.db.query<{ id: string }>(
+    `select o.id
+       from private.checkout_expiry_checks c
+       join public.orders o on o.id = c.order_id
+      where c.last_outcome = 'complete' and c.next_check_at is null and o.status = 'pending'
+        and o.created_at between now() - $2::interval and now() - $1::interval
+      order by o.created_at, o.id
+      limit 50`,
+    [UNREPORTED_PAYMENT.from, UNREPORTED_PAYMENT.until],
+  );
+  if (orders.length === 0) return 0;
+  const secret = rateLimitSecret(deps, "the per-order limit on checking for unreported payments was skipped");
+  const paid: { reference: string; settle: () => Promise<void> }[] = [];
+  let asked = 0;
+  for (const { id } of orders) {
+    if (asked >= RECOVERY_RUN.maxOrders || Date.now() >= deadline) break;
+    if (secret && !(await takeKeyedLimit(deps.db, orderKey(id, secret), UNREPORTED_PAYMENT.perOrder))) continue;
+    asked += 1;
+    try {
+      const payment = await findUnreportedPayment(deps, id, RECOVERY_STRIPE_REQUEST);
+      if (payment) paid.push({ reference: orderReference(id), ...payment });
+    } catch (err) {
+      console.warn(`Order ${orderReference(id)}'s payment couldn't be checked with Stripe (${stripeErrorLabel(err)}).`);
+    }
+  }
+  if (paid.length === 0) return 0;
+  await raiseOpsNotice(deps, "unreported-payment", "1 hour", {
+    title: "Paid orders weren't confirmed by Stripe's webhook",
+    lead: "Stripe has these payments, but their webhook event didn't settle the order. They're being settled now.",
+    facts: paid.map(({ reference }) => `Order: ${reference}`),
+    todo: [
+      "Check each order: its tickets are issued, or it's refunded if they couldn't be.",
+      "In Stripe, Developers, Webhooks: check that the endpoint is enabled and see why its deliveries failed.",
+      "This is sent at most once an hour: later orders are in the log.",
+    ],
+    raisedAt: new Date(),
+  });
+  for (const { reference, settle } of paid) {
+    try {
+      await settle();
+      console.warn(`Order ${reference} was paid but its webhook never settled it: settled now.`);
+    } catch (err) {
+      const why = err instanceof Error ? redactForLog(err.message) : "unknown error";
+      console.error(`Order ${reference} was paid but couldn't be settled; tried again later: ${why}`);
+    }
+  }
+  return paid.length;
+}
+
 /** Runs each check on its own: one failing never stops the others, or the sweep before them. */
 export async function runPaymentRecovery(deps: Deps): Promise<void> {
   const deadline = Date.now() + RECOVERY_RUN.budgetMs;
-  for (const [name, check] of [["stuck refunds", retryStuckRefunds]] as const) {
+  for (const [name, check] of [
+    ["unreported payments", settleUnreportedPayments],
+    ["stuck refunds", retryStuckRefunds],
+  ] as const) {
     try {
       const count = await check(deps, deadline);
       if (count > 0) console.info(`Payment recovery: ${count} ${name} handled.`);

@@ -1878,9 +1878,10 @@ expired (see "App checkout").
   warning (`20261124000000_checkout_expiry_missing.sql`). Each run also
   warns `stale_complete=N` (counts only) while any session it found
   complete still has a pending order an hour after the checkout started: a
-  webhook may have been lost. At most 50 orders per run and none started
-  after 25 seconds, so a run ends inside the route's 60-second
-  `maxDuration`. Two runs at once never take the same order. A claim that
+  webhook may have been lost (such orders are settled from half an hour on:
+  "Payment checks and alerts"). At most 50 orders per run and none started
+  after 25 seconds, so a sweep ends within 45 (the route's `maxDuration` is
+  120, for those payment checks). Two runs at once never take the same order. A claim that
   picked an order another claim leased and committed after the claim's
   snapshot (READ COMMITTED: the order no longer locked, the other's lease
   not yet visible) claims nothing for it at the insert's `on conflict`; it
@@ -2115,10 +2116,10 @@ intent in place of the Checkout Session, and no migration.
   `docs/supabase-setup.md` §2, `docs/DEPLOYMENT.md`), then card-testing
   protection for the path (above), then `APP_PAYMENT_SHEET=1` (tried on a
   Preview deployment in test mode first), and only then an app build that
-  sends `paymentUi`. Without the events, app payments are taken but never
-  fulfilled; the sweeper's `stale_complete` warning is the signal (the
-  payment page and the sweeper find the payment intent `succeeded` and
-  leave the order pending).
+  sends `paymentUi`. Without the events, app payments are taken but only
+  settled half an hour later, with an alert ("Payment checks and alerts"):
+  the payment page and the sweeper find the payment intent `succeeded` and
+  leave the order pending.
 - **Tests:** `tests/server/app-checkout.test.ts` (the switch off: the
   503 for general admission, seated and free with nothing written or
   asked of Stripe, the 400 kept, the web's checkout unaffected, an
@@ -2435,6 +2436,14 @@ gives its turn back.
   - On Production a test secret key also turns card checkouts off (503), so
     nobody starts a payment that wouldn't be fulfilled.
     `STRIPE_ALLOW_TEST_MODE=1` allows test payments there for a smoke test.
+- **A payment whose webhook never settled its order** (the event was lost, or
+  kept failing here). From half an hour after the order, the
+  checkout-expiry cron (`settleUnreportedPayments`,
+  `lib/server/handlers/payment-recovery.ts`) asks Stripe about orders still
+  pending whose checkout the sweeper found complete, at most every 30
+  minutes each, for two weeks. Those paid are alerted about, then settled by
+  the webhook's own functions (the same amount check, `fulfil_order` and
+  refund keys), so the event arriving as well changes nothing twice.
 - **Our own refunds that don't go through** (an order charged but not
   fulfillable, or paid after it had failed). One that ends `failed`,
   `canceled` or needing action is a `refund_not_completed` exception (below).

@@ -436,7 +436,7 @@ async function failMismatchedOrder(
   order: OrderRecord,
   money: ChargedMoney,
   paymentIntentId: string | undefined,
-  eventId: string,
+  eventId: string | undefined,
   reason: MoneyMismatch,
 ): Promise<OrderStatus | null> {
   const charged = money.amount;
@@ -450,7 +450,7 @@ async function failMismatchedOrder(
     `select f.order_status::text as order_status, f.alert_queued
        from private.fail_mismatched_order($1, $2, $3,
               jsonb_strip_nulls(jsonb_build_object('reason', $4::text, 'amountChargedCents', $5::integer, 'currency', $6::text))) f`,
-    [order.orderId, paymentIntentId ?? null, eventId, reason, amountCharged, currency],
+    [order.orderId, paymentIntentId ?? null, eventId ?? null, reason, amountCharged, currency],
   );
   if (row?.alert_queued) sendOpsAlertsSoon(deps);
   return row?.order_status ?? null;
@@ -1300,40 +1300,81 @@ export const stripeWebhook: Handler = async (req, _params, deps) => {
   const orderId = session.client_reference_id;
   const order = orderId ? await findOrder(deps.db, orderId) : undefined;
   if (!order) return received;
-  // A redelivery after a refund attempt failed: try the refund again.
-  if (order.status === "oversold_refund_required" && isPaymentEvent) {
-    await refundOversoldOrder(deps, order.orderId, order.stripePaymentIntentId, event.id);
-    return received;
-  }
-  // Paid for an order that had already failed (cancelled, expired or a checkout error): refund it.
-  if (order.status === "failed" && isPaymentEvent) {
-    if (session.payment_status === "paid") {
-      const paymentIntentId =
-        typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
-      await refundPaymentForFailedOrder(deps, order.orderId, paymentIntentId, event.id);
-    }
-    return received;
-  }
-  // Already handled (Stripe redelivers) — nothing left to do.
-  if (order.status !== "pending") return received;
+  if (isPaymentEvent) await handleCompleteSession(deps, order, session, event.id);
+  else if (order.status === "pending") await failPendingOrder(deps, order);
+  return received;
+};
 
-  if (isFailureEvent) {
-    await failPendingOrder(deps, order);
-    return received;
+/** A Checkout Session Stripe reports complete, for its order as it is now (the webhook, and findUnreportedPayment). */
+async function handleCompleteSession(
+  deps: Deps,
+  order: OrderRecord,
+  session: Stripe.Checkout.Session,
+  eventId: string | undefined,
+  request?: Stripe.RequestOptions,
+) {
+  // A redelivery after a refund attempt failed: try the refund again.
+  if (order.status === "oversold_refund_required") {
+    await refundOversoldOrder(deps, order.orderId, order.stripePaymentIntentId, eventId, request);
+    return;
   }
   // A completed session can still be awaiting a delayed payment method.
-  if (session.payment_status !== "paid") return received;
-
+  if (session.payment_status !== "paid") return;
   const paymentIntentId =
     typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
-  await settlePayment(deps, order, event.id, paymentIntentId, { amount: session.amount_total, currency: session.currency }, {
+  // Paid for an order that had already failed (cancelled, expired or a checkout error): refund it.
+  if (order.status === "failed") {
+    await refundPaymentForFailedOrder(deps, order.orderId, paymentIntentId, eventId, request);
+    return;
+  }
+  // Already handled (Stripe redelivers) — nothing left to do.
+  if (order.status !== "pending") return;
+  await settlePayment(deps, order, eventId, paymentIntentId, { amount: session.amount_total, currency: session.currency }, {
     // Our address wins: the one the buyer typed on our page was checked (format, typo list, DNS) and is what
     // Stripe's form was prefilled with (customer_email). Stripe's is used only when the order has none (an
     // older client that left the email to Stripe).
     buyerEmail: order.buyerEmail ? null : session.customer_details?.email,
+    request,
   });
-  return received;
-};
+}
+
+/**
+ * A pending order's payment as Stripe has it, for one whose webhook never
+ * settled it (./payment-recovery.ts): undefined unless Stripe reports it paid
+ * in full. `settle` then does exactly what the webhook would have (the same
+ * functions, amount check and idempotency keys), for the order as it is by
+ * then, so a webhook arriving meanwhile changes nothing twice. `request`
+ * bounds each Stripe call.
+ */
+export async function findUnreportedPayment(
+  deps: Deps,
+  orderId: string,
+  request: Stripe.RequestOptions,
+): Promise<{ settle: () => Promise<void> } | undefined> {
+  const order = await findOrder(deps.db, orderId);
+  const recorded = order?.stripeCheckoutSessionId;
+  if (!order || order.status !== "pending" || !recorded) return undefined;
+  const counts = (object: { livemode?: boolean }) =>
+    webhookModeAction({ data: { object } }, deps.stripeKeyMode(), deps.testPaymentsAllowed()) === "ok";
+
+  if (isPaymentIntentId(recorded)) {
+    const intent = await deps.stripe().paymentIntents.retrieve(recorded, { expand: ["latest_charge"] }, request);
+    if (intent.status !== "succeeded" || !counts(intent)) return undefined;
+    // When it was paid, as the event would have said: a payment after the checkout closed is refunded, not fulfilled.
+    const charge = typeof intent.latest_charge === "object" ? intent.latest_charge : null;
+    const paidAt = charge?.created ?? intent.created;
+    return { settle: () => handlePaymentIntentEvent(deps, { created: paidAt }, "payment_intent.succeeded", intent, request) };
+  }
+  const session = await deps.stripe().checkout.sessions.retrieve(recorded, {}, request);
+  if (session.status !== "complete" || session.payment_status !== "paid" || !counts(session)) return undefined;
+  if (session.client_reference_id !== order.orderId) return undefined;
+  return {
+    settle: async () => {
+      const now = await findOrder(deps.db, orderId);
+      if (now) await handleCompleteSession(deps, now, session, undefined, request);
+    },
+  };
+}
 
 /**
  * A pending order whose payment can no longer happen (its session expired, its async payment failed, or the
@@ -1357,15 +1398,15 @@ async function failPendingOrder(deps: Deps, order: OrderRecord) {
 async function settlePayment(
   deps: Deps,
   order: OrderRecord,
-  eventId: string,
+  eventId: string | undefined,
   paymentIntentId: string | undefined,
   charged: ChargedMoney,
-  options: { buyerEmail: string | null | undefined },
+  options: { buyerEmail: string | null | undefined; request?: Stripe.RequestOptions },
 ) {
   const mismatch = moneyMismatch(charged, order);
   if (mismatch) {
     const status = await failMismatchedOrder(deps, order, charged, paymentIntentId, eventId, mismatch);
-    if (status === "failed") await refundPaymentForFailedOrder(deps, order.orderId, paymentIntentId, eventId);
+    if (status === "failed") await refundPaymentForFailedOrder(deps, order.orderId, paymentIntentId, eventId, options.request);
     return;
   }
   const { status, alertQueued } = await fulfilOrder(deps.db, order, { buyerEmail: options.buyerEmail, paymentIntentId });
@@ -1376,7 +1417,7 @@ async function settlePayment(
     sendTicketEmailSoon(deps, order.orderId);
   } else if (status === "oversold_refund_required") {
     // Charged, but the last tickets went to someone else first.
-    await refundOversoldOrder(deps, order.orderId, paymentIntentId, eventId);
+    await refundOversoldOrder(deps, order.orderId, paymentIntentId, eventId, options.request);
   } else if (status === "refunded") {
     // Refunded in full in Stripe before this payment was recorded (or, for a redelivery, since): nothing to issue or refund.
     console.info(`Order ${orderReference(order.orderId)} is refunded in Stripe: nothing issued for this payment.`);
@@ -1415,9 +1456,10 @@ async function settlePayment(
  */
 async function handlePaymentIntentEvent(
   deps: Deps,
-  event: Pick<Stripe.Event, "id" | "created">,
+  event: { id?: string; created: number },
   type: "payment_intent.succeeded" | "payment_intent.canceled",
   intent: Stripe.PaymentIntent,
+  request?: Stripe.RequestOptions,
 ) {
   const eventId = event.id;
   const intentId = stripeId(intent.id);
@@ -1452,12 +1494,12 @@ async function handlePaymentIntentEvent(
   }
   // A redelivery after a refund attempt failed: try the refund again.
   if (order.status === "oversold_refund_required") {
-    await refundOversoldOrder(deps, order.orderId, order.stripePaymentIntentId ?? intentId, eventId);
+    await refundOversoldOrder(deps, order.orderId, order.stripePaymentIntentId ?? intentId, eventId, request);
     return;
   }
   // Paid for an order that had already failed (cancelled, closed at its deadline, or a money mismatch): refund it.
   if (order.status === "failed") {
-    await refundPaymentForFailedOrder(deps, order.orderId, intentId, eventId);
+    await refundPaymentForFailedOrder(deps, order.orderId, intentId, eventId, request);
     return;
   }
   // Already handled (Stripe redelivers): nothing left to do.
@@ -1469,12 +1511,13 @@ async function handlePaymentIntentEvent(
   if (paidAtMs > Date.parse(order.createdAt) + appPaymentLatestMinutes(order) * 60_000) {
     console.warn(`Order ${orderReference(order.orderId)} was paid in the app after its checkout closed: failing the order.`);
     await failPendingOrder(deps, order);
-    await refundPaymentForFailedOrder(deps, order.orderId, intentId, eventId);
+    await refundPaymentForFailedOrder(deps, order.orderId, intentId, eventId, request);
     return;
   }
   // The order always has the buyer's email (the app must send it): nothing of Stripe's is used.
   await settlePayment(deps, order, eventId, intentId, { amount: intent.amount_received, currency: intent.currency }, {
     buyerEmail: null,
+    request,
   });
 }
 

@@ -6,7 +6,7 @@ import { adminResolvePaymentException } from "@/lib/server/handlers/payment-exce
 import { RECOVERY_STRIPE_REQUEST } from "@/lib/server/handlers/payment-recovery";
 import { orderReference } from "@/lib/server/order-reference";
 import type { EventRecord } from "@/lib/server/types";
-import { CRON_SECRET, embeddedSession, OPS_ALERT_EMAIL, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
+import { CRON_SECRET, embeddedSession, fakePaymentIntent, OPS_ALERT_EMAIL, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
 import { approvedOrganiser, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
@@ -213,5 +213,120 @@ describe("an automatic refund that never got through", () => {
     await cron();
     expect(api.stripe.refunds.create).not.toHaveBeenCalled();
     expect(await statusOf(first)).toBe("paid");
+  });
+});
+
+/** A checkout Stripe has the payment for, whose event never arrived: the sweeper has found it complete. */
+async function unreported(age_: string, session: Record<string, unknown> = {}) {
+  const orderId = await checkout();
+  await api.db.query(`update public.orders set stripe_checkout_session_id = $2 where id = $1`, [orderId, `cs_test_${orderId.slice(4, 16)}`]);
+  const object = { ...(await paidSession(orderId, "pi_unreported")), ...session };
+  api.stripe.checkout.sessions.expire.mockRejectedValue(refused());
+  api.stripe.checkout.sessions.retrieve.mockResolvedValue(object as never);
+  await age(orderId, age_);
+  return orderId;
+}
+
+const ticketsOf = async (orderId: string) =>
+  (await api.db.query<{ n: number }>(`select count(*)::int as n from public.tickets where order_id = $1`, [orderId]))[0].n;
+
+/** Moves the hour's one alert, and the per-order wait, into the past. */
+async function laterOn() {
+  await api.db.query(`delete from private.platform_rate_limits`);
+  await api.db.query(`delete from private.client_rate_limits`);
+}
+
+describe("a paid order whose webhook never arrived", () => {
+  it("is alerted about, then settled once by the cron: tickets issued and emailed; the late event changes nothing", async () => {
+    const orderId = await unreported("40 minutes");
+    await cron();
+    expect(await statusOf(orderId)).toBe("paid");
+    expect(await ticketsOf(orderId)).toBe(1);
+    const [alert] = alertEmails();
+    expect(alertEmails()).toHaveLength(1);
+    expect(alert.text).toContain(orderReference(orderId));
+    for (const secret of [orderId, "buyer@example.com", "pi_unreported"]) expect(alert.text).not.toContain(secret);
+    expect(api.sendEmail.mock.calls.filter(([message]) => message.to === "buyer@example.com")).toHaveLength(1);
+    expect(logged()).not.toContain(orderId);
+
+    await laterOn();
+    await cron();
+    expect((await deliver(orderId, "pi_unreported")).status).toBe(200);
+    await api.runDeferred();
+    expect(await ticketsOf(orderId)).toBe(1);
+    expect(alertEmails()).toHaveLength(1);
+    expect(api.sendEmail.mock.calls.filter(([message]) => message.to === "buyer@example.com")).toHaveLength(1);
+    expect(api.stripe.refunds.create).not.toHaveBeenCalled();
+  });
+
+  it("is left to the webhook for its first half hour", async () => {
+    const orderId = await unreported("20 minutes");
+    await cron();
+    expect(await statusOf(orderId)).toBe("pending");
+    expect(alertEmails()).toEqual([]);
+  });
+
+  it("isn't touched when Stripe says it isn't paid yet, and is asked about at most every 30 minutes", async () => {
+    const orderId = await unreported("40 minutes", { payment_status: "unpaid" });
+    await cron();
+    const asked = api.stripe.checkout.sessions.retrieve.mock.calls.length;
+    await cron();
+    expect(api.stripe.checkout.sessions.retrieve.mock.calls).toHaveLength(asked);
+    expect(await statusOf(orderId)).toBe("pending");
+    expect(alertEmails()).toEqual([]);
+  });
+
+  it("takes the webhook's own checks: a different amount issues nothing and is refunded", async () => {
+    const orderId = await unreported("40 minutes", { amount_total: 100 });
+    await cron();
+    expect(await statusOf(orderId)).toBe("failed");
+    expect(await ticketsOf(orderId)).toBe(0);
+    expect(api.stripe.refunds.create).toHaveBeenCalledTimes(1);
+    expect(api.stripe.refunds.create.mock.calls[0][1]).toMatchObject({ idempotencyKey: `failed-order-refund-${orderId}` });
+  });
+
+  it("one that sold out meanwhile is refunded, not issued", async () => {
+    const orderId = await unreported("40 minutes");
+    await api.db.query(`update public.ticket_types set quantity_sold = quantity_available where event_id = $1`, [event.eventId]);
+    await cron();
+    expect(await statusOf(orderId)).toBe("refunded");
+    expect(await ticketsOf(orderId)).toBe(0);
+  });
+
+  it("a test-mode payment never settles where only live ones count", async () => {
+    const orderId = await unreported("40 minutes", { livemode: false });
+    api.testPaymentsAllowed = false;
+    await cron();
+    expect(await statusOf(orderId)).toBe("pending");
+  });
+
+  it("the app's payment is judged by when it was paid: in time is fulfilled, after its checkout closed is refunded", async () => {
+    const paidAfter = async (minutes: number) => {
+      const orderId = await checkout();
+      const intentId = `pi_app${minutes}`;
+      await age(orderId, "3 hours");
+      const [{ made }] = await api.db.query<{ made: number }>(
+        `update public.orders set stripe_checkout_session_id = $2, buyer_email = 'buyer@example.com' where id = $1
+         returning extract(epoch from created_at)::int as made`,
+        [orderId, intentId],
+      );
+      const { amount_total: amount } = await sessionAmount(api.db, orderId);
+      api.stripe.payments.intents.set(intentId, {
+        ...fakePaymentIntent(intentId, { orderId, amount: amount as number, charge: { created: made + minutes * 60 } }),
+        amount_received: amount,
+        currency: "aud",
+      } as never);
+      return orderId;
+    };
+    api.stripe.paymentIntents.cancel.mockRejectedValue(refused());
+    const late = await paidAfter(90);
+    await cron();
+    expect(await statusOf(late)).toBe("failed");
+    expect(api.stripe.refunds.create).toHaveBeenCalledTimes(1);
+    await laterOn();
+    const inTime = await paidAfter(10);
+    await cron();
+    expect(await statusOf(inTime)).toBe("paid");
+    expect(api.stripe.refunds.create).toHaveBeenCalledTimes(1);
   });
 });
