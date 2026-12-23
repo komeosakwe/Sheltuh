@@ -1989,8 +1989,13 @@ export interface EmailOutboxHealth {
  * - `manual_refund_required`: an automatic refund couldn't be requested (no
  *   payment on record, `details.reason` `no_payment_intent`), or the app's
  *   payment intent succeeded for one of our orders without being the one
- *   recorded on it (`unrecorded_payment_intent`, its id on the exception):
- *   refund it in the Stripe dashboard.
+ *   recorded on it (`unrecorded_payment_intent`, its id on the exception),
+ *   or Stripe refused it, or it didn't go through (`refund_refused`,
+ *   `refund_unconfirmed`, `refund_not_repeated`): refund it, only in the
+ *   Stripe dashboard. Or a payment found without its webhook event that
+ *   needs a person first, nothing issued (`event_ended`, `payment_disputed`,
+ *   `payment_unchecked`). Once one is resolved, no automatic refund of that
+ *   payment is tried again.
  * - `amount_mismatch`: Stripe reported a paid Checkout Session whose amount
  *   or currency isn't the order's stored total in AUD. No tickets were
  *   issued, the order was marked `failed` and the payment refunded in full

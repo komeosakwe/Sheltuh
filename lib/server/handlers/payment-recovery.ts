@@ -1,11 +1,17 @@
 import { stripeErrorLabel } from "../checkout-attempts";
 import { orderKey } from "../client-key";
-import { rateLimitSecret, takeKeyedLimit } from "../client-limits";
+import { giveBackKeyedLimit, rateLimitSecret, takeKeyedLimit } from "../client-limits";
 import type { Deps } from "../deps";
 import { redactForLog } from "../email-address";
-import { raiseOpsNotice } from "../ops-notice";
+import { emailOpsNoticeOnce } from "../ops-notice";
 import { orderReference } from "../order-reference";
-import { findUnreportedPayment, flagRefundForPerson, refundOversoldOrder, refundPaymentForFailedOrder } from "./orders";
+import {
+  findUnreportedPayment,
+  flagRefundForPerson,
+  flagUnsettledPayment,
+  refundOversoldOrder,
+  refundPaymentForFailedOrder,
+} from "./orders";
 
 /**
  * Payments nobody comes back to by themselves (docs/architecture.md, "Payment
@@ -33,6 +39,8 @@ export const STUCK_REFUND = { from: "1 hour", until: "7 days", flagAfter: "24 ho
  * has no index of its own).
  */
 export async function retryStuckRefunds(deps: Deps, deadline: number): Promise<number> {
+  // Before the hour's turn is taken: a run with no time left leaves it to the next one.
+  if (Date.now() >= deadline) return 0;
   const [{ allowed }] = await deps.db.query<{ allowed: boolean }>(
     `select private.take_platform_rate_limit('stuck_refunds', 1, $1::interval) as allowed`,
     [STUCK_REFUND.every],
@@ -44,6 +52,7 @@ export async function retryStuckRefunds(deps: Deps, deadline: number): Promise<n
        from public.orders o
       where o.status in ('oversold_refund_required', 'failed')
         and o.stripe_payment_intent_id is not null and o.stripe_refund_id is null
+        and o.amount_refunded_cents < o.total_cents
         and o.created_at between now() - $2::interval and now() - $1::interval
         and not exists (select 1 from private.payment_exceptions e
                          where e.order_id = o.id and e.kind = 'manual_refund_required')
@@ -82,7 +91,15 @@ export const UNREPORTED_PAYMENT = {
  * complete (private.checkout_expiry_checks): the event was lost, or keeps
  * failing here. Those Stripe reports paid are alerted about, then settled as
  * the webhook would have (findUnreportedPayment): tickets issued, or refunded
- * when they can't be. The alert goes first, at most one email an hour.
+ * when they can't be. One whose event has ended, or whose payment is disputed
+ * or can't be judged, is only flagged for a person; those already flagged are
+ * looked at last (a refund made in Stripe since settles them).
+ *
+ * The run can be cut off at any point, so what tells people comes first: a
+ * flag is stored with its alert, and the email about the others is sent
+ * before any is settled (at most one an hour). Nothing is started after
+ * `deadline`; an order that wasn't reached gives its turn back, so the next
+ * run has it.
  */
 export async function settleUnreportedPayments(deps: Deps, deadline: number): Promise<number> {
   const orders = await deps.db.query<{ id: string }>(
@@ -91,13 +108,14 @@ export async function settleUnreportedPayments(deps: Deps, deadline: number): Pr
        join public.orders o on o.id = c.order_id
       where c.last_outcome = 'complete' and c.next_check_at is null and o.status = 'pending'
         and o.created_at between now() - $2::interval and now() - $1::interval
-      order by o.created_at, o.id
+      order by exists (select 1 from private.payment_exceptions e where e.order_id = o.id and e.kind = 'manual_refund_required'),
+               o.created_at, o.id
       limit 50`,
     [UNREPORTED_PAYMENT.from, UNREPORTED_PAYMENT.until],
   );
   if (orders.length === 0) return 0;
   const secret = rateLimitSecret(deps, "the per-order limit on checking for unreported payments was skipped");
-  const paid: { reference: string; settle: () => Promise<void> }[] = [];
+  const paid: { id: string; settle: () => Promise<void> }[] = [];
   let asked = 0;
   for (const { id } of orders) {
     if (asked >= RECOVERY_RUN.maxOrders || Date.now() >= deadline) break;
@@ -105,33 +123,46 @@ export async function settleUnreportedPayments(deps: Deps, deadline: number): Pr
     asked += 1;
     try {
       const payment = await findUnreportedPayment(deps, id, RECOVERY_STRIPE_REQUEST);
-      if (payment) paid.push({ reference: orderReference(id), ...payment });
+      if (payment?.review) await flagUnsettledPayment(deps, id, payment.paymentIntentId, payment.review);
+      else if (payment) paid.push({ id, settle: payment.settle });
     } catch (err) {
       console.warn(`Order ${orderReference(id)}'s payment couldn't be checked with Stripe (${stripeErrorLabel(err)}).`);
     }
   }
   if (paid.length === 0) return 0;
-  await raiseOpsNotice(deps, "unreported-payment", "1 hour", {
-    title: "Paid orders weren't confirmed by Stripe's webhook",
-    lead: "Stripe has these payments, but their webhook event didn't settle the order. They're being settled now.",
-    facts: paid.map(({ reference }) => `Order: ${reference}`),
-    todo: [
-      "Check each order: its tickets are issued, or it's refunded if they couldn't be.",
-      "In Stripe, Developers, Webhooks: check that the endpoint is enabled and see why its deliveries failed.",
-      "This is sent at most once an hour: later orders are in the log.",
-    ],
-    raisedAt: new Date(),
-  });
-  for (const { reference, settle } of paid) {
+  try {
+    await emailOpsNoticeOnce(deps, "unreported-payment", "1 hour", {
+      title: "Paid orders weren't confirmed by Stripe's webhook",
+      lead: "Stripe has these payments, but their webhook event didn't settle the order. They're settled next, without it.",
+      facts: paid.map(({ id }) => `Order: ${orderReference(id)}`),
+      todo: [
+        "Check each order: its tickets are issued, or it's refunded if they couldn't be.",
+        "In Stripe, Developers, Webhooks: check that the endpoint is enabled and see why its deliveries failed.",
+        "This is sent at most once an hour: later orders are in the log.",
+      ],
+      raisedAt: new Date(),
+    });
+  } catch (err) {
+    // The buyers' tickets matter more than the email; the next order found this way sends it.
+    console.error("The alert about unreported payments wasn't emailed:", redactForLog(err instanceof Error ? err.message : "unknown error"));
+  }
+  let settled = 0;
+  for (const { id, settle } of paid) {
+    if (Date.now() >= deadline) {
+      if (secret) await giveBackKeyedLimit(deps.db, orderKey(id, secret), UNREPORTED_PAYMENT.perOrder);
+      continue;
+    }
+    const reference = orderReference(id);
     try {
       await settle();
+      settled += 1;
       console.warn(`Order ${reference} was paid but its webhook never settled it: settled now.`);
     } catch (err) {
       const why = err instanceof Error ? redactForLog(err.message) : "unknown error";
       console.error(`Order ${reference} was paid but couldn't be settled; tried again later: ${why}`);
     }
   }
-  return paid.length;
+  return settled;
 }
 
 /** Runs each check on its own: one failing never stops the others, or the sweep before them. */
