@@ -34,6 +34,8 @@ interface Props {
   subtitle?: string;
   /** The scrim, Android's back button, VoiceOver's escape and the close button all call it. */
   onClose: () => void;
+  /** iOS: the closed sheet has gone from the screen, so another screen can be presented (RN Modal's onDismiss). */
+  onClosed?: () => void;
   /**
    * The sheet's secondary action ("Reset", "Clear"). With `primary` and FanLook.sheetFooter `pair` (and not
    * `oneButton`), an outline button beside it; otherwise a text action at the header's right, in place of the
@@ -87,6 +89,7 @@ export function Sheet({
   title,
   subtitle,
   onClose,
+  onClosed,
   action,
   primary,
   oneButton = false,
@@ -129,6 +132,7 @@ export function Sheet({
       statusBarTranslucent
       animationType={reducedMotion ? "none" : "fade"}
       onRequestClose={onClose}
+      onDismiss={onClosed}
     >
       <PaletteScope palette={palette}>
         <View style={styles.scrim}>

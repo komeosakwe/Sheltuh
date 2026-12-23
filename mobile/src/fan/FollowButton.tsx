@@ -6,6 +6,7 @@ import { radius } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { textActionLook } from "~/ui/fan-look";
+import { FollowTick } from "./FollowTick";
 import { useMember } from "./member/MemberProvider";
 import { waitingOnIds } from "./SaveButton";
 
@@ -14,9 +15,10 @@ interface Props {
   /** The host's name, in its accessible name ("Follow Here & Now Collective"). */
   hostName: string;
   /** "text": the feed's host row (orange words where they read at 4.5:1); "button": the host page's pair. */
-  /** `small`: App v8's S (32) outline button, in the event page's host row. */
-  /** "bar": the ended event's bar (App v8 G1): "Follow host" in orange, hugging its label. */
-  variant: "text" | "button" | "small" | "bar";
+  /** `small`: App v8's S (32) outline button (Followed hosts). */
+  /** `event`: the same in the event page's host row, closing down to a tick once followed (FollowTick). */
+  /** "bar": the ended event's bar (App v8 G1): "Follow host" in orange, closing to a tick too. */
+  variant: "text" | "button" | "small" | "event" | "bar";
   /** Before the toggle (an item clears its last error). */
   onPress?: () => void;
   /** "button" only: its pair stacked full width (large text, §5.8). */
@@ -65,14 +67,13 @@ export function FollowButton({ organiserId, hostName, variant, onPress, stacked 
     );
   }
 
-  if (variant === "bar") {
+  if (variant === "event" || variant === "bar") {
     return (
-      <Button
+      <FollowTick
         ref={self}
-        hug
-        variant={following ? "outline" : "signal"}
-        icon={following ? "check" : undefined}
-        label={following ? "Following" : "Follow host"}
+        size={variant === "bar" ? "l" : "s"}
+        words={variant === "bar" ? "Follow host" : "Follow"}
+        following={following}
         accessibilityLabel={label}
         hint={hint}
         pending={busy}

@@ -1,5 +1,5 @@
-import { useImperativeHandle, useRef, useState, type ComponentProps, type Ref } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, View, type PressableInstance } from "react-native";
+import { useEffect, useImperativeHandle, useRef, useState, type ComponentProps, type Ref } from "react";
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, View, type PressableInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cardDateLabel, formatFeedPriceParts, type SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
@@ -10,6 +10,7 @@ import { stripBottom } from "~/ui/Screen";
 import { Sheet } from "~/ui/Sheet";
 import { BuyBar, OPEN_FAILED_MESSAGE } from "./BuyBar";
 import { externalTicketsText } from "./checkout-link";
+import type { CheckoutSelection } from "./checkout/selection";
 import { FollowButton } from "./FollowButton";
 import { whenLine } from "./figma-labels";
 import { useLargeText } from "./large-text";
@@ -23,6 +24,9 @@ type Props = Omit<ComponentProps<typeof BuyBar>, "inSheet"> & { now: Date; ref?:
 
 /** App v8's border/subtle. */
 const DIVIDER = "#333333";
+
+/** iOS says when the sheet has gone; if it never does, the next screen opens after this (its fade is about 300 ms). */
+export const SHEET_GONE_MS = 600;
 
 /**
  * The event page's action bar (App v8 `App / Event action bar`, E1): the price at the left (16 medium) over
@@ -61,13 +65,35 @@ export function EventActionBar({ ref, ...props }: Props) {
     );
   };
 
-  // The seat picker is a screen pushed under this sheet's Modal: the sheet closes first, so the picker shows.
-  const { onChooseSeats } = props;
-  const chooseSeats = onChooseSeats
-    ? () => {
-        setOpen(false);
-        onChooseSeats();
-      }
+  // Checkout and the seat picker are screens of their own: the sheet closes, and once it's gone they open, so neither
+  // ends up under it (iOS won't present a full-screen checkout while the sheet is still going). A second press while
+  // one is on its way does nothing.
+  const leaving = useRef<{ go: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const leave = () => {
+    const next = leaving.current;
+    if (!next) return;
+    leaving.current = null;
+    clearTimeout(next.timer);
+    next.go();
+  };
+  const closeThen = (go: () => void) => {
+    if (leaving.current) return;
+    setFailed(false);
+    setOpen(false);
+    leaving.current = { go, timer: setTimeout(leave, Platform.OS === "ios" ? SHEET_GONE_MS : 0) };
+  };
+  useEffect(() => () => clearTimeout(leaving.current?.timer), []);
+
+  const { onChooseSeats, onCheckout } = props;
+  const chooseSeats = onChooseSeats ? () => closeThen(onChooseSeats) : undefined;
+  const checkout = onCheckout
+    ? async (selection: CheckoutSelection) =>
+        closeThen(() => {
+          onCheckout(selection).catch(() => {
+            setFailed(true);
+            AccessibilityInfo.announceForAccessibility(OPEN_FAILED_MESSAGE);
+          });
+        })
     : undefined;
 
   useImperativeHandle(ref, () => ({ openTickets: press }));
@@ -106,8 +132,8 @@ export function EventActionBar({ ref, ...props }: Props) {
         </View>
       </View>
       {panel ? (
-        <Sheet visible={open} title="Tickets" subtitle={`${event.title} · ${whenLine(event, now)}`} onClose={() => setOpen(false)} returnFocusTo={button}>
-          <BuyBar {...props} onChooseSeats={chooseSeats} inSheet />
+        <Sheet visible={open} title="Tickets" subtitle={`${event.title} · ${whenLine(event, now)}`} onClose={() => setOpen(false)} onClosed={leave} returnFocusTo={button}>
+          <BuyBar {...props} onChooseSeats={chooseSeats} onCheckout={checkout} inSheet />
         </Sheet>
       ) : null}
     </View>

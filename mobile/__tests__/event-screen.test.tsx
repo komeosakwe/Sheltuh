@@ -12,6 +12,7 @@ import { checkoutSelections } from "~/fan/checkout/checkout-store";
 import { checkoutDraft, checkoutOpened } from "~/fan/checkout/checkout-draft";
 import { checkoutLook } from "~/fan/checkout/options";
 import { CHOOSE_AGAIN_ON_WEB } from "~/fan/checkout/selection";
+import { SHEET_GONE_MS } from "~/fan/EventActionBar";
 import { eventCache } from "~/fan/event-cache";
 import { SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
@@ -96,6 +97,7 @@ function route({ event, going = OPEN_GOING, mine, interest, hostEvents = [] }: A
     if (path === `/organisers/${HOST_ID}/profile`) {
       return { organiserId: HOST_ID, displayName: "Here & Now Collective", description: "", categories: [], socialLinks: {}, memberSince: "2026-03", upcomingEvents: typeof hostEvents === "function" ? hostEvents() : hostEvents, recentEvents: [] };
     }
+    if (path === `/organisers/${HOST_ID}/follow`) return { following: options.method === "POST" };
     if (path.endsWith("/favourite")) return { favourited: options.method === "PUT" };
     if (path.startsWith("/events/slug/")) return typeof event === "function" ? event() : event;
     if (path.endsWith("/going") || path.endsWith("/external-going")) return typeof going === "function" ? going() : going;
@@ -162,6 +164,8 @@ async function buyPanel() {
 async function pressInSheet(name: RegExp | string = /^(Checkout|Choose seats)/) {
   const panel = await buyPanel();
   await fireEvent.press(panel.getByRole("button", { name }));
+  // The next screen opens once the sheet has gone (iOS's onDismiss, which Jest's Modal never calls: the fallback).
+  await act(async () => void jest.advanceTimersByTime(SHEET_GONE_MS));
 }
 /** The total line above Checkout is hidden from screen readers (the button's hint says it): seen, not read. */
 const HIDDEN = { includeHiddenElements: true };
@@ -213,6 +217,31 @@ describe("the event page", () => {
       expect(within(host).getByText("Here & Now Collective")).toBeTruthy();
       expect(within(host).queryByText(/Coburg North/)).toBeNull();
       expect(screen.getByRole("button", { name: "Follow Here & Now Collective" })).toHaveStyle({ minHeight: 32 });
+    });
+
+    it("closes Follow down to a tick once it's pressed: named in full, 48 across, and pressing it again unfollows", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      await openEvent(publicEvent(1, { organiserName: "Here & Now Collective" }));
+      const words = () => StyleSheet.flatten(screen.getByTestId("follow-words", HIDDEN).props.style);
+      const tick = () => StyleSheet.flatten(screen.getByTestId("follow-tick", HIDDEN).props.style);
+      const follow = await screen.findByRole("button", { name: "Follow Here & Now Collective" });
+      await fireEvent(screen.getByText("Follow").parent!, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 41.5, height: 20 } } });
+      expect(words()).toMatchObject({ width: 42, opacity: 1 });
+      expect(tick()).toMatchObject({ width: 0, opacity: 0 });
+
+      await fireEvent.press(follow);
+      const following = await screen.findByRole("button", { name: "Following Here & Now Collective" });
+      expect(following).toHaveProp("accessibilityHint", "Unfollows");
+      expect(screen.queryByText("Following")).toBeNull();
+      await waitFor(() => expect(words()).toMatchObject({ width: 0, opacity: 0 }));
+      expect(tick()).toMatchObject({ width: 16, opacity: 1 });
+      expect(StyleSheet.flatten(screen.getByTestId("follow-box").props.style)).toMatchObject({ minWidth: 48, minHeight: 32 });
+      expect(following).toHaveProp("hitSlop", { top: 8, bottom: 8 });
+
+      await fireEvent.press(following);
+      expect(await screen.findByRole("button", { name: "Follow Here & Now Collective" })).toBeTruthy();
+      await waitFor(() => expect(words()).toMatchObject({ width: 42, opacity: 1 }));
+      expect(mockApi.calls.filter((call) => call.path.endsWith("/follow")).map((call) => call.options.method)).toEqual(["POST", "DELETE"]);
     });
 
     it("draws it round the earlier Figma's way (thumbShape round)", async () => {
@@ -1157,6 +1186,7 @@ describe("the event page", () => {
       expect(panel.getByLabelText("Stalls, A$24.88, Incl. A$1.88 booking fee")).toBeTruthy();
       expect(panel.queryByRole("button", { name: /Add one/ })).toBeNull();
       await fireEvent.press(panel.getByRole("button", { name: "Choose seats · From A$24.88" }));
+      await act(async () => void jest.advanceTimersByTime(SHEET_GONE_MS));
       expect(mockPush).toHaveBeenCalledWith({ pathname: "/seats/[slug]", params: { slug: "here-and-now" } });
       expect(openBrowser).not.toHaveBeenCalled();
     });
@@ -1179,6 +1209,22 @@ describe("the event page", () => {
       await act(async () => mockFocus.current?.());
       expect(paths().filter((path) => path.startsWith("/events/slug/"))).toEqual(["/events/slug/here-and-now", "/events/slug/here-and-now"]);
       expect(screen.queryByLabelText("Loading event")).toBeNull();
+    });
+
+    it("closes the Tickets sheet first, then opens the checkout once, and is ready again after it", async () => {
+      await openEvent(publicEvent(1, { slug: "here-and-now", ticketTypes: [ticket({ id: "t1", name: "Early", priceCents: 0 })] }));
+      await fireEvent.press((await buyPanel()).getByRole("button", { name: "Checkout · Free" }));
+      expect(screen.queryByTestId("buy-panel")).toBeNull();
+      // Not while the sheet is still going.
+      expect(mockPush).not.toHaveBeenCalled();
+      await act(async () => void jest.advanceTimersByTime(SHEET_GONE_MS));
+      expect(mockPush.mock.calls).toEqual([["/checkout"]]);
+
+      // The checkout closes with nothing bought: no sheet over the page, and the tickets chosen are kept.
+      checkoutOpened();
+      await act(async () => mockFocus.current?.());
+      expect(screen.queryByTestId("buy-panel")).toBeNull();
+      expect((await buyPanel()).getByRole("button", { name: "Checkout · Free" })).toBeTruthy();
     });
 
     it("on Android (the browser's promise settles as it opens) reads again only when the app is back in front", async () => {

@@ -14,7 +14,7 @@ interface Props {
   onOpen: () => void;
   /** Any tap on the row's controls (the item clears its last error). */
   onAction?: () => void;
-  /** The event page's host row: the name alone, and the orange-outline S Follow. */
+  /** The event page's host row: the name alone, and the orange-outline S Follow (a tick once followed). */
   onEventPage?: boolean;
 }
 
@@ -55,7 +55,7 @@ export function HostRow({ organiserId, name, suburb, logoUri, onOpen, onAction, 
         </View>
       </Pressable>
       <View style={[styles.follow, large && styles.followUnder]}>
-        <FollowButton variant={onEventPage ? "small" : "text"} organiserId={organiserId} hostName={name} onPress={onAction} />
+        <FollowButton variant={onEventPage ? "event" : "text"} organiserId={organiserId} hostName={name} onPress={onAction} />
       </View>
     </View>
   );
