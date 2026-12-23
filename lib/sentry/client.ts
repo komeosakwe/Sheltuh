@@ -2,6 +2,9 @@ import { breadcrumbsIntegration, type getDefaultIntegrations, init } from "@sent
 import type { sentryOptions } from "./options";
 import { maskBreadcrumbAttribute } from "./scrub";
 
+// For errors a page caught itself (./report.ts).
+export { captureException } from "@sentry/nextjs";
+
 type Integration = ReturnType<typeof getDefaultIntegrations>[number];
 
 /**
