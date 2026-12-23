@@ -272,6 +272,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `record_refund_status` | A refund's status (`refund.updated`, `refund.failed`, `charge.refund.updated`, or what our own refund call returned): takes the payment intent's lock; trusts the refund's `metadata.orderId` only when that order's payment intent is the refund's own (otherwise the order is found by payment intent); for an event, compares it with the refund's mark (`refund_status_marks`) and stops (`stale`, nothing written) if it's older than one already applied; then records our automatic refund on its `oversold_refund_required` order (refund id; `refunded` once it succeeded), then `failed` / `canceled` / `requires_action` raise a `refund_not_completed` exception and `succeeded` resolves an open one for the same refund (only for an event strictly newer than the last applied). A payment with no order and no early refund row writes nothing (`not_found`). |
 | `raise_payment_exception`, `resolve_payment_exception` | Open or update an exception (`opened`, `reopened`: an automatically resolved refund exception failing again, `updated`, `unchanged`: one an admin resolved, `stale`: an older event), queuing an `ops_alert` outbox job on `opened` / `reopened` within 20 per 24 hours (platform counter `ops_alerts`). An admin closes an open one with a note (`resolved`, `not_open`, `not_found`). |
 | `record_payment_dispute` | A card dispute as a `payment_dispute` exception (`20261226000000_payment_disputes.sql`): locks the order, then opens, updates or (won) resolves the dispute's exception; an older event is `stale`. Writes nothing else and queues no email (the webhook sends it). |
+| `clear_unpaid_order_details` | Clears the name and email on card orders never paid, once older than the period passed (`20261226000100_unpaid_order_details.sql`; at least 7 days). Only `failed` orders with a total, no Stripe payment, no refund and no payment exception; the rest of the order stays. |
 | `replace_seat_map`, `delete_seat_map` | The organiser's map (see "Reserved seating"): the seat lock, then the event row (owned by the organiser, else `not_found`); only while draft or rejected (`not_editable`) and never approved (`frozen`), not external (`external`), and the event has no orders of any status (`has_orders`); then `write_seat_map` / `clear_seat_map`. |
 | `admin_replace_seat_map` | An admin's replacement (layout) or removal (null), any status, only while the event has no orders of any status (`has_orders`); a reason is required; logged `edited` with `changes.seatMap` (old and new `{version, seatCount}`). Nothing changing is `unchanged`, nothing logged. |
 | `write_seat_map`, `clear_seat_map` | Internal: store a layout (the seats derived from it in SQL, so the two can't disagree; at most 5 tiers, `event_seat_maps_max_tiers`; then every tier's `seated` and capacity recomputed) or remove it. An identical layout is `unchanged` (version kept). Either refuses (check_violation, `event_seat_maps_no_orders`, the API's 409) when the event has any order, whatever the caller checked: defence in depth, so no caller can rewrite seats a pending order holds or a paid one has sold. |
@@ -2453,6 +2454,12 @@ gives its turn back.
   again. It's also kept as a `payment_dispute` payment exception
   (`record_payment_dispute`), resolved by itself when it's won. Nothing is
   refunded, voided or taken from the organiser automatically.
+- **Checkouts nobody paid.** The name and email typed into a card checkout
+  that was never paid are cleared 30 days after it was made
+  (`UNPAID_DETAILS`, `lib/server/handlers/unpaid-details.ts`;
+  `clear_unpaid_order_details`), hourly after the checkout sweep. The order,
+  its choices and amounts stay. Any order with a sign of a payment, and any
+  still pending, is left alone.
 - **Connected accounts' events** come from a second endpoint with its own
   signing secret (`STRIPE_CONNECT_WEBHOOK_SECRET`, optional, tried after the
   first). An event with an `account` never touches an order:

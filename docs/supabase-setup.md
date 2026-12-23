@@ -1273,6 +1273,15 @@ resolution; open ones are never deleted), by
 select cron.schedule('purge-operational-data', '37 3 * * *', $$select private.purge_operational_data()$$);
 ```
 
+Card checkouts nobody paid are kept, but their name and email are cleared
+after 30 days, by the app's checkout sweep (nothing to schedule; needs
+`20261226000100_unpaid_order_details.sql`).
+
+> **Draft wording for the privacy page, not published.** Once the migration
+> is applied, "How long we keep it" could say: "If you start buying a ticket
+> and don't pay, we remove your name and email from that order after about
+> 30 days." The period is the owner's to confirm (`UNPAID_DETAILS`).
+
 It's safe to run by hand and returns how many rows it deleted. Paid orders
 are financial records and are never purged. To see how often free bookings
 are refused (no personal data is kept):

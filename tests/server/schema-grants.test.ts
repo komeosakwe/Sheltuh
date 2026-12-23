@@ -755,8 +755,8 @@ describe("Data API lock-out", () => {
     expect(policies.n).toBe(0);
   });
 
-  it("the dispute record function pins search_path and isn't client-executable", async () => {
-    const names = ["record_payment_dispute"];
+  it("the dispute record and unpaid order clearing functions pin search_path and aren't client-executable", async () => {
+    const names = ["clear_unpaid_order_details", "record_payment_dispute"];
     expect(await privateFunctions(names)).toEqual(locked(names));
   });
 

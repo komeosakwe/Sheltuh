@@ -360,6 +360,9 @@ select version, file, coalesce(applied, false) as applied
     ('20261226000000', 'payment_disputes',
       exists (select 1 from fn where proname = 'record_payment_dispute')
       and exists (select 1 from pg_constraint where conname = 'payment_exceptions_kind_check'
-                   and pg_get_constraintdef(oid) like '%payment_dispute%'))
+                   and pg_get_constraintdef(oid) like '%payment_dispute%')),
+    ('20261226000100', 'unpaid_order_details',
+      exists (select 1 from fn where proname = 'clear_unpaid_order_details')
+      and to_regclass('public.orders_unpaid_details_idx') is not null)
   ) as m(version, file, applied)
  order by version;
