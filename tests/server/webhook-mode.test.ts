@@ -96,6 +96,7 @@ describe("the webhook and Stripe's mode", () => {
     expect(await state()).toEqual({ status: "pending", tickets: 0 });
     expect(alerts()).toHaveLength(1);
     expect(alerts()[0].subject).toContain("Test payment events are being ignored");
+    expect(alerts()[0].text).toContain("Delete the test-mode webhook endpoint, or point it only at a site with its own database");
     expect(JSON.stringify(alerts()[0])).not.toContain(orderId);
   });
 

@@ -13,6 +13,9 @@ import { emailWeekdayTime } from "../ticket-email";
  * opens and when it's decided, and it's listed with the payment exceptions
  * until then. Nothing else happens: the order stays as it is, its tickets
  * work, and nothing is refunded or taken from the organiser.
+ * A payment no order has on record may be one that was never settled
+ * (`payment_disputed`, ./orders.ts), which nothing settles by itself even if
+ * it's won: the email says to look for it.
  */
 
 export type DisputeEventType = "charge.dispute.created" | "charge.dispute.closed";
@@ -104,7 +107,12 @@ function disputeNotice(event: Stripe.Event, dispute: Stripe.Dispute, order: { id
     title: won ? "A dispute was closed in our favour" : "A dispute was lost",
     lead: won ? "The payment stands." : "The buyer keeps the disputed amount, and Stripe's dispute fee is ours.",
     todo: won
-      ? ["Nothing to do."]
+      ? order
+        ? ["Nothing to do."]
+        : [
+            "No order here has this payment on record, so its buyer may have paid without getting tickets. Look for an open payment exception about it (Admin, payment exceptions), by the payment in Stripe.",
+            "If there is one, resend the payment event in Stripe (Developers, Webhooks) to issue the tickets, or refund the payment in Stripe if they're no use now. Then resolve the exception with a note.",
+          ]
       : [
           "The order isn't changed: its tickets still work. If the event hasn't happened, tell the organiser.",
           "To recover the organiser's share, see docs/supabase-setup.md, \"Lost dispute\".",

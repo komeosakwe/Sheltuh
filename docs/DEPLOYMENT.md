@@ -903,8 +903,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       (`paymentUi`). Without the events, app payments are taken but never
       fulfilled (the checkout sweeper's `stale_complete` warning). Web
       checkouts don't depend on them (their own payment intents' events
-      are ignored). Check in test mode, on a Preview deployment with
-      `APP_PAYMENT_SHEET=1`: pay in a dev build with card
+      are ignored). Check in test mode, on a Preview deployment with its own
+      database and `APP_PAYMENT_SHEET=1`: pay in a dev build with card
       `4242 4242 4242 4242`; the order turns paid and the ticket email
       arrives; `4000 0025 0000 3155` (3D Secure) too.
 - [ ] **`APP_PAYMENT_SHEET`: leave it unset** in Vercel (Production) for
@@ -1279,7 +1279,9 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 6. [ ] Only then repeat with **live** keys (secret, publishable and webhook
        secret all change together), steps 3–4 included: run
        `npm run payment-domains -- --register sheltuh.com.au` again with
-       a **live** restricted key, then delete that key.
+       a **live** restricted key, then delete that key. Delete the test-mode
+       webhook endpoint, or point it only at a site with its own database:
+       previews share the production one unless you've set up another.
 7. [ ] **Delayed payouts** (optional, owner decision: organisers paid 2 days
        after their event; `architecture.md` "Delayed payouts",
        `supabase-setup.md` "Delayed payouts"). In order, test mode first:

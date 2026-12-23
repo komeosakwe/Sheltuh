@@ -1554,7 +1554,9 @@ behaviours aren't covered by the automated tests):
      checklist", items 11–13.
 6. Repeat steps 2–5 in live mode when you're ready to take real money.
    Live mode uses different keys and a different webhook secret, and the
-   publishable key changes with the secret key.
+   publishable key changes with the secret key. Then delete the test-mode
+   webhook endpoint, or point it only at a site with its own database:
+   previews usually share the live one.
 
 **`charge.refunded` is required in both test and live mode.** Test-mode and
 live-mode endpoints are configured separately, so check the event list on
@@ -1577,7 +1579,8 @@ Support Sheltüh amount (`supportCents`), for splitting a refund. Each new one e
 day; unset: logged only). Nothing is restored or refunded again because of
 an exception: refund again in the Stripe dashboard if needed, then close it
 with `POST /api/admin/payment-exceptions/{exceptionId}/resolve {"note": "…"}`.
-A refund that later succeeds closes its exception by itself.
+Resolving a `manual_refund_required` one ends automatic refunds of that
+payment: any refund after that is yours to make in Stripe. A refund that later succeeds closes its exception by itself.
 
 **Refunding a paid order.** (Orders paid for delayed payouts are different: no transfer exists until the event has been over for 2 days, so "reverse transfer" and "refund application fee" are not available before that; see "Delayed payouts" below.) Refund it from the Stripe dashboard (Payments →
 the payment → Refund). **Only a full refund voids an order's tickets in the
