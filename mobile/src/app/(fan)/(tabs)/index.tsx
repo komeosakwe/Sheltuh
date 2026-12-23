@@ -43,6 +43,23 @@ interface FocusNavigation {
   addListener: (type: "focus" | "blur", listener: () => void) => () => void;
 }
 
+/** Whether the tab's screen is on show, kept from its navigation's own events (its isFocused can't be read as it renders). */
+function screenShown(navigation: FocusNavigation) {
+  let shown = true;
+  return {
+    shown: () => shown,
+    subscribe: (changed: () => void) => {
+      const to = (next: boolean) => {
+        shown = next;
+        changed();
+      };
+      const stops = [navigation.addListener("focus", () => to(true)), navigation.addListener("blur", () => to(false))];
+      shown = navigation.isFocused();
+      return () => stops.forEach((stop) => stop());
+    },
+  };
+}
+
 /**
  * The map stays mounted while another tab or page shows (ui/FrozenTab.tsx), and Apple's map goes on reading the phone's
  * location for as long as it's asked to show the person's dot: so only while the map is on screen. Read here, so the
@@ -50,14 +67,8 @@ interface FocusNavigation {
  */
 const ShownMap = memo(function ShownMap({ showsUser, ...props }: ComponentProps<typeof EventMap>) {
   const navigation = useNavigation<FocusNavigation>();
-  const subscribe = useCallback(
-    (changed: () => void) => {
-      const stops = [navigation.addListener("focus", changed), navigation.addListener("blur", changed)];
-      return () => stops.forEach((stop) => stop());
-    },
-    [navigation],
-  );
-  const dot = useSyncExternalStore(subscribe, () => showsUser && navigation.isFocused());
+  const screen = useMemo(() => screenShown(navigation), [navigation]);
+  const dot = useSyncExternalStore(screen.subscribe, () => showsUser && screen.shown());
   return <StillMap {...props} showsUser={dot} />;
 });
 
