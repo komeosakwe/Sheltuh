@@ -636,10 +636,12 @@ organiser-dashboard plan OD-5). A published Sheltüh-ticketed event's Check-in i
 The app's door (`mobile/src/door/`) follows this page. Its camera differs, because expo-camera reports no frames and
 says nothing when a session stops (`useDoorCamera.ts`):
 
-- It looks live (the reticle) only once the camera has said it's ready. A camera that isn't ready in 10 seconds, or
-  that reports an error, is started again once by itself (at most once in two minutes), then shown as stopped, with
-  Restart camera.
-- Coming back to the app, whatever took it away, always starts a new camera.
+- It looks live (the reticle) only once the camera has said it's ready. On iOS that isn't proof: "ready" is sent
+  without checking that the session runs. Only a code being read proves it.
+- A camera that isn't ready in 10 seconds, or reports an error after it was, is started again once by itself (at most
+  once in two minutes). After that, or with an error as it starts, it's shown as stopped, with a button to start it.
+- Coming back to the app starts a new camera if one was running or starting. One that had failed, or that was turned
+  off, waits for its button.
 - "Not scanning? Restart camera" is always there. With no code read for a minute it says so: at a quiet door that's
   normal, and nothing else can tell a frozen picture from one.
 - While the door isn't taking codes, a cover says "Not scanning yet".

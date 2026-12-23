@@ -21,11 +21,11 @@ import { TextLink } from "~/ui/TextLink";
 import { DoorIcon } from "./DoorIcon";
 import { useDoorCamera, useLasting, type CameraFailure } from "./useDoorCamera";
 
-/** Said when the camera comes on, and when it's turned off. */
-export const CAMERA_ON = "Camera on. Hold the ticket’s QR code inside the frame.";
+/** Said when the camera says it's ready (which isn't proof that it runs: useDoorCamera.ts), and when it's turned off. */
+export const CAMERA_ON = "Camera started. Hold the ticket’s QR code inside the frame. If nothing scans, restart the camera.";
 export const CAMERA_OFF = "Camera off. You can still type codes below.";
 /** Said when the camera stopped, or didn't start, and is started once more by itself. */
-export const CAMERA_RESTARTING = "The camera stopped. Starting it again…";
+export const CAMERA_RESTARTING = "The camera isn’t running. Starting it again…";
 export const RESTART_CAMERA = "Not scanning? Restart camera";
 /** Under the live camera: how to scan, or that nothing has been read for a while (CAMERA_QUIET_MS). */
 export const HOW_TO_SCAN = "Hold the ticket’s QR code inside the frame.";
@@ -144,10 +144,11 @@ interface Props {
  * recorded: the camera's frames never leave the phone, only a decoded ticket code is sent. The camera stops while
  * the app is in the background.
  *
- * It never looks live when it can't scan: the reticle shows only once the camera has said it's ready
- * (useDoorCamera), and goes when codes aren't being taken. The native scanner stays on throughout, and codes that
- * aren't wanted are dropped here: turning it off and on around every ticket made expo-camera take its reader out of
- * the running camera and put it back (iOS), or rebuild the whole camera (Android), twice a ticket.
+ * It doesn't look live when it's known that it can't scan: the reticle shows only once the camera has said it's ready
+ * (useDoorCamera, and what that does and doesn't prove), and goes when codes aren't being taken. The native scanner
+ * stays on throughout, and codes that aren't wanted are dropped here: turning it off and on around every ticket made
+ * expo-camera take its reader out of the running camera and put it back (iOS), or rebuild the whole camera (Android),
+ * twice a ticket.
  */
 export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
   const palette = usePalette();

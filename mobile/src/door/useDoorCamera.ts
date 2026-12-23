@@ -25,20 +25,22 @@ export type CameraStatus =
   | { kind: "waiting" }
   /** Mounted, and not ready yet. */
   | { kind: "starting" }
-  /** It said it was ready. */
+  /** It said it was ready: the most there is to go on, not proof that it's reading (see useDoorCamera). */
   | { kind: "live" }
   | { kind: "failed"; why: CameraFailure };
 
 const isRunning = (status: CameraStatus) => status.kind === "starting" || status.kind === "live";
 
 /**
- * The door camera's life, so the scanner never looks live when it can't scan (docs/design/check-in.md, "The app").
+ * The door camera's life, so the scanner doesn't look live when it's known not to be (docs/design/check-in.md, "The app").
  *
- * expo-camera reports no frames and no stopped session, only "ready" and "mount error". So each run has to say it's
- * ready before it counts as live, within a limit, and every return to the app is a new run: a session the phone
- * interrupted is never trusted to have resumed. A camera that stops or won't start is restarted once by itself (at
- * most once in two minutes), then shown as stopped. One that goes quiet while saying nothing can't be told from a
- * door with nobody at it: `quiet` is for saying so, beside a way to restart it.
+ * expo-camera reports no frames and no stopped session, only "ready" and "mount error". On iOS "ready" is sent once the
+ * session has been asked to start, without checking that it runs, so it doesn't prove the camera is scanning: only a
+ * code being read does. It's still required, within a limit, as a camera that never says it certainly isn't. A camera
+ * running (or starting) as the app goes away is a new run on the way back: a session the phone interrupted is never
+ * trusted to have resumed. One that's off or failed stays so until it's pressed. A camera that stops or won't start is
+ * restarted once by itself (at most once in two minutes), then shown as stopped. One that goes quiet while saying
+ * nothing can't be told from a door with nobody at it: `quiet` is for saying so, beside a way to restart it.
  */
 export function useDoorCamera({ allowed, onRestarting }: { allowed: boolean; onRestarting: () => void }) {
   const [status, setStatus] = useState<CameraStatus>({ kind: "starting" });
@@ -103,6 +105,7 @@ export function useDoorCamera({ allowed, onRestarting }: { allowed: boolean; onR
     };
   }, [live]);
 
+  // Not proof that it runs (above): `quiet` and Restart camera are there for when it doesn't.
   const onReady = useCallback(() => setStatus((now) => (now.kind === "starting" ? { kind: "live" } : now)), []);
 
   /** Any code at all, wanted or not: the camera is reading. */

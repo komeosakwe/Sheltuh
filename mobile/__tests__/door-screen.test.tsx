@@ -219,6 +219,30 @@ describe("the event's door", () => {
     expect(mockCameraMounts).toBe(1);
   });
 
+  it("Restart camera with a scan's request out: its answer still shows, it's sent once, and the new camera scans the next", async () => {
+    await renderDoor(testStore().store);
+    const answer = deferred<unknown>();
+    scans.mockReturnValueOnce(answer.promise);
+    await camera("SH1:7KQM-2HXD");
+    expect(scans).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole("button", { name: "Not scanning? Restart camera" }));
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+    await advance(500);
+    expect(mockCameraMounts).toBe(2);
+    expect(scanSignal?.aborted).toBe(false);
+    // The same ticket is still in front of the new camera: not sent again while it's being checked.
+    await camera("SH1:7KQM-2HXD");
+    expect(scans).toHaveBeenCalledTimes(1);
+    answer.resolve(admitted);
+    await advance();
+    expect(screen.getByTestId("result-panel")).toBeTruthy();
+    await advance(2500);
+    await camera("SH1:9MSP-4KZF");
+    await advance();
+    expect(scans).toHaveBeenCalledTimes(2);
+    expect(mockCameraMounts).toBe(2);
+  });
+
   it("an expired sign-in that can't be renewed says so, on the scan and the counts, not that Sheltüh can't be reached", async () => {
     summaries.mockRejectedValue(new SignInNotRenewedError());
     // Renewing it outlasts the scan's 8 seconds: the client stops while it's still waiting for the token.

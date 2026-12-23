@@ -158,7 +158,7 @@ describe("the camera scanner", () => {
     await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />);
     expect(screen.getByTestId("door-camera")).toBeTruthy();
     expect(mockCameraProps).toMatchObject({ facing: "back", barcodeScannerSettings: { barcodeTypes: ["qr"] }, enableTorch: false });
-    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith("Camera on. Hold the ticket’s QR code inside the frame.");
+    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith("Camera started. Hold the ticket’s QR code inside the frame. If nothing scans, restart the camera.");
   });
 
   it("takes a code centred in the reticle and ignores one at the edge of the frame", async () => {
@@ -426,6 +426,29 @@ describe("the camera scanner never looks live when it can't scan", () => {
     expect(isLive()).toBe(false);
     await act(async () => (mockCameraProps?.onCameraReady as () => void)());
     expect(isLive()).toBe(true);
+  });
+
+  it("back in the app with a camera that had failed, or was turned off: it waits for its button", async () => {
+    await open();
+    await mountFails();
+    await pass(500);
+    await mountFails();
+    expect(screen.getByRole("header", { name: "The camera stopped" })).toBeTruthy();
+    const mounts = mockCameraMounts;
+    const awayAndBack = async () => {
+      await act(async () => appState("background"));
+      await act(async () => appState("active"));
+      await pass(1000);
+    };
+    await awayAndBack();
+    expect(mockCameraMounts).toBe(mounts);
+    await fireEvent.press(screen.getByRole("button", { name: "Resume camera" }));
+    await pass(500);
+    expect(isLive()).toBe(true);
+    await fireEvent.press(screen.getByRole("button", { name: "Stop camera" }));
+    await awayAndBack();
+    expect(mockCameraMounts).toBe(mounts + 1);
+    expect(screen.getByRole("button", { name: "Start camera" })).toBeTruthy();
   });
 
   it("the permission goes while it's live: says so, with no camera", async () => {
