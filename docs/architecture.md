@@ -2829,7 +2829,9 @@ UI states in `docs/design/brand-direction-one.md` §6.11).
   only for a link that's about to be sent). The link is emailed straight
   after the response (`Deps.defer`), so the 202 never waits on SMTP; one
   that can't be sent is dropped (it doesn't use the address's cap) and
-  logged, with no address. Members joining with their own verified email
+  logged, with no address. Guest joins are also capped per visitor, 15 an
+  hour and 65 per 24 hours (429 with `Retry-After`), so one visitor can't
+  use up everyone's. Members joining with their own verified email
   send nothing and aren't capped.
 - **Status and leaving.** `GET …/waitlist/status` (signed in): on the list by
   account, or by exactly their verified email, ignoring case (a guest link
