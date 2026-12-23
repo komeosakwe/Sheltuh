@@ -1,6 +1,6 @@
 import Stripe from "stripe";
 import { expect, vi } from "vitest";
-import type { Caller } from "@/lib/server/auth";
+import { AuthUnavailableError, type Caller } from "@/lib/server/auth";
 import { AuthAdminError, type AuthAdmin } from "@/lib/server/auth-admin";
 import { ClipStorageError, type ClipStorage } from "@/lib/server/clip-storage";
 import type { Db } from "@/lib/server/db";
@@ -624,6 +624,8 @@ export class TestApi {
   eventReminderFromHour = 0;
   /** How many times a handler marked the public event pages stale (Deps.revalidateEventPages). */
   eventPageRevalidations = 0;
+  /** Supabase Auth can't be reached: no token can be checked. */
+  authDown = false;
   private readonly callers = new Map<string, Caller>();
 
   constructor(readonly db: Db) {
@@ -633,7 +635,11 @@ export class TestApi {
   get deps(): Deps {
     return {
       db: this.db,
-      verifyAccessToken: async (token) => this.callers.get(token) ?? null,
+      verifyAccessToken: async (token) => (this.authDown ? null : (this.callers.get(token) ?? null)),
+      checkAccessToken: async (token) => {
+        if (this.authDown) throw new AuthUnavailableError();
+        return this.callers.get(token) ?? null;
+      },
       stripe: () => this.stripe as unknown as Stripe,
       stripeWebhookSecret: () => WEBHOOK_SECRET,
       stripeConnectWebhookSecret: () => this.stripeConnectWebhookSecret,

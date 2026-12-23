@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import Stripe from "stripe";
 import { parseAdminNotifyEmails } from "./admin-review-email";
-import type { VerifyAccessToken } from "./auth";
+import { tokenChecks, type VerifyAccessToken } from "./auth";
 import { createAuthAdmin, type AuthAdmin } from "./auth-admin";
 import { createClipStorage, type ClipStorage } from "./clip-storage";
 import { createPostgresDb, type Db } from "./db";
@@ -27,7 +27,10 @@ import {
  */
 export interface Deps {
   db: Db;
+  /** The caller behind a token; null when it isn't valid, or couldn't be checked (./auth.ts tokenChecks). */
   verifyAccessToken: VerifyAccessToken;
+  /** As verifyAccessToken, but throws AuthUnavailableError when the token couldn't be checked. */
+  checkAccessToken: VerifyAccessToken;
   stripe(): Stripe;
   stripeWebhookSecret(): string;
   /** The signing secret of the endpoint for connected accounts' events (hosts' payout status); undefined when there isn't one. */
@@ -203,18 +206,7 @@ export function getDeps(): Deps {
 
   cached = {
     db,
-    // Asks Supabase Auth itself, so a signed-out or deleted user's token
-    // stops working immediately and admin promotion applies on the next request.
-    async verifyAccessToken(token) {
-      const { data, error } = await supabase.auth.getUser(token);
-      if (error || !data.user) return null;
-      return {
-        userId: data.user.id,
-        email: data.user.email,
-        emailVerified: Boolean(data.user.email_confirmed_at),
-        isAdmin: data.user.app_metadata?.role === "admin",
-      };
-    },
+    ...tokenChecks(supabase.auth),
     stripe() {
       stripe ??= new Stripe(requireEnv("STRIPE_SECRET_KEY"));
       return stripe;

@@ -982,13 +982,13 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
   // The attempt is bound to this client: a replay or retry from another client key is refused.
   const client = requestClientKey(req, deps);
   const peeked = await peekCheckoutAttempt(db, key, fingerprint, client.key);
-  const settled = peeked && (await answerFromAttempt(req, deps, peeked, client));
+  const settled = peeked && (await answerFromAttempt(req, deps, event, peeked, { key, fingerprint, client }));
   if (settled) return settled;
 
   // Free: tickets straight away for a member's own verified email, an emailed confirmation link for anyone else.
   if (isFree) {
     const attempt = hasIdempotencyKey(req) ? { key, fingerprint, client } : null;
-    return orTwinsAnswer(req, deps, attempt, async () => {
+    return orTwinsAnswer(req, deps, event, attempt, async () => {
       const freeEmail = parseBuyerEmail(body, true);
       await checkBuyerEmail(req, deps, freeEmail);
       await assertFreeTicketsPerOrder(deps, lineItems);
@@ -1705,7 +1705,7 @@ async function createSeatedCheckout(
   });
   const client = requestClientKey(req, deps);
   const peeked = await peekCheckoutAttempt(db, key, fingerprint, client.key);
-  const settled = peeked && (await answerFromAttempt(req, deps, peeked, client));
+  const settled = peeked && (await answerFromAttempt(req, deps, event, peeked, { key, fingerprint, client }));
   if (settled) return settled;
 
   // A retry's own earlier order may still hold these seats: not "taken" (begin_checkout_attempt reuses or releases it).
@@ -1725,7 +1725,7 @@ async function createSeatedCheckout(
   if (gone.length > 0) {
     // A duplicate of a request that held these seats since our first look (a double click): its answer, not "taken".
     const now = await peekCheckoutAttempt(db, key, fingerprint, client.key);
-    const answer = now && (await answerFromAttempt(req, deps, now, client));
+    const answer = now && (await answerFromAttempt(req, deps, event, now, { key, fingerprint, client }));
     if (answer) return answer;
     throw seatError(409, SEATS_TAKEN, "seats", { code: "seats_unavailable", seatIds: gone });
   }
@@ -1738,7 +1738,7 @@ async function createSeatedCheckout(
   if (totals.totalCents === 0) {
     const buyerEmail = parseBuyerEmail(body, true);
     const attempt = hasIdempotencyKey(req) ? { key, fingerprint, client } : null;
-    return orTwinsAnswer(req, deps, attempt, async () => {
+    return orTwinsAnswer(req, deps, event, attempt, async () => {
       await checkBuyerEmail(req, deps, buyerEmail);
       await assertFreeTicketsPerOrder(deps, lineItems);
       await assertAvailable(db, event.eventId, lineItems);

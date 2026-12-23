@@ -3638,6 +3638,7 @@ export interface CheckoutSeatsInput {
  *   many seat holds for the event (a seated checkout also has `hold_cap`). General admission has no event-wide
  *   refusal: past its threshold the server only alerts.
  * - `payment_provider_unavailable` (503): Stripe didn't answer; retry with the same key.
+ * - `auth_unavailable` (503, free only): the sign-in sent couldn't be checked; retry with the same key.
  */
 export type CheckoutErrorCode =
   | "checkout_in_progress"
@@ -3648,7 +3649,8 @@ export type CheckoutErrorCode =
   | "invalid_idempotency_key"
   | "client_rate_limited"
   | "rate_limited"
-  | "payment_provider_unavailable";
+  | "payment_provider_unavailable"
+  | "auth_unavailable";
 
 export interface SeatErrorDetails {
   /** A seat code, or (seated paid checkout) one of the attempt's own CheckoutErrorCode values. */

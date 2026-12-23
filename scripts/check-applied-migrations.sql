@@ -360,8 +360,11 @@ select version, file, coalesce(applied, false) as applied
     ('20261225000000', 'free_order_keys',
       exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'free_answer')
       and exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'member_id')
+      and exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'link_sent_at')
       and exists (select 1 from pg_constraint where conname = 'checkout_attempts_free')
       and exists (select 1 from fn where proname = 'place_free_order_once')
-      and exists (select 1 from fn where proname = 'request_free_order_once'))
+      and exists (select 1 from fn where proname = 'request_free_order_once')
+      and exists (select 1 from fn where proname = 'renew_free_order_link')
+      and exists (select 1 from fn where proname = 'claim_free_order_link'))
   ) as m(version, file, applied)
  order by version;

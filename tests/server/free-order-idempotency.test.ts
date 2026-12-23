@@ -90,6 +90,9 @@ async function emails() {
   return api.sendEmail.mock.calls.map(([message]) => message.subject);
 }
 
+/** What the browser gets: everything but the date header. */
+const seen = (res: Awaited<ReturnType<typeof post>>) => [res.status, res.body, Object.fromEntries(res.headers)];
+
 const linkTokens = () =>
   api.sendEmail.mock.calls.flatMap(([message]) => message.text.match(/\/checkout\/confirm#token=([A-Za-z0-9_-]+)/)?.[1] ?? []);
 
@@ -243,6 +246,12 @@ describe("a key never gives away someone's order", () => {
     for (const options of [{ token: stranger.token }, {}, { token: "not-a-real-token" }]) {
       const res = await post(basket(), options);
       expect([res.status, res.body.code]).toEqual([409, "checkout_other_client"]);
+      // Says what to do, and never blames the connection.
+      expect(res.body.error).toBe(
+        options.token === stranger.token
+          ? "This booking was started from another account. Start a new booking."
+          : "This booking was started while signed in. Sign in, then look in My tickets before booking again.",
+      );
       expect(res.headers.get("cache-control")).toBe("private, no-store");
       expect(JSON.stringify(res.body)).not.toContain(orderIdFromUrl(first.body.url));
       expect(res.body).not.toHaveProperty("url");
@@ -260,10 +269,151 @@ describe("a key never gives away someone's order", () => {
     const fresh = await post(basket(1, { buyerEmail: "new@example.com" }), { key: OTHER_KEY });
     const freshAgain = await post(basket(1, { buyerEmail: "new@example.com" }), { key: OTHER_KEY });
     expect(await orders()).toHaveLength(FREE_LIMITS.addressHourly.hits + 1);
-    const seen = (res: typeof limited) => [res.status, res.body, Object.fromEntries(res.headers)];
     expect(seen(limited)).toEqual(seen(fresh));
     expect(seen(limitedAgain)).toEqual(seen(freshAgain));
     expect(limitedAgain.headers.get("idempotent-replayed")).toBe("true");
+  });
+});
+
+describe("what is kept", () => {
+  it("a free row keeps no trace of the connection", async () => {
+    const { token } = await signedIn();
+    await post(basket(), { token, ip: "203.0.113.7" });
+    await post(basket(1, { buyerEmail: "new@example.com" }), { key: OTHER_KEY, ip: "203.0.113.7" });
+    expect(await api.db.query(`select client_key from private.checkout_attempts`)).toEqual([{ client_key: null }, { client_key: null }]);
+  });
+
+  it("one visitor's guest bookings write rows only up to their limit, links used up or not", async () => {
+    const limit = FREE_LIMITS.perClient[0].hits;
+    const results = [];
+    for (let i = 0; i < limit + 10; i++) results.push(await post(basket(), { key: crypto.randomUUID(), ip: "203.0.113.7" }));
+    expect(results.map((r) => r.status)).toEqual([...Array(limit).fill(202), ...Array(10).fill(429)]);
+    expect(await attempts()).toHaveLength(limit);
+    expect(await orders()).toHaveLength(FREE_LIMITS.addressHourly.hits);
+    // A repeat of a booking already made isn't another one.
+    const [{ idempotency_key: used }] = await attempts();
+    expect((await post(basket(), { key: used, ip: "203.0.113.7" })).status).toBe(202);
+  });
+});
+
+describe("a guest's link that was never sent", () => {
+  /** An api whose database commits the booking, then loses the connection before answering. */
+  function losingTheAnswer() {
+    let lose = true;
+    const db: TestApi["db"] = {
+      async query(text, params, options) {
+        const rows = await shared.query(text, params, options);
+        if (lose && text.includes("request_free_order_once")) {
+          lose = false;
+          throw Object.assign(new Error("write CONNECTION_CLOSED"), { code: "CONNECTION_CLOSED" });
+        }
+        return rows as never;
+      },
+    };
+    const shared = api.db;
+    return db;
+  }
+
+  it("the booking was kept but its answer lost: the same key sends the link, once", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const lossy = new TestApi(losingTheAnswer());
+    const failed = await lossy.call(createCheckout, { params: { eventId: event.eventId }, body: basket(2), headers: { "idempotency-key": KEY } });
+    expect(failed.status).toBe(500);
+    await lossy.runDeferred();
+    expect(lossy.sendEmail).not.toHaveBeenCalled();
+    expect(await orders()).toHaveLength(1);
+
+    const again = await post(basket(2));
+    expect([again.status, again.headers.get("idempotent-replayed")]).toEqual([202, "true"]);
+    expect(await emails()).toEqual(["Confirm your free tickets: Neon Static"]);
+    expect(api.sendEmail.mock.calls[0][0].to).toBe(EMAIL);
+    expect(api.sendEmail.mock.calls[0][0].text).toContain("2 × RSVP");
+    await post(basket(2));
+    expect(await emails()).toHaveLength(1);
+
+    expect((await api.call(confirmFreeOrder, { body: { token: linkTokens()[0] } })).status).toBe(200);
+    expect(await orders()).toMatchObject([{ status: "paid", tickets: 2 }]);
+    // Still one of the platform's links.
+    expect(await api.db.query(`select hits from private.platform_rate_limits where bucket = 'free_order_confirmations'`)).toEqual([{ hits: 1 }]);
+  });
+
+  it("the server stopped before sending it: the same key sends it, its 24 hours counted from then; seats listed", async () => {
+    const seatedOne = await seatedEvent(api, organiser, admin, {
+      tiers: [{ id: "free", name: "Free seat", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 1 }],
+      rows: [{ label: "A", tier: "free", seats: 6 }],
+      overrides: { title: "Free Recital" },
+    });
+    const body = { seats: { mapVersion: seatedOne.map.version, seatIds: ["A3"] }, buyerEmail: EMAIL };
+    await post(body, { on: seatedOne.event });
+    api.deferred.length = 0;
+    await api.db.query(`update public.orders set confirmation_expires_at = now() + interval '1 hour'`);
+    await post(body, { on: seatedOne.event });
+    expect(await emails()).toHaveLength(1);
+    expect(api.sendEmail.mock.calls[0][0].text).toContain("Seats: Stalls · Row A · Seat 3");
+    const [{ hours }] = await api.db.query<{ hours: number }>(
+      `select (extract(epoch from confirmation_expires_at - now()) / 3600)::float8 as hours from public.orders`,
+    );
+    expect(hours).toBeGreaterThan(23.9);
+    expect((await api.call(confirmFreeOrder, { body: { token: linkTokens()[0] } })).status).toBe(200);
+  });
+
+  it("a repeat while the first is about to send: one email, and its link works", async () => {
+    const first = await post(basket());
+    const again = await post(basket());
+    expect(again.body).toEqual(first.body);
+    expect(api.deferred.length).toBeGreaterThan(0);
+    // Whichever sends first.
+    api.deferred.reverse();
+    expect(await emails()).toHaveLength(1);
+    expect((await api.call(confirmFreeOrder, { body: { token: linkTokens()[0] } })).status).toBe(200);
+  });
+
+  it("repeats and sends all at once, again and again: always one email, and its link works", async () => {
+    for (let round = 0; round < 5; round++) {
+      const email = `fan${round}@example.com`;
+      const key = crypto.randomUUID();
+      const book = () => post(basket(1, { buyerEmail: email }), { key });
+      const sendAll = () => Promise.all(api.deferred.splice(0).map((task) => task()));
+      await book();
+      await Promise.all([sendAll(), book(), book(), book()]);
+      await Promise.all([sendAll(), book()]);
+      await sendAll();
+      const sent = api.sendEmail.mock.calls.filter(([message]) => message.to === email);
+      expect(sent).toHaveLength(1);
+      expect((await api.call(confirmFreeOrder, { body: { token: linkTokens().at(-1) } })).status).toBe(200);
+      await sendAll();
+    }
+  });
+
+  it("a link that was sent isn't sent again, nor its token replaced, even if it's repeated many times", async () => {
+    await post(basket());
+    expect(await emails()).toHaveLength(1);
+    for (let i = 0; i < 3; i++) await post(basket());
+    expect(await emails()).toHaveLength(1);
+    expect((await api.call(confirmFreeOrder, { body: { token: linkTokens()[0] } })).status).toBe(200);
+  });
+});
+
+describe("Supabase Auth can't be reached", () => {
+  it("a repeat with a token: 503, not \"signed out\"; the same key then still gets the order", async () => {
+    const { token } = await signedIn();
+    const first = await post(basket(), { token });
+    api.authDown = true;
+    const res = await post(basket(), { token });
+    expect([res.status, res.body.code]).toEqual([503, "auth_unavailable"]);
+    expect(res.headers.get("retry-after")).toBe("2");
+    expect(JSON.stringify(res.body)).not.toMatch(/ord_/);
+    api.authDown = false;
+    expect((await post(basket(), { token })).body).toEqual(first.body);
+    expect(await orders()).toHaveLength(1);
+  });
+
+  it("a first try with a token: 503 and nothing booked or emailed; without a token, guests still book", async () => {
+    const { token } = await signedIn();
+    api.authDown = true;
+    for (const key of [KEY, null]) expect((await post(basket(), { token, key })).status).toBe(503);
+    expect([await orders(), await emails()]).toEqual([[], []]);
+    expect((await post(basket())).status).toBe(202);
   });
 });
 
@@ -381,7 +531,9 @@ describe("a key used a while ago", () => {
     await post(basket(), { token });
     await post(basket(), { key: OTHER_KEY });
     await api.db.query(`update public.orders set status = 'refunded' where status = 'paid'`);
-    expect((await post(basket(), { token })).body.code).toBe("checkout_completed");
+    const refunded = await post(basket(), { token });
+    expect(refunded.body.code).toBe("checkout_completed");
+    expect(refunded.body.error).toBe("This booking was cancelled, so it has no tickets. Book again if you still want tickets.");
     await api.db.query(`update private.checkout_attempts set order_id = 'ord_' || repeat('0', 32) where free_answer = 'placed'`);
     expect((await post(basket(), { token })).body.code).toBe("checkout_expired");
     await api.db.query(`update private.checkout_attempts set session_expires_at = now() where free_answer = 'confirmation_sent'`);
@@ -448,7 +600,9 @@ describe("before 20261225000000_free_order_keys.sql is applied", () => {
     for (const sql of [
       `drop function private.place_free_order_once`,
       `drop function private.request_free_order_once`,
-      `alter table private.checkout_attempts drop constraint checkout_attempts_free, drop column free_answer, drop column member_id`,
+      `drop function if exists private.renew_free_order_link`,
+      `drop function if exists private.claim_free_order_link`,
+      `alter table private.checkout_attempts drop constraint checkout_attempts_free, drop column free_answer, drop column member_id, drop column if exists link_sent_at`,
     ])
       await old.db.query(sql);
   });

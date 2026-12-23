@@ -1,7 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
 import { MAX_FREE_TICKETS_PER_ORDER } from "@/lib/api/types";
-import type { Caller } from "../auth";
-import { peekCheckoutAttempt, replayAccessSecret, settledAttemptResponse, type PeekedAttempt, type RequestClient } from "../checkout-attempts";
+import { AuthUnavailableError, type Caller } from "../auth";
+import {
+  CHECKOUT_ATTEMPT,
+  peekCheckoutAttempt,
+  replayAccessSecret,
+  settledAttemptResponse,
+  type PeekedAttempt,
+  type RequestClient,
+} from "../checkout-attempts";
 import { pgConstraint, pgErrorCode, PG_UNDEFINED_FUNCTION, PG_UNIQUE_VIOLATION, type Db } from "../db";
 import { overClientLimits } from "../client-limits";
 import type { Deps } from "../deps";
@@ -54,6 +61,8 @@ export const FREE_LIMITS = {
 /** 32 random bytes, base64url: 43 characters. */
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
+const newLinkToken = () => randomBytes(32).toString("base64url");
+
 const hashToken = (token: string) => createHash("sha256").update(token, "utf8").digest("hex");
 
 function successUrl(deps: Deps, orderId: string) {
@@ -84,6 +93,29 @@ export async function optionalCaller(req: Request, deps: Deps): Promise<Caller |
   return token ? deps.verifyAccessToken(token) : null;
 }
 
+/**
+ * As optionalCaller, for a free checkout: 503 `auth_unavailable` when a token
+ * was sent but couldn't be checked (Supabase Auth is failing). Taken for a
+ * guest, a member would be refused their own order, or sent a link for a
+ * second one; a 503 keeps the client's key, so it can simply try again.
+ */
+async function checkoutCaller(req: Request, deps: Deps): Promise<Caller | null> {
+  const token = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token) return null;
+  try {
+    return await deps.checkAccessToken(token);
+  } catch (err) {
+    if (!(err instanceof AuthUnavailableError)) throw err;
+    throw new HttpError(
+      503,
+      "We couldn't check that you're signed in. Try again in a moment.",
+      undefined,
+      { code: "auth_unavailable" },
+      { "retry-after": String(CHECKOUT_ATTEMPT.retryAfterSeconds) },
+    );
+  }
+}
+
 export const FREE_PER_ORDER_LIMIT = `You can book up to ${FREE_LIMITS.perOrder} free tickets at a time.`;
 
 /**
@@ -111,6 +143,11 @@ export interface CheckoutKey {
   client: RequestClient;
 }
 
+const OTHER_ACCOUNT = "This booking was started from another account. Start a new booking.";
+/** Signed out since: their tickets are in My tickets (and their inbox), so booking again would be a second order. */
+const SIGNED_OUT = "This booking was started while signed in. Sign in, then look in My tickets before booking again.";
+const BOOKING_CANCELLED = "This booking was cancelled, so it has no tickets. Book again if you still want tickets.";
+
 const REPLAYED = { ...PRIVATE_NO_STORE, "idempotent-replayed": "true" };
 
 /** A guest's 202, the same whether a link was sent or the address already had its links for the hour. */
@@ -122,35 +159,62 @@ const CONFIRMATION_SENT: CheckoutResult = { status: "confirmation_sent", expires
  * tries), or undefined to go ahead (a paid attempt that may be retried).
  *
  * A free attempt answers as it did the first time (the same status and body,
- * `Idempotent-Replayed: true`), sending and counting nothing:
+ * `Idempotent-Replayed: true`), booking and counting nothing:
  * - a member's order only to the account that placed it: its URL holds the
  *   order id, which opens the order. Bound to the account, not the connection
  *   as a paid attempt is, so a phone moving from wifi to mobile data still
  *   gets its order. Anyone else: 409 `checkout_other_client`, nothing given
- *   out.
+ *   out; 503 when their token couldn't be checked (checkoutCaller).
  * - a guest's "check your email" to whoever sends the same key and basket
- *   (the email included): it names no order and says nothing about one.
+ *   (the email included): it names no order and says nothing about one. If
+ *   the link was never sent (the first request lost the database's answer, or
+ *   stopped), this one sends it (renewLink); the answer is the same.
  * Another basket is a 422 `idempotency_key_reused`; an order since refunded,
  * or gone, or a link since lapsed, is a 409 as for a paid checkout.
  */
 export async function answerFromAttempt(
   req: Request,
   deps: Deps,
+  event: EventRecord,
   attempt: PeekedAttempt,
-  client: RequestClient,
+  { key, client }: CheckoutKey,
 ): Promise<Response | undefined> {
   const settled = (state: string) => settledAttemptResponse({ ...attempt, state }, replayAccessSecret(deps, client));
   if (!attempt.free_answer) return settled(attempt.state);
   if (!attempt.same_basket) return settled("mismatch");
   if (attempt.free_answer === "confirmation_sent") {
-    return attempt.lapsed ? settled("expired") : Response.json(CONFIRMATION_SENT, { status: 202, headers: REPLAYED });
+    if (attempt.lapsed) return settled("expired");
+    // Fingerprints cover the event, so `event` is the booking's own.
+    if (attempt.link_unsent) await renewLink(deps, event, key);
+    return Response.json(CONFIRMATION_SENT, { status: 202, headers: REPLAYED });
   }
-  const caller = await optionalCaller(req, deps);
-  if (!caller || caller.userId !== attempt.member_id) return settled("other_client");
+  const caller = await checkoutCaller(req, deps);
+  if (!caller || caller.userId !== attempt.member_id) {
+    throw new HttpError(409, caller ? OTHER_ACCOUNT : SIGNED_OUT, undefined, { code: "checkout_other_client" });
+  }
   if (attempt.order_status === "paid" && attempt.order_id) {
     return Response.json({ url: successUrl(deps, attempt.order_id) } satisfies CheckoutResult, { status: 201, headers: REPLAYED });
   }
-  return settled(attempt.order_status === "refunded" ? "completed" : "expired");
+  if (attempt.order_status === "refunded") throw new HttpError(409, BOOKING_CANCELLED, undefined, { code: "checkout_completed" });
+  return settled("expired");
+}
+
+/** Sends a guest's link that was never sent, with a new token (nothing when another request got there first). */
+async function renewLink(deps: Deps, event: EventRecord, key: string) {
+  const token = newLinkToken();
+  const [order] = await deps.db.query<{ order_id: string | null; line_items: OrderLineItem[]; buyer_email: string; seat_ids: string[] | null }>(
+    `select order_id, line_items, buyer_email, seat_ids from private.renew_free_order_link($1::uuid, $2, $3::interval)`,
+    [key, hashToken(token), `${FREE_LIMITS.confirmHours} hours`],
+  );
+  if (!order?.order_id) return;
+  const labels = order.seat_ids
+    ? await deps.db.query<TicketSeat>(
+        `select s.section_label as section, s.row_label as "row", s.seat_label as seat, s.kind
+           from public.event_seats s where s.event_id = $1 and s.id = any($2::text[]) order by s.position`,
+        [event.eventId, order.seat_ids],
+      )
+    : undefined;
+  sendLinkSoon(deps, { orderId: order.order_id, event, lineItems: order.line_items, buyerEmail: order.buyer_email, labels, token, key });
 }
 
 /**
@@ -161,6 +225,7 @@ export async function answerFromAttempt(
 export async function orTwinsAnswer(
   req: Request,
   deps: Deps,
+  event: EventRecord,
   attempt: CheckoutKey | null,
   work: () => Promise<Response>,
 ): Promise<Response> {
@@ -169,16 +234,16 @@ export async function orTwinsAnswer(
   } catch (err) {
     if (!attempt || !(err instanceof HttpError) || err.statusCode !== 409) throw err;
     const twin = await peekCheckoutAttempt(deps.db, attempt.key, attempt.fingerprint, attempt.client.key);
-    const answer = twin && (await answerFromAttempt(req, deps, twin, attempt.client));
+    const answer = twin && (await answerFromAttempt(req, deps, event, twin, attempt));
     if (answer) return answer;
     throw err;
   }
 }
 
 /** The answer when the database found the key used already (`existing`). */
-async function existingAttemptAnswer(req: Request, deps: Deps, { key, fingerprint, client }: CheckoutKey): Promise<Response> {
-  const attempt = await peekCheckoutAttempt(deps.db, key, fingerprint, client.key);
-  const answer = attempt && (await answerFromAttempt(req, deps, attempt, client));
+async function existingAttemptAnswer(req: Request, deps: Deps, event: EventRecord, key: CheckoutKey): Promise<Response> {
+  const attempt = await peekCheckoutAttempt(deps.db, key.key, key.fingerprint, key.client.key);
+  const answer = attempt && (await answerFromAttempt(req, deps, event, attempt, key));
   if (answer) return answer;
   // A paid checkout that failed while its tickets became free: this key is done with.
   throw new HttpError(409, "This checkout has ended. Start a new checkout.", undefined, { code: "checkout_expired" });
@@ -214,12 +279,12 @@ async function freeKeysMissing(db: Db, err: unknown): Promise<boolean> {
 async function oncePerKey<T>(
   db: Db,
   attempt: CheckoutKey | null,
-  once: (keyParams: [key: string, fingerprint: string, clientKey: string | null]) => Promise<T>,
+  once: (keyParams: [key: string, fingerprint: string]) => Promise<T>,
   plain: () => Promise<T>,
 ): Promise<T> {
   if (!attempt) return plain();
   try {
-    return await once([attempt.key, attempt.fingerprint, attempt.client.key]);
+    return await once([attempt.key, attempt.fingerprint]);
   } catch (err) {
     if (!(await freeKeysMissing(db, err))) throw err;
     return plain();
@@ -254,7 +319,7 @@ const SEATS_GONE_AT_CONFIRM = "Some of your seats were booked by someone else be
 export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrderInput): Promise<Response> {
   const { event, lineItems, buyerEmail, buyerName, trackingCode, seats, attempt } = input;
   const orderId = `ord_${crypto.randomUUID().replace(/-/g, "")}`;
-  const caller = await optionalCaller(req, deps);
+  const caller = await checkoutCaller(req, deps);
   const isOwnVerifiedEmail =
     caller?.emailVerified === true && !!caller.email && caller.email.trim().toLowerCase() === buyerEmail.toLowerCase();
 
@@ -279,8 +344,8 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
         attempt,
         (keyParams) =>
           deps.db.query<{ result: string }>(
-            `select private.place_free_order_once($1::uuid, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10, $11, $12::text::jsonb,
-               $13, $14, $15::interval, $16::text[], $17) as result`,
+            `select private.place_free_order_once($1::uuid, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9, $10, $11::text::jsonb,
+               $12, $13, $14::interval, $15::text[], $16) as result`,
             [...keyParams, ...params, seats?.seatIds ?? null, buyerName],
           ),
         () =>
@@ -296,7 +361,7 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
       return row.result;
     });
     // Outside the switch, so `attempt` is known to be set (only a request with a key gets `existing`).
-    if (result === "existing" && attempt) return existingAttemptAnswer(req, deps, attempt);
+    if (result === "existing" && attempt) return existingAttemptAnswer(req, deps, event, attempt);
     switch (result) {
       case "paid":
         sendTicketEmailSoon(deps, orderId);
@@ -323,7 +388,9 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
     throw tooManyRequests(CLIENT_LIMIT, windowSeconds(over.window), undefined, { code: "client_rate_limited" });
   }
 
-  const token = randomBytes(32).toString("base64url");
+  const token = newLinkToken();
+  // The key, once the database has recorded the booking under it (it can't without the migration).
+  let recordedKey: string | null = null;
   const params = [
     orderId,
     event.eventId,
@@ -344,12 +411,15 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
   const [{ result }] = await oncePerKey(
     deps.db,
     attempt,
-    (keyParams) =>
-      deps.db.query<{ result: string }>(
-        `select private.request_free_order_once($1::uuid, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10, $11, $12::interval,
-           $13, $14::interval, $15, $16::interval, $17, $18::interval, $19::text[], $20) as result`,
+    async (keyParams) => {
+      const rows = await deps.db.query<{ result: string }>(
+        `select private.request_free_order_once($1::uuid, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9, $10, $11::interval,
+           $12, $13::interval, $14, $15::interval, $16, $17::interval, $18::text[], $19) as result`,
         [...keyParams, ...params, seats?.seatIds ?? null, buyerName],
-      ),
+      );
+      recordedKey = keyParams[0];
+      return rows;
+    },
     () =>
       deps.db.query<{ result: string }>(
         seats
@@ -360,7 +430,7 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
         [...params, ...(seats ? [seats.seatIds] : []), buyerName],
       ),
   );
-  if (result === "existing" && attempt) return existingAttemptAnswer(req, deps, attempt);
+  if (result === "existing" && attempt) return existingAttemptAnswer(req, deps, event, attempt);
   switch (result) {
     case "requested":
       break;
@@ -375,22 +445,59 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
       throw new Error(`Unexpected request_free_order result: ${result}`);
   }
 
-  // Sent after the response, so a real link's 202 takes as long as an address-limited one (no SMTP round
-  // trip to time). Nobody can confirm a link that never arrived: a failed send drops the order (it holds nothing).
-  const message = buildFreeConfirmationEmail(
-    buyerEmail,
-    event,
-    lineItems,
-    freeOrderConfirmLink(deps.siteUrl(), token),
-    FREE_LIMITS.confirmHours,
-    seats?.labels,
-  );
-  deps.defer(() => sendFreeConfirmation(deps, orderId, message, attempt));
+  sendLinkSoon(deps, { orderId, event, lineItems, buyerEmail, labels: seats?.labels, token, key: recordedKey });
   return Response.json(CONFIRMATION_SENT, { status: 202, headers: PRIVATE_NO_STORE });
 }
 
-/** A guest's confirmation link, after the response. Never throws: logged by short reference, never the address. */
-async function sendFreeConfirmation(deps: Deps, orderId: string, message: EmailMessage, attempt: CheckoutKey | null) {
+interface GuestLink {
+  orderId: string;
+  event: EventRecord;
+  lineItems: OrderLineItem[];
+  buyerEmail: string;
+  /** A seated booking's seats. */
+  labels: TicketSeat[] | undefined;
+  token: string;
+  /** The Idempotency-Key the booking is recorded under, if any. */
+  key: string | null;
+}
+
+/**
+ * Emails a guest's link after the response, so a real link's 202 takes as
+ * long as an address-limited one (no SMTP round trip to time). Nobody can
+ * confirm a link that never arrived: a failed send drops the order (it holds
+ * nothing).
+ */
+function sendLinkSoon(deps: Deps, { orderId, event, lineItems, buyerEmail, labels, token, key }: GuestLink) {
+  const link = freeOrderConfirmLink(deps.siteUrl(), token);
+  const message = buildFreeConfirmationEmail(buyerEmail, event, lineItems, link, FREE_LIMITS.confirmHours, labels);
+  deps.defer(() => sendFreeConfirmation(deps, orderId, message, key ? { key, tokenHash: hashToken(token) } : null));
+}
+
+/**
+ * A guest's confirmation link, after the response. Never throws: logged by
+ * short reference, never the address. With `claim` (a booking recorded under a
+ * key), only once private.claim_free_order_link says this token is the one to
+ * send: a repeat of the request may hold a newer one, or have sent it.
+ */
+async function sendFreeConfirmation(
+  deps: Deps,
+  orderId: string,
+  message: EmailMessage,
+  claim: { key: string; tokenHash: string } | null,
+) {
+  if (claim) {
+    try {
+      const [row] = await deps.db.query<{ mine: boolean }>(`select private.claim_free_order_link($1::uuid, $2) as mine`, [
+        claim.key,
+        claim.tokenHash,
+      ]);
+      if (!row.mine) return;
+    } catch (err) {
+      // Not sent, and not known to be claimed: a repeat with the same key sends it.
+      console.error(`Free order ${orderReference(orderId)} confirmation email not sent: its link couldn't be claimed (${pgErrorCode(err) ?? "unknown error"}).`);
+      return;
+    }
+  }
   try {
     await deps.sendEmail(message);
   } catch (err) {
@@ -403,7 +510,7 @@ async function sendFreeConfirmation(deps: Deps, orderId: string, message: EmailM
       await deps.db.query(
         `with dropped as (delete from public.orders where id = $1 and status = 'pending' returning id)
          delete from private.checkout_attempts a using dropped d where a.idempotency_key = $2::uuid and a.order_id = d.id`,
-        [orderId, attempt?.key ?? null],
+        [orderId, claim ? claim.key : null],
       );
     } catch {
       console.error(`Free order ${orderReference(orderId)} could not be dropped after its email failed.`);

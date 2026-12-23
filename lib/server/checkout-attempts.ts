@@ -258,6 +258,8 @@ export interface PeekedAttempt extends AttemptRow {
   same_basket: boolean;
   /** A guest's emailed link has lapsed. */
   lapsed: boolean;
+  /** A guest's booking whose link hasn't been sent: this request may send it (private.renew_free_order_link). */
+  link_unsent: boolean;
 }
 
 /**
@@ -266,7 +268,7 @@ export interface PeekedAttempt extends AttemptRow {
  * a replay isn't refused for seats its own order holds or tickets sold
  * since. Plain read; begin_checkout_attempt decides again under the row lock.
  *
- * free_answer and member_id are read through to_jsonb: they're null, not an
+ * free_answer, member_id and link_sent_at are read through to_jsonb: they're null, not an
  * error, before 20261225000000_free_order_keys.sql is applied, when every
  * attempt is a paid one.
  */
@@ -277,7 +279,9 @@ export async function peekCheckoutAttempt(db: Db, key: string, fingerprint: stri
             greatest(1, ceil(extract(epoch from a.lease_expires_at - now())))::integer as retry_after_seconds,
             (select o.status::text from public.orders o where o.id = a.order_id) as order_status,
             to_jsonb(a) ->> 'free_answer' as free_answer, to_jsonb(a) ->> 'member_id' as member_id,
-            a.fingerprint = $2 as same_basket, coalesce(a.session_expires_at <= now(), false) as lapsed
+            a.fingerprint = $2 as same_basket, coalesce(a.session_expires_at <= now(), false) as lapsed,
+            coalesce(to_jsonb(a) ->> 'free_answer' = 'confirmation_sent' and a.order_id is not null
+                     and to_jsonb(a) ->> 'link_sent_at' is null, false) as link_unsent
        from private.checkout_attempts a
       where a.idempotency_key = $1::uuid`,
     [key, fingerprint, clientKey],
