@@ -131,13 +131,16 @@ describe("event images", () => {
     const signedIn = await getRaw(draft.eventId, organiser.token, version);
     expect(signedIn.headers.get("cache-control")).toBe(EVENT_IMAGE_CACHE);
 
-    // Any other `v` (none, an old one, a guessed future one) still gets the
-    // current image, but for the browser only: never shared under a URL that
-    // could outlive a replacement.
+    // Any other `v` (none, an old one, a guessed future one) is sent to the
+    // current one, which the CDN can keep; the redirect itself isn't cached.
     expect(EVENT_IMAGE_UNVERSIONED_CACHE).toBe("private, max-age=3600");
     for (const v of [undefined, "", String(Number(version) - 1), String(Number(version) + 60), `${version}x`]) {
       const res = await getRaw(draft.eventId, undefined, v);
-      expect([v, res.status, res.headers.get("cache-control")]).toEqual([v, 200, EVENT_IMAGE_UNVERSIONED_CACHE]);
+      expect([v, res.status, res.headers.get("cache-control")]).toEqual([v, 307, "no-store"]);
+      expect((await res.arrayBuffer()).byteLength).toBe(0);
+      const target = new URL(res.headers.get("location")!);
+      expect(target.origin).toBe(new URL(SITE).origin);
+      expect(target.searchParams.getAll("v")).toEqual([version]);
     }
 
     // A matching If-None-Match: 304, no body, the same cache header and ETag
