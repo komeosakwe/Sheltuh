@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { MAX_FREE_TICKETS_PER_ORDER } from "@/lib/api/types";
 import type { Caller } from "../auth";
 import { pgConstraint, pgErrorCode, PG_UNIQUE_VIOLATION } from "../db";
-import { overClientLimits } from "../client-limits";
+import { overClientLimits, reachedClientLimit } from "../client-limits";
 import type { Deps } from "../deps";
 import type { EmailMessage } from "../email";
 import { redactForLog } from "../email-address";
@@ -38,15 +38,14 @@ export const FREE_LIMITS = {
   platformDaily: { hits: 400, window: "24 hours" },
   /**
    * Guest bookings per visitor (their keyed IP address, ../client-limits.ts),
-   * so one can't use up the platform's allowance for everyone else. Half the
-   * platform's hour and a third of its day: a group on one venue's or
-   * campus's Wi-Fi shares an address. Members booking with their own email
-   * aren't counted.
+   * so one can't use up the platform's whole day. A door is the case it must
+   * never stop: a queue on the venue's Wi-Fi, or on one phone network, is one
+   * address. So there's no hourly limit (the platform's own hour, everyone's,
+   * is reached first), and a day's is five of those hours in a row, more
+   * than one evening can use. Only bookings that were accepted count. Members
+   * booking with their own email aren't counted.
    */
-  perClient: [
-    { bucket: "free_guest_bookings", hits: 30, window: "1 hour" },
-    { bucket: "free_guest_bookings:day", hits: 130, window: "24 hours" },
-  ],
+  perClient: [{ bucket: "free_guest_bookings:day", hits: 300, window: "24 hours" }],
   confirmHours: 24,
 } as const;
 
@@ -180,7 +179,7 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
   }
 
   // The same answer whatever the address, so it says nothing about one.
-  const over = await overClientLimits(req, deps, FREE_LIMITS.perClient, "A guest free booking");
+  const over = await reachedClientLimit(req, deps, FREE_LIMITS.perClient, "A guest free booking");
   if (over) {
     throw tooManyRequests(CLIENT_LIMIT, windowSeconds(over.window), undefined, { code: "client_rate_limited" });
   }
@@ -212,6 +211,8 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
       buyerName,
     ],
   );
+  // Counted once it's answered as accepted, whichever way, so a refusal costs a shared connection nothing.
+  const countAccepted = () => overClientLimits(req, deps, FREE_LIMITS.perClient, "A guest free booking");
   const sent: CheckoutResult = { status: "confirmation_sent", expiresInHours: FREE_LIMITS.confirmHours };
   switch (result) {
     case "requested":
@@ -219,6 +220,7 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
     // The same answer as a sent link: whether an address has had links
     // recently is nobody else's business. Its owner already has 3 in their inbox.
     case "address_limited":
+      await countAccepted();
       return Response.json(sent, { status: 202, headers: PRIVATE_NO_STORE });
     case "platform_limited":
     case "platform_daily_limited":
@@ -226,6 +228,7 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
     default:
       throw new Error(`Unexpected request_free_order result: ${result}`);
   }
+  await countAccepted();
 
   // Sent after the response, so a real link's 202 takes as long as an address-limited one (no SMTP round
   // trip to time). Nobody can confirm a link that never arrived: a failed send drops the order (it holds nothing).
