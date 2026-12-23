@@ -1339,6 +1339,28 @@ async function refuseOtherMode(deps: Deps, event: Stripe.Event, action: "retry" 
 }
 
 /**
+ * An event of our own account signed with the connected accounts' secret:
+ * nothing is read or changed for it, the admins are told (at most one email
+ * an hour), and it's answered with an error so Stripe keeps delivering it
+ * until the endpoints are put right.
+ */
+async function refuseMisrouted(deps: Deps, event: Stripe.Event): Promise<never> {
+  await raiseOpsNotice(deps, "stripe-endpoint-mixed-up", "1 hour", {
+    title: "Stripe's webhook endpoints are mixed up",
+    lead: "An event about our own payments arrived signed for the connected accounts' endpoint. It isn't processed until that's fixed.",
+    facts: [`Event type: ${event.type}`],
+    todo: [
+      "In Stripe, Developers, Webhooks: the endpoint for connected accounts should listen to connected accounts only, the other to your account.",
+      "In Vercel, STRIPE_WEBHOOK_SECRET is your account's endpoint's signing secret and STRIPE_CONNECT_WEBHOOK_SECRET the connected accounts' one. Correct them and redeploy.",
+      "Stripe sends each event again for up to 3 days. Resend any still failing after that from Developers, Webhooks.",
+    ],
+    stripeEventId: event.id,
+    raisedAt: new Date(),
+  });
+  throw new HttpError(500, "This event can't be processed yet.");
+}
+
+/**
  * The event, when it's signed by our endpoint, or by the one for connected
  * accounts (its own signing secret, when there is one); else undefined.
  */
@@ -1383,10 +1405,12 @@ export const stripeWebhook: Handler = async (req, _params, deps) => {
   if (action !== "ok") return refuseOtherMode(deps, event, action, received);
 
   // A connected account's own event: only ever about that host's account, never one of our orders.
-  if (event.account || event.fromConnectEndpoint) {
-    if (event.type === "account.updated" && event.account) await syncConnectedAccount(deps, event.account);
+  if (event.account) {
+    if (event.type === "account.updated") await syncConnectedAccount(deps, event.account);
     return received;
   }
+  // One of ours, signed for the endpoint that only gets theirs: the endpoints or their secrets are set up wrongly.
+  if (event.fromConnectEndpoint) return refuseMisrouted(deps, event);
 
   // A refund's status changed: ours (metadata.orderId) or one made in the Stripe dashboard.
   if (event.type === "refund.updated" || event.type === "refund.failed" || event.type === "charge.refund.updated") {

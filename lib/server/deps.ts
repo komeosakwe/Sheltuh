@@ -220,7 +220,7 @@ export function getDeps(): Deps {
       return stripe;
     },
     stripeWebhookSecret: () => requireEnv("STRIPE_WEBHOOK_SECRET"),
-    stripeConnectWebhookSecret: () => process.env.STRIPE_CONNECT_WEBHOOK_SECRET || undefined,
+    stripeConnectWebhookSecret: () => process.env.STRIPE_CONNECT_WEBHOOK_SECRET?.trim() || undefined,
     // A literal process.env.NEXT_PUBLIC_… reference: Next inlines it at build time, so the server checks the
     // same value the browser's bundle was built with.
     stripePublishableKey: () => {
