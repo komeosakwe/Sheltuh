@@ -548,7 +548,7 @@ describe("GET /organisers/{organiserId}/profile", () => {
     expect(res.body.eventCount).toBe(45);
   });
 
-  it("reads the profile in three queries, however many events there are", async () => {
+  it("reads the profile in four queries, however many events there are", async () => {
     const organiser = await approvedOrganiser(api, admin);
     await publishedEvent(api, organiser, admin, { title: "Live" });
     let queries = 0;
@@ -560,7 +560,8 @@ describe("GET /organisers/{organiserId}/profile", () => {
     });
     const res = await counting.call(getPublicOrganiserProfile, { params: { organiserId: organiser.organiserId } });
     expect(res.status).toBe(200);
-    expect(queries).toBe(3);
+    // The profile, its upcoming events, its past ones, and the upcoming ones' other dates (lib/server/event-groups.ts).
+    expect(queries).toBe(4);
   });
 
   it("the public event routes carry the organiserId and name that link to the profile", async () => {

@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import BrandU from "@/components/brand/BrandU";
 import SceneEventRow from "@/components/SceneEventRow";
 import SceneMapFilterBar, { NEARBY_DISTANCE_ID, radiusLabel } from "@/components/SceneMapFilterBar";
@@ -21,6 +21,7 @@ import { listPublicEvents } from "@/lib/api/public-events";
 import { adaptPublicEvent } from "@/lib/live/adapt";
 import { getEventCategories, getUpcomingEvents } from "@/lib/data";
 import { startDateTimeLine } from "@/lib/event-card";
+import { onePerGroup, onePerPlace, sameGroup, samePlace } from "@/lib/event-group";
 import { useMapTileStyle } from "@/components/map/useMapTileStyle";
 import { useLocationModule } from "@/components/search/useLocationModule";
 import { findListedSuburb, resolveMapCoordinates, type SuburbLookup } from "@/lib/geo";
@@ -312,14 +313,25 @@ function SceneMapView({
 
   const now = useMemo(() => new Date(), []);
 
-  // The events the filters leave (before "Search this area" and the radius), soonest first.
-  const matching = useMemo(() => {
-    return events
+  // The events the filters leave (before "Search this area" and the radius), soonest first, dates of the same event
+  // at one place as one: four nights at a stadium are one pin, two cities two (lib/event-group.ts onePerPlace).
+  // `standIn`: for each date left out, the one shown for it.
+  const { matching, standIn } = useMemo(() => {
+    const passing = events
       .filter((event) => filters.category === "all" || event.category === filters.category)
       .filter((event) => matchesPricing(event, filters.pricing))
       .filter((event) => matchesTimeFilter(event, filters.time, now, filters.specificDate))
       .filter((event) => matchesSearch(event, filters.search))
       .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    const matching = onePerPlace(passing, now);
+    const shown = new Set(matching);
+    const standIn = new Map<string, string>();
+    for (const event of passing) {
+      if (shown.has(event)) continue;
+      const other = matching.find((candidate) => samePlace(candidate, event));
+      if (other) standIn.set(event.id, other.id);
+    }
+    return { matching, standIn };
   }, [events, filters, now]);
 
   const filtered = useMemo(() => {
@@ -393,20 +405,27 @@ function SceneMapView({
     () => (radiusKm === null ? { inside: ranked, outside: [], unplaced: [] } : splitByRadius(ranked, radiusKm)),
     [ranked, radiusKm],
   );
-  const listed = split.inside;
+  // The list has one row for an event, however many places it's in: its nearest (soonest without a place to measure
+  // from), a sold-out one giving way only within its state. Its places are each a pin on the map.
+  const listed = useMemo(
+    () => onePerGroup(split.inside, now, (entry) => entry.item, located ? (event) => event.state ?? "VIC" : undefined),
+    [split, now, located],
+  );
   // The map keeps soonest first (what decides which event leads a cluster).
   const mapEvents = useMemo(() => {
     if (radiusKm === null) return filtered;
-    const inside = new Set(listed.map((entry) => entry.item.id));
+    const inside = new Set(split.inside.map((entry) => entry.item.id));
     return filtered.filter((event) => inside.has(event.id));
-  }, [filtered, listed, radiusKm]);
+  }, [filtered, split, radiusKm]);
 
+  // An address can name a date another one now stands in for (its filters, or a sale, changed since).
+  const initialShown = initialSelected && (standIn.get(initialSelected) ?? initialSelected);
   // A selected event in the address that the radius would hide (a shared link to one far away):
   // show every distance instead, once, so the selection the link was for still shows.
   if (!selectionChecked && status === "loaded") {
     setSelectionChecked(true);
     // Far away, or with no position to measure (it can't be "near"): either way the radius hides it.
-    const far = [...split.outside, ...split.unplaced].some((entry) => entry.item.id === initialSelected);
+    const far = [...split.outside, ...split.unplaced].some((entry) => entry.item.id === initialShown);
     if (far) setRadius("all");
   }
 
@@ -438,8 +457,19 @@ function SceneMapView({
 
   // Derived rather than synced via effect: a selection that no longer
   // matches the active filters (or the radius) is simply treated as no selection.
-  const selectedEvent = mapEvents.find((event) => event.id === rawSelectedEventId) ?? null;
+  const shownSelectedId = rawSelectedEventId && (standIn.get(rawSelectedEventId) ?? rawSelectedEventId);
+  const selectedEvent = mapEvents.find((event) => event.id === shownSelectedId) ?? null;
   const selectedEventId = selectedEvent?.id ?? null;
+
+  /** The list's row for an event: its own, or its group's when that shows another place. */
+  const rowOf = useCallback(
+    (eventId: string): HTMLDivElement | undefined => {
+      const event = mapEvents.find((candidate) => candidate.id === eventId);
+      const row = listed.find(({ item }) => item.id === eventId) ?? listed.find(({ item }) => event && sameGroup(item, event));
+      return row && rowRefs.current.get(row.item.id);
+    },
+    [mapEvents, listed],
+  );
 
   // Keeps the URL in sync (via replace, so filter tweaks don't spam
   // history) so the back button from a details page returns here with
@@ -464,12 +494,12 @@ function SceneMapView({
   // that row into view once the list has rendered.
   useEffect(() => {
     if (hasRestoredScroll.current || !initialSelected || status !== "loaded" || progress.visible) return;
-    const row = rowRefs.current.get(initialSelected);
+    const row = rowOf(standIn.get(initialSelected) ?? initialSelected);
     if (row) {
       row.scrollIntoView({ block: "center" });
       hasRestoredScroll.current = true;
     }
-  }, [initialSelected, status, listed, progress.visible]);
+  }, [initialSelected, standIn, rowOf, status, progress.visible]);
 
   // After each render: move focus the user asked for once its target is showing.
   useEffect(() => {
@@ -570,8 +600,14 @@ function SceneMapView({
   // Announced with the radius, so a wider one that still finds nothing is announced too.
   const noneNearStatus = `No events within ${radiusKm ?? ""} km${placeShown ? ` of ${placeShown}` : ""}${soFar}.`;
   // Further away: how many more there are outside the radius, and the nearest few places they're in.
-  const furtherCount = split.outside.length;
-  const furtherPlaces = nearestPlaceNames(split.outside, (event) => bareSuburb(event.suburb, event.state));
+  // An event listed for its date here isn't another one further away.
+  const further = onePerGroup(
+    split.outside.filter(({ item }) => !listed.some((entry) => sameGroup(entry.item, item))),
+    now,
+    (entry) => entry.item,
+  );
+  const furtherCount = further.length;
+  const furtherPlaces = nearestPlaceNames(further, (event) => bareSuburb(event.suburb, event.state));
 
   // Live, a radius can hold only a few of the events loaded so far: read on (once, MAP_PAGES_PER_LOAD
   // more pages at most) before saying so. More than that waits for Load more.
@@ -612,7 +648,7 @@ function SceneMapView({
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelectedEventId(eventId);
     setNearestOpenedId(null);
-    rowRefs.current.get(eventId)?.scrollIntoView({ block: "nearest" });
+    rowOf(eventId)?.scrollIntoView({ block: "nearest" });
   }
 
   // Dismiss removes the focused button with the card, so focus goes back to what opened it: the
