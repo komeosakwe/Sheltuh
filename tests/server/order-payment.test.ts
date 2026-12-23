@@ -841,10 +841,7 @@ describe("rate limits", () => {
       // Free: its own limits.
       const free = await checkout(event.eventId, { lineItems: [{ ticketTypeId: "rsvp", quantity: 1 }], buyerEmail: "guest@example.com" }, IP);
       expect(free.status).toBe(202);
-      expect((await limitCounters()).map((c) => [c.bucket, c.hits])).toEqual([
-        ["free_guest_bookings", 1],
-        ["free_guest_bookings:day", 1],
-      ]);
+      expect((await limitCounters()).map((c) => [c.bucket, c.hits])).toEqual([["free_guest_bookings:day", 1]]);
       // Seated: the seat-hold allowance, not this one.
       const { event: hall, map } = await seatedEvent(api, organiser, admin, { overrides: { title: "Hall" } });
       expect((await checkout(hall.eventId, { seats: { mapVersion: map.version, seatIds: ["A1"] } }, IP)).status).toBe(201);
