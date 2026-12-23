@@ -26,7 +26,7 @@ beforeEach(async () => {
   const organiser = await approvedOrganiser(api, admin);
   await enablePayouts(api, organiser.organiserId);
   const event = await publishedEvent(api, organiser, admin);
-  orderId = await insertOrder(api, event, organiser.organiserId);
+  orderId = await insertOrder(api, event, "buyer@example.com");
   await api.db.query(`update public.orders set stripe_payment_intent_id = 'pi_disputed' where id = $1`, [orderId]);
 });
 
