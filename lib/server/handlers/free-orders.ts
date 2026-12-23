@@ -249,6 +249,14 @@ async function existingAttemptAnswer(req: Request, deps: Deps, event: EventRecor
   throw new HttpError(409, "This checkout has ended. Start a new checkout.", undefined, { code: "checkout_expired" });
 }
 
+/** The functions the once-per-key calls below need, as 20261225000000_free_order_keys.sql makes them. Exported for its test. */
+export const FREE_KEY_FUNCTIONS = [
+  `private.place_free_order_once(uuid, text, text, uuid, uuid, text, jsonb, text, text, uuid, jsonb,
+     integer, integer, interval, text[], text)`,
+  `private.request_free_order_once(uuid, text, text, uuid, uuid, text, jsonb, text, text, text, interval,
+     integer, interval, integer, interval, integer, interval, text[], text)`,
+];
+
 /** Logged once per process while the database lacks the migration. */
 let keysMissingWarned = false;
 
@@ -257,8 +265,8 @@ async function freeKeysMissing(db: Db, err: unknown): Promise<boolean> {
   if (pgErrorCode(err) !== PG_UNDEFINED_FUNCTION) return false;
   try {
     const [row] = await db.query<{ missing: boolean }>(
-      `select not exists (select 1 from pg_proc p where p.pronamespace = to_regnamespace('private')
-                             and p.proname in ('place_free_order_once', 'request_free_order_once')) as missing`,
+      `select to_regprocedure($1::text) is null or to_regprocedure($2::text) is null as missing`,
+      FREE_KEY_FUNCTIONS,
     );
     if (row?.missing !== true) return false;
   } catch {
@@ -473,6 +481,27 @@ function sendLinkSoon(deps: Deps, { orderId, event, lineItems, buyerEmail, label
   deps.defer(() => sendFreeConfirmation(deps, orderId, message, key ? { key, tokenHash: hashToken(token) } : null));
 }
 
+/** How long to wait before each further try at claiming a link. */
+const CLAIM_RETRY_MS = [250, 1000, 2500];
+
+/**
+ * private.claim_free_order_link: whether this token's email is the one to
+ * send. An error is tried again: the guest has their "check your email", so
+ * nobody would ask for the link again. Trying again is safe even when the
+ * first try was made and only its answer lost.
+ */
+async function claimLink(db: Db, { key, tokenHash }: { key: string; tokenHash: string }): Promise<boolean> {
+  for (let tries = 0; ; tries++) {
+    try {
+      const [row] = await db.query<{ mine: boolean }>(`select private.claim_free_order_link($1::uuid, $2) as mine`, [key, tokenHash]);
+      return row.mine;
+    } catch (err) {
+      if (tries >= CLAIM_RETRY_MS.length) throw err;
+      await new Promise((resolve) => setTimeout(resolve, CLAIM_RETRY_MS[tries]));
+    }
+  }
+}
+
 /**
  * A guest's confirmation link, after the response. Never throws: logged by
  * short reference, never the address. With `claim` (a booking recorded under a
@@ -487,13 +516,9 @@ async function sendFreeConfirmation(
 ) {
   if (claim) {
     try {
-      const [row] = await deps.db.query<{ mine: boolean }>(`select private.claim_free_order_link($1::uuid, $2) as mine`, [
-        claim.key,
-        claim.tokenHash,
-      ]);
-      if (!row.mine) return;
+      if (!(await claimLink(deps.db, claim))) return;
     } catch (err) {
-      // Not sent, and not known to be claimed: a repeat with the same key sends it.
+      // Not sent. Unless a claim was made and its answer lost, a repeat with the same key still sends it.
       console.error(`Free order ${orderReference(orderId)} confirmation email not sent: its link couldn't be claimed (${pgErrorCode(err) ?? "unknown error"}).`);
       return;
     }

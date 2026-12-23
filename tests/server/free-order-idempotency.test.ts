@@ -1,6 +1,6 @@
 import postgres from "postgres";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { confirmFreeOrder, FREE_LIMITS } from "@/lib/server/handlers/free-orders";
+import { confirmFreeOrder, FREE_KEY_FUNCTIONS, FREE_LIMITS } from "@/lib/server/handlers/free-orders";
 import { createCheckout } from "@/lib/server/handlers/orders";
 import type { EventRecord, SeatMapRecord } from "@/lib/server/types";
 import { TestApi } from "./helpers/api";
@@ -385,6 +385,51 @@ describe("a guest's link that was never sent", () => {
     }
   });
 
+  /** The api over a database that fails the first `times` claims of a link, after running them (`ran`) or before. */
+  function failingClaims(times: number, ran: boolean) {
+    const shared = api.db;
+    let left = times;
+    return new TestApi({
+      async query(text, params, options) {
+        const claiming = text.includes("claim_free_order_link") && left > 0;
+        if (claiming) left -= 1;
+        const rows = claiming && !ran ? [] : await shared.query(text, params, options);
+        if (claiming) throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+        return rows as never;
+      },
+    });
+  }
+  const bookOn = (on: TestApi) =>
+    on.call(createCheckout, { params: { eventId: event.eventId }, body: basket(), headers: { "idempotency-key": KEY } });
+
+  it.each([
+    ["never reached the database", false],
+    ["was made, but its answer lost", true],
+  ])("a claim that %s is tried again: one email, and its link works", async (_how, ran) => {
+    const flaky = failingClaims(1, ran);
+    expect((await bookOn(flaky)).status).toBe(202);
+    await flaky.runDeferred();
+    expect(flaky.sendEmail).toHaveBeenCalledTimes(1);
+    await post(basket());
+    expect(await emails()).toEqual([]);
+    const [{ text }] = flaky.sendEmail.mock.calls[0];
+    const token = /#token=([\w-]+)/.exec(text)?.[1];
+    expect((await api.call(confirmFreeOrder, { body: { token } })).status).toBe(200);
+  });
+
+  it("claims that keep failing: logged without the address, nothing sent, and the same key can still send it", { timeout: 20_000 }, async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const down = failingClaims(Infinity, false);
+    await bookOn(down);
+    await down.runDeferred();
+    expect(down.sendEmail).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0])).toContain("ECONNRESET");
+    expect(String(error.mock.calls[0])).not.toContain(EMAIL);
+    await post(basket());
+    expect(await emails()).toHaveLength(1);
+  });
+
   it("a link that was sent isn't sent again, nor its token replaced, even if it's repeated many times", async () => {
     await post(basket());
     expect(await emails()).toHaveLength(1);
@@ -415,6 +460,12 @@ describe("Supabase Auth can't be reached", () => {
     expect([await orders(), await emails()]).toEqual([[], []]);
     expect((await post(basket())).status).toBe(202);
   });
+});
+
+it("the arguments the API looks for are the migration's own", async () => {
+  for (const signature of FREE_KEY_FUNCTIONS) {
+    expect(await api.db.query(`select to_regprocedure($1::text) is not null as found`, [signature])).toEqual([{ found: true }]);
+  }
 });
 
 describe("two at once", () => {
@@ -645,5 +696,18 @@ describe("before 20261225000000_free_order_keys.sql is applied", () => {
     expect(paid.status).toBe(201);
     const again = await post(basket(), { token });
     expect([again.status, again.body.url, again.headers.get("idempotent-replayed")]).toEqual([200, paid.body.url, "true"]);
+  });
+
+  it("functions of the same names with other arguments don't count as the migration", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const names = ["place_free_order_once", "request_free_order_once"];
+    for (const name of names) await old.db.query(`create function private.${name}(p_key uuid) returns text language sql as 'select null::text'`);
+    try {
+      const { token } = await signedIn();
+      expect((await post(basket(), { token })).status).toBe(201);
+      expect((await post(basket())).status).toBe(202);
+    } finally {
+      for (const name of names) await old.db.query(`drop function private.${name}(uuid)`);
+    }
   });
 });

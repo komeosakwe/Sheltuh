@@ -37,15 +37,16 @@
 --     link was never sent (the booking was kept, but the request that made it
 --     lost the database's answer or stopped): puts a new token on the pending
 --     order, its 24 hours counted from now, and returns what the email needs.
---     No row when there is nothing to send. Nothing is counted: the booking
---     was, when it was made.
+--     One row of nulls when there is nothing to send. Nothing is counted: the
+--     booking was, when it was made.
 --   * private.claim_free_order_link: called with the token's hash just before
---     the email goes out. True, once, for the holder of the order's current
---     token; false when the link was sent already or another request has
---     renewed it. So however many requests hold a token, one email is sent,
---     and its token is the one that works. A request that stops between the
---     claim and the send leaves a link marked sent that wasn't: the price of
---     never sending two.
+--     the email goes out. True for the order's current token, and false for any
+--     other: a claimed link is never renewed, so that token stays the one. Each
+--     token is held by a single request, so however many requests there are,
+--     one email is sent, and its token is the one that works. That request can
+--     claim again when the database's answer was lost. One that stops between
+--     the claim and the send leaves a link marked sent that wasn't: the price
+--     of never sending two.
 --
 -- The four functions they call are not changed: a request without a key still
 -- calls those directly.
@@ -229,7 +230,7 @@ declare
   v_order_id text;
 begin
   select a.order_id into v_order_id from private.checkout_attempts a
-   where a.idempotency_key = p_key and a.free_answer = 'confirmation_sent' and a.link_sent_at is null
+   where a.idempotency_key = p_key and a.free_answer = 'confirmation_sent'
      for update;
   -- Its own statement, after the lock: it sees the token of a renewal it waited for.
   if v_order_id is null or not exists (
@@ -237,7 +238,8 @@ begin
      where o.id = v_order_id and o.status = 'pending' and o.confirmation_token_hash = p_token_hash) then
     return false;
   end if;
-  update private.checkout_attempts a set link_sent_at = now(), updated_at = now() where a.idempotency_key = p_key;
+  update private.checkout_attempts a set link_sent_at = coalesce(a.link_sent_at, now()), updated_at = now()
+   where a.idempotency_key = p_key;
   return true;
 end;
 $$;
