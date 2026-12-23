@@ -9,6 +9,7 @@ import { DotMotif } from "~/ui/Dots";
 import { AboutText } from "./AboutText";
 import { GOING_EMPTY_LABEL, GOING_YOU_LABEL, goingLabel, holdersGoingLabel, sayingGoingLabel } from "./card-labels";
 import { EventTags, stateTags } from "./CategoryTag";
+import { EventDates } from "./EventDates";
 import { EventImage } from "./EventImage";
 import { feedMetaLine } from "./figma-labels";
 import { GoingButton } from "./GoingButton";
@@ -31,6 +32,8 @@ interface Props {
   /** The account's own "I'm going" (App v8's Going button), when the page has one. */
   imGoing?: ImGoing;
   onHost: (organiserId: string) => void;
+  /** Another date of the same event, chosen from "Choose a date": its own page. */
+  onDate: (slug: string) => void;
   /** Save and Share (App v8 E1), at the right of the type and time. */
   actions?: ReactNode;
   /** A tap on who's going (its left side): "Are you going too?" (GoingPrompt), or sign in first. None once ended. */
@@ -44,12 +47,12 @@ interface Props {
 /**
  * The event page's content (App v8 E1, E2, G1), top to bottom as it's read: the photo (358 by 288 at a 390 width, radius 8, dimmed
  * with "You missed out" on it once it's over); then, 16 apart: the type's tag with Save and Share, over the two dots and the title in Bootzy,
- * over when and where (mono); the host row; who's going; About, four lines until More; Location. More also opens Good to
+ * over when and where (mono); "Choose a date" for an event with several (EventDates); the host row; who's going; About, four lines until More; Location. More also opens Good to
  * know (what the host wrote, and the refund terms). The tickets are in the action bar's sheet (E3), not on the page. The going row is always
  * there and never blank: the brand tiles (GoingTiles) and what can honestly be said (goingRowLines) on the left, the
  * Going button on the right.
  */
-export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, actions, onGoingRow, goingRowRef, missedOut = false }: Props) {
+export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onDate, actions, onGoingRow, goingRowRef, missedOut = false }: Props) {
   const large = useLargeText();
   const zone = eventZone(event.timeZone);
   const ended = hasEnded(event, now);
@@ -107,6 +110,7 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, act
             </AppText>
           ) : null}
         </View>
+        <EventDates event={event} now={now} onDate={onDate} />
         {hostId && hostName ? (
           <HostRow
             onEventPage

@@ -80,7 +80,7 @@ export function EventMap({ clusters, selectedId, focus, reducedMotion, showsUser
       }}
     >
       {clusters.map((cluster) => {
-        const selected = selectedId !== null && cluster.events.some((event) => event.id === selectedId);
+        const selected = selectedId !== null && cluster.places.some((event) => event.id === selectedId);
         return (
           <Marker
             key={`${cluster.key}:${cluster.events.length}:${selected ? "on" : "off"}`}

@@ -51,7 +51,7 @@ export function EventMap({ clusters, selectedId, focus, onRegion, onPressCluster
       })}
       {box.width > 0
         ? clusters.map((cluster) => {
-            const selected = selectedId !== null && cluster.events.some((event) => event.id === selectedId);
+            const selected = selectedId !== null && cluster.places.some((event) => event.id === selectedId);
             const size = pinBox(cluster, selected);
             const x = ((cluster.longitude - (region.longitude - region.longitudeDelta / 2)) / region.longitudeDelta) * box.width;
             const y = (((region.latitude + latSpan / 2) - cluster.latitude) / latSpan) * box.height;

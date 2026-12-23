@@ -4646,6 +4646,16 @@ The feed's "Load more" reads past pages that hold only other dates of what's
 shown (at most 10 a press). The demo's sample events are all one-offs, so
 nothing groups there.
 
+**In the phone app**: the same helpers (`mobile/shared-modules.json`), folded
+in `mobile/src/fan/useEventFeed.ts` for the map's feed and Search, in
+`search-groups.ts` for suggestions and in `HostSections.tsx` for a host's
+upcoming events. Sorted by distance, a sold-out date gives way only within its
+state. The map pins `onePerPlace`; a tapped pin's date leads the feed as the
+event's one card. Saved, tickets, past events and "Been to" stay by date. The
+feed reads past pages that hold only other dates (at most 4 a load, then Load
+more). `EventDates.tsx` is the event screen's "Choose a date"; each date opens
+its own screen, with no ticket choice carried over.
+
 ## Trending
 
 The home page's Trending section (`lib/server/handlers/trending.ts`,

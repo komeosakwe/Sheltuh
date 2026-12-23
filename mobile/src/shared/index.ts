@@ -142,6 +142,7 @@ export {
   formatAud,
   formatAudExact,
   formatDayTime,
+  formatDayWithYear,
   formatEventDateKey,
   formatEventDateShort,
   formatEventDateTimeRange,
@@ -154,7 +155,7 @@ export {
   zoneSuffix,
 } from "@/lib/format";
 export { localToUtcIso, PLATFORM_TIME_ZONE, zoneLabel } from "@/lib/time-zones";
-export { EVENT_CATEGORIES, type Coordinates, type EventCategory, type EventPoster, type PosterPattern, type SheltuhEvent, type TicketType } from "@/lib/types";
+export { EVENT_CATEGORIES, type Coordinates, type EventCategory, type EventGroupDate, type EventPoster, type PosterPattern, type SheltuhEvent, type TicketType } from "@/lib/types";
 export { adaptPublicEvent } from "@/lib/live/adapt";
 export { assignPoster } from "@/lib/live/assign-poster";
 export {
@@ -249,7 +250,8 @@ export {
   type QrSquare,
   type TicketQrSymbol,
 } from "@/lib/ticket-qr";
-export { eventPlaceName, venueLines } from "@/lib/place";
+export { cardTitle, datesLabel, onePerGroup, onePerPlace, sameGroup } from "@/lib/event-group";
+export { eventPlaceName, placeName, venueLines } from "@/lib/place";
 export { appleMapsHref, directionsHref, googlePlaceHref } from "@/lib/maps";
 export { distanceKm, MELBOURNE_DEFAULT_CENTER, resolveMapCoordinates } from "@/lib/geo";
 export { formatRuns, type TextRun } from "@/lib/formatted-text";

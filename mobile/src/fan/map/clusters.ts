@@ -1,4 +1,4 @@
-import { MELBOURNE_DEFAULT_CENTER, resolveMapCoordinates, type SheltuhEvent } from "~/shared";
+import { MELBOURNE_DEFAULT_CENTER, onePerGroup, resolveMapCoordinates, type SheltuhEvent } from "~/shared";
 
 /** A map region, as react-native-maps takes one: its centre and how many degrees it spans. */
 export interface MapRegion {
@@ -14,7 +14,10 @@ export interface EventCluster {
   key: string;
   latitude: number;
   longitude: number;
+  /** Its events, one for each: a pin that covers two of an event's places counts it once. */
   events: SheltuhEvent[];
+  /** Every place it covers (the feed's `places`: one for each event and place). */
+  places: SheltuhEvent[];
 }
 
 /** About how many pins fit across the map before they'd overlap (C1: 48pt posters on a 390pt map). */
@@ -47,12 +50,12 @@ export const START_REGION: MapRegion = {
  * The events grouped into pins for `region`: a grid anchored to the globe (so a pan never reshuffles them), each cell
  * about a sixth of the map's width; each pin sits at its events' average, in the feed's order.
  */
-export function clusterEvents(events: SheltuhEvent[], region: MapRegion): EventCluster[] {
+export function clusterEvents(places: SheltuhEvent[], region: MapRegion, now: Date = new Date()): EventCluster[] {
   const lngCell = Math.max(region.longitudeDelta, 1e-6) / PINS_ACROSS;
   // A degree of longitude is shorter than one of latitude away from the equator: square cells on screen.
   const latCell = lngCell * Math.cos((region.latitude * Math.PI) / 180);
   const cells = new Map<string, { event: SheltuhEvent; latitude: number; longitude: number }[]>();
-  for (const placed of placedEvents(events)) {
+  for (const placed of placedEvents(places)) {
     const id = `${Math.floor(placed.latitude / latCell)}:${Math.floor(placed.longitude / lngCell)}`;
     const cell = cells.get(id);
     if (cell) cell.push(placed);
@@ -62,7 +65,8 @@ export function clusterEvents(events: SheltuhEvent[], region: MapRegion): EventC
     key: members[0]?.event.id ?? "",
     latitude: members.reduce((sum, member) => sum + member.latitude, 0) / members.length,
     longitude: members.reduce((sum, member) => sum + member.longitude, 0) / members.length,
-    events: members.map((member) => member.event),
+    events: onePerGroup(members.map((member) => member.event), now),
+    places: members.map((member) => member.event),
   }));
 }
 

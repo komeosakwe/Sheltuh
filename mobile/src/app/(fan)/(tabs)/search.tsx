@@ -224,7 +224,7 @@ export default function SearchScreen() {
               <TypingSuggestions
                 term={term}
                 answered={suggestions.term === term}
-                groups={suggestionGroups(term, suggestions.events, recent.recent)}
+                groups={suggestionGroups(term, suggestions.events, recent.recent, now)}
                 busy={suggestions.busy}
                 error={suggestions.error}
                 filtersLine={activeFilterChips(filters).map((chip) => chip.label).join(" · ")}

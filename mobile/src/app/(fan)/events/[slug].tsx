@@ -179,6 +179,11 @@ export default function EventScreen() {
                 onGoingRow={!member.signedIn || imGoing.ask ? askGoing : undefined}
                 goingRowRef={goingRow}
                 missedOut={missedOut}
+                // Each date is an event of its own, on its own screen (so no ticket choice comes with it). Opened from
+                // that date: back to it.
+                onDate={(date) => {
+                  if (!backTo("events/[slug]", { slug: date })) router.push({ pathname: "/events/[slug]", params: { slug: date } });
+                }}
                 // Opened from this host's page: back to it, rather than another copy on top.
                 onHost={(organiserId) => {
                   if (!backTo("organisers/[organiserId]", { organiserId })) router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } });

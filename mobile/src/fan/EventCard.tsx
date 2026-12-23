@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { cardState, type SheltuhEvent } from "~/shared";
+import { cardState, cardTitle, datesLabel, type SheltuhEvent } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { figma, radius, space } from "~/theme/tokens";
@@ -47,7 +47,8 @@ export function cardWhere(event: Pick<SheltuhEvent, "venueName" | "suburb">): st
  * radius 8: "the one we made, the size of Latte's"), with the
  * words on its shaded foot: the mono "when" in capitals, the event's name in Bootzy (fDisplayS, two lines at most)
  * and the mono "venue, suburb"; the all-inclusive price (or Free, Sold out, Ended) in a black tag at the top right,
- * in orange mono. One link, one label. The host row above and the actions below are its siblings (FeedItem). At
+ * in orange mono; for an event with several dates (one card, under the name they share), "3 cities" or "5 dates" in
+ * another at the top left. One link, one label. The host row above and the actions below are its siblings (FeedItem). At
  * large text the words move under the photo, where they can grow without covering it.
  */
 export function EventCard({ event, imageUri, now, onPress }: Props) {
@@ -57,13 +58,14 @@ export function EventCard({ event, imageUri, now, onPress }: Props) {
   const price = cardPrice(event, now) ?? stateTags(event, now)[0] ?? null;
   const state = cardState(event, now);
   const where = cardWhere(event);
+  const dates = datesLabel(event, now);
   const words = (
     <>
       <AppText variant="fMonoRegular" numberOfLines={large ? 3 : 1} style={[styles.caps, { color: large ? palette.muted : ON_PHOTO.line }]}>
         {cardWhenCaps(event, now)}
       </AppText>
       <AppText variant="fDisplayS" numberOfLines={large ? 4 : 2} maxFontSizeMultiplier={1.5} style={{ color: large ? palette.foreground : ON_PHOTO.name }}>
-        {event.title}
+        {cardTitle(event)}
       </AppText>
       {where ? (
         <AppText variant="fMonoRegular" numberOfLines={large ? 3 : 1} style={{ color: large ? palette.muted : ON_PHOTO.line }}>
@@ -91,9 +93,16 @@ export function EventCard({ event, imageUri, now, onPress }: Props) {
         )}
         {/* Over every shade, so none dims it. */}
         {price ? (
-          <View testID="card-price" style={styles.priceTag}>
+          <View testID="card-price" style={[styles.tag, styles.priceTag]}>
             <AppText variant="fMono" style={{ color: factColor(fanLook, palette) }}>
               {price}
+            </AppText>
+          </View>
+        ) : null}
+        {dates ? (
+          <View testID="card-dates" style={[styles.tag, styles.datesTag]}>
+            <AppText variant="fMono" style={{ color: ON_PHOTO.name }}>
+              {dates}
             </AppText>
           </View>
         ) : null}
@@ -125,10 +134,11 @@ const styles = StyleSheet.create({
   card: { rowGap: space(1) },
   photo: { borderRadius: radius.control, overflow: "hidden" },
   topShade: { position: "absolute", left: 0, right: 0, top: 0, height: "25%" },
-  priceTag: {
+  priceTag: { right: space(1.5) },
+  datesTag: { left: space(1.5) },
+  tag: {
     position: "absolute",
     top: space(1.5),
-    right: space(1.5),
     backgroundColor: "#000000",
     borderRadius: 4,
     paddingHorizontal: space(1),

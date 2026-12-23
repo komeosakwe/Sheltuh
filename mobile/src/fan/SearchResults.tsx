@@ -50,7 +50,8 @@ function settledMessage(state: FeedState, q: string, filtered: boolean): string 
 export function SearchResults({ api, q, filters, now, onClearFilters, onOpen, insetLeft, insetRight, listRef, bottomSpace }: Props) {
   const palette = usePalette();
   const { state, reload, loadMore } = useEventFeed(api, filters, q);
-  const events = state.status === "ready" ? state.events : [];
+  // One row for an event with several dates.
+  const events = state.status === "ready" ? state.cards : [];
   const refreshing = (state.status === "ready" || state.status === "empty") && state.refreshing;
   const refreshError = state.status === "ready" || state.status === "empty" ? state.refreshError : null;
   const filtered = hasFilters(filters);

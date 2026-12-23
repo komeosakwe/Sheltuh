@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiClient } from "~/api/client";
-import type { SheltuhEvent } from "~/shared";
+import { onePerGroup, onePerPlace, type SheltuhEvent } from "~/shared";
 import { eventCache } from "./event-cache";
-import { filterQuery, type EventFilters } from "./filters";
+import { filterQuery, needsHere, type EventFilters } from "./filters";
 import { isAbort, loadErrorMessage, NO_API_MESSAGE } from "./load-errors";
 import { loadEventPages, START, type PagedQuery, type PagerLoad, type PagerPosition } from "./paged-events";
 
@@ -17,7 +17,12 @@ export type FeedState =
   | { status: "empty"; refreshing: boolean; refreshError: string | null }
   | {
       status: "ready";
+      /** Every date read. */
       events: SheltuhEvent[];
+      /** The list's: one for an event with several dates (lib/event-group.ts), in the same order. */
+      cards: SheltuhEvent[];
+      /** The map's: one for each place an event is on at. */
+      places: SheltuhEvent[];
       refreshing: boolean;
       /** A pull to refresh failed: the list stays, with a notice. */
       refreshError: string | null;
@@ -37,6 +42,16 @@ export interface EventFeed {
 
 /** More of a list the phone puts in order: all of it sorted again, so a nearer event read later takes its place. */
 const inOrder = (events: SheltuhEvent[], query: PagedQuery) => (query.order ? events.sort(query.order) : events);
+
+/**
+ * Every date read, and the cards and pins they make, by the web's rules: a sold-out date gives way to the event's next
+ * one, but by distance never to one in another state (as the web's Nearby list). `at`: when they were read.
+ */
+function grouped(events: SheltuhEvent[], byDistance: boolean, at: number): Pick<Extract<FeedState, { status: "ready" }>, "events" | "cards" | "places"> {
+  const now = new Date(at);
+  const areaOf = byDistance ? (event: SheltuhEvent) => event.state ?? "VIC" : undefined;
+  return { events, cards: onePerGroup(events, now, (event) => event, areaOf), places: onePerPlace(events, now) };
+}
 
 const nextOf = (load: PagerLoad): FeedNext => (load.done ? "end" : load.capped ? "button" : "auto");
 
@@ -74,7 +89,7 @@ export function useEventFeed(api: ApiClient | null, filters: EventFilters, q = "
         setState(
           load.events.length === 0 && load.done
             ? { status: "empty", refreshing: false, refreshError: null }
-            : { status: "ready", events: load.events, refreshing: false, refreshError: null, next: nextOf(load), loadingMore: false, moreError: null },
+            : { status: "ready", ...grouped(load.events, needsHere(filters), startedAt), refreshing: false, refreshError: null, next: nextOf(load), loadingMore: false, moreError: null },
         );
       },
       (error: unknown) => {
@@ -119,7 +134,7 @@ export function useEventFeed(api: ApiClient | null, filters: EventFilters, q = "
         position.current = load.position;
         setState((previous) =>
           previous.status === "ready"
-            ? { ...previous, events: inOrder([...previous.events, ...load.events], from), next: nextOf(load), loadingMore: false }
+            ? { ...previous, ...grouped(inOrder([...previous.events, ...load.events], from), needsHere(filters), startedAt), next: nextOf(load), loadingMore: false }
             : previous,
         );
       },
@@ -128,7 +143,7 @@ export function useEventFeed(api: ApiClient | null, filters: EventFilters, q = "
         setState((previous) => (previous.status === "ready" ? { ...previous, loadingMore: false, moreError: loadErrorMessage(error) } : previous));
       },
     );
-  }, [api, state]);
+  }, [api, filters, state]);
 
   return { state: api ? state : { status: "error", message: NO_API_MESSAGE }, reload, loadMore };
 }

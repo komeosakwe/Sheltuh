@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import type { SheltuhEvent } from "~/shared";
+import { onePerGroup, type SheltuhEvent } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { brand, space, TARGET_MIN } from "~/theme/tokens";
@@ -40,10 +40,12 @@ interface Props {
 
 /**
  * The host page's links and events (docs/design/app-fan-b1.md §6.6, §9 #9), as FanLook.hostSections in scope says:
- * the Figma's tabs (Upcoming, Past, About), or the links then Upcoming and Past stacked.
+ * the Figma's tabs (Upcoming, Past, About), or the links then Upcoming and Past stacked. Upcoming has one row for an
+ * event with several dates, counted once; each past date keeps its own.
  */
-export function HostSections(props: Props) {
+export function HostSections({ upcoming, ...rest }: Props) {
   const look = useFanLook();
+  const props = { ...rest, upcoming: onePerGroup(upcoming, rest.now) };
   return look.hostSections === "tabs" ? <HostTabs {...props} /> : <HostStacked {...props} />;
 }
 

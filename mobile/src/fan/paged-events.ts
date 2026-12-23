@@ -8,8 +8,9 @@ import type { SheltuhEvent } from "~/shared";
  * loads: an event that ends moves later ones up (one is skipped, which a pull to refresh recovers), and one that is
  * published, or moved to start sooner, pushes them down (one is read again), so pages are de-duplicated by id.
  * With an on-device check (a When window, Under A$25), pages are bigger and one load reads on until it has a
- * page's worth of matches, the window is over, or MAX_PAGES_PER_LOAD pages have been read (then the screen offers
- * Load more rather than scrolling on by itself).
+ * page's worth of cards (the dates of one event share a card: lib/event-group.ts), the window is over, or MAX_PAGES_PER_LOAD pages have been read (then the screen offers
+ * Load more rather than scrolling on by itself). Without one, a page that holds only other dates of events already
+ * read adds no card, and a list that doesn't grow never asks for more: the load reads on past it, to the same limit.
  */
 
 export const PAGE_SIZE = 20;
@@ -38,9 +39,14 @@ export interface PagerPosition {
   cursor: string | null;
   /** Every event id read so far, matching or not. */
   seen: ReadonlySet<string>;
+  /** The cards read so far (cardKey), of matching events. */
+  cards: ReadonlySet<string>;
 }
 
-export const START: PagerPosition = { cursor: null, seen: new Set() };
+/** What makes a card its own: the event, or the group its dates share. */
+const cardKey = ({ id, group }: Pick<SheltuhEvent, "id" | "group">) => (group ? `group:${group.id}` : id);
+
+export const START: PagerPosition = { cursor: null, seen: new Set(), cards: new Set() };
 
 export interface PagerLoad {
   /** This load's matching events, new ones only, in order. */
@@ -50,7 +56,7 @@ export interface PagerLoad {
   position: PagerPosition;
   /** Nothing more to read. */
   done: boolean;
-  /** Stopped at MAX_PAGES_PER_LOAD with too few matches: offer Load more instead of reading on by itself. */
+  /** Stopped at MAX_PAGES_PER_LOAD with too few cards: offer Load more instead of reading on by itself. */
   capped: boolean;
 }
 
@@ -63,7 +69,10 @@ export async function loadEventPages(
 ): Promise<PagerLoad> {
   const checked = query.predicate !== undefined || query.windowEnd !== undefined || query.order !== undefined;
   const limit = checked ? CHECKED_PAGE_SIZE : PAGE_SIZE;
+  /** New cards that make a load. */
+  const wanted = checked ? PAGE_SIZE : 1;
   const seen = new Set(from.seen);
+  const cards = new Set(from.cards);
   const events: SheltuhEvent[] = [];
   const read: SheltuhEvent[] = [];
   let cursor = from.cursor;
@@ -82,12 +91,16 @@ export async function loadEventPages(
       }
       seen.add(event.id);
       read.push(event);
-      if (!query.predicate || query.predicate(event)) events.push(event);
+      if (query.predicate && !query.predicate(event)) continue;
+      events.push(event);
+      cards.add(cardKey(event));
     }
     cursor = page.nextCursor;
     if (cursor === null) done = true;
-    // Without an on-device check every event matches: one page per load (the list asks for the next as it scrolls).
-    if (!checked || (events.length >= PAGE_SIZE && !query.order)) break;
+    // Without an on-device check every event matches: one page with a new card per load (the list asks for the next as
+    // it scrolls).
+    if (!query.order && cards.size - from.cards.size >= wanted) break;
   }
-  return { events: query.order ? events.sort(query.order) : events, read, position: { cursor, seen }, done, capped: !done && checked && (events.length < PAGE_SIZE || query.order !== undefined) };
+  const short = cards.size - from.cards.size < wanted;
+  return { events: query.order ? events.sort(query.order) : events, read, position: { cursor, seen, cards }, done, capped: !done && (short || query.order !== undefined) };
 }

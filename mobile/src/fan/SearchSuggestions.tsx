@@ -2,7 +2,7 @@ import { Image } from "expo-image";
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import { Pressable, StyleSheet, View, type AccessibilityRole, type TextInstance } from "react-native";
 import type { ApiClient } from "~/api/client";
-import { initialsFor, type EventCategory, type SheltuhEvent } from "~/shared";
+import { cardTitle, initialsFor, type EventCategory, type SheltuhEvent } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
@@ -242,10 +242,10 @@ export function TypingSuggestions({ term, answered, groups, busy, error, filters
               <SuggestionRow
                 key={event.id}
                 role="link"
-                label={[event.title, line].filter(Boolean).join(", ")}
+                label={[cardTitle(event), line].filter(Boolean).join(", ")}
                 onPress={() => onEvent(event)}
                 leading={<EventImage event={event} uri={api?.assetUrl(event.imageUrl)} size={THUMB_SIZE} radius={thumbRadius(look, THUMB_SIZE)} />}
-                title={event.title}
+                title={cardTitle(event)}
                 titleLines={1}
                 sub={line}
                 subVariant="metaM"

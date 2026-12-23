@@ -1,8 +1,10 @@
 import {
   cardState,
+  cardTitle,
   cardWhenParts,
   cardWhereLabel,
   categoryLabel,
+  datesLabel,
   EXTERNAL_NO_PRICE_LABEL,
   formatCardPriceLabel,
   type SheltuhEvent,
@@ -63,17 +65,18 @@ export function sayingGoingLabel(count: number): string {
 }
 
 /**
- * A card's one label: "{title}, {when}, {where}, {price}, {state tags}, {category}", leaving out what's absent, then
+ * A card's one label: "{title}, {when}, {where}, {price}, {state tags}, {"3 cities"}, {category}", leaving out what's absent, then
  * "{n} going" when the feed item's action row shows a count (said here: the row's own count is hidden).
  */
 export function cardAccessibilityLabel(event: SheltuhEvent, now: Date): string {
   const going = feedGoingCount(event);
   return [
-    event.title,
+    cardTitle(event),
     cardWhen(event, now),
     cardWhereLabel(event),
     cardPrice(event, now),
     ...stateTags(event, now),
+    datesLabel(event, now),
     categoryLabel(event),
     going === null ? null : goingLabel(going),
   ]
@@ -81,8 +84,8 @@ export function cardAccessibilityLabel(event: SheltuhEvent, now: Date): string {
     .join(", ");
 }
 
-/** A row's label: "{title}, {when}, {where}, {price or status}". */
+/** A row's label: "{title}, {when}, {where}, {price or status}, {"3 cities"}". */
 export function rowAccessibilityLabel(event: SheltuhEvent, now: Date): string {
   const status = cardPrice(event, now) ?? stateTags(event, now).filter((tag) => tag !== "Reserved seating")[0] ?? null;
-  return [event.title, cardWhen(event, now), cardWhereLabel(event), status].filter(Boolean).join(", ");
+  return [cardTitle(event), cardWhen(event, now), cardWhereLabel(event), status, datesLabel(event, now)].filter(Boolean).join(", ");
 }

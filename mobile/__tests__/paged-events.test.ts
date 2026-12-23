@@ -64,6 +64,33 @@ describe("reading the feed page by page", () => {
     expect(queryOf(api.calls[MAX_PAGES_PER_LOAD]?.path ?? "").cursor).toBe(String(MAX_PAGES_PER_LOAD * 50));
   });
 
+  it("reads on past a page of only other dates of an event already read: the list, one card for them all, must grow", async () => {
+    const date = (n: number) => publicEvent(n, { group: { id: "tour", moreDates: 9 } });
+    const pages = [[date(1)], [date(2)], [date(3), publicEvent(4)], [publicEvent(5)]];
+    const api = fakeApi((path) => {
+      const at = Number(queryOf(path).cursor ?? 0);
+      return { items: pages[at], nextCursor: String(at + 1) };
+    });
+    const first = await loadEventPages(api, { params: {} }, START);
+    expect(api.calls).toHaveLength(1);
+    const next = await loadEventPages(api, { params: {} }, first.position);
+    expect(next.events.map((event) => event.id)).toEqual([eventId(2), eventId(3), eventId(4)]);
+    expect(api.calls).toHaveLength(3);
+    expect(next.capped).toBe(false);
+  });
+
+  it("offers Load more after 4 pages of one event's dates", async () => {
+    let page = 0;
+    const api = fakeApi(() => {
+      page += 1;
+      return { items: [publicEvent(page, { group: { id: "tour", moreDates: 9 } })], nextCursor: String(page) };
+    });
+    const first = await loadEventPages(api, { params: {} }, START);
+    const next = await loadEventPages(api, { params: {} }, first.position);
+    expect(api.calls).toHaveLength(1 + MAX_PAGES_PER_LOAD);
+    expect(next).toMatchObject({ done: false, capped: true });
+  });
+
   it("stops reading when its load is cancelled (the filters changed)", async () => {
     const controller = new AbortController();
     const api = fakeApi(() => {

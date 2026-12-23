@@ -18,7 +18,7 @@ import { useMember } from "~/fan/member/MemberProvider";
 import { SceneFilters } from "~/fan/SceneFilters";
 import { requestSearchFocus } from "~/fan/search-focus";
 import { useEventFeed, type FeedState } from "~/fan/useEventFeed";
-import type { SheltuhEvent } from "~/shared";
+import { sameGroup, type SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -121,19 +121,22 @@ export default function SceneScreen() {
   const [screenHeight, setScreenHeight] = useState(0);
   const [topBarBottom, setTopBarBottom] = useState(0);
 
-  const loaded = useMemo(() => (state.status === "ready" ? state.events : []), [state]);
+  // One card for an event with several dates, and a pin for each place it's on at.
+  const loaded = useMemo(() => (state.status === "ready" ? state.cards : []), [state]);
+  const places = useMemo(() => (state.status === "ready" ? state.places : []), [state]);
   // The first few cards' photos and host logos into the cache as soon as the feed arrives; the rest load as they near
   // the screen, so a long feed doesn't cost data for cards nobody scrolls to.
   useEffect(() => {
     if (api) prefetchImages(loaded.slice(0, PREFETCH_CARDS).flatMap((event) => [api.assetUrl(event.imageUrl), api.assetUrl(event.organiserLogoThumbUrl)]));
   }, [api, loaded]);
-  const clusters = useMemo(() => clusterEvents(loaded, region), [loaded, region]);
+  const clusters = useMemo(() => clusterEvents(places, region), [places, region]);
   // A tapped stack's events first (C5), then the rest of the feed.
   const events = useMemo(() => {
     if (!tapped) return loaded;
-    const first = new Set(tapped.events.map((event) => event.id));
-    return [...tapped.events.filter((event) => loaded.some((item) => item.id === event.id)), ...loaded.filter((event) => !first.has(event.id))];
-  }, [loaded, tapped]);
+    // The tapped place's date is the event's one card then, wherever the feed would have shown another.
+    const first = tapped.events.filter((event) => places.some((item) => item.id === event.id));
+    return [...first, ...loaded.filter((event) => !first.some((other) => other.id === event.id || sameGroup(other, event)))];
+  }, [loaded, places, tapped]);
   const refreshing = (state.status === "ready" || state.status === "empty") && state.refreshing;
   const refreshError = state.status === "ready" || state.status === "empty" ? state.refreshError : null;
   const filtersLine = otherFiltersLine(filters);
@@ -152,8 +155,8 @@ export default function SceneScreen() {
   const openStack = useCallback(
     (cluster: EventCluster) => {
       setTapped({ events: cluster.events });
-      // One event: nothing to open out, so the map stays where it is.
-      const around = cluster.events.length > 1 ? regionAround(cluster.events) : null;
+      // One place: nothing to open out, so the map stays where it is.
+      const around = cluster.places.length > 1 ? regionAround(cluster.places) : null;
       if (around) setFocus(around);
       setLocate((mode) => (mode === "atMe" ? "idle" : mode));
       setLocateNote(null);
