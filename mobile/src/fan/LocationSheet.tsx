@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { AccessibilityInfo, Linking, Platform, Pressable, StyleSheet, View, type PressableInstance } from "react-native";
 import { appleMapsHref, directionsHref, googlePlaceHref, venueLines, type SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
-import { radius, space } from "~/theme/tokens";
+import { figma, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { Icon, type IconName } from "~/ui/Icon";
@@ -46,38 +46,13 @@ export function venueLocation(event: SheltuhEvent, os: typeof Platform.OS = Plat
 }
 
 /**
- * The Location section (App v8 E1): "Location", a 120-tall map tile (the venue's pin on a plain drawing of streets,
- * not a live map: it opens the location sheet with every maps link), the venue over its address (mono), then Copy
- * address and Directions side by side (48, outline, 16 apart). Copy shows "Copied" for a moment; a failure is shown
- * and said under the buttons. Directions opens the maps directions link (the Maps app where it handles it).
+ * The Location section (App v8 E1): "Location", then a 120-tall map tile: the venue's pin over its name, on a plain
+ * drawing of streets (not a live map). It opens the location sheet: the address, Copy, and every maps link.
  */
 export function LocationCard({ location }: { location: VenueLocation }) {
   const palette = usePalette();
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const tile = useRef<PressableInstance>(null);
-  const fail = (message: string) => {
-    setError(message);
-    AccessibilityInfo.announceForAccessibility(message);
-  };
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  const copy = () => {
-    setError(null);
-    Clipboard.setStringAsync(location.copyText).then(
-      (done) => {
-        if (!done) return fail(COPY_FAILED_MESSAGE);
-        setCopied(true);
-        AccessibilityInfo.announceForAccessibility("Address copied");
-      },
-      () => fail(COPY_FAILED_MESSAGE),
-    );
-  };
-  const directions = location.directions;
   return (
     <View style={styles.section}>
       <AppText variant="fH4" accessibilityRole="header">
@@ -87,41 +62,18 @@ export function LocationCard({ location }: { location: VenueLocation }) {
         ref={tile}
         accessibilityRole="button"
         accessibilityLabel={`Map, ${location.copyText}`}
-        accessibilityHint="Opens location options"
+        accessibilityHint="Opens the address, directions and maps"
         onPress={() => setOpen(true)}
         style={({ pressed }) => [styles.map, pressed && { opacity: 0.8 }]}
       >
         <MapDrawing />
         <Icon name="scene" color={palette.foreground} />
-      </Pressable>
-      <View>
-        <AppText variant="fBodySStrong">{location.title}</AppText>
-        {location.address ? (
-          <AppText variant="fMono" tone="muted">
-            {location.address}
+        <View style={styles.venue}>
+          <AppText variant="fBodyS" numberOfLines={1}>
+            {location.title}
           </AppText>
-        ) : null}
-      </View>
-      <View style={styles.buttons}>
-        <Button paired variant="outline" icon={copied ? "check" : "copy"} label={copied ? "Copied" : "Copy address"} onPress={copy} />
-        {directions ? (
-          <Button
-            paired
-            variant="outline"
-            icon="map"
-            label="Directions"
-            onPress={() => {
-              setError(null);
-              Linking.openURL(directions).catch(() => fail(OPEN_MAP_FAILED_MESSAGE));
-            }}
-          />
-        ) : null}
-      </View>
-      {error ? (
-        <AppText variant="bodyS" tone="danger" accessibilityRole="alert">
-          {error}
-        </AppText>
-      ) : null}
+        </View>
+      </Pressable>
       <LocationSheet location={location} visible={open} onClose={() => setOpen(false)} returnFocusTo={tile} />
     </View>
   );
@@ -243,8 +195,9 @@ function SheetRow({ icon, label, onPress }: { icon: IconName; label: string; onP
 
 const styles = StyleSheet.create({
   section: { rowGap: space(2) },
-  map: { height: 120, borderRadius: radius.control, overflow: "hidden", backgroundColor: "#1a1a1a", alignItems: "center", justifyContent: "center" },
-  buttons: { flexDirection: "row", flexWrap: "wrap", gap: space(2) },
+  // E1: the pin 44 from the top, the name's label 8 under it.
+  map: { height: 120, rowGap: space(1), paddingTop: 20, borderRadius: radius.control, overflow: "hidden", backgroundColor: "#1a1a1a", alignItems: "center", justifyContent: "center" },
+  venue: { maxWidth: "90%", minHeight: 26, justifyContent: "center", paddingHorizontal: space(1), borderRadius: radius.control, backgroundColor: figma.raised },
   row: { minHeight: 56, flexDirection: "row", alignItems: "center", columnGap: space(2), borderBottomWidth: 1 },
   rowLabel: { flex: 1 },
   error: { marginTop: space(1.5) },

@@ -14,6 +14,9 @@ import { useReducedMotion } from "./useReducedMotion";
 /** Each tab route's icon (its label is the screen's `title`, said by `tabBarAccessibilityLabel` when it has one). */
 const ICONS: Record<string, IconName> = { index: "scene", search: "search", post: "post", saved: "saved", me: "me" };
 
+/** The open tab's icon, filled where App v8 fills it. */
+const OPEN_ICONS: Record<string, IconName> = { ...ICONS, index: "sceneFilled", saved: "savedFilled", me: "meFilled" };
+
 /** The tabs App v8 shows, in order: Map, Search, Saved and Me. Post isn't a tab (posting isn't in the MVP). */
 const SHOWN = new Set(["index", "search", "saved", "me"]);
 
@@ -89,7 +92,7 @@ export function tintAt(x: number, cell: number, at: number): number {
  * A floating tab's icon and name: grey, with an orange copy over it that shows as the square comes under the tab
  * (on the UI thread, with the square), so the colour changes on the touch, not when the next screen has rendered.
  */
-function TabFace({ icon, title, at, x, cell }: { icon: IconName; title: string; at: number; x: SharedValue<number>; cell: number }) {
+function TabFace({ icon, openIcon, title, at, x, cell }: { icon: IconName; openIcon: IconName; title: string; at: number; x: SharedValue<number>; cell: number }) {
   const orange = useAnimatedStyle(() => ({ opacity: tintAt(x.value, cell, at) }));
   return (
     <>
@@ -98,7 +101,7 @@ function TabFace({ icon, title, at, x, cell }: { icon: IconName; title: string; 
         {title}
       </Text>
       <Animated.View testID={`tab-tint-${at}`} style={[styles.tint, orange]} pointerEvents="none">
-        <Icon name={icon} color={brand.signal} />
+        <Icon name={openIcon} color={brand.signal} />
         <Text style={[type.fLabel, { color: brand.signal }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {title}
         </Text>
@@ -241,10 +244,10 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
                 floating ? (
                   <View testID={`tab-mark-${route.name}`} style={[styles.square, ((selected && !sliding) || (pressed && !selected && !sliding)) && { backgroundColor: figma.selected }]}>
                     {sliding ? (
-                      <TabFace icon={ICONS[route.name] ?? "scene"} title={title} at={at} x={x} cell={cell} />
+                      <TabFace icon={ICONS[route.name] ?? "scene"} openIcon={OPEN_ICONS[route.name] ?? "sceneFilled"} title={title} at={at} x={x} cell={cell} />
                     ) : (
                       <>
-                        <Icon name={ICONS[route.name] ?? "scene"} color={tint} />
+                        <Icon name={(selected ? OPEN_ICONS : ICONS)[route.name] ?? "scene"} color={tint} />
                         <Text style={[type.fLabel, { color: tint }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                           {title}
                         </Text>
@@ -261,6 +264,49 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
                   </View>
                 )
               }
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+/** The floating bar's tabs, for a page over them. */
+const TABS = [
+  { name: "index", title: "Map", href: "/" },
+  { name: "search", title: "Search", href: "/search" },
+  { name: "saved", title: "Saved", href: "/saved" },
+  { name: "me", title: "Me", href: "/me" },
+] as const;
+
+/**
+ * The same bar on a page over the tabs, where App v8 draws it (U1): Map marked, as the frame has it. It's only a way back: each name
+ * leaves the page for that tab, so these are links, and nothing here is "selected" to a screen reader.
+ */
+export function StackTabBar({ marked = "index", onOpen }: { marked?: (typeof TABS)[number]["name"]; onOpen: (href: (typeof TABS)[number]["href"]) => void }) {
+  const insets = useSafeAreaInsets();
+  const bottom = barBottom(insets.bottom);
+  return (
+    <View
+      testID="stack-tab-bar"
+      pointerEvents="box-none"
+      style={[styles.floatingStrip, { height: FADE_ABOVE + TAB_BAR_HEIGHT + bottom, paddingBottom: bottom, paddingLeft: insets.left + space(2), paddingRight: insets.right + space(2) }]}
+    >
+      <Fade />
+      <View style={[styles.row, styles.floatingBar]}>
+        {TABS.map((tab) => {
+          const tint = tab.name === marked ? brand.signal : dark.muted;
+          return (
+            <Pressable key={tab.name} accessibilityRole="link" accessibilityLabel={tab.title} onPress={() => onOpen(tab.href)} hitSlop={{ top: 8, bottom: 8 }} style={styles.floatingTab}>
+              {({ pressed }) => (
+                <View style={[styles.square, (tab.name === marked || pressed) && { backgroundColor: figma.selected }]}>
+                  <Icon name={(tab.name === marked ? OPEN_ICONS : ICONS)[tab.name] ?? "scene"} color={tint} />
+                  <Text style={[type.fLabel, { color: tint }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                    {tab.title}
+                  </Text>
+                </View>
+              )}
             </Pressable>
           );
         })}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
-import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, View, type HostInstance, type TextInstance } from "react-native";
+import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, View, type HostInstance } from "react-native";
 import { focusOn } from "./announce";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFanLook } from "~/theme/fan-look";
@@ -9,6 +9,7 @@ import { AppText } from "./AppText";
 import { Button } from "./Button";
 import { textActionLook } from "./fan-look";
 import { IconButton } from "./IconButton";
+import { stripBottom } from "./Screen";
 import { useReducedMotion } from "./useReducedMotion";
 
 /** Behind the sheet: App v8's `overlay/dim`. */
@@ -57,6 +58,18 @@ interface Props {
   oneButton?: boolean;
   /** Anything else under the content, centred (a location sheet's Close). */
   footer?: ReactNode;
+  /**
+   * App v8's menu sheets (F1b, H1, U3): the grabber, then the rows, with no title or close button drawn. The grabber
+   * is the sheet's heading for a screen reader (`title`), and the scrim, back and escape close it.
+   */
+  menu?: boolean;
+  /**
+   * `display`: the title in Bootzy with the action at its right edge (D1's Filters). `plain`: the title with the content
+   * right under it and no close button (E6). Default: the title, its line and the close button (E3).
+   */
+  head?: "display" | "plain";
+  /** The content's end is near: a list in the sheet reads its next page. */
+  onEndReached?: () => void;
   /** The control that opened it: screen-reader focus goes back to it on close. */
   returnFocusTo?: RefObject<HostInstance | null>;
   children: ReactNode;
@@ -78,7 +91,10 @@ export function Sheet({
   primary,
   oneButton = false,
   headerClose = true,
+  menu = false,
   footer,
+  head,
+  onEndReached,
   returnFocusTo,
   children,
 }: Props) {
@@ -90,7 +106,7 @@ export function Sheet({
   const headerAction = pair ? undefined : action;
   const actionLook = textActionLook(look, palette, palette.card);
   const insets = useSafeAreaInsets();
-  const titleRef = useRef<TextInstance>(null);
+  const titleRef = useRef<HostInstance | null>(null);
   const wasVisible = useRef(visible);
 
   useEffect(() => {
@@ -123,14 +139,28 @@ export function Sheet({
             onAccessibilityEscape={onClose}
             style={[
               styles.panel,
-              { backgroundColor: palette.card, borderColor: palette.surfaceBorder, paddingBottom: insets.bottom + space(2) },
+              { backgroundColor: palette.card, borderColor: palette.surfaceBorder, paddingBottom: menu || head ? stripBottom(insets.bottom) : insets.bottom + space(2) },
             ]}
           >
-            <View testID="sheet-grabber" style={[styles.grabber, { backgroundColor: look.sheet === "light" ? palette.surfaceBorder : figma.handle }]} />
+            <View
+              testID="sheet-grabber"
+              ref={menu ? titleRef : undefined}
+              accessible={menu}
+              accessibilityRole={menu ? "header" : undefined}
+              accessibilityLabel={menu ? title : undefined}
+              style={[styles.grabber, { backgroundColor: look.sheet === "light" ? palette.surfaceBorder : figma.handle }, menu && styles.menuGrabber]}
+            />
             {/* App v8's sheet header: the title, its line under it (mono, muted), and the close button centred beside both. */}
-            <View style={styles.header}>
+            {menu ? null : (
+            <View style={[styles.header, head === "display" && styles.displayHead, head === "plain" && styles.plainHead]}>
               <View style={styles.title}>
-                <AppText ref={titleRef} variant="fH3" accessibilityRole="header">
+                <AppText
+                  ref={(node) => {
+                    titleRef.current = node;
+                  }}
+                  variant={head === "display" ? "fTitleM" : "fH3"}
+                  accessibilityRole="header"
+                >
                   {title}
                 </AppText>
                 {subtitle ? (
@@ -144,17 +174,29 @@ export function Sheet({
                   accessibilityRole="button"
                   accessibilityLabel={headerAction.accessibilityLabel ?? headerAction.label}
                   onPress={headerAction.onPress}
-                  style={({ pressed }) => [styles.target, pressed && { backgroundColor: palette.hover }]}
+                  hitSlop={head === "display" ? { top: 12, bottom: 12, left: 12, right: 12 } : undefined}
+                  style={({ pressed }) => [head === "display" ? null : styles.target, pressed && { backgroundColor: palette.hover }]}
                 >
                   <AppText variant="fBodySStrong" style={[{ color: look.sheet === "light" ? actionLook.color : palette.foreground }, (actionLook.underline || look.sheet !== "light") && styles.underline]}>
                     {headerAction.label}
                   </AppText>
                 </Pressable>
-              ) : headerClose ? (
+              ) : headerClose && head !== "plain" ? (
                 <IconButton glass={32} icon="close" label="Close" onPress={onClose} />
               ) : null}
             </View>
-            <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            )}
+            <ScrollView style={styles.scroll} contentContainerStyle={menu ? undefined : [styles.content, head === "display" && styles.displayContent, head === "plain" && styles.plainContent]}
+              keyboardShouldPersistTaps="handled"
+              onScroll={
+                onEndReached
+                  ? ({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+                      if (contentOffset.y > 0 && contentOffset.y + layoutMeasurement.height > contentSize.height - 160) onEndReached();
+                    }
+                  : undefined
+              }
+              scrollEventThrottle={onEndReached ? 100 : undefined}
+            >
               {children}
               {primary ? (
                 pair ? (
@@ -206,8 +248,15 @@ const styles = StyleSheet.create({
   },
   // App v8 (E3): the handle 8 from the top, the header 20 under it.
   grabber: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, marginBottom: space(2) },
+  // F1b: the rows start 21 from the sheet's top.
+  menuGrabber: { marginBottom: space(1) },
   bottomBar: { borderTopWidth: 1, alignItems: "center", paddingTop: space(1), marginHorizontal: -space(2), marginTop: space(1) },
   header: { minHeight: TARGET_MIN, flexDirection: "row", alignItems: "center", columnGap: space(1) },
+  // D1: the title 28 from the sheet's top, 24 to the first group. E6: 37 from it, its line right under it.
+  displayHead: { minHeight: 29 },
+  displayContent: { paddingTop: space(3) },
+  plainHead: { minHeight: 24, marginTop: 9 },
+  plainContent: { paddingTop: 0, paddingBottom: 0, rowGap: space(2) },
   title: { flex: 1 },
   subtitle: { marginTop: space(1) },
   target: { minHeight: TARGET_MIN, minWidth: TARGET_MIN, justifyContent: "center", alignItems: "center", borderRadius: radius.control, paddingHorizontal: space(1) },

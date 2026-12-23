@@ -14,7 +14,7 @@ interface Props {
   onOpen: () => void;
   /** Any tap on the row's controls (the item clears its last error). */
   onAction?: () => void;
-  /** The event page's host row: "Host · {suburb}" and the outline S Follow. */
+  /** The event page's host row: the name alone, and the orange-outline S Follow. */
   onEventPage?: boolean;
 }
 
@@ -26,8 +26,8 @@ interface Props {
 export function HostRow({ organiserId, name, suburb, logoUri, onOpen, onAction, onEventPage = false }: Props) {
   const palette = usePalette();
   const large = useLargeText();
-  // The event page's row (App v8 `App / Host row`): "Host · Coburg North" under the name, and the S Follow button.
-  const place = onEventPage ? ["Host", suburb.trim()].filter(Boolean).join(" · ") : suburb.trim();
+  // The event page's row (App v8 `App / Host row`, E1) is the name alone, and the S Follow button.
+  const place = onEventPage ? "" : suburb.trim();
   return (
     <View style={[styles.row, large && styles.wrap]}>
       <Pressable

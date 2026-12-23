@@ -239,11 +239,22 @@ export const figma = {
   raised: "#303030",
   /** A sheet's drag handle on `raised` (`surface/inverse`). */
   handle: "#1c1b17",
+  /** A 1pt line on black or `raised` (`border/subtle`), and a row's mono badge. */
+  line: "#333333",
+  /** A logo's square on `raised` while there's no logo (S1). */
+  placeholder: "#3a3a3a",
+  /** The heart at a tile's foot (S1, U1). */
+  heart: "#a3a3a3",
+  /** An event's About on black (E1). */
+  soft: "#c9c9c9",
   /** Behind a sheet or dialog (`overlay/dim`). */
   dim: "rgba(0,0,0,0.72)",
   /** The tab bar's width at 390 (358) sits 16 from each edge; its radius. */
   barRadius: 16,
 } as const;
+
+/** Dark's colours with the raised grey behind them: App v8's pages on `surface/raised` (H9, H11, HO2). */
+export const raisedPage: Palette = { ...dark, background: figma.raised, surfaceBorder: figma.line };
 
 /**
  * The type styles the app uses, from the web's (docs/design-system.md, "Type"), in points. Every one scales with
@@ -300,6 +311,20 @@ export const type = {
   fDisplayS: { fontFamily: displayFont, fontSize: 30, lineHeight: 32, letterSpacing: -0.75 },
   /** App/Display 32 · Bootzy (36pt in App v8): the event page's title. 120% line height, -6% tracking. */
   fDisplay: { fontFamily: displayFont, fontSize: 36, lineHeight: 43, letterSpacing: -2.16 },
+  /** Bootzy: a screen's name in its header ("Privacy", "Report this event"): App v8's 38pt line, -6% tracking. */
+  fTitle: { fontFamily: displayFont, fontSize: 32, lineHeight: 38, letterSpacing: -1.92 },
+  /** Bootzy: a heading on a page ("What’s wrong?") and the username over a profile: App v8's 29pt line. */
+  fTitleM: { fontFamily: displayFont, fontSize: 24, lineHeight: 29, letterSpacing: -0.36 },
+  /** An event page's title (G1): the display size on a 34 line. */
+  fEventTitle: { fontFamily: displayFont, fontSize: 36, lineHeight: 34, letterSpacing: -2.16 },
+  /** The event page's "About" (E1): the same size, set tight on a 21 line. */
+  fTitleAbout: { fontFamily: displayFont, fontSize: 24, lineHeight: 21, letterSpacing: -1.44 },
+  /** Bootzy: a section's heading in running text ("New faces for your room"): App v8's 21pt line. */
+  fTitleS: { fontFamily: displayFont, fontSize: 16, lineHeight: 21, letterSpacing: -0.96 },
+  /** The host's name in an event tile's foot (S1). */
+  fBodyXS: { fontFamily: fonts.regular, fontSize: 10, lineHeight: 13, letterSpacing: -0.08 },
+  /** Mobile/H1: another member's name on their profile (U1). */
+  fH1: { fontFamily: fonts.bold, fontSize: 36, lineHeight: 44, letterSpacing: -0.27 },
   /** Mono/S Medium · app: dates, places, prices and counts. */
   fMono: { fontFamily: monoFonts.medium, fontSize: 12, lineHeight: 16 },
   /** Mono/S Regular: section labels ("Recent searches"). */

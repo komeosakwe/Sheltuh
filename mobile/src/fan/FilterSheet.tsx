@@ -5,7 +5,7 @@ import { space, type FanLook } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Sheet } from "~/ui/Sheet";
 import { filtersKey, NO_FILTERS, type EventFilters } from "./filters";
-import { AreaOptions, SceneOptions, SortOptions, WhenOptions } from "./FilterOptions";
+import { AreaOptions, SortOptions, TypeOptions, WhenOptions } from "./FilterOptions";
 import { PriceRange } from "./PriceRange";
 
 interface Props {
@@ -42,6 +42,7 @@ export function FilterSheet({ visible, filters, now, onApply, onClose, returnFoc
     <Sheet
       visible={visible}
       title="Filters"
+      head="display"
       onClose={() => (filtersKey(draft) === filtersKey(filters) ? onClose() : onApply(draft))}
       returnFocusTo={returnFocusTo}
       action={{
@@ -60,16 +61,11 @@ export function FilterSheet({ visible, filters, now, onApply, onClose, returnFoc
       <Section label="Area">
         <AreaOptions area={draft.area} onSelect={(change) => setDraft((current) => ({ ...current, ...change }))} />
       </Section>
-      <Section label="Price">
+      <Section label="Price" wide>
         <PriceRange value={draft.price} onChange={(price) => setDraft({ ...draft, price })} />
       </Section>
       <Section label="Type">
-        <SceneOptions
-          name="Type"
-          includeAny={false}
-          category={draft.category}
-          onSelect={(category) => setDraft({ ...draft, category: category === draft.category ? null : category })}
-        />
+        <TypeOptions category={draft.category} onSelect={(category) => setDraft({ ...draft, category })} />
       </Section>
       <Section label="Sort by">
         <SortOptions sort={draft.sort} onSelect={(change) => setDraft((current) => ({ ...current, ...change }))} />
@@ -85,9 +81,9 @@ const CLEAR = {
 } as const satisfies Record<FanLook["sheetFooter"], { label: string; accessibilityLabel: string; said: string }>;
 
 /** A section's label over its chips; the label is a heading, so a screen reader can move between sections. */
-function Section({ label, children }: { label: string; children: ReactNode }) {
+function Section({ label, wide = false, children }: { label: string; /** 16 to its content rather than 8 (Price). */ wide?: boolean; children: ReactNode }) {
   return (
-    <View style={styles.section}>
+    <View style={[styles.section, wide && styles.wide]}>
       <AppText variant="fBodySStrong" accessibilityRole="header">
         {label}
       </AppText>
@@ -98,4 +94,5 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 
 const styles = StyleSheet.create({
   section: { rowGap: space(1) },
+  wide: { rowGap: space(2) },
 });

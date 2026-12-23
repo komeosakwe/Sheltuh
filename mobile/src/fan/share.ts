@@ -42,6 +42,11 @@ export function hostShareContent(host: { organiserId: string; displayName: strin
   return content(`${host.displayName} on Sheltüh`, organiserPageLink(origin.replace(/\/+$/, ""), host.organiserId), os);
 }
 
+/** A member's own profile: "{name} on Sheltüh" and its page, which signed-in members can open while it's shown. */
+export function memberShareContent(member: { profileId: string; displayName: string }, origin: string, os: ShareOs = Platform.OS): ShareContent {
+  return content(`${member.displayName} on Sheltüh`, `${origin.replace(/\/+$/, "")}/members/${encodeURIComponent(member.profileId)}`, os);
+}
+
 /**
  * Opens the system share sheet. Resolves whether it was shared or dismissed; a sheet the system couldn't open
  * rejects, for the caller to say so.

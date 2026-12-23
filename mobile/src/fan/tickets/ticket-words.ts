@@ -18,6 +18,8 @@ export const SUPPORT_EMAIL = "support@sheltuh.com.au";
 export interface RowStatus {
   text: string;
   tone: "muted" | "foreground";
+  /** There's something of theirs in progress (a ticket waiting to be accepted): F1 sets the line in orange. */
+  action?: boolean;
 }
 
 function ticketsWord(n: number): string {
@@ -40,13 +42,12 @@ export function rowStatus(item: MyTicketItem): RowStatus {
     const sent = item.ticketCount;
     return { text: sent === 1 ? "Sent. This QR code no longer works." : `${sent} sent. These QR codes no longer work.`, tone: "foreground" };
   }
-  const onOffer = item.pendingCount > 0 ? ` · ${item.pendingCount} on offer` : "";
+  const onOffer = item.pendingCount > 0 ? ` · ${item.pendingCount} waiting` : "";
   if (item.checkedInCount > 0) {
     const checkedIn = item.checkedInCount >= item.heldCount ? "Checked in" : `Checked in · ${item.checkedInCount} of ${item.heldCount}`;
     return { text: checkedIn + onOffer, tone: "foreground" };
   }
-  const type = item.ticketTypeName ? ` · ${item.ticketTypeName}` : "";
-  return { text: ticketsWord(item.heldCount) + type + onOffer, tone: "muted" };
+  return { text: ticketsWord(item.heldCount) + onOffer, tone: "muted", ...(onOffer ? { action: true } : {}) };
 }
 
 /** A row's (or a ticket's) date line: the event's dates in its zone, or "No longer listed". */

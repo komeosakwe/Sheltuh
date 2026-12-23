@@ -8,7 +8,7 @@ import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
-import { hasEnded } from "~/shared";
+import { hasEnded, isOpenThisWeekend } from "~/shared";
 import { Chip } from "~/ui/Chip";
 import { topBarTop } from "~/ui/Screen";
 import { useTabBarSpace } from "~/ui/TabBar";
@@ -32,7 +32,7 @@ type Shelf = "upcoming" | "past" | "hosts";
  * Saved (App v8 S1): "Saved" over "Only you see this", the Coming up, Hosts and Past chips (each with its count once every
  * page is read), then the saved events as a two-column grid of event tiles (24 between rows, 16 between columns),
  * newest saved first; the Hosts chip lists the hosts followed instead (FollowedHosts, read when it's chosen, and
- * there even when the saved events couldn't be read). Each tile has its Save on the photo. Unsaving here flips the bookmark but keeps the row until the tab is left (it's read again on coming
+ * there even when the saved events couldn't be read). Each tile has its Save at its foot. Unsaving here flips the bookmark but keeps the row until the tab is left (it's read again on coming
  * back) or refreshed, so a mis-tap is undone by tapping again. Each page's events are marked saved (the saved ids
  * may be older, or not read yet), and the ids are read again each time the tab comes into view, so a row's
  * bookmark shows what's saved. Signed out: sign in or create an account.
@@ -97,23 +97,24 @@ export function SavedTab() {
     // S1: the header 8 under a 42 status bar: 2 under the top bar line (topBarTop).
     <View style={[styles.header, { paddingTop: topBarTop(insets.top) + 2 }]}>
       <View style={styles.title}>
-        <AppText variant="fH2" accessibilityRole="header" maxFontSizeMultiplier={1.6}>
+        <AppText variant="fDisplay" accessibilityRole="header" maxFontSizeMultiplier={1.4}>
           Saved
         </AppText>
         <AppText variant="fMono" tone="muted">
-          Only you see this
+          {savedLine(counted && shelf === "upcoming" ? upcoming.filter((item) => isOpenThisWeekend(item.event, now)).length : 0)}
         </AppText>
       </View>
       {chips ? (
         <View style={styles.shelves} accessibilityRole="radiogroup" accessibilityLabel="Show">
           <Chip
+            quiet
             kind="option"
             label={counted && upcoming.length > 0 ? `Coming up · ${upcoming.length}` : "Coming up"}
             selected={shelf === "upcoming"}
             onPress={() => setShelf("upcoming")}
           />
-          <Chip kind="option" label={hosts > 0 ? `Hosts · ${hosts}` : "Hosts"} selected={shelf === "hosts"} onPress={() => setShelf("hosts")} />
-          <Chip kind="option" label={counted && past.length > 0 ? `Past · ${past.length}` : "Past"} selected={shelf === "past"} onPress={() => setShelf("past")} />
+          <Chip quiet kind="option" label={hosts > 0 ? `Hosts · ${hosts}` : "Hosts"} selected={shelf === "hosts"} onPress={() => setShelf("hosts")} />
+          <Chip quiet kind="option" label={counted && past.length > 0 ? `Past · ${past.length}` : "Past"} selected={shelf === "past"} onPress={() => setShelf("past")} />
         </View>
       ) : null}
       {ready?.refreshError && shelf !== "hosts" ? <RefreshNotice onRetry={refresh} /> : null}
@@ -190,6 +191,12 @@ export function SavedTab() {
       }
     />
   );
+}
+
+/** The line under "Saved" (S1): "Only you see this · 3 of these are on this weekend", once every page is read. */
+export function savedLine(thisWeekend: number): string {
+  if (thisWeekend === 0) return "Only you see this";
+  return `Only you see this · ${thisWeekend} of these ${thisWeekend === 1 ? "is" : "are"} on this weekend`;
 }
 
 /** A signed-in account's list when it has no rows: loading, an error, an unconfirmed email, or nothing saved. */

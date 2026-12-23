@@ -40,7 +40,7 @@ export const POSTER_ASPECT = 1;
 const POSTER_MIN = 96;
 
 /**
- * One ticket's white plate (docs/design/app-fan-b4.md §5.10): its status ("Ready to scan", or on offer), the QR
+ * One ticket's white plate (docs/design/app-fan-b4.md §5.10): its status ("Ready to scan", or waiting to be accepted), the QR
  * (under a "Checked in" stamp once it's been), the holder and the backup code. Not one element: each part is read in
  * turn, and the code is selectable so a door can type it.
  */
@@ -55,7 +55,7 @@ export function TicketPass({ ticket, holderName, timeZone, now, width, card }: P
       {checkedIn ? null : ticket.offerTo !== undefined ? (
         <View style={styles.offer}>
           <AppText variant="label" style={styles.ink}>
-            {ticket.offerTo ? `On offer to ${ticket.offerTo}` : "On offer"}
+            {ticket.offerTo ? `Waiting for ${ticket.offerTo} to accept` : "Waiting for them to accept"}
           </AppText>
           <AppText variant="metaS" style={styles.lightMuted}>
             This QR works until they accept.
@@ -119,7 +119,7 @@ export function TicketPass({ ticket, holderName, timeZone, now, width, card }: P
   const posterFull = Math.round(width / POSTER_ASPECT);
   const posterHeight = card.room && paperHeight ? Math.max(POSTER_MIN, Math.min(posterFull, Math.floor(card.room - paperHeight))) : posterFull;
   const checkedInLine = ticket.checkedInAt !== null ? `Checked in ${formatMessageTime(ticket.checkedInAt, now, timeZone)}` : null;
-  const offerLine = !checkedIn && ticket.offerTo !== undefined ? (ticket.offerTo ? `On offer to ${ticket.offerTo}` : "On offer") : null;
+  const offerLine = !checkedIn && ticket.offerTo !== undefined ? "Waiting" : null;
   const seatLine = ticket.seat ? { text: formatSeatLine(ticket.seat), said: speakSeatLine(ticket.seat) } : null;
   const lines = [...card.lines, holderName ?? null, seatLine?.text ?? null, offerLine, checkedInLine].filter((line): line is string => Boolean(line));
   // The words are one stop for a screen reader; the seat is said in words there ("Row F, Seat 12"), not its dots.

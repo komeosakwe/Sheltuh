@@ -1,7 +1,7 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { AccessibilityInfo, Linking, View } from "react-native";
-import { MenuRow } from "~/fan/MenuRow";
+import { AccessibilityInfo, Linking } from "react-native";
+import { MenuRow, MenuRows } from "~/fan/MenuRow";
 import { useOpenLink } from "~/fan/open-link";
 import { SUPPORT_EMAIL } from "~/shared";
 import { AppText } from "~/ui/AppText";
@@ -26,11 +26,11 @@ export function HelpScreen() {
   const failed = mailFailed ? NO_MAIL_APP : error;
   return (
     <SettingsScreen title="Help">
-      <View>
-        <MenuRow title="Questions people ask" icon="help" onPress={() => open(siteUrl("/help"))} />
+      <MenuRows>
+        <MenuRow title="Questions people ask" icon="help" hint="Opens in the app" onPress={() => open(siteUrl("/help"))} />
         <MenuRow title="Contact Sheltüh" icon="mail" onPress={email} />
-        <MenuRow title="Terms and privacy policy" icon="privacy" onPress={() => router.push("/acknowledgements")} last />
-      </View>
+        <MenuRow title="Terms and privacy policy" icon="privacy" onPress={() => router.push("/acknowledgements")} />
+      </MenuRows>
       {failed ? (
         <AppText variant="fBodyS" tone="danger" selectable>
           {failed}

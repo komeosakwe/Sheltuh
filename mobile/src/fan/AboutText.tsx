@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { StyleSheet, Text, View, type TextStyle } from "react-native";
 import { usePalette } from "~/theme/palette";
-import { fonts, space } from "~/theme/tokens";
+import { figma, fonts, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { useOpenLink } from "./open-link";
 import { paragraphSegments, paragraphsOf, type TextSegment } from "./text-links";
@@ -21,19 +21,19 @@ function runStyle(segment: TextSegment): TextStyle {
 /**
  * A host's text (an event's About, a host's bio; docs/design/app-fan-b1.md §6.3 item 7): paragraphs 16 apart, with
  * the host's bold, italic and underline (the web's formatRuns), never parsed as anything but text. Its https
- * addresses are links that open in the in-app browser; anything else stays plain text. `muted`: the event page's
- * About in App v8 (16 regular, secondary).
+ * addresses are links that open in the in-app browser; anything else stays plain text. `soft`: the event page's
+ * About in App v8 (E1: 16 regular, light grey). `lines`: only its start, cut at that many lines of the first paragraph.
  */
-export function AboutText({ text, muted = false }: { text: string; muted?: boolean }) {
+export function AboutText({ text, soft = false, lines }: { text: string; soft?: boolean; lines?: number }) {
   const palette = usePalette();
   const { open, error } = useOpenLink();
   // Parsed once per text, not on every render (a failed link's message re-renders this).
   const paragraphs = useMemo(() => paragraphsOf(text).map(paragraphSegments), [text]);
   return (
     <View style={styles.column}>
-      {paragraphs.map((segments, index) => (
-        // `muted`: App v8's About (Body/M, secondary); links stay white.
-        <AppText key={index} variant={muted ? "fBodyM" : "body"} tone={muted ? "muted" : undefined}>
+      {(lines === undefined ? paragraphs : paragraphs.slice(0, 1)).map((segments, index) => (
+        // `soft`: links stay white.
+        <AppText key={index} variant={soft ? "fBodyM" : "body"} numberOfLines={lines} style={soft ? styles.soft : undefined}>
           {segments.map(({ href, ...segment }, at) =>
             href ? (
               <Text
@@ -64,5 +64,6 @@ export function AboutText({ text, muted = false }: { text: string; muted?: boole
 
 const styles = StyleSheet.create({
   column: { rowGap: space(2) },
+  soft: { color: figma.soft },
   link: { textDecorationLine: "underline", textDecorationStyle: "solid" },
 });

@@ -23,6 +23,7 @@ export function PriceRange({ value, onChange }: { value: PriceFilter; onChange: 
       <AppText variant="fBodySStrong" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {priceLabel(value) ?? "Any price"}
       </AppText>
+      <View style={styles.slider}>
       <RangeSlider
         count={PRICE_OPEN_STOP + 1}
         low={low}
@@ -32,11 +33,15 @@ export function PriceRange({ value, onChange }: { value: PriceFilter; onChange: 
         valueText={stopLabel}
         onChange={(range) => onChange({ minCents: priceAtStop(range.low) ?? 0, maxCents: priceAtStop(range.high) })}
       />
+      </View>
+      {/* Each stop's words under its place on the track (12 in at each end): the ends flush, the rest centred on it. */}
       <View style={styles.stops} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {stops.map((stop) => (
-          <AppText key={stop} variant="fMono" style={{ color: stop >= low && stop <= high && !(low === 0 && high === PRICE_OPEN_STOP) ? palette.foreground : palette.muted }}>
-            {stopLabel(stop)}
-          </AppText>
+          <View key={stop} style={[styles.stop, stop === 0 ? styles.first : stop === PRICE_OPEN_STOP ? styles.last : { left: `${(stop / PRICE_OPEN_STOP) * 100}%` }]}>
+            <AppText variant="fMono" style={{ color: stop >= low && stop <= high && !(low === 0 && high === PRICE_OPEN_STOP) ? palette.foreground : palette.muted }}>
+              {stopLabel(stop)}
+            </AppText>
+          </View>
         ))}
       </View>
     </View>
@@ -44,5 +49,9 @@ export function PriceRange({ value, onChange }: { value: PriceFilter; onChange: 
 }
 
 const styles = StyleSheet.create({
-  stops: { flexDirection: "row", justifyContent: "space-between", marginTop: -space(0.5) },
+  slider: { marginTop: -7, marginBottom: -3 },
+  stops: { height: space(3), marginHorizontal: 12 },
+  stop: { position: "absolute", width: 80, marginLeft: -40, alignItems: "center" },
+  first: { left: -12, marginLeft: 0, alignItems: "flex-start" },
+  last: { right: -12, marginLeft: 0, alignItems: "flex-end" },
 });

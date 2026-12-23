@@ -41,15 +41,16 @@ export function EventMenu({
     });
   };
   return (
-    <Sheet visible={visible} title="More" subtitle={event.title} onClose={close} returnFocusTo={returnFocusTo}>
+    <Sheet menu visible={visible} title={`More about ${event.title}`} onClose={close} returnFocusTo={returnFocusTo}>
       <View>
         {ended ? null : (
-          <MenuRow title="Add to calendar" detail="Opens the event’s calendar file" onPress={() => run(() => openInAppBrowser(calendarUrl(event.slug)), LINK_FAILED_MESSAGE)} />
+          <MenuRow title="Add to calendar" icon="calendar" role="button" hint="Opens the event’s calendar file" onPress={() => run(() => openInAppBrowser(calendarUrl(event.slug)), LINK_FAILED_MESSAGE)} />
         )}
         <MenuRow
           title="Report this event"
-          detail="Opens an email to Sheltüh"
-          last
+          icon="flag"
+          role="button"
+          hint="Opens an email to Sheltüh"
           onPress={() => run(() => Linking.openURL(reportEventHref(event.title, event.slug, siteUrl(""), SUPPORT_EMAIL)), REPORT_FAILED)}
         />
         {failed ? (

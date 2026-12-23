@@ -1,15 +1,9 @@
 import { ApiError } from "~/api/client";
 import { PERSON_NAME_MAX_LENGTH, SUPPORT_EMAIL, TICKET_TRANSFER_RULES, type CustomerOrder, type CustomerTicket, type TicketTransferErrorCode } from "~/shared";
 
-export interface SendFields {
-  name: string;
-  email: string;
-  senderName: string;
-}
-export type SendErrors = Partial<Record<keyof SendFields, string>>;
 
 /** What sending does (App v8 H11), with the server's own times (lib/ticket-transfer-rules.ts). */
-export const SEND_BODY = `They get an email to accept it. Once they accept, the ticket moves to their account and your copy of it stops working. If they don’t accept within ${TICKET_TRANSFER_RULES.pendingFor}, or by ${TICKET_TRANSFER_RULES.cutoffBeforeStart} before the event starts, it stays yours.`;
+export const SEND_BODY = `They get an email to accept it. Once they accept, the ticket moves to their account and your copy of it stops working. If they don’t accept within ${TICKET_TRANSFER_RULES.pendingFor}, it comes back to you.`;
 export const SENDING_CLOSED = `Tickets can be sent until ${TICKET_TRANSFER_RULES.cutoffBeforeStart} before the event starts.`;
 
 /** What each refusal says (the web's SEND_ERROR_MESSAGES). */
@@ -36,19 +30,22 @@ export function refusalText(error: unknown, fallback: string): string {
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const tooLong = (name: string) => Array.from(name).length > PERSON_NAME_MAX_LENGTH;
-
 /** What the phone can check before asking (the server has the rest). */
-export function sendErrors(fields: SendFields): SendErrors {
-  const errors: SendErrors = {};
-  const long = `Keep the name to ${PERSON_NAME_MAX_LENGTH} characters or fewer`;
-  if (!fields.name.trim()) errors.name = "Enter their name";
-  else if (tooLong(fields.name.trim())) errors.name = long;
-  if (!EMAIL.test(fields.email.trim())) errors.email = "Enter a valid email";
-  if (!fields.senderName.trim()) errors.senderName = "Enter your name";
-  else if (tooLong(fields.senderName.trim())) errors.senderName = long;
-  return errors;
+export const emailError = (email: string): string | undefined => (EMAIL.test(email.trim()) ? undefined : "Enter a valid email");
+
+/**
+ * A name for someone known only by their email: "sam.lee@gmail.com" is "Sam Lee". App v8's H11 asks for the email
+ * alone, but the API needs a name to greet them by; they give their own as they accept, and that one goes on the ticket.
+ */
+export function nameFromEmail(email: string): string {
+  const local = email.trim().split("@")[0] ?? "";
+  const words = (local.split("+")[0] ?? "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const name = words.map((word) => word.slice(0, 1).toUpperCase() + word.slice(1)).join(" ");
+  return Array.from(name || local).slice(0, PERSON_NAME_MAX_LENGTH).join("").trim();
 }
+
+/** H12's words: the sender is told by email when it's accepted (lib/server/ticket-transfer-email.ts). */
+export const sentBody = (first: string) => `We’ll tell you when ${first} accepts. Until then it shows “Waiting” in your wallet, and you can cancel the send.`;
 
 /** The order's ticket behind a pass, by its code (null: the order isn't read yet, or hasn't got it any more). */
 export function liveTicket(order: CustomerOrder | null, ticketCode: string | undefined): CustomerTicket | null {

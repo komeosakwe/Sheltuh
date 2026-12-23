@@ -58,8 +58,8 @@ export default function FanLayout() {
             <Stack.Screen name="settings/privacy" />
             <Stack.Screen name="settings/blocked" />
             <Stack.Screen name="settings/help" />
+            <Stack.Screen name="settings/password" />
             {/* Who's going, and the people on it. */}
-            <Stack.Screen name="going/[eventId]" />
             <Stack.Screen name="people/[profileId]" />
             <Stack.Screen name="people/report" />
             {/* A seated event's seat picker (the event page's Choose seats, or a link to the web's seat page). */}

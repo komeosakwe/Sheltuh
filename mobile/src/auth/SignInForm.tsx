@@ -4,7 +4,7 @@ import { emailError } from "~/shared";
 import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
-import { LegalNote } from "~/ui/LegalNote";
+import { LegalLine, LegalNote } from "~/ui/LegalNote";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
 import { space } from "~/theme/tokens";
@@ -153,7 +153,8 @@ export function SignInForm({ onForgotPassword, notice, onConfirmEmail, providers
         busy={busy}
         onPress={() => void submit()}
       />
-      {fanLogIn ? null : <LegalNote />}
+      {/* Terms and privacy are in reach of every form that collects details: A2's own line on A3, which draws none. */}
+      {fanLogIn ? <LegalLine lead="How we handle your details:" /> : <LegalNote />}
     </View>
   );
 }

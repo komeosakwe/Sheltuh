@@ -16,8 +16,8 @@ interface Props {
   /** A fixed square box in points (rows, suggestions). */
   size?: number;
   radius: number;
-  /** Sold out or ended: the image (only) at 0.6. */
-  dimmed?: boolean;
+  /** Sold out or ended: the image (only) at 0.6; `over`, an ended event's own page (G1), at 0.5. */
+  dimmed?: boolean | "over";
 }
 
 /**
@@ -48,7 +48,7 @@ export function EventImage({ event, uri, aspect, size, radius, dimmed = false }:
         { borderRadius: radius, backgroundColor: palette.surface },
       ]}
     >
-      <View style={[StyleSheet.absoluteFill, dimmed && styles.dimmed]}>
+      <View style={[StyleSheet.absoluteFill, dimmed && styles.dimmed, dimmed === "over" && styles.over]}>
         {showPhoto ? (
           <>
             {whole ? (
@@ -76,6 +76,7 @@ export function EventImage({ event, uri, aspect, size, radius, dimmed = false }:
 
 const styles = StyleSheet.create({
   box: { overflow: "hidden" },
+  over: { opacity: 0.5 },
   dimmed: { opacity: 0.6 },
   backdrop: { opacity: 0.6 },
 });

@@ -10,6 +10,11 @@ interface Props {
   value: boolean;
   onChange: (value: boolean) => void;
   disabled?: boolean;
+  /**
+   * A row on a settings page (App v8 F6, F7): 16 above and below, the title at Body/M Strong with its help right
+   * under it, a line at the bottom.
+   */
+  row?: boolean;
 }
 
 /** App v8's `App / Toggle`: 44 by 24, radius 6; on, orange with the dark knob at the right; off, #333 with it at the left. */
@@ -21,7 +26,7 @@ const KNOB = { size: 16, radius: 4, inset: 4 } as const;
  * it (Body/S, muted), the toggle at the right, centred on them. The whole row is the switch, so it's one 48pt target
  * that says its name, its help and whether it's on.
  */
-export function ToggleRow({ title, help, value, onChange, disabled = false }: Props) {
+export function ToggleRow({ title, help, value, onChange, disabled = false, row = false }: Props) {
   const palette = usePalette();
   return (
     <Pressable
@@ -31,10 +36,10 @@ export function ToggleRow({ title, help, value, onChange, disabled = false }: Pr
       accessibilityState={{ checked: value, disabled }}
       disabled={disabled}
       onPress={() => onChange(!value)}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed, disabled && styles.disabled]}
+      style={({ pressed }) => [styles.row, row && styles.settings, pressed && styles.pressed, disabled && styles.disabled]}
     >
-      <View style={styles.words}>
-        <AppText variant="fBodySStrong">{title}</AppText>
+      <View style={[styles.words, row && styles.together]}>
+        <AppText variant={row ? "fBodyMStrong" : "fBodySStrong"}>{title}</AppText>
         {help ? (
           <AppText variant="fBodyS" tone="muted">
             {help}
@@ -50,6 +55,8 @@ export function ToggleRow({ title, help, value, onChange, disabled = false }: Pr
 
 const styles = StyleSheet.create({
   row: { minHeight: TARGET_MIN, flexDirection: "row", alignItems: "center", columnGap: space(2) },
+  settings: { minHeight: 72, paddingVertical: space(2), borderBottomWidth: 1, borderBottomColor: figma.raised },
+  together: { rowGap: 0 },
   words: { flex: 1, rowGap: space(1) },
   track: { width: TRACK.width, height: TRACK.height, borderRadius: TRACK.radius, justifyContent: "center" },
   knob: { position: "absolute", width: KNOB.size, height: KNOB.size, borderRadius: KNOB.radius },

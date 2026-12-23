@@ -39,6 +39,8 @@ interface Props {
   accessibilityLabel?: string;
   hint?: string;
   disabled?: boolean;
+  /** App v8 S1's shelves: the chosen one looks like the others (a screen reader hears which). */
+  quiet?: boolean;
   ref?: Ref<PressableInstance>;
 }
 
@@ -48,11 +50,11 @@ interface Props {
  * with black words, or white with the two dots). Its label may wrap to 2 lines at large text; it never grows wider
  * than its row.
  */
-export function Chip({ label, onPress, selected = false, kind, accessibilityLabel, hint, disabled = false, ref }: Props) {
+export function Chip({ label, onPress, selected = false, kind, accessibilityLabel, hint, disabled = false, quiet = false, ref }: Props) {
   const palette = usePalette();
   const fanLook = useFanLook();
   const corners = chipRadius(fanLook);
-  const showSelected = kind === "remove" || (selected && kind !== "plain");
+  const showSelected = kind === "remove" || (selected && kind !== "plain" && !quiet);
   const role: AccessibilityRole = kind === "option" ? "radio" : "button";
   return (
     <Pressable
@@ -102,7 +104,7 @@ const CHIP_SLOP = { top: (TARGET_MIN - CHIP_HEIGHT) / 2, bottom: (TARGET_MIN - C
 const styles = StyleSheet.create({
   chip: {
     minHeight: CHIP_HEIGHT,
-    paddingHorizontal: space(1.5),
+    paddingHorizontal: 12.5,
     paddingVertical: space(0.5),
     borderWidth: 1,
     justifyContent: "center",

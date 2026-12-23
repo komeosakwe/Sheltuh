@@ -14,6 +14,7 @@ export type {
   AdminEventRecord,
   AustralianTimeZone,
   BlockInput,
+  AccountSummary,
   BlockRecord,
   CancelOrderResult,
   CheckInInput,

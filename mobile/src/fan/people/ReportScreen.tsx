@@ -4,14 +4,13 @@ import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
 import { ApiError } from "~/api/client";
 import { reportMember } from "~/api/people";
 import { useApiClient } from "~/api/useApiClient";
-import { SettingsScreen } from "~/fan/account/SettingsScreen";
+import { PageAction, SettingsScreen } from "~/fan/account/SettingsScreen";
 import type { ReportReason } from "~/shared";
-import { usePalette } from "~/theme/palette";
-import { brand, radius, space } from "~/theme/tokens";
+import { brand, figma, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
-import { Dots } from "~/ui/Dots";
 import { openSitePage, privacyUrl } from "~/ui/legal";
+import { ResultScreen } from "~/ui/ResultScreen";
 import { StateMessage } from "~/ui/StateMessage";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
@@ -27,13 +26,14 @@ export const REPORT_REASONS: readonly { value: ReportReason; label: string }[] =
 ];
 export const DETAILS_MAX = 1000;
 export const REASON_ERROR = "Choose a reason.";
+/** H10's words, for a person rather than an event's host. Reports are read by admins only (app/api/reports). */
+export const reportSentBody = (first: string) => `The Sheltüh team reviews every report within 2 days. ${first} won’t see your name.`;
 const REPORT_FAILED = "Couldn’t send your report. Try again.";
 
-/** Reporting a member (App v8 U3): a reason, anything to add, and what happens with it. */
+/** Reporting a member, from U3, on App v8's report page (H9: a reason and anything to add), then its "sent" (H10). */
 export function ReportScreen() {
   const api = useApiClient();
   const router = useRouter();
-  const palette = usePalette();
   const [subject] = useState(() => peopleStore.subject());
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [details, setDetails] = useState("");
@@ -56,7 +56,6 @@ export function ReportScreen() {
     reportMember(api, subject.target, { reason, ...(words ? { details: words } : {}) }).then(
       () => {
         setState("sent");
-        AccessibilityInfo.announceForAccessibility("Report sent");
       },
       (error: unknown) => {
         setState("form");
@@ -65,59 +64,61 @@ export function ReportScreen() {
     );
   };
 
+  // App v8 U3 uses the first name.
+  const first = subject ? subject.name.split(" ")[0] || subject.name : "";
+  if (subject && state === "sent") return <ResultScreen title="Thanks for telling us" body={reportSentBody(first)} action={{ label: "Done", onPress: back }} />;
+
   return (
-    <SettingsScreen title={subject ? `Report ${subject.name}` : "Report someone"} onBack={back} bare={state === "sent"}>
+    <SettingsScreen
+      raised
+      title={subject ? `Report ${first}` : "Report someone"}
+      subtitle={subject?.name}
+      onBack={back}
+      action={
+        subject ? (
+          <PageAction>
+            {failed ? (
+              <AppText variant="fBodyS" tone="danger">
+                {failed}
+              </AppText>
+            ) : null}
+            <Button hug variant="signal" label="Send report" busy={state === "sending"} busyLabel="Sending…" onPress={send} />
+          </PageAction>
+        ) : undefined
+      }
+    >
       {!subject ? (
         // Restored here after the app was closed: who it was about isn't kept.
         <StateMessage title="Start again from their profile" action={{ label: "Back", onPress: back }} />
-      ) : state === "sent" ? (
-        <View style={styles.sent}>
-          <View style={styles.dots}>
-            <Dots />
-          </View>
-          <AppText variant="fH3" accessibilityRole="header" style={styles.centre}>
-            Thanks for telling us
-          </AppText>
-          <AppText variant="fBodyS" tone="muted" style={styles.centre}>
-            Our team will take a look.
-          </AppText>
-          <View style={styles.done}>
-            <Button hug size="m" variant="signal" label="Done" onPress={back} />
-          </View>
-        </View>
       ) : (
         <View style={styles.form}>
-          <AppText variant="fBodyS" tone="muted">
-            {`We keep a copy of ${subject.name}’s profile with your report so our team can review it. We won’t tell them. If someone is in danger right now, call 000.`}
+          <AppText variant="fTitleM" accessibilityRole="header">
+            What’s wrong?
           </AppText>
           <View style={styles.reasons} accessibilityRole="radiogroup" accessibilityLabel="What’s wrong?">
-            <AppText variant="fH4">What’s wrong?</AppText>
-            {REPORT_REASONS.map((option) => (
-              <Pressable
-                key={option.value}
-                accessibilityRole="radio"
-                accessibilityLabel={option.label}
-                accessibilityState={{ checked: reason === option.value }}
-                onPress={() => {
-                  setReason(option.value);
-                  setFailed(null);
-                }}
-                style={[styles.reason, { borderColor: reason === option.value ? brand.signal : palette.surfaceBorder }]}
-              >
-                <AppText variant="fBodyS" style={styles.reasonLabel}>
-                  {option.label}
-                </AppText>
-                {reason === option.value ? <View style={styles.picked} /> : null}
-              </Pressable>
-            ))}
+            {REPORT_REASONS.map((option) => {
+              const chosen = reason === option.value;
+              return (
+                <Pressable
+                  key={option.value}
+                  accessibilityRole="radio"
+                  accessibilityLabel={option.label}
+                  accessibilityState={{ checked: chosen }}
+                  onPress={() => {
+                    setReason(option.value);
+                    setFailed(null);
+                  }}
+                  style={[styles.reason, chosen && styles.chosen]}
+                >
+                  <AppText variant="fBodyS" style={styles.reasonLabel}>
+                    {option.label}
+                  </AppText>
+                  <View style={[styles.ring, chosen && styles.ringOn]}>{chosen ? <View style={styles.hole} /> : null}</View>
+                </Pressable>
+              );
+            })}
           </View>
-          <TextField label="Tell us more (optional)" value={details} onChangeText={setDetails} multiline minHeight={81} help={over > 0 ? `${over} over` : undefined} />
-          {failed ? (
-            <AppText variant="fBodyS" tone="danger">
-              {failed}
-            </AppText>
-          ) : null}
-          <Button hug size="m" variant="signal" label="Send report" busy={state === "sending"} busyLabel="Sending…" onPress={send} />
+          <TextField subtle label="Tell us more (optional)" value={details} onChangeText={setDetails} multiline minHeight={87} help={over > 0 ? `${over} over` : undefined} />
           <TextLink label="How we use reports" hint="Opens our privacy policy in your browser" onPress={() => openSitePage(privacyUrl())} />
         </View>
       )}
@@ -128,11 +129,11 @@ export function ReportScreen() {
 const styles = StyleSheet.create({
   form: { rowGap: space(2) },
   reasons: { rowGap: space(1) },
-  reason: { minHeight: 48, flexDirection: "row", alignItems: "center", columnGap: space(1), paddingHorizontal: space(1.5), borderWidth: 1, borderRadius: radius.control },
+  // H9's `App / Option`: 58 tall, radius 8, 16 in, the choice's ring at the right.
+  reason: { minHeight: 58, flexDirection: "row", alignItems: "center", columnGap: space(2), paddingHorizontal: space(2), borderWidth: 1, borderRadius: radius.control, borderColor: figma.line },
+  chosen: { borderColor: brand.signal },
   reasonLabel: { flex: 1 },
-  picked: { width: 10, height: 10, borderRadius: 5, backgroundColor: brand.signal },
-  sent: { alignItems: "center", rowGap: space(1), paddingTop: space(12) },
-  dots: { transform: [{ scale: 2.5 }], marginBottom: space(2) },
-  centre: { textAlign: "center" },
-  done: { marginTop: space(30) },
+  ring: { width: 24, height: 24, borderRadius: 12, borderWidth: 1, borderColor: figma.line, alignItems: "center", justifyContent: "center" },
+  ringOn: { borderColor: brand.signal, backgroundColor: brand.signal },
+  hole: { width: 8, height: 8, borderRadius: 4, backgroundColor: figma.raised },
 });

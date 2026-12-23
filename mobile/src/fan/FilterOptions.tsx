@@ -6,7 +6,7 @@ import { AppText } from "~/ui/AppText";
 import { Chip } from "~/ui/Chip";
 import { TextLink } from "~/ui/TextLink";
 import { DayStrip } from "./DayStrip";
-import { AREA, AREA_SUBURBS, dayLabel, SORTS, stripDays, type AreaFilter, type EventFilters, type SortBy, type WhenFilter } from "./filters";
+import { AREA_SUBURBS, dayLabel, SORTS, stripDays, type AreaFilter, type EventFilters, type SortBy, type WhenFilter } from "./filters";
 import { locateMe } from "./map/locate";
 import { DENIED_NOTE, UNAVAILABLE_NOTE, type LocateNote } from "./map/LocateButton";
 
@@ -37,6 +37,21 @@ function OptionGroup<T>({
 }
 
 const CATEGORY_OPTIONS: { label: string; value: EventCategory }[] = EVENT_CATEGORIES.map((category) => ({ label: category.label, value: category.value }));
+
+/** D1's Type group, in its order and words. (Culture, Film and Food & drink aren't categories yet; Theatre is, and D1 leaves it out.) */
+const TYPE_LABELS: readonly { value: EventCategory; label: string }[] = [
+  { value: "live-music", label: "Music" },
+  { value: "fashion", label: "Fashion" },
+  { value: "art", label: "Art" },
+  { value: "workshop", label: "Workshops" },
+  { value: "pop-up", label: "Pop-ups" },
+  { value: "theatre", label: "Theatre" },
+];
+const TYPE_OPTIONS: { label: string; value: EventCategory }[] = [
+  ...TYPE_LABELS,
+  // A category added since: still offered, under its own name.
+  ...CATEGORY_OPTIONS.filter((option) => !TYPE_LABELS.some((known) => known.value === option.value)),
+];
 
 const SCENE_OPTIONS: { label: string; value: EventCategory | null }[] = [{ label: "Any", value: null }, ...CATEGORY_OPTIONS];
 
@@ -105,7 +120,6 @@ export function WhenOptions({ when, now, onSelect }: { when: WhenFilter; now: Da
 }
 
 const AREA_OPTIONS: { label: string; value: AreaFilter }[] = [
-  { label: AREA, value: "any" },
   { label: "Near me", value: "near" },
   ...AREA_SUBURBS.map(({ label, value }) => ({ label, value })),
 ];
@@ -174,12 +188,12 @@ function HereNote({ finding, note }: { finding: boolean; note: LocateNote }) {
   );
 }
 
-/** App v8's Area group (D1): all of Melbourne, Near me (within 5 km), or one of its suburbs. */
+/** App v8's Area group (D1): Near me (within 5 km), or one of Melbourne's suburbs. The chosen one again: all of Melbourne. */
 export function AreaOptions({ area, onSelect }: { area: AreaFilter; onSelect: (change: HereChange) => void }) {
   const { finding, note, choose } = useWithHere(onSelect);
   return (
     <View style={styles.when}>
-      <OptionGroup name="Area" options={AREA_OPTIONS} isSelected={(value) => value === area} onSelect={(value) => choose({ area: value }, value === "near")} />
+      <OptionGroup name="Area" options={AREA_OPTIONS} isSelected={(value) => value === area} onSelect={(value) => (value === area ? choose({ area: "any" }, false) : choose({ area: value }, value === "near"))} />
       <HereNote finding={finding} note={note} />
     </View>
   );
@@ -196,6 +210,11 @@ export function SortOptions({ sort, onSelect }: { sort: SortBy; onSelect: (chang
       <HereNote finding={finding} note={note} />
     </View>
   );
+}
+
+/** App v8's Type group (D1): one at a time (API gap 3); the chosen one again sets any type. */
+export function TypeOptions({ category, onSelect }: { category: EventCategory | null; onSelect: (category: EventCategory | null) => void }) {
+  return <OptionGroup name="Type" options={TYPE_OPTIONS} isSelected={(value) => value === category} onSelect={(value) => onSelect(value === category ? null : value)} />;
 }
 
 type SceneOptionsProps = {

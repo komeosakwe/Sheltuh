@@ -42,7 +42,8 @@ export function EventTags({ event, now }: { event: SheltuhEvent; now: Date }) {
   return (
     <View style={styles.row}>
       <CategoryTag label={categoryLabel(event)} tone={TONES[event.category] ?? "neutral"} />
-      {stateTags(event, now).map((label) => (
+      {/* An ended event's photo and bar say it's over (G1). */}
+      {stateTags(event, now).filter((label) => label !== "Ended").map((label) => (
         <CategoryTag key={label} label={label} tone="neutral" />
       ))}
     </View>
