@@ -4,6 +4,7 @@ import { pgErrorCode } from "../db";
 import type { Deps } from "../deps";
 import { drainEmailOutbox, sendTicketEmailSoon } from "../email-outbox";
 import { HttpError, okPrivate, tooManyRequests, windowSeconds } from "../http";
+import { CRON_MONITORS, reportEmailQueueOverdue, withCronMonitor, type EmailQueueOverdue } from "../monitoring";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
 import { ADMIN_EMAIL_JOB_SELECT, toAdminEmailJob } from "../records";
 import type { Handler } from "../route";
@@ -55,15 +56,11 @@ export const EVENT_REMINDERS_PER_RUN = 2000;
  */
 export const TICKET_TRANSFER_EXPIRIES_PER_RUN = 200;
 
-/**
- * The local hour (0 to 23, in the event's own time zone) from which an event
- * that is tomorrow gets its reminder; an event that is today always does.
- * 0: from local midnight, so a daily run at any hour reminds the day before.
- * Raise it (say to 8) only with a runner that comes every few minutes, so a
- * reminder doesn't arrive in the night: with a daily run before that hour
- * the reminder would then wait until the morning of the event.
- */
-export const EVENT_REMINDER_FROM_HOUR = 0;
+// The local hour from which an event that is tomorrow gets its reminder is
+// Deps.eventReminderFromHour (EVENT_REMINDER_FROM_HOUR, default 8): with the
+// email cron every 5 minutes (vercel.json), tomorrow's reminders go out from
+// 8 am in the event's own time zone, not just after its midnight. An event
+// that is today never waits for the hour (private.queue_event_reminders).
 
 /**
  * Runs one of the cron route's queueing functions, never failing or delaying
@@ -136,7 +133,7 @@ async function queueEventReminders(deps: Deps): Promise<void> {
     deps,
     {
       call: `select private.queue_event_reminders($1, now(), $2)`,
-      params: [EVENT_REMINDERS_PER_RUN, EVENT_REMINDER_FROM_HOUR],
+      params: [EVENT_REMINDERS_PER_RUN, deps.eventReminderFromHour()],
       signature: "private.queue_event_reminders(integer,timestamptz,integer)",
       label: "event reminders",
       migration: "20261118000000_event_reminders.sql",
@@ -167,33 +164,86 @@ async function queueTicketTransferExpiries(deps: Deps): Promise<void> {
 /**
  * GET /api/cron/email-outbox — sends every due job (retries, and anything
  * the after-response attempt didn't finish), then records the run for
- * GET /api/admin/emails/health, then rebuilds the trending snapshot
- * (refreshTrendingAfterDrain). Returns the email counts only. Called by Vercel Cron
- * (vercel.json: daily on Hobby, every 5 minutes on Pro) and, on Hobby, by
- * Supabase Cron with pg_net every 5 minutes (docs/supabase-setup.md §3).
+ * GET /api/admin/emails/health, reports to error tracking if jobs are still
+ * overdue (checkEmailQueueOverdue), then rebuilds the trending snapshot
+ * (refreshTrendingAfterDrain). Returns the email counts only. Called by Vercel
+ * Cron every 5 minutes (vercel.json), inside a Sentry Crons check-in
+ * (CRON_MONITORS.emailOutbox: a missed, failed or overlong run is noticed).
  *
  * Safe to call that often, and from two schedulers at once: a run leases one
  * job at a time with `skip locked` (two runs never send the same job), takes
  * at most 100 jobs and stops claiming after DRAIN_BUDGET_MS (30 s, inside the
- * route's 60-second maxDuration), and with nothing due it's one welcome
- * queueing call, one reminder queueing call, one ticket transfer expiry call, seven indexed claims (one per drain phase) and one upsert.
+ * route's 120-second maxDuration), and the queueing steps each hold an
+ * advisory lock (a second run at the same moment queues nothing). With
+ * nothing due it's one welcome queueing call, one reminder queueing call, one
+ * ticket transfer expiry call, one indexed "anything due?" probe
+ * (anyEmailJobDue), one upsert and the trending refresh.
  */
 export const runEmailOutboxCron: Handler = async (req, _params, deps) => {
   requireCronSecret(req, deps.cronSecret());
-  await queueMemberWelcomes(deps);
-  await queueEventReminders(deps);
-  await queueTicketTransferExpiries(deps);
-  const summary = await drainEmailOutbox(deps);
-  await deps.db.query(
-    `insert into private.cron_runs (name, finished_at, claimed, sent, retrying, failed)
-     values ('email_outbox', now(), $1, $2, $3, $4)
-     on conflict (name) do update set finished_at = excluded.finished_at, claimed = excluded.claimed,
-       sent = excluded.sent, retrying = excluded.retrying, failed = excluded.failed`,
-    [summary.claimed, summary.sent, summary.retrying, summary.failed],
-  );
-  await refreshTrendingAfterDrain(deps);
-  return okPrivate(summary);
+  return withCronMonitor(CRON_MONITORS.emailOutbox, deps, async () => {
+    await queueMemberWelcomes(deps);
+    await queueEventReminders(deps);
+    await queueTicketTransferExpiries(deps);
+    const summary = await drainEmailOutbox(deps);
+    await deps.db.query(
+      `insert into private.cron_runs (name, finished_at, claimed, sent, retrying, failed)
+       values ('email_outbox', now(), $1, $2, $3, $4)
+       on conflict (name) do update set finished_at = excluded.finished_at, claimed = excluded.claimed,
+         sent = excluded.sent, retrying = excluded.retrying, failed = excluded.failed`,
+      [summary.claimed, summary.sent, summary.retrying, summary.failed],
+    );
+    // Nothing was due (the drain leased nothing): nothing can be overdue either.
+    if (summary.claimed > 0) {
+      const overdue = await checkEmailQueueOverdue(deps);
+      if (overdue) await reportEmailQueueOverdue(overdue, deps.defer);
+    }
+    await refreshTrendingAfterDrain(deps);
+    return okPrivate(summary);
+  });
 };
+
+/** The kinds sent in bulk, at most BULK_SHARE_OF_DRAIN of a run: a big event's reminders take several runs by design. */
+const BULK_EMAIL_KINDS = ["event_reminder", "holder_message"] as const;
+/**
+ * A bulk job is overdue only after this long: 1,000 messages at 60 a run
+ * every 5 minutes take about 85 minutes, so a normal burst never alerts.
+ */
+export const BULK_EMAIL_OVERDUE_AFTER_MINUTES = 120;
+
+/**
+ * What is still overdue after a run: any other job due more than
+ * EMAIL_OVERDUE_AFTER_MINUTES ago (or whose lease ran out that long ago), and
+ * bulk jobs due more than BULK_EMAIL_OVERDUE_AFTER_MINUTES ago. Null when
+ * nothing is. One statement on the outbox's partial indexes (the overdue
+ * rows only). Its failure is logged with its SQLSTATE and never fails the run.
+ */
+export async function checkEmailQueueOverdue(deps: Pick<Deps, "db">): Promise<EmailQueueOverdue | null> {
+  try {
+    const [row] = await deps.db.query<{ transactional: number; bulk: number; oldest_seconds: number | null }>(
+      `with late as (
+         select kind, next_attempt_at as due_at from private.email_outbox
+          where status = 'pending' and next_attempt_at <= now() - $1::interval
+         union all
+         select kind, lease_expires_at from private.email_outbox
+          where status = 'sending' and lease_expires_at <= now() - $1::interval
+       ), counted as (
+         select due_at, kind = any($3::text[]) as bulk from late
+          where not (kind = any($3::text[])) or due_at <= now() - $2::interval
+       )
+       select (count(*) filter (where not bulk))::int as transactional,
+              (count(*) filter (where bulk))::int as bulk,
+              floor(extract(epoch from now() - min(due_at)))::int as oldest_seconds
+         from counted`,
+      [`${EMAIL_OVERDUE_AFTER_MINUTES} minutes`, `${BULK_EMAIL_OVERDUE_AFTER_MINUTES} minutes`, [...BULK_EMAIL_KINDS]],
+    );
+    if (!row || (row.transactional === 0 && row.bulk === 0)) return null;
+    return { transactional: row.transactional, bulk: row.bulk, oldestSeconds: row.oldest_seconds ?? 0 };
+  } catch (err) {
+    console.error(`Email outbox cron: checking for overdue jobs failed (SQLSTATE ${pgErrorCode(err) ?? "unknown"}).`);
+    return null;
+  }
+}
 
 /**
  * The trending snapshot's refresh (and the event clips' sweep after the

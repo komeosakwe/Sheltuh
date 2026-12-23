@@ -16,6 +16,7 @@
     "apple-client-secret": "node --import tsx scripts/generate-apple-client-secret.ts"
   },
   "dependencies": {
+    "@sentry/nextjs": "11.28.0",
     "@stripe/react-stripe-js": "^7.0.0",
     "@stripe/stripe-js": "^10.1.0",
     "@supabase/supabase-js": "^2.117.2",
@@ -53,6 +54,7 @@
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5",
+    "vite": "~8.3.8",
     "vitest": "^5.0.1"
   }
 }

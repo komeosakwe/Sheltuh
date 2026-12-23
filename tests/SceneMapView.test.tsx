@@ -348,4 +348,55 @@ describe("/map results and controls", () => {
     expect(screen.queryByRole("link", { name: "Ended Night" })).toBeNull();
     expect(screen.queryByRole("note")).toBeNull();
   });
+
+  describe("an event with several dates", () => {
+    const group = { id: "g", moreDates: 2, title: "Fest" };
+    const dates: SheltuhEvent[] = [
+      { ...event("fest-first", "Fest Melbourne", 2000), group },
+      { ...event("fest-second", "Fest Melbourne", 2000), startsAt: "2099-11-21T09:00:00.000Z", group },
+      {
+        ...event("fest-brisbane", "Fest Brisbane", 2000),
+        startsAt: "2099-11-22T09:00:00.000Z",
+        venueName: "The Triffid",
+        suburb: "Newstead",
+        state: "QLD",
+        coordinates: { lat: -27.4537, lng: 153.0426 },
+        group,
+      },
+      event("other", "Other", 0),
+    ];
+    async function rowsAt(query: string) {
+      params = new URLSearchParams(query);
+      mockEvents = dates;
+      render(<SceneMap />);
+      const list = await screen.findByRole("region", { name: "Events list" }, { timeout: 30_000 });
+      return [...list.querySelectorAll<HTMLElement>("[data-scene-row]")];
+    }
+
+    it("is one row, with a pin for each of its places", async () => {
+      const rows = await rowsAt("within=all");
+      expect(rows.map((row) => row.querySelector("h3")?.textContent)).toEqual(["Fest", "Other"]);
+      expect(rows[0]).toHaveTextContent("3 dates");
+      expect(rows[0].querySelector("a")).toHaveAttribute("href", "/events/fest-first");
+      expect(document.querySelector("[data-map-count]")).toHaveTextContent("2 upcoming events");
+      await waitFor(() => {
+        const pins = [...document.querySelectorAll("[data-event-id], [data-event-ids]")].flatMap((el) =>
+          (el.getAttribute("data-event-id") ?? el.getAttribute("data-event-ids") ?? "").split(" "),
+        );
+        expect([...new Set(pins)].sort()).toEqual(["fest-brisbane", "fest-first", "other"]);
+      });
+    });
+
+    it("opens an address that names a date now folded away at the one shown for it", async () => {
+      const rows = await rowsAt("within=all&sel=fest-second");
+      expect(rows[0]).toHaveTextContent("Selected");
+    });
+
+    it("marks the shared row when another of its places is the one picked", async () => {
+      const rows = await rowsAt("within=all&sel=fest-brisbane");
+      expect(rows[0].querySelector("a")).toHaveAttribute("href", "/events/fest-first");
+      expect(rows[0]).toHaveTextContent("Selected");
+      expect(rows[1]).not.toHaveTextContent("Selected");
+    });
+  });
 });

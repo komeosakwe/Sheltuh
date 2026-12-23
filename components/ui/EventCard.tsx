@@ -8,6 +8,7 @@ import GoingRow from "@/components/ui/GoingRow";
 import SoonTag from "@/components/ui/SoonTag";
 import { isApiConfigured } from "@/lib/api/client";
 import { cardGoing, cardGoingFaces, cardState, cardWhenParts, cardWhereLabel, categoryLabel, signalLabel } from "@/lib/event-card";
+import { cardTitle, datesLabel } from "@/lib/event-group";
 import { soonFields } from "@/lib/soon";
 import type { TrendingSignal } from "@/lib/home-sections";
 import type { SheltuhEvent } from "@/lib/types";
@@ -74,7 +75,7 @@ const SURFACES = {
  * meta line says the date); the tags (the category in its tint, the
  * "soon" tag when it's close, "🔥 Tonight" (components/ui/SoonTag.tsx), then
  * any state: "Sold out", "Ended", "Reserved seating", or a trending
- * qualifier; no "Free" tag, since the price label says it); the title
+ * qualifier, then "5 dates" or "2 cities" for an event with other dates; no "Free" tag, since the price label says it); the title
  * (Heading/H4, at most two lines); two meta lines, "Sat 14 Nov · 5pm" and
  * "Coburg, VIC · The Depot Theatre" (cardWhenParts and cardWhereLabel, shown
  * as written, never in capitals, each cut short if it doesn't fit); then the
@@ -148,7 +149,8 @@ export default function EventCard({
   // No "Free" tag: the price label says "Free" already.
   const stateTag =
     state === "ended" ? "Ended" : state === "sold-out" ? "Sold out" : state === "seated" ? "Reserved seating" : null;
-  const tags = [stateTag, qualifier].filter((tag): tag is string => tag !== null);
+  // One card for an event with several dates (lib/event-group.ts): the others are on its page.
+  const tags = [stateTag, qualifier, datesLabel(event, now)].filter((tag): tag is string => tag !== null);
 
   return (
     <div
@@ -196,7 +198,7 @@ export default function EventCard({
             data-card-link=""
             className={`underline decoration-transparent underline-offset-4 group-hover/card:decoration-current focus-visible:decoration-current after:absolute after:z-0 ${look.link} after:content-[''] motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out`}
           >
-            {event.title}
+            {cardTitle(event)}
           </Link>
         </h3>
         <MetaLines when={cardWhenParts(event, now)} where={cardWhereLabel(event)} />

@@ -151,6 +151,8 @@ export const publishEvent: Handler<{ eventId: string }> = async (req, { eventId 
       throw locationRequired();
     case "published":
       sendSelfPublishEmailsSoon(deps);
+      // Live now: a page cached while it wasn't (an organiser who opened its link early) is stale.
+      deps.revalidateEventPages();
       break;
     case "submitted":
       sendReviewEmailsSoon(deps, "event_review");

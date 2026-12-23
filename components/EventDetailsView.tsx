@@ -6,6 +6,7 @@ import EventSections from "@/components/events/EventSections";
 import EventViewBeacon from "@/components/analytics/EventViewBeacon";
 import EventViewedTracker from "@/components/analytics/EventViewedTracker";
 import EventArt from "@/components/EventArt";
+import EventDates from "@/components/events/EventDates";
 import EventHost from "@/components/events/EventHost";
 import EventLocation from "@/components/events/EventLocation";
 import { EventOrganiserProvider } from "@/components/events/EventOrganiserProvider";
@@ -554,6 +555,8 @@ export default function EventDetailsView({
                 )}
               </div>
             </dl>
+            {/* The event's other dates and places, right under this one's (nothing for an event with one date). */}
+            <EventDates event={event} />
             {/* The ticket panel, from lg only: just the price and the one orange action (owner, 27 Nov 2026: Option A;
                 Save and Share are on the photo), boxed, sticky under the header while the details scroll by, and last
                 in the column (after Who's going, as in the mock). None once the event has ended, or before anything's

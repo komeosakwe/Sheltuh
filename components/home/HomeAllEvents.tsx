@@ -18,6 +18,8 @@ import {
   type HomePriceFilter,
   seeAllEventsLink,
 } from "@/lib/home-filters";
+import { onePerGroup, stateArea } from "@/lib/event-group";
+import type { StateCode } from "@/lib/time-zones";
 import type { TrendingSignal } from "@/lib/home-sections";
 import { EVENT_CATEGORIES, type SheltuhEvent } from "@/lib/types";
 import HomeSectionHead from "./HomeSectionHead";
@@ -73,7 +75,7 @@ const ANNOUNCE_DELAY_MS = 100;
  * Free filters it shares: seeAllEventsLink), in the head and, when more match than are shown or the
  * home didn't load every event, at the bottom too, where Show more was ("See all live music events"
  * with a category on). The note gives the count only when it's the whole number (`complete`: the API returns
- * no total), and says "Across Australia" only when no state is saved (`stateSaved`: the list is
+ * no total), and says "Across Australia" only when no state is saved (`preferredState`: the list is
  * then that state's first, so it isn't simply Australia-wide). A filter change is announced ("5
  * events match"); with no match, the empty state.
  * Neither claims more than the loaded events when they aren't every event ("2 of the loaded events
@@ -86,7 +88,7 @@ export default function HomeAllEvents({
   events,
   signals = {},
   complete,
-  stateSaved = false,
+  preferredState = null,
   mode,
   now,
   filters,
@@ -99,8 +101,8 @@ export default function HomeAllEvents({
   /** The trending signals the page has, by event id: a card's real going count comes only from these. */
   signals?: Readonly<Record<string, TrendingSignal>>;
   complete: boolean;
-  /** The visitor has a saved suburb with a state, so the list isn't simply "Across Australia". */
-  stateSaved?: boolean;
+  /** The saved suburb's state, if any: the list isn't then simply "Across Australia". */
+  preferredState?: StateCode | null;
   mode: "demo" | "live";
   now: Date;
   filters: HomeFilters;
@@ -120,7 +122,13 @@ export default function HomeAllEvents({
     setChanges((n) => n + 1);
   }
 
-  const matches = events.filter((event) => matchesHomeFilters(event, filters, now));
+  // An event with several dates is one card (and counts once), showing the first date that matches the filters.
+  const matches = onePerGroup(
+    events.filter((event) => matchesHomeFilters(event, filters, now)),
+    now,
+    (event) => event,
+    stateArea(preferredState),
+  );
   // A count of the loaded events only, when they aren't every event (`complete`): more may match.
   const matchMessage = complete
     ? `${matches.length} ${matches.length === 1 ? "event matches" : "events match"}`
@@ -132,7 +140,7 @@ export default function HomeAllEvents({
   }, [changes, matchMessage]);
   const visible = matches.slice(0, pageSize);
   const filtered = hasHomeFilters(filters);
-  const where = stateSaved ? [] : ["Across Australia"];
+  const where = preferredState ? [] : ["Across Australia"];
   const note = [...(complete ? [`${matches.length} upcoming`] : []), ...where].join(" · ") || undefined;
   // The way to the rest, at the bottom: more match than are shown, or the home didn't load every
   // event (the empty state has its own).

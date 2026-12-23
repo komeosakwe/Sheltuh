@@ -244,7 +244,10 @@ export const adminCreateEvent: Handler = async (req, _params, deps) => {
   }
   // Only "created" and "published" are left, and both carry the new event's id.
   // Published: the organiser's followers were queued an email (private.notify_followers).
-  if (outcome.result === "published") sendFollowerEmailsSoon(deps);
+  if (outcome.result === "published") {
+    sendFollowerEmailsSoon(deps);
+    deps.revalidateEventPages();
+  }
   return createdPrivate(await requireAdminEvent(db, outcome.new_event_id));
 };
 
@@ -352,6 +355,8 @@ export const adminUpdateEvent: Handler<{ eventId: string }> = async (req, { even
   // More tickets, a new ticket type or a publish may have notified the event's
   // waitlist (private.notify_waitlist); a first publish, its organiser's followers.
   sendPublishEmailsSoon(deps);
+  // Any status: a published event's cached page shows the old details, and a publish makes one public.
+  deps.revalidateEventPages();
   return okPrivate(await requireAdminEvent(db, eventId));
 };
 
@@ -369,7 +374,8 @@ async function requireEventExists(db: Db, eventId: string): Promise<void> {
  * organiser upload's rules (at most 2 MB, 413; JPEG, PNG or WebP by its own
  * bytes, 400), logged `edited` (`changes.image`). 200 with the event; 404.
  */
-export const adminPutEventImage: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
+export const adminPutEventImage: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
+  const { db, verifyAccessToken } = deps;
   const admin = await requireAdmin(req, verifyAccessToken);
   // Before the body is read: an unknown event isn't worth reading 2 MB for.
   await requireEventExists(db, eventId);
@@ -381,6 +387,8 @@ export const adminPutEventImage: Handler<{ eventId: string }> = async (req, { ev
     [eventId, admin.userId, contentType, bytes, focus?.x ?? null, focus?.y ?? null],
   );
   if (row.result === "not_found") throw new HttpError(404, EVENT_NOT_FOUND);
+  // The photo's version is in a published event's cached link preview.
+  deps.revalidateEventPages();
   return okPrivate(await requireAdminEvent(db, eventId));
 };
 
@@ -391,7 +399,8 @@ export const adminPutEventImage: Handler<{ eventId: string }> = async (req, { ev
  * logged `edited` (`changes.imageFocus`, `changes.bannerFit`; nothing when unchanged). 200 with the event;
  * 400 `fieldErrors.imageFocus` / `bannerFit`; 404; 409 when there's no photo.
  */
-export const adminPatchEventImageFocus: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
+export const adminPatchEventImageFocus: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
+  const { db, verifyAccessToken } = deps;
   const admin = await requireAdmin(req, verifyAccessToken);
   if (!isUuid(eventId)) throw new HttpError(404, EVENT_NOT_FOUND);
   const display = parseImageDisplayBody(await readJson(req));
@@ -401,11 +410,13 @@ export const adminPatchEventImageFocus: Handler<{ eventId: string }> = async (re
   );
   if (row.result === "not_found") throw new HttpError(404, EVENT_NOT_FOUND);
   if (row.result === "no_image") throw new HttpError(409, "Add a photo first.");
+  if (row.result === "updated") deps.revalidateEventPages();
   return okPrivate(await requireAdminEvent(db, eventId));
 };
 
 /** DELETE /api/admin/events/[eventId]/image — any status; logged `edited` when there was a photo. 200 with the event; 404. */
-export const adminDeleteEventImage: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
+export const adminDeleteEventImage: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
+  const { db, verifyAccessToken } = deps;
   const admin = await requireAdmin(req, verifyAccessToken);
   if (!isUuid(eventId)) throw new HttpError(404, EVENT_NOT_FOUND);
   const [row] = await db.query<{ result: "deleted" | "unchanged" | "not_found" }>(
@@ -413,5 +424,6 @@ export const adminDeleteEventImage: Handler<{ eventId: string }> = async (req, {
     [eventId, admin.userId],
   );
   if (row.result === "not_found") throw new HttpError(404, EVENT_NOT_FOUND);
+  if (row.result === "deleted") deps.revalidateEventPages();
   return okPrivate(await requireAdminEvent(db, eventId));
 };

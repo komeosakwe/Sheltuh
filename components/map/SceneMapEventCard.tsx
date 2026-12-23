@@ -6,6 +6,7 @@ import { buttonClass } from "@/components/ui/Button";
 import CardPrice from "@/components/ui/CardPrice";
 import PlaceLines from "@/components/ui/PlaceLines";
 import { categoryLabel, startLabel } from "@/lib/event-card";
+import { datesLabel } from "@/lib/event-group";
 import { resolveEventCoordinates, type SuburbLookup } from "@/lib/geo";
 import type { SheltuhEvent } from "@/lib/types";
 
@@ -85,7 +86,7 @@ export default function SceneMapEventCard({
           className={sheet ? "h-20 w-20 shrink-0 overflow-hidden rounded-control" : "aspect-[3/2] w-full"}
         />
         <div className={`min-w-0 ${sheet ? "flex-1 pr-1" : "px-4 pt-3"}`}>
-          <p className="eyebrow text-muted">{categoryLabel(event)}</p>
+          <p className="eyebrow text-muted">{[categoryLabel(event), datesLabel(event, new Date())].filter(Boolean).join(" · ")}</p>
           <p className="meta mt-1">
             <span className="whitespace-nowrap">{start.date},</span>{" "}
             <span className="whitespace-nowrap">{start.time}</span>
