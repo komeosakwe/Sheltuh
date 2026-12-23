@@ -4598,6 +4598,35 @@ template on the square). The share screens in `components/share/` use it
   `.next/server/app/events/[slug]/story-card/route.js.nft.json`. The route
   runs on the Node runtime (the default; sharp and `fs` need it), never edge.
 
+### The share prompt after buying
+
+As soon as an order is confirmed, its page (`/checkout/success`) opens on
+"You’re going." (`components/share/BookedSharePrompt.tsx`): that they're
+booked, the event's story card, Share to story, and "View your ticket",
+which leaves the ticket focused (✕ and Escape too). On a phone or tablet the
+card is downloaded as the prompt opens, so the tap opens the share sheet at
+once (iOS Safari refuses one asked for after a slow download); where a file
+can't be shared, the image is saved and the event link copied. With a mouse:
+Download image, Copy event link and the QR of `/events/{slug}/share`.
+
+- **Who sees it.** Only the tab that checked the order out, once per order.
+  `lib/share-prompt.ts` notes the order (a short fingerprint in
+  `sessionStorage`, never the id) when checkout starts (`TicketSelector`,
+  `SeatPicker`), when Stripe's form opens (`CheckoutPayment`) and when a
+  guest confirms free tickets (`FreeOrderConfirm`); `CheckoutConfirmation`
+  takes the note once the order is `paid`. The ticket opened from its email
+  or My tickets, maybe at the door, goes straight to the QR code. Without
+  storage, a full page load loses the note: no prompt, and the ticket page's
+  own box still offers the share.
+- **When not.** An order that's pending, failed or refunded, an event no
+  longer listed or already ended (`orderShareEvent`, the ticket page box's
+  rule too), or a `?send=` link. The demo has no orders, so no prompt.
+- **What's shared** is the public card and the event's public link, as
+  everywhere else: no ticket code, order, name or email.
+
+Tests: `tests/share-prompt.test.ts`, `tests/BookedSharePrompt.test.tsx`,
+`e2e/share-after-buying.spec.ts`.
+
 ### Accepted risks (story card)
 
 - **Anyone with an event's link can make its card.** It holds only public

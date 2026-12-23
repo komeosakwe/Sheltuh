@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { takeSharePrompt } from "@/lib/share-prompt";
 import FreeOrderConfirm from "@/components/FreeOrderConfirm";
 import { ApiError } from "@/lib/api/client";
 import { DETAILS_NOTICE } from "@/lib/buyer-details";
@@ -74,6 +75,8 @@ describe("FreeOrderConfirm", () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://sheltuh.test/checkout/success?session_id=ord_1"));
     // Usage analytics: the person pressing the emailed link finishes this order, so its page counts it.
     expect(rememberCheckoutStarted).toHaveBeenCalledWith({ url: "https://sheltuh.test/checkout/success?session_id=ord_1" });
+    // And its page opens on the share prompt.
+    expect(takeSharePrompt("ord_1")).toBe(true);
   });
 
   it("pressing the link again (the order was already confirmed) doesn't count it as a new order", async () => {
@@ -82,6 +85,7 @@ describe("FreeOrderConfirm", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://sheltuh.test/checkout/success?session_id=ord_1"));
     expect(rememberCheckoutStarted).not.toHaveBeenCalled();
+    expect(takeSharePrompt("ord_1")).toBe(false);
   });
 
   it("a seated booking whose seats went first: names them and offers choosing again (docs/design/seating.md §5.11)", async () => {

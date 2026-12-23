@@ -22,6 +22,7 @@ import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
 import { calculateOrderSummary, describeBookingFee, describeBookingFeeNote, sumOrderSummaries } from "@/lib/fees";
 import { formatAud, formatAudExact } from "@/lib/format";
 import { formatTicketHeadline, getTicketBuyerTotalCents, isSoldOut, pricedTicketTypes } from "@/lib/pricing";
+import { rememberSharePrompt } from "@/lib/share-prompt";
 import { admitsOf, groupSavingLabel, groupTicketsLabel, isGroupTicket, peopleFor } from "@/lib/ticket-groups";
 import {
   FREE_TICKETS_LIMIT_TEXT,
@@ -366,6 +367,7 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
       });
       if ("url" in result) {
         rememberCheckoutStarted(result);
+        rememberSharePrompt(result);
         window.location.href = result.url;
         // Deliberately no setLoading(false) here — the page is navigating
         // away, and re-enabling the button would just invite a double-click.
