@@ -86,7 +86,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 
       Then run every file that's missing, in filename order, one SQL Editor
       query per file (or `npx supabase db push`), up to and including the
-      newest, currently `20261222000300_account_deletion_requests.sql`. Never
+      newest, currently `20261223000000_member_social.sql`. Never
       skip one or change the order: later files rely on earlier ones
       (`20261023000100_review_hardening.sql` stops with a list of event ids
       if a stored ticket link breaks a newer rule; fix those and re-run it).
@@ -813,6 +813,23 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           trigger and its function, and the table. After that, dropping the
           table loses the requests: work the open ones first
           (`docs/supabase-setup.md`, "Host deletion requests").
+      74. `20261223000000_member_social.sql` (docs/architecture.md "Member
+          privacy", "Following members", "Been to": tables
+          `private.member_privacy` and `private.member_follows`; trigger
+          `user_blocks_end_follows` on `user_blocks`; new functions
+          `private.set_member_privacy`, `member_hides_going`,
+          `follow_member`, `unfollow_member`, `answer_follow_request`,
+          `lock_member_pair`, `user_blocks_end_follows` and
+          `member_been_to`; `private.request_conversation`,
+          `request_conversation_by_profile` and `create_block` redefined with
+          the same signatures). RLS on, no grants, search_path pinned,
+          execute revoked from clients, not security definer. Additive, and
+          the previous app works with it. Apply it before deploying the app;
+          an app deployed first works as before, with the new routes
+          answering 503 until it's applied. Nobody's past events are shown
+          by it (`show_been_to` starts off). **Once members use it, don't
+          roll the app back past it:** the previous app would name members who
+          turned "Show me as going" off.
 
       **Files 33 to 37 can be applied ahead of this deploy, with the
       previous app still live.** "The previous app" here is the build of

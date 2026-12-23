@@ -159,6 +159,8 @@ iframe served by Stripe), with the publishable key
 | `private.ticket_transfers` | `id` | One offer of a ticket to someone (see "Ticket transfers"): the ticket (`ticket_code`, its identity; never changes), its order and event, who sent it (`sender_kind` `buyer` or `holder`; `sender_user_id` when signed in), the typed names (`sender_name`, `recipient_name`, `person_name_ok`) and address (`recipient_email`), `status` pending → accepted / declined / cancelled / expired, `expires_at`; once accepted the account (`accepted_user_id`), its verified email then (`accepted_email`), the confirmed `holder_name`, `holder_notice_at` (the organiser notice shown), and the recipient's own door credential `issued_code` and pass id `wallet_serial`. Checks tie every status to its columns; `ticket_transfers_guard` allows only a decision from pending, `superseded_at` and `holder_details_withdrawn_at` set once, and the foreign keys' set-null. Partial unique indexes: one pending offer and one current holding per ticket, issued codes and serials unique. Declined, cancelled and expired offers are deleted 30 days after their event; accepted ones are kept. |
 | `private.account_deletions` | `id` (identity) | One row per account deleted by `delete_account` (`20261222000200_account_deletion.sql`; see "Account deletion"): the account's id (`user_id`, no foreign key: the row outlives the account) and `deleted_at`. Nothing else about the person. Read by hand: the owner erases those people from PostHog, and re-applies the deletions after a backup restore (`docs/supabase-setup.md`). Deleted 35 days after the deletion (`purge_account_deletions`; `lib/retention.ts` `ACCOUNT_DELETION_LOG_DAYS`). RLS on, no grants. |
 | `private.account_deletion_requests` | `id` (identity) | A host's request for support to delete their account (`20261222000300_account_deletion_requests.sql`; see "Account deletion", "Host requests"): `user_id` (`on delete set null`), `status` `open` / `completed` / `withdrawn`, `requested_at`, `resolved_at` (null exactly while open). No email, name or free text. At most one open request per account (`account_deletion_requests_open_key`, partial unique), and an open one always names its account (`account_deletion_requests_open_has_user`). `account_deletion_requests_guard` (before update): an open request whose `user_id` is nulled (the account deleted) becomes `completed`; a request that closes drops its admin email if still `pending`; a closed request stays closed, `requested_at` never changes and `user_id` only ever becomes null (23514 otherwise). `account_deletion_requests_user_idx` (`user_id` where not null) serves the foreign key's set null and the 24-hour re-email check. Kept indefinitely: a closed row holds nothing about anyone once the account is gone, but a `withdrawn` one keeps its `user_id` for as long as the account exists (the record that this account once asked and cancelled, and what the 24-hour check reads); no purge yet. RLS on, no grants. |
+| `private.member_privacy` | `user_id` | A member's account-wide switches (`20261223000000_member_social.sql`; see "Member privacy"): `show_as_going` (default true), `show_been_to` (default false), `open_follows` (default true), `updated_at`. No row means the defaults. Keyed on the account, not the profile, so recreating a profile doesn't turn an opted-out member back on; deleted with the account |
+| `private.member_follows` | `(follower_id, followed_id)` | A member following a member (`20261223000000_member_social.sql`; see "Following members"): `status` `requested`, `accepted` or `declined`, `status_at`, and `withdrawn` (the follower took a declined request back). Both reference `profiles`, `on delete cascade`, so it goes with either profile or account; not yourself (check). Index `(followed_id, status, status_at desc)`. Separate from `organiser_follows` |
 | `private.ticket_transfer_tokens` | `token_hash` | SHA-256 hashes of an offer link's tokens (32 random bytes, base64url), one per offer email sent (PR-2), never the tokens. Deleted with the offer, and 30 days after it was decided. |
 
 Timestamps are `timestamptz`. Organisers enter an event's times as local
@@ -308,6 +310,11 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `withdraw_account_deletion` | The account's open deletion request becomes `withdrawn`, resolved now (`POST /me/account-deletion/cancel`, and support's): `withdrawn`, or `none` with none open. `lock_timeout` 5 seconds (55P03: 503 `try_again`). One conditional update of the request alone. Not security definer; search_path pinned. |
 | `complete_account_deletion` | Support's last step for a host's request, once the host page is closed (`docs/supabase-setup.md`, "Host deletion requests"): `lock_timeout` 5 seconds; the `auth.users` row `for update` first (`gone` when there's none), then the open request `for update` (`not_requested` when there's none: cancelled, or never asked; nothing changed); then `delete_account`'s own answer and email (`deleted` completes the request through the foreign key; `host`, `admin`). A cancel that commits first wins; one that comes later waits, then finds nothing open. Not security definer; search_path pinned. |
 | `purge_account_deletions` | Retention: deletes `account_deletions` rows 35 days after the deletion. Idempotent. Scheduled daily with Supabase Cron (`docs/supabase-setup.md`). |
+| `set_member_privacy` | Changes the switches given (null leaves one alone) in one upsert and returns all three (`20261223000000_member_social.sql`; "Member privacy"). `member_hides_going(user)` (stable) says whether "Show me as going" is off. |
+| `follow_member` | Follows, or asks to, by profile id, in one step ("Following members"): what's wrong on the follower's side first (`suspended`, `no_profile`, `self`, `profile_hidden`), then the target's visibility (`member_profile_visible`, `not_found`), the cap (`limit`) and the rate limit (`rate_limited`); returns `(result, created)`. Locks: the follower's follows, then the pair (`lock_member_pair`, both advisory), then the row. |
+| `unfollow_member` · `answer_follow_request` | Unfollow or take a request back (idempotent; a decline from the last 30 days is kept, marked `withdrawn`); approve or decline a request, guarded on `requested`. |
+| `user_blocks_end_follows` | Trigger (after insert on `user_blocks`): deletes the two members' follows and requests both ways, under the pair's advisory lock, so none slips in beside a block. |
+| `member_been_to` | Stable: a member's ended, published events where a ticket they hold (`member_held_tickets`) was scanned at the door, with the first scan's time ("Been to"). |
 | `expire_ticket_transfers` | The email cron's sweep: up to `p_limit` overdue pending offers (past `expires_at` or the event's cut-off), soonest first, become `expired` with their `transfer_expired` job. One run at a time (advisory lock), `skip locked`, so it never waits on an accept, cancel or decline. |
 
 ## Payment flow
@@ -3307,6 +3314,8 @@ Who sees what:
   can show they hold one).
 - Opting out (`DELETE …/going/me`) and deleting the profile always work,
   whatever state the event is in, and need no verified email.
+- A member who turned the account-wide "Show me as going" off is counted but
+  on no list, whatever they opted in to ("Member privacy" below).
 
 An external-ticket event has a smaller, separate signal: see "Going on
 external events" under "External ticketing". It shares only the threshold.
@@ -3521,6 +3530,99 @@ Direct messages between members who met on a Who's Going list
   platform carried in between. Accepted: it's a volume signal, not content,
   and a per-conversation ordinal would mean a counter per conversation on
   every send.
+
+## Member privacy
+
+The app's Privacy screen (Figma F6): three switches for the whole account,
+`GET`/`PUT /api/me/privacy` (`lib/server/handlers/member-privacy.ts`,
+`supabase/migrations/20261223000000_member_social.sql`). Signed in is enough,
+suspended or without a profile too: hiding yourself is never gated, and only
+requests that turn something on are rate-limited (60 an hour).
+
+| Switch | Default | Off means |
+| --- | --- | --- |
+| `showAsGoing` | on | Counted, but named nowhere: not on any Who's Going list, not on their profile's plans, no Been to |
+| `showBeenTo` | **off** | Only they see their Been to |
+| `openFollows` | on | Each new follower waits for approval |
+
+- **Two choices, both needed.** The per-event opt-in ("Show me as going" on
+  an event, the tick at checkout) stays, off until chosen. A member is named
+  on an event only with that opt-in **and** `showAsGoing` on. So the default
+  shows nobody who hadn't chosen it, turning it off hides every event at
+  once, and turning it on adds them to none. An opt-in made while it's off
+  is kept and counted; `GET`/`PUT /events/{id}/going/me` say so with
+  `goingHidden: true` (absent otherwise). A client's checkout tick should
+  start from `showAsGoing`.
+- **`showBeenTo` is off by default** though the Figma draws it on: members
+  were told (Privacy Policy, "Who's Going") that nothing is shown once an
+  event has ended. It also needs `showAsGoing` (Figma U2: both tabs go).
+  Before the app offers the switch, the policy needs a line on Been to and
+  on followers (owner, legal).
+- **Where it's enforced.** On the server, in every read that names someone as
+  going, from one definition (`hidesGoing` in `lib/server/member-social.ts`,
+  `private.member_hides_going` in the database):
+  - `GET /events/{id}/going/attendees` leaves them out for everyone,
+    themselves included (the list is what others see). The public count
+    keeps them, so the list can be shorter than the count;
+  - `GET /profiles/{profileId}`: `goingHidden: true`, no `upcomingEvents` (their
+    own view still has them), no `beenToCount`; Been to is the 404;
+  - messaging: `canMessage` is false; `POST /conversations` by an attendeeId kept
+    from before is the unknown-id 404, and by profile the same 403 as a member
+    going to nothing. A hidden member can't start one either (409
+    `going_hidden`), since it would say they're going. Existing
+    conversations go on;
+  - `POST /blocks` by a kept attendeeId is the unknown-id 404. Reports by
+    attendeeId still work (safety), and answer no differently.
+
+  A new read that names people as going must use it too.
+- **Deploy order.** Migration first. Until it's applied, the reads above work
+  as before and the new routes answer 503 `member_social_unavailable`
+  (`memberSocialReady`). Once members have used it, don't roll the app back
+  past it: the previous app doesn't read the switch and would name them
+  again.
+
+## Following members
+
+Members follow members (Figma F1, F4, U1; `lib/server/handlers/member-follows.ts`,
+same migration). Following organisers is separate ("Following organisers").
+
+- **What a follow gives.** A place in two lists and a count. It shows the
+  follower nothing they couldn't see before, and sends nothing: no email or
+  push, so the app reads `followRequestCount` from `GET /me/social`.
+- **Who can.** A verified member, not suspended, whose own profile is
+  visible (409 `no_profile` or `profile_hidden` otherwise): whoever is
+  followed can then see, block and report them. They can follow any profile
+  they can open; anything else is that profile's 404. At most 1,000 follows
+  and requests (409 `follow_limit`) and 60 new ones an hour.
+- **Approval.** With `openFollows` off a follow is `requested` until the
+  member approves it. Existing followers stay. Turning it on again doesn't
+  approve waiting requests; asking again then follows at once.
+- **Declining is silent.** The follower goes on seeing `requested`. For 30
+  days after a decline, taking the request back and asking again doesn't
+  ask the member again. Removing a follower is silent too.
+- **Blocks and suspensions.** A block, either way, ends follows and requests
+  both ways, and unblocking doesn't restore them. Suspended members, and ones
+  whose profile is hidden, drop out of every list and count while they are.
+- **Who sees what.** Lists are the member's own only (names, usernames,
+  photos). Anyone who can open the profile sees the number of followers,
+  never who, and not how many the member follows.
+
+## Been to
+
+The past events a member went to (Figma F3, G2, G3, U1;
+`lib/server/handlers/been-to.ts`, `private.member_been_to`): published, ended,
+and **a ticket they hold was scanned at the door**, the Figma's rule. Saying
+"going", or holding a ticket nobody scanned, isn't enough. Tickets match by
+confirmed email or an accepted transfer; a ticket sent on or refunded doesn't
+count. A scan's time is cleared 25 months after the event
+(retention), so the event then drops out.
+
+- `GET /me/been-to`: their own, always, with when they were scanned in.
+- `GET /profiles/{profileId}/been-to`: for members who can open the profile,
+  while `showBeenTo` and `showAsGoing` are both on; the profile's 404
+  otherwise. Public event details only, and not events whose Who's Going was
+  switched off. `showBeenTo` covers all their events, also ones they never
+  joined on Who's Going, so the switch's wording must say so.
 
 ## Member profiles
 
@@ -7132,7 +7234,7 @@ asks Supabase Auth, which no longer knows the user).
   and messages (the other member loses the thread too), conversation pairs,
   blocks both ways; favourites, follows (their unsubscribe tokens and queued
   emails), external "going" taps, onboarding records, rate limits and any
-  suspension; waitlist entries by account and, for a confirmed email, by
+  suspension; the privacy switches, and member follows and requests both ways; waitlist entries by account and, for a confirmed email, by
   that exact address (never a Gmail dot or `+tag` variant, which is someone
   else's); an organiser application or page with no events and no Stripe
   account (its logo, cover, follows, profile log and queued review email
@@ -7452,6 +7554,8 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `PATCH /profiles/me` `{displayName?, profileVisible?, bio?, instagramHandle?}` | verified email, a profile (404), not suspended (403). Absent: unchanged; null or "" clears bio or handle. 400 fieldErrors |
 | `PUT /profiles/me/avatar` (raw JPEG/PNG/WebP) · `DELETE …/avatar` · `GET …/avatar[?size=thumb]` | PUT: verified, a profile (404), not suspended (403); 200 the profile; 400 not a supported image (or over 24 megapixels); 413 over 5 MB; 429 over 20 a day; 503 too many photos being decoded on the instance. DELETE: signed in, 204 idempotent. GET: the caller's own |
 | `GET /profiles/{profileId}` | verified member with a profile, not suspended: `MemberProfile` (see "Member profiles"); 404 for anything they can't see; 429 |
+| `POST /profiles/{profileId}/follow` · `DELETE …/follow` | POST: verified member with a visible profile, not suspended: `MemberFollow` `{status, followsYou}`, 201 new, 200 already there; 400 yourself; 403; 404 a profile they can't open; 409 `no_profile`, `profile_hidden` or `follow_limit`; 429. DELETE: signed in; 204 always (unfollows or takes a request back). See "Following members" |
+| `GET /profiles/{profileId}/been-to?cursor&limit` | verified; the profile's gate, and only while the member shows it (404 otherwise): public events, latest first; 429 over 60 per 10 minutes. See "Been to" |
 | `GET /profiles/{profileId}/avatar[?size=thumb]` | the same gate (404 otherwise, also with a matching `If-None-Match`), or an admin (logged). WebP, `private, no-cache`, ETag (304); 429 over 600 per 10 minutes (members) |
 | `POST /profiles/me/photos` (raw JPEG/PNG/WebP) | verified email (401/403); 503 while `NEXT_PUBLIC_MEMBER_PHOTOS` isn't `1`; 403 suspended; 404 no profile; 409 `code: "photos_full"` at 6 (before the allowance, the body or the decoder); 429 over 20 a day; 413 over 4 MB; 400 not a supported image (or over 24 megapixels; `fieldErrors.photo`); 503 too many photos being decoded on the instance. 201 `{photo, profile}` (`MemberPhotoResult`); 200 the same with the existing photo when the same image is already one of the caller's. See "Member photos" |
 | `PATCH /profiles/me/photos/{photoId}` `{description}` · `DELETE …/photos/{photoId}` | PATCH: verified email, not suspended (403); 400 `fieldErrors.description`; 404 not one of the caller's photos (malformed ids included); 200 `{photo, profile}`. null or "" clears. DELETE: signed in, 204 idempotent (another member's or a malformed id is a no-op) |
@@ -7463,6 +7567,12 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /organisers/{organiserId}/follow` · `POST …/follow` `{notifyNewEvents?}` · `DELETE …/follow` | GET signed in, `{following, notifyNewEvents}` (404 not approved). POST verified email: 201 new (emails off unless `notifyNewEvents: true`) / 200 existing; 400 not a boolean (null included) or own organiser; 404; 409 500 follows; 429. DELETE signed in, 204 idempotent |
 | `GET /me/following?cursor&limit` · `GET /me/following/events?cursor&limit` | signed in: `FollowedOrganiser` items; upcoming events of followed organisers (public event shape), soonest first |
 | `GET /me/following/ids` | signed in (401 otherwise): `FollowingIds` `{organiserIds}`, the approved organisers the caller follows, most recently followed first (the order of `GET /me/following`), at most 500. `private, no-store` |
+| `GET /me/privacy` · `PUT /me/privacy` | signed in: `MemberPrivacy` `{showAsGoing, showBeenTo, openFollows}`. PUT takes any of them (at least one, booleans; 400 `fieldErrors`) and answers with all; 429 only when turning something on. See "Member privacy" |
+| `GET /me/social` | signed in: `{beenToCount, followerCount, followingCount, followRequestCount}`, each its list's length |
+| `GET /me/followers` · `GET /me/following/members` · `GET /me/follow-requests` (`?cursor&limit`) | verified, not suspended (403): `FollowMember` items, newest first; 429 over 120 pages per 10 minutes together |
+| `DELETE /me/followers/{profileId}` | signed in: removes a follower, silently; 204, idempotent |
+| `PUT /me/follow-requests/{profileId}` · `DELETE …/{profileId}` | PUT: verified; approves, 200 `MemberFollow`, idempotent, 404 without such a request. DELETE: signed in; declines, silently; 204 |
+| `GET /me/been-to?cursor&limit` | signed in: `{event, checkedInAt}` items, latest first |
 | `GET /me` | verified email (`requireVerifiedCaller`: 401 signed out, 403 unverified): the caller's own `AccountSummary`, `private, no-store`. `upcomingCount`: how many published events that haven't started yet (`starts_at > now()`, so an event in progress no longer counts) the caller holds a ticket for (`member_held_tickets`, as Who's Going: a ticket of a `paid` order whose `buyer_email` equals their verified email ignoring case, no +tag or Gmail-dot folding, that they haven't sent to someone who accepted it; or a ticket sent to them that they accepted and still hold, its order paid; see "Ticket transfers"). Free tickets are A$0 paid orders and count; a partly refunded order stays `paid` and counts; pending, failed, refunded and oversold orders don't. Distinct events: several orders, a group order, or bought and received tickets for one event count once. Only the token's email and user id decide whose tickets are counted. One query on `orders_paid_email_event_idx` (`lower(buyer_email), event_id`, paid only; `20261201000000_member_upcoming_index.sql`) and `ticket_transfers_holder_idx`. `username` (if set) and `usernameChangeableAt` (only while a change has to wait) from `member_username_state`, in the same statement (see "Usernames"). `GET /profiles/me` isn't used for this: it's a 404 for a member without a Who's Going profile |
 | `GET /me/account-deletion` | signed in (`requireCaller`; no verified email needed): what deleting the account would do, `AccountDeletionState`, `private, no-store` (`lib/server/handlers/account-deletion.ts`; see "Account deletion"). `mode`: `admin` (the token's app_metadata), `host` (the account's organiser has a Stripe account or any event, drafts included), else `delete`; `host: {name, requestedAt}` in host mode only (`requestedAt`: the open deletion request's time, ISO 8601, or null: none open; see "Host requests"), and `requestedAt` (the same) in every mode, so an account whose host page support already closed still sees its open request. `recentSignIn`: this session signed in within `RECENT_SIGN_IN_MINUTES` (10; `lib/account-deletion.ts`), from the token's `amr` (`Caller.authenticatedAt`; sign-in methods only). `withdrawsBuyerDetails`: the email is confirmed, so the deletion withdraws the name and email from orders bought with that exact address (and its waitlist places); false, nothing by address. `upcoming: {bought, received}`: distinct events not ended yet (any status: the tickets still work) the caller holds tickets for (`member_held_tickets`), bought by their verified email (none for an unverified one) and received through accepted transfers. One statement. 401 signed out |
 | `DELETE /me` `{"confirm": "DELETE", "appleAuthorizationCode"?: string}` | signed in (`requireCaller`; not verified-only: deleting your own account is never gated on verification). Deletes the account at once: `private.delete_account`, one statement, so one transaction (see "Account deletion"). Checks, in order: the body (400 `code: "confirm_required"`, `fieldErrors.confirm`: anything but the exact word; then 400 `invalid_apple_authorization_code`, `fieldErrors.appleAuthorizationCode`, when `appleAuthorizationCode` is present but not 1 to 1024 characters of `[A-Za-z0-9._~+/=-]`, `null` included), this session's sign-in within 10 minutes (403 `recent_sign_in_required`; a token whose `amr` gives no time fails closed), the allowance (`account_deletions`, 10 an hour; 429 with Retry-After), then the deletion: 204 `private, no-store` (deleted, or already gone: a concurrent deletion, also when the allowance's own row fails its foreign key because the account went meanwhile); 409 `host_account` / `admin_account` (nothing changed); 503 `try_again` with `Retry-After: 5` on a deadlock (40P01), serialization failure (40001) or the function's 5-second lock timeout (55P03), rolled back whole. The same token then gets 401 everywhere (Supabase Auth no longer knows the user). With a valid `appleAuthorizationCode`, a `deleted` result is followed, after the response and best effort, by Sign in with Apple's revocation for the account's own Apple identity (see "Account deletion"); it never changes the answer. Never logs the email, token, body, Apple code or Apple tokens |
