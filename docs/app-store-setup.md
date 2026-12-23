@@ -78,7 +78,7 @@ This guide covers getting the Sheltüh app (`mobile/`) into the App Store and Go
    - Subtitle: **Find your night in Melbourne** (28 characters; the limit is 30).
 3. **Category.** Apple: **Entertainment** as primary, **Lifestyle** as secondary. Google: **Events**.
 4. **Payments: Stripe, not in-app purchase.** Tickets are for real-world events, used outside the app. Apple's guideline 3.1.3(e) and Google's payments policy have such goods paid for outside their own billing *(check before submitting)*. Say so in the review notes (part 6). The app must never sell anything digital this way.
-5. **Browsing needs an account.** The app asks people to log in or sign up before they see events. Apple's guideline 5.1.1(v) can treat that as a reason to reject, because browsing doesn't need an account. **Owner decision:** open browsing to everyone before submitting, or submit as it is and expect the question.
+5. **Browsing needs an account. Decided by the owner (December 2026): the app keeps sign-in first.** Apple's guideline 5.1.1(v) can still treat that as a reason to reject, because browsing alone doesn't need an account. The review notes (part 6) explain why, so keep that paragraph. If Apple rejects it anyway, the owner decides again.
 6. **Age rating.** Answer from what the app really has *(questionnaire wording not re-read: check before submitting)*:
    - people add a display name, a photo, a cover photo, a bio, interests and links (Instagram, Spotify and up to 3 others) that other members can see, so **user-generated content: yes**;
    - people can report and block each other in the app;
@@ -223,21 +223,30 @@ The privacy policy, Apple's label and Google's form must all say the same thing.
 
 ## 6. The demo account for review
 
-Both stores need a working sign-in, with the back end on. **Without it the app will be rejected**, because nothing shows before you log in.
+**Reviewers need a working demo account**, with the back end on. The app is sign-in first, so without one they can't get past Welcome and the app will be rejected.
 
-1. **Make a test account** on sheltuh.com.au, for example appreview@sheltuh.com.au. Verify its email, give it a Who's going profile and approve it as an organiser. Don't make it an admin.
+**Never put the real email, password, codes or links in this file or anywhere in the repo.** The notes below have placeholders in brackets: fill them in only in App Store Connect and Play Console.
+
+1. **Make a test account** on sheltuh.com.au, with an email and password used for nothing else. Verify its email, give it a Who's going profile and approve it as an organiser. Don't make it an admin.
 2. **Publish two test events** with Sheltüh tickets, called "App Review test event (not a real event)":
    - **One for the door**: free, starting before you submit and ending at least **4 weeks** later. The door shows an event from 12 hours before it starts until it ends.
    - **One to book**: free, a few weeks away, so the reviewer can get a ticket without paying.
 3. **Paid tickets.** The live app takes real money, and Stripe's test cards don't work in it. Say in the notes that the free event shows the whole booking journey. If a reviewer wants to see payment, offer a low-priced test event and refund it.
 4. **Claim test tickets** for the door event with an address you control (4 free tickets per address per event). Put the QR images on a private page and list the codes in the notes.
-5. **Before every submission:** check both events are still on, undo any check-ins, and update the notes.
+5. **Before every submission:** log in with the demo account on a phone that has never had the app, check both events are still on, undo any check-ins, and update the notes.
 6. **During review:** don't change the account's password, don't "sign out everywhere", and keep Supabase CAPTCHA **off**.
 7. **Paste this** into App Review notes (Apple) and App access instructions (Google), filling in the brackets:
 
 > Sheltüh is an events guide and ticket shop for real-world events in Melbourne, Australia. Tickets are for entry to in-person events, so they're paid for with Stripe (card, and Apple Pay or Google Pay where offered), not in-app purchase. The app sells nothing digital.
 >
-> Demo account (test data only): [email] / [password]
+> **Why the app needs an account.** Sheltüh is built around the person's own account:
+> - Tickets are issued to it. The app keeps them there, so they open at the door without a connection, and can be sent to someone else.
+> - Who's going shows members to each other. Only people signed in, with a confirmed email and a profile of their own, can open the list, and each person chooses whether they're shown.
+> - Safety depends on it. Reporting and blocking work between accounts, so we can act on a report, and two people who are blocked don't see each other's profile or plans.
+>
+> Creating an account is free, and it can be deleted in the app. Anyone can look through the same events without an account on our website, https://sheltuh.com.au.
+>
+> Demo account (test data only): [demo email] / [demo password]. It's ready to use: no code or second step is needed.
 >
 > 1. Log in on the first screen. The map and feed show events in Melbourne.
 > 2. To book: search "App Review test event", open "[booking event name]", tap Get tickets and finish the free booking. The ticket is in Me, under Tickets.
