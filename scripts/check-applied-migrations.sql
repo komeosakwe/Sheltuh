@@ -427,6 +427,9 @@ select version, file, coalesce(applied, false) as applied,
       and exists (select 1 from fn where proname = 'answer_follow_request')
       and exists (select 1 from fn where proname = 'member_been_to')
       and exists (select 1 from pg_trigger where tgname = 'user_blocks_end_follows' and not tgisinternal)
+      and exists (select 1 from pg_trigger where tgname = 'profiles_end_follows' and not tgisinternal)
+      and to_regclass('private.order_accounts') is not null
+      and exists (select 1 from fn where proname = 'purge_social_data' and prosrc like '%private.member_follows%')
       and exists (select 1 from fn where proname = 'request_conversation' and prosrc like '%member_hides_going%')
       and exists (select 1 from fn where proname = 'request_conversation_by_profile' and prosrc like '%member_hides_going%')
       and exists (select 1 from fn where proname = 'create_block' and prosrc like '%member_hides_going%'))

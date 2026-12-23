@@ -26,15 +26,21 @@
 --   * private.member_follows: a member following a member. One row per
 --     (follower, followed), 'requested', 'accepted' or 'declined'. Separate
 --     from public.organiser_follows (hosts: email choice, no approval).
---     Keyed on the profiles, so it goes with either member's profile, and so
---     with either account.
+--     Keyed on the accounts and deleted with either.
 --       - Declining is silent: the row stays, and its follower goes on seeing
 --         "requested". Taking the request back and asking again within 30
 --         days of the decline (`withdrawn`) doesn't ask the member again.
+--         Nor does blocking and unblocking, or deleting and recreating either
+--         profile: both end every follow and request between them but keep a
+--         recent decline, withdrawn (triggers user_blocks_end_follows and
+--         profiles_end_follows). private.purge_social_data (redefined from
+--         20261221000000_event_interest.sql, same signature, so its schedule
+--         is unaffected) deletes withdrawn declines after the 30 days.
 --   * private.follow_member, private.unfollow_member and
 --     private.answer_follow_request: the only writers of new follows and
 --     answers. Both members need a visible profile: whoever is followed can
 --     then see, block and report who follows them.
+--     At most p_max_requests wait for one member at a time.
 --   * Trigger user_blocks_end_follows: a block ends the two members' follows
 --     and requests, both ways, whichever function made it. It and
 --     follow_member take the same per-pair advisory lock, so a follow
@@ -42,6 +48,14 @@
 --   * private.member_been_to(user): the published events that have ended where
 --     a ticket the member holds (private.member_held_tickets, by their
 --     confirmed email or a transfer they accepted) was scanned at the door.
+--     `linked` says a scanned ticket is tied to the account itself: a
+--     transfer it accepted, or an order it made signed in. Only linked events
+--     are ever shown to others: anyone can buy a ticket with someone else's
+--     email, and so could put an event on their profile.
+--   * private.order_accounts: which account made an order, for that. Written
+--     by the API at a signed-in checkout for the account's own confirmed
+--     email (lib/server/order-account.ts); guests' orders, and every order
+--     from before this file, have none. Deleted with the order or account.
 --   * Redefined, same signatures: private.request_conversation and
 --     private.create_block (from 20261004000000_messaging_hardening.sql) and
 --     private.request_conversation_by_profile (from
@@ -49,18 +63,23 @@
 --     off is, to the others, not on the list: an attendeeId kept from before
 --     neither messages nor blocks them, and they can't start a request
 --     themselves ('sender_hidden', new), which would say they're going.
---     Existing conversations are unchanged, and so are reports.
+--     request_conversation also checks blocks and suspensions before saying
+--     anything else about the two members. Existing conversations go on, and
+--     reports are unchanged.
 --
 -- Access model as everywhere else: RLS on, no policies, no grants to anon,
 -- authenticated or PUBLIC; every function pins its search_path, isn't security
 -- definer and has execute revoked from PUBLIC, anon and authenticated.
--- private.member_been_to reads auth.users, as private.delete_account does.
+-- private.member_been_to reads auth.users, and private.follow_member
+-- key-share-locks its rows (which needs UPDATE on it, as
+-- 20261201000100_member_usernames.sql does).
 --
 -- Indexes: member_follows' primary key (follower_id, followed_id) serves a
 -- member's following, the cap, "do I follow them" and the follower's cascade;
 -- member_follows_followed_idx (followed_id, status, status_at desc) their
 -- followers and requests, newest first, the counts and the other cascade.
--- member_privacy is read by its primary key.
+-- member_privacy and order_accounts are read by their primary keys;
+-- order_accounts_user_idx serves the account's cascade.
 --
 -- Apply it before deploying the app. Until it's applied the new app works as
 -- the previous one did and its new routes answer 503 (lib/server/member-social.ts);
@@ -70,8 +89,8 @@
 --
 -- Additive, not destructive to apply. Reversible, with data loss (every
 -- follow and privacy choice): with an app that no longer calls them deployed,
--- drop the trigger and the functions added here, restore the three redefined ones from the
--- files named above, then drop the two tables.
+-- drop the triggers and the functions added here, restore the four redefined
+-- ones from the files named above, then drop the three tables.
 
 -- The site is live: any lock this file needs is waited for at most 5 seconds.
 -- Past that it fails with 55P03 and, run as one query, changes nothing: run it
@@ -123,8 +142,8 @@ $$;
 -- ---------------------------------------------------------------------------
 
 create table private.member_follows (
-  follower_id uuid not null references public.profiles (user_id) on delete cascade,
-  followed_id uuid not null references public.profiles (user_id) on delete cascade,
+  follower_id uuid not null references auth.users (id) on delete cascade,
+  followed_id uuid not null references auth.users (id) on delete cascade,
   status text not null constraint member_follows_status_check check (status in ('requested', 'accepted', 'declined')),
   -- When it became `status`: following since, asked, or declined.
   status_at timestamptz not null default now(),
@@ -159,13 +178,18 @@ $$;
 --   'not_found'      not a profile they can see (private.member_profile_visible)
 --   'self'           their own
 --   'limit'          p_max_follows follows and requests already
+--   'requests_full'  p_max_requests requests already wait for the target
 --   'rate_limited'   over p_limit new follows per p_window
 -- What it says about the follower comes before anything about the target.
 -- Locks: the follower's follows (advisory: the cap), then the pair (advisory:
--- blocks), then the row. The target is checked after the pair's lock, so a
--- block that was being made is seen.
+-- blocks), then both accounts and both profiles (key share, so neither can be
+-- deleted meanwhile; accounts first, as private.delete_account), then the
+-- row, then the target's requests (advisory: their cap). The target is
+-- checked after the pair and the profiles, so a block or a deletion that was
+-- being made is seen.
 create function private.follow_member(
-  p_follower_id uuid, p_profile_id uuid, p_max_follows integer, p_limit integer, p_window interval,
+  p_follower_id uuid, p_profile_id uuid, p_max_follows integer, p_max_requests integer,
+  p_limit integer, p_window interval,
   out result text, out created boolean)
 language plpgsql
 set search_path = ''
@@ -203,6 +227,8 @@ begin
 
   perform pg_advisory_xact_lock(hashtextextended('member_follows:' || p_follower_id::text, 0));
   perform private.lock_member_pair(p_follower_id, v_target);
+  perform 1 from auth.users u where u.id in (p_follower_id, v_target) order by u.id for key share;
+  perform 1 from public.profiles p where p.user_id in (p_follower_id, v_target) order by p.user_id for key share;
   if private.member_profile_visible(p_follower_id, p_profile_id) is null then
     result := 'not_found';
     return;
@@ -244,17 +270,23 @@ begin
     return;
   end if;
 
-  begin
-    insert into private.member_follows (follower_id, followed_id, status)
-    values (p_follower_id, v_target, case when v_open then 'accepted' else 'requested' end)
-    on conflict (follower_id, followed_id) do update
-       set status = excluded.status, status_at = now(), withdrawn = false;
-  exception
-    when foreign_key_violation then
-      -- Either profile was deleted mid-call.
-      result := 'not_found';
+  if not v_open then
+    perform pg_advisory_xact_lock(hashtextextended('member_follow_requests:' || v_target::text, 0));
+    -- The ones the target sees, and so can answer.
+    if (select count(*) from private.member_follows f
+          join public.profiles p on p.user_id = f.follower_id and p.profile_visible
+         where f.followed_id = v_target and f.status = 'requested'
+           and not exists (select 1 from private.social_suspensions s where s.user_id = f.follower_id)) >= p_max_requests then
+      result := 'requests_full';
       created := false;
-  end;
+      return;
+    end if;
+  end if;
+
+  insert into private.member_follows (follower_id, followed_id, status)
+  values (p_follower_id, v_target, case when v_open then 'accepted' else 'requested' end)
+  on conflict (follower_id, followed_id) do update
+     set status = excluded.status, status_at = now(), withdrawn = false;
 end;
 $$;
 
@@ -307,6 +339,8 @@ begin
 end;
 $$;
 
+-- Both triggers end follows and requests as unfollow_member does: a recent
+-- decline is kept, withdrawn, and the delete is first.
 create function private.user_blocks_end_follows() returns trigger
 language plpgsql
 set search_path = ''
@@ -314,11 +348,34 @@ as $$
 begin
   perform private.lock_member_pair(new.blocker_id, new.blocked_id);
   delete from private.member_follows f
-   where (f.follower_id = new.blocker_id and f.followed_id = new.blocked_id)
-      or (f.follower_id = new.blocked_id and f.followed_id = new.blocker_id);
+   where ((f.follower_id = new.blocker_id and f.followed_id = new.blocked_id)
+       or (f.follower_id = new.blocked_id and f.followed_id = new.blocker_id))
+     and not (f.status = 'declined' and f.status_at > now() - interval '30 days');
+  update private.member_follows f set withdrawn = true
+   where ((f.follower_id = new.blocker_id and f.followed_id = new.blocked_id)
+       or (f.follower_id = new.blocked_id and f.followed_id = new.blocker_id))
+     and f.status = 'declined' and not f.withdrawn;
   return null;
 end;
 $$;
+
+create function private.profiles_end_follows() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  delete from private.member_follows f
+   where (f.follower_id = old.user_id or f.followed_id = old.user_id)
+     and not (f.status = 'declined' and f.status_at > now() - interval '30 days');
+  update private.member_follows f set withdrawn = true
+   where (f.follower_id = old.user_id or f.followed_id = old.user_id)
+     and f.status = 'declined' and not f.withdrawn;
+  return null;
+end;
+$$;
+
+create trigger profiles_end_follows after delete on public.profiles
+  for each row execute function private.profiles_end_follows();
 
 create trigger user_blocks_end_follows after insert on public.user_blocks
   for each row execute function private.user_blocks_end_follows();
@@ -327,19 +384,34 @@ create trigger user_blocks_end_follows after insert on public.user_blocks
 -- Been to
 -- ---------------------------------------------------------------------------
 
+create table private.order_accounts (
+  order_id text primary key references public.orders (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+
+create index order_accounts_user_idx on private.order_accounts (user_id);
+
+alter table private.order_accounts enable row level security;
+revoke all on table private.order_accounts from public, anon, authenticated;
+
 -- The ended, published events where a ticket p_user_id holds was scanned at
 -- the door, with the first scan's time. Their email counts only once Supabase
 -- Auth has confirmed it. A ticket sent to someone who accepted it is theirs,
--- and a refunded order's is nobody's (private.member_held_tickets). Who may
+-- and a refunded order's is nobody's (private.member_held_tickets). `linked`:
+-- one of the scanned tickets is the account's own doing (a transfer it
+-- accepted, an order it made), not only sent to its email address. Who may
 -- see the list, and which of these events, is the API's
 -- (lib/server/handlers/been-to.ts).
 create function private.member_been_to(p_user_id uuid)
-returns table (event_id uuid, checked_in_at timestamptz)
+returns table (event_id uuid, checked_in_at timestamptz, linked boolean)
 language sql
 stable
 set search_path = ''
 as $$
-  select h.event_id, min(t.checked_in_at)
+  select h.event_id, min(t.checked_in_at),
+         bool_or(h.transfer_id is not null
+                 or exists (select 1 from private.order_accounts oa where oa.order_id = h.order_id and oa.user_id = u.id))
     from auth.users u
     cross join lateral private.member_held_tickets(
       u.id, case when u.email_confirmed_at is not null then nullif(u.email, '') end) h
@@ -356,7 +428,9 @@ $$;
 
 -- As in 20261004000000_messaging_hardening.sql, plus: an attendee whose "Show
 -- me as going" is off is 'unavailable', and a sender whose own is off is
--- 'sender_hidden'.
+-- 'sender_hidden'; and a block or the recipient's suspension comes before
+-- 'not_going' and 'sender_hidden', so a blocked sender only ever learns
+-- 'unavailable'.
 create or replace function private.request_conversation(
   p_sender_id uuid, p_attendee_id uuid, p_body text,
   p_request_limit integer, p_request_window interval,
@@ -396,19 +470,8 @@ begin
     return;
   end if;
 
-  if not exists (select 1 from public.event_attendees a where a.event_id = v_event_id and a.user_id = p_sender_id) then
-    result := 'not_going';
-    return;
-  end if;
-
   if v_target = p_sender_id then
     result := 'self';
-    return;
-  end if;
-
-  -- The request would tell the recipient that the sender is going.
-  if private.member_hides_going(p_sender_id) then
-    result := 'sender_hidden';
     return;
   end if;
 
@@ -420,6 +483,17 @@ begin
                  where (b.blocker_id = v_low and b.blocked_id = v_high)
                     or (b.blocker_id = v_high and b.blocked_id = v_low)) then
     result := 'unavailable';
+    return;
+  end if;
+
+  if not exists (select 1 from public.event_attendees a where a.event_id = v_event_id and a.user_id = p_sender_id) then
+    result := 'not_going';
+    return;
+  end if;
+
+  -- The request would tell the recipient that the sender is going.
+  if private.member_hides_going(p_sender_id) then
+    result := 'sender_hidden';
     return;
   end if;
 
@@ -618,16 +692,104 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- Retention
+-- ---------------------------------------------------------------------------
+
+-- As in 20261221000000_event_interest.sql, plus withdrawn declines of follow
+-- requests, 30 days after the decline.
+create or replace function private.purge_social_data(
+  out event_attendees_deleted integer, out rate_limits_deleted integer,
+  out conversations_deleted integer, out user_reports_deleted integer,
+  out conversation_pairs_deleted integer, out waitlist_entries_deleted integer,
+  out waitlist_tokens_deleted integer, out profile_moderation_deleted integer,
+  out follow_tokens_deleted integer, out report_photos_deleted integer)
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_count integer;
+begin
+  delete from public.event_attendees a
+   using public.events e
+   where e.id = a.event_id and e.ends_at < now() - interval '30 days';
+  get diagnostics event_attendees_deleted = row_count;
+
+  delete from private.external_event_going g
+   using public.events e
+   where e.id = g.event_id and e.ends_at < now() - interval '30 days';
+
+  delete from private.event_interest i
+   using public.events e
+   where e.id = i.event_id and e.ends_at < now() - interval '30 days';
+
+  delete from private.rate_limits where window_started_at < now() - interval '1 day';
+  get diagnostics rate_limits_deleted = row_count;
+
+  -- Messages go with their conversation (cascade); reports keep their copies.
+  delete from public.conversations where last_message_at < now() - interval '12 months';
+  get diagnostics conversations_deleted = row_count;
+
+  delete from private.user_reports where status <> 'open' and resolved_at < now() - interval '2 years';
+  get diagnostics user_reports_deleted = row_count;
+
+  delete from private.conversation_pairs cp
+   where cp.created_at < now() - interval '12 months'
+     and not exists (select 1 from public.conversations c where c.user_low = cp.user_low and c.user_high = cp.user_high);
+  get diagnostics conversation_pairs_deleted = row_count;
+
+  delete from private.event_waitlist w
+   using public.events e
+   where e.id = w.event_id and e.ends_at < now() - interval '30 days';
+  get diagnostics waitlist_entries_deleted = row_count;
+  delete from private.event_waitlist w
+   where (w.confirmed_at is null and w.created_at < now() - interval '8 days'
+          and not exists (select 1 from private.event_waitlist_tokens t
+                           where t.entry_id = w.id and t.purpose = 'confirm'
+                             and t.created_at > now() - interval '8 days'))
+      or w.unsubscribed_at < now() - interval '30 days';
+  get diagnostics v_count = row_count;
+  waitlist_entries_deleted := waitlist_entries_deleted + v_count;
+
+  delete from private.event_waitlist_tokens t where t.expires_at < now() - interval '7 days';
+  get diagnostics waitlist_tokens_deleted = row_count;
+
+  delete from private.profile_moderation_log l where l.created_at < now() - interval '2 years';
+  get diagnostics profile_moderation_deleted = row_count;
+
+  delete from private.organiser_follow_tokens t where t.created_at < now() - interval '90 days';
+  get diagnostics follow_tokens_deleted = row_count;
+
+  -- After the reports above, so a photo whose last report just went goes too.
+  delete from private.report_photos ph
+   where ph.last_used_at < now() - interval '1 day'
+     and not exists (select 1 from private.user_reports r where r.reported_avatar_sha256 = ph.sha256);
+  get diagnostics report_photos_deleted = row_count;
+
+  delete from private.member_username_changes c
+   where c.first_claimed_at is null
+     and not exists (select 1 from private.member_usernames u where u.user_id = c.user_id);
+  delete from private.member_usernames u where u.user_id is null and u.held_until <= now();
+
+  -- Past their quiet period, and nothing to the follower any more. A decline
+  -- not taken back stays: its follower goes on seeing their request.
+  delete from private.member_follows f
+   where f.withdrawn and f.status_at <= now() - interval '30 days';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Grants
 -- ---------------------------------------------------------------------------
 
 revoke all on function private.member_hides_going(uuid) from public, anon, authenticated;
 revoke all on function private.set_member_privacy(uuid, boolean, boolean, boolean) from public, anon, authenticated;
 revoke all on function private.lock_member_pair(uuid, uuid) from public, anon, authenticated;
-revoke all on function private.follow_member(uuid, uuid, integer, integer, interval) from public, anon, authenticated;
+revoke all on function private.follow_member(uuid, uuid, integer, integer, integer, interval) from public, anon, authenticated;
 revoke all on function private.unfollow_member(uuid, uuid) from public, anon, authenticated;
 revoke all on function private.answer_follow_request(uuid, uuid, boolean) from public, anon, authenticated;
 revoke all on function private.user_blocks_end_follows() from public, anon, authenticated;
+revoke all on function private.profiles_end_follows() from public, anon, authenticated;
+revoke all on function private.purge_social_data() from public, anon, authenticated;
 revoke all on function private.member_been_to(uuid) from public, anon, authenticated;
 revoke all on function private.request_conversation(uuid, uuid, text, integer, interval, integer, interval, integer, interval)
   from public, anon, authenticated;

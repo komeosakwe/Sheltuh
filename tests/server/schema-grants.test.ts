@@ -172,6 +172,7 @@ describe("Data API lock-out", () => {
       { table_name: "member_username_changes", rls: true },
       { table_name: "member_usernames", rls: true },
       { table_name: "onboarding_emails", rls: true },
+      { table_name: "order_accounts", rls: true },
       { table_name: "order_detail_exports", rls: true },
       { table_name: "order_detail_views", rls: true },
       { table_name: "order_email_changes", rls: true },
@@ -868,6 +869,7 @@ describe("Data API lock-out", () => {
       "lock_member_pair",
       "member_been_to",
       "member_hides_going",
+      "profiles_end_follows",
       "request_conversation",
       "request_conversation_by_profile",
       "set_member_privacy",
@@ -882,7 +884,7 @@ describe("Data API lock-out", () => {
     expect(definers).toEqual([]);
     const [policies] = await db.query<{ n: number }>(
       `select count(*)::int as n from pg_policy p
-        where p.polrelid in ('private.member_privacy'::regclass, 'private.member_follows'::regclass)`,
+        where p.polrelid in ('private.member_privacy'::regclass, 'private.member_follows'::regclass, 'private.order_accounts'::regclass)`,
     );
     expect(policies.n).toBe(0);
   });

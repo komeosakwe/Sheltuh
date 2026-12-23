@@ -8,6 +8,7 @@ import { redactForLog } from "../email-address";
 import { sendTicketEmailSoon } from "../email-outbox";
 import { buildFreeConfirmationEmail, freeOrderConfirmLink } from "../free-confirmation-email";
 import { HttpError, PRIVATE_NO_STORE, readJson, tooManyRequests, windowSeconds } from "../http";
+import { recordOrderAccountSoon } from "../order-account";
 import { orderReference } from "../order-reference";
 import type { Handler } from "../route";
 import { issueTickets } from "../ticket-issuance";
@@ -148,6 +149,7 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
     switch (result) {
       case "paid":
         sendTicketEmailSoon(deps, orderId);
+        recordOrderAccountSoon(deps, orderId, caller);
         return Response.json({ url: successUrl(deps, orderId) } satisfies CheckoutResult, { status: 201, headers: PRIVATE_NO_STORE });
       case "person_event_limit":
         throw new HttpError(409, PERSON_LIMIT);

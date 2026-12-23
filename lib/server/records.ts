@@ -65,6 +65,7 @@ import { DEFAULT_REFUND_POLICY, type RefundPolicy } from "@/lib/refund-policy";
 import { stripDirectionControls } from "@/lib/text-direction";
 import { PLATFORM_TIME_ZONE, type AustralianTimeZone, type StateCode } from "@/lib/time-zones";
 import { maskEmail } from "./email-address";
+import { hidesGoing } from "./member-social";
 import { orderReference } from "./order-reference";
 import { socialLinks } from "./organiser-input";
 
@@ -1846,9 +1847,11 @@ export const MESSAGE_PREVIEW_LENGTH = 140;
 /**
  * Conversations as viewer `v` sees them; append `where ${conversationVisibleTo(v)} …`.
  * One row per conversation: the other member's name, the event (while it's
- * still published), the newest message and whether anything is unread.
+ * still published, and the other member's "Show me as going" is on: it says
+ * they're going), the newest message and whether anything is unread.
+ * `social`: memberSocialReady (member-social.ts).
  */
-export const conversationSelect = (v: string) => `
+export const conversationSelect = (v: string, social: boolean) => `
   select c.id, c.status, c.initiator_id = ${v} as started_by_you,
          p.display_name as other_display_name,
          e.title as event_title, e.slug as event_slug,
@@ -1858,6 +1861,7 @@ export const conversationSelect = (v: string) => `
     from public.conversations c
     join public.profiles p on p.user_id = ${otherMember(v)}
     left join public.events e on e.id = c.event_id and e.status = 'published'
+          ${social ? `and not ${hidesGoing(otherMember(v))}` : ""}
     join lateral (select m.body, m.created_at, m.sender_id from public.messages m
                    where m.conversation_id = c.id order by m.id desc limit 1) lm on true`;
 

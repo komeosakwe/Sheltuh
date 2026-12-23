@@ -815,18 +815,21 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           (`docs/supabase-setup.md`, "Host deletion requests").
       74. `20261223000000_member_social.sql` (docs/architecture.md "Member
           privacy", "Following members", "Been to": tables
-          `private.member_privacy` and `private.member_follows`; trigger
-          `user_blocks_end_follows` on `user_blocks`; new functions
+          `private.member_privacy`, `private.member_follows` and
+          `private.order_accounts`; triggers `user_blocks_end_follows` on
+          `user_blocks` and `profiles_end_follows` on `profiles`; new functions
           `private.set_member_privacy`, `member_hides_going`,
           `follow_member`, `unfollow_member`, `answer_follow_request`,
-          `lock_member_pair`, `user_blocks_end_follows` and
-          `member_been_to`; `private.request_conversation`,
+          `lock_member_pair`, `user_blocks_end_follows`,
+          `profiles_end_follows` and `member_been_to`; `private.request_conversation`,
           `request_conversation_by_profile` and `create_block` redefined with
-          the same signatures). RLS on, no grants, search_path pinned,
-          execute revoked from clients, not security definer. Additive, and
-          the previous app works with it. Apply it before deploying the app;
-          an app deployed first works as before, with the new routes
-          answering 503 until it's applied. Nobody's past events are shown
+          the same signatures, and so is `private.purge_social_data`, from
+          file 70's version; its schedule is unaffected). RLS on, no grants,
+          search_path pinned, execute revoked from clients, not security
+          definer. Needs the UPDATE privilege on `auth.users`, as files 59
+          and 62 do. Additive, and the previous app works with it. Apply it
+          before deploying the app; an app deployed first works as before,
+          with the new routes answering 503 until it's applied. Nobody's past events are shown
           by it (`show_been_to` starts off). **Once members use it, don't
           roll the app back past it:** the previous app would name members who
           turned "Show me as going" off.
