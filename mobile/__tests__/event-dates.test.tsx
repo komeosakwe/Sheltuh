@@ -12,7 +12,7 @@ import { createRecentSearches } from "~/fan/recent-searches";
 import { eventSuggestionLine, suggestionGroups } from "~/fan/search-groups";
 import { DEBOUNCE_MS } from "~/fan/useSearch";
 import { adaptPublicEvent, type EventGroupDate, type PublicEvent } from "~/shared";
-import { eventId, fakeApi, HOST_ID, publicEvent } from "./fan-fixtures";
+import { eventId, fakeApi, HOST_ID, publicEvent, queryOf } from "./fan-fixtures";
 import { FanProviders } from "./member-harness";
 
 /* One card for the same event on several dates or in several cities, and "Choose a date" on its page. */
@@ -112,6 +112,26 @@ describe("one card for an event with several dates", () => {
     const cards = screen.getAllByRole("link", { name: /^Low Tide Tour, / });
     expect(cards).toHaveLength(1);
     expect(cards[0]?.props.accessibilityLabel).toContain("Newtown");
+  });
+
+  it("keeps the tapped place first when more of the feed gives its pin an open date", async () => {
+    const soldOut = { ...SYDNEY, soldOut: true };
+    const open = date(4, { suburb: SYDNEY.suburb, state: SYDNEY.state, timeZone: SYDNEY.timeZone, venueName: SYDNEY.venueName, location: SYDNEY.location });
+    mockApi = fakeApi((path) =>
+      path.startsWith("/events?") ? (queryOf(path).cursor ? { items: [open] } : { items: [MELBOURNE, OTHER, soldOut], nextCursor: "3" }) : answers([])(path),
+    );
+    await show(<SceneScreen />);
+    const map = () => within(screen.getByTestId("event-map"));
+    await screen.findByTestId("event-map");
+    await fireEvent.press(await map().findByRole("button", { name: "Low Tide Tour 2" }));
+    expect(screen.getByRole("header", { name: "Low Tide Tour 2" })).toBeTruthy();
+    await fireEvent(screen.getByTestId("scene-feed"), "endReached", { distanceFromEnd: 0 });
+    expect(await map().findByRole("button", { name: "Low Tide Tour 4" })).toBeTruthy();
+    // Still Sydney's, by its open date, and still the event's only card.
+    expect(screen.getByRole("header", { name: "Low Tide Tour 4" })).toBeTruthy();
+    const cards = screen.getAllByRole("link", { name: /^(Low Tide Tour|Gallery Night), / });
+    expect(cards).toHaveLength(2);
+    expect(cards[0]?.props.accessibilityLabel).toMatch(/^Low Tide Tour, .*Newtown/);
   });
 
   it("keeps one pin for two dates at one place, and counts an event once in a stack", () => {

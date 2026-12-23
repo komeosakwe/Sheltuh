@@ -1536,6 +1536,24 @@ describe("the checkout screen", () => {
       expect(order).toHaveBeenCalledWith(mockApi, FREE_ORDER_ID);
     });
 
+    it.each([
+      ["the server's trouble", new ApiError(500, "Boom.")],
+      ["no connection", LOST],
+    ])("Tickets can't be read on the next press (%s): says to try again soon, not to check them, and sends nothing", async (_, error) => {
+      const posts = answers(LOST);
+      await openFree();
+      await book();
+      myTickets.mockRejectedValue(error);
+      await book();
+      expect(screen.getByTestId("checkout-notice")).toHaveTextContent("We can’t check your tickets right now. Try again soon.");
+      expect(posts()).toBe(1);
+      // Readable again: it's found.
+      myTickets.mockResolvedValue(page(booking(3)));
+      await book();
+      expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
+      expect(posts()).toBe(1);
+    });
+
     it("another account on the phone isn't told of it", async () => {
       await mockLost.save({ account: "someone-else", eventId: FREE_EVENT.id, asked: "x", people: 1, before: [] }, 0);
       restartApp();

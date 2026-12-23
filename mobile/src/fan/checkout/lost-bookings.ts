@@ -4,7 +4,7 @@ import type { EncryptedStorage } from "~/auth/encrypted-storage";
 /**
  * Free bookings whose answer was lost, until they're settled (free-booking.ts): what was asked for, and the event's
  * orders before it. Kept across a restart of the app, or a booking that landed as it was killed would be made twice.
- * Ids and counts only: no name, email, event title or seat label. Order ids are credentials, so it's in the unsettled
+ * Ids, counts and the ticket type's name only: no buyer's name, email, event title or seat label. Order ids are credentials, so it's in the unsettled
  * payments' encrypted storage (pending-device.ts), for one account only, and every sign-out wipes it.
  */
 export interface LostBooking {

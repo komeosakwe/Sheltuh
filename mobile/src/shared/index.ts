@@ -250,7 +250,7 @@ export {
   type QrSquare,
   type TicketQrSymbol,
 } from "@/lib/ticket-qr";
-export { cardTitle, datesLabel, onePerGroup, onePerPlace, sameGroup } from "@/lib/event-group";
+export { cardTitle, datesLabel, onePerGroup, onePerPlace, sameGroup, samePlace } from "@/lib/event-group";
 export { eventPlaceName, placeName, venueLines } from "@/lib/place";
 export { appleMapsHref, directionsHref, googlePlaceHref } from "@/lib/maps";
 export { distanceKm, MELBOURNE_DEFAULT_CENTER, resolveMapCoordinates } from "@/lib/geo";

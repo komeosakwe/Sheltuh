@@ -18,7 +18,7 @@ import { useMember } from "~/fan/member/MemberProvider";
 import { SceneFilters } from "~/fan/SceneFilters";
 import { requestSearchFocus } from "~/fan/search-focus";
 import { useEventFeed, type FeedState } from "~/fan/useEventFeed";
-import { sameGroup, type SheltuhEvent } from "~/shared";
+import { sameGroup, samePlace, type SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -131,12 +131,16 @@ export default function SceneScreen() {
   }, [api, loaded]);
   const clusters = useMemo(() => clusterEvents(places, region), [places, region]);
   // A tapped stack's events first (C5), then the rest of the feed.
-  const events = useMemo(() => {
-    if (!tapped) return loaded;
-    // The tapped place's date is the event's one card then, wherever the feed would have shown another.
-    const first = tapped.events.filter((event) => places.some((item) => item.id === event.id));
-    return [...first, ...loaded.filter((event) => !first.some((other) => other.id === event.id || sameGroup(other, event)))];
-  }, [loaded, places, tapped]);
+  // By place, not date: more of the feed, or a refresh, can give the tapped pin another date (a sold-out one gives way).
+  const leading = useMemo(
+    () => (tapped?.events ?? []).flatMap((event) => places.find((item) => item.id === event.id || samePlace(item, event)) ?? []),
+    [places, tapped],
+  );
+  // The tapped place's date is the event's one card then, wherever the feed would have shown another.
+  const events = useMemo(
+    () => [...leading, ...loaded.filter((event) => !leading.some((other) => other.id === event.id || sameGroup(other, event)))],
+    [leading, loaded],
+  );
   const refreshing = (state.status === "ready" || state.status === "empty") && state.refreshing;
   const refreshError = state.status === "ready" || state.status === "empty" ? state.refreshError : null;
   const filtersLine = otherFiltersLine(filters);
@@ -144,8 +148,10 @@ export default function SceneScreen() {
 
   const count = comingUpCount(loaded.length, state.status === "ready" && state.next !== "end");
   const comingUp = loaded.length > 0 ? `${count} ${loaded.length === 1 ? "event" : "events"} coming up` : "";
-  const [first] = tapped?.events ?? [];
-  const title = first && !full ? nearbyHeading(tapped?.events ?? []) : feedHeading(filters);
+  // While the feed is read again from the top there's nothing to match: what was tapped keeps its heading.
+  const nearby = leading.length > 0 ? leading : (tapped?.events ?? []);
+  const [first] = nearby;
+  const title = first && !full ? nearbyHeading(nearby) : feedHeading(filters);
   const line = first
     ? full
       ? `Starting from ${first.title} · ${count} coming up`

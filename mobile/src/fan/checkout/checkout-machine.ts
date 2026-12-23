@@ -5,6 +5,7 @@ import {
   alreadyHaveNotice,
   CANCELLED_NOTICE,
   CONFIRM_EMAIL_NOTICE,
+  FREE_UNCHECKED_NOTICE,
   FREE_UNKNOWN_NOTICE,
   GENERIC_NOTICE,
   NOT_CHARGED,
@@ -125,6 +126,8 @@ export type Failure =
   /** Free tickets whose answer was lost, and that can't be found in the account's tickets: maybe booked, maybe not. */
   | { kind: "maybe_booked" }
   /** An earlier free booking turned up, and these tickets weren't asked for: how many they have, and how many more these are. */
+  /** An earlier free booking may be there, but the account's tickets can't be read: nothing was sent. */
+  | { kind: "tickets_unread" }
   | { kind: "already_booked"; have: number; more: number }
   | { kind: "name"; message: string }
   | { kind: "not_found" }
@@ -375,6 +378,8 @@ function applyFailure(state: CheckoutState, failure: Failure): CheckoutState {
       return withNotice(state, { kind: "busy", text: PAYMENT_BUSY_NOTICE, tone: "foreground" });
     case "maybe_booked":
       return withNotice(state, { kind: "unknown", text: FREE_UNKNOWN_NOTICE, tone: "danger" });
+    case "tickets_unread":
+      return withNotice(state, { kind: "unknown", text: FREE_UNCHECKED_NOTICE, tone: "danger" });
     case "already_booked":
       return withNotice(state, { kind: "already", text: alreadyHaveNotice(failure.have, failure.more), tone: "foreground" });
     case "name":

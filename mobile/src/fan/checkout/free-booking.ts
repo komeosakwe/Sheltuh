@@ -12,7 +12,8 @@ import type { LostBooking, LostBookings } from "./lost-bookings";
  * So the account's orders are read (GET /api/me/tickets) just before the request, and again when its answer is lost.
  * An order for this event that wasn't there before, with these tickets, is the booking. With none, or any doubt, it's
  * `unknown`: the screen says so and to check Tickets, and the next press looks again before it sends anything, even
- * after a restart (lost-bookings.ts).
+ * after a restart (lost-bookings.ts). If that look can't read them, it's `unchecked`: sending them to Tickets is no
+ * help then, so they're asked to try again soon.
  *
  * A booking found that late is only this press's when the same tickets and seats are asked for on the same checkout:
  * trying again. With other tickets, or a checkout opened since (the buyer may have seen the booking in Tickets, and
@@ -31,6 +32,8 @@ export type FreeBooking =
   | { kind: "booked"; orderId: string }
   /** Tickets for this event are there from before this press: how many the account holds. Nothing was sent. */
   | { kind: "already"; have: number }
+  /** An earlier press may have booked, and the account's tickets can't be read to see. Nothing was sent. */
+  | { kind: "unchecked" }
   /** It may have been booked: not known. */
   | { kind: "unknown" };
 
@@ -134,11 +137,11 @@ export async function bookFree(api: ApiClient, lost: LostBookings, request: Free
   try {
     orders = await ordersFor(api, event);
   } catch (err) {
-    if (earlier) return { kind: "unknown" };
+    if (earlier) return { kind: "unchecked" };
     throw err;
   }
   if (earlier) {
-    if (!orders) return { kind: "unknown" };
+    if (!orders) return { kind: "unchecked" };
     const found = look(orders, earlier);
     if (found.kind === "booked" && earlier.asked === asked && earlier.visit === visit) {
       await settle();

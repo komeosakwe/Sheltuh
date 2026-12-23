@@ -546,6 +546,10 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
             dispatch({ type: "failure", failure: { kind: "already_booked", have: booking.have, more: peopleIn(now.figures) } });
             return;
           }
+          if (booking.kind === "unchecked") {
+            dispatch({ type: "failure", failure: { kind: "tickets_unread" } });
+            return;
+          }
           if (booking.kind === "unknown") {
             dispatch({ type: "failure", failure: { kind: "maybe_booked" } });
             return;
