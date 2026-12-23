@@ -373,6 +373,22 @@ describe("seat page: checkout (§5.11)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("You’ve tried to hold seats a lot in a short time. Wait a few minutes and try again.");
   });
 
+  it("a guest over the free-booking limit is told that, not that they held seats", async () => {
+    createSeatedCheckout.mockRejectedValue(new ApiError(429, "Too many.", undefined, { code: "client_rate_limited" }));
+    const free: SheltuhEvent = { ...live, ticketTypes: live.ticketTypes?.map((type) => ({ ...type, priceCents: 0 })) };
+    renderPicker({ event: free, mode: "live" });
+    showList();
+    fireEvent.click(within(row("North, Row A")).getByRole("checkbox", { name: /^Seat 1, / }));
+    await act(async () => {
+      typeName();
+      fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "There have been a lot of free bookings from your connection. Sign in and book with your account’s email, or try again later.",
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent("hold seats");
+  });
+
   it("preview: checkout is off and labelled as a preview", () => {
     renderPicker({ mode: "preview" });
     expect(screen.getByText("Preview · what buyers see")).toBeInTheDocument();
