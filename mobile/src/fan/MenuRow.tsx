@@ -45,7 +45,7 @@ export function MenuRow({ title, onPress, role = "link", badge, icon, hint }: Pr
             </AppText>
           </View>
         ) : null}
-        <Icon name="chevronRight" size={16} color={palette.muted} />
+        <Icon name="chevronRow" size={16} color={palette.muted} />
       </Pressable>
     </View>
   );

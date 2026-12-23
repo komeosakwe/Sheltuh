@@ -224,14 +224,15 @@ describe("the location sheet", () => {
     for (const ink of [dark.foreground, dark.muted]) expect(contrastRatio(ink, figma.raised)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("has Copy address and Directions on the card (App v8 E1), Copy saying Copied", async () => {
+  it("the card is only its map (App v8 E1): Copy address and Directions are in the sheet it opens", async () => {
     const location = venueLocation(PLACED, "ios");
     if (!location) throw new Error("expected a location");
     await wrap(<LocationCard location={location} />);
     expect(screen.getByRole("header", { name: "Location" })).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Directions" }));
-    expect(openURL).toHaveBeenCalledWith(directionsHref(PLACED));
-    await fireEvent.press(screen.getByRole("button", { name: "Copy address" }));
+    expect(screen.queryByText("Directions")).toBeNull();
+    expect(screen.queryByText("Copy address")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Map, Interconnect Studio, 16 Catherine St" }));
+    await fireEvent.press(screen.getByText("Copy address"));
     expect(setString).toHaveBeenCalledWith(location.copyText);
     expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
   });
@@ -241,7 +242,8 @@ describe("the location sheet", () => {
     const location = venueLocation(PLACED, "ios");
     if (!location) throw new Error("expected a location");
     await wrap(<LocationCard location={location} />);
-    await fireEvent.press(screen.getByRole("button", { name: "Directions" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Map, Interconnect Studio, 16 Catherine St" }));
+    await fireEvent.press(screen.getByText("Get directions"));
     expect(await screen.findByText(OPEN_MAP_FAILED_MESSAGE)).toBeTruthy();
   });
 
@@ -250,7 +252,7 @@ describe("the location sheet", () => {
     if (!location) throw new Error("expected a location");
     await wrap(<LocationCard location={location} />);
     const card = screen.getByRole("button", { name: "Map, Interconnect Studio, 16 Catherine St" });
-    expect(card.props.accessibilityHint).toBe("Opens location options");
+    expect(card.props.accessibilityHint).toBe("Opens the address, directions and maps");
     expect(modals()).toHaveLength(0);
     await fireEvent.press(card);
     expect(modals()).toHaveLength(1);

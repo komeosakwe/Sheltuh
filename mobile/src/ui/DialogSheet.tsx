@@ -38,7 +38,7 @@ interface Props {
 
 /**
  * App v8's `App / Bottom sheet · dialog` (E4-X1 "Leave checkout?", E4-AP3): a question at the bottom of the screen over
- * the dimmed page, on the raised grey with its grabber, the title (Mobile/H3), its words (Body/S, muted), then two
+ * the dimmed page, on the raised grey with its grabber, the title (Mobile/H3), its words (Body/S Strong, muted), then two
  * buttons side by side, the way out (outline) and the main action (orange). Modal to screen readers, focus on its
  * title as it opens.
  */
@@ -66,7 +66,7 @@ export function DialogSheet({ visible, title, body, secondary, primary, onDismis
               {title}
             </AppText>
             {body ? (
-              <AppText variant="fBodyS" tone="muted" style={styles.body}>
+              <AppText variant="fBodySStrong" tone="muted" style={styles.body}>
                 {body}
               </AppText>
             ) : null}

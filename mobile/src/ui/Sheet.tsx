@@ -250,11 +250,11 @@ const styles = StyleSheet.create({
   grabber: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, marginBottom: space(2) },
   // F1b: the rows start 21 from the sheet's top.
   menuGrabber: { marginBottom: space(1) },
-  bottomBar: { borderTopWidth: 1, alignItems: "center", paddingTop: space(1), marginHorizontal: -space(2), marginTop: space(1) },
+  bottomBar: { borderTopWidth: 1, alignItems: "center", paddingTop: space(1), marginHorizontal: -space(2), marginTop: 4 },
   header: { minHeight: TARGET_MIN, flexDirection: "row", alignItems: "center", columnGap: space(1) },
   // D1: the title 28 from the sheet's top, 24 to the first group. E6: 37 from it, its line right under it.
   displayHead: { minHeight: 29 },
-  displayContent: { paddingTop: space(3) },
+  displayContent: { paddingTop: space(3), paddingBottom: 20 },
   plainHead: { minHeight: 24, marginTop: 9 },
   plainContent: { paddingTop: 0, paddingBottom: 0, rowGap: space(2) },
   title: { flex: 1 },

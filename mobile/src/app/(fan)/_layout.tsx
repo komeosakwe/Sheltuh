@@ -62,6 +62,7 @@ export default function FanLayout() {
             {/* Who's going, and the people on it. */}
             <Stack.Screen name="people/[profileId]" />
             <Stack.Screen name="people/report" />
+            <Stack.Screen name="people/followers" />
             {/* A seated event's seat picker (the event page's Choose seats, or a link to the web's seat page). */}
             <Stack.Screen name="seats/[slug]" />
             {/* The app's own checkout: a full-screen modal over the event (its options are the route's own). One at a

@@ -46,7 +46,7 @@ export function ResultScreen({ title, body, action }: { title: string; body: str
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: brand.ink },
   fill: { flex: 1 },
-  middle: { flexGrow: 1, justifyContent: "center", paddingBottom: space(2) },
+  middle: { flexGrow: 1, justifyContent: "center", paddingBottom: 22 },
   message: { width: "100%", maxWidth: 560, alignSelf: "center", alignItems: "center", rowGap: space(2) },
   centred: { textAlign: "center" },
   actions: { paddingTop: space(2), paddingHorizontal: space(2) },

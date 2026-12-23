@@ -8,6 +8,7 @@ import { feedGoingCount } from "./card-labels";
 import { EventImage } from "./EventImage";
 import { tileMetaLine } from "./figma-labels";
 import { HostLogo } from "./HostLogo";
+import { useMember } from "./member/MemberProvider";
 import { SaveButton } from "./SaveButton";
 
 interface Props {
@@ -16,6 +17,8 @@ interface Props {
   logoUri: string | undefined;
   now: Date;
   onPress: () => void;
+  /** On Saved: a grey outline heart; unsaved there, the tile fades until the list is next read. */
+  listed?: boolean;
 }
 
 /**
@@ -24,13 +27,15 @@ interface Props {
  * foot, 16 tall: the host's logo and name and the Save heart. The tile is one link; Save is its own button beside it in the
  * reading order.
  */
-export function EventTile({ event, imageUri, logoUri, now, onPress }: Props) {
+export function EventTile({ event, imageUri, logoUri, now, onPress, listed = false }: Props) {
+  const { isSaved } = useMember();
   const palette = usePalette();
   const meta = tileMetaLine(event, now);
   const host = event.organiserName.trim();
   const going = feedGoingCount(event);
   return (
     <TileCard
+      faded={listed && !isSaved(event.id)}
       event={event}
       imageUri={imageUri}
       dimmed={hasEnded(event, now)}
@@ -47,7 +52,7 @@ export function EventTile({ event, imageUri, logoUri, now, onPress }: Props) {
           </AppText>
         </>
       }
-      save={<SaveButton compact={16} eventId={event.id} title={event.title} />}
+      save={<SaveButton listed={listed} compact={16} eventId={event.id} title={event.title} />}
     />
   );
 }
@@ -63,6 +68,7 @@ export function TileCard({
   hint,
   foot,
   save,
+  faded = false,
   onPress,
 }: {
   event: ComponentProps<typeof EventImage>["event"];
@@ -74,10 +80,11 @@ export function TileCard({
   hint?: string;
   foot?: ReactNode;
   save?: ReactNode;
+  faded?: boolean;
   onPress: () => void;
 }) {
   return (
-    <View style={[styles.tile, { backgroundColor: figma.raised }]}>
+    <View testID="event-tile" style={[styles.tile, { backgroundColor: figma.raised }, faded && styles.faded]}>
       <Pressable accessibilityRole="link" accessibilityLabel={label} accessibilityHint={hint} onPress={onPress} style={({ pressed }) => pressed && { opacity: 0.85 }}>
         <EventImage event={event} uri={imageUri} aspect={171 / 144} radius={0} dimmed={dimmed} />
         <View style={styles.text}>
@@ -97,6 +104,7 @@ export function TileCard({
 
 const styles = StyleSheet.create({
   tile: { flex: 1, borderRadius: radius.control, overflow: "hidden" },
+  faded: { opacity: 0.5 },
   text: { padding: space(1) },
   foot: { minHeight: 16, flexDirection: "row", alignItems: "center", columnGap: space(1), marginTop: 7 },
   footWithSave: { paddingRight: space(3) },

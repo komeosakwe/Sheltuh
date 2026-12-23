@@ -78,7 +78,7 @@ const never = () => false;
  * A two-thumb range slider over `count` stops, with no dependency: RN's gesture responder on the whole 48pt-tall
  * slider, so a touch anywhere takes the nearer thumb (a tap moves it there) and a drag slides it stop by stop. Each
  * thumb is a 48pt "adjustable" element for screen readers, named and valued ("Minimum price", "Free"), that swipe
- * up or down moves a stop. Drawn in the palette in scope: the track `surfaceBorder`, the chosen part and the thumbs
+ * up or down moves a stop. Drawn in the palette in scope: the track `muted`, the chosen part and the thumbs
  * `foreground` (black on the light sheet, as the Figma's A7). No text inside, so large text never crowds it.
  */
 export function RangeSlider({ count, low, high, onChange, mayMeet = never, names, valueText }: Props) {
@@ -164,7 +164,7 @@ export function RangeSlider({ count, low, high, onChange, mayMeet = never, names
       style={styles.slider}
       {...responder}
     >
-      <View testID="range-track" pointerEvents="none" style={[styles.track, styles.fullTrack, { backgroundColor: palette.surfaceBorder }]} />
+      <View testID="range-track" pointerEvents="none" style={[styles.track, styles.fullTrack, { backgroundColor: palette.muted }]} />
       <View
         testID="range-chosen"
         pointerEvents="none"

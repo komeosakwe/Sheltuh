@@ -105,6 +105,7 @@ export function PostTab() {
       <View testID="post-screen" style={styles.fill}>
         <FanHeader onBack={() => (router.canGoBack() ? router.back() : router.navigate("/me"))} />
         <Screen
+          testID="post-scroll"
           refreshControl={
             loaded ? <RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={palette.foreground} colors={[palette.foreground]} /> : undefined
           }

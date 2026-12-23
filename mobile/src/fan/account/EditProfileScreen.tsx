@@ -31,7 +31,7 @@ export const SUSPENDED_PROFILE = "Your profile is suspended, so it can’t be ch
 const SAVE_FAILED = "Couldn’t save your profile. Try again.";
 
 export const SHOW_PROFILE = "Show my profile";
-export const SHOW_PROFILE_HELP = "People on Who’s going lists with you can see your photo, bio, Instagram and what you’re going to. Never your email.";
+export const SHOW_PROFILE_HELP = "Other members can open it and see your photo, bio, Instagram and what you’re going to. Never your email. It has to be on to follow people.";
 const USERNAME_FAILED = "Couldn’t load your username.";
 
 /**
@@ -46,7 +46,7 @@ export function EditProfileScreen() {
   const navigation = useNavigation();
   const { state: auth } = useAuth();
   const { state, reload, set } = useMyProfile(api);
-  const account = useMyAccount(api);
+  const account = useMyAccount(auth.status === "signed-in" ? api : null);
   const [dirty, setDirty] = useState(false);
   const [asking, setAsking] = useState(false);
   const leave = () => (router.canGoBack() ? router.back() : router.replace("/me"));

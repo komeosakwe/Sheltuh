@@ -77,7 +77,7 @@ describe("RangeSlider", () => {
 
   it("is drawn as App v8's: the palette's grey track, the chosen part orange, 12pt rounded-square thumbs", async () => {
     await render(<Harness initial={{ low: 0, high: 6 }} />);
-    expect(screen.getByTestId("range-track")).toHaveStyle({ backgroundColor: light.surfaceBorder });
+    expect(screen.getByTestId("range-track")).toHaveStyle({ backgroundColor: light.muted });
     expect(screen.getByTestId("range-chosen")).toHaveStyle({ backgroundColor: brand.signal });
     expect(screen.getByTestId("range-thumb-dot-high")).toHaveStyle({ backgroundColor: light.foreground, width: 12, borderRadius: 4 });
   });

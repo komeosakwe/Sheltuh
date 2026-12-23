@@ -32,7 +32,7 @@ type Shelf = "upcoming" | "past" | "hosts";
  * Saved (App v8 S1): "Saved" over "Only you see this", the Coming up, Hosts and Past chips (each with its count once every
  * page is read), then the saved events as a two-column grid of event tiles (24 between rows, 16 between columns),
  * newest saved first; the Hosts chip lists the hosts followed instead (FollowedHosts, read when it's chosen, and
- * there even when the saved events couldn't be read). Each tile has its Save at its foot. Unsaving here flips the bookmark but keeps the row until the tab is left (it's read again on coming
+ * there even when the saved events couldn't be read). Each tile has its Save at its foot. The hearts are outlines (S1): everything here is saved. Unsaving fades the tile but keeps the row until the tab is left (it's read again on coming
  * back) or refreshed, so a mis-tap is undone by tapping again. Each page's events are marked saved (the saved ids
  * may be older, or not read yet), and the ids are read again each time the tab comes into view, so a row's
  * bookmark shows what's saved. Signed out: sign in or create an account.
@@ -166,6 +166,7 @@ export function SavedTab() {
       renderItem={({ item }) => (
         <View style={{ width: tileWidth }}>
           <EventTile
+            listed
             event={item.event}
             imageUri={api?.assetUrl(item.event.imageUrl)}
             logoUri={api?.assetUrl(item.event.organiserLogoThumbUrl)}

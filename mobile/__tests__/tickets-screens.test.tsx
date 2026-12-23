@@ -139,7 +139,7 @@ describe("Tickets list", () => {
     expect(mockRequest).toHaveBeenCalledWith("/me/tickets", expect.anything());
     expect(announce).toHaveBeenCalledWith("Your tickets: 1 upcoming, 1 past.", { queue: true });
     expect(cache.writeList).toHaveBeenCalledWith("acct-1", PAGE, 0);
-    const row = screen.getByRole("link", { name: /^Neon Static, .*The Tote, 2 tickets · General$/ });
+    const row = screen.getByRole("link", { name: /^Neon Static, .*The Tote, 2 tickets$/ });
     expect(row.props.accessibilityHint).toBe("Opens your tickets");
     await fireEvent.press(row);
     // No order id in the route: the ticket is in memory, for this account only.
@@ -266,7 +266,7 @@ describe("Ticket", () => {
     // The order's details are in More (H1): Order details (H2) and Ticket information (H3).
     expect(screen.queryByText("#7C1F2E0A · A$49.76 paid")).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "More" }));
-    await fireEvent.press(await screen.findByRole("link", { name: "Order details, #7C1F2E0A · A$49.76 paid" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Order details" }));
     expect(screen.getByRole("header", { name: "Order details" })).toBeTruthy();
     // H2: the reference and state under the title, the event card, then the order's lines to the cent.
     expect(screen.getByText("#7C1F2E0A · Confirmed")).toBeTruthy();
@@ -275,17 +275,22 @@ describe("Ticket", () => {
     expect(screen.getByLabelText("2 × General, A$46.00")).toBeTruthy();
     expect(screen.getByLabelText("Booking fee, A$3.76")).toBeTruthy();
     expect(screen.getByLabelText("Total, A$49.76")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Back to the menu" }));
-    await fireEvent.press(screen.getByRole("link", { name: "Ticket information" }));
-    expect(screen.getByText("Neon Static · 2 tickets")).toBeTruthy();
-    expect(screen.getByLabelText("Ticket 1 of 2, Ready")).toBeTruthy();
-    expect(screen.getByLabelText("Ticket 2 of 2, Checked in")).toBeTruthy();
-    expect(screen.getAllByLabelText("Name on ticket, Alex")).toHaveLength(2);
-    expect(screen.getByLabelText("Backup code, 8LRN-3JYE")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Back to the menu" }));
-    expect(screen.getByRole("link", { name: "Contact Sheltüh support" })).toBeTruthy();
-    await fireEvent.press(screen.getByRole("link", { name: "Event page" }));
+    // The event's card opens its page.
+    await fireEvent.press(within(screen.getByTestId("ticket-detail")).getByRole("link", { name: /^Neon Static, / }));
     expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/events/[slug]", params: { slug: "neon-static" } });
+    await fireEvent.press(screen.getByRole("button", { name: "More" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Ticket information" }));
+    // H3: each ticket's state, name, type and backup code.
+    expect(screen.getByText("Neon Static · 2 tickets")).toBeTruthy();
+    expect(screen.getByText("Ready")).toBeTruthy();
+    expect(screen.getByText("Checked in")).toBeTruthy();
+    expect(screen.getAllByLabelText("Name on ticket, Alex")).toHaveLength(2);
+    expect(screen.getAllByLabelText("Type, General")).toHaveLength(2);
+    expect(screen.getByLabelText("Backup code, 8LRN-3JYE")).toBeTruthy();
+    // Back returns to the menu, with what the API can't do yet going where it's dealt with today.
+    await fireEvent.press(within(screen.getByTestId("ticket-detail")).getByRole("button", { name: "Back" }));
+    for (const name of ["Refunds", "Cancel order", "Report this event"]) expect(await screen.findByRole("button", { name })).toBeTruthy();
+    await fireEvent.press(screen.getAllByRole("button", { name: "Close" })[0] as never);
     expect(useKeepAwake).toHaveBeenCalledWith("ticket");
     expect(cache.writeView).toHaveBeenCalledWith("acct-1", `order:${ORDER_ID}`, orderView(ORDER), 0);
     // F3's bottom row: no Previous and Next buttons (they're the card's screen reader actions), Close goes back.
@@ -390,7 +395,9 @@ describe("Ticket", () => {
           : ticket,
       ),
     };
-    /** The ticket screen with its order, and `post` answering every POST. */
+    /** More, Ticket information, then "Send it to a friend" on ticket 1 (App v8 H1, H3, H11). */
+    const openSend = async () => fireEvent.press(await screen.findByRole("button", { name: "Send ticket 1 to a friend" }));
+    /** The ticket screen with its order, at Ticket information, and `post` answering every POST. */
     async function openTicket(order: CustomerOrder, post: (path: string, body: unknown) => unknown = () => undefined, cache = memoryCache()) {
       mockRequest.mockImplementation(async (path, options) => {
         if (options?.method === "POST") return post(path, options.body);
@@ -400,22 +407,29 @@ describe("Ticket", () => {
       chooseTicket("acct-1", ITEM);
       await render(wrap(<TicketScreen cache={cache} />, fakeAuth(SIGNED_IN)));
       await fireEvent.press(await screen.findByRole("button", { name: "More" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Ticket information" }));
       return cache;
     }
     const posts = () => mockRequest.mock.calls.filter(([, options]) => options?.method === "POST").map(([path, options]) => [path, options?.body]);
 
-    it("sends the ticket in view with the names and email, then shows who it's waiting for; no id or email is saved on the phone", async () => {
+    it("sends the ticket with their email alone, says it went (H12), then shows Waiting in the wallet; no id or email is saved on the phone", async () => {
       const cache = await openTicket(sendable, () => ({ transferId: TRANSFER_ID, order: onOffer }));
-      await fireEvent.press(await screen.findByRole("link", { name: "Send this ticket, Ticket 1 of 2" }));
+      await openSend();
       expect(await screen.findByRole("header", { name: "Send a ticket" })).toBeTruthy();
+      expect(screen.getByText("Neon Static · ticket 1 of 2 · General")).toBeTruthy();
       // The server's own time: 72 hours, not the Figma's 48.
-      expect(screen.getByText(/don’t accept within 72 hours, or by 2 hours before the event starts/)).toBeTruthy();
-      expect(screen.getByLabelText(/^Your name/).props.value).toBe("Alex");
-      await fireEvent.changeText(screen.getByLabelText(/^Their name/), " Sam Lee ");
-      await fireEvent.changeText(screen.getByLabelText(/^Their email/), "sam@example.com");
+      expect(screen.getByText(/don’t accept within 72 hours, it comes back to you\.$/)).toBeTruthy();
+      await fireEvent.changeText(screen.getByLabelText(/^Their email/), "sam.lee@example.com");
       await fireEvent.press(screen.getByRole("button", { name: "Send ticket" }));
-      expect(await screen.findByText("Waiting for Sam Lee to accept.")).toBeTruthy();
-      expect(posts()).toEqual([[`/orders/by-session/${ORDER_ID}/ticket-transfers`, { ticket: 1, name: "Sam Lee", email: "sam@example.com", senderName: "Alex" }]]);
+      // H12: the whole screen, with no way back but its button.
+      expect(await screen.findByRole("header", { name: "Ticket sent to Sam" })).toBeTruthy();
+      expect(screen.getByText("We’ll tell you when Sam accepts. Until then it shows “Waiting” in your wallet, and you can cancel the send.")).toBeTruthy();
+      expect(within(screen.getByTestId("result-screen")).getAllByRole("button")).toHaveLength(1);
+      await fireEvent.press(screen.getByRole("button", { name: "Back to my tickets" }));
+      // And that's true: it's there, and can be cancelled.
+      expect(await screen.findByText("Waiting for Sam Lee to accept")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Cancel the send" })).toBeTruthy();
+      expect(posts()).toEqual([[`/orders/by-session/${ORDER_ID}/ticket-transfers`, { ticket: 1, name: "Sam Lee", email: "sam.lee@example.com", senderName: "Alex" }]]);
       const saved = JSON.stringify([...cache.views.values()]);
       expect(saved).not.toContain(TRANSFER_ID);
       expect(saved).not.toContain("example.com");
@@ -426,12 +440,10 @@ describe("Ticket", () => {
       await openTicket(sendable, () => {
         throw answer;
       });
-      await fireEvent.press(await screen.findByRole("link", { name: /^Send this ticket/ }));
+      await openSend();
       await fireEvent.press(await screen.findByRole("button", { name: "Send ticket" }));
-      expect(screen.getByLabelText(/^Their name.*Enter their name/)).toBeTruthy();
       expect(screen.getByLabelText(/^Their email.*Enter a valid email/)).toBeTruthy();
       expect(posts()).toEqual([]);
-      await fireEvent.changeText(screen.getByLabelText(/^Their name/), "Sam");
       await fireEvent.changeText(screen.getByLabelText(/^Their email/), "sam@gmial.com");
       await fireEvent.press(screen.getByRole("button", { name: "Send ticket" }));
       await fireEvent.press(await screen.findByRole("button", { name: "Use sam@gmail.com" }));
@@ -448,38 +460,40 @@ describe("Ticket", () => {
       await openTicket(sendable, () => {
         throw new ApiError(0, "Couldn’t reach Sheltüh. Check your connection, then try again.");
       });
-      await fireEvent.press(await screen.findByRole("link", { name: /^Send this ticket/ }));
-      await fireEvent.changeText(await screen.findByLabelText(/^Their name/), "Sam");
-      await fireEvent.changeText(screen.getByLabelText(/^Their email/), "sam@example.com");
+      await openSend();
+      await fireEvent.changeText(await screen.findByLabelText(/^Their email/), "sam@example.com");
       const reads = () => mockRequest.mock.calls.filter(([path, options]) => path === `/orders/by-session/${ORDER_ID}` && !options?.method).length;
       const before = reads();
       await fireEvent.press(screen.getByRole("button", { name: "Send ticket" }));
       expect(await screen.findByText(/^Couldn’t reach Sheltüh\./)).toBeTruthy();
-      expect(screen.getByLabelText(/^Their name/).props.value).toBe("Sam");
+      expect(screen.getByLabelText(/^Their email/).props.value).toBe("sam@example.com");
       await waitFor(() => expect(reads()).toBe(before + 1));
     });
 
-    it("takes back an offer nobody has accepted", async () => {
+    it("cancels a send nobody has accepted, from the wallet", async () => {
       await openTicket(onOffer, () => ({ order: sendable }));
-      await fireEvent.press(await screen.findByRole("link", { name: "Ticket on offer, Waiting for Sam Lee to accept" }));
-      expect(await screen.findByText(/^We emailed s\*\*\*@example\.com\. They have until /)).toBeTruthy();
-      await fireEvent.press(screen.getByRole("button", { name: "Take it back" }));
-      await waitFor(() => expect(screen.queryByText("Waiting for Sam Lee to accept.")).toBeNull());
+      expect(screen.queryByRole("button", { name: "Send ticket 1 to a friend" })).toBeNull();
+      const detail = within(screen.getByTestId("ticket-detail"));
+      expect(detail.getByText("Waiting")).toBeTruthy();
+      await fireEvent.press(detail.getByRole("button", { name: "Back" }));
+      expect(await screen.findByText("Waiting for Sam Lee to accept")).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Cancel the send" }));
+      await waitFor(() => expect(screen.queryByText("Waiting for Sam Lee to accept")).toBeNull());
       expect(posts()).toEqual([[`/orders/by-session/${ORDER_ID}/ticket-transfers/${TRANSFER_ID}/cancel`, {}]]);
     });
 
     it("isn't offered when the server doesn't allow it: switched off, too close to the start, or a ticket that can't go", async () => {
       await openTicket(ORDER);
-      expect(await screen.findByRole("link", { name: /^Order details/ })).toBeTruthy();
-      expect(screen.queryByRole("link", { name: /^Send this ticket/ })).toBeNull();
+      expect(await screen.findByRole("header", { name: "Ticket information" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /to a friend$/ })).toBeNull();
       await screen.unmount();
       await openTicket({ ...sendable, transfers: { canSend: false, reason: "closed" } });
       expect(await screen.findByText("Tickets can be sent until 2 hours before the event starts.")).toBeTruthy();
-      expect(screen.queryByRole("link", { name: /^Send this ticket/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /to a friend$/ })).toBeNull();
       await screen.unmount();
       await openTicket({ ...sendable, tickets: sendable.tickets.map((ticket) => ({ ...ticket, canSend: false })) });
-      expect(await screen.findByRole("link", { name: /^Order details/ })).toBeTruthy();
-      expect(screen.queryByRole("link", { name: /^Send this ticket/ })).toBeNull();
+      expect(await screen.findByRole("header", { name: "Ticket information" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /to a friend$/ })).toBeNull();
     });
   });
 

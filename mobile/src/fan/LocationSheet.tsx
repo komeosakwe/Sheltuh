@@ -196,7 +196,7 @@ function SheetRow({ icon, label, onPress }: { icon: IconName; label: string; onP
 const styles = StyleSheet.create({
   section: { rowGap: space(2) },
   // E1: the pin 44 from the top, the name's label 8 under it.
-  map: { height: 120, rowGap: space(1), paddingTop: 20, borderRadius: radius.control, overflow: "hidden", backgroundColor: "#1a1a1a", alignItems: "center", justifyContent: "center" },
+  map: { height: 120, rowGap: space(1), paddingTop: 26, borderRadius: radius.control, overflow: "hidden", backgroundColor: "#1a1a1a", alignItems: "center", justifyContent: "center" },
   venue: { maxWidth: "90%", minHeight: 26, justifyContent: "center", paddingHorizontal: space(1), borderRadius: radius.control, backgroundColor: figma.raised },
   row: { minHeight: 56, flexDirection: "row", alignItems: "center", columnGap: space(2), borderBottomWidth: 1 },
   rowLabel: { flex: 1 },

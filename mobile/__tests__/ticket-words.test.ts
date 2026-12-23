@@ -38,17 +38,17 @@ const received: MyTicketReceivedItem = {
 
 describe("Tickets words", () => {
   it.each<[string, Partial<MyTicketOrderItem>, string, "muted" | "foreground"]>([
-    ["paid", {}, "2 tickets · General", "muted"],
+    ["paid", {}, "2 tickets", "muted"],
     ["one ticket, mixed types", { heldCount: 1, ticketTypeName: undefined }, "1 ticket", "muted"],
     ["some checked in", { checkedInCount: 1 }, "Checked in · 1 of 2", "foreground"],
     ["all checked in", { checkedInCount: 2 }, "Checked in", "foreground"],
-    ["some on offer", { pendingCount: 1 }, "2 tickets · General · 1 on offer", "muted"],
+    ["some on offer", { pendingCount: 1 }, "2 tickets · 1 waiting", "muted"],
     ["refunded", { status: "refunded", refundReason: "refunded" }, "Refunded", "foreground"],
     ["all sent away (one)", { heldCount: 0, ticketCount: 1 }, "Sent. This QR code no longer works.", "foreground"],
     ["all sent away (several)", { heldCount: 0 }, "2 sent. These QR codes no longer work.", "foreground"],
     ["oversold", { status: "oversold_refund_required", refundReason: "oversold" }, "Refunded · no tickets issued", "foreground"],
   ])("an order's status line: %s", (_name, change, text, tone) => {
-    expect(rowStatus({ ...order, ...change })).toEqual({ text, tone });
+    expect(rowStatus({ ...order, ...change })).toEqual({ text, tone, ...(change.pendingCount ? { action: true } : {}) });
   });
 
   it("a received ticket's status line", () => {
@@ -58,7 +58,7 @@ describe("Tickets words", () => {
   });
 
   it("a row's label is title, when, venue and status; unlisted is said as no longer listed", () => {
-    expect(rowLabel(order)).toBe(`Neon Static, ${whenLine(order)}, The Tote, Collingwood, 2 tickets · General`);
+    expect(rowLabel(order)).toBe(`Neon Static, ${whenLine(order)}, The Tote, Collingwood, 2 tickets`);
     expect(whenLine({ ...order, eventListed: false })).toBe("No longer listed");
     expect(rowLabel(received)).toBe("Neon Static, No longer listed, From Sam");
   });

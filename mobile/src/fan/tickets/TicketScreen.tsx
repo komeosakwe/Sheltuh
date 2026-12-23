@@ -21,7 +21,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
 import { accountOf, useAuth } from "~/auth/AuthProvider";
-import { eventZone, formatAud, formatAudExact, formatDayTime, formatEventPageLastEntry, refundTermsLine, reportEventHref, ticketNameWithGroup } from "~/shared";
+import { eventZone, formatAudExact, formatDayTime, formatEventPageLastEntry, refundTermsLine, reportEventHref, ticketNameWithGroup } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
 import { PaletteScope, usePalette } from "~/theme/palette";
 import { figma, radius, raisedPage, space } from "~/theme/tokens";
@@ -55,7 +55,6 @@ import {
   orderWhenLine,
   oversoldBody,
   pagerLine,
-  paidLine,
   refundedBody,
   SUPPORT_EMAIL,
   venueLine,

@@ -9,7 +9,7 @@ import { getWhosGoingStatus } from "~/api/going";
  * the public summary's `closed`, and GET /going/me's `hasProfile`. A suspended profile can't be (403, told on E5).
  * `unknown`: not read (signed out, offline, an answer that isn't one), so the toggle stays as it is.
  */
-export type ShowGoingCheck = "unknown" | "ok" | "no_profile" | "closed";
+export type ShowGoingCheck = "unknown" | "ok" | "no_profile" | "closed" | "hidden";
 
 export async function readShowGoing(api: ApiClient, eventId: string, signal?: AbortSignal): Promise<ShowGoingCheck> {
   const [summary, status] = await Promise.allSettled([
@@ -17,7 +17,11 @@ export async function readShowGoing(api: ApiClient, eventId: string, signal?: Ab
     getWhosGoingStatus(api, eventId, signal),
   ]);
   if (summary.status === "fulfilled" && summary.value?.closed === true) return "closed";
-  if (status.status === "fulfilled" && typeof status.value?.hasProfile === "boolean") return status.value.hasProfile ? "ok" : "no_profile";
+  if (status.status === "fulfilled" && typeof status.value?.hasProfile === "boolean") {
+    if (!status.value.hasProfile) return "no_profile";
+    // The account-wide "Show me as going" is off: joining would count them and show them to nobody.
+    return status.value.goingHidden ? "hidden" : "ok";
+  }
   return "unknown";
 }
 
@@ -26,6 +30,8 @@ export function showGoingUnavailable(check: ShowGoingCheck): string | null {
   switch (check) {
     case "no_profile":
       return "You’ll need a profile first. Make one in Me, under Edit profile.";
+    case "hidden":
+      return "You’ve turned this off for every event. Turn it on in Me, under Privacy.";
     case "closed":
       return "Who’s going is off for this event.";
     default:

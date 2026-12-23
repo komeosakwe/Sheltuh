@@ -22,9 +22,9 @@ function runStyle(segment: TextSegment): TextStyle {
  * A host's text (an event's About, a host's bio; docs/design/app-fan-b1.md §6.3 item 7): paragraphs 16 apart, with
  * the host's bold, italic and underline (the web's formatRuns), never parsed as anything but text. Its https
  * addresses are links that open in the in-app browser; anything else stays plain text. `soft`: the event page's
- * About in App v8 (E1: 16 regular, light grey). `lines`: only its start, cut at that many lines of the first paragraph.
+ * About in App v8 (E1: 16 regular, light grey; E2 and G1 `muted`). `lines`: only its start, cut at that many lines of the first paragraph.
  */
-export function AboutText({ text, soft = false, lines }: { text: string; soft?: boolean; lines?: number }) {
+export function AboutText({ text, soft, lines }: { text: string; soft?: "light" | "muted"; lines?: number }) {
   const palette = usePalette();
   const { open, error } = useOpenLink();
   // Parsed once per text, not on every render (a failed link's message re-renders this).
@@ -33,7 +33,7 @@ export function AboutText({ text, soft = false, lines }: { text: string; soft?: 
     <View style={styles.column}>
       {(lines === undefined ? paragraphs : paragraphs.slice(0, 1)).map((segments, index) => (
         // `soft`: links stay white.
-        <AppText key={index} variant={soft ? "fBodyM" : "body"} numberOfLines={lines} style={soft ? styles.soft : undefined}>
+        <AppText key={index} variant={soft ? "fBodyM" : "body"} numberOfLines={lines} style={soft === "light" ? styles.soft : soft ? { color: palette.muted } : undefined}>
           {segments.map(({ href, ...segment }, at) =>
             href ? (
               <Text

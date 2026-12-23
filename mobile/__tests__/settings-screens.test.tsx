@@ -8,13 +8,13 @@ import PrivacyRoute from "~/app/(fan)/settings/privacy";
 import EditProfileRoute from "~/app/(fan)/settings/profile";
 import type { AuthContextValue } from "~/auth/AuthProvider";
 import { NO_NAME } from "~/fan/account/BlockedScreen";
-import { SUSPENDED_PROFILE } from "~/fan/account/EditProfileScreen";
+import { SHOW_PROFILE, SUSPENDED_PROFILE } from "~/fan/account/EditProfileScreen";
 import { NO_MAIL_APP } from "~/fan/account/HelpScreen";
-import { SHOW_PROFILE } from "~/fan/account/PrivacyScreen";
-import { ADULT_ERROR, bioCount, instagramName, profileChanges } from "~/fan/account/profile-form";
-import type { ProfileRecord } from "~/shared";
+import { PRIVACY_ROWS, SHOW_BEEN_TO_HELP } from "~/fan/account/PrivacyScreen";
+import { ADULT_ERROR, bioLabel, instagramLink, instagramName, profileChanges } from "~/fan/account/profile-form";
+import type { MemberPrivacy, ProfileRecord } from "~/shared";
 import { siteUrl } from "~/ui/legal";
-import { eventId, fakeApi, publicEvent } from "./fan-fixtures";
+import { eventId, fakeApi } from "./fan-fixtures";
 import { fakeAuth } from "./fake-auth";
 import { FanProviders, SIGNED_IN, SIGNED_OUT } from "./member-harness";
 
@@ -54,6 +54,7 @@ function api(route: Route) {
     if (answer !== undefined) return answer;
     if (path === "/favourites/ids") return { eventIds: [] };
     if (path === "/me/following/ids") return { organiserIds: [] };
+    if (path === "/me" && !options.method) return { username: "alex.chen", upcomingCount: 0 };
     if (path === "/organisers/me") throw new ApiError(404, "Not found.");
     if (options.method === "DELETE") return undefined;
     throw new Error(`unexpected ${options.method ?? "GET"} ${path}`);
@@ -149,16 +150,54 @@ describe("Edit profile", () => {
     mockApi = withProfile(PROFILE, (path, options) => (options.method === "PATCH" ? { ...PROFILE, bio: "New bio" } : undefined));
     await show(<EditProfileRoute />);
     const bio = await screen.findByLabelText(/^Bio/);
-    // Nothing to save yet.
-    expect(screen.getByRole("button", { name: "Save" }).props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.getByLabelText("Username").props.value).toBe("alex.chen");
+    expect(screen.getByLabelText(/^Instagram/).props.value).toBe("instagram.com/alex");
     await fireEvent.changeText(bio, "New bio");
     await press("button", "Save");
     await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
     expect(sent("PATCH")).toEqual([{ path: "/profiles/me", body: { bio: "New bio" } }]);
   });
 
+  it("Save with nothing changed just leaves, sending nothing", async () => {
+    mockApi = withProfile(PROFILE);
+    await show(<EditProfileRoute />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Save" }));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(sent("PATCH")).toEqual([]);
+  });
+
+  it("a new username is its own save; one that's taken is said on its field", async () => {
+    let taken = true;
+    mockApi = withProfile(PROFILE, (path, options) => {
+      if (path !== "/me/username" || !options.method) return undefined;
+      if (taken) throw new ApiError(409, "That username is taken.", undefined, { code: "username_taken" });
+      return { username: "alexc", upcomingCount: 0 };
+    });
+    await show(<EditProfileRoute />);
+    await fireEvent.changeText(await screen.findByLabelText("Username"), "@alexc");
+    await press("button", "Save");
+    expect(await screen.findByLabelText(/^Username.*That username is taken\./)).toBeTruthy();
+    expect(mockBack).not.toHaveBeenCalled();
+    taken = false;
+    await press("button", "Save");
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+    expect(mockApi.calls.filter((call) => call.path === "/me/username").map((call) => call.options.body)).toEqual([{ username: "alexc" }, { username: "alexc" }]);
+    expect(sent("PATCH")).toEqual([]);
+  });
+
+  it("hides the profile from other members (Show my profile), saved with the rest", async () => {
+    mockApi = withProfile(PROFILE, (path, options) => (options.method === "PATCH" ? { ...PROFILE, profileVisible: false } : undefined));
+    await show(<EditProfileRoute />);
+    const toggle = await screen.findByRole("switch", { name: new RegExp(`^${SHOW_PROFILE}`) });
+    expect(toggle.props.accessibilityState).toMatchObject({ checked: true });
+    await fireEvent.press(toggle);
+    expect(sent("PATCH")).toEqual([]);
+    await press("button", "Save");
+    await waitFor(() => expect(sent("PATCH")).toEqual([{ path: "/profiles/me", body: { profileVisible: false } }]));
+  });
+
   it("makes a profile only with the person's own 18 or over tick", async () => {
-    mockApi = withProfile(null, (path, options) => (options.method === "PUT" ? { ...PROFILE, bio: undefined, instagramHandle: undefined } : undefined));
+    mockApi = withProfile(null, (path, options) => (options.method === "PUT" ? { ...PROFILE, bio: undefined, instagramHandle: undefined, profileVisible: false } : undefined));
     await show(<EditProfileRoute />);
     await fireEvent.changeText(await screen.findByLabelText(/^Name/), "Alex Chen");
     await press("button", "Save");
@@ -258,62 +297,65 @@ describe("Edit profile", () => {
 
   it("takes a username out of what's pasted, counts the bio, and clears a field with null", () => {
     expect(["@alex", "instagram.com/alex/", "https://www.instagram.com/alex?igsh=1", " alex "].map(instagramName)).toEqual(["alex", "alex", "alex", "alex"]);
-    expect([bioCount(""), bioCount("a".repeat(212))]).toEqual(["200 left", "12 over"]);
-    expect(profileChanges(PROFILE, { displayName: "Alex Chen", bio: "", instagramHandle: "@alex" })).toEqual({ bio: null });
+    expect([bioLabel(""), bioLabel("a".repeat(212))]).toEqual(["Bio · 0 / 200", "Bio · 212 / 200"]);
+    expect([instagramLink("@alex"), instagramLink(" ")]).toEqual(["instagram.com/alex", ""]);
+    expect(profileChanges(PROFILE, { displayName: "Alex Chen", bio: "", instagramHandle: "@alex", username: "", visible: true })).toEqual({ bio: null });
   });
 });
 
 describe("Privacy", () => {
-  const going = publicEvent(1, { title: "Here & Now" });
-  const mine = { profileId: PROFILE_ID, displayName: "Alex Chen", hasAvatar: false, isYou: true, upcomingEvents: [going], canMessage: false };
-  const status = (on: boolean) => ({ going: on, eligible: true, hasProfile: true });
+  const DEFAULTS: MemberPrivacy = { showAsGoing: true, showBeenTo: false, openFollows: true };
+  const toggle = (title: string) => screen.getByRole("switch", { name: new RegExp(`^${title}`) });
 
-  it("hides the profile from other members, and goes back with the reason when it doesn't save", async () => {
-    let fail = false;
-    mockApi = withProfile(PROFILE, (path, options) => {
-      if (path === `/profiles/${PROFILE_ID}`) return { ...mine, upcomingEvents: [] };
-      if (options.method === "PATCH") {
-        if (fail) throw new ApiError(500, "Boom");
-        return { ...PROFILE, profileVisible: false };
-      }
+  it("has F6's three switches as the account has them, then Blocked people with how many", async () => {
+    mockApi = api((path) => {
+      if (path === "/me/privacy") return DEFAULTS;
+      if (path === "/blocks") return { items: [{ blockId: BLOCK_ID, displayName: "Sam", createdAt: "2026-11-01T00:00:00.000Z" }] };
       return undefined;
     });
     await show(<PrivacyRoute />);
-    await screen.findByRole("switch", { name: new RegExp(`^${SHOW_PROFILE}`) });
-    await press("switch", new RegExp(`^${SHOW_PROFILE}`));
-    expect(sent("PATCH")).toEqual([{ path: "/profiles/me", body: { profileVisible: false } }]);
-    await waitFor(() => expect(screen.getByRole("switch", { name: new RegExp(`^${SHOW_PROFILE}`) }).props.accessibilityState).toMatchObject({ checked: false, disabled: false }));
-    fail = true;
-    await press("switch", new RegExp(`^${SHOW_PROFILE}`));
-    expect(await screen.findByText("Couldn’t change that. Try again.")).toBeTruthy();
-    expect(screen.getByRole("switch", { name: new RegExp(`^${SHOW_PROFILE}`) }).props.accessibilityState).toMatchObject({ checked: false });
-    expect(screen.getByText("You’re not on any Who’s going lists right now.")).toBeTruthy();
-  });
-
-  it("takes the account off one event's list and back on, keeping the row", async () => {
-    mockApi = withProfile(PROFILE, (path, options) => {
-      if (path === `/profiles/${PROFILE_ID}`) return mine;
-      if (path === `/events/${eventId(1)}/going/me`) return status(options.method === "PUT");
-      if (path === `/events/${eventId(1)}/interested/me`) return { interested: false, open: true };
-      return undefined;
-    });
-    await show(<PrivacyRoute />);
-    const name = /^Here & Now/;
-    await fireEvent.press(await screen.findByRole("switch", { name }));
-    await waitFor(() => expect(screen.getByRole("switch", { name }).props.accessibilityState).toMatchObject({ checked: false, disabled: false }));
-    await press("switch", name);
-    await waitFor(() => expect(sent("PUT")).toEqual([{ path: `/events/${eventId(1)}/going/me`, body: undefined }]));
-    expect(sent("DELETE")).toEqual([{ path: `/events/${eventId(1)}/going/me`, body: undefined }]);
-  });
-
-  it("with no profile, offers to make one; blocked people and the policy are there either way", async () => {
-    mockApi = withProfile(null);
-    await show(<PrivacyRoute />);
-    await fireEvent.press(await screen.findByRole("button", { name: "Make a profile" }));
-    expect(mockPush).toHaveBeenLastCalledWith("/settings/profile");
-    await press("link", "Blocked people");
+    await screen.findByRole("switch", { name: /^Show me as going/ });
+    expect(PRIVACY_ROWS.map(({ title }) => [title, toggle(title).props.accessibilityState.checked])).toEqual([
+      ["Show me as going", true],
+      ["Show Been to on my profile", false],
+      ["Anyone can follow me", true],
+    ]);
+    // Off to start with, and it says it's every event before it's turned on.
+    expect(screen.getByText(SHOW_BEEN_TO_HELP)).toBeTruthy();
+    expect(SHOW_BEEN_TO_HELP).toMatch(/every past event/);
+    await fireEvent.press(await screen.findByRole("link", { name: "Blocked people, 1" }));
     expect(mockPush).toHaveBeenLastCalledWith("/settings/blocked");
-    expect(screen.getByRole("link", { name: /^Privacy policy/ })).toBeTruthy();
+  });
+
+  it("each saves alone as it's flipped, and goes back with the reason when it doesn't save", async () => {
+    let fail = false;
+    mockApi = api((path, options) => {
+      if (path === "/blocks") return { items: [] };
+      if (path !== "/me/privacy") return undefined;
+      if (fail) throw new ApiError(500, "Boom");
+      return { ...DEFAULTS, ...(options.body as Partial<MemberPrivacy> | undefined) };
+    });
+    await show(<PrivacyRoute />);
+    await fireEvent.press(await screen.findByRole("switch", { name: /^Show me as going/ }));
+    expect(sent("PUT")).toEqual([{ path: "/me/privacy", body: { showAsGoing: false } }]);
+    await waitFor(() => expect(toggle("Show me as going").props.accessibilityState).toMatchObject({ checked: false, disabled: false }));
+    fail = true;
+    await fireEvent.press(toggle("Show Been to on my profile"));
+    expect(await screen.findByText("Couldn’t change that. Try again.")).toBeTruthy();
+    expect(toggle("Show Been to on my profile").props.accessibilityState).toMatchObject({ checked: false });
+    expect(announce).toHaveBeenCalledWith("Couldn’t change that. Try again.");
+  });
+
+  it("on a server without the switches yet (503) says so, with Blocked people still there", async () => {
+    mockApi = api((path) => {
+      if (path === "/blocks") return { items: [] };
+      if (path === "/me/privacy") throw new ApiError(503, "This isn't available yet. Try again later.", undefined, { code: "member_social_unavailable" });
+      return undefined;
+    });
+    await show(<PrivacyRoute />);
+    expect(await screen.findByText("This isn't available yet. Try again later.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Blocked people, 0" })).toBeTruthy();
   });
 });
 

@@ -51,6 +51,8 @@ export const KEYBOARD_DISMISS_MODE = keyboardDismissModeFor(Platform.OS);
 interface Props {
   children: ReactNode;
   refreshControl?: ReactElement<RefreshControlProps>;
+  /** The scroll view's, for a test. */
+  testID?: string;
   /** The scroll view, for a screen that scrolls something back into view (the door, after a typed code). */
   scrollRef?: Ref<ScrollViewInstance>;
   /** The scroll position as it changes (every 50ms at most). */
@@ -67,7 +69,7 @@ interface Props {
  * A screen's scrolling content under its header, 16pt margins, clear of the home indicator and the keyboard. A tap
  * outside a field (not on a button) or a drag puts the keyboard away; a button works on the first tap.
  */
-export function Screen({ children, refreshControl, scrollRef, onScroll, grow = false, top, cover }: Props) {
+export function Screen({ children, refreshControl, testID, scrollRef, onScroll, grow = false, top, cover }: Props) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   return (
@@ -85,6 +87,7 @@ export function Screen({ children, refreshControl, scrollRef, onScroll, grow = f
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={KEYBOARD_DISMISS_MODE}
         automaticallyAdjustKeyboardInsets
+        testID={testID}
         refreshControl={refreshControl}
         onScroll={onScroll}
         scrollEventThrottle={onScroll ? 50 : undefined}

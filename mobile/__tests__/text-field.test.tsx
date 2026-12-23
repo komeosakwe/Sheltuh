@@ -22,9 +22,9 @@ describe("TextField (App v8 A2–A6)", () => {
     const input = screen.getByLabelText("Email");
     // The label is drawn, but the input says it (once).
     expect(screen.getByText("Email", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(true);
-    expect(boxStyle()).toMatchObject({ borderColor: dark.foreground, borderWidth: strokeControl, minHeight: 58, paddingHorizontal: 16 - strokeControl });
+    expect(boxStyle()).toMatchObject({ borderColor: dark.foreground, borderWidth: strokeControl, minHeight: 58, paddingHorizontal: 16 });
     await fireEvent(input, "focus");
-    expect(boxStyle()).toMatchObject({ borderColor: brand.signal, borderWidth: 2, paddingHorizontal: 14 });
+    expect(boxStyle()).toMatchObject({ borderColor: brand.signal, borderWidth: 2, paddingHorizontal: 16 + strokeControl - 2 });
     await fireEvent(input, "blur");
     expect(boxStyle()).toMatchObject({ borderColor: dark.foreground, borderWidth: strokeControl });
     // The form's ref still reaches the input (to focus a field with an error).

@@ -182,7 +182,7 @@ describe("Scene", () => {
     expect(await screen.findByRole("button", { name: "Date, Tonight" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: 8 });
   });
 
-  it("filters by suburb from the Area chip, on the phone, and Melbourne takes it off again", async () => {
+  it("filters by suburb from the Area chip, on the phone, and choosing it again takes it off", async () => {
     mockApi = fakeApi(() => ({ items: [publicEvent(1, { title: "Up north", suburb: "Brunswick" }), publicEvent(2, { title: "By the bay", suburb: "St Kilda" })] }));
     await show(<SceneScreen />);
     await screen.findByRole("link", { name: /^Up north, / });
@@ -190,7 +190,9 @@ describe("Scene", () => {
     expect(chips).toEqual(["Date, any", "Area, Melbourne", "Price, any"]);
     await fireEvent.press(screen.getByRole("button", { name: "Area, Melbourne" }));
     expect(screen.getByRole("header", { name: "Area" })).toBeTruthy();
-    expect(screen.getByRole("radio", { name: "Melbourne" }).props.accessibilityState).toMatchObject({ checked: true });
+    // Nothing chosen is all of Melbourne: there's no chip for it (App v8 D1).
+    expect(screen.queryByRole("radio", { name: "Melbourne" })).toBeNull();
+    expect(screen.queryAllByRole("radio", { checked: true })).toHaveLength(0);
     await fireEvent.press(screen.getByRole("radio", { name: "St Kilda" }));
     expect(await screen.findByRole("button", { name: "Area, St Kilda" })).toBeTruthy();
     expect(await screen.findByRole("link", { name: /^By the bay, / })).toBeTruthy();
@@ -198,7 +200,7 @@ describe("Scene", () => {
     // The area is the phone's own check: the API is never told.
     expect(mockApi.calls.every((call) => !/kilda|area|lat|lng/i.test(call.path))).toBe(true);
     await fireEvent.press(screen.getByRole("button", { name: "Area, St Kilda" }));
-    await fireEvent.press(screen.getByRole("radio", { name: "Melbourne" }));
+    await fireEvent.press(screen.getByRole("radio", { name: "St Kilda" }));
     expect(await screen.findByRole("link", { name: /^Up north, / })).toBeTruthy();
   });
 
@@ -225,7 +227,7 @@ describe("Scene", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Area, Melbourne" }));
     await fireEvent.press(screen.getByRole("radio", { name: "Near me" }));
     expect(await screen.findByRole("button", { name: "Open Settings" })).toBeTruthy();
-    expect(screen.getByRole("radio", { name: "Melbourne" }).props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.queryAllByRole("radio", { checked: true })).toHaveLength(0);
     expect(mockApi.calls).toHaveLength(calls);
   });
 
@@ -259,7 +261,7 @@ describe("Scene", () => {
 
     // Type lives in the Filters sheet: a draft, applied by Done.
     await fireEvent.press(screen.getByRole("button", { name: /^Filters/ }));
-    await fireEvent.press(screen.getByRole("button", { name: "Art" }));
+    await fireEvent.press(screen.getByRole("radio", { name: "Art" }));
     await fireEvent.press(screen.getByRole("button", { name: "Done, show events" }));
     expect(queryOf(mockApi.calls.at(-1)?.path ?? "")).toMatchObject({ pricing: "free", category: "art" });
     expect(await screen.findByText("Free · Art")).toBeTruthy();

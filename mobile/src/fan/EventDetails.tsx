@@ -131,11 +131,11 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, act
               <GoingLine lines={rowLines} quiet={quiet} />
             </Pressable>
           ) : !quiet ? (
-            <View testID={counted ? "going-count" : "going-empty"} style={styles.going} accessible accessibilityLabel={rowLines.join(". ")}>
+            <View testID={counted ? "going-count" : "going-empty"} style={[styles.going, ended && styles.went]} accessible accessibilityLabel={rowLines.join(". ")}>
               <GoingLine lines={rowLines} quiet={false} />
             </View>
           ) : (
-            <View testID="going-empty" style={styles.going} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <View testID="going-empty" style={[styles.going, ended && styles.went]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
               <GoingLine lines={rowLines} quiet />
             </View>
           )}
@@ -150,10 +150,11 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, act
           <View style={styles.about}>
             {description ? (
               <>
-                <AppText variant="fTitleAbout" accessibilityRole="header">
+                {/* G1's heading is Instrument Sans, E1's and E2's Bootzy; E1's words are lighter than E2's and G1's. */}
+                <AppText variant={ended ? "fH4" : "fTitleAbout"} accessibilityRole="header">
                   About
                 </AppText>
-                <AboutText text={event.description} soft lines={whole ? undefined : ABOUT_LINES} />
+                <AboutText text={event.description} soft={ended || imGoing?.going ? "muted" : "light"} lines={whole ? undefined : ABOUT_LINES} />
               </>
             ) : null}
             {whole ? (
@@ -253,6 +254,7 @@ const styles = StyleSheet.create({
   // E1's going row: who's going on the left, the Going button (94 by 32) on the right.
   goingRow: { flexDirection: "row", alignItems: "center", columnGap: space(2) },
   going: { flex: 1, minHeight: 32, flexDirection: "row", alignItems: "center", columnGap: space(1) },
+  went: { minHeight: 24 },
   goingWords: { flex: 1 },
   about: { rowGap: space(1) },
   pressed: { opacity: 0.6 },

@@ -11,8 +11,9 @@ import { useMyProfile } from "~/fan/account/useMyProfile";
 import { MenuRow, MenuRows } from "~/fan/MenuRow";
 import { MeMenu } from "~/fan/member/MeMenu";
 import { MeProfile } from "~/fan/member/MeProfile";
-import { FAN_SIGN_IN, FAN_SIGN_UP, useMemberCounts } from "~/fan/member/MemberProvider";
+import { FAN_SIGN_IN, FAN_SIGN_UP } from "~/fan/member/MemberProvider";
 import { TabPlaceholder, TabState } from "~/fan/member/TabState";
+import { useSocialCounts } from "~/fan/member/useSocialCounts";
 import { useMyHost, type MyHostState } from "~/fan/member/useMyHost";
 import { memberShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { TabScreen } from "~/fan/TabScreen";
@@ -48,7 +49,6 @@ export default function MeScreen() {
   // "Create an account" needs 189 to stay on one line: the pairs stack on phones, and full width at large text.
   const paired = large ? "full" : 189;
   const tickets = useTicketsRow();
-  const counts = useMemberCounts();
   // The account's host application, for Host on Sheltüh's status in the menu (App v8 HO5): read each time Me opens.
   const api = useApiClient();
   const onSignedOut = useCallback(() => void recheckSession().catch(() => undefined), [recheckSession]);
@@ -56,15 +56,19 @@ export default function MeScreen() {
   // The member profile's name and photo, once there is one (an extra: without it, or if it can't be read, the email stands alone).
   const { state: mine, refresh: refreshProfile } = useMyProfile(api);
   const profile = mine.status === "ready" ? mine.profile : null;
+  const { counts, refresh: refreshCounts } = useSocialCounts(api, state.status === "signed-in" ? state.userId : null);
   const focused = useIsFocused();
   const wasFocused = useRef(focused);
   useEffect(() => {
     if (focused && state.status === "signed-in") {
       reloadHost();
-      if (!wasFocused.current) refreshProfile();
+      if (!wasFocused.current) {
+        refreshProfile();
+        refreshCounts();
+      }
     }
     wasFocused.current = focused;
-  }, [focused, state.status, reloadHost, refreshProfile]);
+  }, [focused, state.status, reloadHost, refreshProfile, refreshCounts]);
   const [menu, setMenu] = useState(false);
   const menuButton = useRef<PressableInstance>(null);
 
@@ -92,10 +96,13 @@ export default function MeScreen() {
           email={state.email ?? null}
           profile={profile}
           noProfile={mine.status === "ready" && mine.profile === null}
-          following={counts?.following ?? null}
+          counts={counts}
           more={<IconButton ref={menuButton} glass={40} icon="more" label="Account menu" onPress={() => setMenu(true)} />}
           onSignedOut={onSignedOut}
-          onRefresh={refreshProfile}
+          onRefresh={() => {
+            refreshProfile();
+            refreshCounts();
+          }}
         />
         <MeMenu
           visible={menu}

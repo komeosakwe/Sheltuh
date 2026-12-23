@@ -48,23 +48,23 @@ export function WhosGoingSheet({
     setAway(true);
     router.push(href);
   };
-  const more = useRef<(() => void) | null>(null);
+  const moreRef = useRef<(() => void) | null>(null);
   return (
     <Sheet
       visible={visible && !away}
       head="plain"
       title={count === null ? "Who’s going" : `${count.toLocaleString("en-AU")} going`}
       onClose={onClose}
-      onEndReached={() => more.current?.()}
+      onEndReached={() => moreRef.current?.()}
       returnFocusTo={returnFocusTo}
     >
       {/* Read each time it opens: someone blocked on their profile is gone on the way back. */}
-      {visible ? <Going eventId={eventId} count={count} onOpen={go} more={more} /> : null}
+      {visible ? <Going eventId={eventId} count={count} onOpen={go} moreRef={moreRef} /> : null}
     </Sheet>
   );
 }
 
-function Going({ eventId, count, onOpen, more }: { eventId: string; count: number | null; onOpen: (href: Href) => void; more: RefObject<(() => void) | null> }) {
+function Going({ eventId, count, onOpen, moreRef }: { eventId: string; count: number | null; onOpen: (href: Href) => void; moreRef: RefObject<(() => void) | null> }) {
   const api = useApiClient();
   const { state: auth } = useAuth();
   const { state, reload } = useMyProfile(api);
@@ -83,7 +83,7 @@ function Going({ eventId, count, onOpen, more }: { eventId: string; count: numbe
     );
   }
   if (state.profile.suspended) return <StateMessage title="Profile suspended" body={SUSPENDED_PROFILE} />;
-  return api ? <People api={api} eventId={eventId} count={count} onOpen={onOpen} more={more} /> : null;
+  return api ? <People api={api} eventId={eventId} count={count} onOpen={onOpen} moreRef={moreRef} /> : null;
 }
 
 function People({
@@ -91,14 +91,14 @@ function People({
   eventId,
   count,
   onOpen,
-  more,
+  moreRef,
 }: {
   api: ApiClient;
   eventId: string;
   count: number | null;
   onOpen: (href: Href) => void;
   /** Reads the next page: the sheet calls it as its end nears. */
-  more: RefObject<(() => void) | null>;
+  moreRef: RefObject<(() => void) | null>;
 }) {
   const load = useCallback((cursor: string | null, signal: AbortSignal) => getAttendees(api, eventId, cursor, signal), [api, eventId]);
   const { state, reload, loadMore, remove } = usePagedList(load, keyOf);
@@ -107,11 +107,11 @@ function People({
   const opener = useRef<HostInstance | null>(null);
   // The sheet reads the next page as its end nears; not after a failed one (that has its own Try again).
   useEffect(() => {
-    more.current = state.status === "ready" && state.nextCursor && !state.loadingMore && !state.moreError ? loadMore : null;
+    moreRef.current = state.status === "ready" && state.nextCursor && !state.loadingMore && !state.moreError ? loadMore : null;
     return () => {
-      more.current = null;
+      moreRef.current = null;
     };
-  }, [more, state, loadMore]);
+  }, [moreRef, state, loadMore]);
   if (state.status === "loading") return <TabPlaceholder label="Loading who’s going" />;
   if (state.status === "error") {
     return state.code === 404 ? (

@@ -37,7 +37,7 @@ export function WelcomePage({
 }) {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.page, { paddingTop: insets.top + 4, paddingBottom: Math.max(insets.bottom, space(2)) + space(4) }]}>
+    <View style={[styles.page, { paddingTop: insets.top + 6, paddingBottom: Math.max(insets.bottom, space(2)) + space(4) }]}>
       <View style={styles.photoFrame}>
         <Animated.View style={[styles.fill, photoStyle]}>
           <Image source={PHOTO} style={styles.fill} contentFit="cover" contentPosition="top" accessibilityIgnoresInvertColors />
@@ -95,7 +95,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   photoFrame: { flex: 1, borderRadius: radius.control, overflow: "hidden", backgroundColor: dark.surface },
   content: { paddingTop: space(3), rowGap: space(2) },
-  wordmark: { marginVertical: 4 },
+  wordmark: { marginTop: 1, marginBottom: 7 },
   actions: {},
   hidden: { opacity: 0 },
 });

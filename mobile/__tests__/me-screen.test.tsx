@@ -5,15 +5,19 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import MeScreen from "~/app/(fan)/(tabs)/me";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
 import { AuthContext, type AuthContextValue, type AuthState } from "~/auth/AuthProvider";
+import { MemberProvider } from "~/fan/member/MemberProvider";
+import type { BeenToItem, MemberSocialCounts, MyTicketsPage } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
 import { clearTicketsStore } from "~/fan/tickets/tickets-store";
+import { publicEvent } from "./fan-fixtures";
 import { fakeAuth } from "./fake-auth";
 
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useScrollToTop: jest.fn(),
+  useFocusEffect: jest.fn(),
   useIsFocused: () => true,
 }));
 
@@ -24,7 +28,10 @@ const mockRecent = { clear: jest.fn(async () => undefined) };
 jest.mock("~/fan/recent-searches-file", () => ({ deviceRecentSearches: () => mockRecent }));
 
 // The phone's Tickets cache (the keychain and files aren't in Jest): 2 upcoming saved for "u".
-const mockTicketsCache = { readList: jest.fn(async (account: string | null) => (account === "u" ? { items: [], counts: { upcoming: 2, past: 0 }, savedAt: 0 } : null)) };
+const mockTicketsCache = { epoch: () => 0,
+  readList: jest.fn(async (account: string | null) => (account === "u" ? { items: [], counts: { upcoming: 2, past: 0 }, savedAt: 0 } : null)),
+  writeList: jest.fn(async () => undefined),
+};
 jest.mock("~/fan/tickets/device", () => ({ deviceTicketsCache: () => mockTicketsCache }));
 
 // The phone's text size: large (at or past LARGE_TEXT_SCALE) when set.
@@ -37,9 +44,20 @@ const noProfile = (): unknown => {
   throw new ApiError(404, "Not found.");
 };
 let mockProfile = noProfile;
+const COUNTS: MemberSocialCounts = { beenToCount: 18, followerCount: 1248, followingCount: 180, followRequestCount: 0 };
+let mockSocial = (): unknown => COUNTS;
+let mockTickets: MyTicketsPage = { items: [], counts: { upcoming: 0, past: 0 } };
+let mockBeenTo: BeenToItem[] = [];
+const mockPaths: string[] = [];
 const mockApi: ApiClient = {
   origin: "https://sheltuh.example",
   request: async <T,>(path: string) => {
+    mockPaths.push(path);
+    if (path === "/me/social") return mockSocial() as T;
+    if (path === "/me/tickets") return mockTickets as T;
+    if (path === "/me/been-to") return { items: mockBeenTo } as T;
+    if (path === "/favourites/ids") return { eventIds: [] } as T;
+    if (path === "/me/following/ids") return { organiserIds: [] } as T;
     if (path === "/organisers/me") return mockOrganiser() as T;
     if (path === "/profiles/me") return mockProfile() as T;
     throw new Error(`unexpected ${path}`);
@@ -58,7 +76,9 @@ async function renderMe(auth: AuthContextValue = fakeAuth({ status: "signed-out"
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
       <AuthContext.Provider value={auth}>
         <PaletteScope palette={dark}>
-          <MeScreen />
+          <MemberProvider>
+            <MeScreen />
+          </MemberProvider>
         </PaletteScope>
       </AuthContext.Provider>
     </SafeAreaProvider>,
@@ -66,16 +86,72 @@ async function renderMe(auth: AuthContextValue = fakeAuth({ status: "signed-out"
   return auth;
 }
 
+/** ⋯, then Log out (App v8 F1b). */
+async function logOut() {
+  await fireEvent.press(screen.getByRole("button", { name: "Account menu" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Log out" }));
+}
+
 describe("Me", () => {
-  it("has a Tickets row first when signed in (with the saved upcoming count), and none signed out", async () => {
+  it("signed in is the profile page (App v8 F1): numbers, Tickets by when they are, and no rows; signed out has no Tickets row", async () => {
+    mockTickets = {
+      items: [
+        { kind: "order", section: "upcoming", orderId: "o1", status: "paid", totalCents: 2300, ticketCount: 1, heldCount: 1, pendingCount: 0, checkedInCount: 0, eventTitle: "Far off", eventListed: true, eventSlug: "far-off", eventStartsAt: "2030-11-14T09:00:00Z" },
+      ],
+      counts: { upcoming: 1, past: 0 },
+    };
     await renderMe(fakeAuth(SIGNED_IN));
-    const row = await screen.findByRole("link", { name: "Tickets, 2 upcoming" });
-    await fireEvent.press(row);
-    expect(mockPush).toHaveBeenCalledWith("/tickets");
+    expect(await screen.findByLabelText("18 been to")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Tickets" }).props.accessibilityState).toMatchObject({ selected: true });
+    expect(await screen.findByRole("header", { name: "Later" })).toBeTruthy();
+    expect(screen.queryByRole("header", { name: "This week" })).toBeNull();
+    await fireEvent.press(screen.getByRole("link", { name: /^Far off/ }));
+    expect(mockPush).toHaveBeenCalledWith("/tickets/view");
+    expect(screen.queryByRole("link", { name: /^Door check-in/ })).toBeNull();
     await screen.unmount();
     clearTicketsStore();
     await renderMe();
     expect(screen.queryByRole("link", { name: /^Tickets/ })).toBeNull();
+  });
+
+  it("followers and following open their lists; people waiting for a yes are said", async () => {
+    mockSocial = () => ({ ...COUNTS, followRequestCount: 2 });
+    await renderMe(fakeAuth(SIGNED_IN));
+    await fireEvent.press(await screen.findByRole("link", { name: "1248 followers" }));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/people/followers", params: { tab: "followers" } });
+    expect(screen.getByText("1,248")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("link", { name: "180 following" }));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/people/followers", params: { tab: "following" } });
+    await fireEvent.press(screen.getByRole("link", { name: "2 people want to follow you" }));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/people/followers", params: { tab: "followers" } });
+  });
+
+  it("Been to is read when it's opened, and lists the events scanned into; past tickets keep their own list", async () => {
+    mockTickets = { items: [], counts: { upcoming: 0, past: 3 } };
+    mockBeenTo = [{ event: publicEvent(3, { title: "Late Night Listening", startsAt: "2025-10-17T07:00:00.000Z", endsAt: "2025-10-17T10:00:00.000Z" }), checkedInAt: "2025-10-17T07:10:00Z" }];
+    await renderMe(fakeAuth(SIGNED_IN));
+    await screen.findByRole("tab", { name: "Been to" });
+    expect(mockPaths).not.toContain("/me/been-to");
+    await fireEvent.press(screen.getByRole("tab", { name: "Been to" }));
+    await fireEvent.press(await screen.findByRole("link", { name: /^Late Night Listening, / }));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/events/[slug]", params: { slug: "event-3" } });
+    await fireEvent.press(await screen.findByRole("link", { name: "Past tickets" }));
+    expect(mockPush).toHaveBeenLastCalledWith("/tickets");
+  });
+
+  it("on a server without follows and Been to yet (503), leaves the numbers out and says so under Been to", async () => {
+    const unavailable = () => {
+      throw new ApiError(503, "This isn't available yet. Try again later.", undefined, { code: "member_social_unavailable" });
+    };
+    mockSocial = unavailable;
+    mockBeenTo = new Proxy([], { get: unavailable });
+    await renderMe(fakeAuth(SIGNED_IN));
+    await fireEvent.press(await screen.findByRole("tab", { name: "Been to" }));
+    expect(await screen.findByRole("header", { name: "Couldn’t load Been to" })).toBeTruthy();
+    expect(screen.queryByLabelText(/ followers$/)).toBeNull();
+    // Tickets still work.
+    await fireEvent.press(screen.getByRole("tab", { name: "Tickets" }));
+    expect(await screen.findByRole("button", { name: "Explore events" })).toBeTruthy();
   });
 
   beforeEach(() => {
@@ -85,6 +161,10 @@ describe("Me", () => {
     mockRecent.clear.mockClear();
     mockLargeText = false;
     mockProfile = noProfile;
+    mockSocial = () => COUNTS;
+    mockTickets = { items: [], counts: { upcoming: 0, past: 0 } };
+    mockBeenTo = [];
+    mockPaths.length = 0;
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -106,20 +186,19 @@ describe("Me", () => {
     expect(mockPush).toHaveBeenCalledWith("/account/sign-up");
   });
 
-  it("signed in, shows the account's email and a Sign out that asks first, and keeps the door", async () => {
+  it("signed in with no profile, shows the account's email, offers to make one, and Log out asks first", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     const auth = await renderMe(fakeAuth(SIGNED_IN));
-    expect(screen.getByText("Signed in as")).toBeTruthy();
     expect(screen.getByText("fan@example.com").props.selectable).toBe(true);
-    // App v8 F1's avatar: the email's first letter, for the eye only.
+    // The email's first letter in place of a photo, for the eye only.
     expect(screen.getByText("F", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.queryByText("F")).toBeNull();
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
     expect(screen.queryByRole("header", { name: "Your account" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Door check-in, For hosts and their door staff" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "About and legal" })).toBeTruthy();
+    await fireEvent.press(await screen.findByRole("link", { name: "Make your profile" }));
+    expect(mockPush).toHaveBeenLastCalledWith("/settings/profile");
 
-    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await logOut();
     await waitFor(() => expect(alert).toHaveBeenCalledWith("Sign out of Sheltüh?", expect.any(String), expect.any(Array)));
     // Nothing unsynced for this account at the door.
     expect(mockDoor.pendingCount).toHaveBeenCalledWith("u");
@@ -133,7 +212,7 @@ describe("Me", () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     mockDoor.pendingCount.mockResolvedValue(2);
     const auth = await renderMe(fakeAuth(SIGNED_IN));
-    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await logOut();
     await waitFor(() => expect(alert).toHaveBeenCalledWith("2 offline let-ins haven’t synced", expect.any(String), expect.any(Array)));
     const buttons = alert.mock.calls[0]?.[2] ?? [];
     await act(async () => buttons.find((button) => button.text === "Sign out and delete")?.onPress?.());
@@ -150,7 +229,7 @@ describe("Me", () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     mockDoor.pendingCount.mockRejectedValue(new Error("locked"));
     await renderMe(fakeAuth(SIGNED_IN));
-    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await logOut();
     await waitFor(() => expect(alert).toHaveBeenCalledWith("Offline let-ins may not have synced", expect.any(String), expect.any(Array)));
   });
 
@@ -192,7 +271,7 @@ describe("Me", () => {
 
   it("keeps a row's divider on the column, not under its pressed fill's overhang", async () => {
     await renderMe();
-    const row = screen.getByRole("link", { name: "Door check-in, For hosts and their door staff" });
+    const row = screen.getByRole("link", { name: "Door check-in" });
     expect(row).not.toHaveStyle({ borderBottomWidth: 1 });
     expect(row.parent).toHaveStyle({ borderBottomWidth: 1 });
   });
@@ -204,7 +283,7 @@ describe("Me", () => {
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   });
 
-  it("asks once however often Sign out is tapped, is busy while signing out, then focuses Your account and says Signed out", async () => {
+  it("asks once however often Log out is tapped, also while signing out, then focuses Your account and says Signed out", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     const focus = jest.spyOn(AccessibilityInfo, "sendAccessibilityEvent").mockImplementation(() => undefined).mockClear();
     const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => undefined).mockClear();
@@ -229,7 +308,9 @@ describe("Me", () => {
       return (
         <AuthContext.Provider value={fakeAuth(state, { signOut })}>
           <PaletteScope palette={dark}>
-            <MeScreen />
+            <MemberProvider>
+              <MeScreen />
+            </MemberProvider>
           </PaletteScope>
         </AuthContext.Provider>
       );
@@ -241,22 +322,23 @@ describe("Me", () => {
     );
 
     // Tapped twice while the door's let-ins are counted: one question.
-    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await logOut();
+    await logOut();
     await act(async () => count(0));
     expect(alert).toHaveBeenCalledTimes(1);
     // While it's up, another tap asks nothing more.
-    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await logOut();
     expect(alert).toHaveBeenCalledTimes(1);
 
     const buttons = alert.mock.calls[0]?.[2] ?? [];
     await act(async () => buttons.find((button) => button.text === "Sign out")?.onPress?.());
-    const busy = screen.getByRole("button", { name: "Signing out…" });
-    expect(busy.props.accessibilityState).toMatchObject({ busy: true, disabled: true });
-    await fireEvent.press(busy);
+    // Still signing out: another tap asks and does nothing.
+    await logOut();
     expect(signOut).toHaveBeenCalledTimes(1);
     expect(alert).toHaveBeenCalledTimes(1);
 
+    // The menus and the question moved focus before this.
+    focus.mockClear();
     await act(async () => finish());
     expect(await screen.findByRole("header", { name: "Your account" })).toBeTruthy();
     await waitFor(() => expect(announce).toHaveBeenCalledWith("Signed out", { queue: true }));
@@ -269,24 +351,24 @@ describe("Me", () => {
     expect(focus.mock.invocationCallOrder[0]).toBeLessThan(announce.mock.invocationCallOrder[0] ?? 0);
   });
 
-  it("a cancelled question lets Sign out ask again", async () => {
+  it("a cancelled question lets Log out ask again", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     await renderMe(fakeAuth(SIGNED_IN));
-    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await logOut();
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
     const buttons = alert.mock.calls[0]?.[2] ?? [];
     await act(async () => buttons.find((button) => button.text === "Cancel")?.onPress?.());
-    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await logOut();
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
   });
 
   it("opens the door from Door check-in (its own sign-in decides the rest)", async () => {
     await renderMe();
-    await fireEvent.press(screen.getByRole("link", { name: "Door check-in, For hosts and their door staff" }));
+    await fireEvent.press(screen.getByRole("link", { name: "Door check-in" }));
     expect(mockPush).toHaveBeenCalledWith("/door");
   });
 
-  it("signed in, has a ⋯ menu to Edit profile, hosting, Account, Privacy and Help, and no deletion on the page itself", async () => {
+  it("signed in, has a ⋯ menu to Edit profile, hosting, Account, Privacy, Help and Log out, and no deletion on the page itself", async () => {
     await renderMe(fakeAuth(SIGNED_IN));
     expect(screen.queryByRole("link", { name: /Delete account/ })).toBeNull();
     for (const [name, path] of [
@@ -308,12 +390,13 @@ describe("Me", () => {
     expect(screen.queryByRole("button", { name: "Account menu" })).toBeNull();
   });
 
-  it("shows the profile's name and initials over the email once there is one", async () => {
-    mockProfile = () => ({ displayName: "Alex Chen", hasAvatar: false });
+  it("shows the profile's name, initials and bio, and no email, once there is one", async () => {
+    mockProfile = () => ({ displayName: "Alex Chen", bio: "Always up for a zine fair.", hasAvatar: false });
     await renderMe(fakeAuth(SIGNED_IN));
     expect(await screen.findByText("AC", { includeHiddenElements: true })).toBeTruthy();
-    expect(await screen.findByText("Alex Chen")).toBeTruthy();
-    expect(screen.getByText("fan@example.com")).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "Alex Chen" })).toBeTruthy();
+    expect(screen.getByText("Always up for a zine fair.")).toBeTruthy();
+    expect(screen.queryByText("fan@example.com")).toBeNull();
   });
 
   it("opens About and legal", async () => {
@@ -333,15 +416,17 @@ describe("Me's Host on Sheltüh row (App v8 HO5, PE0)", () => {
   it("says where the account's application stands, once read", async () => {
     mockOrganiser = () => ({ organiserId: "o1", displayName: "Here & Now", status: "pending" });
     await renderMe(fakeAuth(SIGNED_IN));
-    expect(await screen.findByRole("link", { name: "Host on Sheltüh, Under review, Put your events on Sheltüh" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Account menu" }));
+    expect(await screen.findByRole("link", { name: "Host on Sheltüh, Under review" })).toBeTruthy();
     expect(screen.getByText("Under review")).toBeTruthy();
   });
 
   it("with no application, or signed out, the row has no status", async () => {
     await renderMe(fakeAuth(SIGNED_IN));
-    expect(await screen.findByRole("link", { name: "Host on Sheltüh, Put your events on Sheltüh" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Account menu" }));
+    expect(await screen.findByRole("link", { name: "Host on Sheltüh" })).toBeTruthy();
     await screen.unmount();
     await renderMe();
-    expect(screen.getByRole("link", { name: "Host on Sheltüh, Put your events on Sheltüh" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Host on Sheltüh" })).toBeTruthy();
   });
 });

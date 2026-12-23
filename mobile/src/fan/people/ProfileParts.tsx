@@ -13,6 +13,8 @@ import { topBarTop } from "~/ui/Screen";
 export interface ProfileStat {
   value: number;
   label: string;
+  /** Opens the list it counts (Me's followers and following). */
+  onPress?: () => void;
 }
 
 /**
@@ -61,18 +63,36 @@ export function ProfileCover({
       <View style={[styles.beside, underHeader && styles.besideButtons]}>
         <View style={styles.stats}>
           {stats.map((stat) => (
-            <View key={stat.label} accessible accessibilityLabel={`${stat.value} ${stat.label}`}>
-              <AppText variant="fBodyMStrong">{stat.value.toLocaleString("en-AU")}</AppText>
-              <AppText variant="fMonoRegular" tone="muted">
-                {stat.label}
-              </AppText>
-            </View>
+            <Stat key={stat.label} stat={stat} />
           ))}
         </View>
         {action}
       </View>
       <View style={styles.photo}>{photo}</View>
     </View>
+  );
+}
+
+function Stat({ stat: { value, label, onPress } }: { stat: ProfileStat }) {
+  const words = (
+    <>
+      <AppText variant="fBodyMStrong">{value.toLocaleString("en-AU")}</AppText>
+      <AppText variant="fMonoRegular" tone="muted">
+        {label}
+      </AppText>
+    </>
+  );
+  if (!onPress) {
+    return (
+      <View accessible accessibilityLabel={`${value} ${label}`}>
+        {words}
+      </View>
+    );
+  }
+  return (
+    <Pressable accessibilityRole="link" accessibilityLabel={`${value} ${label}`} hitSlop={space(1)} onPress={onPress} style={({ pressed }) => pressed && styles.pressed}>
+      {words}
+    </Pressable>
   );
 }
 

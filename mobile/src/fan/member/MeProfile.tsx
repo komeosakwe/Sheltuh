@@ -1,9 +1,10 @@
 import { useIsFocused, useRouter } from "expo-router";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ApiClient } from "~/api/client";
-import { assignPoster, eventZone, formatDayTime, formatEventDateKey, formatEventDateShort, type MyTicketItem, type ProfileRecord } from "~/shared";
+import { getMyBeenTo } from "~/api/social";
+import { eventZone, formatDayTime, formatEventDateKey, type MemberSocialCounts, type MyTicketItem, type ProfileRecord, type PublicEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { figma, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -13,40 +14,24 @@ import { StateMessage } from "~/ui/StateMessage";
 import { useTabBarSpace } from "~/ui/TabBar";
 import { TextLink } from "~/ui/TextLink";
 import { useNow } from "~/ui/useNow";
-import { TileCard } from "../EventTile";
 import { FeedFooter, RefreshNotice, RowPlaceholders } from "../FeedParts";
 import { weekDates } from "../filters";
+import { usePagedList } from "../usePagedList";
 import { useOpenLink } from "../open-link";
+import { BeenToList } from "../people/BeenTo";
 import { MemberPhoto } from "../people/MemberPhoto";
 import { ProfileCover, ProfileLink, ProfileTabs, type ProfileStat } from "../people/ProfileParts";
 import { CachedNotice } from "../tickets/CachedNotice";
 import { deviceTicketsCache } from "../tickets/device";
 import { REFRESH_AFTER_MS } from "../tickets/load";
 import { TicketRow } from "../tickets/TicketRow";
-import { cachedListNotice, LOAD_TICKETS_FAILED, NO_TICKETS_BODY, NO_TICKETS_TITLE, NOT_LISTED_WHEN, ROW_HINT, rowLabel } from "../tickets/ticket-words";
+import { cachedListNotice, LOAD_TICKETS_FAILED, NO_TICKETS_BODY, NO_TICKETS_TITLE } from "../tickets/ticket-words";
 import type { TicketsCache } from "../tickets/tickets-cache";
 import { chooseTicket } from "../tickets/tickets-store";
 import { useMyTickets, type MyTicketsState } from "../tickets/useMyTickets";
 import { ConfirmEmailState } from "./ConfirmEmailState";
 
 type Tab = "tickets" | "been";
-
-/** A night the account held a ticket to that's over: not one refunded, sent on, or voided. */
-export function wasBeenTo(item: MyTicketItem): boolean {
-  if (item.section !== "past") return false;
-  return item.kind === "order" ? item.status === "paid" && item.heldCount > 0 : item.status === "valid";
-}
-
-/** One entry per event (two orders for a night are one night), as the list has them. */
-export function beenToEvents(items: readonly MyTicketItem[]): MyTicketItem[] {
-  const seen = new Set<string>();
-  return items.filter(wasBeenTo).filter((item) => {
-    const key = item.eventSlug ?? `${item.eventTitle}|${item.eventStartsAt ?? ""}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
 
 /** F1's two groups: what starts within the seven days from today (or is on now), and the rest. */
 export function ticketGroups(items: readonly MyTicketItem[], now: Date): { label: string; items: MyTicketItem[] }[] {
@@ -65,8 +50,8 @@ export function ticketGroups(items: readonly MyTicketItem[], now: Date): { label
 
 /**
  * The signed-in account's own page (App v8 F1, G3, M1, M2): the cover with its photo and numbers, the name, bio and links, then
- * Tickets and Been to. What the API doesn't have isn't drawn: a banner photo, followers and interests. "Been to" counts only
- * once every past ticket is read. Tickets are the saved copy at once, then read again, as the Tickets screen does.
+ * Tickets and Been to. Followers and Following open their lists (F4). What the API doesn't have isn't drawn: a banner
+ * photo and interests. Tickets are the saved copy at once, then read again, as the Tickets screen does.
  */
 export function MeProfile({
   api,
@@ -74,7 +59,7 @@ export function MeProfile({
   email,
   profile,
   noProfile,
-  following,
+  counts,
   more,
   onSignedOut,
   onRefresh,
@@ -86,7 +71,8 @@ export function MeProfile({
   profile: ProfileRecord | null;
   /** It's been read and there isn't one: the page offers to make it. */
   noProfile: boolean;
-  following: number | null;
+  /** Null: not read, or the server doesn't have them yet. */
+  counts: MemberSocialCounts | null;
   /** The ⋯ button. */
   more: ReactNode;
   onSignedOut: () => void;
@@ -109,12 +95,15 @@ export function MeProfile({
   }, [focused, lastReadAt, reload]);
 
   const ready = state.status === "ready" ? state : null;
-  const been = useMemo(() => (ready ? beenToEvents(ready.items) : []), [ready]);
-  const whole = ready !== null && ready.nextCursor === null && ready.cachedAt === null;
-  const stats: ProfileStat[] = [
-    ...(whole ? [{ value: been.length, label: "been to" }] : []),
-    ...(following === null ? [] : [{ value: following, label: "following" }]),
-  ];
+  const people = (which: "followers" | "following") => router.push({ pathname: "/people/followers", params: { tab: which } });
+  const stats: ProfileStat[] = counts
+    ? [
+        { value: counts.beenToCount, label: "been to" },
+        { value: counts.followerCount, label: counts.followerCount === 1 ? "follower" : "followers", onPress: () => people("followers") },
+        { value: counts.followingCount, label: "following", onPress: () => people("following") },
+      ]
+    : [];
+  const waiting = counts?.followRequestCount ?? 0;
   const openTicket = (item: MyTicketItem) => {
     chooseTicket(userId, item);
     router.push("/tickets/view");
@@ -166,6 +155,9 @@ export function MeProfile({
               {linkError}
             </AppText>
           ) : null}
+          {waiting > 0 ? (
+            <TextLink label={waiting === 1 ? "1 person wants to follow you" : `${waiting.toLocaleString("en-AU")} people want to follow you`} hint="Opens your followers" onPress={() => people("followers")} />
+          ) : null}
           {noProfile ? <TextLink label="Make your profile" hint="Opens Edit profile" onPress={() => router.push("/settings/profile")} /> : null}
         </View>
       </View>
@@ -178,8 +170,10 @@ export function MeProfile({
         onSelect={setTab}
       />
       <View style={[styles.column, styles.list, { paddingLeft: space(2) + insets.left, paddingRight: space(2) + insets.right }]}>
-        <Notice state={state} onRetry={reload} />
-        {state.status === "loading" ? (
+        {tab === "tickets" ? <Notice state={state} onRetry={reload} /> : null}
+        {tab === "been" ? (
+          api ? <BeenTo api={api} now={now} onExplore={() => router.navigate("/")} /> : null
+        ) : state.status === "loading" ? (
           <RowPlaceholders label="Loading your tickets" />
         ) : state.status === "error" ? (
           state.failure.unverified ? (
@@ -187,18 +181,14 @@ export function MeProfile({
           ) : (
             <StateMessage alert title={LOAD_TICKETS_FAILED} body={state.failure.message} action={{ label: "Try again", onPress: reload }} />
           )
-        ) : tab === "tickets" ? (
-          <Tickets items={state.items} total={state.counts.upcoming} now={now} api={api} onOpen={openTicket} onExplore={() => router.navigate("/")} />
         ) : (
-          <BeenTo items={been} api={api} onOpen={openTicket} />
+          <Tickets items={state.items} total={state.counts.upcoming} now={now} api={api} onOpen={openTicket} onExplore={() => router.navigate("/")} />
         )}
-        {ready && ready.nextCursor !== null && (tab === "been" || ready.items.filter((item) => item.section === "upcoming").length < ready.counts.upcoming) ? (
+        {ready && tab === "tickets" && ready.nextCursor !== null && ready.items.filter((item) => item.section === "upcoming").length < ready.counts.upcoming ? (
           <FeedFooter loadingLabel="Loading more tickets" next="button" loadingMore={ready.loadingMore} moreError={ready.moreError} onLoadMore={loadMore} />
         ) : null}
-        {/* Refunded, sent and void tickets were never a night out: they stay on the full list. */}
-        {tab === "been" && ready?.items.some((item) => item.section === "past" && !wasBeenTo(item)) ? (
-          <TextLink label="Refunded and sent tickets" hint="Opens all your tickets" onPress={() => router.push("/tickets")} />
-        ) : null}
+        {/* Tickets from before (also refunded, sent on or never scanned) keep their own list. */}
+        {tab === "been" && ready && ready.counts.past > 0 ? <TextLink label="Past tickets" hint="Opens all your tickets" onPress={() => router.push("/tickets")} /> : null}
       </View>
     </ScrollView>
   );
@@ -246,36 +236,33 @@ function Tickets({
   );
 }
 
-function BeenTo({ items, api, onOpen }: { items: readonly MyTicketItem[]; api: ApiClient | null; onOpen: (item: MyTicketItem) => void }) {
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  if (items.length === 0) return <EmptyState title="Nothing here yet" body="Nights you’ve had a ticket to show up here once they’re over." />;
-  const tileWidth = (Math.min(width - insets.left - insets.right, 560 + space(4)) - space(4) - space(2)) / 2;
+/** G3: the past events a ticket of the account's was scanned into. A tile opens the event. */
+function BeenTo({ api, now, onExplore }: { api: ApiClient; now: Date; onExplore: () => void }) {
+  const load = useCallback(
+    async (cursor: string | null, signal: AbortSignal) => {
+      const page = await getMyBeenTo(api, cursor, signal);
+      return { ...page, items: page.items.map((item) => item.event) };
+    },
+    [api],
+  );
+  const list = usePagedList(load, eventKey);
   return (
-    <View style={styles.grid}>
-      {items.map((item, at) => (
-        <View key={at} style={{ width: tileWidth }}>
-          <TileCard
-            event={{ poster: assignPoster(item.eventSlug ?? item.eventTitle), imageFocus: item.imageFocus }}
-            imageUri={item.eventListed ? api?.assetUrl(item.imageUrl) : undefined}
-            dimmed={false}
-            title={item.eventTitle}
-            meta={beenToMeta(item)}
-            label={rowLabel(item)}
-            hint={ROW_HINT}
-            onPress={() => onOpen(item)}
-          />
-        </View>
-      ))}
-    </View>
+    <BeenToList
+      api={api}
+      list={list}
+      now={now}
+      empty={
+        <EmptyState
+          title="Nothing here yet"
+          body="Events show up here after your ticket is scanned at the door."
+          actions={<Button hug size="m" variant="signal" label="Explore events" onPress={onExplore} />}
+        />
+      }
+    />
   );
 }
 
-/** A Been to tile's line, as an event tile's: "Sat 14 Nov · Coburg", or "No longer listed". */
-function beenToMeta(item: MyTicketItem): string {
-  if (!item.eventListed || !item.eventStartsAt) return NOT_LISTED_WHEN;
-  return [formatEventDateShort(item.eventStartsAt, eventZone(item.eventTimeZone)), item.suburb].filter(Boolean).join(" · ");
-}
+const eventKey = (event: PublicEvent) => event.eventId;
 
 const styles = StyleSheet.create({
   column: { width: "100%", maxWidth: 560 + space(4), alignSelf: "center" },
@@ -286,5 +273,4 @@ const styles = StyleSheet.create({
   list: { paddingTop: space(1), rowGap: space(2) },
   group: { rowGap: space(2) },
   groupName: { lineHeight: 16 },
-  grid: { flexDirection: "row", flexWrap: "wrap", columnGap: space(2), rowGap: space(3) },
 });

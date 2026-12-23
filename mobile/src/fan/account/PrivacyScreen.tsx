@@ -2,13 +2,14 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 import { ApiError, type ApiClient } from "~/api/client";
-import { getBlockedCount, getPrivacy, savePrivacy, type PrivacySettings } from "~/api/privacy";
+import { getBlockedCount, getPrivacy, savePrivacy } from "~/api/privacy";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { isAbort, loadErrorMessage } from "~/fan/load-errors";
 import { ConfirmEmailState } from "~/fan/member/ConfirmEmailState";
 import { TabPlaceholder } from "~/fan/member/TabState";
 import { MenuRow, MenuRows } from "~/fan/MenuRow";
+import type { MemberPrivacy } from "~/shared";
 import { AppText } from "~/ui/AppText";
 import { StateMessage } from "~/ui/StateMessage";
 import { ToggleRow } from "~/ui/Toggle";
@@ -16,14 +17,20 @@ import { SettingsScreen } from "./SettingsScreen";
 
 const CHANGE_FAILED = "Couldn’t change that. Try again.";
 
+/**
+ * F6 has "Off: only you can see the events you went to." On, it's every event a ticket of theirs was scanned into, so
+ * also ones they never said they were going to: that has to be said before it's turned on (docs/architecture.md, "Been to").
+ */
+export const SHOW_BEEN_TO_HELP = "On: other members see every past event your ticket was scanned into. Off: only you can see the events you went to.";
+
 /** F6's three settings, in its order and words. */
-export const PRIVACY_ROWS: readonly { key: keyof PrivacySettings; title: string; help: string }[] = [
+export const PRIVACY_ROWS: readonly { key: keyof MemberPrivacy; title: string; help: string }[] = [
   {
     key: "showAsGoing",
     title: "Show me as going",
     help: "People who open an event can see your photo in Who’s going. Off: you’re counted, but not shown.",
   },
-  { key: "showBeenTo", title: "Show Been to on my profile", help: "Off: only you can see the events you went to." },
+  { key: "showBeenTo", title: "Show Been to on my profile", help: SHOW_BEEN_TO_HELP },
   { key: "openFollows", title: "Anyone can follow me", help: "Off: you approve each new follower first." },
 ];
 
@@ -73,14 +80,14 @@ function useBlockedCount(api: ApiClient | null, account: string | null): string 
   return count && count.account === account ? count.text : undefined;
 }
 
-type ChoicesState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; settings: PrivacySettings };
+type ChoicesState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; settings: MemberPrivacy };
 
 function Choices({ api }: { api: ApiClient }) {
   const { recheckSession } = useAuth();
   const [state, setState] = useState<ChoicesState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const [saving, setSaving] = useState<keyof PrivacySettings | null>(null);
-  const [failed, setFailed] = useState<{ key: keyof PrivacySettings; text: string } | null>(null);
+  const [saving, setSaving] = useState<keyof MemberPrivacy | null>(null);
+  const [failed, setFailed] = useState<{ key: keyof MemberPrivacy; text: string } | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -121,13 +128,13 @@ function Choices({ api }: { api: ApiClient }) {
     );
   }
   const { settings } = state;
-  // One change at a time: each save sends all three, so a second one never goes out with an older answer in it.
-  const change = (key: keyof PrivacySettings, value: boolean) => {
+  // One change at a time, and only that one is sent.
+  const change = (key: keyof MemberPrivacy, value: boolean) => {
     if (saving) return;
     setSaving(key);
     setFailed(null);
     setState({ status: "ready", settings: { ...settings, [key]: value } });
-    savePrivacy(api, { ...settings, [key]: value }).then(
+    savePrivacy(api, { [key]: value }).then(
       (saved) => {
         if (!mounted.current) return;
         setSaving(null);

@@ -13,6 +13,7 @@ export type IconName =
   | "back"
   | "chevronLeft"
   | "chevronRight"
+  | "chevronRow"
   | "chevronDown"
   | "close"
   | "share"
@@ -91,6 +92,8 @@ const DRAWINGS: Record<IconName, Drawing> = {
   back: { grid: 20, width: 1.6, paths: ["M16 10H4M9 15L4 10L9 5"] },
   chevronLeft: { grid: 24, width: 1.5, paths: ["M15 5L8 12L15 19"] },
   chevronRight: { grid: 24, width: 1.5, paths: ["M9 5L16 12L9 19"] },
+  // A menu row's (App v8 F1b), heavier than the list's.
+  chevronRow: { grid: 24, width: 2.4, paths: ["M9 5L16 12L9 19"] },
   chevronDown: { grid: 24, width: 1.5, paths: ["M5 9L12 16L19 9"] },
   close: { grid: 24, width: 1.5, paths: ["M6 6L18 18M18 6L6 18"] },
   share: { grid: 24, width: 1.5, paths: ["M12 4V15M16 8L12 4L8 8M5 13V19H19V13"] },

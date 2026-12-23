@@ -3,6 +3,7 @@ import { useState, type RefObject } from "react";
 import { AccessibilityInfo, StyleSheet, type HostInstance } from "react-native";
 import { ApiError, type ApiClient } from "~/api/client";
 import { blockMember, type MemberTarget } from "~/api/people";
+import { removeFollower } from "~/api/social";
 import { MenuRow } from "~/fan/MenuRow";
 import { space } from "~/theme/tokens";
 import { announceQueued } from "~/ui/announce";
@@ -11,6 +12,7 @@ import { DialogSheet } from "~/ui/DialogSheet";
 import { Sheet } from "~/ui/Sheet";
 import { peopleStore } from "./people-store";
 
+const REMOVE_FAILED = "Couldn’t remove them. Try again.";
 const BLOCK_FAILED = "Couldn’t block them. Try again.";
 /** Blocking's effect, and that it's undone in Privacy (App v8 U4's words). */
 export const blockBody = (first: string) =>
@@ -28,6 +30,8 @@ export function MemberMenu({
   onClose,
   onBlocked,
   onOpen,
+  followsYou = false,
+  onRemoved,
   returnFocusTo,
 }: {
   visible: boolean;
@@ -38,6 +42,9 @@ export function MemberMenu({
   onBlocked: () => void;
   /** Opens the report page: from a sheet, which has to close first. Default: pushed over this screen. */
   onOpen?: (href: Href) => void;
+  /** They follow this account: the menu can take them off its followers. */
+  followsYou?: boolean;
+  onRemoved?: () => void;
   returnFocusTo?: RefObject<HostInstance | null>;
 }) {
   const router = useRouter();
@@ -72,6 +79,25 @@ export function MemberMenu({
       },
     );
   };
+  const remove = (profileId: string) => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(null);
+    removeFollower(api, profileId).then(
+      () => {
+        setBusy(false);
+        announceQueued(`${name} doesn’t follow you any more`);
+        onRemoved?.();
+        onClose();
+      },
+      (error: unknown) => {
+        const text = error instanceof ApiError && error.message ? error.message : REMOVE_FAILED;
+        setBusy(false);
+        setFailed(text);
+        AccessibilityInfo.announceForAccessibility(text);
+      },
+    );
+  };
   return (
     <>
       <Sheet menu visible={visible && !asking} title={name} onClose={close} returnFocusTo={returnFocusTo}>
@@ -84,6 +110,12 @@ export function MemberMenu({
             onReport("/people/report");
           }}
         />
+        {followsYou && "profileId" in target ? <MenuRow title="Remove follower" icon="close" role="button" onPress={() => remove(target.profileId)} /> : null}
+        {failed ? (
+          <AppText variant="fBodyS" tone="danger">
+            {failed}
+          </AppText>
+        ) : null}
         <MenuRow title={`Block ${first}`} icon="privacy" role="button" onPress={() => setAsking(true)} />
       </Sheet>
       <DialogSheet
