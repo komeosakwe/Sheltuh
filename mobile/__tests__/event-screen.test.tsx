@@ -6,6 +6,7 @@ import { ApiError, OFFLINE_MESSAGE, type ApiClient, type RequestOptions } from "
 import EventScreen from "~/app/(fan)/events/[slug]";
 import HostScreen from "~/app/(fan)/organisers/[organiserId]";
 import type { AuthContextValue } from "~/auth/AuthProvider";
+import { FollowTick } from "~/fan/FollowTick";
 import { viewBeacons } from "~/fan/beacons";
 import { DETAILS_TOGGLE_LABEL, OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
 import { checkoutSelections } from "~/fan/checkout/checkout-store";
@@ -219,13 +220,27 @@ describe("the event page", () => {
       expect(screen.getByRole("button", { name: "Follow Here & Now Collective" })).toHaveStyle({ minHeight: 32 });
     });
 
+    /**
+     * What the phone lays out, told as it tells it: the words' own width (41.5) wherever nothing narrows them; inside the
+     * box closing over them, no wider than the box is by then.
+     */
+    async function laidOut() {
+      const box = StyleSheet.flatten(screen.getByTestId("follow-words", HIDDEN).props.style) as { width?: number };
+      for (const text of screen.getAllByText(/^Follow$/, HIDDEN)) {
+        let clipped = false;
+        for (let node = text.parent; node; node = node.parent) if (node.props.testID === "follow-words") clipped = true;
+        const width = clipped ? Math.min(41.5, box.width ?? 41.5) : 41.5;
+        await fireEvent(text.parent!, "layout", { nativeEvent: { layout: { x: 0, y: 0, width, height: 20 } } });
+      }
+    }
+
     it("closes Follow down to a tick once it's pressed: named in full, 48 across, and pressing it again unfollows", async () => {
       auth = fakeAuth(SIGNED_IN);
       await openEvent(publicEvent(1, { organiserName: "Here & Now Collective" }));
       const words = () => StyleSheet.flatten(screen.getByTestId("follow-words", HIDDEN).props.style);
       const tick = () => StyleSheet.flatten(screen.getByTestId("follow-tick", HIDDEN).props.style);
       const follow = await screen.findByRole("button", { name: "Follow Here & Now Collective" });
-      await fireEvent(screen.getByText("Follow").parent!, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 41.5, height: 20 } } });
+      await laidOut();
       expect(words()).toMatchObject({ width: 42, opacity: 1 });
       expect(tick()).toMatchObject({ width: 0, opacity: 0 });
 
@@ -235,6 +250,8 @@ describe("the event page", () => {
       expect(screen.queryByText("Following")).toBeNull();
       await waitFor(() => expect(words()).toMatchObject({ width: 0, opacity: 0 }));
       expect(tick()).toMatchObject({ width: 16, opacity: 1 });
+      // The box has closed over the shown words, which narrows them to nothing.
+      await laidOut();
       expect(StyleSheet.flatten(screen.getByTestId("follow-box").props.style)).toMatchObject({ minWidth: 48, minHeight: 32 });
       expect(following).toHaveProp("hitSlop", { top: 8, bottom: 8 });
 
@@ -242,6 +259,27 @@ describe("the event page", () => {
       expect(await screen.findByRole("button", { name: "Follow Here & Now Collective" })).toBeTruthy();
       await waitFor(() => expect(words()).toMatchObject({ width: 42, opacity: 1 }));
       expect(mockApi.calls.filter((call) => call.path.endsWith("/follow")).map((call) => call.options.method)).toEqual(["POST", "DELETE"]);
+      // And again.
+      await fireEvent.press(screen.getByRole("button", { name: "Follow Here & Now Collective" }));
+      await waitFor(() => expect(words()).toMatchObject({ width: 0, opacity: 0 }));
+      await laidOut();
+      await fireEvent.press(await screen.findByRole("button", { name: "Following Here & Now Collective" }));
+      await waitFor(() => expect(words()).toMatchObject({ width: 42, opacity: 1 }));
+    });
+
+    it("opened already following, unfollowing brings the words back at their full width", async () => {
+      const pressed = jest.fn();
+      const tickButton = (following: boolean) => (
+        <FollowTick following={following} words="Follow" size="s" accessibilityLabel="Follow button" pending={false} onPress={pressed} />
+      );
+      await render(tickButton(true));
+      const words = () => StyleSheet.flatten(screen.getByTestId("follow-words", HIDDEN).props.style);
+      expect(words()).toMatchObject({ width: 0, opacity: 0 });
+      await laidOut();
+      await screen.rerender(tickButton(false));
+      // Reanimated's Jest mock reads its shared values as it renders, so one more shows where they ended.
+      await screen.rerender(tickButton(false));
+      expect(words()).toMatchObject({ width: 42, opacity: 1 });
     });
 
     it("draws it round the earlier Figma's way (thumbShape round)", async () => {

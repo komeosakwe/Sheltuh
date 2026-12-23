@@ -51,7 +51,8 @@ export function FollowTick({ following, words, size, accessibilityLabel, hint, p
     return { minWidth: TARGET_MIN + (minWidth - TARGET_MIN) * at, paddingHorizontal: tickPad + (pad - tickPad) * at };
   });
   const tick = useAnimatedStyle(() => ({ width: icon * (1 - open.get()), opacity: 1 - open.get() }));
-  // Until they're measured the words take their own width.
+  // Until they're measured the words take their own width; from then on, always a width: a style that stops giving one
+  // leaves the last (0, as the tick) where it was.
   const label = useAnimatedStyle(() => {
     const at = open.get();
     return wordsWidth === 0 && at === 1 ? { opacity: 1 } : { width: wordsWidth * at, opacity: at };
@@ -76,13 +77,23 @@ export function FollowTick({ following, words, size, accessibilityLabel, hint, p
         </Animated.View>
         <Animated.View testID="follow-words" style={[styles.clip, label]}>
           {/* Keeps its own width as the box closes over it, so the words are cut off rather than wrapped. */}
-          <View style={styles.words} onLayout={({ nativeEvent }) => setWordsWidth(Math.ceil(nativeEvent.layout.width))}>
+          <View style={[styles.words, wordsWidth > 0 && { width: wordsWidth }]}>
             <AppText variant={text} numberOfLines={1} style={{ color: orange ? brand.signalForeground : brand.signal }}>
               {words}
             </AppText>
           </View>
         </Animated.View>
       </Animated.View>
+      {/* The words' own width, from a copy nobody sees: the box closing over the shown ones narrows them (to 0). */}
+      <View style={styles.measure} pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <View style={styles.measureRow}>
+          <View testID="follow-measure" style={styles.words} onLayout={({ nativeEvent }) => setWordsWidth(Math.ceil(nativeEvent.layout.width))}>
+            <AppText variant={text} numberOfLines={1}>
+              {words}
+            </AppText>
+          </View>
+        </View>
+      </View>
     </Pressable>
   );
 }
@@ -92,5 +103,8 @@ const styles = StyleSheet.create({
   box: { flexDirection: "row", alignItems: "center", justifyContent: "center", borderRadius: radius.control, borderWidth: 1, paddingVertical: space(0.5) },
   clip: { flexDirection: "row", overflow: "hidden" },
   words: { flexShrink: 0 },
+  // No size of its own, with room inside for the longest words at the largest text.
+  measure: { position: "absolute", left: 0, top: 0, width: 0, height: 0, overflow: "hidden", opacity: 0 },
+  measureRow: { position: "absolute", left: 0, top: 0, width: 600, flexDirection: "row" },
   pressed: { opacity: 0.8 },
 });
