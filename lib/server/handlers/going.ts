@@ -1,6 +1,7 @@
 import { requireCaller, requireVerifiedCaller, type Caller } from "../auth";
 import type { Db } from "../db";
 import { HttpError, okPrivate, okPublic, tooManyRequests, windowSeconds } from "../http";
+import { hidesGoing, memberSocialReady } from "../member-social";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
 import { avatarVersionOf, toGoingAttendee } from "../records";
 import type { Handler } from "../route";
@@ -121,7 +122,10 @@ export const getGoingSummary: Handler<{ eventId: string }> = async (_req, { even
  * Display names and opaque per-event ids, oldest opt-in first, up to 50 a
  * page, with the member's profile id, username (if set) and photo when
  * their profile is visible. An empty page once the event is closed. Members
- * who block the viewer, or whom the viewer blocks, are left out.
+ * who block the viewer, or whom the viewer blocks, are left out, and so is
+ * anyone whose "Show me as going" is off (docs/architecture.md, "Member
+ * privacy"), the viewer included: the list is what others see. The public
+ * count still has them.
  */
 export const listGoingAttendees: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
   const caller = await requireVerifiedCaller(req, verifyAccessToken);
@@ -150,6 +154,7 @@ export const listGoingAttendees: Handler<{ eventId: string }> = async (req, { ev
 
   // The profile id, username and photo only for a visible profile (the
   // member opted in); blocked members and suspended ones aren't listed at all.
+  const hidden = (await memberSocialReady(db)) ? `and not ${hidesGoing("a.user_id")}` : "";
   const rows = await db.query(
     `select a.id, p.display_name, a.user_id = $2 as is_you,
             case when p.profile_visible then p.public_id end as profile_id,
@@ -158,7 +163,7 @@ export const listGoingAttendees: Handler<{ eventId: string }> = async (req, { ev
             case when p.profile_visible then ${avatarVersionOf("a.user_id")} end as avatar_version
        from public.event_attendees a
        join public.profiles p on p.user_id = a.user_id
-      where a.event_id = $1 and not ${SUSPENDED_ATTENDEE} and not ${BLOCKED_WITH_VIEWER}
+      where a.event_id = $1 and not ${SUSPENDED_ATTENDEE} and not ${BLOCKED_WITH_VIEWER} ${hidden}
       order by a.created_at, a.id
       limit $3 offset $4`,
     [eventId, caller.userId, limit + 1, offset],
@@ -173,6 +178,7 @@ export const listGoingAttendees: Handler<{ eventId: string }> = async (req, { ev
  */
 async function myGoingStatus(db: Db, caller: Caller, eventId: string): Promise<MyGoingStatus | undefined> {
   const verifiedEmail = caller.emailVerified && caller.email ? caller.email : null;
+  const hidden = (await memberSocialReady(db)) ? hidesGoing("$2") : "false";
   const [row] = await db.query<{
     published: boolean;
     open: boolean;
@@ -180,6 +186,7 @@ async function myGoingStatus(db: Db, caller: Caller, eventId: string): Promise<M
     has_profile: boolean;
     suspended: boolean;
     has_ticket: boolean;
+    going_hidden: boolean;
   }>(
     `select e.id is not null as published,
             coalesce(${OPEN}, false) as open,
@@ -189,7 +196,8 @@ async function myGoingStatus(db: Db, caller: Caller, eventId: string): Promise<M
             -- Holds a ticket: as private.set_going decides (member_held_tickets).
             ($3::text is not null and exists (
               select 1 from private.member_held_tickets($2, $3::text) h where h.event_id = $1
-            )) as has_ticket
+            )) as has_ticket,
+            ${hidden} as going_hidden
        from (select 1) as one
        left join public.events e on e.id = $1 and e.status = 'published'`,
     [eventId, caller.userId, verifiedEmail],
@@ -199,6 +207,7 @@ async function myGoingStatus(db: Db, caller: Caller, eventId: string): Promise<M
     going: row.going,
     eligible: row.open && row.has_ticket && !row.suspended,
     hasProfile: row.has_profile,
+    ...(row.going_hidden ? { goingHidden: true as const } : {}),
   };
 }
 
@@ -214,7 +223,8 @@ export const getMyGoing: Handler<{ eventId: string }> = async (req, { eventId },
 /**
  * PUT /api/events/[eventId]/going/me — opt in. Eligibility is decided in
  * one atomic step by private.set_going, against the caller's verified email.
- * Idempotent.
+ * Idempotent. With "Show me as going" off (`goingHidden`) it still works:
+ * they're counted, and shown to nobody until they turn it on.
  */
 export const putMyGoing: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
   const caller = await requireVerifiedCaller(req, verifyAccessToken);

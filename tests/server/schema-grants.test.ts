@@ -167,6 +167,8 @@ describe("Data API lock-out", () => {
       { table_name: "holder_message_stop_tokens", rls: true },
       { table_name: "holder_message_suppressions", rls: true },
       { table_name: "holder_messages", rls: true },
+      { table_name: "member_follows", rls: true },
+      { table_name: "member_privacy", rls: true },
       { table_name: "member_username_changes", rls: true },
       { table_name: "member_usernames", rls: true },
       { table_name: "onboarding_emails", rls: true },
@@ -854,6 +856,33 @@ describe("Data API lock-out", () => {
     expect(await privateFunctions(names)).toEqual(locked(names));
     const [policies] = await db.query<{ n: number }>(
       `select count(*)::int as n from pg_policy p where p.polrelid = 'private.event_interest'::regclass`,
+    );
+    expect(policies.n).toBe(0);
+  });
+
+  it("the member privacy, follow and Been to functions and trigger exist, pin search_path, aren't security definer or client-executable; their tables have no policies", async () => {
+    const names = [
+      "answer_follow_request",
+      "create_block",
+      "follow_member",
+      "lock_member_pair",
+      "member_been_to",
+      "member_hides_going",
+      "request_conversation",
+      "request_conversation_by_profile",
+      "set_member_privacy",
+      "unfollow_member",
+      "user_blocks_end_follows",
+    ];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const [policies] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_policy p
+        where p.polrelid in ('private.member_privacy'::regclass, 'private.member_follows'::regclass)`,
     );
     expect(policies.n).toBe(0);
   });

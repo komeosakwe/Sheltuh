@@ -416,6 +416,19 @@ select version, file, coalesce(applied, false) as applied,
       and exists (select 1 from col where attrelid = to_regclass('private.email_outbox')
                      and attname = 'account_deletion_request_id')
       and exists (select 1 from outbox_check where conname = 'email_outbox_kind_check'
-                     and def like '%account_deletion_request%'))
+                     and def like '%account_deletion_request%')),
+    ('20261223000000', 'member_social',
+      to_regclass('private.member_privacy') is not null
+      and to_regclass('private.member_follows') is not null
+      and to_regclass('private.member_follows_followed_idx') is not null
+      and exists (select 1 from fn where proname = 'set_member_privacy')
+      and exists (select 1 from fn where proname = 'follow_member')
+      and exists (select 1 from fn where proname = 'unfollow_member')
+      and exists (select 1 from fn where proname = 'answer_follow_request')
+      and exists (select 1 from fn where proname = 'member_been_to')
+      and exists (select 1 from pg_trigger where tgname = 'user_blocks_end_follows' and not tgisinternal)
+      and exists (select 1 from fn where proname = 'request_conversation' and prosrc like '%member_hides_going%')
+      and exists (select 1 from fn where proname = 'request_conversation_by_profile' and prosrc like '%member_hides_going%')
+      and exists (select 1 from fn where proname = 'create_block' and prosrc like '%member_hides_going%'))
   ) as m(version, file, applied)
  order by version;

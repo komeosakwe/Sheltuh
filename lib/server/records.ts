@@ -18,8 +18,10 @@ import type {
   CustomerOrder,
   EventRecord,
   EventSeating,
+  FollowMember,
   GoingAttendee,
   IssuedTicket,
+  MemberFollow,
   MemberPhoto,
   MemberProfile,
   MessageRecord,
@@ -1715,6 +1717,8 @@ export function toMemberProfile(
   row: Row,
   upcomingEvents: PublicEvent[],
   messaging: { canMessage: boolean; conversationId?: string },
+  /** Undefined until its migration is applied (lib/server/member-social.ts). */
+  social?: { goingHidden: boolean; beenToCount?: number; followerCount: number; follow?: MemberFollow },
 ): MemberProfile {
   const profileId = row.public_id as string;
   const version = opt<string>(row.avatar_version);
@@ -1734,6 +1738,38 @@ export function toMemberProfile(
     upcomingEvents,
     canMessage: messaging.canMessage,
     ...(messaging.conversationId ? { conversationId: messaging.conversationId } : {}),
+    ...(social
+      ? {
+          ...(social.goingHidden ? { goingHidden: true as const } : {}),
+          ...(social.beenToCount !== undefined ? { beenToCount: social.beenToCount } : {}),
+          followerCount: social.followerCount,
+          ...(social.follow ? { follow: social.follow } : {}),
+        }
+      : {}),
+  };
+}
+
+/** `follow_status` (myFollowOf) and `follows_you` (followsMe), lib/server/member-social.ts. */
+export function toMemberFollow(row: Row): MemberFollow {
+  return {
+    // A decline is silent: its follower goes on seeing their request.
+    status: row.follow_status === "accepted" ? "following" : row.follow_status ? "requested" : "none",
+    followsYou: row.follows_you === true,
+  };
+}
+
+/** A member in the caller's follow lists (member-follows.ts): only ones whose profile they can open. */
+export function toFollowMember(row: Row): FollowMember {
+  const profileId = row.public_id as string;
+  const version = opt<string>(row.avatar_version);
+  const username = opt<string>(row.username);
+  return {
+    profileId,
+    displayName: row.display_name as string,
+    ...(username ? { username } : {}),
+    hasAvatar: version !== undefined,
+    ...(version !== undefined ? { avatarThumbUrl: avatarUrls(profileId, version).avatarThumbUrl } : {}),
+    follow: toMemberFollow(row),
   };
 }
 

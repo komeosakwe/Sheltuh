@@ -226,6 +226,8 @@ describe("GET /profiles/{profileId}", () => {
       "bio",
       "canMessage",
       "displayName",
+      "follow",
+      "followerCount",
       "hasAvatar",
       "instagramHandle",
       "instagramUrl",

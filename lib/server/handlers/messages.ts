@@ -105,6 +105,11 @@ export const startConversation: Handler = async (req, _params, { db, verifyAcces
       throw new HttpError(403, SUSPENDED);
     case "not_going":
       throw new HttpError(403, "You can only message people going to the same event as you.");
+    case "sender_hidden":
+      // A request says its sender is going too (docs/architecture.md, "Member privacy").
+      throw new HttpError(409, "Turn on “Show me as going” to message people going to the same event.", undefined, {
+        code: "going_hidden",
+      });
     case "unavailable":
       throw new HttpError(404, MEMBER_UNAVAILABLE);
     case "self":

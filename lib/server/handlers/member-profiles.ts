@@ -1,5 +1,6 @@
 import { requireAdmin, requireCaller, requireVerifiedCaller } from "../auth";
 import { HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
+import { followerCountOf, followsMe, hidesGoing, memberSocialReady, myFollowOf } from "../member-social";
 import { parseMessageText } from "../message-input";
 import { isUuid } from "../pagination";
 import {
@@ -9,12 +10,14 @@ import {
   EVENT_SELECT,
   photosOf,
   toAdminMemberProfile,
+  toMemberFollow,
   toMemberProfile,
   toPublicEventFromRow,
 } from "../records";
 import type { Handler } from "../route";
 import type { ProfileContentField } from "../types";
 import { fail } from "../validation";
+import { publicBeenToCount, showsBeenTo } from "./been-to";
 
 /**
  * Member profiles (docs/architecture.md, "Member profiles"): another member's
@@ -76,7 +79,10 @@ export function avatarResponse(req: Request, data: Uint8Array, version: string, 
  * GET /api/profiles/[profileId] — verified members with a profile that isn't
  * suspended; rate-limited (429). The display name, username, bio, Instagram
  * handle, photo, member photos, the open events the member has opted in to,
- * and whether the caller can message them. 404 for anything the caller may not see.
+ * and whether the caller can message them; their follower count, the follow
+ * between the two, and their Been to count if they show it. With their "Show
+ * me as going" off (`goingHidden`): no events, no Been to, no messaging. 404
+ * for anything the caller may not see.
  */
 export const getMemberProfile: Handler<{ profileId: string }> = async (req, { profileId }, { db, verifyAccessToken }) => {
   const caller = await requireVerifiedCaller(req, verifyAccessToken);
@@ -99,14 +105,24 @@ export const getMemberProfile: Handler<{ profileId: string }> = async (req, { pr
   // One statement: who it is (if visible), their photos (only past that
   // check: the join yields no row otherwise), and the messaging state between them.
   // Messaging mirrors private.request_conversation: a shared open event both
-  // are opted in to, and no conversation ever (conversation_pairs).
+  // are opted in to, and no conversation ever (conversation_pairs), and
+  // neither's "Show me as going" off.
+  // The caller's own Been to is counted whole; anyone else's only as they show it.
+  const social = await memberSocialReady(db);
+  const socialColumns = `${hidesGoing("p.user_id")} as going_hidden,
+            ${followerCountOf("p.user_id")} as follower_count,
+            ${myFollowOf("$1", "p.user_id")} as follow_status, ${followsMe("$1", "p.user_id")} as follows_you,
+            case when p.user_id = $1 then (select count(*)::int from private.member_been_to($1))
+                 when ${showsBeenTo("p.user_id")} then ${publicBeenToCount("p.user_id")} end as been_to_count,`;
+  const bothShown = `and not ${hidesGoing("p.user_id")} and not ${hidesGoing("$1")}`;
   const [row] = await db.query(
     `with t as (select private.member_profile_visible($1, $2) as user_id)
      select p.public_id, p.display_name, p.bio, p.instagram_handle, p.user_id = $1 as is_you,
             (select u.username from private.member_usernames u where u.user_id = p.user_id) as username,
             ${avatarVersionOf("p.user_id")} as avatar_version,
             ${photosOf("p.user_id")} as photos,
-            (p.user_id <> $1
+            ${social ? socialColumns : ""}
+            (p.user_id <> $1 ${social ? bothShown : ""}
               and exists (select 1 from public.event_attendees a
                             join public.event_attendees mine on mine.event_id = a.event_id and mine.user_id = $1
                             join public.events e on e.id = a.event_id
@@ -123,22 +139,36 @@ export const getMemberProfile: Handler<{ profileId: string }> = async (req, { pr
   );
   if (!row) throw new HttpError(404, NOT_FOUND);
 
-  const events = await db.query(
-    `${EVENT_SELECT}
-      where e.id in (select a.event_id from public.event_attendees a
-                      join public.profiles p on p.user_id = a.user_id
-                     where p.public_id = $1)
-        and e.status = 'published' and e.whos_going_enabled and e.ends_at > now() and e.ticketing_mode = 'sheltuh'
-      order by e.starts_at, e.id
-      limit $2`,
-    [profileId, PROFILE_EVENT_LIMIT],
-  );
+  const goingHidden = row.going_hidden === true;
+  const isYou = row.is_you === true;
+  const events =
+    goingHidden && !isYou
+      ? []
+      : await db.query(
+          `${EVENT_SELECT}
+            where e.id in (select a.event_id from public.event_attendees a
+                            join public.profiles p on p.user_id = a.user_id
+                           where p.public_id = $1)
+              and e.status = 'published' and e.whos_going_enabled and e.ends_at > now() and e.ticketing_mode = 'sheltuh'
+            order by e.starts_at, e.id
+            limit $2`,
+          [profileId, PROFILE_EVENT_LIMIT],
+        );
 
   return okPrivate(
-    toMemberProfile(row, events.map(toPublicEventFromRow), {
-      canMessage: row.can_message === true,
-      conversationId: (row.conversation_id as string | null) ?? undefined,
-    }),
+    toMemberProfile(
+      row,
+      events.map(toPublicEventFromRow),
+      { canMessage: row.can_message === true, conversationId: (row.conversation_id as string | null) ?? undefined },
+      social
+        ? {
+            goingHidden,
+            beenToCount: (row.been_to_count as number | null) ?? undefined,
+            followerCount: row.follower_count as number,
+            follow: isYou ? undefined : toMemberFollow(row),
+          }
+        : undefined,
+    ),
   );
 };
 

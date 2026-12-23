@@ -2422,6 +2422,82 @@ export interface MemberProfile {
   canMessage: boolean;
   /** Their existing conversation, when the caller can see it. */
   conversationId?: string;
+  /**
+   * They turned "Show me as going" off (Figma U2): `upcomingEvents` is empty
+   * and there's no Been to. On the caller's own profile `upcomingEvents` is
+   * still sent, but nobody else sees it. Absent when it's on.
+   */
+  goingHidden?: true;
+  /**
+   * How many events their Been to lists (GET /api/profiles/{profileId}/been-to).
+   * Absent when they don't show it. On the caller's own profile, always the
+   * caller's own number (GET /api/me/been-to).
+   */
+  beenToCount?: number;
+  /** How many members follow them; who is never shown. Always sent; optional so older fixtures stay valid. */
+  followerCount?: number;
+  /** Between the caller and them. Absent on the caller's own profile. */
+  follow?: MemberFollow;
+}
+
+// ---------------------------------------------------------------------------
+// Member privacy, following members and Been to (docs/architecture.md)
+// ---------------------------------------------------------------------------
+
+/** GET/PUT /api/me/privacy. PUT takes any of the three (MemberPrivacyInput) and answers with all of them. */
+export interface MemberPrivacy {
+  /**
+   * Default true. Off: counted, but named and shown nowhere (Who's Going
+   * lists, their profile's plans and Been to). On shows them only on the
+   * events they said they're going to; it adds them to none.
+   */
+  showAsGoing: boolean;
+  /** Default false. On (and showAsGoing on): members who can open the profile see the past events they went to. */
+  showBeenTo: boolean;
+  /** Default true. Off: each new follower waits for their approval. */
+  openFollows: boolean;
+}
+
+export type MemberPrivacyInput = Partial<MemberPrivacy>;
+
+/**
+ * The caller and another member. `status` is the caller's follow of them:
+ * `requested` waits for their approval (a declined request still looks like
+ * this: declining is silent).
+ */
+export interface MemberFollow {
+  status: "none" | "requested" | "following";
+  /** They follow the caller ("Follow back" when `status` is none). */
+  followsYou: boolean;
+}
+
+/** One entry of GET /api/me/followers, /api/me/following/members and /api/me/follow-requests. */
+export interface FollowMember {
+  profileId: string;
+  displayName: string;
+  /** Without "@", if they've set one. */
+  username?: string;
+  hasAvatar: boolean;
+  /** The 96 px photo when hasAvatar (fetch with the bearer token); otherwise show initials. */
+  avatarThumbUrl?: string;
+  follow: MemberFollow;
+}
+
+/** GET /api/me/social: the caller's own numbers, each the length of its list. */
+export interface MemberSocialCounts {
+  beenToCount: number;
+  followerCount: number;
+  /** Members only: hosts the caller follows are GET /api/me/following. */
+  followingCount: number;
+  /** Waiting for the caller's approval. */
+  followRequestCount: number;
+}
+
+/** One entry of GET /api/me/been-to. (GET /api/profiles/{profileId}/been-to lists plain PublicEvents.) */
+export interface BeenToItem {
+  event: PublicEvent;
+  /** When the caller's ticket was first scanned at the door. Only ever sent to the caller. */
+  checkedInAt: string;
 }
 
 /** What an admin can remove from a member profile. `username` is held for 30 days and restarts the member's change clock. */
@@ -2554,6 +2630,11 @@ export interface MyGoingStatus {
    */
   eligible: boolean;
   hasProfile: boolean;
+  /**
+   * The caller's "Show me as going" is off (GET /api/me/privacy): while
+   * `going`, they're counted but shown to nobody. Absent when it's on.
+   */
+  goingHidden?: true;
 }
 
 // ---------------------------------------------------------------------------

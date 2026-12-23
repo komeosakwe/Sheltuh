@@ -13,6 +13,7 @@ import {
   getEventAnalytics,
   getEventAnalyticsCsv,
 } from "@/lib/server/handlers/analytics";
+import { listMyBeenTo } from "@/lib/server/handlers/been-to";
 import { listBlocks } from "@/lib/server/handlers/blocks";
 import { getCheckInSummary } from "@/lib/server/handlers/check-ins";
 import { adminEmailOutboxHealth, adminListEmailJobs, runEmailOutboxCron } from "@/lib/server/handlers/email-outbox";
@@ -27,6 +28,13 @@ import { getMyInterest } from "@/lib/server/handlers/interest";
 import { adminListInvites } from "@/lib/server/handlers/invites";
 import { getMe } from "@/lib/server/handlers/me";
 import { listMyTickets } from "@/lib/server/handlers/my-tickets";
+import {
+  getMySocialCounts,
+  listMyFollowedMembers,
+  listMyFollowers,
+  listMyFollowRequests,
+} from "@/lib/server/handlers/member-follows";
+import { getMyPrivacy } from "@/lib/server/handlers/member-privacy";
 import { adminGetMemberProfile } from "@/lib/server/handlers/member-profiles";
 import { getUnreadCount, listConversations } from "@/lib/server/handlers/messages";
 import { adminListOrganiserLinks } from "@/lib/server/handlers/organiser-links";
@@ -124,6 +132,12 @@ const PRIVATE_GETS: Case[] = [
   { name: "getFollow", handler: h(getFollow), as: asMember, params: () => ({ organiserId: organiser.organiserId }) },
   { name: "getMe", handler: h(getMe), as: asMember },
   { name: "getAccountDeletion", handler: h(getAccountDeletion), as: asMember },
+  { name: "getMyPrivacy", handler: h(getMyPrivacy), as: asMember },
+  { name: "getMySocialCounts", handler: h(getMySocialCounts), as: asMember },
+  { name: "listMyFollowers", handler: h(listMyFollowers), as: asMember },
+  { name: "listMyFollowedMembers", handler: h(listMyFollowedMembers), as: asMember },
+  { name: "listMyFollowRequests", handler: h(listMyFollowRequests), as: asMember },
+  { name: "listMyBeenTo", handler: h(listMyBeenTo), as: asMember },
   { name: "listMyTickets", handler: h(listMyTickets), as: asMember },
   { name: "getMyProfile", handler: h(getMyProfile), as: asMember },
   { name: "getMyGoing", handler: h(getMyGoing), as: asMember, params: event },
@@ -183,6 +197,7 @@ const PUBLIC_GETS = new Set([
 const COVERED_ELSEWHERE: Record<string, string> = {
   getMessages: "messages.test.ts (a conversation between two members)",
   getMemberProfile: "member-profiles.test.ts (another member visible through a shared event)",
+  listMemberBeenTo: "member-social.test.ts (another member who shows their Been to)",
   getMemberAvatar: "member-profiles.test.ts (`private, no-cache` with an ETag)",
   getMyAvatar: "member-profiles.test.ts (`private, no-cache` with an ETag, 304 included)",
   getMemberPhoto: "profile-photos.test.ts (`private, no-cache` with an ETag, 304 included)",
