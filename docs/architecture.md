@@ -2805,8 +2805,11 @@ with a generous limit per visitor beside them, and without a CAPTCHA
   phone network's shared address), so there's no hourly limit per visitor:
   the platform's own 60 an hour comes first, and 300 is five such hours in a
   row. Only bookings sent a link count, so mistakes, refusals and one address
-  asked for repeatedly cost the people behind them nothing. The platform's caps are the hard bound,
-  taken atomically. Over it: 429 `client_rate_limited`, the same whatever the address, nothing
+  asked for repeatedly cost the people behind them nothing. They're counted
+  after the response, so a count that fails (logged) never costs a guest
+  their email, and bookings made at once can pass the 300 before they're
+  counted: by at most what's left of the platform's hour. The platform's caps
+  are the hard bound, taken atomically with each booking. Over it: 429 `client_rate_limited`, the same whatever the address, nothing
   recorded.
   A booking with an `Idempotency-Key` is recorded under it even when the
   address had used up its links ("Checkout idempotency", "Free orders"), and
@@ -2819,9 +2822,15 @@ with a generous limit per visitor beside them, and without a CAPTCHA
   connection is held up.
   Members booking with their own email aren't counted. The daily limit fails open without
   a client IP or the secret, like the other per-client limits.
-- **No enumeration**: a guest is never told anything about an address's
-  history. Over the hourly link limit, the response is the same 202 and no
-  email is sent (the owner already has 3 links). The per-person cap is only
+- **No enumeration, but for the same connection**: a guest isn't told
+  whether an address has booked before or has used up its links. Over the
+  hourly link limit, the response is the same 202 and no email is sent (the
+  owner already has 3 links). The exception is the limit of 10 an hour per
+  connection and address: someone on the same connection who already knows an
+  address can, by booking with it until they're refused, count the bookings
+  made with it from that connection in the last hour. Accepted: it takes
+  sharing the connection, says nothing about which events, and the
+  alternatives would hold up a venue's Wi-Fi or leave the records unbounded. The per-person cap is only
   reported at confirmation, to whoever holds the emailed link.
 - The confirmation email is sent straight after the response (`Deps.defer`),
   so the 202 never waits on SMTP. If it can't be sent, the pending order is
@@ -2883,11 +2892,11 @@ with a generous limit per visitor beside them, and without a CAPTCHA
   check. **Recommended later step, not built and needing the owner's
   approval:** a bot check (e.g. Cloudflare Turnstile) on the guest free
   path only.
-- **Alerting is manual.** A burst of `platform_hourly_limit` or
-  `platform_daily_limit` refusals means guest free bookings are being
-  refused for everyone. Watch `private.free_order_refusals`
-  (`docs/supabase-setup.md`); an automated alert on those two reasons is
-  advised but not built.
+- **The admins are emailed when a platform cap is reached**, since guest
+  free bookings are then refused for everyone: an ops notice, at most one per
+  cap in its own window (`raiseCapReached` in `free-orders.ts`). The other
+  refusals are only counted: `private.free_order_refusals`
+  (`docs/supabase-setup.md`).
 - **Timing.** The platform-cap 503 doesn't depend on the address, and the
   link is emailed after the response, so no outcome waits on SMTP. What's
   left is a few milliseconds of database work: an address-limited request

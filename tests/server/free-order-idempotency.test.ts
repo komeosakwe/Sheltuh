@@ -287,8 +287,12 @@ describe("what is kept", () => {
 describe("a flood of guest bookings with fresh keys", () => {
   const WIFI = "203.0.113.7";
   const book = (email: string, { ip = WIFI, key = crypto.randomUUID() as string } = {}) => post(basket(1, { buyerEmail: email }), { key, ip });
-  const linksCounted = async () =>
-    (await api.db.query<{ hits: number }>(`select hits from private.client_rate_limits where bucket = $1`, [FREE_LIMITS.perClient[0].bucket]))[0]?.hits ?? 0;
+  /** Links on the connection's day, once everything deferred (the counting included) has run. */
+  const linksCounted = async () => {
+    await api.runDeferred();
+    const [row] = await api.db.query<{ hits: number }>(`select hits from private.client_rate_limits where bucket = $1`, [FREE_LIMITS.perClient[0].bucket]);
+    return row?.hits ?? 0;
+  };
   const { hits: perAddress } = FREE_LIMITS.perClientAddress;
   const links = FREE_LIMITS.addressHourly.hits;
 
@@ -337,6 +341,54 @@ describe("a flood of guest bookings with fresh keys", () => {
     expect(results.map((r) => r.status)).toEqual([...Array(hourly).fill(202), ...Array(5).fill(503)]);
     expect(await attempts()).toHaveLength(hourly);
     expect(await linksCounted()).toBe(hourly);
+  });
+
+  it("the connection's count fails: the guest still gets their 202 and their one email, and it's logged without them", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const uncounted = new TestApi({
+      async query(text, params, options) {
+        if (text.includes("take_client_rate_limit(") && params?.includes(FREE_LIMITS.perClient[0].bucket))
+          throw Object.assign(new Error(`count failed for ${WIFI}`), { code: "57014" });
+        return api.db.query(text, params, options) as never;
+      },
+    });
+    for (let i = 0; i < 2; i++) {
+      const res = await uncounted.call(createCheckout, {
+        params: { eventId: event.eventId },
+        body: basket(),
+        headers: { "idempotency-key": KEY, "x-forwarded-for": WIFI },
+      });
+      expect(res.status).toBe(202);
+      await uncounted.runDeferred();
+    }
+    expect(uncounted.sendEmail).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0])).toContain("57014");
+    expect(String(error.mock.calls[0])).not.toMatch(new RegExp(`${WIFI}|${EMAIL}`));
+  });
+
+  it("a link sent and an address with none left take as many database calls before the answer", async () => {
+    let calls = 0;
+    const counting = new TestApi({
+      query(text, params, options) {
+        calls += 1;
+        return api.db.query(text, params, options) as never;
+      },
+    });
+    const callsFor = async () => {
+      calls = 0;
+      const res = await counting.call(createCheckout, {
+        params: { eventId: event.eventId },
+        body: basket(),
+        headers: { "idempotency-key": crypto.randomUUID(), "x-forwarded-for": WIFI },
+      });
+      expect(res.status).toBe(202);
+      return calls;
+    };
+    const sent = await callsFor();
+    for (let i = 1; i < links; i++) await callsFor();
+    expect(await callsFor()).toBe(sent);
+    expect(await orders()).toHaveLength(links);
   });
 
   it("a connection's day counts links sent, not repeats or used-up addresses; once spent, 429 and no row, but repeats still answer", async () => {

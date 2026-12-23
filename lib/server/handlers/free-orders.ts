@@ -308,7 +308,7 @@ async function oncePerKey<T>(
   }
 }
 
-const CLIENT_LIMIT = "There have been a lot of free bookings from your connection. Sign in to book now, or try again later.";
+const CLIENT_LIMIT = "There have been a lot of free bookings from your connection. Sign in and book with your account's email, or try again later.";
 
 const CLIENT_ADDRESS_LIMIT =
   "There have been a lot of bookings with this email address from your connection. Check its inbox and spam folder, or try again in an hour.";
@@ -500,10 +500,23 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
   }
   // Counted only for a link that's about to be sent: a refusal, or one address asked for over and over, costs a
   // shared connection nothing.
-  await overClientLimits(req, deps, FREE_LIMITS.perClient, "A guest free booking");
-
+  deps.defer(() => countLink(req, deps));
   sendLinkSoon(deps, { orderId, event, lineItems, buyerEmail, labels: seats?.labels, token, key: recordedKey });
   return Response.json(CONFIRMATION_SENT, { status: 202, headers: PRIVATE_NO_STORE });
+}
+
+/**
+ * One link on the connection's day, after the response: the booking is made,
+ * so a count that fails mustn't cost the guest their email. Bookings at once
+ * can pass the limit before they're counted; the platform's own caps, taken
+ * with each booking, bound how many.
+ */
+async function countLink(req: Request, deps: Deps) {
+  try {
+    await overClientLimits(req, deps, FREE_LIMITS.perClient, "A guest free booking");
+  } catch (err) {
+    console.error(`A guest free booking wasn't counted against its connection (${pgErrorCode(err) ?? "unknown error"}).`);
+  }
 }
 
 interface GuestLink {
