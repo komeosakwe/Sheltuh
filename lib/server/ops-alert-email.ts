@@ -59,6 +59,9 @@ const TITLES: Record<PaymentExceptionKind, string> = {
   transfer_reversal_required: "Transfer to reverse",
 };
 
+/** Said wherever a `manual_refund_required` exception is to be resolved (settledByPerson, ./handlers/orders.ts). */
+const RESOLVING_ENDS_REFUNDS = "Resolving it ends automatic refunds of this payment: any refund after that is yours to make in Stripe.";
+
 const ACTIONS: Record<PaymentExceptionKind, string> = {
   refund_not_completed:
     "Check the refund in the Stripe dashboard. If the buyer hasn't been repaid, refund them again there " +
@@ -70,7 +73,8 @@ const ACTIONS: Record<PaymentExceptionKind, string> = {
     "The automatic refund couldn't be made: it couldn't be requested, Stripe refused it, or it hadn't gone through " +
     "after a day. Check the payment in the Stripe dashboard and refund it there if it hasn't been. Refund it only in " +
     "the Stripe dashboard, never by bank transfer or cash: Sheltüh can't see those. Then resolve the exception with a " +
-    "note. Once it's resolved, no automatic refund is tried again.",
+    "note. " +
+    RESOLVING_ENDS_REFUNDS,
   amount_mismatch:
     "Stripe charged a different amount or currency from the order's total, so no tickets were issued, the " +
     "order was marked failed and the payment is being refunded in full automatically (transfer reversed and " +
@@ -106,21 +110,25 @@ const UNSETTLED: Record<string, { title: string; action: string }> = {
     action:
       "Stripe has this payment but its webhook event never settled the order, and the event is over: no tickets were issued " +
       "and nothing was refunded. If the buyer didn't get in, refund the payment in full in the Stripe dashboard (the order is " +
-      "then marked refunded by itself). Refund it only in the Stripe dashboard. Then resolve the exception with a note.",
+      "then marked refunded by itself). Refund it only in the Stripe dashboard. Then resolve the exception with a note. " +
+      RESOLVING_ENDS_REFUNDS,
   },
   payment_disputed: {
     title: "Disputed payment with no tickets issued",
     action:
       "Stripe has this payment but its webhook event never settled the order, and the buyer's bank has disputed it: no tickets " +
       "were issued. Don't refund it: accept the dispute in the Stripe dashboard (Payments, Disputes), which returns the money. " +
-      "Then resolve the exception with a note.",
+      "If it's closed in our favour instead, the buyer has paid and has no tickets: resend the payment event (Developers, " +
+      "Webhooks) to issue them, or refund the payment there. Then resolve the exception with a note. " +
+      RESOLVING_ENDS_REFUNDS,
   },
   payment_unchecked: {
     title: "Paid order that couldn't be checked",
     action:
-      "Stripe has this payment but its webhook event never settled the order, and whether it has been refunded couldn't be " +
-      "read: no tickets were issued. Look the payment up in the Stripe dashboard. If it stands, resend its event (Developers, " +
-      "Webhooks); if not, refund the rest there. Then resolve the exception with a note.",
+      "Stripe says this order's checkout was completed, but its webhook event never settled the order and the payment " +
+      "couldn't be checked or settled without it: no tickets were issued. Look the payment up in the Stripe dashboard. If it " +
+      "stands, resend its event (Developers, Webhooks); if not, refund the rest there. Then resolve the exception with a note. " +
+      RESOLVING_ENDS_REFUNDS,
   },
 };
 

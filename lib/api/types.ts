@@ -1994,8 +1994,8 @@ export interface EmailOutboxHealth {
  *   `refund_unconfirmed`, `refund_not_repeated`): refund it, only in the
  *   Stripe dashboard. Or a payment found without its webhook event that
  *   needs a person first, nothing issued (`event_ended`, `payment_disputed`,
- *   `payment_unchecked`). Once one is resolved, no automatic refund of that
- *   payment is tried again.
+ *   `payment_unchecked`). Resolving one ends automatic refunds of that
+ *   payment: any refund after that is made in Stripe by hand.
  * - `amount_mismatch`: Stripe reported a paid Checkout Session whose amount
  *   or currency isn't the order's stored total in AUD. No tickets were
  *   issued, the order was marked `failed` and the payment refunded in full

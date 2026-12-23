@@ -91,6 +91,15 @@ describe("charge.dispute.*", () => {
     await unchanged();
   });
 
+  it("won, with no order for the payment: says to look for a buyer left without tickets, not that there's nothing to do", async () => {
+    await dispute("closed", { status: "won", payment_intent: "pi_unknown" });
+    expect(emails()[0].text).not.toContain("Nothing to do");
+    expect(emails()[0].text).toContain("open payment exception");
+    expect(emails()[0].text).toMatch(/resend .*payment event.*or refund/i);
+    await dispute("closed", { status: "won" }, "evt_dispute_matched");
+    expect(emails()[1].text).toContain("Nothing to do");
+  });
+
   it("remembers what it sent for as long as the counters are kept", async () => {
     await dispute("created");
     const age = (interval: string) =>

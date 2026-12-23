@@ -164,6 +164,30 @@ describe("an automatic refund Stripe refuses", () => {
     expect(await exceptions()).toHaveLength(1);
   });
 
+  it("refunded by a person in Stripe: the order ends refunded, whether the exception is resolved before or after", async () => {
+    const second = await lastTicketTwice();
+    api.stripe.refunds.create.mockRejectedValue(refused());
+    await deliver(second, "pi_second");
+    const refund = (id: string, amount: number) =>
+      api.send(
+        stripeWebhook,
+        stripeWebhookRequest({
+          id,
+          type: "charge.refunded",
+          data: { object: { id: "ch_second", object: "charge", payment_intent: "pi_second", amount_refunded: amount, refunded: amount === 8000 } },
+        }),
+      );
+    expect((await refund("evt_part", 1000)).status).toBe(200);
+    expect(await statusOf(second)).toBe("oversold_refund_required");
+    expect((await refund("evt_full", 8000)).status).toBe(200);
+    expect(await statusOf(second)).toBe("refunded");
+    const [{ refunded }] = await api.db.query<{ refunded: number }>(`select amount_refunded_cents as refunded from public.orders where id = $1`, [second]);
+    expect(refunded).toBe(8000);
+    // Its tickets were never issued, so nothing goes back on sale.
+    const [{ sold }] = await api.db.query<{ sold: number }>(`select quantity_sold as sold from public.ticket_types where event_id = $1`, [event.eventId]);
+    expect(sold).toBe(1);
+  });
+
   it("another payment's resolved exception doesn't stop this order's own refund", async () => {
     const second = await lastTicketTwice();
     await api.db.query(
@@ -184,6 +208,7 @@ describe("an automatic refund Stripe refuses", () => {
     await deliver(second, "pi_second");
     await api.runDeferred();
     expect(alertEmails()[0].text).toContain("Refund it only in the Stripe dashboard");
+    expect(alertEmails()[0].text).toContain("Resolving it ends automatic refunds of this payment");
   });
 
   it("isn't flagged when Stripe couldn't be reached: the next delivery refunds it", async () => {
@@ -237,6 +262,37 @@ describe("an automatic refund that never got through", () => {
       { kind: "manual_refund_required", status: "open", order_id: second, reason: "refund_unconfirmed" },
     ]);
     expect(alertEmails()).toHaveLength(1);
+  });
+
+  it("an exception about something else doesn't stop the hourly retry; one a person has resolved for this payment does", async () => {
+    const second = await lastTicketTwice();
+    api.stripe.refunds.create.mockRejectedValueOnce(stripeDown());
+    expect((await deliver(second, "pi_second")).status).toBe(500);
+    await age(second, "2 hours");
+    const raise = (paymentIntentId: string | null, reason: string) =>
+      api.db.query(
+        `select private.raise_payment_exception('manual_refund_required', $1, $2, null, null, null, jsonb_build_object('reason', $3::text))`,
+        [second, paymentIntentId, reason],
+      );
+    const resolve = () =>
+      api.db.query(
+        `update private.payment_exceptions set status = 'resolved', resolution = 'admin', resolved_at = now(), resolution_note = 'Checked.' where status = 'open'`,
+      );
+    api.stripe.refunds.create.mockClear();
+    api.stripe.refunds.create.mockRejectedValue(stripeDown());
+
+    await raise("pi_other", "unrecorded_payment_intent");
+    await cron();
+    expect(api.stripe.refunds.create).toHaveBeenCalledTimes(1);
+    await resolve();
+    await cron();
+    expect(api.stripe.refunds.create).toHaveBeenCalledTimes(2);
+    await raise(null, "payment_unchecked");
+    await cron();
+    expect(api.stripe.refunds.create).toHaveBeenCalledTimes(3);
+    await resolve();
+    await cron();
+    expect(api.stripe.refunds.create).toHaveBeenCalledTimes(3);
   });
 
   it("a failed order Stripe says was already refunded in full is settled: never asked about again", async () => {
@@ -462,26 +518,92 @@ describe("a paid order whose webhook never arrived", () => {
     });
   });
 
-  it("a run cut short: the alert has already gone, and what it didn't settle is the next run's, not half an hour later", async () => {
-    const orderId = await unreported("40 minutes");
-    await api.call(runCheckoutExpiryCron, { headers: { authorization: `Bearer ${CRON_SECRET}` } }); // the sweep finds it complete
-    await api.db.query(`update public.orders set status = 'pending' where id = $1`, [orderId]);
-    await api.db.query(`delete from public.tickets where order_id = $1`, [orderId]);
-    await api.db.query(`update public.ticket_types set quantity_sold = 0 where event_id = $1`, [event.eventId]);
-    await laterOn();
-    api.sendEmail.mockClear();
-    api.deferred.length = 0;
+  /** Two orders for different tickets, both found paid by the sweep and waiting for the recovery. */
+  async function twoWaiting() {
+    await api.db.query(`update public.ticket_types set quantity_available = 5 where event_id = $1`, [event.eventId]);
+    const ids = [await checkout(), await checkout()];
+    for (const [i, id] of ids.entries()) {
+      await age(id, `${41 - i} minutes`);
+      await api.db.query(`insert into private.checkout_expiry_checks (order_id, last_outcome, next_check_at) values ($1, 'complete', null)`, [id]);
+    }
+    const sessions = new Map<string, unknown>();
+    for (const [i, id] of ids.entries()) {
+      const [{ session }] = await api.db.query<{ session: string }>(`select stripe_checkout_session_id as session from public.orders where id = $1`, [id]);
+      sessions.set(session, { ...(await paidSession(id, "")), payment_intent: fakePaymentIntent(`pi_waiting${i}`, { amount: 8000, charge: { payment_intent: `pi_waiting${i}` } }) });
+    }
+    api.stripe.checkout.sessions.retrieve.mockImplementation(async (id: string) => sessions.get(id) as never);
+    return ids;
+  }
+
+  it("a run cut short: the alert has already gone, one order is settled, and the next run has the other", async () => {
+    const [first, second] = await twoWaiting();
     // The email takes the rest of the run's time.
+    const start = Date.now();
     const now = vi.spyOn(Date, "now");
-    const start = now.getMockImplementation()?.() ?? Date.now();
     api.sendEmail.mockImplementationOnce(async () => {
       now.mockReturnValue(start + 3_600_000);
     });
-    await settleUnreportedPayments(api.deps, start + 15_000);
+    expect(await settleUnreportedPayments(api.deps, start + 15_000)).toBe(1);
     now.mockRestore();
     expect(alertEmails()).toHaveLength(1); // sent before anything was settled, not left for after the response
+    expect([await statusOf(first), await statusOf(second)]).toEqual(["paid", "pending"]);
+    expect(await settleUnreportedPayments(api.deps, Date.now() + 15_000)).toBe(1);
+    expect(await statusOf(second)).toBe("paid");
+  });
+
+  it("an alert email that hangs is waited for a few seconds only, and the orders are settled", async () => {
+    const [first, second] = await twoWaiting();
+    api.sendEmail.mockImplementationOnce(() => new Promise<void>(() => {}));
+    const started = Date.now();
+    expect(await settleUnreportedPayments(api.deps, started + 15_000)).toBe(2);
+    expect(Date.now() - started).toBeLessThan(12_000);
+    expect([await statusOf(first), await statusOf(second)]).toEqual(["paid", "paid"]);
+    expect(logged()).toContain("wasn't emailed");
+  });
+
+  it("a payment refunded or disputed between the check and the settling isn't issued", async () => {
+    const orderId = await unreported("40 minutes");
+    await api.db.query(`insert into private.checkout_expiry_checks (order_id, last_outcome, next_check_at) values ($1, 'complete', null)`, [orderId]);
+    const { retrieve } = api.stripe.checkout.sessions;
+    const session = { ...(await paidSession(orderId, "")), payment_intent: paymentWith() };
+    retrieve.mockReset();
+    retrieve.mockResolvedValueOnce(session as never).mockResolvedValue({ ...session, payment_intent: paymentWith({ disputed: true }) } as never);
+    await cron();
     expect(await statusOf(orderId)).toBe("pending");
-    await settleUnreportedPayments(api.deps, Date.now() + 15_000);
+    expect(await ticketsOf(orderId)).toBe(0);
+    expect(await exceptions()).toEqual([expect.objectContaining({ order_id: orderId, reason: "payment_disputed" })]);
+
+    await laterOn();
+    retrieve.mockReset();
+    retrieve
+      .mockResolvedValueOnce(session as never)
+      .mockResolvedValue({ ...session, payment_intent: paymentWith({ refunded: true, amount_refunded: 8000 }) } as never);
+    await cron();
+    expect(await statusOf(orderId)).toBe("refunded");
+    expect(await ticketsOf(orderId)).toBe(0);
+  });
+
+  it("a payment Stripe can't be asked about for a day is flagged, once, and still settles when it can be", async () => {
+    const orderId = await unreported("23 hours");
+    await api.db.query(`insert into private.checkout_expiry_checks (order_id, last_outcome, next_check_at) values ($1, 'complete', null)`, [orderId]);
+    const { retrieve } = api.stripe.checkout.sessions;
+    const session = { ...(await paidSession(orderId, "")), payment_intent: paymentWith() };
+    retrieve.mockReset();
+    retrieve.mockRejectedValue(stripeDown());
+    await cron();
+    expect(await exceptions()).toEqual([]);
+    await age(orderId, "2 hours");
+    for (let i = 0; i < 2; i += 1) {
+      await laterOn();
+      await cron();
+    }
+    expect(await exceptions()).toEqual([
+      { kind: "manual_refund_required", status: "open", order_id: orderId, reason: "payment_unchecked" },
+    ]);
+    expect(alertEmails()).toHaveLength(1);
+    retrieve.mockResolvedValue(session as never);
+    await laterOn();
+    await cron();
     expect(await statusOf(orderId)).toBe("paid");
   });
 
