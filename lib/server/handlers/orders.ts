@@ -12,6 +12,7 @@ import {
   checkoutFingerprint,
   idempotencyKey,
   isPaymentIntentId,
+  paymentProviderUnavailable,
   peekCheckoutAttempt,
   replayAccessSecret,
   requestClientKey,
@@ -19,6 +20,7 @@ import {
   settledAttemptResponse,
   stripeErrorLabel,
   stripeOutcomeUnknown,
+  stripeUnavailable,
 } from "../checkout-attempts";
 import { orderKey } from "../client-key";
 import { rateLimitSecret, takeClientLimit, takeKeyedLimit } from "../client-limits";
@@ -2003,6 +2005,17 @@ function paymentLines(lineItems: OrderLineItem[], seats: (TicketSeat & { ticketT
   });
 }
 
+/** One read of Stripe for the payment page: a 503 with a code when Stripe can't answer, logged without an id. */
+async function readStripe<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    if (!stripeUnavailable(err)) throw err;
+    console.warn(`Payment page: Stripe couldn't be asked about a checkout (${stripeErrorLabel(err)}).`);
+    throw paymentProviderUnavailable();
+  }
+}
+
 /**
  * GET /api/orders/by-session/[sessionId]/payment — public, the order id is
  * the credential (as for GET /orders/by-session/{id}). What the payment page
@@ -2054,7 +2067,8 @@ function paymentLines(lineItems: OrderLineItem[], seats: (TicketSeat & { ticketT
  *   or seats have gone to someone else since (`sold_out`, not binding:
  *   openOrderState).
  * Before the deadline it writes nothing but its rate-limit counters (the
- * webhook alone settles orders); it never logs anything about the order or
+ * webhook alone settles orders); 503 `payment_provider_unavailable` when
+ * Stripe can't be asked. It never logs anything about the order or
  * the secret. `private, no-store`: the client secret is in it.
  */
 export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { sessionId }, deps) => {
@@ -2162,7 +2176,8 @@ export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { ses
   let paymentSheet: OrderPaymentSheet | undefined;
   if (isPaymentIntentId(row.stripe_checkout_session_id)) {
     // The native app's payment sheet (paymentUi "payment_sheet", ../checkout-attempts.ts).
-    const intent = await deps.stripe().paymentIntents.retrieve(row.stripe_checkout_session_id, {}, BUYER_STRIPE_REQUEST);
+    const intentId = row.stripe_checkout_session_id;
+    const intent = await readStripe(() => deps.stripe().paymentIntents.retrieve(intentId, {}, BUYER_STRIPE_REQUEST));
     if (intent.status === "succeeded") return answer({ status: "processing", delayed: false });
     if (intent.status === "processing") return answer({ status: "processing", delayed: true });
     if (intent.status === "canceled") return closed("ended");
@@ -2176,7 +2191,8 @@ export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { ses
     stripeExpiresAtMs = null;
     paymentSheet = { publishableKey };
   } else {
-    const session = await deps.stripe().checkout.sessions.retrieve(row.stripe_checkout_session_id, {}, BUYER_STRIPE_REQUEST);
+    const recorded = row.stripe_checkout_session_id;
+    const session = await readStripe(() => deps.stripe().checkout.sessions.retrieve(recorded, {}, BUYER_STRIPE_REQUEST));
     if (session.status === "complete") return answer({ status: "processing", delayed: session.payment_status !== "paid" });
     // Past its expiry, it can't be paid even if Stripe hasn't closed it yet.
     if (session.status !== "open" || session.expires_at * 1000 <= Date.now()) return closed("ended");
