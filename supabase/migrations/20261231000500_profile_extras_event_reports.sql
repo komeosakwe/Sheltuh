@@ -37,7 +37,7 @@
 --     for members, 'not_applicable'; now a wrapper over the new
 --     private.resolve_report_seen, which also refuses to close a report
 --     something was added to since the admin saw it), private.purge_social_data (from
---     20261229000400_member_social.sql: keeps a photo copy a report's cover
+--     20261231000400_member_social.sql: keeps a photo copy a report's cover
 --     uses; its schedule is unaffected).
 --
 -- Access model as everywhere else: RLS on, no policies, no grants to anon,
@@ -51,10 +51,10 @@
 -- user_report_additions_report_idx a report's additions, and their cascade.
 --
 -- Needs the UPDATE privilege on auth.users (reports key-share-lock the
--- accounts), as 20261229000400_member_social.sql does. Its foreign keys to
+-- accounts), as 20261231000400_member_social.sql does. Its foreign keys to
 -- profiles block writes to that table until it commits: run it off-peak.
 --
--- Apply it after 20261229000400_member_social.sql and before deploying the
+-- Apply it after 20261231000400_member_social.sql and before deploying the
 -- app. Until it's applied the new app works as the previous one did, and what
 -- needs this file answers 503 (lib/server/profile-extras.ts). The previous
 -- app keeps working once it is (it can dismiss an event report, not suspend
@@ -565,7 +565,7 @@ $$;
 -- Retention
 -- ---------------------------------------------------------------------------
 
--- As in 20261229000400_member_social.sql, except that a photo copy is also
+-- As in 20261231000400_member_social.sql, except that a photo copy is also
 -- kept while a report's cover uses it.
 create or replace function private.purge_social_data(
   out event_attendees_deleted integer, out rate_limits_deleted integer,

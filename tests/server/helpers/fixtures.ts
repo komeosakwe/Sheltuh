@@ -241,7 +241,7 @@ export function withoutHostCard(event: Record<string, unknown>): Record<string, 
 }
 
 /**
- * Lapses general admission holds (private.ticket_holds, 20261229000100_ga_ticket_holds.sql), as if their 20 minutes
+ * Lapses general admission holds (private.ticket_holds, 20261231000100_ga_ticket_holds.sql), as if their 20 minutes
  * had passed: one order's, or every order's of an event. For tests of what the holds leave to the refund backstop:
  * a payment that arrives after its checkout's hold lapsed, racing another checkout for the last tickets.
  */

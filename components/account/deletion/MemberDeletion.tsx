@@ -183,7 +183,7 @@ export default function MemberDeletion({
         }
         return;
       }
-      if ((why === "host-notice" && mode === "host") || (why === "delete-instead-notice" && mode === "delete")) {
+      if ((why === "host-notice" && mode !== "admin") || (why === "delete-instead-notice" && mode === "delete")) {
         return focusById(PAGE_NOTICE_ID);
       }
       if (why === "retry") return focusById(headRef);
@@ -374,6 +374,15 @@ export default function MemberDeletion({
             {state.mode === "host" && notice === "host" && (
               <PageNotice>
                 This account has a host page, so you can&rsquo;t delete it yourself. Request deletion below.
+              </PageNotice>
+            )}
+            {state.mode === "delete" && notice === "host" && (
+              <PageNotice>
+                Our support team needs to delete this account for you. Email{" "}
+                <a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>
+                  {SUPPORT_EMAIL}
+                </a>
+                .
               </PageNotice>
             )}
             {state.mode === "delete" && notice === "delete-instead" && (

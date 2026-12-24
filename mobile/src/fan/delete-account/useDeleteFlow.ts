@@ -17,6 +17,7 @@ import {
   DELETING_ANNOUNCEMENT,
   deleteFailureLine,
   HOST_REFUSED,
+  SUPPORT_DELETES,
   MAYBE_DELETED,
   NOT_DELETED,
   staleLine,
@@ -295,7 +296,7 @@ export function useDeleteFlow({ api, userId, email, providers, reload, onSignedO
           setFlow({ confirmed: false, hostRefused: failure.kind === "host", error: null });
           // Not awaited: the deletion is over, and the reload's own state (loading, then the mode) shows.
           void reload().then((next) => {
-            if (next) requestFocus({ target: "mode", say: next.mode === "admin" ? ADMIN_REFUSED : HOST_REFUSED });
+            if (next) requestFocus({ target: "mode", say: next.mode === "admin" ? ADMIN_REFUSED : next.mode === "host" ? HOST_REFUSED : SUPPORT_DELETES });
           });
           return;
         default:

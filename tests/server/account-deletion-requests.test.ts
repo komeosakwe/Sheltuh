@@ -21,7 +21,7 @@ import { member } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
 // Host account deletion requests (docs/architecture.md, "Account deletion", "Host requests";
-// supabase/migrations/20261229000300_account_deletion_requests.sql).
+// supabase/migrations/20261231000300_account_deletion_requests.sql).
 
 let api: TestApi;
 let reset: () => Promise<void>;

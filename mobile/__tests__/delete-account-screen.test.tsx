@@ -21,6 +21,7 @@ import {
   DELETED_TITLE,
   HOST_NO_LONGER,
   HOST_REFUSED,
+  SUPPORT_DELETES,
   LEFT_APP_LINE,
   BY_EMAIL_TITLE,
   SUPPORT_LINK,
@@ -529,6 +530,19 @@ describe("Delete account", () => {
       // Focus to the heading, then why.
       await waitFor(() => expect(announceQueued).toHaveBeenCalledWith(HOST_REFUSED, { queue: true }));
       expect(focusedWords()).toContain("Your host page: Night Owls");
+    });
+
+    it("on a 409 host_account for an account that isn't a host's, says support deletes it, with a way to email them", async () => {
+      api(deletionState({ recentSignIn: true }), () => {
+        throw new ApiError(409, "Host.", undefined, { code: "host_account" });
+      });
+      await renderScreen(signedIn());
+      await screen.findByRole("button", { name: "Delete account" });
+      await deleteAndConfirm(alert);
+      expect(await screen.findByText(SUPPORT_DELETES)).toBeTruthy();
+      expect(screen.queryByText(HOST_REFUSED)).toBeNull();
+      await waitFor(() => expect(announceQueued).toHaveBeenCalledWith(SUPPORT_DELETES, { queue: true }));
+      expect(focusedWords()).toContain(SUPPORT_DELETES);
     });
 
     it("on a 409 admin_account, shows admin mode", async () => {

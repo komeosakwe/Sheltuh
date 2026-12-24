@@ -607,7 +607,7 @@ begin
           raise exception 'order % issues the wrong number of tickets for a group ticket', p_order_id using errcode = '22023';
         end if;
 
-        -- ga_ticket_holds (20261229000100): the ticket type is locked first, so the count of other orders'
+        -- ga_ticket_holds (20261231000100): the ticket type is locked first, so the count of other orders'
         -- live holds below (a statement of its own) sees every hold committed before the lock.
         perform 1 from public.ticket_types t
          where t.event_id = v_order.event_id and t.id = v_line ->> 'ticketTypeId'
@@ -930,7 +930,7 @@ begin
      and e.ends_at < now() - interval '30 days';
   get diagnostics ticket_transfers_deleted = row_count;
 
-  -- ga_ticket_holds (20261229000100): general admission holds that lapsed over a day ago. A hold goes
+  -- ga_ticket_holds (20261231000100): general admission holds that lapsed over a day ago. A hold goes
   -- when its order leaves pending (orders_release_ticket_holds), and a lapsed one is tidied by the next
   -- hold on its ticket type; this catches the rest (an order still pending, a ticket type nobody holds
   -- again). A lapsed hold already counts for nothing (every reader checks expires_at), so this only

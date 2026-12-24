@@ -377,7 +377,7 @@ describe("Data API lock-out", () => {
         where n.nspname = 'private' and p.proname = 'hold_seats'`,
     );
     // p_support_cents and p_buyer_name (20261122000000_order_buyer_details.sql), then p_hold_tickets,
-    // p_client_key and p_client_cap (20261229000100_ga_ticket_holds.sql): the previous app's 20-argument call still works.
+    // p_client_key and p_client_cap (20261231000100_ga_ticket_holds.sql): the previous app's 20-argument call still works.
     expect(hold.defaults).toBe(5);
     expect(hold.names).toContain("p_support_cents");
     expect(hold.names).toContain("p_buyer_name");
@@ -1137,7 +1137,7 @@ describe("Data API lock-out", () => {
   });
 
   it("the account deletion functions exist, pin search_path, aren't security definer or client-executable; the log has RLS, no policies and no grants", async () => {
-    const names = ["delete_account", "purge_account_deletions", "withdraw_buyer_details"];
+    const names = ["account_needs_support", "delete_account", "purge_account_deletions", "withdraw_buyer_details"];
     expect(await privateFunctions(names)).toEqual(locked(names));
     const definers = await db.query(
       `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,

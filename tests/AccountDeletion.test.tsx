@@ -346,6 +346,15 @@ describe("/account/delete in delete mode (State D)", () => {
     expect(screen.getByRole("button", { name: "Request deletion" })).toBeInTheDocument();
   });
 
+  it("409 host_account for an account that isn't a host's: says support deletes it, with their address", async () => {
+    const group = await openConfirm();
+    deleteAccount.mockRejectedValueOnce(new ApiError(409, "Hosts…", undefined, { code: "host_account" }));
+    fireEvent.click(within(group).getByRole("button", { name: "Yes, delete my account" }));
+    const notice = await screen.findByText(/^Our support team needs to delete this account for you\. Email/);
+    await waitFor(() => expect(notice.closest("[tabindex='-1']")).toHaveFocus());
+    expect(within(notice).getByRole("link")).toHaveAttribute("href", expect.stringMatching(/^mailto:/));
+  });
+
   it("409 admin_account: loads again into admin mode, focus on its heading, no button", async () => {
     const group = await openConfirm();
     getAccountDeletion.mockResolvedValue(ADMIN_MODE);

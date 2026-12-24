@@ -1187,7 +1187,7 @@ const migration = (file: string) => readFileSync(path.join(MIGRATIONS, file), "u
 const OUTBOX_FILE = "20261227000000_host_sale_emails.sql";
 const SALES_FILE = "20261227000100_host_sales.sql";
 /** The later migration this code's checkout needs whatever else is there (it's applied before the code is deployed). */
-const HOLDS_FILE = "20261229000100_ga_ticket_holds.sql";
+const HOLDS_FILE = "20261231000100_ga_ticket_holds.sql";
 /** Everything a database has just before these two files, and what checkout needs. */
 const setupBefore = () => {
   const [stubs] = setupSql();

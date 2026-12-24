@@ -145,6 +145,8 @@ export const HOST_DELETED_HEADING = "What we’ll delete";
 export const HOST_CAN_CANCEL = "You can cancel the request until we start.";
 export const HOST_EMAIL_INSTEAD = "Prefer to email us?";
 export const HOST_REFUSED = "This account has a host page, so you can’t delete it yourself. Request deletion below.";
+/** A 409 `host_account` for an account that isn't a host's: something of it has to be kept, so support deletes it. */
+export const SUPPORT_DELETES = "Our support team needs to delete this account for you.";
 export const HOST_NO_LONGER = "Your account no longer has a host page, so you can delete it yourself.";
 export const REQUEST_SENT = "Request sent.";
 export const REQUEST_CANCELLED = "Request cancelled.";

@@ -99,7 +99,7 @@
 -- and has execute revoked from PUBLIC, anon and authenticated. Only the API
 -- (lib/server/handlers/account-deletion.ts) and support (the SQL editor) use
 -- them. Needs the UPDATE privilege on auth.users (the key share lock), as
--- 20261203000000_ticket_transfers.sql and 20261229000200_account_deletion.sql
+-- 20261203000000_ticket_transfers.sql and 20261231000200_account_deletion.sql
 -- already do.
 --
 -- Additive: a new table, four functions, a trigger, a new outbox column and
@@ -273,12 +273,8 @@ begin
     return;
   end if;
 
-  -- A host by delete_account's rule: a Stripe account or any event (drafts included).
-  if not exists (
-    select 1 from public.organisers o
-     where o.owner_user_id = p_user_id
-       and (o.stripe_account_id is not null or exists (select 1 from public.events e where e.organiser_id = o.id))
-  ) then
+  -- delete_account's own rule: a Stripe account, any event (drafts included) or a row that must be kept.
+  if not private.account_needs_support(p_user_id) then
     result := 'not_host';
     return;
   end if;

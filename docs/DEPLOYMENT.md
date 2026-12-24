@@ -76,12 +76,12 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       **Run them before you merge.** Merging deploys the app, and this app
       needs four files that aren't on the live database yet. Merging before
       all four are applied breaks event pages and checkout on the live site:
-      - `20261229000000_event_interest.sql` and
-        `20261229000100_ga_ticket_holds.sql`: every event page and every
+      - `20261231000000_event_interest.sql` and
+        `20261231000100_ga_ticket_holds.sql`: every event page and every
         checkout reads what they add (the "I'm going" count, held tickets),
         so both answer 500 without them.
-      - `20261229000200_account_deletion.sql` and
-        `20261229000300_account_deletion_requests.sql`: deleting an account
+      - `20261231000200_account_deletion.sql` and
+        `20261231000300_account_deletion_requests.sql`: deleting an account
         and the delete page answer 500 without them.
 
       The app that's live now works with all four applied, so apply them
@@ -89,7 +89,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 
       Then run every file that's missing, in filename order, one SQL Editor
       query per file (or `npx supabase db push`), up to and including the
-      newest, currently `20261229000500_profile_extras_event_reports.sql`. Never
+      newest, currently `20261231000500_profile_extras_event_reports.sql`. Never
       skip one or change the order: later files rely on earlier ones
       (`20261023000100_review_hardening.sql` stops with a list of event ids
       if a stored ticket link breaks a newer rule; fix those and re-run it).
@@ -707,16 +707,17 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `20261219000400_live_edit_log_digest.sql`; then, also on `main`,
           `20261221000300_event_image_sizes.sql` to
           `20261228000000_promo_codes.sql`.
-      70. `20261229000000_event_interest.sql` (the ticketless "I'm going",
+      70. `20261231000000_event_interest.sql` (the ticketless "I'm going",
           docs/architecture.md "Interested (going without a ticket)").
           **Apply it before deploying the app**.
-      71. `20261229000100_ga_ticket_holds.sql` (docs/architecture.md
+      71. `20261231000100_ga_ticket_holds.sql` (docs/architecture.md
           "General admission holds"). **Apply it before deploying the app**;
           the previous app's calls still work.
-      72. `20261229000200_account_deletion.sql` (members deleting their own
+      72. `20261231000200_account_deletion.sql` (members deleting their own
           account, docs/architecture.md "Account deletion": table
           `private.account_deletions` (the deletion log, 35 days); functions
-          `private.delete_account`, `private.withdraw_buyer_details` (support's
+          `private.account_needs_support`, `private.delete_account`,
+          `private.withdraw_buyer_details` (support's
           withdrawal runbook, now one call: `docs/supabase-setup.md`) and
           `private.purge_account_deletions`; indexes `orders_named_email_idx`,
           `ticket_transfers_withdrawable_email_idx`,
@@ -783,7 +784,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           account, then Supabase Auth's admin API deletes it) needs a new
           plan. It also needs the UPDATE privilege on `auth.users`, as files
           59 and 62 do (the same check, already done).
-      73. `20261229000300_account_deletion_requests.sql` (a host's request
+      73. `20261231000300_account_deletion_requests.sql` (a host's request
           for support to delete their account, docs/architecture.md
           "Account deletion", "Host requests": table
           `private.account_deletion_requests` with its guard trigger
@@ -815,7 +816,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           trigger and its function, and the table. After that, dropping the
           table loses the requests: work the open ones first
           (`docs/supabase-setup.md`, "Host deletion requests").
-      74. `20261229000400_member_social.sql` (docs/architecture.md "Member
+      74. `20261231000400_member_social.sql` (docs/architecture.md "Member
           privacy", "Following members", "Been to": tables
           `private.member_privacy`, `private.member_follows` and
           `private.order_accounts`; triggers `user_blocks_end_follows` on
@@ -841,7 +842,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           by it (`show_been_to` starts off). **Once members use it, don't
           roll the app back past it:** the previous app would name members who
           turned "Show me as going" off.
-      75. `20261229000500_profile_extras_event_reports.sql`
+      75. `20261231000500_profile_extras_event_reports.sql`
           (docs/architecture.md "Covers, links and interests", "Event
           reports": tables `private.profile_covers`,
           `private.profile_extras` and `private.user_report_additions`; three columns, two indexes and a check on

@@ -23,6 +23,13 @@
 --     private.email_key's folding of Gmail dots and +tags, which would reach
 --     other people's rows); a blank one after trimming is refused (22023).
 --     Returns how many of each it changed. Orders, then transfers.
+--   * private.account_needs_support(p_user_id): whether support has to delete
+--     the account: its organiser has a Stripe account or any event, or a row
+--     in public or private refers to the organiser or the account by a
+--     foreign key that doesn't cascade or set null. Those keys are read from
+--     the catalog, so a table added later is covered with nothing to change
+--     here. Also the preview's and the host request's rule, so all three
+--     always agree. Reads only.
 --   * private.delete_account(p_user_id): the deletion, in this order:
 --       1. lock_timeout 5 seconds, for this transaction only, so a lock that
 --          isn't coming is a 55P03 the API answers 503 `try_again`.
@@ -36,9 +43,10 @@
 --          cancelled deletion 503 `try_again` with nothing changed.
 --       3. app_metadata role 'admin': 'admin', nothing written (the API's
 --          admin rule, lib/server/deps.ts).
---       4. The account's organiser row, for update. A Stripe account or any
---          event (drafts included): 'host', nothing written; those go
---          through support. Otherwise (an application, pending or approved,
+--       4. The account's organiser row, for update, then
+--          private.account_needs_support: a Stripe account, any event
+--          (drafts included) or a row that must be kept: 'host', nothing
+--          written; those go through support. Otherwise (an application, pending or approved,
 --          with no events and no Stripe account) it's deleted: logos,
 --          covers, follows, profile edits and queued review emails cascade;
 --          invite and link references are set null. Events and orders are
@@ -63,10 +71,14 @@
 --          username is held 30 days by member_usernames_hold).
 --       9. 'deleted', and the email if it was confirmed (for a confirmation
 --          email only; never stored).
---     No exception block: an unexpected restrict foreign key raises and rolls
---     everything back (tests/server/account-deletion.test.ts checks every
---     foreign key into auth.users, and into every table its deletion
---     cascades to, is cascade or set null, except organisers.owner_user_id).
+--     Steps 5 to 8, and the organiser's own delete, are one exception block:
+--     a row somewhere that must be kept (an ON DELETE RESTRICT or NO ACTION
+--     foreign key: 23503, or 23001 from PostgreSQL 18) rolls all of them back
+--     and answers 'host' too, so the member is sent to support and nothing is
+--     half-deleted. The constraint's name goes to the database's log.
+--     tests/server/account-deletion.test.ts still checks every foreign key
+--     into auth.users, and into every table its deletion cascades to, is
+--     cascade or set null, except organisers.owner_user_id.
 --     Not security definer: it runs as the API's role, which must be allowed
 --     to DELETE from auth.users (docs/DEPLOYMENT.md, the pre-deploy check).
 --   * Indexes (plain `create index`, like
@@ -101,7 +113,7 @@
 -- Additive: no existing table, column, function or grant changes; the
 -- previous app calls none of it. Apply it before deploying the app (its
 -- DELETE /api/me and the preview call these functions).
--- Reversible, not destructive: drop the three functions, the purge, the
+-- Reversible, not destructive: drop the four functions, the purge, the
 -- table (the log: account ids and times only) and the four indexes.
 -- Deletions already made can't be undone by reverting it.
 
@@ -174,6 +186,50 @@ $$;
 -- The deletion
 -- ---------------------------------------------------------------------------
 
+create function private.account_needs_support(p_user_id uuid) returns boolean
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_organiser_id uuid;
+  v_stripe_account text;
+  v_key record;
+  v_found boolean;
+begin
+  select o.id, o.stripe_account_id into v_organiser_id, v_stripe_account
+    from public.organisers o
+   where o.owner_user_id = p_user_id;
+  if v_stripe_account is not null
+     or exists (select 1 from public.events e where e.organiser_id = v_organiser_id) then
+    return true;
+  end if;
+
+  -- Any other table that keeps its rows. Orders always have an event of their organiser (checked above), and the
+  -- account's own organiser is deleted with it.
+  for v_key in
+    select c.conrelid::regclass as tbl, a.attname as col, c.confrelid = 'public.organisers'::regclass as is_organiser
+      from pg_catalog.pg_constraint c
+      join pg_catalog.pg_class t on t.oid = c.conrelid
+      join pg_catalog.pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+      join pg_catalog.pg_attribute p on p.attrelid = c.confrelid and p.attnum = c.confkey[1]
+     where c.contype = 'f' and c.confdeltype in ('a', 'r')
+       and cardinality(c.conkey) = 1 and p.attname = 'id'
+       and t.relnamespace in ('public'::regnamespace, 'private'::regnamespace)
+       and c.confrelid in ('auth.users'::regclass, 'public.organisers'::regclass)
+       and c.conrelid not in ('public.organisers'::regclass, 'public.events'::regclass, 'public.orders'::regclass)
+  loop
+    execute format('select exists (select 1 from %s t where t.%I = $1)', v_key.tbl, v_key.col)
+      into v_found
+      using case when v_key.is_organiser then v_organiser_id else p_user_id end;
+    if v_found then
+      return true;
+    end if;
+  end loop;
+  return false;
+end;
+$$;
+
 create function private.delete_account(p_user_id uuid, out result text, out email text)
 language plpgsql
 set search_path = ''
@@ -183,7 +239,7 @@ declare
   v_confirmed boolean;
   v_role text;
   v_organiser_id uuid;
-  v_stripe_account text;
+  v_constraint text;
 begin
   -- 1. A lock that isn't coming fails fast (55P03), for this transaction only.
   perform set_config('lock_timeout', '5s', true);
@@ -205,36 +261,43 @@ begin
     return;
   end if;
 
-  -- 4. The organiser, if any: a host goes through support; an application with nothing behind it goes now.
-  select o.id, o.stripe_account_id into v_organiser_id, v_stripe_account
+  -- 4. The organiser, if any, then who deletes: a host goes through support; an application with nothing behind it goes now.
+  select o.id into v_organiser_id
     from public.organisers o
    where o.owner_user_id = p_user_id
      for update;
-  if v_organiser_id is not null then
-    if v_stripe_account is not null
-       or exists (select 1 from public.events e where e.organiser_id = v_organiser_id) then
+  if private.account_needs_support(p_user_id) then
+    result := 'host';
+    return;
+  end if;
+
+  -- All of it or none: a row that must be kept undoes this block whole, and support deletes the account instead.
+  begin
+    delete from public.organisers o where o.id = v_organiser_id;
+
+    -- 5. Effects keyed on the email, only when it's confirmed, and only for that exact address.
+    if v_confirmed and v_email is not null and btrim(v_email) <> '' then
+      perform private.withdraw_buyer_details(v_email);
+      delete from private.event_waitlist w
+       where w.email_key = private.email_key(v_email) and lower(w.email) = lower(v_email);
+    end if;
+
+    -- 6. Tickets the account accepted, by the account (step 8 nulls accepted_user_id).
+    update private.ticket_transfers x set holder_details_withdrawn_at = now()
+     where x.accepted_user_id = p_user_id and x.status = 'accepted' and x.holder_details_withdrawn_at is null;
+
+    -- 7. The log.
+    insert into private.account_deletions (user_id) values (p_user_id);
+
+    -- 8. The account; everything else cascades or is set null.
+    delete from auth.users u where u.id = p_user_id;
+  exception
+    when foreign_key_violation or restrict_violation then
+      get stacked diagnostics v_constraint = constraint_name;
+      raise log 'delete_account: a row must be kept (%); support deletes this account', v_constraint;
       result := 'host';
       return;
-    end if;
-    delete from public.organisers o where o.id = v_organiser_id;
-  end if;
-
-  -- 5. Effects keyed on the email, only when it's confirmed, and only for that exact address.
-  if v_confirmed and v_email is not null and btrim(v_email) <> '' then
-    perform private.withdraw_buyer_details(v_email);
-    delete from private.event_waitlist w
-     where w.email_key = private.email_key(v_email) and lower(w.email) = lower(v_email);
-  end if;
-
-  -- 6. Tickets the account accepted, by the account (step 8 nulls accepted_user_id).
-  update private.ticket_transfers x set holder_details_withdrawn_at = now()
-   where x.accepted_user_id = p_user_id and x.status = 'accepted' and x.holder_details_withdrawn_at is null;
-
-  -- 7. The log.
-  insert into private.account_deletions (user_id) values (p_user_id);
-
-  -- 8. The account; everything else cascades or is set null.
-  delete from auth.users u where u.id = p_user_id;
+  end;
 
   -- 9.
   result := 'deleted';
@@ -261,6 +324,7 @@ create index event_moderation_log_actor_idx on public.event_moderation_log (acto
 
 revoke all on function private.purge_account_deletions() from public, anon, authenticated;
 revoke all on function private.withdraw_buyer_details(text) from public, anon, authenticated;
+revoke all on function private.account_needs_support(uuid) from public, anon, authenticated;
 revoke all on function private.delete_account(uuid) from public, anon, authenticated;
 
 reset lock_timeout;

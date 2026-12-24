@@ -797,7 +797,7 @@ to organisers: verify the request comes from that address, then run the one
 call below with their address. The same person can be a buyer on some
 orders and, on others, the holder of a ticket someone sent them ("Ticket
 transfers" below), so `private.withdraw_buyer_details` does both, in one
-transaction (`20261229000200_account_deletion.sql`): it clears the name and
+transaction (`20261231000200_account_deletion.sql`): it clears the name and
 the notice stamp on every order bought with the address that has them (the
 Orders view then shows "—", as for an order made before the feature), then
 stamps every ticket they accepted with it (the order keeps the entry as "1
@@ -1595,7 +1595,9 @@ For each:
 
 5. Close the host page. There's no function for it yet. `delete_account`
    refuses (`host`, nothing changed) while the organiser has a Stripe
-   account or any event. An organiser with **orders** can't get there:
+   account or any event, or another table keeps a row of theirs (the
+   database's log names the constraint when the deletion itself ran into
+   it). An organiser with **orders** can't get there:
    orders and their events are kept as financial records. Stop and ask the
    owner (how a host with sales is closed isn't decided yet). An organiser
    with no orders: deal with its Stripe Express account case by case

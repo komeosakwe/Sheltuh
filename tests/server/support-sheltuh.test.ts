@@ -1285,7 +1285,7 @@ describe("the database", () => {
     );
     expect(fn.forms).toBe(1);
     // p_buyer_name (20261122000000_order_buyer_details.sql) follows p_support_cents; then p_hold_tickets, p_client_key
-    // and p_client_cap (20261229000100_ga_ticket_holds.sql). All default.
+    // and p_client_cap (20261231000100_ga_ticket_holds.sql). All default.
     expect(fn.args).toMatch(
       /p_cap_share numeric, p_support_cents integer, p_buyer_name text, p_hold_tickets boolean, p_client_key text, p_client_cap integer, OUT result text/,
     );

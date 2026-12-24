@@ -46,7 +46,7 @@ cron_command as (
 ),
 -- The jobs a file's data needs, by the function each runs (the name a job was scheduled under doesn't matter).
 needs_cron(version, fn) as (
-  values ('20261229000200', 'private.purge_account_deletions')
+  values ('20261231000200', 'private.purge_account_deletions')
 )
 select version, file, coalesce(applied, false) as applied,
        case when applied then
@@ -428,13 +428,13 @@ select version, file, coalesce(applied, false) as applied,
       and to_regclass('private.checkout_attempts_order_idx') is not null
       and exists (select 1 from fn where proname = 'create_promo_code')
       and exists (select 1 from fn where proname = 'confirm_free_order' and prosrc like '%promo_code_used_up%')),
-    ('20261229000000', 'event_interest',
+    ('20261231000000', 'event_interest',
       to_regclass('private.event_interest') is not null
       and exists (select 1 from fn where proname = 'set_event_interest')
       and exists (select 1 from fn where proname = 'unset_event_interest')
       and exists (select 1 from fn where proname = 'event_interest_state')
       and exists (select 1 from fn where proname = 'purge_social_data' and prosrc like '%private.event_interest%')),
-    ('20261229000100', 'ga_ticket_holds',
+    ('20261231000100', 'ga_ticket_holds',
       to_regclass('private.ticket_holds') is not null
       and exists (select 1 from fn where proname = 'create_ga_order')
       and exists (select 1 from fn where proname = 'hold_seats' and prosrc like '%hold_order_tickets%')
@@ -446,16 +446,17 @@ select version, file, coalesce(applied, false) as applied,
       and exists (select 1 from fn where proname = 'watch_ticket_holds')
       and exists (select 1 from fn where proname = 'admin_release_ticket_holds')
       and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released')),
-    ('20261229000200', 'account_deletion',
+    ('20261231000200', 'account_deletion',
       to_regclass('private.account_deletions') is not null
       and exists (select 1 from fn where proname = 'delete_account')
+      and exists (select 1 from fn where proname = 'account_needs_support')
       and exists (select 1 from fn where proname = 'withdraw_buyer_details')
       and exists (select 1 from fn where proname = 'purge_account_deletions')
       and to_regclass('public.orders_named_email_idx') is not null
       and to_regclass('private.ticket_transfers_withdrawable_email_idx') is not null
       and to_regclass('public.ticket_check_ins_actor_idx') is not null
       and to_regclass('public.event_moderation_log_actor_idx') is not null),
-    ('20261229000300', 'account_deletion_requests',
+    ('20261231000300', 'account_deletion_requests',
       to_regclass('private.account_deletion_requests') is not null
       and to_regclass('private.account_deletion_requests_open_key') is not null
       and exists (select 1 from fn where proname = 'request_account_deletion')
@@ -466,7 +467,7 @@ select version, file, coalesce(applied, false) as applied,
                      and attname = 'account_deletion_request_id')
       and exists (select 1 from outbox_check where conname = 'email_outbox_kind_check'
                      and def like '%account_deletion_request%')),
-    ('20261229000400', 'member_social',
+    ('20261231000400', 'member_social',
       to_regclass('private.member_privacy') is not null
       and to_regclass('private.member_follows') is not null
       and to_regclass('private.member_follows_followed_idx') is not null
@@ -483,7 +484,7 @@ select version, file, coalesce(applied, false) as applied,
       and exists (select 1 from fn where proname = 'request_conversation' and prosrc like '%member_hides_going%')
       and exists (select 1 from fn where proname = 'request_conversation_by_profile' and prosrc like '%member_hides_going%')
       and exists (select 1 from fn where proname = 'create_block' and prosrc like '%member_hides_going%')),
-    ('20261229000500', 'profile_extras_event_reports',
+    ('20261231000500', 'profile_extras_event_reports',
       to_regclass('private.profile_covers') is not null
       and to_regclass('private.profile_extras') is not null
       and to_regclass('private.user_report_additions') is not null

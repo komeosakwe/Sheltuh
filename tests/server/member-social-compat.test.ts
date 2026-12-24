@@ -10,7 +10,7 @@ import { approvedOrganiser, publishedEvent, signUpAdmin } from "./helpers/fixtur
 import { goingMember, type GoingMember } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
-// The new app before 20261229000400_member_social.sql is applied: what
+// The new app before 20261231000400_member_social.sql is applied: what
 // existed before works as it did, and the new routes say they aren't there
 // yet. The database is the real one with the file's tables taken away.
 

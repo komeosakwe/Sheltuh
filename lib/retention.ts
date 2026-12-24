@@ -12,7 +12,7 @@ export const CHECK_IN_LOG_MONTHS = 25;
 
 /**
  * A resolved report about a message keeps its copy of the evidence this many years after it was resolved:
- * private.purge_social_data, last defined in supabase/migrations/20261229000500_profile_extras_event_reports.sql.
+ * private.purge_social_data, last defined in supabase/migrations/20261231000500_profile_extras_event_reports.sql.
  */
 export const RESOLVED_REPORT_YEARS = 2;
 
@@ -25,20 +25,20 @@ export const USERNAME_HOLD_DAYS = 30;
 /**
  * Ticket transfer offers that were declined, cancelled or expired (the typed names and email of someone who never
  * accepted) are deleted this many days after their event ends: private.purge_operational_data, last defined in
- * supabase/migrations/20261229000100_ga_ticket_holds.sql. Accepted ones are kept, as orders are.
+ * supabase/migrations/20261231000100_ga_ticket_holds.sql. Accepted ones are kept, as orders are.
  */
 export const UNACCEPTED_TRANSFER_DAYS = 30;
 
 /**
  * An invite to make an account (the email it was sent to) is deleted this many days after it was accepted, cancelled
- * or ran out: private.purge_operational_data, last defined in supabase/migrations/20261229000100_ga_ticket_holds.sql.
+ * or ran out: private.purge_operational_data, last defined in supabase/migrations/20261231000100_ga_ticket_holds.sql.
  */
 export const ACCOUNT_INVITE_DAYS = 90;
 
 /**
  * The account deletion log (an account's id and when it was deleted; nothing else about the person) is deleted this
  * many days after the deletion: private.purge_account_deletions,
- * supabase/migrations/20261229000200_account_deletion.sql. Long enough for the owner's weekly PostHog erase and to
+ * supabase/migrations/20261231000200_account_deletion.sql. Long enough for the owner's weekly PostHog erase and to
  * re-apply deletions after a backup restore (docs/supabase-setup.md, "Account deletion").
  */
 export const ACCOUNT_DELETION_LOG_DAYS = 35;

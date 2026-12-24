@@ -3,7 +3,7 @@ import { HttpError } from "./http";
 
 /**
  * Member privacy, member follows and "Been to" (docs/architecture.md, "Member
- * privacy"; supabase/migrations/20261229000400_member_social.sql): the SQL
+ * privacy"; supabase/migrations/20261231000400_member_social.sql): the SQL
  * every read shares, and the deploy-order check.
  */
 

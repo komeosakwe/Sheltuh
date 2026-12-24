@@ -55,6 +55,7 @@ import {
   HOST_DELETED_HEADING,
   HOST_NO_LONGER,
   HOST_REFUSED,
+  SUPPORT_DELETES,
   KEPT_HEADING,
   LEFT_APP_LINE,
   BY_EMAIL_BODY,
@@ -445,6 +446,12 @@ export function DeleteAccountScreen() {
       <Screen>
         {title}
         {signedInAs}
+        {hostRefused ? (
+          <RuledBlock>
+            <AppText ref={modeHeadingRef}>{SUPPORT_DELETES}</AppText>
+            {supportLink}
+          </RuledBlock>
+        ) : null}
         {hostGone ? (
           <RuledBlock>
             <AppText ref={noticeRef}>{HOST_NO_LONGER}</AppText>

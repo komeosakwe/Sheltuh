@@ -1289,7 +1289,7 @@ function declineCounter(limit: DeclineLimit): KeyedLimit {
 
 /**
  * General admission holds (docs/architecture.md, "General admission holds";
- * supabase/migrations/20261229000100_ga_ticket_holds.sql). A paid checkout
+ * supabase/migrations/20261231000100_ga_ticket_holds.sql). A paid checkout
  * holds its general admission tickets from the moment the order is made
  * (private.create_ga_order, or private.hold_seats for a seated order's general
  * admission lines) for the seats' window: SEAT_HOLD.holdMinutes (20), the

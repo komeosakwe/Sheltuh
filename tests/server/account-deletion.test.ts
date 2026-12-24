@@ -9,6 +9,7 @@ import {
   deleteMe,
   getAccountDeletion,
   isRecentSignIn,
+  requestAccountDeletion,
   TRY_AGAIN_SECONDS,
 } from "@/lib/server/handlers/account-deletion";
 import { createBlock } from "@/lib/server/handlers/blocks";
@@ -46,7 +47,7 @@ import { createTestDb } from "./helpers/test-db";
 import { accept, checkIn, codesOf, mintToken, offer, paidOrder, send, transferRow, transferWorld, type TransferWorld } from "./helpers/ticket-transfers";
 
 // Account deletion (docs/architecture.md, "Account deletion";
-// supabase/migrations/20261229000200_account_deletion.sql).
+// supabase/migrations/20261231000200_account_deletion.sql).
 
 let api: TestApi;
 let reset: () => Promise<void>;
@@ -203,11 +204,11 @@ async function busyMember() {
 // The schema: nothing can block a deletion half-way
 // ---------------------------------------------------------------------------
 
-describe("foreign keys (the deletion has no exception block)", () => {
+describe("foreign keys", () => {
   /**
    * Every foreign key into `root`, or into a table a delete of `root` cascades
    * to, that neither cascades nor sets null (or a default): each would make a
-   * deletion raise (and roll back) whenever it held a row.
+   * deletion support's (`host`) whenever it held a row.
    */
   async function blockingKeys(root: string) {
     return api.db.query<{ child: string; parent: string; conname: string; action: string }>(
@@ -829,7 +830,7 @@ describe("DELETE /api/me", () => {
       ["40P01", 503],
       ["40001", 503],
       ["55P03", 503],
-      ["23503", 500],
+      ["42501", 500],
     ] as const) {
       const failing = new TestApi({
         query: async (text, params) => {
@@ -846,6 +847,70 @@ describe("DELETE /api/me", () => {
       }
     }
     expect(await accountExists(m.userId)).toBe(true);
+  });
+
+  describe("a row that must be kept, in a table the deletion knows nothing about: support's, never a 500", () => {
+    /** Everything the deletion would touch first, so a half-done one shows. */
+    async function applicant() {
+      const m = await member(api, { email: "kept@example.com" });
+      expect((await api.call(applyAsOrganiser, { token: m.token, body: application })).status).toBe(201);
+      const order = await paidOrder(api, world.eventId, m.email, 1, "Kept Buyer");
+      await waitlistEntry(m.email, m.userId);
+      return { ...m, orderId: order.orderId, organiserId: (await organiserOf(m.userId))! };
+    }
+    async function expectUntouched(m: Awaited<ReturnType<typeof applicant>>) {
+      expect(await accountExists(m.userId)).toBe(true);
+      expect(await organiserOf(m.userId)).toBe(m.organiserId);
+      expect(await api.db.query(`select buyer_name from public.orders where id = $1`, [m.orderId])).toEqual([{ buyer_name: "Kept Buyer" }]);
+      expect(await waitlistEmails()).toContain(m.email);
+      expect(await api.db.query(`select 1 from private.account_deletions`)).toEqual([]);
+    }
+
+    it.each([
+      ["the organiser", "public.organisers", "restrict"],
+      ["the organiser", "public.organisers", "no action"],
+      ["the account", "auth.users", "restrict"],
+    ])("a key into %s (%s, on delete %s): host mode, 409 `host_account`, nothing changed, and the request works", async (_, parent, action) => {
+      const m = await applicant();
+      await api.db.query(`create table private.temp_kept (ref uuid not null references ${parent} (id) on delete ${action})`);
+      try {
+        // Empty: nothing in the way.
+        expect((await preview(m.token)).body.mode).toBe("delete");
+        await api.db.query(`insert into private.temp_kept (ref) values ($1)`, [parent === "auth.users" ? m.userId : m.organiserId]);
+        expect((await preview(m.token)).body).toMatchObject({ mode: "host", host: { name: application.displayName, requestedAt: null } });
+        const res = await del(m.token);
+        expect([res.status, res.body.code]).toEqual([409, "host_account"]);
+        await expectUntouched(m);
+        // What a host is offered instead works for them too, and support's own step answers the same.
+        expect((await api.call(requestAccountDeletion, { token: m.token, method: "POST" })).status).toBe(200);
+        expect(await api.db.query(`select result from private.complete_account_deletion($1)`, [m.userId])).toEqual([{ result: "host" }]);
+        await expectUntouched(m);
+        // Once support has dealt with the row, the deletion goes through.
+        await api.db.query(`delete from private.temp_kept`);
+        expect((await del(m.token)).status).toBe(204);
+        expect(await accountExists(m.userId)).toBe(false);
+      } finally {
+        await api.db.query(`drop table private.temp_kept`);
+      }
+    });
+
+    it.each([
+      ["found while deleting (deeper in the cascade)", ""],
+      ["found as it commits (a deferred key)", " deferrable initially deferred"],
+    ])("one the check can't see, %s: 409 `host_account`, all of it rolled back", async (_, deferred) => {
+      const m = await applicant();
+      await api.db.query(`create table private.temp_child (id uuid primary key references auth.users (id) on delete cascade)`);
+      await api.db.query(`create table private.temp_kept (ref uuid not null references private.temp_child (id) on delete no action${deferred})`);
+      try {
+        await api.db.query(`insert into private.temp_child (id) values ($1)`, [m.userId]);
+        await api.db.query(`insert into private.temp_kept (ref) values ($1)`, [m.userId]);
+        const res = await del(m.token);
+        expect([res.status, res.body.code]).toEqual([409, "host_account"]);
+        await expectUntouched(m);
+      } finally {
+        await api.db.query(`drop table private.temp_kept, private.temp_child`);
+      }
+    });
   });
 });
 

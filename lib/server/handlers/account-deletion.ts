@@ -1,7 +1,7 @@
 import { DELETE_ACCOUNT_CONFIRM, RECENT_SIGN_IN_MINUTES } from "@/lib/account-deletion";
 import { APPLE_AUTHORIZATION_CODE_PATTERN, isAppleConfigProblem, type AppleSignIn } from "../apple-sign-in";
 import { requireCaller, type Caller } from "../auth";
-import { PG_FOREIGN_KEY_VIOLATION, pgErrorCode, type Db } from "../db";
+import { PG_FOREIGN_KEY_VIOLATION, PG_RESTRICT_VIOLATION, pgErrorCode, type Db } from "../db";
 import type { Deps } from "../deps";
 import { sendReviewEmailsSoon } from "../email-outbox";
 import { HttpError, noContentPrivate, okPrivate, readJson, retryAfterHeader, tooManyRequests, windowSeconds, type RateWindow } from "../http";
@@ -86,9 +86,10 @@ const isoOf = (value: Date | string): string => new Date(value).toISOString();
  * AccountDeletionState, `private, no-store`; 401 signed out.
  *
  * One statement. `mode`: `admin` for an admin (the token's app_metadata, the
- * rule private.delete_account applies), else `host` when the account's
- * organiser has a Stripe account or any event (drafts included: the
- * function's rule), else `delete`. `upcoming`: distinct events that haven't
+ * rule private.delete_account applies), else `host` when support has to
+ * delete it (private.account_needs_support, the deletion's own rule: a
+ * Stripe account, any event, drafts included, or a row that must be kept),
+ * else `delete`. `upcoming`: distinct events that haven't
  * ended (in progress included, whatever their status: the tickets still
  * work) the caller holds a ticket for, by private.member_held_tickets, split
  * into bought (by the verified email only; an unverified one counts none)
@@ -120,8 +121,7 @@ export const getAccountDeletion: Handler = async (req, _params, { db, verifyAcce
      select (select count(distinct event_id)::int from held where not received) as bought,
             (select count(distinct event_id)::int from held where received) as received,
             o.display_name as host_name,
-            coalesce(o.stripe_account_id is not null
-                     or exists (select 1 from public.events e where e.organiser_id = o.id), false) as is_host,
+            private.account_needs_support($1) as is_host,
             (select r.requested_at from private.account_deletion_requests r
               where r.user_id = $1 and r.status = 'open') as requested_at
        from (select 1) one
@@ -276,6 +276,12 @@ export const deleteMe: Handler = async (req, _params, { db, verifyAccessToken, a
   try {
     [{ result }] = await db.query<{ result: string }>(`select result from private.delete_account($1)`, [caller.userId]);
   } catch (err) {
+    // A row that must be kept, found only as the statement committed (a deferred foreign key): rolled back whole, as the
+    // function's own `host`.
+    const code = pgErrorCode(err);
+    if (code === PG_FOREIGN_KEY_VIOLATION || code === PG_RESTRICT_VIOLATION) {
+      throw new HttpError(409, HOST_ACCOUNT, undefined, { code: "host_account" });
+    }
     throw retryable(err);
   }
 

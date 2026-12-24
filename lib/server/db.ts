@@ -263,6 +263,8 @@ export function pgConstraint(err: unknown): string | undefined {
 
 export const PG_UNIQUE_VIOLATION = "23505";
 export const PG_FOREIGN_KEY_VIOLATION = "23503";
+/** An ON DELETE RESTRICT foreign key's code from PostgreSQL 18 (23503 before). */
+export const PG_RESTRICT_VIOLATION = "23001";
 export const PG_CHECK_VIOLATION = "23514";
 export const PG_UNDEFINED_FUNCTION = "42883";
 export const PG_UNDEFINED_COLUMN = "42703";
