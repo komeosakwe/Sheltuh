@@ -165,7 +165,7 @@ async function queueTicketTransferExpiries(deps: Deps): Promise<void> {
 
 /**
  * Queues a sale email for each event with sales its host hasn't been told
- * about (runQueueing; 20261227000000_host_sale_emails.sql): the ones grouped
+ * about (runQueueing; 20261227000100_host_sales.sql): the ones grouped
  * since the event's last email, and any the after-response step missed.
  */
 async function queueHostSaleEmails(deps: Deps): Promise<void> {
@@ -174,9 +174,9 @@ async function queueHostSaleEmails(deps: Deps): Promise<void> {
     {
       call: QUEUE_HOST_SALES_SQL,
       params: queueHostSalesParams(HOST_SALE_EVENTS_PER_RUN, null),
-      signature: "private.queue_host_sale_emails(integer,interval,integer,text)",
+      signature: "private.queue_host_sale_emails(integer,integer,interval,interval,integer,interval,text)",
       label: "host sale emails",
-      migration: "20261227000000_host_sale_emails.sql",
+      migration: "20261227000100_host_sales.sql",
     },
     warnedNoHostSaleQueue,
   );

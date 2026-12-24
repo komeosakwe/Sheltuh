@@ -882,6 +882,19 @@ describe("CheckoutPayment: other answers", () => {
     expect(heading()).toHaveFocus();
   });
 
+  it("a 503 from the payment provider: says so, never that nothing was charged, and Try again loads it", async () => {
+    getOrderPayment
+      .mockRejectedValueOnce(new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }))
+      .mockResolvedValue(OPEN_GA);
+    render(<CheckoutPayment />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We can’t reach our payment provider right now. Try again in a moment.");
+    expect(alert).not.toHaveTextContent("You haven’t been charged");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await formMounted();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("a 429 (asked too often): wait a minute, nothing charged, and Try again loads it", async () => {
     getOrderPayment
       .mockRejectedValueOnce(new ApiError(429, "Too many requests. Try again in a minute."))

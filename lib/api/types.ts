@@ -1,5 +1,6 @@
 import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventExtraPhoto } from "@/lib/event-extra-photos";
 import type { EventSection, EventSectionInput } from "@/lib/event-sections";
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import type { RefundPolicy } from "@/lib/refund-policy";
@@ -379,6 +380,8 @@ export interface EventEditChanges {
   imageFocus?: TicketingFieldChange<ImageFocus>;
   /** An admin changed how the home banner shows the photo (`crop` or `whole`). */
   bannerFit?: TicketingFieldChange<BannerFit>;
+  /** An admin added or removed an extra photo (lib/event-extra-photos.ts): how many there were and are. */
+  extraPhotos?: TicketingFieldChange<number>;
   /** An admin replaced or removed the seat map (or switched the event to external ticketing, removing it). */
   seatMap?: TicketingFieldChange<EventSeating>;
   /** An admin added, replaced or removed the clip (its versions). */
@@ -817,6 +820,11 @@ export interface AdminEventRecord extends EventRecord {
    * tickets or external ticketing, and only admins check its events in.
    */
   organiserPlatformManaged: boolean;
+  /**
+   * The extra photos admins added (lib/event-extra-photos.ts), in order. Only
+   * on single-event reads and writes, never in lists; absent with none.
+   */
+  extraPhotos?: EventExtraPhoto[];
   /**
    * The event's trending curation (set through PUT
    * /admin/events/{eventId}/curation, whose GET also has the log). An event
@@ -1999,8 +2007,13 @@ export interface EmailOutboxHealth {
  * - `manual_refund_required`: an automatic refund couldn't be requested (no
  *   payment on record, `details.reason` `no_payment_intent`), or the app's
  *   payment intent succeeded for one of our orders without being the one
- *   recorded on it (`unrecorded_payment_intent`, its id on the exception):
- *   refund it in the Stripe dashboard.
+ *   recorded on it (`unrecorded_payment_intent`, its id on the exception),
+ *   or Stripe refused it, or it didn't go through (`refund_refused`,
+ *   `refund_unconfirmed`, `refund_not_repeated`): refund it, only in the
+ *   Stripe dashboard. Or a payment found without its webhook event that
+ *   needs a person first, nothing issued (`event_ended`, `payment_disputed`,
+ *   `payment_unchecked`). Resolving one ends automatic refunds of that
+ *   payment: any refund after that is made in Stripe by hand.
  * - `amount_mismatch`: Stripe reported a paid Checkout Session whose amount
  *   or currency isn't the order's stored total in AUD. No tickets were
  *   issued, the order was marked `failed` and the payment refunded in full
@@ -2016,6 +2029,10 @@ export interface EmailOutboxHealth {
  *   itself: reverse it in the Stripe dashboard (docs/supabase-setup.md,
  *   "Reversing a transfer after a late refund"), then resolve the exception.
  *   Always `urgent`.
+ * - `payment_dispute`: a buyer's bank disputed the payment. Answer it in the
+ *   Stripe dashboard by its date (the order isn't changed). Resolved
+ *   automatically if it's won; if it's lost, resolve it once settled with
+ *   the organiser. Always `urgent`.
  */
 export type PaymentExceptionKind =
   | "refund_not_completed"
@@ -2023,7 +2040,8 @@ export type PaymentExceptionKind =
   | "manual_refund_required"
   | "amount_mismatch"
   | "transfer_failed"
-  | "transfer_reversal_required";
+  | "transfer_reversal_required"
+  | "payment_dispute";
 
 export type PaymentExceptionStatus = "open" | "resolved";
 
@@ -2044,8 +2062,8 @@ export interface AdminPaymentException {
   status: PaymentExceptionStatus;
   /**
    * Needs a person first: a `refund_not_completed` whose order was voided (the
-   * buyer has neither tickets nor their money), or any `amount_mismatch` or
-   * `transfer_reversal_required`.
+   * buyer has neither tickets nor their money), or any `amount_mismatch`,
+   * `transfer_reversal_required` or `payment_dispute`.
    */
   urgent: boolean;
   /** Unset while the payment isn't matched to an order yet. */
@@ -2087,8 +2105,14 @@ export interface PaymentExceptionDetails {
   transferAmountCents?: number;
   /** `amount_mismatch`: what Stripe's session says was charged (amount_total), in `currency`'s minor unit. */
   amountChargedCents?: number;
-  /** `amount_mismatch`: the session's currency, lower case as Stripe sends it ("aud"). */
+  /** `amount_mismatch` / `payment_dispute`: the charge's currency, lower case as Stripe sends it ("aud"). */
   currency?: string;
+  /** `payment_dispute`: what the buyer's bank disputes, in `currency`'s minor unit. */
+  disputeAmountCents?: number;
+  /** `payment_dispute`: Stripe's status, e.g. `needs_response`, `won`, `lost`. */
+  disputeStatus?: string;
+  /** `payment_dispute`: Stripe's reason, e.g. `fraudulent`. */
+  disputeReason?: string;
   /**
    * Historical only: a `partial_refund` resolved by the tickets-only rule of
    * 20261110000200_support_ticket_refund.sql (at least the total less the
@@ -2761,11 +2785,11 @@ export interface DateRange {
 
 /** Money in integer cents. `netCents` = `grossCents` − `feesCents`. */
 export interface MoneyTotals {
-  /** What buyers paid for the event, booking fees they paid included; never Support Sheltüh (the platform's). */
+  /** What buyers paid for the event, booking fees they paid included; never Support Sheltüh (the platform's). Less any refund. */
   grossCents: number;
-  /** Sheltüh's booking fees (lib/fees.ts), whether the buyer paid them or the organiser absorbed them. */
+  /** Sheltüh's booking fees (lib/fees.ts), whether the buyer paid them or the organiser absorbed them. Less their share of any refund. */
   feesCents: number;
-  /** The organiser's share: what Stripe pays out to them. */
+  /** The organiser's share: gross less fees. */
   netCents: number;
 }
 
@@ -2773,6 +2797,9 @@ export interface MoneyTotals {
  * Counts and money for a period. Only `paid` orders count (free orders are
  * A$0 paid orders); pending, failed, refunded and refund-pending ones don't.
  * An order counts on the Melbourne day it was placed.
+ * A partly refunded order is still `paid`: it and its tickets count, and the
+ * refund comes off its gross and fees in proportion (so off its day): an
+ * estimate of the split, since only the amount refunded is known.
  */
 export interface AnalyticsTotals extends MoneyTotals {
   /** Page views counted in the period (views before `viewsTrackedSince` weren't counted). */
@@ -2919,6 +2946,12 @@ export interface EventAnalytics {
    * Always sent by the API; optional so older fixtures stay valid.
    */
   waitlistCount?: number;
+  /**
+   * Orders in `range` refunded in part (still `paid`), and what went back to
+   * their buyers in all, any Support Sheltüh included. Already allowed for in
+   * the money above. Always sent by the API; optional so older fixtures stay valid.
+   */
+  partialRefunds?: { orders: number; refundedCents: number };
 }
 
 /**
@@ -3158,15 +3191,15 @@ export interface OrganiserEventSummary {
   /**
    * What buyers have paid for the event so far, in cents: every `paid`
    * order, all time, booking fees they paid included, never Support Sheltüh,
-   * before any partial refund (as analytics).
+   * less any partial refund (as analytics).
    * The analytics `grossCents` over the event's whole life.
    */
   grossCents: number;
   /**
-   * The organiser's expected share before refunds and disputes: `grossCents`
-   * less Sheltüh's booking fees (whoever paid them). Not what Stripe pays out:
-   * a partial refund (`amount_refunded_cents` on a still-`paid` order) isn't
-   * subtracted and a disputed payment isn't flagged, as in analytics. The
+   * The organiser's expected share before disputes: `grossCents` less
+   * Sheltüh's booking fees (whoever paid them), both less any partial refund.
+   * Not what Stripe pays out: a partial refund is shared in proportion here,
+   * however it was split in Stripe, and a disputed payment isn't flagged. The
    * analytics `netCents` over the event's whole life.
    */
   netCents: number;
@@ -3633,21 +3666,22 @@ export interface CheckoutSeatsInput {
  *   confirmed (`code: "seats_taken"`): `seats` (their labels) and `eventSlug`.
  */
 /**
- * A paid checkout's error `code` (POST /events/{eventId}/checkout; docs/architecture.md, "Checkout idempotency"):
+ * A checkout's error `code` (POST /events/{eventId}/checkout; docs/architecture.md, "Checkout idempotency"):
  * - `checkout_in_progress` (409): the same attempt is still being set up; retry after `retryAfterSeconds`
  *   (also the Retry-After header) with the same Idempotency-Key.
  * - `checkout_expired` (409): this attempt's checkout ended (cancelled, failed or its session expired): start a
  *   new checkout (a new key).
- * - `checkout_completed` (409): this attempt's order was paid (its message says whether it was then refunded,
+ * - `checkout_completed` (409; a free order only once refunded): this attempt's order was paid (its message says whether it was then refunded,
  *   or is being refunded because the tickets sold out first).
- * - `checkout_other_client` (409): the key belongs to a checkout started from another connection; nothing about it
- *   is returned. Start a new checkout (a new key).
+ * - `checkout_other_client` (409): the key belongs to a checkout started from another connection (a member's free
+ *   order: from another account, or signed out); nothing about it is returned. Start a new checkout (a new key).
  * - `idempotency_key_reused` (422): the key was used for a different basket, buyer or event.
  * - `invalid_idempotency_key` (400): the Idempotency-Key header isn't a random (version 4) UUID.
  * - `client_rate_limited` (429): this client started too many checkouts; `rate_limited` (429, seated only): too
  *   many seat holds for the event (a seated checkout also has `hold_cap`). General admission has no event-wide
  *   refusal: past its threshold the server only alerts.
  * - `payment_provider_unavailable` (503): Stripe didn't answer; retry with the same key.
+ * - `auth_unavailable` (503, free only): the sign-in sent couldn't be checked; retry with the same key.
  */
 export type CheckoutErrorCode =
   | "checkout_in_progress"
@@ -3658,7 +3692,8 @@ export type CheckoutErrorCode =
   | "invalid_idempotency_key"
   | "client_rate_limited"
   | "rate_limited"
-  | "payment_provider_unavailable";
+  | "payment_provider_unavailable"
+  | "auth_unavailable";
 
 export interface SeatErrorDetails {
   /** A seat code, or (seated paid checkout) one of the attempt's own CheckoutErrorCode values. */

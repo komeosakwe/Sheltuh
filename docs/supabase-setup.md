@@ -1273,6 +1273,33 @@ resolution; open ones are never deleted), by
 select cron.schedule('purge-operational-data', '37 3 * * *', $$select private.purge_operational_data()$$);
 ```
 
+Card checkouts nobody paid are kept, but their name and email are cleared
+after 30 days, by the app's checkout sweep (nothing to schedule; needs
+`20261226000100_unpaid_order_details.sql`). An order still pending because
+Stripe couldn't find its live checkout keeps them until a person has looked:
+
+```sql
+select o.id, o.created_at, o.stripe_checkout_session_id
+from private.checkout_expiry_checks c join public.orders o on o.id = c.order_id
+where c.last_outcome = 'missing' and c.next_check_at is null and o.status = 'pending'
+  and o.buyer_email is not null and not starts_with(o.stripe_checkout_session_id, 'cs_test_')
+order by o.created_at;
+```
+
+Search each `cs_…` or `pi_…` in Stripe, in the account the site uses now and
+any it used before. Only if none of them has a payment for it, clear that one
+order's details, by its id:
+
+```sql
+update public.orders set buyer_email = null, buyer_email_key = null, buyer_name = null, details_notice_at = null
+where id = '<order id>' and status = 'pending' and stripe_payment_intent_id is null;
+```
+
+> **Draft wording for the privacy page, not published.** Once the migration
+> is applied, "How long we keep it" could say: "If you start buying a ticket
+> and don't pay, we remove your name and email from that order after about
+> 30 days." The period is the owner's to confirm (`UNPAID_DETAILS`).
+
 It's safe to run by hand and returns how many rows it deleted. Paid orders
 are financial records and are never purged. To see how often free bookings
 are refused (no personal data is kept):
@@ -1441,7 +1468,11 @@ behaviours aren't covered by the automated tests):
      `checkout.session.async_payment_failed`, `checkout.session.expired`,
      `payment_intent.succeeded`, `payment_intent.canceled`,
      `refund.updated`, `refund.failed`, `charge.refunded`,
-     `charge.refund.updated`
+     `charge.refund.updated`, `charge.dispute.created`,
+     `charge.dispute.closed`
+   - The two `charge.dispute.*` events email `OPS_ALERT_EMAIL` when a buyer's
+     bank disputes a payment, with the date to answer by. Set that variable
+     first: without it a dispute is only logged.
    - The two `payment_intent.*` events are how the native app's checkouts
      (Stripe's PaymentSheet; `architecture.md`, "App checkout") are
      fulfilled: without them an app payment is taken but no tickets are
@@ -1455,6 +1486,15 @@ behaviours aren't covered by the automated tests):
      cancelled). Web checkouts' own payment intents also send these
      events; the webhook ignores them.
    - Its signing secret (`whsec_…`) → `STRIPE_WEBHOOK_SECRET`
+   - A second endpoint for hosts' accounts: the same URL, listening to
+     **Connected accounts** (not "Your account"), event `account.updated`
+     only. Its own signing secret → `STRIPE_CONNECT_WEBHOOK_SECRET`. It
+     keeps a host's payout status right when Stripe verifies or pauses
+     their account; without it the status is refreshed only when the host
+     opens Payouts. Set the variable and redeploy before adding the
+     endpoint, or its first deliveries are 400s (Stripe sends them again).
+     Listen to connected accounts only here: an event of your own account
+     arriving at this one is refused with a 500 and an email.
 
    For local testing: `stripe listen --forward-to localhost:3000/api/stripe/webhook`
    prints a temporary signing secret to use instead.
@@ -1514,7 +1554,9 @@ behaviours aren't covered by the automated tests):
      checklist", items 11–13.
 6. Repeat steps 2–5 in live mode when you're ready to take real money.
    Live mode uses different keys and a different webhook secret, and the
-   publishable key changes with the secret key.
+   publishable key changes with the secret key. Then delete the test-mode
+   webhook endpoint, or point it only at a site with its own database:
+   previews usually share the live one.
 
 **`charge.refunded` is required in both test and live mode.** Test-mode and
 live-mode endpoints are configured separately, so check the event list on
@@ -1529,14 +1571,16 @@ recorded in `private.payment_exceptions` and listed by
 ones): a refund Stripe reports `failed`, `canceled` or `requires_action`
 (`urgent` when its order was already voided: the buyer has neither tickets
 nor their money), a partial refund, an automatic refund the app couldn't
-request, or a payment whose amount or currency wasn't the order's
+request, a card dispute (`payment_dispute`: always `urgent`; it resolves
+itself if it's won), or a payment whose amount or currency wasn't the order's
 (`amount_mismatch`, below: always `urgent`; its payment is refunded
 automatically as it opens). Details include the order's total and its
 Support Sheltüh amount (`supportCents`), for splitting a refund. Each new one emails an ops alert to `OPS_ALERT_EMAIL` (at most 20 a
 day; unset: logged only). Nothing is restored or refunded again because of
 an exception: refund again in the Stripe dashboard if needed, then close it
 with `POST /api/admin/payment-exceptions/{exceptionId}/resolve {"note": "…"}`.
-A refund that later succeeds closes its exception by itself.
+Resolving a `manual_refund_required` one ends automatic refunds of that
+payment: any refund after that is yours to make in Stripe. A refund that later succeeds closes its exception by itself.
 
 **Refunding a paid order.** (Orders paid for delayed payouts are different: no transfer exists until the event has been over for 2 days, so "reverse transfer" and "refund application fee" are not available before that; see "Delayed payouts" below.) Refund it from the Stripe dashboard (Payments →
 the payment → Refund). **Only a full refund voids an order's tickets in the
@@ -1641,8 +1685,8 @@ exception). A refund made before the order's payment webhook was processed
 (only if that webhook failed and is waiting for Stripe's retry) is held
 until the payment arrives and judged by the same rule: in full, the order
 becomes `refunded` with no tickets ever issued; in part, the tickets are
-issued and the exception opened, exactly as if it had come after. Disputes aren't handled automatically
-(docs/architecture.md, "Refunds made in Stripe"). Partly refunded orders:
+issued and the exception opened, exactly as if it had come after. Disputes are emailed to you, never
+handled automatically (docs/architecture.md, "Payment checks and alerts"). Partly refunded orders:
 
 ```sql
 select id, total_cents, application_fee_cents, support_cents, amount_refunded_cents, created_at
@@ -1773,7 +1817,17 @@ Never pay by hand first and cancel afterwards: a transfer the job had already st
 
 The same applies to a **dispute** lost after the transfer: the platform bears the loss (these accounts' losses are the platform's), so reverse the transfer if you want the organiser to bear it, by the same steps. The transfer's row stays `sent` in the app either way. From the API, a reversal is `stripe.transfers.createReversal(transferId, {amount})`, but there is no button in the app for it: it is a deliberate owner action.
 
-**5. Before the transfer.** A refund of a delayed order that has not been transferred yet (whether made in the dashboard or by the app) simply comes out of the platform's balance; the app cancels the transfer (a full refund) or holds it (a partial one, until you decide: `release` it in the queue if the organiser should still be paid, `cancel` it if not). Don't tick "reverse transfer" or "refund application fee": there is nothing to reverse.
+**5. Before the transfer.** A refund of a delayed order that has not been transferred yet (whether made in the dashboard or by the app) simply comes out of the platform's balance; Don't tick "reverse transfer" or "refund application fee": there is nothing to reverse. What happens to the organiser's share:
+
+- **Full refund:** no transfer is made (one already waiting in the queue is cancelled; if its outcome is unknown, see 3b).
+- **Partial refund: the app never pays the organiser for that order**, however small the refund, so you pay what's still theirs by hand. `release` and `retry` don't work once anything has been refunded (409 `transfer_not_payable`), and no amount is suggested: work it out with the organiser. The `partial_refund` exception is your reminder, so leave it open until this is done:
+  1. Wait until the payout would have been due (2 days after the event ends), then look for the order in the queue (`/admin/payouts`).
+     - **It's there, held** (refunded after the job first picked it up): `cancel` it. The app asks Stripe first. If it finds the transfer was made after all, the row becomes **sent**: the organiser has been paid, so don't pay again, and go to step 4 instead.
+     - **It isn't there** (refunded before the job picked it up): there's nothing to cancel, and the job won't add it.
+  2. Pay the organiser's part as in "Paying one organiser by hand" above, steps 2 and 3, using the amount you worked out.
+  3. Resolve the exception with a note of the amount and the transfer.
+
+  The app doesn't record a payment made by hand. For an order that was never in the queue, the organiser's Payouts page keeps showing its whole share as waiting, and `owedToOrganisersCents` keeps counting it. After a `cancel`, neither shows it.
 
 **6. What the organiser's bank sees.** Stripe pays an organiser's bank on their own payout schedule after a transfer lands, usually 1 to 3 business days; the dashboard copy says so.
 

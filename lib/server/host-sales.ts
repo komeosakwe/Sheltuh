@@ -5,31 +5,40 @@ import type { OrderLineItem } from "./types";
 /**
  * Sale emails for hosts: the limits, and what the database steps are called
  * with (docs/architecture.md, "Sale emails";
- * supabase/migrations/20261227000000_host_sale_emails.sql). The email itself
- * is ./host-sale-email.ts; it's sent by the outbox (./email-outbox.ts).
+ * supabase/migrations/20261227000000_host_sale_emails.sql and
+ * 20261227000100_host_sales.sql). The email itself is ./host-sale-email.ts;
+ * it's sent by the outbox (./email-outbox.ts).
  */
 export const HOST_SALE_LIMITS = {
   /** An event's next sale email goes out no sooner than this after its last; the sales in between share it. */
   window: "30 minutes",
+  /** The same, for an event whose tickets are all free. */
+  freeWindow: "3 hours",
   /** Sale emails per event in any 24 hours. Past it, sales wait for one email when the oldest is a day old. */
   dailyPerEvent: 10,
+  /** Sale emails per host in 24 hours, across their events; also how many can be queued for one host at once. */
+  dailyPerHost: 30,
+  /** A sale older than this is never emailed: it would be old news (the Orders tab has it). */
+  maxAge: "48 hours",
 } as const;
 
-/** Sale emails sent a day, platform-wide: private.take_platform_rate_limit's bucket and cap. */
-export const HOST_SALE_EMAILS_DAILY = { bucket: "host_sale_emails_daily", limit: 300 } as const;
+/** Sale emails sent a day, platform-wide; `free`: how many of them may be about free bookings only. */
+export const HOST_SALE_EMAILS_DAILY = { all: 200, free: 100 } as const;
 
 /** Events a cron run queues a sale email for; the next run takes the rest. */
 export const HOST_SALE_EVENTS_PER_RUN = 200;
 
 /** private.queue_host_sale_emails, for up to `limit` events, or only the event of `orderId`. Throws if it fails. */
-export const QUEUE_HOST_SALES_SQL = `select private.queue_host_sale_emails($1, $2::interval, $3, $4) as queued`;
+export const QUEUE_HOST_SALES_SQL = `select private.queue_host_sale_emails($1, $2, $3::interval, $4::interval, $5, $6::interval, $7) as queued`;
 export function queueHostSalesParams(limit: number, orderId: string | null): unknown[] {
-  return [limit, HOST_SALE_LIMITS.window, HOST_SALE_LIMITS.dailyPerEvent, orderId];
+  const { dailyPerHost, window, freeWindow, dailyPerEvent, maxAge } = HOST_SALE_LIMITS;
+  return [limit, dailyPerHost, window, freeWindow, dailyPerEvent, maxAge, orderId];
 }
 
 /**
  * True when `err` is an undefined table / function / column error AND the
- * catalogue confirms the migration isn't applied (this code deployed first):
+ * catalogue confirms the migrations aren't applied (this code deployed first,
+ * or only the first of the two run):
  * then there are no sale emails and no setting, and nothing else changes.
  */
 export async function hostSalesSchemaMissing(db: Db, err: unknown): Promise<boolean> {

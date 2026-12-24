@@ -16,13 +16,25 @@ import type { SheltuhEvent } from "@/lib/types";
  * position is read from the data attributes on its container, and navigator.geolocation is a mock.
  */
 
+/** Each address the map writes (history.replaceState). */
 const replace = vi.fn();
+/** Navigating with the router: the map never does for its own address. */
+const navigate = vi.fn();
 let params = new URLSearchParams();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace, push: vi.fn() }),
+  useRouter: () => ({ replace: navigate, push: navigate }),
   usePathname: () => "/map",
   useSearchParams: () => params,
 }));
+
+const replaceState = window.history.replaceState.bind(window.history);
+beforeEach(() => {
+  replaceState(null, "", "/map");
+  vi.spyOn(window.history, "replaceState").mockImplementation((state, title, url) => {
+    replace(String(url));
+    replaceState(state, title, url);
+  });
+});
 
 let mockEvents: SheltuhEvent[] = [];
 vi.mock("@/lib/data", async (importOriginal) => {

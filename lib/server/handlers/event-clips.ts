@@ -51,6 +51,7 @@ import { requireAdmin, requireCaller, type Caller } from "../auth";
 import { ClipStorageError, SIGNED_UPLOAD_URL_LIFETIME_MS, type ClipStorage } from "../clip-storage";
 import { pgErrorCode, type Db } from "../db";
 import type { Deps } from "../deps";
+import { queryWithExtraPhotos } from "../event-extra-photos";
 import { createdPrivate, HttpError, okPrivate, type RateWindow, readJson, tooManyRequests, windowSeconds } from "../http";
 import { parseMessageText } from "../message-input";
 import { clipProblemMessage, sanitiseClip } from "../mp4";
@@ -210,7 +211,7 @@ async function organiserActor(req: Request, eventId: string, deps: Deps, lockedM
 
 async function findAdminEvent(db: Db, eventId: string): Promise<AdminEventRecord | undefined> {
   if (!isUuid(eventId)) return undefined;
-  const [row] = await db.query(`${ADMIN_EVENT_ONE_SELECT} where e.id = $1`, [eventId]);
+  const [row] = await queryWithExtraPhotos(db, `${ADMIN_EVENT_ONE_SELECT} where e.id = $1`, [eventId]);
   return row ? toAdminEvent(row) : undefined;
 }
 

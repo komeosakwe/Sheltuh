@@ -11,7 +11,7 @@ import {
   HOST_SALE_UNCERTAIN,
   mayHaveBeenDelivered,
 } from "@/lib/server/email-outbox";
-import { HOST_SALE_EMAILS_DAILY, HOST_SALE_LIMITS } from "@/lib/server/host-sales";
+import { HOST_SALE_EMAILS_DAILY, HOST_SALE_LIMITS, QUEUE_HOST_SALES_SQL, queueHostSalesParams } from "@/lib/server/host-sales";
 import type { Db } from "@/lib/server/db";
 import { adminSuspendOrganiser } from "@/lib/server/handlers/admin";
 import { runEmailOutboxCron } from "@/lib/server/handlers/email-outbox";
@@ -21,10 +21,11 @@ import { getSaleEmails, setSaleEmails, SALE_EMAILS_LIMIT } from "@/lib/server/ha
 import type { EventRecord } from "@/lib/server/types";
 import { CRON_SECRET, embeddedSession, sessionAmount, SITE_URL, stripeWebhookRequest, TestApi } from "./helpers/api";
 import { approvedOrganiser, enablePayouts, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
-import { createTestDb } from "./helpers/test-db";
+import { seatedEvent } from "./helpers/seating";
+import { createTestDb, setupSql } from "./helpers/test-db";
 
 // Sale emails for hosts: docs/architecture.md, "Sale emails";
-// supabase/migrations/20261227000000_host_sale_emails.sql; lib/server/host-sales.ts;
+// supabase/migrations/20261227000000_host_sale_emails.sql and 20261227000100_host_sales.sql; lib/server/host-sales.ts;
 // lib/server/host-sale-email.ts; lib/server/email-outbox.ts (deliverHostSaleEmail, sendOrderEmailsSoon).
 
 const BUYER = "very.secret.buyer@example.com";
@@ -102,18 +103,19 @@ const webhook = async (orderId: string, paymentIntent: string) =>
   });
 
 /** `n` orders becoming paid at once, straight in the database (the trigger's path; no ticket emails). */
-async function sell(n: number, of: { eventId: string; organiserId: string } = event): Promise<string[]> {
+async function sell(n: number, of: { eventId: string; organiserId: string } = event, priceCents = 3000): Promise<string[]> {
   const rows = await api.db.query<{ id: string }>(
     `insert into public.orders (id, event_id, organiser_id, event_title, buyer_email, line_items,
        subtotal_cents, buyer_fee_cents, total_cents, application_fee_cents, status)
      select 'ord_' || replace(gen_random_uuid()::text, '-', ''), $1, $2, 'Test event', $3,
-            '[{"ticketTypeId":"ga","ticketTypeName":"General admission","unitPriceCents":3000,"feePolicy":"buyer-pays","quantity":1}]'::jsonb,
-            3000, 230, 3230, 230, 'pending'
+            jsonb_build_array(jsonb_build_object('ticketTypeId', 'ga', 'ticketTypeName', 'General admission', 'unitPriceCents', $5::int,
+                                                 'feePolicy', 'buyer-pays', 'quantity', 1)),
+            $5::int, $6::int, $5::int + $6::int, $6::int, 'pending'
        from generate_series(1, $4::int) returning id`,
-    [of.eventId, of.organiserId, BUYER, n],
+    [of.eventId, of.organiserId, BUYER, n, priceCents, priceCents === 0 ? 0 : 230],
   );
   const ids = rows.map((r) => r.id);
-  for (const id of ids) await api.db.query(`update public.orders set status = 'paid' where id = $1`, [id]);
+  await api.db.query(`update public.orders set status = 'paid' where id = any($1::text[])`, [ids]);
   return ids;
 }
 
@@ -138,6 +140,23 @@ const later = (interval: string) =>
             lease_expires_at = lease_expires_at - $1::interval where kind = 'host_sale'`,
     [interval],
   );
+
+const queue = () => api.db.query(QUEUE_HOST_SALES_SQL, queueHostSalesParams(50, null));
+/** Makes the sales recorded so far `interval` older. */
+const age = (interval: string) => api.db.query(`update private.host_sales set sold_at = sold_at - $1::interval`, [interval]);
+const hits = async (bucket: string) =>
+  (
+    await api.db.query<{ hits: number }>(
+      `select hits from private.platform_rate_limits where bucket = $1 union all select hits from private.rate_limits where bucket = $1`,
+      [bucket],
+    )
+  )[0]?.hits;
+const FREE = [{ id: "ga", name: "Entry", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 40 }];
+
+/** `n` confirmed free bookings, straight in the database. */
+async function bookFree(n: number, of: { eventId: string; organiserId: string }) {
+  for (const id of await sell(n, of, 0)) expect(id).toMatch(/^ord_/);
+}
 
 describe("every way an order is fulfilled", () => {
   it("a card payment (webhook): the buyer's ticket first, then the host is told, straight after the response", async () => {
@@ -352,23 +371,220 @@ describe("grouping and the ceiling", () => {
 
   it("past the platform's daily allowance the email waits an hour, without using an attempt", async () => {
     vi.spyOn(console, "info").mockImplementation(() => {});
-    await api.db.query(`insert into private.platform_rate_limits (bucket, window_started_at, hits) values ($1, now(), $2)`, [
-      HOST_SALE_EMAILS_DAILY.bucket,
-      HOST_SALE_EMAILS_DAILY.limit,
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await api.db.query(`insert into private.platform_rate_limits (bucket, window_started_at, hits) values ('host_sale_emails_daily', now(), $1)`, [
+      HOST_SALE_EMAILS_DAILY.all,
     ]);
+    const second = await publish({ title: "Second Room", ticketTypes: TICKETS });
     await sell(1);
     await cron();
+    await sell(1, second);
+    await cron();
+    await api.runDeferred();
     expect(toHost()).toHaveLength(0);
-    expect(await jobs()).toMatchObject([{ status: "pending", attempts: 0 }]);
+    expect(await jobs()).toMatchObject([{ status: "pending", attempts: 0 }, { status: "pending", attempts: 0 }]);
+    // The host's own allowance isn't used by an email that didn't go.
+    expect(await hits("host_sale_emails")).toBeUndefined();
+    // The admins hear once a day, not once a job.
+    const alerts = api.sendEmail.mock.calls.map(([m]) => m);
+    expect(alerts.map((m) => m.subject)).toEqual(["Sheltüh ops alert: Hosts' sale emails are on hold"]);
+    expect(alerts[0].text).toContain("sent its 200 sale emails for the day");
+    await api.db.query(`delete from private.email_outbox where host_sale_event_id = $1`, [second.eventId]);
     await api.db.query(`delete from private.platform_rate_limits`);
     await sell(1);
     await later("61 minutes");
     await cron();
     expect(toHost().map((m) => m.subject)).toEqual(["2 tickets sold: Neon Static"]);
   });
+
+  it("an event whose tickets are all free waits three hours between emails, not 30 minutes", async () => {
+    const free = await publish({ title: "Free Night", ticketTypes: FREE });
+    await bookFree(1, free);
+    await cron();
+    expect(toHost()).toHaveLength(1);
+    await bookFree(4, free);
+    await cron();
+    await later("31 minutes");
+    await cron();
+    expect(toHost()).toHaveLength(1);
+    await later("150 minutes");
+    await cron();
+    expect(toHost().map((m) => m.subject)).toEqual(["1 free ticket booked: Free Night", "4 free tickets booked: Free Night"]);
+  });
+
+  it("a sale more than 48 hours old is never emailed, whether nothing queued it or its job waited too long", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    // Recorded while the app that emails them wasn't live (the migration ran early, or the app was rolled back).
+    await sell(3);
+    await age("49 hours");
+    await cron();
+    expect(await jobs()).toEqual([]);
+    // With a newer one, only that.
+    await sell(1);
+    await cron();
+    expect(toHost().map((m) => m.subject)).toEqual(["1 ticket sold: Neon Static"]);
+    // Queued, tried once, and held up past the two days.
+    await later("31 minutes");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await sell(2);
+    api.sendEmail.mockRejectedValueOnce(new Error("451 later"));
+    await cron();
+    await age("49 hours");
+    await later("1 hour");
+    await cron();
+    expect(toHost()).toHaveLength(2); // the first, and the refused try
+    expect((await jobs()).at(-1)).toMatchObject({ status: "failed", last_error: "no sale left to report: refunded, or too old" });
+  });
+
+  it("totals past an integer are written out in full", async () => {
+    await api.db.query(`update public.ticket_types set quantity_available = 2000000000 where event_id = $1`, [event.eventId]);
+    await sell(1);
+    await cron();
+    expect(toHost()[0].text).toContain("Tickets sold so far: 0 of 4,000,000,000");
+  });
+});
+
+describe("one host's bookings don't hold up another's", () => {
+  /** `n` more published events of the host's, copied in the database, each with one booking. */
+  async function busyHost(n: number, priceCents: number) {
+    const copies = await api.db.query<{ id: string }>(
+      `insert into public.events
+       select (jsonb_populate_record(e, jsonb_build_object('id', gen_random_uuid(), 'slug', e.slug || '-' || n, 'is_free', $3::boolean))).*
+         from public.events e, generate_series(1, $2::int) n where e.id = $1 returning id::text as id`,
+      [event.eventId, n, priceCents === 0],
+    );
+    await api.db.query(`delete from private.email_outbox`);
+    for (const { id } of copies) await sell(1, { eventId: id, organiserId: host.organiserId }, priceCents);
+  }
+
+  it("a paid sale goes out at once, and in the first cron run, past a host with 40 busy free events", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const other = await approvedOrganiser(api, admin, { displayName: "Quiet Host" }, { saleEmails: true });
+    const quiet = await publish({ title: "Quiet Night", ticketTypes: TICKETS }, other);
+    const quieter = await publish({ title: "Quieter Night", ticketTypes: TICKETS }, other);
+    await api.db.query(`update public.organisers set stripe_account_id = 'acct_quiet', payouts_enabled = true where id = $1`, [other.organiserId]);
+    const toOther = () => api.sendEmail.mock.calls.map(([m]) => m).filter((m) => m.to === other.email).map((m) => m.subject);
+    await busyHost(40, 0);
+    await queue();
+    // At most 30 of theirs are queued at once.
+    expect(await jobs()).toHaveLength(HOST_SALE_LIMITS.dailyPerHost);
+
+    // Straight after the response: that event's own email, not the oldest of the 30 due.
+    event = quiet;
+    await pay();
+    await api.runDeferred();
+    expect(api.sendEmail.mock.calls.map(([m]) => m.to)).toEqual([BUYER, other.email]);
+
+    // Found by the cron run, together with the busy host's: the hosts take turns.
+    await api.db.query(`delete from private.email_outbox where kind = 'host_sale' and status = 'pending'`);
+    await sell(1, quieter);
+    await cron();
+    expect(toOther()).toEqual(["1 ticket sold: Quiet Night", "1 ticket sold: Quieter Night"]);
+    expect(toHost().length).toBe(HOST_SALE_DRAIN_MAX_JOBS - 1);
+
+    // Their day's 30, and no more: the rest wait without using an attempt.
+    for (let i = 0; i < 4; i++) await cron();
+    expect(toHost()).toHaveLength(HOST_SALE_LIMITS.dailyPerHost);
+    const waiting = (await jobs()).filter((j) => j.status === "pending");
+    expect(waiting).toHaveLength(10);
+    expect(waiting.every((j) => j.attempts === 0 && j.secs > 3500)).toBe(true);
+    expect(await hits("host_sale_emails_daily")).toBe(32);
+  });
+
+  it("free bookings leave room in the day's allowance for paid sales", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    await api.db.query(
+      `insert into private.platform_rate_limits (bucket, window_started_at, hits) values ('host_sale_free_emails_daily', now(), $1), ('host_sale_emails_daily', now(), $1)`,
+      [HOST_SALE_EMAILS_DAILY.free],
+    );
+    const free = await publish({ title: "Free Night", ticketTypes: FREE });
+    await bookFree(1, free);
+    await sell(1);
+    await cron();
+    expect(toHost().map((m) => m.subject)).toEqual(["1 ticket sold: Neon Static"]);
+    expect((await jobs()).map((j) => j.status).sort()).toEqual(["pending", "sent"]);
+  });
+});
+
+describe("kinds of order", () => {
+  it("a group ticket with Support Sheltüh: the people it admits, and never the support", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPPORT_SHELTUH", "1");
+    vi.stubEnv("NEXT_PUBLIC_GROUP_TICKETS", "1");
+    try {
+      event = await publish({
+        title: "Table Night",
+        ticketTypes: [{ id: "grp", name: "Table", priceCents: 12000, feePolicy: "organiser-absorbs", quantityAvailable: 12, admits: 4 }],
+      });
+      const res = await api.call(createCheckout, {
+        params: { eventId: event.eventId },
+        body: { lineItems: [{ ticketTypeId: "grp", quantity: 2 }], supportCents: 500, buyerEmail: BUYER, buyerName: BUYER_NAME },
+      });
+      expect(res.status).toBe(201);
+      const orderId = api.stripe.checkout.sessions.create.mock.calls.at(-1)![0].client_reference_id as string;
+      await api.send(stripeWebhook, await webhook(orderId, "pi_group"));
+      await api.runDeferred();
+      const [order] = await api.db.query<{ total: number; support: number; fee: number }>(
+        `select total_cents as total, support_cents as support, application_fee_cents as fee from public.orders where id = $1`,
+        [orderId],
+      );
+      expect([order.total, order.support]).toEqual([24500, 500]);
+      const [mail] = toHost();
+      expect(mail.subject).toBe("8 tickets sold: Table Night");
+      expect(mail.text).toContain("2 × Table (8 tickets): A$240.00");
+      expect(mail.text).toContain(`Your share, after fees: A$${((24000 - order.fee) / 100).toFixed(2)}`);
+      expect(mail.text).toContain("Tickets sold so far: 8 of 12");
+      expect(mail.text + mail.html).not.toMatch(/support sheltüh|A\$5\.00|A\$245/i);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("a seated checkout: by ticket type, without the seats", async () => {
+    const seated = await seatedEvent(api, host, admin);
+    event = seated.event;
+    await api.runDeferred();
+    await api.db.query(`delete from private.email_outbox`);
+    api.sendEmail.mockClear();
+    const res = await api.call(createCheckout, {
+      params: { eventId: event.eventId },
+      body: { seats: { mapVersion: seated.map.version, seatIds: ["A1", "A2"] }, buyerEmail: BUYER, buyerName: BUYER_NAME },
+    });
+    expect(res.status).toBe(201);
+    const [{ id: orderId }] = await api.db.query<{ id: string }>(`select id from public.orders where event_id = $1`, [event.eventId]);
+    await api.send(stripeWebhook, await webhook(orderId, "pi_seated"));
+    await api.runDeferred();
+    const [mail] = toHost();
+    expect(mail.subject).toMatch(/^2 tickets sold: /);
+    const { sold, available } = (
+      await api.db.query<{ sold: number; available: number }>(
+        `select sum(quantity_sold)::int as sold, sum(quantity_available)::int as available from public.ticket_types where event_id = $1`,
+        [event.eventId],
+      )
+    )[0];
+    expect(sold).toBe(2);
+    expect(mail.text).toContain(`Tickets sold so far: 2 of ${available}`);
+    expect(mail.text).not.toMatch(/\bA1\b|\bA2\b/);
+  });
 });
 
 describe("tickets and the other emails go first", () => {
+  it("a cron run sends the buyers' reminders before any sale email", async () => {
+    const [orderId] = await sell(1);
+    await cron();
+    api.sendEmail.mockClear();
+    await sell(1);
+    await later("31 minutes");
+    await api.db.query(
+      `with r as (insert into private.event_reminders (event_id, order_id, recipient_hash)
+                  select event_id, id, private.email_recipient_hash(buyer_email) from public.orders where id = $1 returning id)
+       insert into private.email_outbox (kind, reminder_id) select 'event_reminder', id from r`,
+      [orderId],
+    );
+    await api.db.query(`update public.events set starts_at = now() + interval '20 hours', ends_at = now() + interval '23 hours' where id = $1`, [event.eventId]);
+    await cron();
+    expect(api.sendEmail.mock.calls.map(([m]) => m.to)).toEqual([BUYER, host.email]);
+  });
+
   it("a cron run sends every ticket email before any sale email, and a bounded number of those", async () => {
     await pay();
     await pay();
@@ -394,7 +610,7 @@ describe("tickets and the other emails go first", () => {
 
   it("a lease without a kind never takes a sale job (a previous release can't send one)", async () => {
     await sell(1);
-    await api.db.query(`select private.queue_host_sale_emails(10, '30 minutes', 10)`);
+    await queue();
     const leased = await api.db.query(`select * from private.lease_outbox_jobs(10, '2 minutes', 6)`);
     expect(leased).toEqual([]);
   });
@@ -442,7 +658,7 @@ describe("refunds", () => {
     await later("1 day");
     await cron();
     expect(toHost()).toHaveLength(0);
-    expect(await jobs()).toMatchObject([{ status: "failed", last_error: "the orders were refunded first" }]);
+    expect(await jobs()).toMatchObject([{ status: "failed", last_error: "no sale left to report: refunded, or too old" }]);
   });
 
   it("a refund landing while the email is being built holds it back, then it goes without that sale", async () => {
@@ -515,10 +731,26 @@ describe("the off switch", () => {
     expect(toHost().map((m) => m.subject)).toEqual(["2 tickets sold: Neon Static"]);
   });
 
+  it("off and on again before a retry: what was waiting is still never sent", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    api.sendEmail.mockRejectedValueOnce(new Error("451 later"));
+    await sell(2);
+    await cron();
+    await set(false);
+    await set(true);
+    await later("1 hour");
+    await cron();
+    expect(api.sendEmail).toHaveBeenCalledTimes(1);
+    await sell(1);
+    await cron();
+    expect(toHost().at(-1)!.subject).toBe("1 ticket sold: Neon Static");
+  });
+
   it("turning it off stops an email already waiting, for good", async () => {
     vi.spyOn(console, "info").mockImplementation(() => {});
     await sell(1);
-    await api.db.query(`select private.queue_host_sale_emails(10, '30 minutes', 10)`);
+    await queue();
     await set(false);
     await cron();
     await set(true);
@@ -613,20 +845,38 @@ describe("retries and leases: at most once per sale", () => {
     expect(await jobs()).toMatchObject([{ status: "sent", attempts: 2, last_error: null }]);
   });
 
-  it("gives up after the sixth refusal; later sales still get their own email", async () => {
+  it("gives up after the sixth refusal, without a new try of its own; the next sale's email covers those sales too", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     api.sendEmail.mockRejectedValue(new Error("550 no"));
-    await sell(1);
-    for (let i = 0; i < 7; i++) {
+    await sell(2);
+    for (let i = 0; i < 8; i++) {
       await cron();
       await later("8 hours");
     }
     expect(api.sendEmail).toHaveBeenCalledTimes(6);
     expect(await jobs()).toMatchObject([{ status: "failed", attempts: 6 }]);
     api.sendEmail.mockResolvedValue(undefined);
-    await sell(2);
     await cron();
-    expect(toHost().at(-1)!.subject).toBe("2 tickets sold: Neon Static");
+    expect(await jobs()).toHaveLength(1);
+    await sell(1);
+    await cron();
+    expect(toHost().at(-1)!.subject).toBe("3 tickets sold: Neon Static");
+    await later("1 day");
+    await cron();
+    expect(api.sendEmail).toHaveBeenCalledTimes(7);
+  });
+
+  it("an uncertain last attempt keeps its sales out of the next email", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    await sell(2);
+    await queue();
+    await api.db.query(`update private.email_outbox set attempts = 5 where kind = 'host_sale'`);
+    api.sendEmail.mockRejectedValueOnce(Object.assign(new Error("Timeout"), { code: "ETIMEDOUT", command: "CONN" }));
+    await cron();
+    await sell(1);
+    await cron();
+    expect(toHost().map((m) => m.subject)).toEqual(["2 tickets sold: Neon Static", "1 ticket sold: Neon Static"]);
   });
 
   it("a worker that dies after calling the mail server: the sale isn't sent again", async () => {
@@ -668,16 +918,16 @@ describe("retries and leases: at most once per sale", () => {
 
   it("a worker whose lease ran out can't claim or start a send", async () => {
     await sell(1);
-    await api.db.query(`select private.queue_host_sale_emails(10, '30 minutes', 10)`);
+    await queue();
     const [job] = await api.db.query<{ job_id: string; job_lease_token: string }>(
       `select job_id::text, job_lease_token::text from private.lease_outbox_jobs(1, '2 minutes', 6, null, 'host_sale')`,
     );
     const call = async (sql: string, params: unknown[]) => Object.values((await api.db.query<Record<string, unknown>>(sql, params))[0])[0];
     const mine = [job.job_id, job.job_lease_token];
-    expect(await call(`select private.claim_host_sales($1::bigint, $2::uuid)`, mine)).toBe("claimed");
+    expect(await call(`select private.claim_host_sales($1::bigint, $2::uuid, '48 hours')`, mine)).toBe("claimed");
     expect(await call(`select private.start_host_sale_email($1::bigint, $2::uuid, 5)`, mine)).toBe(false); // not the count it built
     await later("3 minutes");
-    expect(await call(`select private.claim_host_sales($1::bigint, $2::uuid)`, mine)).toBe("lease_lost");
+    expect(await call(`select private.claim_host_sales($1::bigint, $2::uuid, '48 hours')`, mine)).toBe("lease_lost");
     expect(await call(`select private.start_host_sale_email($1::bigint, $2::uuid, 1)`, mine)).toBe(false);
   });
 
@@ -699,7 +949,7 @@ describe("retries and leases: at most once per sale", () => {
 });
 
 /** An SMTP server that takes the message, then does `end` instead of (or as) its final answer. */
-async function smtpServer(end: "drop" | "refuse" | "accept"): Promise<{ server: Server; port: number; received: () => number }> {
+async function smtpServer(end: "drop" | "refuse" | "accept" | "drop at AUTH" | "drop at RCPT" | "drop at DATA"): Promise<{ server: Server; port: number; received: () => number }> {
   let received = 0;
   const server = createServer((socket) => {
     let inData = false;
@@ -713,7 +963,8 @@ async function smtpServer(end: "drop" | "refuse" | "accept"): Promise<{ server: 
         received += 1;
         if (end === "drop") socket.destroy();
         else socket.write(end === "refuse" ? "451 try later\r\n" : "250 ok\r\n");
-      } else if (/^EHLO/i.test(text)) socket.write("250-test\r\n250 AUTH PLAIN\r\n");
+      } else if (end.startsWith("drop at ") && text.toUpperCase().startsWith(end.slice(8))) socket.destroy();
+      else if (/^EHLO/i.test(text)) socket.write("250-test\r\n250 AUTH PLAIN\r\n");
       else if (/^AUTH/i.test(text)) socket.write("235 ok\r\n");
       else if (/^DATA/i.test(text)) {
         inData = true;
@@ -751,6 +1002,19 @@ describe("a send that may have been delivered (real nodemailer, a local server)"
     expect(mayHaveBeenDelivered(nobody)).toBe(false);
   });
 
+  it("a drop before the message was handed over doesn't count; from DATA on, it does", async () => {
+    for (const [stage, uncertain] of [["drop at AUTH", false], ["drop at RCPT", false], ["drop at DATA", true]] as const) {
+      const { server, port, received } = await smtpServer(stage);
+      try {
+        const err = await errorOf(port);
+        expect(err).toBeInstanceOf(Error);
+        expect([stage, mayHaveBeenDelivered(err), received()]).toEqual([stage, uncertain, 0]);
+      } finally {
+        server.close();
+      }
+    }
+  });
+
   it("isn't sent again", async () => {
     vi.spyOn(console, "info").mockImplementation(() => {});
     api.sendEmail.mockRejectedValueOnce(Object.assign(new Error("Connection closed unexpectedly"), { code: "ECONNECTION", command: "CONN" }));
@@ -763,16 +1027,25 @@ describe("a send that may have been delivered (real nodemailer, a local server)"
   });
 });
 
-describe("the database without the migration (the code deployed first)", () => {
-  it("payments, tickets, the cron run and the setting all work, with no sale emails", { timeout: 120_000 }, async () => {
-    const dir = path.resolve(import.meta.dirname, "../../supabase");
+const MIGRATIONS = path.resolve(import.meta.dirname, "../../supabase/migrations");
+const migration = (file: string) => readFileSync(path.join(MIGRATIONS, file), "utf8");
+const OUTBOX_FILE = "20261227000000_host_sale_emails.sql";
+const SALES_FILE = "20261227000100_host_sales.sql";
+/** Everything a database has just before these two files. */
+const setupBefore = () => {
+  const [stubs] = setupSql();
+  return [stubs, ...readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql") && f < OUTBOX_FILE).sort().map(migration)];
+};
+
+describe("the database without the migrations (the code deployed first)", () => {
+  it.each([
+    ["neither file", false],
+    ["only the first", true],
+  ])("%s: payments, tickets, the cron run and the setting all work, with no sale emails", { timeout: 120_000 }, async (_, first) => {
     const pg = new PGlite();
-    await pg.exec(readFileSync(path.join(dir, "test/supabase-stubs.sql"), "utf8"));
-    const files = readdirSync(path.join(dir, "migrations")).filter((f) => f.endsWith(".sql")).sort();
-    const mine = files.filter((f) => f.startsWith("20261227000000"));
-    for (const f of files.filter((f) => !mine.includes(f))) await pg.exec(readFileSync(path.join(dir, "migrations", f), "utf8"));
+    for (const sql of setupBefore()) await pg.exec(sql);
+    if (first) await pg.exec(migration(OUTBOX_FILE));
     const before = api;
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       api = new TestApi({ query: async <T,>(text: string, params: unknown[] = []) => (await pg.query(text, params)).rows as T[] });
@@ -786,13 +1059,13 @@ describe("the database without the migration (the code deployed first)", () => {
       expect((await cron()).status).toBe(200);
       expect((await cron()).status).toBe(200);
       expect(api.sendEmail.mock.calls.map(([m]) => m.to)).toEqual([BUYER]);
-      expect(warn.mock.calls.flat().filter((w) => String(w).includes("20261227000000_host_sale_emails.sql"))).toHaveLength(1);
       expect(error).not.toHaveBeenCalled();
       expect((await api.call(getSaleEmails, { token: host.token })).body).toEqual({ available: false, enabled: false });
       expect((await api.call(setSaleEmails, { token: host.token, method: "PUT", body: { enabled: false } })).status).toBe(503);
 
       // Applied by hand afterwards: the old sale stays unreported, the next one is.
-      await pg.exec(readFileSync(path.join(dir, "migrations", mine[0]), "utf8"));
+      if (!first) await pg.exec(migration(OUTBOX_FILE));
+      await pg.exec(migration(SALES_FILE));
       await cron();
       expect(toHost()).toHaveLength(0);
       const next = await pay([{ ticketTypeId: "ga", quantity: 2 }]);
@@ -807,19 +1080,17 @@ describe("the database without the migration (the code deployed first)", () => {
     }
   });
 
-  it("another kind added to the outbox first keeps working after this migration", { timeout: 120_000 }, async () => {
-    const dir = path.resolve(import.meta.dirname, "../../supabase");
+  it("the second file refuses to run without the first; another kind added to the outbox before them keeps working", { timeout: 120_000 }, async () => {
     const pg = new PGlite();
-    await pg.exec(readFileSync(path.join(dir, "test/supabase-stubs.sql"), "utf8"));
-    const files = readdirSync(path.join(dir, "migrations")).filter((f) => f.endsWith(".sql")).sort();
-    const sql = (f: string) => readFileSync(path.join(dir, "migrations", f), "utf8");
-    for (const f of files.filter((f) => f < "20261227000000")) await pg.exec(sql(f));
+    for (const sql of setupBefore()) await pg.exec(sql);
+    await expect(pg.exec(migration(SALES_FILE))).rejects.toThrow("Run 20261227000000_host_sale_emails.sql first.");
     await pg.exec(`alter table private.email_outbox add column other_key text,
       drop constraint email_outbox_kind_check, add constraint email_outbox_kind_check check (kind in ('ticket_email', 'other')),
       drop constraint email_outbox_kind_key, add constraint email_outbox_kind_key check (
         case kind when 'other' then other_key is not null else other_key is null and order_id is not null end);
       insert into private.email_outbox (kind, other_key) values ('other', 'x')`);
-    await pg.exec(sql(files.find((f) => f.startsWith("20261227000000"))!));
+    await pg.exec(migration(OUTBOX_FILE));
+    await pg.exec(migration(SALES_FILE));
     await pg.exec(`insert into private.email_outbox (kind, other_key) values ('other', 'y')`);
     await expect(pg.exec(`insert into private.email_outbox (kind) values ('other')`)).rejects.toThrow(/email_outbox_kind_key/);
     await pg.close();
@@ -863,9 +1134,62 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("at once (real Postgres only)", 
     }
   });
 
+  it("the migrations against live traffic: no deadlock with a worker or a payment, and a lock timeout changes nothing", { timeout: 120_000 }, async () => {
+    const name = `sheltuh_test_${crypto.randomUUID().replace(/-/g, "")}`;
+    const server = postgres(serverUrl as string, { max: 1, onnotice: () => {} });
+    await server.unsafe(`create database ${name}`);
+    const url = new URL(serverUrl as string);
+    url.pathname = `/${name}`;
+    const [runner, traffic] = [1, 2].map(() => postgres(url.toString(), { max: 1, onnotice: () => {} }));
+    try {
+      for (const sql of setupBefore()) await runner.unsafe(sql);
+      const waitForLock = async () => {
+        for (;;) {
+          const [{ n }] = await server`select count(*)::int as n from pg_stat_activity where datname = ${name} and wait_event_type = 'Lock'`;
+          if (n > 0) return;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      };
+      for (const file of [OUTBOX_FILE, SALES_FILE]) {
+        // As finish_email_job and fulfil_order write them: the outbox, then the orders, with the migration arriving in between.
+        let running: Promise<unknown> = Promise.resolve();
+        await traffic.begin(async (tx) => {
+          await tx`update private.email_outbox set last_error = null`;
+          const wanted = file === OUTBOX_FILE ? waitForLock() : new Promise((resolve) => setTimeout(resolve, 200));
+          running = runner.unsafe(migration(file).replace("lock_timeout = '5s'", "lock_timeout = '300ms'"));
+          running.catch(() => {});
+          await wanted;
+          // Not held up by the migration (else each would wait for the other: a deadlock).
+          if (file === OUTBOX_FILE) await tx`set local lock_timeout = '100ms'`;
+          await tx`update public.orders set tickets_emailed_at = now() where false`;
+          if (file === SALES_FILE) return;
+          await expect(running).rejects.toMatchObject({ code: "55P03" });
+        });
+        // Timed out while the other held it: nothing was changed, so it runs again as it is.
+        if (file === OUTBOX_FILE) running = runner.unsafe(migration(file));
+        await running;
+      }
+      // The orders held by a payment: the second file times out, changes nothing, and runs again.
+      await runner.unsafe(`drop trigger orders_host_sale on public.orders; drop table private.host_sales, private.host_sale_email_opt_outs;
+        do $$ declare f record; begin
+          for f in select oid::regprocedure as sig from pg_proc where pronamespace = 'private'::regnamespace and proname like '%host_sale%' loop
+            execute 'drop function ' || f.sig; end loop; end $$`);
+      await traffic.begin(async (tx) => {
+        await tx`update public.orders set tickets_emailed_at = now() where false`;
+        await expect(runner.unsafe(migration(SALES_FILE).replace("lock_timeout = '5s'", "lock_timeout = '300ms'"))).rejects.toMatchObject({ code: "55P03" });
+      });
+      expect((await runner`select to_regclass('private.host_sales') as t, to_regclass('private.host_sale_email_opt_outs') as o`)[0]).toEqual({ t: null, o: null });
+      await runner.unsafe(migration(SALES_FILE));
+    } finally {
+      await Promise.all([runner.end(), traffic.end()]);
+      await server.unsafe(`drop database if exists ${name} with (force)`);
+      await server.end();
+    }
+  });
+
   it("a payment isn't held up while a worker holds the event's sale job, or the host changes the setting", async () => {
     await sell(1);
-    await api.db.query(`select private.queue_host_sale_emails(10, '30 minutes', 10)`);
+    await queue();
     const holder = postgres(serverUrl as string, { max: 1, onnotice: () => {} });
     const payer = postgres(serverUrl as string, { max: 1, onnotice: () => {} });
     try {
@@ -887,7 +1211,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("at once (real Postgres only)", 
 describe("drainEmailOutbox by kind", () => {
   it("sends only sale emails when asked for that kind", async () => {
     await pay();
-    await api.db.query(`select private.queue_host_sale_emails(10, '30 minutes', 10)`);
+    await queue();
     expect(await drainEmailOutbox(api.deps, { kind: "host_sale" })).toMatchObject({ claimed: 1, sent: 1 });
     expect(api.sendEmail.mock.calls.map(([m]) => m.to)).toEqual([host.email]);
   });

@@ -54,7 +54,7 @@ const a1 = () => buildOrganiserWelcomeEmail({ to: "org@example.com", firstName: 
 const a2 = () => buildOrganiserWelcomeEmail({ to: "org@example.com", firstName: "Sam", status: "approved", siteUrl: SITE });
 const a3 = () => buildOrganiserNextStepsEmail({ to: "org@example.com", siteUrl: SITE });
 const a4 = () => buildOrganiserBeyondTicketsEmail({ to: "org@example.com", firstName: "Sam", siteUrl: SITE });
-const a5 = (conversion: number | null = 0.0871) =>
+const a5 = (conversion: number | null = 0.0871, checkedIn = 45) =>
   buildOrganiserAfterEventEmail({
     to: "org@example.com",
     firstName: "Sam",
@@ -65,7 +65,7 @@ const a5 = (conversion: number | null = 0.0871) =>
       pageViews: 1595,
       ticketsSold: 64,
       orderConversion: conversion,
-      checkedIn: 45,
+      checkedIn,
     },
   });
 const b1 = () =>
@@ -297,6 +297,12 @@ describe("A5 after your event (built, not sent yet)", () => {
     expect(text).toContain("Page views: 1,595\nTickets sold: 64\nOrder conversion: 8.7%\nChecked in: 45");
     expect(text).not.toContain("View full report");
     expect(visible(a5(null).html)).toContain("– Order conversion");
+  });
+
+  it("nothing scanned at the door is Not scanned, never 0 checked in", () => {
+    const { html, text } = a5(0.0871, 0);
+    expect(visible(html)).toContain("– Not scanned");
+    expect(text).not.toContain("Checked in");
   });
 
   it("the payout step says when the money arrives, in the dashboard's words (Latte's timing placeholder, confirmed)", () => {

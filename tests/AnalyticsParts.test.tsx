@@ -87,7 +87,7 @@ describe("StatGrid", () => {
     expect(screen.getByText("Up 12% vs previous 30 days")).toBeInTheDocument();
     expect(terms[2].parentElement).toHaveClass("col-span-2");
     expect(screen.getByText("How these are worked out")).toBeInTheDocument();
-    expect(screen.getByText(/Gross minus fees\. This is what Stripe pays out to you/)).toBeInTheDocument();
+    expect(screen.getByText(/^Gross minus fees: your share\./)).toBeInTheDocument();
   });
 });
 

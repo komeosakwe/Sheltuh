@@ -1,4 +1,5 @@
 import { requireCaller } from "../auth";
+import type { Deps } from "../deps";
 import { HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { claimedVersions } from "../if-none-match";
 import { isUuid } from "../pagination";
@@ -179,15 +180,42 @@ export const deleteEventImage: Handler<{ eventId: string }> = async (req, { even
  * Revalidation is cheap either way: the ETag gets a 304 without the bytes.
  */
 export const EVENT_IMAGE_CACHE = "public, max-age=3600, s-maxage=3600";
+/** A 304 for a copy the browser already holds under another `v`: the browser's only, never shared. */
 export const EVENT_IMAGE_UNVERSIONED_CACHE = "private, max-age=3600";
+/** The redirect from another `v`, or none, to the current one: never cached itself (the version moves). */
+export const EVENT_IMAGE_REDIRECT_CACHE = "no-store";
 
 function imageEtag(version: string): string {
   return `"${version}"`;
 }
 
 /**
- * GET /api/events/[eventId]/image?v= — public for published events (shared
- * at the CDN only at the current version: EVENT_IMAGE_CACHE). For anything
+ * Who may read a photo of an event that isn't published: its organiser or an
+ * admin. The same 404 whether the event doesn't exist or you just aren't
+ * allowed to see it: an anonymous caller mustn't learn that an unpublished
+ * image exists. Shared with the extra photos (event-extra-photos.ts).
+ */
+export async function requireUnpublishedImageAccess(
+  req: Request,
+  { db, verifyAccessToken }: Pick<Deps, "db" | "verifyAccessToken">,
+  organiserId: string,
+): Promise<void> {
+  let caller;
+  try {
+    caller = await requireCaller(req, verifyAccessToken);
+  } catch (err) {
+    if (err instanceof HttpError && err.statusCode === 401) throw new HttpError(404, "Image not found.");
+    throw err;
+  }
+  const organiser = caller.isAdmin ? undefined : await findOrganiserByOwner(db, caller.userId);
+  if (!caller.isAdmin && organiser?.organiserId !== organiserId) throw new HttpError(404, "Image not found.");
+}
+
+/**
+ * GET /api/events/[eventId]/image?v= — public for published events, shared
+ * at the CDN at its current version (EVENT_IMAGE_CACHE); any other `v`, or
+ * none (an old link), is a 307 there, without reading the bytes, so every
+ * photo served to the public is one the CDN can keep. For anything
  * else only the owning organiser or an admin may read it, via a bearer
  * token, and it's never cached. ETag (the version) and Last-Modified; a
  * matching If-None-Match (a list, weak tags and `*` included) gets a 304
@@ -199,6 +227,8 @@ export const getEventImage: Handler<{ eventId: string }> = async (req, { eventId
   // The bytes are only read when the client doesn't already have this
   // version: `*`, or any listed ETag at it (lib/server/if-none-match.ts).
   const claimed = claimedVersions(req);
+  const url = new URL(req.url);
+  const asked = url.searchParams.get("v");
   const [row] = await db.query<{
     content_type: string;
     data: Uint8Array | null;
@@ -207,31 +237,31 @@ export const getEventImage: Handler<{ eventId: string }> = async (req, { eventId
     version: string;
   }>(
     `select i.content_type, e.status::text as status, e.organiser_id, v.version,
-            case when $2::boolean or v.version = any($3::text[]) then null else i.data end as data
+            case when $2::boolean or v.version = any($3::text[])
+                   or (e.status = 'published' and v.version is distinct from $4::text) then null
+                 else i.data end as data
        from public.event_images i
        join public.events e on e.id = i.event_id
       cross join lateral (select floor(extract(epoch from i.updated_at))::bigint::text as version) v
       where i.event_id = $1`,
-    [eventId, claimed.any, claimed.versions],
+    [eventId, claimed.any, claimed.versions, asked],
   );
   if (!row) throw new HttpError(404, "Image not found.");
 
   const published = row.status === "published";
   if (!published) {
-    // Same 404 whether the event doesn't exist or you just aren't allowed to
-    // see it — an anonymous caller mustn't learn that an unpublished image exists.
-    let caller;
-    try {
-      caller = await requireCaller(req, verifyAccessToken);
-    } catch (err) {
-      if (err instanceof HttpError && err.statusCode === 401) throw new HttpError(404, "Image not found.");
-      throw err;
-    }
-    const organiser = caller.isAdmin ? undefined : await findOrganiserByOwner(db, caller.userId);
-    if (!caller.isAdmin && organiser?.organiserId !== row.organiser_id) throw new HttpError(404, "Image not found.");
+    await requireUnpublishedImageAccess(req, { db, verifyAccessToken }, row.organiser_id);
   }
 
-  const currentVersion = new URL(req.url).searchParams.get("v") === row.version;
+  const currentVersion = asked === row.version;
+  if (published && !currentVersion && !claimed.any && !claimed.versions.includes(row.version)) {
+    url.searchParams.set("v", row.version);
+    return new Response(null, {
+      status: 307,
+      // Relative, so it stays on whichever address the browser used.
+      headers: { location: `/api/events/${encodeURIComponent(eventId)}/image?${url.searchParams}`, "cache-control": EVENT_IMAGE_REDIRECT_CACHE },
+    });
+  }
   const headers = {
     "content-type": row.content_type,
     "x-content-type-options": "nosniff",
