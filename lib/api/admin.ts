@@ -378,6 +378,29 @@ export async function adminDeleteEventImage(eventId: string, getToken: GetToken)
   return apiFetch<AdminEventRecord>(`/admin/events/${encodeURIComponent(eventId)}/image`, { method: "DELETE", token });
 }
 
+/**
+ * Adds one of any event's extra photos (lib/event-extra-photos.ts), any
+ * status, after the ones it has; logged `edited`. The same image again is a
+ * no-op, so a retry is safe. ApiError 400 / 413 `fieldErrors.extraPhotos`
+ * (the image or its description), 409 when the event has
+ * MAX_EVENT_EXTRA_PHOTOS. Returns the event.
+ */
+export async function adminAddEventExtraPhoto(eventId: string, image: Blob, description: string, getToken: GetToken) {
+  const token = await getToken();
+  const text = description.trim();
+  const qs = text ? `?${new URLSearchParams({ description: text })}` : "";
+  return apiFetch<AdminEventRecord>(`/admin/events/${encodeURIComponent(eventId)}/photos${qs}`, { method: "POST", body: image, token });
+}
+
+/** Removes one of any event's extra photos (logged `edited`; already gone is fine). Returns the event. */
+export async function adminRemoveEventExtraPhoto(eventId: string, photoId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<AdminEventRecord>(
+    `/admin/events/${encodeURIComponent(eventId)}/photos/${encodeURIComponent(photoId)}`,
+    { method: "DELETE", token },
+  );
+}
+
 /** Member reports, oldest first for `open`, most recently resolved first otherwise. */
 export async function adminListReports(status: ReportStatus, getToken: GetToken, cursor?: string) {
   const token = await getToken();

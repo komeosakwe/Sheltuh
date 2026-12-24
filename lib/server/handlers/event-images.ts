@@ -1,4 +1,5 @@
 import { requireCaller } from "../auth";
+import type { Deps } from "../deps";
 import { HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { claimedVersions } from "../if-none-match";
 import { isUuid } from "../pagination";
@@ -189,6 +190,28 @@ function imageEtag(version: string): string {
 }
 
 /**
+ * Who may read a photo of an event that isn't published: its organiser or an
+ * admin. The same 404 whether the event doesn't exist or you just aren't
+ * allowed to see it: an anonymous caller mustn't learn that an unpublished
+ * image exists. Shared with the extra photos (event-extra-photos.ts).
+ */
+export async function requireUnpublishedImageAccess(
+  req: Request,
+  { db, verifyAccessToken }: Pick<Deps, "db" | "verifyAccessToken">,
+  organiserId: string,
+): Promise<void> {
+  let caller;
+  try {
+    caller = await requireCaller(req, verifyAccessToken);
+  } catch (err) {
+    if (err instanceof HttpError && err.statusCode === 401) throw new HttpError(404, "Image not found.");
+    throw err;
+  }
+  const organiser = caller.isAdmin ? undefined : await findOrganiserByOwner(db, caller.userId);
+  if (!caller.isAdmin && organiser?.organiserId !== organiserId) throw new HttpError(404, "Image not found.");
+}
+
+/**
  * GET /api/events/[eventId]/image?v= — public for published events, shared
  * at the CDN at its current version (EVENT_IMAGE_CACHE); any other `v`, or
  * none (an old link), is a 307 there, without reading the bytes, so every
@@ -227,17 +250,7 @@ export const getEventImage: Handler<{ eventId: string }> = async (req, { eventId
 
   const published = row.status === "published";
   if (!published) {
-    // Same 404 whether the event doesn't exist or you just aren't allowed to
-    // see it — an anonymous caller mustn't learn that an unpublished image exists.
-    let caller;
-    try {
-      caller = await requireCaller(req, verifyAccessToken);
-    } catch (err) {
-      if (err instanceof HttpError && err.statusCode === 401) throw new HttpError(404, "Image not found.");
-      throw err;
-    }
-    const organiser = caller.isAdmin ? undefined : await findOrganiserByOwner(db, caller.userId);
-    if (!caller.isAdmin && organiser?.organiserId !== row.organiser_id) throw new HttpError(404, "Image not found.");
+    await requireUnpublishedImageAccess(req, { db, verifyAccessToken }, row.organiser_id);
   }
 
   const currentVersion = asked === row.version;

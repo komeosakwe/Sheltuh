@@ -1,5 +1,6 @@
 import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventExtraPhoto } from "@/lib/event-extra-photos";
 import type { EventSection, EventSectionInput } from "@/lib/event-sections";
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import type { RefundPolicy } from "@/lib/refund-policy";
@@ -379,6 +380,8 @@ export interface EventEditChanges {
   imageFocus?: TicketingFieldChange<ImageFocus>;
   /** An admin changed how the home banner shows the photo (`crop` or `whole`). */
   bannerFit?: TicketingFieldChange<BannerFit>;
+  /** An admin added or removed an extra photo (lib/event-extra-photos.ts): how many there were and are. */
+  extraPhotos?: TicketingFieldChange<number>;
   /** An admin replaced or removed the seat map (or switched the event to external ticketing, removing it). */
   seatMap?: TicketingFieldChange<EventSeating>;
   /** An admin added, replaced or removed the clip (its versions). */
@@ -809,6 +812,11 @@ export interface AdminEventRecord extends EventRecord {
    * tickets or external ticketing, and only admins check its events in.
    */
   organiserPlatformManaged: boolean;
+  /**
+   * The extra photos admins added (lib/event-extra-photos.ts), in order. Only
+   * on single-event reads and writes, never in lists; absent with none.
+   */
+  extraPhotos?: EventExtraPhoto[];
   /**
    * The event's trending curation (set through PUT
    * /admin/events/{eventId}/curation, whose GET also has the log). An event
@@ -2776,11 +2784,11 @@ export interface DateRange {
 
 /** Money in integer cents. `netCents` = `grossCents` − `feesCents`. */
 export interface MoneyTotals {
-  /** What buyers paid for the event, booking fees they paid included; never Support Sheltüh (the platform's). */
+  /** What buyers paid for the event, booking fees they paid included; never Support Sheltüh (the platform's). Less any refund. */
   grossCents: number;
-  /** Sheltüh's booking fees (lib/fees.ts), whether the buyer paid them or the organiser absorbed them. */
+  /** Sheltüh's booking fees (lib/fees.ts), whether the buyer paid them or the organiser absorbed them. Less their share of any refund. */
   feesCents: number;
-  /** The organiser's share: what Stripe pays out to them. */
+  /** The organiser's share: gross less fees. */
   netCents: number;
 }
 
@@ -2788,6 +2796,9 @@ export interface MoneyTotals {
  * Counts and money for a period. Only `paid` orders count (free orders are
  * A$0 paid orders); pending, failed, refunded and refund-pending ones don't.
  * An order counts on the Melbourne day it was placed.
+ * A partly refunded order is still `paid`: it and its tickets count, and the
+ * refund comes off its gross and fees in proportion (so off its day): an
+ * estimate of the split, since only the amount refunded is known.
  */
 export interface AnalyticsTotals extends MoneyTotals {
   /** Page views counted in the period (views before `viewsTrackedSince` weren't counted). */
@@ -2934,6 +2945,12 @@ export interface EventAnalytics {
    * Always sent by the API; optional so older fixtures stay valid.
    */
   waitlistCount?: number;
+  /**
+   * Orders in `range` refunded in part (still `paid`), and what went back to
+   * their buyers in all, any Support Sheltüh included. Already allowed for in
+   * the money above. Always sent by the API; optional so older fixtures stay valid.
+   */
+  partialRefunds?: { orders: number; refundedCents: number };
 }
 
 /**
@@ -3289,15 +3306,15 @@ export interface OrganiserEventSummary {
   /**
    * What buyers have paid for the event so far, in cents: every `paid`
    * order, all time, booking fees they paid included, never Support Sheltüh,
-   * before any partial refund (as analytics).
+   * less any partial refund (as analytics).
    * The analytics `grossCents` over the event's whole life.
    */
   grossCents: number;
   /**
-   * The organiser's expected share before refunds and disputes: `grossCents`
-   * less Sheltüh's booking fees (whoever paid them). Not what Stripe pays out:
-   * a partial refund (`amount_refunded_cents` on a still-`paid` order) isn't
-   * subtracted and a disputed payment isn't flagged, as in analytics. The
+   * The organiser's expected share before disputes: `grossCents` less
+   * Sheltüh's booking fees (whoever paid them), both less any partial refund.
+   * Not what Stripe pays out: a partial refund is shared in proportion here,
+   * however it was split in Stripe, and a disputed payment isn't flagged. The
    * analytics `netCents` over the event's whole life.
    */
   netCents: number;

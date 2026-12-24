@@ -1817,7 +1817,17 @@ Never pay by hand first and cancel afterwards: a transfer the job had already st
 
 The same applies to a **dispute** lost after the transfer: the platform bears the loss (these accounts' losses are the platform's), so reverse the transfer if you want the organiser to bear it, by the same steps. The transfer's row stays `sent` in the app either way. From the API, a reversal is `stripe.transfers.createReversal(transferId, {amount})`, but there is no button in the app for it: it is a deliberate owner action.
 
-**5. Before the transfer.** A refund of a delayed order that has not been transferred yet (whether made in the dashboard or by the app) simply comes out of the platform's balance; the app cancels the transfer (a full refund) or holds it (a partial one, until you decide: `release` it in the queue if the organiser should still be paid, `cancel` it if not). Don't tick "reverse transfer" or "refund application fee": there is nothing to reverse.
+**5. Before the transfer.** A refund of a delayed order that has not been transferred yet (whether made in the dashboard or by the app) simply comes out of the platform's balance; Don't tick "reverse transfer" or "refund application fee": there is nothing to reverse. What happens to the organiser's share:
+
+- **Full refund:** no transfer is made (one already waiting in the queue is cancelled; if its outcome is unknown, see 3b).
+- **Partial refund: the app never pays the organiser for that order**, however small the refund, so you pay what's still theirs by hand. `release` and `retry` don't work once anything has been refunded (409 `transfer_not_payable`), and no amount is suggested: work it out with the organiser. The `partial_refund` exception is your reminder, so leave it open until this is done:
+  1. Wait until the payout would have been due (2 days after the event ends), then look for the order in the queue (`/admin/payouts`).
+     - **It's there, held** (refunded after the job first picked it up): `cancel` it. The app asks Stripe first. If it finds the transfer was made after all, the row becomes **sent**: the organiser has been paid, so don't pay again, and go to step 4 instead.
+     - **It isn't there** (refunded before the job picked it up): there's nothing to cancel, and the job won't add it.
+  2. Pay the organiser's part as in "Paying one organiser by hand" above, steps 2 and 3, using the amount you worked out.
+  3. Resolve the exception with a note of the amount and the transfer.
+
+  The app doesn't record a payment made by hand. For an order that was never in the queue, the organiser's Payouts page keeps showing its whole share as waiting, and `owedToOrganisersCents` keeps counting it. After a `cancel`, neither shows it.
 
 **6. What the organiser's bank sees.** Stripe pays an organiser's bank on their own payout schedule after a transfer lands, usually 1 to 3 business days; the dashboard copy says so.
 

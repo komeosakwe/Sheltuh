@@ -1,4 +1,5 @@
 import { rateLimitSecret, takeClientLimit, type KeyedLimit } from "../client-limits";
+import { queryWithExtraPhotos } from "../event-extra-photos";
 import { withEventGroupDates, withEventGroups } from "../event-groups";
 import { HttpError, okPrivate, okPublic, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
@@ -213,8 +214,8 @@ export const listPublicEvents: Handler = async (req, _params, deps) => {
 export const getPublicEventBySlug: Handler<{ slug: string }> = async (req, { slug }, deps) => {
   // The one public read that also carries the Organiser card's extras (the
   // organiser's website, social links and a bio excerpt, for an approved
-  // organiser only); lists don't.
-  const [row] = await deps.db.query(`${EVENT_DETAIL_SELECT} where e.slug = $1 and e.status = 'published'`, [slug]);
+  // organiser only) and the extra photos; lists don't.
+  const [row] = await queryWithExtraPhotos(deps.db, `${EVENT_DETAIL_SELECT} where e.slug = $1 and e.status = 'published'`, [slug]);
   if (!row) throw new HttpError(404, "Event not found.");
   return okPublic(await withEventGroupDates(toPublicEventDetailFromRow(row), req, deps), PUBLIC_EVENT_CACHE_CONTROL);
 };

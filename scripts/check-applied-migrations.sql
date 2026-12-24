@@ -357,6 +357,10 @@ select version, file, coalesce(applied, false) as applied
     ('20261219000400', 'live_edit_log_digest',
       exists (select 1 from fn where proname = 'live_edit_log_value')
       and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%')),
+    ('20261224000000', 'event_extra_photos',
+      to_regclass('private.event_extra_photos') is not null
+      and exists (select 1 from fn where proname = 'admin_add_event_photo')
+      and exists (select 1 from fn where proname = 'admin_remove_event_photo')),
     ('20261225000000', 'free_order_keys',
       exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'free_answer')
       and exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'member_id')
