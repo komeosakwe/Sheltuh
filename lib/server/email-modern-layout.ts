@@ -96,7 +96,7 @@ export function brandHeader(siteUrl: string, label: string): string {
   return (
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
     `<td align="left" valign="middle" style="font-family:${SANS}">` +
-    `<img src="${escapeHtml(emailAssetUrl(siteUrl, WORDMARK_PATH))}" width="${WORDMARK_SIZE.width}" height="${WORDMARK_SIZE.height}" alt="Sheltuh" style="display:block;border:0;width:${WORDMARK_SIZE.width}px;height:${WORDMARK_SIZE.height}px;${textStyle(18, 24, { weight: 600 })}">` +
+    `<img src="${escapeHtml(emailAssetUrl(siteUrl, WORDMARK_PATH))}" width="${WORDMARK_SIZE.width}" height="${WORDMARK_SIZE.height}" alt="Sheltüh" style="display:block;border:0;width:${WORDMARK_SIZE.width}px;height:${WORDMARK_SIZE.height}px;${textStyle(18, 24, { weight: 600 })}">` +
     `</td>` +
     `<td align="right" valign="middle">` +
     `<table role="presentation" align="right" cellpadding="0" cellspacing="0" border="0"><tr>` +
@@ -184,7 +184,7 @@ export function compactFooter(input: { reason: string; siteUrl: string }): strin
     row(escapeHtml(reason), 8) +
     row(`<a href="${escapeHtml(privacy)}" style="${link}">Privacy policy</a>`, 8) +
     `<tr><td style="padding:24px 0 0 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>` +
-    `<td valign="middle" style="padding:0 12px 0 0"><img src="${escapeHtml(emailAssetUrl(siteUrl, WORDMARK_PATH))}" width="${FOOTER_WORDMARK_SIZE.width}" height="${FOOTER_WORDMARK_SIZE.height}" alt="Sheltuh" style="display:block;border:0;width:${FOOTER_WORDMARK_SIZE.width}px;height:${FOOTER_WORDMARK_SIZE.height}px;${textStyle(14, 18, { weight: 600 })}"></td>` +
+    `<td valign="middle" style="padding:0 12px 0 0"><img src="${escapeHtml(emailAssetUrl(siteUrl, WORDMARK_PATH))}" width="${FOOTER_WORDMARK_SIZE.width}" height="${FOOTER_WORDMARK_SIZE.height}" alt="Sheltüh" style="display:block;border:0;width:${FOOTER_WORDMARK_SIZE.width}px;height:${FOOTER_WORDMARK_SIZE.height}px;${textStyle(14, 18, { weight: 600 })}"></td>` +
     `<td valign="middle" style="${small}">Creative event discovery</td>` +
     `</tr></table></td></tr>` +
     row("Sheltüh &middot; Melbourne", 8) +

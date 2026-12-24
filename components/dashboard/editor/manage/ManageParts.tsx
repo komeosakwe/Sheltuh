@@ -187,7 +187,7 @@ export function TitleBlock({ title, category }: { title: ReactNode; category: Re
 /**
  * The title's look: Display/M as the frame sets it (Bootzy, 56 on 1.05), in the case it's typed; 40 on a phone. The
  * frame's −6% tracking isn't applied: the Bootzy file we ship is narrower than the one the frames were drawn with,
- * and at −6% its letters run into each other ("Late" reads "Lae"); it keeps the display styles' tracking
+ * and at −6% its letters run into each other ("Late" reads "Lae"); it takes the display styles' +2%
  * (--display-tracking, globals.css).
  */
 export const MANAGE_TITLE_CLASS =

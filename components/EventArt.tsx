@@ -237,8 +237,9 @@ export default function EventArt({
   /**
    * How wide the box is at each screen width (the `<img>` `sizes` attribute, e.g. "(min-width: 768px) 50vw,
    * 100vw"): with it, a stock photo (public/events) is served at the size the box needs, in a modern
-   * format (lib/responsive-image.ts), not at its full size. Must match the box's layout. Without it, or for
-   * an organiser's own photo (never optimized: next.config.ts), the photo is used as it is.
+   * format (lib/responsive-image.ts), not at its full size, and an organiser's own photo from its sized
+   * WebP copies (lib/event-photo-sizes.ts; never the optimizer: next.config.ts). Must match the box's
+   * layout. Without it the photo is used as it is.
    */
   sizes?: string;
 }) {
@@ -357,6 +358,7 @@ export default function EventArt({
           textAnchor="middle"
           fontSize="95"
           fontFamily="var(--face-display)"
+          letterSpacing="var(--display-tracking)"
           fill="#ffffff"
           opacity="0.08"
         >

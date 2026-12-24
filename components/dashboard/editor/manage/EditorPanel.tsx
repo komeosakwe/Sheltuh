@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { CloseIcon } from "@/components/dashboard/ui/icons";
-import { Button } from "@/components/ui/Button";
+import { Button, type ButtonVariant } from "@/components/ui/Button";
 import { useModalDialog } from "@/components/ui/useModalDialog";
 
 /**
@@ -26,6 +26,7 @@ export default function EditorPanel({
   title,
   subtitle,
   note = "Saved when you press Save changes.",
+  doneVariant = "solid",
   children,
 }: {
   name: string;
@@ -36,6 +37,8 @@ export default function EditorPanel({
   subtitle?: ReactNode;
   /** The line by Done (what happens to the changes); none for a panel whose own buttons act (publishing). */
   note?: string | null;
+  /** Done's look: "outline" where the panel has a main action of its own (Promo codes' New code), so there's one at a time. */
+  doneVariant?: ButtonVariant;
   children: ReactNode;
 }) {
   const { ref, scrimProps, keyProps, close } = useModalDialog(open);
@@ -56,7 +59,9 @@ export default function EditorPanel({
       {...scrimProps}
       {...keyProps}
       data-editor-panel={name}
-      className="m-0 ml-auto h-dvh max-h-none w-130 max-w-full overflow-y-auto bg-card p-0 text-foreground backdrop:bg-ink/40 motion-safe:open:transition-transform motion-safe:open:duration-200 motion-safe:open:ease-out motion-safe:starting:open:translate-x-8"
+      // scroll-pb-24: a control focused (or scrolled to) near the bottom stops above the sticky Done bar, not under it
+      // (WCAG 2.4.11), as a refusal focused under the Publish panel's checklist on a phone.
+      className="m-0 ml-auto h-dvh max-h-none w-130 max-w-full scroll-pb-24 overflow-y-auto bg-card p-0 text-foreground backdrop:bg-ink/40 motion-safe:open:transition-transform motion-safe:open:duration-200 motion-safe:open:ease-out motion-safe:starting:open:translate-x-8"
     >
       <div className="flex min-h-full flex-col gap-4 p-6 md:p-8">
         <div className="flex items-start justify-between gap-4">
@@ -80,7 +85,7 @@ export default function EditorPanel({
         <div className="flex flex-1 flex-col gap-6">{children}</div>
         <div className="sticky bottom-0 -mx-6 -mb-6 flex items-center justify-between gap-3 border-t border-surface-border bg-card px-6 py-4 md:-mx-8 md:-mb-8 md:px-8">
           <p className="body-s text-muted">{note}</p>
-          <Button variant="solid" onClick={close} className="min-h-11 shrink-0 px-6">
+          <Button variant={doneVariant} onClick={close} className="min-h-11 shrink-0 px-6">
             Done
           </Button>
         </div>

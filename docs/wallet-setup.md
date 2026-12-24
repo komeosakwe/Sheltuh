@@ -262,7 +262,8 @@ than guessed.
 Both buttons are the vendors' official artwork, downloaded by the owner on
 20 Nov 2026, in `public/wallet/badges/` (`lib/wallet-badges.ts`), and used
 on the ticket page (`components/tickets/WalletButtons.tsx`) and in the
-ticket email. Apple's is committed byte for byte. Google's has one change,
+ticket email until its Dec 2026 design, which has its own black text buttons
+(docs/design/ticket-email.md, "Wallet buttons"). Apple's is committed byte for byte. Google's has one change,
 the owner's call on 20 Nov 2026: its two outline rectangles' corner radius
 goes from `rx="27"` (a pill) to `rx="13"`, so it's a rounded rectangle like
 Apple's (Apple's corner is about 24% of its height; 13 is 24% of 54).
@@ -320,7 +321,7 @@ SHA-256 (`tests/WalletButtons.test.tsx`).
   smaller one's outline showing inside it as a second edge. Never stretch,
   crop or cover the outline to get there.
 - **Clear space.** Apple asks for 0.1 × the badge's height around it (5.1px
-  on the site, 5.5 in the email, 5.2 on a phone), which the gaps cover.
+  on the site, 4.8 in the email), which the gaps cover.
   Google's own minimum-size and clear-space numbers weren't readable from
   the build environment. Check them on Google's guidelines page.
 - **No changes.** No colour behind them (their corners are transparent), no

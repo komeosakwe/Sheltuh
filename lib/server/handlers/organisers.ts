@@ -1,10 +1,15 @@
+import type Stripe from "stripe";
 import { featuredVideoKey, parseFeaturedVideoUrl, type FeaturedVideo } from "@/lib/api/featured-video";
 import { requireCaller } from "../auth";
 import { PG_UNIQUE_VIOLATION, pgErrorCode, type Db } from "../db";
+import type { Deps } from "../deps";
+import { subjectLine } from "../email";
 import { sendOnboardingEmailsSoon, sendReviewEmailsSoon } from "../email-outbox";
 import { redactForLog } from "../email-address";
 import { created, HttpError, ok, okPrivate, readJson } from "../http";
 import { parseMessageText } from "../message-input";
+import type { OpsNotice } from "../ops-alert-email";
+import { emailOpsNoticeOnce, raiseOpsNotice } from "../ops-notice";
 import { checkOrganiserDisplayName } from "../profile-input";
 import { parseSocialHandles, SOCIAL_RULES, socialInsertParts } from "../organiser-input";
 import { ORGANISER_SELECT, toOrganiser, toOwnOrganiserView } from "../records";
@@ -343,6 +348,69 @@ export const connectOnboard: Handler = async (req, _params, deps) => {
   return ok({ url: link.url });
 };
 
+/** Whether Stripe lets the account take payments and be paid out: both, or the host's paid tickets aren't sold. */
+function payoutsEnabledOf(account: Stripe.Account): boolean {
+  return Boolean(account.charges_enabled && account.payouts_enabled);
+}
+
+/**
+ * The webhook's `account.updated`: Stripe changed something about a host's
+ * account (verified it, or paused it for missing details), so its payout
+ * status is read again, as connectRefresh does when the host opens Payouts.
+ * The account is fetched rather than taken from the event: events can arrive
+ * late or out of order. An account that isn't a host's is ignored. When it
+ * leaves a host with paid events on sale switched off, the admins are told
+ * (payoutsOffNotice). Throws when Stripe can't be asked or the email fails,
+ * so the event is delivered again.
+ */
+export async function syncConnectedAccount(deps: Deps, accountId: string): Promise<void> {
+  const [organiser] = await deps.db.query<{ id: string }>(`select id from public.organisers where stripe_account_id = $1`, [accountId]);
+  if (!organiser) return;
+  const payoutsEnabled = payoutsEnabledOf(await deps.stripe().accounts.retrieve(accountId));
+  const changed = await deps.db.query(
+    `update public.organisers set payouts_enabled = $2
+      where stripe_account_id = $1 and payouts_enabled is distinct from $2 returning id`,
+    [accountId, payoutsEnabled],
+  );
+  if (changed.length > 0) console.info(`A host's payouts were switched ${payoutsEnabled ? "on" : "off"} by Stripe.`);
+  if (payoutsEnabled) return;
+  // Judged by how things are, not by whether this delivery changed them: after an email that failed (thrown, so
+  // Stripe delivers the event again), the next one finds the host already off and still sends it.
+  const notice = await payoutsOffNotice(deps, organiser.id);
+  if (notice) await emailOpsNoticeOnce(deps, payoutsOffKey(organiser.id), PAYOUTS_OFF_EVERY, notice, "payouts-off");
+}
+
+/** At most one alert a day about one host whose payouts are off while they have paid events on sale. */
+const PAYOUTS_OFF_EVERY = "1 day";
+const payoutsOffKey = (organiserId: string) => `payouts-off:${organiserId}`;
+
+/**
+ * What the admins are told when Stripe has switched a host's payouts off
+ * while they have a paid event on sale: undefined when they have none.
+ * Checkout already refuses its paid tickets (409), so buyers are being turned
+ * away until the host puts it right.
+ */
+async function payoutsOffNotice(deps: Deps, organiserId: string): Promise<OpsNotice | undefined> {
+  const [host] = await deps.db.query<{ name: string; on_sale: number }>(
+    `select o.display_name as name, (select count(*)::int from public.events e
+                      where e.organiser_id = o.id and e.status = 'published' and e.ticketing_mode = 'sheltuh' and e.ends_at > now()
+                        and exists (select 1 from public.ticket_types t where t.event_id = e.id and t.price_cents > 0)) as on_sale
+       from public.organisers o where o.id = $1`,
+    [organiserId],
+  );
+  if (!host || host.on_sale === 0) return undefined;
+  return {
+    title: "A host's payouts were switched off by Stripe",
+    lead: "They have paid events on sale, and buyers can't pay for them until payouts are back on.",
+    facts: [`Host: ${subjectLine(host.name)}`, `On-sale paid events: ${host.on_sale}`],
+    todo: [
+      "In Stripe, Connect, Accounts: open the host's account to see what Stripe is asking for.",
+      "Tell the host: Payouts in their dashboard takes them to Stripe to finish it. Sales start again by themselves once Stripe is satisfied.",
+    ],
+    raisedAt: new Date(),
+  };
+}
+
 /**
  * POST /api/organisers/me/connect/refresh — re-syncs payoutsEnabled from
  * Stripe, the only source of truth for whether the organiser can be paid.
@@ -352,11 +420,15 @@ export const connectRefresh: Handler = async (req, _params, deps) => {
   const record = await requireApprovedOrganiser(deps.db, caller);
   if (!record.stripeAccountId) return ok(toOwnOrganiserView(record));
 
-  const account = await deps.stripe().accounts.retrieve(record.stripeAccountId);
-  const payoutsEnabled = Boolean(account.charges_enabled && account.payouts_enabled);
+  const payoutsEnabled = payoutsEnabledOf(await deps.stripe().accounts.retrieve(record.stripeAccountId));
   await deps.db.query(`update public.organisers set payouts_enabled = $2 where id = $1`, [
     record.organiserId,
     payoutsEnabled,
   ]);
+  if (record.payoutsEnabled && !payoutsEnabled) {
+    // Found here before Stripe's event said so: the same alert, never at the cost of the host's own page.
+    const notice = await payoutsOffNotice(deps, record.organiserId);
+    if (notice) await raiseOpsNotice(deps, payoutsOffKey(record.organiserId), PAYOUTS_OFF_EVERY, notice);
+  }
   return ok(toOwnOrganiserView({ ...record, payoutsEnabled }));
 };

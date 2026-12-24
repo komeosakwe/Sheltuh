@@ -36,7 +36,9 @@ import { runCheckoutExpiryCron } from "@/lib/server/handlers/checkout-expiry";
 import { getPayoutAccount } from "@/lib/server/handlers/payout-account";
 import { adminListTransfers, getMyPayouts, runPayoutsCron } from "@/lib/server/handlers/payouts";
 import { getMyProfile, putMyProfile } from "@/lib/server/handlers/profiles";
+import { listPromoCodes } from "@/lib/server/handlers/promo-codes";
 import { adminListReports } from "@/lib/server/handlers/reports";
+import { getSaleEmails } from "@/lib/server/handlers/sale-emails";
 import { listTrackingLinks } from "@/lib/server/handlers/tracking-links";
 import { adminGetEventCuration, runTrendingCron } from "@/lib/server/handlers/trending";
 import { adminListTicketTransfers } from "@/lib/server/handlers/ticket-transfers";
@@ -132,6 +134,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "getMyOrganiser", handler: h(getMyOrganiser), as: asOrganiser },
   { name: "getMyPayouts", handler: h(getMyPayouts), as: asOrganiser },
   { name: "getPayoutAccount", handler: h(getPayoutAccount), as: asOrganiser },
+  { name: "getSaleEmails", handler: h(getSaleEmails), as: asOrganiser },
   { name: "listMyEvents", handler: h(listMyEvents), as: asOrganiser },
   { name: "getMyEvent", handler: h(getMyEvent), as: asOrganiser, params: event },
   { name: "getAnalyticsOverview", handler: h(getAnalyticsOverview), as: asOrganiser },
@@ -142,6 +145,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "adminGetEventAnalyticsCsv", handler: h(adminGetEventAnalyticsCsv), as: asAdmin, params: event },
   { name: "getEventAnalytics", handler: h(getEventAnalytics), as: asOrganiser, params: event },
   { name: "getEventAnalyticsCsv", handler: h(getEventAnalyticsCsv), as: asOrganiser, params: event },
+  { name: "listPromoCodes", handler: h(listPromoCodes), as: asOrganiser, params: event },
   { name: "listTrackingLinks", handler: h(listTrackingLinks), as: asOrganiser, params: event },
   { name: "getCheckInSummary", handler: h(getCheckInSummary), as: asOrganiser, params: event },
   { name: "getEventOrders", handler: h(getEventOrders), as: asOrganiser, params: event },
@@ -163,6 +167,7 @@ const PUBLIC_GETS = new Set([
   "getPublicOrganiserProfile",
   "getTrendingEvents",
   "getEventImage",
+  "getEventExtraPhoto", // event-extra-photos.test.ts pins its headers, live and not
   "getOrganiserLogo",
   "getOrganiserCover",
   "getSeatMap",

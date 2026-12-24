@@ -7,7 +7,7 @@ import { getPublicEventBySlug, PUBLIC_EVENTS_CACHE_CONTROL } from "@/lib/server/
 import { getPublicOrganiserProfile, PROFILE_EVENT_LIMIT } from "@/lib/server/handlers/public-organisers";
 import { PROFILE_PAST_EVENT_LIMIT } from "@/lib/organiser-profile";
 import { TestApi } from "./helpers/api";
-import { application, approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { application, approvedOrganiser, draftEvent, publishedEvent, removeOrganiserLogo, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 let api: TestApi;
@@ -60,6 +60,8 @@ const PUBLIC_EVENT_KEYS = [
   "timeZone",
   // Venue location: only when the event has one (the fixture's events do: a manual pin).
   "location",
+  // Who's Going's switch: always sent.
+  "whosGoingShown",
 ].sort();
 
 function profile(organiserId: string) {
@@ -350,7 +352,8 @@ describe("PATCH /organisers/me before approval", () => {
 
 describe("GET /organisers/{organiserId}/profile", () => {
   it("returns exactly the public fields of an approved organiser", async () => {
-    const organiser = await approvedOrganiser(api, admin, socials);
+    // Without a logo (logoUrl is only there with one).
+    const organiser = await approvedOrganiser(api, admin, socials, { logo: false });
     await api.db.query(`update public.organisers set stripe_account_id = 'acct_secret_1', payouts_enabled = true where id = $1`, [
       organiser.organiserId,
     ]);
@@ -471,6 +474,8 @@ describe("GET /organisers/{organiserId}/profile", () => {
     });
     await publishedEvent(api, other, admin, { title: "Someone else's" });
     const live = await publishedEvent(api, organiser, admin, { title: "Live" });
+    // Its organiser has no logo (one from before they were required): the fields are as they were.
+    await removeOrganiserLogo(api, organiser.organiserId);
 
     const res = await profile(organiser.organiserId);
     expect(res.status).toBe(200);

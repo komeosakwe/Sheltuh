@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
 import { BEFORE_YOU_GO_TITLE } from "@/lib/before-you-go";
-import { formatAudExact } from "@/lib/format";
+import { formatAudExact, formatDateShortYear } from "@/lib/format";
 import { SUPPORT_LABEL } from "@/lib/support";
 
 export interface TicketSummaryAmounts {
@@ -23,20 +23,24 @@ function SummaryRow({ label, value, total = false, ...rest }: { label: string; v
 
 /**
  * The order summary, as the ticket email has it (Figma "Ticket email v3"): hairlines above and below, "Order
- * summary", the reference (IBM Plex Mono, so 0 and O read apart), the tickets, the booking fee, any Support Sheltüh
+ * summary", the reference (IBM Plex Mono, so 0 and O read apart), the date it was ordered (in Melbourne, with the
+ * year), the tickets, the booking fee, any Support Sheltüh
  * and the total paid, to the cent, all from the order as recorded (the page has no other amounts, and never works
  * a price out itself); then `notes` (the refund terms). A free order says Free, totals as "Total" and, as the email
  * does, says there's no tax invoice. Rows the email has that the API
- * doesn't give the page (order date, card, GST) are left out, not shown empty.
+ * doesn't give the page (card, GST) are left out, not shown empty.
  */
 export function TicketOrderSummary({
   reference,
+  orderedAt,
   ticketsLabel,
   amounts,
   notes,
 }: {
   /** "#A90133C9". */
   reference: string;
+  /** When the order was placed (an ISO instant). Left out (an older API doesn't send it): no "Ordered" row. */
+  orderedAt?: string;
   /** "1 × Second release" when the order is one kind of ticket, "4 tickets" otherwise (mixed kinds, or group tickets). */
   ticketsLabel: string;
   amounts: TicketSummaryAmounts;
@@ -52,6 +56,7 @@ export function TicketOrderSummary({
       </h2>
       <dl className="body-m flex flex-col gap-2">
         <SummaryRow label="Order reference" value={<span className="font-mono">{reference}</span>} />
+        {orderedAt && <SummaryRow label="Ordered" value={formatDateShortYear(orderedAt)} data-summary-row="ordered" />}
         <SummaryRow label={ticketsLabel} value={free ? "Free" : formatAudExact(amounts.subtotalCents)} />
         {!free && amounts.buyerFeeCents > 0 && <SummaryRow label="Booking fee" value={formatAudExact(amounts.buyerFeeCents)} />}
         {!free && support > 0 && <SummaryRow label={SUPPORT_LABEL} value={formatAudExact(support)} data-summary-row="support" />}

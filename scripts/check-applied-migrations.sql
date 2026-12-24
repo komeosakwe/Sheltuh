@@ -356,6 +356,55 @@ select version, file, coalesce(applied, false) as applied
       and to_regclass('public.event_moderation_log_edited_idx') is not null),
     ('20261219000400', 'live_edit_log_digest',
       exists (select 1 from fn where proname = 'live_edit_log_value')
-      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%'))
+      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%')),
+    ('20261221000300', 'event_image_sizes',
+      exists (select 1 from pg_attribute where attrelid = to_regclass('private.event_image_sizes') and attname = 'source_updated_at'
+                 and not attisdropped and atttypid = 'timestamptz'::regtype)),
+    ('20261221000400', 'admin_event_image_version',
+      exists (select 1 from fn where proname = 'admin_put_event_image' and prosrc like '%i.updated_at + interval ''1 second''%')),
+    ('20261224000000', 'event_extra_photos',
+      to_regclass('private.event_extra_photos') is not null
+      and exists (select 1 from fn where proname = 'admin_add_event_photo')
+      and exists (select 1 from fn where proname = 'admin_remove_event_photo')),
+    ('20261225000000', 'free_order_keys',
+      exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'free_answer')
+      and exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'member_id')
+      and exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'link_sent_at')
+      and exists (select 1 from pg_constraint where conname = 'checkout_attempts_free')
+      and to_regprocedure('private.place_free_order_once(uuid, text, text, uuid, uuid, text, jsonb, text, text, uuid, jsonb, integer, integer, interval, text[], text)') is not null
+      and to_regprocedure('private.request_free_order_once(uuid, text, text, uuid, uuid, text, jsonb, text, text, text, interval, integer, interval, integer, interval, integer, interval, text[], text, text, integer, interval)') is not null
+      and to_regprocedure('private.renew_free_order_link(uuid, text, interval)') is not null
+      and to_regprocedure('private.claim_free_order_link(uuid, text)') is not null),
+    ('20261226000000', 'payment_disputes',
+      exists (select 1 from fn where proname = 'record_payment_dispute')
+      and exists (select 1 from pg_constraint where conname = 'payment_exceptions_kind_check'
+                   and pg_get_constraintdef(oid) like '%payment_dispute%')),
+    ('20261226000100', 'unpaid_order_details',
+      exists (select 1 from fn where proname = 'clear_unpaid_order_details')
+      and to_regclass('public.orders_unpaid_details_idx') is not null),
+    ('20261227000000', 'host_sale_emails',
+      exists (select 1 from col where attrelid = to_regclass('private.email_outbox') and attname = 'host_sale_event_id')
+      and exists (select 1 from pg_constraint where conname = 'email_outbox_kind_check'
+                   and pg_get_constraintdef(oid) like '%host_sale%')
+      and to_regclass('private.email_outbox_host_sale_event_idx') is not null),
+    ('20261227000100', 'host_sales',
+      to_regclass('private.host_sales') is not null
+      and to_regclass('private.host_sale_email_opt_outs') is not null
+      and exists (select 1 from pg_trigger where tgname = 'orders_host_sale' and not tgisinternal)
+      and exists (select 1 from fn where proname = 'queue_host_sale_emails')
+      and exists (select 1 from fn where proname = 'lease_host_sale_job')
+      and exists (select 1 from fn where proname = 'claim_host_sales')
+      and exists (select 1 from fn where proname = 'take_host_sale_allowance')
+      and exists (select 1 from fn where proname = 'start_host_sale_email')
+      and exists (select 1 from fn where proname = 'release_host_sale_email')
+      and exists (select 1 from fn where proname = 'set_host_sale_emails')),
+    ('20261228000000', 'promo_codes',
+      to_regclass('private.event_promo_codes') is not null
+      and exists (select 1 from col where attrelid = to_regclass('public.orders') and attname = 'promo_code_id')
+      and to_regclass('public.orders_promo_code_idx') is not null
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.orders') and tgname = 'orders_promo_code')
+      and to_regclass('private.checkout_attempts_order_idx') is not null
+      and exists (select 1 from fn where proname = 'create_promo_code')
+      and exists (select 1 from fn where proname = 'confirm_free_order' and prosrc like '%promo_code_used_up%'))
   ) as m(version, file, applied)
  order by version;

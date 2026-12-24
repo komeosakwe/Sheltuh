@@ -1,5 +1,6 @@
 import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventExtraPhoto } from "@/lib/event-extra-photos";
 import type { EventSection } from "@/lib/event-sections";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import type { TicketingMode } from "@/lib/ticketing";
@@ -111,6 +112,8 @@ export interface PublicEvent {
    * ORGANISER_BIO_EXCERPT_LENGTH characters, ending in "…" when cut. The whole bio is on their profile.
    */
   organiserBio?: string;
+  /** The extra photos an admin added (lib/event-extra-photos.ts), in order: only on the single-event route, absent with none. */
+  extraPhotos?: EventExtraPhoto[];
   /** Always empty for an external event. */
   ticketTypes: PublicTicketType[];
   /**
@@ -177,6 +180,15 @@ export interface PublicEvent {
   lastEntryAt?: string;
   /** The age restriction (EventRecord.ageRestriction, a code: ageRestrictionLabel shows it). Absent when there is none. */
   ageRestriction?: AgeRestriction;
+  /**
+   * Whether the event shows Who's Going (EventRecord.whosGoingShown: the
+   * organiser's switch, false too while Sheltüh has switched it off; never
+   * why). False: leave the going row ("Who’s going?", a count) off its
+   * cards. Always sent by the API, on every event list and the single event;
+   * optional so older fixtures and clients stay valid (absent means shown).
+   * An external event has no Who's Going whatever this says.
+   */
+  whosGoingShown?: boolean;
   /**
    * The event's sections, in order (EventRecord.sections): only on the single
    * event (GET /events/slug/{slug}), never in the feed or other lists. Plain

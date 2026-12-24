@@ -1,4 +1,5 @@
 import type { BeforeYouGoItem } from "./before-you-go";
+import type { EventExtraPhoto } from "./event-extra-photos";
 import type { EventSection } from "./event-sections";
 import type { OrganiserSocialLinks } from "./api/types";
 import type { RefundPolicy } from "./refund-policy";
@@ -252,6 +253,11 @@ export interface SheltuhEvent {
   /** The event's other dates (EventGroup). Live events only, absent when there are none (and in the demo). */
   group?: EventGroup;
   /**
+   * False when the host has switched Who's Going off (PublicEvent.whosGoingShown): the cards leave their
+   * going row out. Absent means shown (the demo's events, and older payloads).
+   */
+  whosGoingShown?: boolean;
+  /**
    * The Host card's extras (live event pages only, from GET /events/slug/{slug};
    * never on list events): the organiser's website, their social links (https
    * URLs built by the server) and a short excerpt of their bio. Each is absent
@@ -267,6 +273,8 @@ export interface SheltuhEvent {
   imageFocus?: ImageFocus;
   /** Only when the photo should be shown whole in the featured banner (absent: cropped, the default). */
   bannerFit?: "whole";
+  /** More photos of the event (lib/event-extra-photos.ts), in order: live single events only, absent with none. */
+  extraPhotos?: EventExtraPhoto[];
   /** Live events only, and only with a clip: its short silent video (a Play button over the image). */
   clip?: EventClip;
   /** Always empty for an external event (tickets sold on another site). */

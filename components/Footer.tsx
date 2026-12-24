@@ -8,6 +8,7 @@ import { FOOTER_LABEL_CLASS } from "@/components/footer/footer-styles";
 import OrganisersLink from "@/components/nav/OrganisersLink";
 import { ORGANISERS_HREF } from "@/lib/organiser-nav";
 import { SHELTUH_SOCIALS, SUPPORT_EMAIL } from "@/lib/contact";
+import { PRICING_HREF } from "@/lib/plans";
 
 interface FooterLink {
   href: string;
@@ -31,6 +32,7 @@ const GROUPS: { heading: string; links: FooterLink[] }[] = [
       { href: "/map", label: "Nearby" },
       // An approved organiser's goes to their dashboard, as the header's (OrganisersLink).
       { href: ORGANISERS_HREF, label: "For organisers" },
+      { href: PRICING_HREF, label: "Pricing" },
     ],
   },
   {

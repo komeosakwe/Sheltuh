@@ -24,6 +24,7 @@ import {
   payoutsRequired,
 } from "../payouts-refusal";
 import { locationRequired } from "../location-refusal";
+import { refuseWithoutLogo } from "../logo-refusal";
 import { ORGANISER_EVENT_LIST_SELECT, toEvent } from "../records";
 import type { Handler } from "../route";
 import type { EventRecord } from "../types";
@@ -416,12 +417,15 @@ export const updateEventDraft: Handler<{ eventId: string }> = async (req, { even
  * location (the organiser's pin): 409 `code: "location_required"` otherwise,
  * checked here (refuseSubmitWithoutPin), not by private.submit_event, so the
  * previous app version's submit keeps working against the database
- * (20261111000400_submit_event_location_in_app.sql).
+ * (20261111000400_submit_event_location_in_app.sql). A draft or rejected
+ * event whose organiser has no profile picture (logo) yet: 400 `code:
+ * "logo_required"` (fieldErrors.logo; refuseWithoutLogo), checked first.
  */
 export const submitEventForReview: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   const caller = await requireCaller(req, deps.verifyAccessToken);
   const organiser = await requireApprovedOrganiser(deps.db, caller);
-  await requireOwnEvent(deps.db, organiser.organiserId, eventId);
+  const event = await requireOwnEvent(deps.db, organiser.organiserId, eventId);
+  refuseWithoutLogo(organiser, event);
   await refuseSubmitWithoutPin(deps.db, organiser.organiserId, eventId);
 
   let result: "submitted" | "not_found" | "not_submittable" | "payouts_required" | "location_required";

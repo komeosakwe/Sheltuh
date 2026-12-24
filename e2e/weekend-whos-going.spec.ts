@@ -6,8 +6,7 @@ import { weekendWindow } from "@/lib/home-sections";
 /**
  * In a real browser (live mode, every /api/* answered here): the home's This weekend (redesign PR 3:
  * the one EventCard, a sideways row on phones and a grid from 640px, the going count from trending)
- * and the event page's Who's going row (redesign PR 4: the count, up to five faces, View attendees to
- * the panel). Events are re-timed into this weekend's window whatever day the suite runs.
+ * and the event page's Who's going row (redesign PR 4: the count, up to five faces, no link). Events are re-timed into this weekend's window whatever day the suite runs.
  */
 
 const HOUR = 3600_000;
@@ -128,8 +127,11 @@ async function signedIn(page: Page) {
   await page.addInitScript((s) => localStorage.setItem("sb-127-auth-token", JSON.stringify(s)), session);
 }
 
-async function mockApi(page: Page, { going = 42 }: { going?: number } = {}) {
-  const events = fixtures(Date.now());
+/** `whosGoingOff`: the events whose host switched Who's Going off (the payload's `whosGoingShown: false`). */
+async function mockApi(page: Page, { going = 42, whosGoingOff = [], eligible = false }: { going?: number; whosGoingOff?: string[]; eligible?: boolean } = {}) {
+  const events = fixtures(Date.now()).map((event) =>
+    whosGoingOff.includes(event.eventId) ? { ...event, whosGoingShown: false } : { ...event, whosGoingShown: true },
+  );
   await page.route("**/supabase-mock/**", (route) => route.fulfill({ status: 200, json: {} }));
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
@@ -155,7 +157,7 @@ async function mockApi(page: Page, { going = 42 }: { going?: number } = {}) {
       return event ? route.fulfill({ json: event }) : route.fulfill({ status: 404, json: { error: "Event not found." } });
     }
     if (/\/going$/.test(path)) return route.fulfill({ json: { count: going, countHidden: going < 3, closed: false } });
-    if (/\/going\/me$/.test(path)) return route.fulfill({ json: { going: false, eligible: false, hasProfile: true } });
+    if (/\/going\/me$/.test(path)) return route.fulfill({ json: { going: false, eligible, hasProfile: true } });
     if (/\/going\/attendees$/.test(path)) return route.fulfill({ json: { items: ATTENDEES } });
     if (path === "/api/profiles/me") {
       return route.fulfill({
@@ -201,6 +203,10 @@ test.describe("This weekend at 390×844", () => {
     await expect(first.getByRole("heading", { level: 3 })).toHaveText("Here & Now");
     await expect(first.locator("[data-card-going]")).toHaveText("42 going");
     await expect(cards.nth(1).locator("[data-card-going]")).toHaveText("118 going");
+    // The app's Avatar stack: three 24px rounded squares (radius 6), never circles.
+    const squares = first.locator("[data-card-faces] > *");
+    await expect(squares).toHaveCount(3);
+    expect(await squares.first().evaluate((el) => [el.getBoundingClientRect().width, getComputedStyle(el).borderTopLeftRadius])).toEqual([24, "6px"]);
     // The all-inclusive price labels.
     await expect(first.locator("[data-price-tag]")).toHaveText("A$25.94");
     await expect(cards.nth(1).locator("[data-price-tag]")).toHaveText("From A$67");
@@ -226,6 +232,24 @@ test.describe("This weekend at 390×844", () => {
   });
 });
 
+test.describe("This weekend: a host's Who's Going switched off", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("its card has no going row (no count, no squares, no 'Who’s going?'); the other card keeps its own", async ({ page }) => {
+    await mockApi(page, { whosGoingOff: ["evt-high-note"] });
+    await page.goto("/");
+    const cards = page.getByRole("region", { name: "This weekend" }).locator("[data-event-card]");
+    await expect(cards).toHaveCount(2, { timeout: 30_000 });
+    await expect(cards.nth(0).locator("[data-card-going]")).toHaveText("42 going");
+    const off = cards.nth(1);
+    await expect(off.getByRole("heading", { level: 3 })).toHaveText("High Note Turns 3");
+    await expect(off.locator("[data-card-going], [data-card-going-empty], [data-going-filler]")).toHaveCount(0);
+    // The price still sits in the foot.
+    await expect(off.locator("[data-price-tag]")).toHaveText("From A$67");
+    expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
+  });
+});
+
 // The card's width at each (the rules' Layout board): a 288px row card on phones, the grid's column above.
 for (const [width, cardWidth] of [
   [320, 288],
@@ -244,55 +268,60 @@ for (const [width, cardWidth] of [
       expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
       expect(Math.round((await card.boundingBox())?.width ?? 0)).toBe(cardWidth);
       await page.goto("/events/here-and-now");
-      await expect(page.getByRole("region", { name: "Who’s going?" })).toBeVisible({ timeout: 30_000 });
+      // The section, at every width (the small row by the ticket panel is lg's).
+      await expect(page.getByRole("region", { name: "Who's going", exact: true })).toBeVisible({ timeout: 30_000 });
+      expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
+    });
+
+    // The row by the ticket panel is lg's.
+    if (width >= 1024) test("a ticket holder's I'm going never covers the count", async ({ page }) => {
+      await signedIn(page);
+      await mockApi(page, { eligible: true });
+      await page.goto("/events/here-and-now");
+      const card = page.locator("[data-whos-going-card]");
+      const button = card.getByRole("link", { name: "I’m going" });
+      await expect(button).toBeVisible({ timeout: 30_000 });
+      await expect(card.locator("[data-going-face]")).toHaveCount(4);
+      const label = await card.locator("[data-going-count] > span").first().boundingBox();
+      const action = await button.boundingBox();
+      if (!label || !action) throw new Error("not laid out");
+      expect(label.x + label.width <= action.x || label.y + label.height <= action.y).toBe(true);
       expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
     });
   });
 }
 
-test.describe("Who's going? on the event page at 390×844", () => {
-  test.use({ viewport: { width: 390, height: 844 } });
+test.describe("Who's going? on the event page at 1280×900", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
 
-  test("signed in: the count and the faces after the facts (before the tickets); View attendees goes to the panel", async ({ page }) => {
+  test("signed in: the count and the faces after the facts, above the ticket panel, with no View attendees link", async ({ page }) => {
     await signedIn(page);
     await mockApi(page);
     await page.goto("/events/here-and-now");
-    const card = page.getByRole("region", { name: "Who’s going?" });
+    // Named for screen readers "Who’s going:" and its visible first line, the count (aria-labelledby; no extra
+    // heading); the row leads with the count (the redesign's event mock).
+    const card = page.getByRole("region", { name: "Who’s going: 42 going" });
     await expect(card).toBeVisible({ timeout: 30_000 });
-    // Named for screen readers by an aria-label (no extra heading); the row leads with the count (the redesign's event mock).
-    await expect(card).toHaveAttribute("aria-label", "Who’s going?");
+    await expect(card).not.toHaveAttribute("aria-label");
     await expect(card.getByRole("heading")).toHaveCount(0);
     await expect(card).toContainText("42 going");
-    await expect(card).toContainText("Ticket holders opt in");
     // All four names this member was sent (up to five are drawn), and no "+N".
     await expect(card.locator("[data-going-face]")).toHaveCount(4);
     await expect(card.locator("[data-going-rest]")).toHaveCount(0);
     // A face with a visible profile links to it.
     await expect(card.getByRole("link", { name: "Kofi A.’s profile" })).toHaveAttribute("href", "/members/p1");
 
-    // Below lg, Save and Share are on the photo (owner, 27 Nov 2026: Option A) and Hosted by is the title's byline,
-    // above the facts (owner, 27 Nov 2026); this row comes under the facts, 12px under them (the column's gap: no
-    // extra margin since Round 2 Part 2; there's no ticket panel below lg to add one), inside the page's 16px margins.
+    // In the facts' column: under them, above the price and Buy tickets.
     const box = await card.boundingBox();
-    const actions = await page.locator("[data-event-actions]").boundingBox();
-    const organiser = await page.locator("[data-event-organiser]").boundingBox();
     const facts = await page.locator("[data-event-facts]").boundingBox();
-    if (!box || !actions || !organiser || !facts) throw new Error("not laid out");
-    expect(actions.y + actions.height).toBeLessThanOrEqual(organiser.y);
-    expect(facts.y).toBeGreaterThanOrEqual(organiser.y + organiser.height);
-    expect(Math.round(box.y - (facts.y + facts.height))).toBe(12);
-    expect(Math.round(box.x)).toBe(16);
-    expect(Math.round(box.width)).toBe(358);
+    const panelBox = await page.locator("[data-ticket-panel]").boundingBox();
+    if (!box || !facts || !panelBox) throw new Error("not laid out");
+    expect(box.y).toBeGreaterThanOrEqual(facts.y + facts.height);
+    expect(panelBox.y).toBeGreaterThanOrEqual(box.y + box.height);
 
-    const view = card.getByRole("link", { name: "View attendees for Here & Now" });
-    const target = await view.boundingBox();
-    expect(target?.height ?? 0).toBeGreaterThanOrEqual(48);
-    await view.focus();
-    expect(await view.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
-    await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/#whos-going$/);
-    const panel = page.getByRole("region", { name: "Who's going" });
-    await expect(panel).toBeInViewport();
+    // Just the faces and the words (owner, 24 Dec 2026): the names are in the panel further down.
+    await expect(card.getByText("View attendees")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Who's going", exact: true })).toHaveCount(1);
     expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
   });
 
@@ -308,10 +337,10 @@ test.describe("Who's going? on the event page at 390×844", () => {
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   });
 
-  test("signed out: the count alone, no faces or +N; hidden when fewer than three are going", async ({ page }) => {
+  test("signed out: the count alone, no faces or +N; under three, the filler squares and 'Who’s going?', never a number", async ({ page }) => {
     await mockApi(page);
     await page.goto("/events/here-and-now");
-    const card = page.getByRole("region", { name: "Who’s going?" });
+    const card = page.getByRole("region", { name: "Who’s going: 42 going" });
     await expect(card).toBeVisible({ timeout: 30_000 });
     await expect(card).toContainText("42 going");
     await expect(card.locator("[data-going-faces]")).toHaveCount(0);
@@ -321,6 +350,85 @@ test.describe("Who's going? on the event page at 390×844", () => {
     await mockApi(page, { going: 2 });
     await page.reload();
     await expect(page.getByRole("region", { name: "Who's going" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("region", { name: "Who’s going?" })).toHaveCount(0);
+    const empty = page.getByRole("region", { name: "Who’s going?" });
+    await expect(empty.locator("[data-going-empty]")).toHaveText("Who’s going?");
+    await expect(empty).not.toContainText(/\d+ going/);
+    await expect(empty.locator("[data-going-filler]")).toHaveCount(3);
+    // Square, never round.
+    expect(await empty.locator("[data-going-filler]").first().evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("8px");
+  });
+});
+
+// Signed out: the squares fill the section's row below lg only; from lg the count starts at the section's own edge.
+for (const { width, going } of [{ width: 1280, going: 42 }, { width: 390, going: 2 }]) {
+  test(`the section signed out at ${width}px with ${going} going: nothing indented or touching`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockApi(page, { going });
+    await page.goto("/events/here-and-now");
+    const section = page.getByRole("region", { name: "Who's going", exact: true });
+    const button = section.getByRole("link", { name: "Sign in to see who’s going" });
+    await expect(button).toBeVisible({ timeout: 30_000 });
+    const at = await button.boundingBox();
+    const above = width >= 1024 ? section.getByText("42", { exact: true }) : section.locator("[data-going-filler] > *").first();
+    const box = await above.boundingBox();
+    if (!at || !box) throw new Error("not laid out");
+    expect(Math.abs(box.x - at.x)).toBeLessThanOrEqual(1);
+    expect(at.y - (box.y + box.height)).toBeGreaterThanOrEqual(16);
+  });
+}
+
+test.describe("adding yourself on the event page, first time, at 390×844", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  /** A ticket holder with no Who's Going profile yet. `saved`: the names sent to be saved. */
+  async function firstTimer(page: Page, ticketName?: string) {
+    await signedIn(page);
+    await mockApi(page);
+    const saved: unknown[] = [];
+    let going = false;
+    const profile = () => ({ displayName: "Mia Tran", suspended: false, createdAt: "2026-12-24T00:00:00.000Z", updatedAt: "2026-12-24T00:00:00.000Z" });
+    await page.route("**/api/profiles/me", (route) => {
+      if (route.request().method() === "PUT") {
+        saved.push(route.request().postDataJSON());
+        return route.fulfill({ json: profile() });
+      }
+      return saved.length > 0 ? route.fulfill({ json: profile() }) : route.fulfill({ status: 404, json: { error: "No profile yet." } });
+    });
+    await page.route("**/api/events/*/going/me", (route) => {
+      if (route.request().method() !== "GET") going = route.request().method() === "PUT";
+      const hasProfile = saved.length > 0;
+      return route.fulfill({ json: { going, eligible: true, hasProfile, ...(ticketName && !hasProfile ? { ticketName } : {}) } });
+    });
+    await page.goto("/events/here-and-now");
+    const panel = page.getByRole("region", { name: "Who's going", exact: true });
+    await panel.getByRole("button", { name: "Add yourself" }).tap({ timeout: 30_000 });
+    return { panel, saved };
+  }
+
+  test("the form takes the button's place with their ticket's name in it: tick, tap, on the list", async ({ page }) => {
+    const { panel, saved } = await firstTimer(page, "Mia Tran");
+    await expect(panel.getByRole("button", { name: "Add yourself" })).toHaveCount(0);
+    await expect(panel.getByLabel("Display name")).toHaveValue("Mia Tran");
+    // Not in the name: a phone's keyboard would cover the rest.
+    await expect(panel.getByLabel("Display name")).not.toBeFocused();
+    expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
+
+    // The 18+ box is theirs to tick.
+    await panel.getByRole("button", { name: "Show me as going" }).tap();
+    await expect(panel.getByText("Confirm you're 18 or older to be shown.")).toBeVisible();
+    expect(saved).toEqual([]);
+    await panel.getByRole("checkbox", { name: "I’m 18 or older" }).tap();
+    await panel.getByRole("button", { name: "Show me as going" }).tap();
+    await expect(panel.getByRole("button", { name: "Stop showing me" })).toBeVisible();
+    expect(saved).toEqual([{ displayName: "Mia Tran", adultConfirmed: true }]);
+  });
+
+  test("with no name on the ticket it's typed; Cancel brings the button back", async ({ page }) => {
+    const { panel } = await firstTimer(page);
+    await expect(panel.getByLabel("Display name")).toHaveValue("");
+    await expect(panel.getByLabel("Display name")).toBeFocused();
+    await panel.getByRole("button", { name: "Cancel" }).tap();
+    await expect(panel.getByRole("form")).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Add yourself" })).toBeFocused();
   });
 });

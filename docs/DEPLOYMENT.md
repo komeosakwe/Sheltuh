@@ -5,6 +5,9 @@ One page to work through before and on launch day. The detailed steps live in
 what to check. Nothing here has run against real Supabase, Stripe or Vercel
 yet: treat the first pass as **test mode**, and only then go live.
 
+Cancelling an event and refunding everyone, and backing up and restoring:
+[`runbooks.md`](runbooks.md).
+
 ## Status (as of the last push to the branch)
 
 - Built and reviewed: phone home redesign, photos, Who's Going, messaging
@@ -822,6 +825,21 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       the switch: it turns off every domain check (the typo list, the
       special-use names such as `.test` and `.local`, and DNS), leaving the
       format as the only one.
+- [ ] **Event photo sizes** (`20261221000300_event_image_sizes.sql` and
+      `20261221000400_admin_event_image_version.sql`, which makes an admin's
+      photo replacement always move the version on by a second;
+      docs/architecture.md "Event photo sizes"). Apply both migrations
+      **before** the code deploys: every photo read joins the new table.
+      It's additive (one private table, RLS on, no grants, no function); to
+      roll back, roll the code back and leave the table (the previous
+      release never reads it). After the deploy, run the backfill
+      (`scripts/backfill-event-image-sizes.ts`, dry run first; runbook in
+      `docs/supabase-setup.md`, "Event photo sizes"): until a photo has its
+      copies it's served as stored, so the order doesn't matter. Check, on
+      a published event: `curl -sI "https://<site>/api/events/<id>/image?v=<v>&w=640"`
+      answers `content-type: image/webp` and
+      `cache-control: public, max-age=86400, s-maxage=3600`,
+      and a second request shows `x-vercel-cache: HIT`.
 - [ ] **Before go-live: Stripe test-mode check of the pay deadline**
       (unverified so far: what Stripe does when we expire a session whose
       payment is under way). In test mode, on the embedded checkout:
@@ -900,8 +918,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       (`paymentUi`). Without the events, app payments are taken but never
       fulfilled (the checkout sweeper's `stale_complete` warning). Web
       checkouts don't depend on them (their own payment intents' events
-      are ignored). Check in test mode, on a Preview deployment with
-      `APP_PAYMENT_SHEET=1`: pay in a dev build with card
+      are ignored). Check in test mode, on a Preview deployment with its own
+      database and `APP_PAYMENT_SHEET=1`: pay in a dev build with card
       `4242 4242 4242 4242`; the order turns paid and the ticket email
       arrives; `4000 0025 0000 3155` (3D Secure) too.
 - [ ] **`APP_PAYMENT_SHEET`: leave it unset** in Vercel (Production) for
@@ -1276,7 +1294,9 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 6. [ ] Only then repeat with **live** keys (secret, publishable and webhook
        secret all change together), steps 3–4 included: run
        `npm run payment-domains -- --register sheltuh.com.au` again with
-       a **live** restricted key, then delete that key.
+       a **live** restricted key, then delete that key. Delete the test-mode
+       webhook endpoint, or point it only at a site with its own database:
+       previews share the production one unless you've set up another.
 7. [ ] **Delayed payouts** (optional, owner decision: organisers paid 2 days
        after their event; `architecture.md` "Delayed payouts",
        `supabase-setup.md` "Delayed payouts"). In order, test mode first:

@@ -18,11 +18,9 @@ import {
   kitIntroText,
   kitLink,
   kitNotice,
-  kitP,
   kitPage,
   kitStack,
-  kitType,
-  KIT,
+  kitText,
   type KitButton,
 } from "./email-kit";
 import { ticketWordmarkImage } from "./email-ticket-layout";
@@ -44,11 +42,8 @@ import type { EventRecord, TicketGroup, TicketSeat } from "./types";
 
 /**
  * The five ticket transfer emails (docs/architecture.md, "Ticket
- * transfers"), on the shared 1120 layout (./email-kit.ts) to Latte's frames
- * "Ticket received (sent by a friend)", "Transfer accepted" and "Transfer
- * declined" (the expired one built like declined; the recipient's own ticket
- * email in the offer's pattern, with its live ticket). The full ticket is the ticket email's own
- * poster ticket (ticketCard, Figma "Ticket email v3"): locked (a placeholder that doesn't
+ * transfers"), on the shared layout (./email-kit.ts). The full ticket is the
+ * ticket email's own (ticketCard): locked (a placeholder that doesn't
  * decode, never any code) in the offer, live with the recipient's issued code
  * in theirs. Transactional, about one ticket (Spam Act): no promotion, no
  * unsubscribe. Every name is the database-checked text a person typed
@@ -101,7 +96,7 @@ function eventBlocks(event: EventRecord, siteUrl: string): { html: string[]; tex
   if (!listed(event)) {
     const line = `This event is no longer listed. Contact ${SUPPORT_EMAIL} if you have questions.`;
     return {
-      html: [kitP(`This event is no longer listed. Contact ${kitLink(`mailto:${SUPPORT_EMAIL}`, escapeHtml(SUPPORT_EMAIL))} if you have questions.`, kitType("sans", 16, 24, 400, KIT.black))],
+      html: [kitText(`This event is no longer listed. Contact ${kitLink(`mailto:${SUPPORT_EMAIL}`, escapeHtml(SUPPORT_EMAIL))} if you have questions.`)],
       text: [line],
     };
   }
@@ -129,7 +124,7 @@ export interface TransferOfferEmailInput {
   /** The link's token (its hash is stored first). Only in the two links; never logged. */
   token: string;
   senderName: string;
-  /** The name the sender typed for the recipient (the ticket's who line). */
+  /** The name the sender typed for the recipient (kept for the callers: the ticket has no name on it). */
   recipientName?: string;
   event: EventRecord;
   ticket: TransferTicket;
@@ -159,7 +154,6 @@ export function buildTransferOfferEmail(input: TransferOfferEmailInput): EmailMe
     title: event.title,
     event: cardEvent ? { ...cardEvent, ticketNote: null } : null,
     code: "",
-    ...(input.recipientName ? { holderName: subjectLine(input.recipientName) } : {}),
     typeName: typeLabel(ticket),
     ...(ticket.seat ? { seat: ticket.seat } : {}),
     qr: null,
@@ -173,7 +167,7 @@ export function buildTransferOfferEmail(input: TransferOfferEmailInput): EmailMe
     kitIntro(eyebrow, heading, { display }),
     card,
     kitButtons(siteUrl, buttons),
-    kitStack([kitNotice("How it works", how.map(escapeHtml)), kitP(escapeHtml(NOT_FORWARD), kitType("sans", 14, 20, 400, KIT.muted))], 12),
+    kitStack([kitNotice("How it works", how.map(escapeHtml)), kitText(escapeHtml(NOT_FORWARD), { muted: true })], 14),
     ...blocks.html,
     kitFooter(footer),
   ], event.title);
@@ -243,7 +237,7 @@ export function buildTransferAcceptedEmail(input: TransferAcceptedEmailInput): E
   const buttons: KitButton[] = [{ label: buyer ? "View order" : "View your ticket", href: link, kind: "primary" }];
   const footer = { siteUrl, tone: "customer" as const, reason: buyer ? BUYER_REASON : HOLDER_REASON };
   const linesHtml = lines.map((l) =>
-    escapeHtml(l).replace(escapeHtml(SUPPORT_EMAIL), kitLink(`mailto:${SUPPORT_EMAIL}`, escapeHtml(SUPPORT_EMAIL), KIT.muted)),
+    escapeHtml(l).replace(escapeHtml(SUPPORT_EMAIL), kitLink(`mailto:${SUPPORT_EMAIL}`, escapeHtml(SUPPORT_EMAIL))),
   );
   const display = { siteUrl, image: EMAIL_DISPLAY.ticketSent };
   const html = page(subject, `Your QR code for ${caps} no longer works`, siteUrl, [
@@ -376,7 +370,6 @@ export function buildTransferTicketEmail(input: TransferTicketEmailInput): Email
     title: event.title,
     event: cardEvent,
     code: input.code,
-    ...(holder ? { holderName: holder } : {}),
     typeName: typeLabel(ticket),
     ...(ticket.seat ? { seat: ticket.seat } : {}),
     qr,
@@ -384,7 +377,7 @@ export function buildTransferTicketEmail(input: TransferTicketEmailInput): Email
   // "Add to calendar": the event's .ics (Apple's calendar link), while it's listed.
   const ics = listed(event) ? ticketCalendarLinks(event, siteUrl).apple : null;
   const buttons: KitButton[] = [
-    { label: "View your ticket", href: receivedTicketLink(siteUrl, input.transferId), kind: "primary", phoneArrow: false },
+    { label: "View your ticket", href: receivedTicketLink(siteUrl, input.transferId), kind: "primary" },
     ...(ics ? [{ label: "Add to calendar", href: ics, kind: "secondary" as const }] : []),
   ];
   // "Good to know", only what's true here: the frame's "bring ID that matches" is the event's own rule (Before you

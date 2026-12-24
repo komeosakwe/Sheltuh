@@ -404,9 +404,11 @@ describe("Stripe webhook", () => {
       expect.objectContaining({ payment_intent: "pi_test_2", reverse_transfer: true, refund_application_fee: true }),
       { idempotencyKey: `oversold-refund-${second}` },
     );
-    // Only the winner got a ticket email.
+    // Only the winner got tickets; the other buyer is told they're being refunded.
     await api.runDeferred();
-    expect(api.sendEmail).toHaveBeenCalledTimes(1);
+    const subjects = api.sendEmail.mock.calls.map(([message]) => message.subject);
+    expect(subjects).toHaveLength(2);
+    expect(subjects.filter((subject) => subject.startsWith("Your tickets weren’t reserved"))).toHaveLength(1);
   });
 
   it("retries a failed refund when Stripe redelivers the event", async () => {
@@ -439,8 +441,12 @@ describe("Stripe webhook", () => {
     expect(order.body).toMatchObject({ status: "refunded", tickets: [] });
     expect(await sold(event.eventId)).toEqual({ ga: 0, vip: 0 });
     expect(api.stripe.refunds.create).toHaveBeenCalledTimes(1);
+    // No tickets: one email saying so, with no link to an event that isn't public.
     await api.runDeferred();
-    expect(api.sendEmail).not.toHaveBeenCalled();
+    expect(api.sendEmail).toHaveBeenCalledTimes(1);
+    const [message] = api.sendEmail.mock.calls[0];
+    expect(message.subject).toContain("Your tickets weren’t reserved");
+    expect(message.text).not.toContain("/events/");
   });
 
   it("only marks an order refunded once Stripe confirms the refund", async () => {
@@ -530,10 +536,10 @@ describe("Stripe webhook", () => {
   });
 
   it("acknowledges events it doesn't act on, and unknown orders", async () => {
-    // Disputes aren't handled (docs/architecture.md, "Refunds made in Stripe"). charge.refunded is: payment-refunds.test.ts.
+    // charge.refunded and charge.dispute.* are acted on: payment-refunds.test.ts, disputes.test.ts.
     const ignored = await api.send(
       stripeWebhook,
-      stripeWebhookRequest({ type: "charge.dispute.created", data: { object: { id: "dp_test_1", object: "dispute" } } }),
+      stripeWebhookRequest({ type: "customer.created", data: { object: { id: "cus_test_1", object: "customer" } } }),
     );
     expect({ status: ignored.status, body: ignored.body }).toEqual({ status: 200, body: { received: true } });
     const unknown = await api.send(stripeWebhook, stripeWebhookRequest(await completedSession("ord_unknown")));
@@ -550,7 +556,7 @@ describe("guest order lookup (GET /api/orders/by-session/{orderId})", () => {
     return { event, orderId };
   }
 
-  it("returns only what the confirmation page shows: no ids, fee split, Stripe ids, line items, order timestamps, street address or full email", async () => {
+  it("returns only what the confirmation page shows: no ids, fee split, Stripe ids, line items, order timestamps but when it was placed, street address or full email", async () => {
     const { event, orderId } = await paidOrderId();
     await api.send(stripeWebhook, stripeWebhookRequest(await completedSession(orderId, { customer_details: { email: "mia@example.com" } })));
 
@@ -558,9 +564,15 @@ describe("guest order lookup (GET /api/orders/by-session/{orderId})", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     const codes = await api.db.query<{ code: string }>(`select code from public.tickets where order_id = $1 order by code`, [orderId]);
+    const [{ created_at: createdAt }] = await api.db.query<{ created_at: Date | string }>(
+      `select created_at from public.orders where id = $1`,
+      [orderId],
+    );
     expect(res.body).toEqual({
       status: "paid",
       reference: orderReference(orderId),
+      // The order's own date, for the receipt's "Ordered".
+      createdAt: new Date(createdAt).toISOString(),
       eventTitle: "Neon Static",
       eventSlug: event.slug,
       // The event's public details, for the tickets (8:00 pm – 11:30 pm AEDT), while it's published.
@@ -583,10 +595,6 @@ describe("guest order lookup (GET /api/orders/by-session/{orderId})", () => {
       wallet: { google: false, apple: false },
     });
     const raw = JSON.stringify(res.body);
-    const [{ created_at: createdAt }] = await api.db.query<{ created_at: Date | string }>(
-      `select created_at from public.orders where id = $1`,
-      [orderId],
-    );
     for (const secret of [
       orderId,
       organiser.organiserId,
@@ -595,7 +603,6 @@ describe("guest order lookup (GET /api/orders/by-session/{orderId})", () => {
       "cs_test_1",
       "pi_test_1",
       "71 Johnston St", // the venue's street address
-      new Date(createdAt).toISOString(),
       "applicationFee",
       "lineItems",
     ]) {

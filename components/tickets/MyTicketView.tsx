@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import EventArt from "@/components/EventArt";
 import ShareStoryBox from "@/components/share/ShareStoryBox";
 import { orderShareEvent } from "@/components/share/StoryShare";
@@ -16,6 +16,7 @@ import { ManageOrderSheet, type ManageOrderRow } from "@/components/tickets/Tick
 import WalletButtons from "@/components/tickets/WalletButtons";
 import { Button } from "@/components/ui/Button";
 import Sheet from "@/components/ui/Sheet";
+import { useMediaQuery } from "@/components/ui/useMediaQuery";
 import { useMinuteNow } from "@/components/ui/useMinuteNow";
 import type { ToastPlacement } from "@/components/ui/Toast";
 import type { CustomerOrder, CustomerTicket, TicketSeat, TransferredTicket } from "@/lib/api/types";
@@ -101,6 +102,8 @@ interface MyTicketViewProps {
   transferError?: { ticketNumber: number; message: string } | null;
   /** The tickets' region, for the caller to move focus to (the share prompt closing). */
   regionRef?: RefObject<HTMLElement | null>;
+  /** The Who's Going offer (components/whos-going/BookedGoing.tsx), while the shown ticket is one they hold: straight after the ticket on phones, above the share box from 768. */
+  goingSlot?: ReactNode;
   /** The page's toast (components/ui/Toast.tsx), for where it's shown: the page, and over the full-screen ticket while that's open. */
   toast?: (placement: ToastPlacement) => ReactNode;
 }
@@ -125,7 +128,7 @@ const pagerButtonClass = "inline-flex min-h-11 min-w-11 items-center justify-cen
  * Ticket details: TICKET ("Second release · 1 of 1"), ORDER, then TOTAL PAID ("A$25.94 incl. fees") under a rule;
  * View event page and Manage order (Send ticket to a friend, Request a refund, and the refund terms), or View receipt
  * (the order's amounts) once sent. The frames' rows whose data the page doesn't get are left out, not shown empty:
- * PURCHASED (the order's date), when a ticket was sent, and a sender's Copy accept link.
+ * when a ticket was sent, and a sender's Copy accept link. PURCHASED (the order's date) is the receipt's "Ordered".
  *
  * An order of several tickets shows one at a time at every width, as the full-screen ticket does: Previous / Next
  * with "Ticket 1 of 2" between (said politely on each change). Printing prints them all.
@@ -143,6 +146,7 @@ export default function MyTicketView({
   cancelling = null,
   transferError = null,
   regionRef,
+  goingSlot,
   toast,
 }: MyTicketViewProps) {
   const [sheet, setSheet] = useState<"manage" | "receipt" | null>(null);
@@ -310,6 +314,22 @@ export default function MyTicketView({
   const beforeYouGo = !unlisted && holdsAny && !sentShown ? (order.beforeYouGo ?? []) : [];
   const shownTicket = shown ? (shown.kind === "live" ? shown.ticket : shown.sent) : null;
   const shareEvent = showable ? orderShareEvent(order, listedEvent, now) : null;
+  // Moved in the page, not just on the screen, so it's read and tabbed to where it's seen. Keyed, so turning the phone
+  // moves the same one: a half-filled form, or Undo, is still there.
+  const wide = useMediaQuery("(min-width: 48rem)");
+  const offerGoing = shareEvent && goingSlot ? <Fragment key="going">{goingSlot}</Fragment> : null;
+  const titleBlock = (
+    <TicketTitleBlock
+      key="title"
+      // The reference is a machine code: mono, so 0 and O read apart.
+      eyebrow={orderLine}
+      title={order.eventTitle}
+      when={startsAt ? ticketWhenLine(startsAt, order.eventEndsAt, order.eventTimeZone, order.eventState) : undefined}
+      where={venueLine || undefined}
+    >
+      {emailSlot && <div className="body-s pt-1 text-muted">{emailSlot}</div>}
+    </TicketTitleBlock>
+  );
   const totalPaid = paid ? `${formatAudExact(order.totalCents)}${order.buyerFeeCents > 0 ? " incl. fees" : ""}` : "Free";
 
   return (
@@ -404,15 +424,7 @@ export default function MyTicketView({
         </section>
 
         <div data-ticket-details="" className="flex min-w-0 flex-1 flex-col gap-6">
-          {/* The reference is a machine code: mono, so 0 and O read apart. */}
-          <TicketTitleBlock
-            eyebrow={orderLine}
-            title={order.eventTitle}
-            when={startsAt ? ticketWhenLine(startsAt, order.eventEndsAt, order.eventTimeZone, order.eventState) : undefined}
-            where={venueLine || undefined}
-          >
-            {emailSlot && <div className="body-s pt-1 text-muted">{emailSlot}</div>}
-          </TicketTitleBlock>
+          {wide ? [titleBlock, offerGoing] : [offerGoing, titleBlock]}
 
           {shareEvent && order.eventSlug && (
             <ShareStoryBox
@@ -480,6 +492,7 @@ export default function MyTicketView({
       <Sheet open={sheet === "receipt"} onClose={() => setSheet((open) => (open === "receipt" ? null : open))} title="Receipt" subtitle={`Order ${order.reference}`}>
         <TicketOrderSummary
           reference={order.reference}
+          orderedAt={order.createdAt}
           ticketsLabel={ticketsLabel}
           amounts={{ subtotalCents: order.subtotalCents, buyerFeeCents: order.buyerFeeCents, supportCents: order.supportCents, totalCents: order.totalCents }}
           notes={

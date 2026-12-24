@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FavouritesProvider } from "@/components/favourites/FavouritesProvider";
 import SaveButton, { type SaveButtonVariant } from "@/components/favourites/SaveButton";
@@ -15,6 +16,18 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
+
+/** Each link drawn, and whether Next would prefetch its page (true unless it says not to). */
+const links: { href: unknown; prefetch: boolean }[] = [];
+vi.mock("next/link", async (original) => {
+  const { default: Link } = await original<typeof import("next/link")>();
+  return {
+    default: (props: ComponentProps<typeof Link>) => {
+      links.push({ href: props.href, prefetch: props.prefetch !== false });
+      return <Link {...props} />;
+    },
+  };
+});
 
 const api = {
   listFavouriteIds: vi.fn(),
@@ -306,9 +319,13 @@ describe("SaveButton — focus on a photo (overlay)", () => {
 
 describe("SaveButton — signed out (live)", () => {
   it("is a link to sign in that comes back to the event and saves it", () => {
+    links.length = 0;
     renderHeart(signedOut());
     const link = screen.getByRole("link", { name: "Sign in to save Night Market" });
-    expect(link).toHaveAttribute("href", "/login?next=%2Fevents%2Fnight-market%3Fsave%3D1");
+    const href = "/login?next=%2Fevents%2Fnight-market%3Fsave%3D1";
+    expect(link).toHaveAttribute("href", href);
+    // One on every card: the sign-in page isn't prefetched for each.
+    expect(links).toEqual([{ href, prefetch: false }]);
     expect(screen.queryByRole("button")).toBeNull();
     expect(api.listFavouriteIds).not.toHaveBeenCalled();
   });

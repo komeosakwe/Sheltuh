@@ -8,6 +8,7 @@ import { HttpError, okPrivate, readJson, secondsUntilUtcMidnight, tooManyRequest
 import { orderReference } from "../order-reference";
 import { eventOrdersCsv } from "../orders-report";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
+import { promoCodeOf } from "../promo-codes";
 import type { OrderLineItem } from "../types";
 import type { Handler } from "../route";
 import { containsPattern, ORGANISER_SEARCH_FOLD, parseAdminSearch } from "./admin";
@@ -210,6 +211,7 @@ function toRow(row: OrderDbRow): EventOrderRow {
     tickets: row.line_items.map((l) => ({ ticketTypeName: l.ticketTypeName, quantity: l.quantity })),
     paidCents: row.total_cents - row.support_cents,
     refundedCents: row.amount_refunded_cents,
+    promoCode: promoCodeOf(row.line_items) ?? null,
     holders: row.holders.map(
       (h): EventOrderHolder => ({
         ticketNumber: h.ticketNumber,

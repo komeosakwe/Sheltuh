@@ -116,8 +116,9 @@ describe("/organisers/apply (For organisers)", () => {
       "Music, art, fashion and culture — niche events reach people who are looking for them.",
       "Only the good stuff. Every organiser is checked by a person.",
       "Who’s going turns a ticket into a night with your people.",
-      "Free events are free. Paid tickets carry one small booking fee each, and your ticket sales are paid out to you through Stripe.",
+      "Free events are free. Paid tickets carry one small booking fee each, and your ticket sales are paid out to you through Stripe. See pricing",
     ]);
+    expect(within(why).getByRole("link", { name: "See pricing" })).toHaveAttribute("href", "/pricing");
   });
 
   it("drops every claim the code doesn't support (§7)", () => {

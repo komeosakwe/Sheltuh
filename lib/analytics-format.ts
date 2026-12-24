@@ -142,3 +142,15 @@ export function formatDateRangeLong(from: string, to: string): string {
   if (from.slice(0, 4) === to.slice(0, 4)) return `${dayMonthLong.format(asDate(from))} to ${formatDayLong(to)}`;
   return `${formatDayLong(from)} to ${formatDayLong(to)}`;
 }
+
+/** Sorts what sold most first: by tickets, then what buyers paid, then orders and views. Level ones keep their order. */
+export function compareSales(a: SalesCounts, b: SalesCounts): number {
+  return b.ticketsSold - a.ticketsSold || b.grossCents - a.grossCents || b.orders - a.orders || b.views - a.views;
+}
+
+interface SalesCounts {
+  ticketsSold: number;
+  grossCents: number;
+  orders: number;
+  views: number;
+}

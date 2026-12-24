@@ -18,11 +18,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { buildAuthEmailTemplates, EMAIL as AUTH_EMAIL, TOKEN as AUTH_TOKEN } from "../lib/server/auth-email-templates";
 import { buildEventPublishedEmail, buildEventReviewEmail, buildOrganiserJoinedEmail, buildOrganiserReviewEmail } from "../lib/server/admin-review-email";
 import type { EmailMessage } from "../lib/server/email";
+import { buildEventReminderEmail } from "../lib/server/event-reminder-email";
 import { buildFollowerNewEventsEmail } from "../lib/server/follower-email";
 import { buildFreeConfirmationEmail } from "../lib/server/free-confirmation-email";
 import { buildHolderMessageEmail } from "../lib/server/holder-message-email";
+import { buildHostSaleEmail, type HostSaleEmailInput } from "../lib/server/host-sale-email";
 import { buildInviteEmail } from "../lib/server/invite-email";
 import {
   buildMemberWelcomeEmail,
@@ -34,7 +37,7 @@ import {
 } from "../lib/server/onboarding-email";
 import { buildCheckoutSurgeAlertEmail, buildOpsAlertEmail } from "../lib/server/ops-alert-email";
 import { buildTicketEmail } from "../lib/server/ticket-email";
-import { buildTransferBackEmail, buildTransferOfferEmail, buildTransferTicketEmail } from "../lib/server/ticket-transfer-email";
+import { buildTransferAcceptedEmail, buildTransferBackEmail, buildTransferOfferEmail, buildTransferTicketEmail } from "../lib/server/ticket-transfer-email";
 import type { EventRecord, OrderRecord } from "../lib/server/types";
 import { buildWaitlistAvailableEmail, buildWaitlistConfirmationEmail } from "../lib/server/waitlist-email";
 
@@ -185,6 +188,20 @@ const MUKISA_LONG = [
   "Mukisa",
 ].join("\n");
 
+/** A host's sale email (one order, buyers paying the fee) with `change`. */
+const hostSale = (change: Partial<HostSaleEmailInput> = {}) => () =>
+  buildHostSaleEmail({
+    to: "host@example.com",
+    event: hereAndNow,
+    siteUrl,
+    orders: 1,
+    lines: [{ ticketTypeName: "Second release", quantity: 2, admits: 1, amountCents: 4600 }],
+    netCents: 4600,
+    sold: 14,
+    capacity: 120,
+    ...change,
+  });
+
 interface Preview {
   email: () => EmailMessage;
   /** The Figma frames: desktop (648) and phone (375), when drawn. */
@@ -220,9 +237,44 @@ const previews: Record<string, Preview> = {
         [{ ticketTypeId: "t", ticketTypeName: "Free entry", unitPriceCents: 0, feePolicy: "buyer-pays", quantity: 2 }],
         `${siteUrl}/checkout/confirm#token=preview`,
         24,
-        undefined,
-        new Date("2026-11-13T04:12:00.000Z"),
       ),
+  },
+  "s1-first-sale": { figma: {}, email: hostSale({ lines: [{ ticketTypeName: "First release", quantity: 1, admits: 1, amountCents: 2300 }], netCents: 2300, sold: 1 }) },
+  "s2-grouped-sales": {
+    figma: {},
+    email: hostSale({
+      orders: 9,
+      lines: [
+        { ticketTypeName: "Second release", quantity: 11, admits: 1, amountCents: 25300 },
+        { ticketTypeName: "Table", quantity: 2, admits: 4, amountCents: 16000 },
+        { ticketTypeName: "Door list", quantity: 1, admits: 1, amountCents: 0 },
+      ],
+      netCents: 40240,
+      sold: 34,
+      dailyLimitReached: 10,
+    }),
+  },
+  "s3-free-only": {
+    figma: {},
+    email: hostSale({ event: openStudio, lines: [{ ticketTypeName: "Free entry", quantity: 2, admits: 1, amountCents: 0 }], netCents: 0, sold: 9, capacity: 60 }),
+  },
+  "s4-long-names": {
+    figma: {},
+    email: hostSale({
+      event: {
+        ...tellAFriend,
+        title: "Tell a Friend to Tell a Friend, We’re Throwing a Neighbourhood Block Party and Everyone on Vale Street Is Invited This Summer",
+        venueName: "The Artful Yoga Gallery and Community Performance Space",
+      },
+      orders: 3,
+      lines: [
+        { ticketTypeName: "Second release general admission with a drink on arrival and early entry to the mural wall", quantity: 1250, admits: 1, amountCents: 3125000 },
+        { ticketTypeName: "Neighbourhoodcommunitysupporterssupersaverconcessionticket", quantity: 2, admits: 10, amountCents: 50000 },
+      ],
+      netCents: 2985000,
+      sold: 1270,
+      capacity: 12000,
+    }),
   },
   "c3-waitlist-confirm": {
     figma: { desktop: "578:12363", mobile: "578:12413" },
@@ -270,7 +322,6 @@ const previews: Record<string, Preview> = {
         daysValid: 7,
         siteUrl,
         inviterName: "Kome",
-        now: new Date("2026-11-09T07:39:00.000Z"),
       }),
   },
   // The owner's real content: Mukisa's two emails, on the frame they are (Message from the organiser).
@@ -508,6 +559,40 @@ const previews: Record<string, Preview> = {
         closed: false,
       }),
   },
+  "t7-transfer-accepted": {
+    figma: {},
+    email: () =>
+      buildTransferAcceptedEmail({
+        to: "alex@example.com",
+        siteUrl,
+        orderId: ORDER_ID,
+        senderKind: "buyer",
+        holderName: "Sam Lee",
+        recipientEmail: "sam@example.com",
+        acceptedEmail: "sam@example.com",
+        maskedAcceptedEmail: "s••@example.com",
+        ticketNumber: 2,
+        ticketCount: 2,
+        event: hereAndNow,
+      }),
+  },
+  "t8-reminder": {
+    figma: {},
+    email: () => buildEventReminderEmail({ to: "alex@example.com", orderId: ORDER_ID, event: hereAndNow, siteUrl, now: NOW }),
+  },
+  // Supabase Auth's templates, with a sample code and address in its placeholders.
+  ...Object.fromEntries(
+    buildAuthEmailTemplates(siteUrl).map((t, i) => [
+      `s${i + 1}-${t.file.replace(/\.html$/, "")}`,
+      {
+        figma: {},
+        email: () => {
+          const fill = (text: string) => text.replaceAll(AUTH_TOKEN, "48213907").replaceAll(AUTH_EMAIL, "alex@example.com");
+          return { to: "alex@example.com", subject: fill(t.subject), text: "", html: fill(t.html) };
+        },
+      },
+    ]),
+  ),
 };
 
 const dataUri = (file: string, type: string) => `data:${type};base64,${readFileSync(file).toString("base64")}`;

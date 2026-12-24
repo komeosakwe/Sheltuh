@@ -30,7 +30,7 @@ import {
   ORGANISER_NOT_FOUND_METADATA,
 } from "@/lib/share-metadata";
 import { SITE_URL, TestApi } from "./helpers/api";
-import { application, approvedOrganiser, draftEvent, publishedEvent, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
+import { application, approvedOrganiser, draftEvent, publishedEvent, removeOrganiserLogo, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
 import { testPng } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
 
@@ -457,6 +457,7 @@ describe("the organiser's preview card (app/organisers/[organiserId]/opengraph-i
   }
 
   it("an approved organiser, without or with a logo: a PNG named for them, a new id once they add a logo", async () => {
+    await removeOrganiserLogo(api, organiser.organiserId);
     const [plain] = await organiserCardImages({ params: { organiserId: organiser.organiserId } });
     expect(plain).toMatchObject({ alt: "Static Collective", contentType: "image/png", size: { width: 1200, height: 630 } });
     expect(plain.id).not.toBe(BRAND_CARD_ID);

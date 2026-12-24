@@ -10,3 +10,8 @@ export const SHELTUH_SOCIALS = [
   { network: "linkedin", name: "LinkedIn", href: "https://www.linkedin.com/company/sheltuh/" },
   { network: "instagram", name: "Instagram", href: "https://www.instagram.com/findsheltuh/" },
 ] as const;
+
+/** A link that opens an email to support with its subject and first lines filled in. */
+export function supportMailto(subject: string, body: string): string {
+  return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
