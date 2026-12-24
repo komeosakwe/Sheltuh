@@ -3466,7 +3466,9 @@ external events happen elsewhere: their sales figures are zero.
 `/events/{slug}?ref={code}`. A view or checkout carrying the code is counted
 under it. Deleting a link keeps its numbers (shown without a label); the URL
 still opens the event, but nothing more is counted under it. An event's QR code
-uses one of the 20, labelled "QR code" (see "Event QR codes").
+uses one of the 20, labelled "QR code" (see "Event QR codes"). They're at the
+end of the event's Insights page; the event's More menu links straight there
+(`…/analytics#links`), for a draft too, whose Insights tab is off.
 
 **Sales** come from `paid` orders only (free orders are A$0 paid orders;
 pending, failed, refunded and refund-pending ones are left out), counted on

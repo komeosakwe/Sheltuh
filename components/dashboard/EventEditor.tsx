@@ -1937,6 +1937,16 @@ export default function EventEditor(props: Props) {
       disabled: !publicPath,
       onSelect: () => publicPath && copyEventLink(publicPath),
     },
+    // A link per place the event is shared, at the end of its Insights page. A draft's too: links can be made before launch.
+    ...(current
+      ? [
+          {
+            key: "tracking-links",
+            label: "Tracking links",
+            href: `/dashboard/events/${eventPath}/analytics#links`,
+          },
+        ]
+      : []),
     {
       key: "duplicate",
       label: "Duplicate event",
