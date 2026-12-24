@@ -262,7 +262,8 @@ than guessed.
 Both buttons are the vendors' official artwork, downloaded by the owner on
 20 Nov 2026, in `public/wallet/badges/` (`lib/wallet-badges.ts`), and used
 on the ticket page (`components/tickets/WalletButtons.tsx`) and in the
-ticket email. Apple's is committed byte for byte. Google's has one change,
+ticket email until its Dec 2026 design, which has its own black text buttons
+(docs/design/ticket-email.md, "Wallet buttons"). Apple's is committed byte for byte. Google's has one change,
 the owner's call on 20 Nov 2026: its two outline rectangles' corner radius
 goes from `rx="27"` (a pill) to `rx="13"`, so it's a rounded rectangle like
 Apple's (Apple's corner is about 24% of its height; 13 is 24% of 54).

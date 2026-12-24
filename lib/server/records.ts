@@ -1184,7 +1184,7 @@ export function toOrder(row: Row): OrderRecord {
 /**
  * The buyer's confirmation-page view of an order (`where o.id = $1`). Only the
  * columns CustomerOrder needs: no ids, fee split, Stripe ids or order
- * timestamps. Ticket codes (with each ticket's check-in time) only while the
+ * timestamps but when it was placed (for a paid order's receipt). Ticket codes (with each ticket's check-in time) only while the
  * order is paid: a refunded order's tickets are void. The event's current
  * times, venue name, suburb and "Before you go" note are public event details
  * (never the street address), shown on the tickets; the mapper drops them for any order that
@@ -1207,7 +1207,7 @@ export function toOrder(row: Row): OrderRecord {
  * by ticket_transfers_ticket_idx and the partial unique indexes.
  */
 export const CUSTOMER_ORDER_SELECT = `
-  select o.id, o.status::text as status, o.event_title, o.buyer_email,
+  select o.id, o.status::text as status, o.created_at, o.event_title, o.buyer_email,
          o.subtotal_cents, o.buyer_fee_cents, o.total_cents, o.support_cents,
          e.slug as event_slug, e.status::text as event_status,
          e.starts_at as event_starts_at, e.ends_at as event_ends_at,
@@ -1345,6 +1345,8 @@ export function toCustomerOrder(row: Row): CustomerOrder {
     status,
     refundReason: refundReason(status, row.tickets_issued === true, Number(row.amount_refunded_cents ?? 0)),
     reference: orderReference(row.id as string),
+    // The receipt's "Ordered": only a paid order has a receipt.
+    createdAt: paid ? iso(row.created_at) : undefined,
     eventTitle: row.event_title as string,
     eventSlug: opt(row.event_slug),
     // What the tickets show: only while they're valid, and only while the event is published.

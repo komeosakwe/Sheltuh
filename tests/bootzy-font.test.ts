@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
  * fallback (so the glyphs it lacks fall to Instrument Sans, not Arial), at
  * its one weight, and the display stack ends in the sans face. The dotted
  * body face it replaces is gone. Every Bootzy style uses one letter spacing,
- * +2% (owner decision, 23 Dec 2026): --display-tracking.
+ * +2% (owner decision, 23 Dec 2026): --display-tracking. Only the emails'
+ * headline images differ (their designs' +3.5%).
  */
 const root = path.resolve(import.meta.dirname, "..");
 const read = (file: string) => readFileSync(path.join(root, file), "utf8");
@@ -145,9 +146,11 @@ describe("Bootzy's letter spacing: +2% everywhere", () => {
     expect(otherTracking('<h1 className="heading-h1 tracking-tight">')).toEqual([]);
   });
 
-  it("is in the emails' headline images too: their script reads the token", () => {
+  it("is not in the emails' headline images: those have the owner's email designs' own +3.5% (24 Dec 2026), and only they do", () => {
     const script = read("scripts/render-email-display.ts");
+    // The bands read the site's token.
     expect(script).toContain('path.join(root, "app/globals.css")');
-    expect([...script.matchAll(/letter-spacing:([^;]+);/g)].map((m) => m[1])).toEqual(["${tracking}"]);
+    expect([...script.matchAll(/letter-spacing:([^;"]+)[;"]/g)].map((m) => m[1])).toEqual(["${tracking}", "${TRACKING}"]);
+    expect(script).toContain('const TRACKING = "0.035em";');
   });
 });

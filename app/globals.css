@@ -77,7 +77,7 @@
   --face-mono: var(--font-plex-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --face-display: var(--font-bootzy), var(--face-sans);
   --display-weight: 400;
-  --display-tracking: 0.02em; /* every Bootzy style, and the emails' headline images (owner, 23 Dec 2026): never set another */
+  --display-tracking: 0.02em; /* every Bootzy style on the site (owner, 23 Dec 2026): never set another. The emails' headline images have their designs' own (scripts/render-email-display.ts) */
   /* The control stroke (the rules' Shape board): chips, filters, inputs and secondary buttons. */
   --stroke-control: 1.5px;
   --header-h: 4rem; /* 64px at every width: the "Header · 64" and "Header / Mobile" rows of Latte's 1203 homepage frames */

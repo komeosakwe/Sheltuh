@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
@@ -23,10 +23,8 @@ import { buildOrderNotReservedEmail } from "@/lib/server/order-refund-email";
 import { buildWaitlistAvailableEmail, buildWaitlistConfirmationEmail } from "@/lib/server/waitlist-email";
 
 // Every email is built on one layout, the 1120 email kit
-// (lib/server/email-kit.ts, Latte's 20 Nov frames): customer emails on the
-// cream page, organiser, admin and ops emails on the warm grey one, so they
-// can't drift apart. The tickets email keeps its orange-framed ticket card
-// inside it (owner rule 21 Nov), held to TICKET_EMAIL_COLOURS. No email is
+// (lib/server/email-kit.ts, the owner's Dec 2026 designs), so they can't drift
+// apart. The tickets email's ticket is held to TICKET_EMAIL_COLOURS. No email is
 // left on the classic ivory layout (lib/server/email-layout.ts's page); its
 // helpers (escapeHtml, the wordmark) are still shared.
 
@@ -277,66 +275,73 @@ describe("every transactional email uses the shared brand layout", () => {
     expect(html).toContain('<meta name="color-scheme" content="light only">');
     expect(html).toContain(`<body bgcolor="${KIT.white}"`);
     expect(html).toContain(`bgcolor="${KIT.white}" style="width:100%;max-width:600px;background-color:${KIT.white}"`);
-    expect(html).toContain(".kx{padding-left:20px!important;padding-right:20px!important}");
+    expect(html).toMatch(/\.kx\{padding-left:24px!important;padding-right:24px!important\}/);
     expect(html.match(/<h1[ >]/g)).toHaveLength(1);
     expect(html).toContain('href="mailto:support@sheltuh.com.au"');
     expect(html.split(`<img src="cid:${WORDMARK_CID}"`)).toHaveLength(3);
-    // The footer (d1): the reason in grey-600, the underlined links, the company line in IBM Plex Mono 12/18.
+    // The footer: IBM Plex Mono 11.5 in grey, the links underlined.
+    const link = (path: string, label: string) => `<a href="${site}/${path}" style="color:${KIT.muted};text-decoration:underline">${label}</a>`;
     expect(html).toContain(
-      `<a href="${site}/privacy" style="color:${KIT.black};text-decoration:underline;text-underline-offset:3px">Privacy</a> &middot; <a href="${site}/terms" style="color:${KIT.black};text-decoration:underline;text-underline-offset:3px">Terms</a> &middot; <a href="${site}/help"`,
+      `Sheltüh · Melbourne &nbsp;&middot;&nbsp; ${link("privacy", "Privacy policy")} &nbsp;&middot;&nbsp; ${link("terms", "Terms")} &nbsp;&middot;&nbsp; ${link("help", "Help centre")}</div>`,
     );
-    expect(html).toContain(`font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;line-height:18px;font-weight:400;color:${KIT.muted};padding-top:12px">Sheltüh · Naarm / Melbourne</p>`);
     // The mockups' company line waits for the owner's company details.
     expect(html).not.toMatch(/Pty Ltd|\bABN\s/);
     expect(html).not.toContain(emailFooterImageUrl(site)!);
-    expect(html).not.toMatch(/gradient|box-shadow|text-shadow|background-image|display:\s*(flex|grid)|<script/i);
-    // Every orange call to action carries a black label; orange is never the colour of small text.
-    for (const cta of html.match(/<a class="kbp" [^>]*style="[^"]*"/g) ?? []) expect(cta).toContain(`color:${INK}`);
-    expect(html).not.toMatch(/[;"]color:#ff4800;[^"]*font-size:(1\d|2[0-3])px/);
+    // The orange button's glow is the one shadow, and nothing depends on it.
+    expect(html.replaceAll("box-shadow:0 8px 24px rgba(255,72,0,.38)", "")).not.toMatch(/gradient|box-shadow|text-shadow|background-image|calc\(|display:\s*(flex|grid)|<script/i);
+    // Every orange call to action carries a white label (the owner's design); orange is never the colour of text.
+    for (const cta of html.match(/<a class="kbp" [^>]*style="[^"]*"/g) ?? []) expect(cta).toContain(`color:${KIT.white}`);
+    expect(html).not.toMatch(/[;"]color:#ff4800/);
   });
 
   it.each(Object.keys(KIT_EMAILS).filter((n) => !ADMIN_EMAILS.includes(n) && n !== "holderMessage"))("%s: one Bootzy headline, as a hosted PNG with its words as alt text (never live Bootzy text)", (name) => {
     const { html } = emails[name]();
     const h1 = html.match(/<h1 [^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "";
-    expect(h1).toMatch(new RegExp(`^<img class="kdi kd\\d+" src="${site}/email/display/[a-z-]+\\.png" width="\\d+" height="\\d+" alt="[^"]+"`));
+    expect(h1).toMatch(new RegExp(`^<img class="kdi" src="${site}/email/headline/[a-z-]+\\.png" width="\\d+" height="\\d+" alt="[^"]+"`));
     expect(html).not.toMatch(/font-family:Bootzy/);
   });
 
-  it.each(TICKET_EMAILS)("%s: the ticket is Pass it on's notched stub: white, a 1.5px black edge, the Admit one strip, the QR and backup code, and the orange call to action", (name) => {
+  it.each(TICKET_EMAILS)("%s: the ticket is the owner's design: white, a 1.5px black edge, radius 28, Admit one, the title, the dashed line, the QR and its code", (name) => {
     const { html } = emails[name]();
-    expect(html).toContain(`bgcolor="${KIT.white}" class="ticket" style="width:100%;max-width:520px;background-color:${KIT.white};border:1.5px solid ${INK};border-radius:16px`);
-    expect(html).toContain(`src="${site}/email/display/admit-one.png" width="520" height="50" alt="Admit one"`);
-    expect(html).toMatch(/<h2 class="tt" style="margin:0;font-family:'Instrument Sans',Arial,Helvetica,sans-serif;font-size:\d+px;[^"]*font-weight:700;[^"]*color:#000000;/);
-    expect(html).toContain("border-radius:0 14px 14px 0"); // the notches
-    expect(html).toContain("border-top:2px dashed #000000"); // the perforation
-    expect(html).toMatch(new RegExp(`<td align="center" bgcolor="${SIGNAL}" [^>]*><a class="kbp" [^>]*style="[^"]*color:${INK}`));
-    expect(html).toContain("Backup code&nbsp;");
+    expect(html).toMatch(/class="ticket" style="[^"]*background-color:#ffffff;border:1.5px solid #000000;border-radius:28px/);
+    expect(html).toContain(">Admit one &middot; Sheltüh</td>");
+    expect(html).toMatch(/<h2 class="tt" style="margin:0;font-family:'Instrument Sans',Helvetica,Arial,sans-serif;font-size:\d+px;[^"]*font-weight:700;[^"]*text-transform:uppercase/);
+    expect(html).toContain("border-top:1.5px dashed #000000"); // the perforation
+    expect(html).toMatch(/>Show this at the door &middot; ticket 1 of \d+</);
   });
 
-  it.each(ADMIN_EMAILS)("%s: the plain Front page: a white 600px column on white, the Admin pill, one sans h1 (no Bootzy, no artwork, no band), the admin footer", (name) => {
+  it.each(ADMIN_EMAILS)("%s: a white 600px column on white, the outlined Admin tag, one h1 (a hosted headline of fixed words, or live text), where to go in Admin, the footer", (name) => {
     const { html, text } = emails[name]();
     expect(html).toContain('<meta name="color-scheme" content="light only">');
     expect(html).toContain(`<body bgcolor="${KIT.white}"`);
     expect(html).toContain(`bgcolor="${KIT.white}" style="width:100%;max-width:600px;background-color:${KIT.white}"`);
     expect(html).toContain(">Admin</td>");
     expect(html.match(/<h1 /g)).toHaveLength(1);
-    expect(html).toMatch(/<h1 class="kah" style="margin:0;font-family:'Instrument Sans',Arial,[^"]*font-size:34px;line-height:38px;font-weight:700/);
-    expect(html).toContain(".kah{font-size:26px!important;line-height:30px!important");
-    expect(html).not.toContain("/email/display/");
-    expect(html).toContain(">In Admin: Admin → ");
-    expect(html).toContain(escapeHtml(ADMIN_FOOTER_LINE));
-    expect(text).toContain(ADMIN_FOOTER_LINE);
-    expect(text).toContain("In Admin: Admin →");
+    // The ops alerts' headings hold an order or event, so they're live text; the others are images.
+    const heading = html.match(/<h1 [^>]*>([\s\S]*?)<\/h1>/)![0];
+    if (/^(ops|checkout)/.test(name)) expect(heading).toMatch(/^<h1 style="margin:0;font-family:'Instrument Sans',[^"]*font-size:28px;line-height:1\.06;font-weight:700/);
+    else expect(heading).toMatch(new RegExp(`^<h1 style="margin:0"><img class="kdi" src="${site}/email/headline/admin-[a-z-]+\\.png"`));
+    // The published and application designs end with "Need help?" and the public line instead of the Admin path.
+    const publicEnd = name === "eventPublished" || name === "organiserReview";
+    for (const part of [html, text]) {
+      expect(part.includes("In Admin: Admin →")).toBe(!publicEnd);
+      expect(part.includes("Need help? ")).toBe(publicEnd);
+      expect(part).toContain(publicEnd ? "Sheltüh · Melbourne" : ADMIN_FOOTER_LINE);
+    }
     expect(html).not.toMatch(/Pty Ltd|\bABN\s/);
-    expect(html).not.toMatch(/gradient|box-shadow|text-shadow|background-image|display:\s*(flex|grid)|<script/i);
+    expect(html.replaceAll("box-shadow:0 8px 24px rgba(255,72,0,.38)", "")).not.toMatch(/gradient|box-shadow|text-shadow|background-image|calc\(|display:\s*(flex|grid)|<script/i);
   });
 
-  it.each(ADMIN_EMAILS)("%s: no remote image and no tracking: the inline wordmark (header and footer) is its only image, and the buttons have no arrow", (name) => {
+  it.each(ADMIN_EMAILS)("%s: no tracking: its images are the inline wordmark (header and footer), and the static dots and headline every copy shares", (name) => {
     const email = emails[name]();
-    expect([...email.html.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1])).toEqual([`cid:${WORDMARK_CID}`, `cid:${WORDMARK_CID}`]);
+    const images = [...email.html.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1]);
+    expect(images.filter((src) => src.startsWith("cid:"))).toEqual([`cid:${WORDMARK_CID}`, `cid:${WORDMARK_CID}`]);
+    for (const src of images.filter((s) => !s.startsWith("cid:"))) {
+      expect(src).toMatch(new RegExp(`^${site}/email/headline/(dots|admin-[a-z-]+)\\.png$`)); // no query, no id
+      expect(existsSync(path.join(process.cwd(), "public", new URL(src).pathname)), src).toBe(true);
+    }
     expect((email.inlineImages ?? []).map((i) => i.cid)).toEqual([WORDMARK_CID]);
     expect(email.html).not.toContain(`cid:${KIT_ARROW_CID}`);
-    expect(email.html).not.toContain(`${site}/email/`); // no hosted icons
   });
 
   it("the follower and waitlist emails name the town under each event card (the 1125 summary's venue line, \"Venue · Suburb\"), even with no venue name", () => {
@@ -357,13 +362,13 @@ describe("every transactional email uses the shared brand layout", () => {
     expect(emails[0].text).toContain("\nBallarat\n");
   });
 
-  it("sets the event title in black in the free-confirmation, waitlist and follower emails (d1's event chip: Bold 18/24)", () => {
-    const title = `font-size:18px;line-height:24px;font-weight:700;color:${INK};letter-spacing:-0.135px;overflow-wrap:break-word;word-wrap:break-word">${escapeHtml(event.title)}`;
+  it("sets the event title in black in the free-confirmation, waitlist and follower emails (Bold 21, capitals)", () => {
+    const title = new RegExp(`font-size:21px;line-height:[\\d.]+;font-weight:700;color:${INK};[^"]*text-transform:uppercase[^"]*">${escapeHtml(event.title).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}<`);
     for (const name of ["freeConfirmation", "waitlistConfirmation", "waitlistAvailable", "followerOne"]) {
-      expect(emails[name]().html, name).toContain(title);
+      expect(emails[name]().html, name).toMatch(title);
     }
-    // The stub's title is black too: no orange text under 24px.
-    expect(emails.ticketPaid().html).toMatch(new RegExp(`font-weight:700;[^"]*color:${INK};[^"]*">${escapeHtml(event.title).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</h2>`));
+    // The ticket's title is black too.
+    expect(emails.ticketPaid().html).toMatch(new RegExp(`font-weight:700;[^"]*color:${INK};[^"]*">(<a [^>]*>)?${escapeHtml(event.title).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(</a>)?</h2>`));
   });
 
   it("the reminder and the holder message: escaped text, an automatic message, why it came; only the message names its sender and has a stop link", () => {
@@ -396,22 +401,22 @@ describe("every transactional email uses the shared brand layout", () => {
     });
   });
 
-  it("keeps each email's own content: QR tickets, seat lines, totals with booking fees, footer banner", () => {
+  it("keeps each email's own content: QR tickets, seat lines, totals with booking fees", () => {
     const paid = emails.ticketPaid();
     // An inline QR for each ticket (Figma "Ticket email v3": every ticket in full), plus the inline wordmark
     // (header and footer, the only other cid image).
     expect(paid.html.match(/<img src="cid:ticket-qr-/g)).toHaveLength(2);
-    expect(paid.html).toContain(">Ticket 2 of 2</p>");
+    expect(paid.html).toContain(">Show this at the door &middot; ticket 2 of 2<");
     expect(paid.html.match(/src="cid:/g)).toHaveLength(4);
     expect(paid.html).toContain('<img src="cid:sheltuh-wordmark@sheltuh.com.au"');
-    expect(paid.html).toContain("Incl. booking fees");
-    expect(paid.html).toContain("Get directions");
+    // The order's total and the way there are in the plain text (the owner's ticket has neither).
+    expect(paid.text).toContain("incl. booking fees");
+    expect(paid.text).toContain("Get directions: ");
     expect(emails.ticketSeated().html).toContain("Stalls · Row A · Seat 2");
     const seated = emails.freeConfirmationSeated();
     expect(seated.html).toContain("Stalls · Row A · Seat 2");
     expect(seated.html).toContain("only held once you confirm");
-    // The 1125 summary card counts the tickets; the plain text also names their types.
-    expect(emails.freeConfirmation().html).toContain("Melbourne · Free · 2 tickets");
+    expect(emails.freeConfirmation().html).toContain(">2 × General admission</td>");
     expect(emails.freeConfirmation().text).toContain("Tickets: 2 × General admission");
   });
 
@@ -448,7 +453,6 @@ function pngSize(file: string): [number, number] {
 }
 
 const IMAGE_PATH = "/api/events/00000000-0000-4000-8000-000000000001/image?v=1700000000";
-const TICKET_EMAIL_ICON_PIN = "/email/ticket/pin.png";
 
 const reminderOf = (overrides: Partial<EventRecord> = {}, siteUrl = site, now = new Date("2027-03-05T09:00:00.000Z")) =>
   buildEventReminderEmail({
@@ -528,23 +532,24 @@ describe("the email wordmarks", () => {
   });
 });
 
-describe("the event reminder (Latte's 1120 Reminder frame)", () => {
-  it("reads in order: the artwork, the label, the Bootzy headline, the summary, the ticket chip, the When / Where panel, Open your ticket, the footer", () => {
+describe("the event reminder", () => {
+  it("reads in order: the label, the Bootzy headline, the summary, the event card with its photo, the button, the When / Where rows, the footer", () => {
     const { html } = reminderOf();
     const order = [
-      `<img class="kim" src="${site}/api/events/`,
-      ">Tomorrow · Sat 6 Mar</p>",
+      ">Tomorrow · Sat 6 Mar</td>",
       'alt="See you there."',
       ">See you tomorrow at Neon &#38; &#60;Static&#62;.</p>",
+      `src="${site}/api/events/`,
+      ">Sat 6 Mar · 8 pm–12 am</p>",
       ">Neon &#38; &#60;Static&#62;</p>",
-      ">Sat 6 Mar · 8 pm–12 am<br>The Cellar Door</p>",
-      ">Saturday 6 March 2027</p>",
+      ">The Cellar Door</p>",
+      ">Open your ticket<",
+      ">Saturday 6 March 2027</div>",
       "Add to calendar: ",
-      ">12 Hosier Lane, Melbourne VIC 3000</p>",
+      ">12 Hosier Lane, Melbourne VIC 3000</div>",
       "Get directions&nbsp;&#8599;",
-      ">Open your ticket</a>",
-      ">You’re getting this email because you have tickets for this event.",
       "support@sheltuh.com.au</a>",
+      ">You’re getting this email because you have tickets for this event.",
     ];
     let at = -1;
     for (const piece of order) {
@@ -560,10 +565,10 @@ describe("the event reminder (Latte's 1120 Reminder frame)", () => {
     expect(html).toContain(">See you today at Neon &#38; &#60;Static&#62;.</p>");
   });
 
-  it("the artwork full bleed (600 wide) when the event has one, left out otherwise; the ticket chip under a grey-200 hairline", () => {
+  it("the event's photo is the card's thumbnail when it has one, left out otherwise", () => {
     const { html } = reminderOf();
-    expect(html).toContain(`border-bottom:1px solid ${KIT.line};padding:0 0 24px 0`);
-    expect(html).toMatch(new RegExp(`<img class="kim" src="${site}/api/events/[^"]*" width="600" alt="Event image for Neon &#38; &#60;Static&#62;"`));
+    expect(html).toMatch(new RegExp(`<img class="[^"]*" src="${site}/api/events/[^"]*" width="\\d+"[^>]*alt=""`));
+    expect(html.match(/\/api\/events\//g)).toHaveLength(1);
     expect(reminderOf({ imageUrl: undefined }).html).not.toContain("/api/events/");
   });
 
@@ -576,13 +581,12 @@ describe("the event reminder (Latte's 1120 Reminder frame)", () => {
     ]) {
       expect(gone.html).not.toContain("evil.example");
       expect(gone.html).not.toContain("/api/events/");
-      expect(gone.html).not.toContain('<img class="kim"');
     }
   });
 
   it("leaves out the venue row and Get directions when there is no venue or address", () => {
     const { html } = reminderOf({ venueName: "", venueAddress: "", suburb: "" });
-    expect(html).not.toContain(TICKET_EMAIL_ICON_PIN);
+    expect(html).not.toContain(">Where</td>");
     expect(html).not.toContain("Get directions");
   });
 
@@ -591,7 +595,7 @@ describe("the event reminder (Latte's 1120 Reminder frame)", () => {
     expect((email.inlineImages ?? []).map((i) => i.cid)).toEqual([WORDMARK_CID]);
     expect(email.headers).toEqual({ "Auto-Submitted": "auto-generated" });
     expect(email.text).toContain("Open your ticket: https://sheltuh.test/checkout/success?session_id=ord_abc");
-    expect(email.text).toContain("Need a hand? support@sheltuh.com.au");
+    expect(email.text).toContain("Need help? support@sheltuh.com.au");
     expect(email.text.toLowerCase()).not.toContain("unsubscribe");
   });
 
@@ -599,8 +603,9 @@ describe("the event reminder (Latte's 1120 Reminder frame)", () => {
     const { html } = reminderOf({ title: "<b>Hi</b>", venueName: "<i>V</i>", venueAddress: "1 <u>St</u>" });
     expect(html).not.toMatch(/<\/?(b|i|u)>/);
     expect(html).toContain("&#60;b&#62;Hi&#60;/b&#62;");
-    // The venue: once in the compact Ticket card, once as the venue row's title.
-    expect(html.split(">&#60;i&#62;V&#60;/i&#62;</p>").length - 1).toBe(2);
+    // The venue: once in the event card, once as the Where row's title.
+    expect(html).toContain(">&#60;i&#62;V&#60;/i&#62;</p>");
+    expect(html).toContain(">&#60;i&#62;V&#60;/i&#62;</div>");
     expect(html).toContain("1 &#60;u&#62;St&#60;/u&#62;");
     // With no venue name, the address is the venue row's title: still escaped.
     const addressOnly = reminderOf({ venueName: "", venueAddress: "1 <u>St</u>" }).html;
@@ -610,13 +615,13 @@ describe("the event reminder (Latte's 1120 Reminder frame)", () => {
 });
 
 describe("the organiser announcement (Figma \"Message from organiser\", 578:12167)", () => {
-  it("d1's message: the event chip (its title the h1), the host's initial, name and 'Message from the host', their words in 19/30; the topic is the subject and preheader", () => {
+  it("d1's message: the event chip (its title the h1), the host's initial, name and 'Message from the host', their words in Regular 17.5; the topic is the subject and preheader", () => {
     const { html, text } = announcementOf();
     expect(html).toContain(">Neon Static</h1>");
     expect(html).toContain(">S</td>"); // the initial
     expect(html).toContain(">Static Collective</p>");
     expect(html).toMatch(/>Message from the host( · [^<]+)?<\/p>/);
-    expect(html).toMatch(/font-size:19px;line-height:30px;[^"]*">Doors open at 7pm\.<br>Bring ID\.<\/p>/);
+    expect(html).toMatch(/font-size:17\.5px;line-height:1\.55;font-weight:400;[^"]*">Doors open at 7pm\.<br>Bring ID\.<\/p>/);
     expect(text).toContain("Message from Static Collective");
     expect(html).toContain(">Doors now open at 7pm&nbsp;"); // the preheader
     expect(text).toContain("Subject: Doors now open at 7pm");
@@ -661,40 +666,40 @@ describe("the admin and ops emails (the 1125 admin template, 579:12160)", () => 
     inOrder(html, [
       `<img src="cid:${WORDMARK_CID}"`,
       ">Admin</td>",
-      `bgcolor="${ADMIN_DOT.orange}"`,
-      ">Event resubmitted · Needs review</p>",
-      ">An organiser resubmitted an event.</h1>",
-      ">As submitted by the organiser:</p>",
+      ">Event resubmitted · Needs review</td>",
+      'alt="An organiser resubmitted an event."',
+      ">As submitted by the organiser:</h2>",
       ">Neon &#38; &#60;Static&#62;</td>",
       ">Cellar Door Sound</td>",
       `href="${site}/admin/events?status=pending_review"`,
-      ">Review changes</a>",
+      ">Review changes<",
       ">In Admin: Admin → Events → Waiting for review</p>",
-      `>${reason}</p>`,
-      `>${ADMIN_FOOTER_LINE}</p>`,
+      `>${ADMIN_FOOTER_LINE} `,
+      `>${reason}</div>`,
     ]);
     expect(html).toMatch(row("Event", "Neon &#38; &#60;Static&#62;"));
     expect(html).toMatch(row("Date", "Sat 6 Mar · 8 pm"));
     // The organiser's text never reaches the heading (also the title tag).
     expect(html).toContain("<title>An organiser resubmitted an event.</title>");
-    expect(html.match(/<h1 [^>]*>([^<]*)<\/h1>/)?.[1]).not.toContain("Static");
+    expect(html.match(/<h1 [\s\S]*?<\/h1>/)![0]).not.toContain("Static");
   });
 
-  it("the published and joined emails lead with what happened (a green dot), then the organiser's text", () => {
+  it("the published and joined emails lead with what happened, then the organiser's text", () => {
     inOrder(emails.eventPublished().html, [
-      `bgcolor="${ADMIN_DOT.green}"`,
-      ">Event published</p>",
-      ">An organiser’s event is live.</h1>",
-      ">It went live without review, so it’s on Discover now and the organiser’s followers are being emailed. Check it, and unpublish it if it shouldn’t be on Sheltüh.</p>",
-      ">As submitted by the organiser:</p>",
+      ">Published event</td>",
+      'alt="An organiser published an event"',
+      ">It went live without review. Check it, and unpublish it if it shouldn’t be on Sheltüh.</p>",
+      ">As submitted by the organiser:</h2>",
+      ">Title</td>",
       ">Cellar Door &#60;Sound&#62;</td>",
       ">Sold on tickets.example.com</td>",
       `href="${site}/admin/events?status=published&#38;view=recent"`,
-      ">In Admin: Admin → Events → Published</p>",
+      ">Open recently published events<",
+      ">Need help? ",
     ]);
     inOrder(emails.organiserJoined().html, [
-      `bgcolor="${ADMIN_DOT.green}"`,
-      ">An organiser joined with a link.</h1>",
+      ">Organiser joined</td>",
+      'alt="An organiser joined with a link."',
       ">They used an organiser link, so they were approved straight away.</p>",
       ">Cellar Door &#60;Sound&#62;</td>",
       `href="${site}/admin/organisers?status=approved"`,
@@ -705,24 +710,25 @@ describe("the admin and ops emails (the 1125 admin template, 579:12160)", () => 
     const { text } = emails.eventPublished();
     expect(text).toBe(
       [
-        "Event published",
-        "An organiser’s event is live.",
-        "It went live without review, so it’s on Discover now and the organiser’s followers are being emailed. Check it, and unpublish it if it shouldn’t be on Sheltüh.",
+        "Published event",
+        "An organiser published an event",
+        "It went live without review. Check it, and unpublish it if it shouldn’t be on Sheltüh.",
         "",
         "As submitted by the organiser:",
-        "Event: Neon & <Static>",
+        "Title: Neon & <Static>",
         "Organiser: Cellar Door <Sound>",
-        "Date: Sat 6 Mar · 8 pm",
+        "Starts: Saturday 6 March 2027, 8:00 pm AEDT",
         "Tickets: Sold on tickets.example.com",
         "",
-        `Open in Admin: ${site}/admin/events?status=published&view=recent`,
-        "In Admin: Admin → Events → Published",
+        `Open recently published events: ${site}/admin/events?status=published&view=recent`,
+        "",
+        "Need help? support@sheltuh.com.au",
         "",
         reason,
-        ADMIN_FOOTER_LINE,
+        "Sheltüh · Melbourne",
       ].join("\n"),
     );
-    expect(emails.organiserReview().text).toMatch(/^Organiser application · Needs review\nNew organiser application\.\n\nAs submitted by the organiser:\nName: Cellar Door Sound\n\n/);
+    expect(emails.organiserReview().text).toMatch(/^Organiser review\nAn organiser application is waiting for review\n\nAs submitted by the organiser:\nOrganiser name: Cellar Door Sound\n\n/);
   });
 
   it("the payment exception: the orange banner, the status, the heading, the lead, the rows, what to do, the buttons and where", () => {
@@ -731,28 +737,27 @@ describe("the admin and ops emails (the 1125 admin template, 579:12160)", () => 
       ">URGENT: a payment didn&#39;t match its order. Check it, and its automatic refund, in Stripe.&nbsp;", // the preheader
       `bgcolor="${KIT.orange}"`,
       ">Ops alert · Urgent payment problem</td>",
-      ">Payments · Needs a person now</p>",
+      ">Payments · Needs a person now</td>",
       ">Payment amount mismatch: order #7C1F2E0A.</h1>",
       ">A payment didn&#39;t match its order. Check it, and its automatic refund, in Stripe.</p>",
       ">#7C1F2E0A</td>",
       ">A$149.60</td>",
-      ">What to do</p>",
+      ">What to do</h2>",
       ">Stripe charged a different amount",
       `Open exceptions: GET ${site}/api/admin/payment-exceptions (admin sign-in).`,
       `href="${site}/admin/payouts"`,
       'href="https://dashboard.stripe.com/events/evt_123"',
       ">In Admin: Admin → Payouts</p>",
-      ">You’re getting this because this address gets Sheltüh’s ops alerts.</p>",
+      ">You’re getting this because this address gets Sheltüh’s ops alerts.</div>",
     ]);
     expect(html).toMatch(row("Order total", "A$149.60"));
     expect(text).toMatch(/^Payment amount mismatch\n\nOps alert · Urgent payment problem\nPayments · Needs a person now\nPayment amount mismatch: order #7C1F2E0A\.\nA payment didn't match its order\..*\n\nOrder: #7C1F2E0A\nOrder status: failed\n/);
     expect(text).toContain(`\nOpen exceptions: GET ${site}/api/admin/payment-exceptions (admin sign-in).\n\n`);
     expect(text.endsWith(`You’re getting this because this address gets Sheltüh’s ops alerts.\n${ADMIN_FOOTER_LINE}`)).toBe(true);
-    // Not urgent, no order yet: a black dot, no urgent line, and the row says so.
+    // Not urgent, no order yet: no urgent line, and the row says so.
     const plain = emails.opsAlertUnmatched();
     expect(plain.html).toContain(">Partial refund.</h1>");
     expect(plain.html).toContain(">Ops alert · Payment problem</td>");
-    expect(plain.html).toContain(`bgcolor="${ADMIN_DOT.black}"`);
     expect(plain.html).toMatch(row("Order", "not matched to an order yet"));
     expect(plain.html).not.toContain("URGENT");
   });

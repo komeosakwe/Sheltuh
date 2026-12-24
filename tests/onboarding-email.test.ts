@@ -9,7 +9,7 @@ import { SANS, TICKET_EMAIL_FONTS } from "@/lib/server/email-ticket-layout";
 import { buildMemberWelcomeEmail, buildOrganiserNextStepsEmail, buildOrganiserWelcomeEmail } from "@/lib/server/onboarding-email";
 
 const site = "https://sheltuh.test";
-const FONT_STACK = "'Instrument Sans',Arial,Helvetica,sans-serif";
+const FONT_STACK = "'Instrument Sans',Helvetica,Arial,sans-serif";
 const hostile = `<img src=x onerror=alert(1)> & "Sam"`;
 
 const all: Record<string, (firstName?: string | null) => EmailMessage> = {
@@ -42,11 +42,10 @@ const hrefs = (html: string) => [...html.matchAll(/href="([^"]*)"/g)].map((m) =>
 const GREETING: Record<string, "Hi" | "Hey"> = { member: "Hey", organiserApproved: "Hi", organiserPending: "Hi", nextSteps: "Hey" };
 
 describe("subjects, headings and copy", () => {
-  it("member welcome: the Come as you are band, label, Bootzy headline, the name in the summary, lead, three numbered steps, one button", () => {
+  it("member welcome: the label, Bootzy headline, the name in the summary, lead, three numbered steps, one button", () => {
     const e = all.member("Sam");
     expect(e.subject).toBe("Welcome to Sheltüh — find your people");
-    expect(e.html).toContain(`<img class="kim" src="${site}/email/display/band-come-as-u-are.png"`);
-    expect(e.html).toContain(">Welcome</p>");
+    expect(e.html).toContain(">Welcome</td>");
     expect(e.html).toContain('alt="Find your place. Find your people."');
     expect(e.html).toContain(">Welcome to Sheltüh, Sam.</p>");
     expect(e.html).toContain("You’re in. Here’s how to make the most of it.");
@@ -89,7 +88,8 @@ describe("subjects, headings and copy", () => {
     expect(hrefs(e.html).filter((h) => h.startsWith(site))).toEqual(
       expect.arrayContaining(["/terms", "/purchase-terms", "/refunds", "/dashboard/payouts", "/privacy", "/dashboard"].map((p) => site + p)),
     );
-    expect(e.html).toContain("You’re getting this email because your organiser profile was approved.");
+    // The owner's design ends with the footer line: no reason.
+    for (const body of [e.html, e.text]) expect(body).not.toContain("You’re getting this email because");
   });
 });
 
@@ -130,7 +130,7 @@ describe("names", () => {
 });
 
 describe("links and plain text", () => {
-  it.each(Object.entries(all))("%s: every link is absolute https, on the site, and a real page; the text has them all", (_name, build) => {
+  it.each(Object.entries(all))("%s: every link is absolute https, on the site, and a real page; the text has them all", (name, build) => {
     const e = build("Sam");
     const links = hrefs(e.html).filter((h) => !h.startsWith("mailto:"));
     expect(links.length).toBeGreaterThan(1);
@@ -142,19 +142,17 @@ describe("links and plain text", () => {
     }
     expect(hrefs(e.html)).toContain("mailto:support@sheltuh.com.au");
     expect(e.text).toContain("support@sheltuh.com.au");
-    expect(e.text).toContain("Sheltüh · Naarm / Melbourne");
+    expect(e.text).toContain("Sheltüh · Melbourne");
     expect(e.text).toContain(`${site}/privacy`);
-    expect(e.text).toMatch(/You’re (receiving this|getting this email) because/);
+    if (name !== "nextSteps") expect(e.text).toContain("You’re getting this email because");
   });
 
-  it("support is in the footer of the HTML; the plain text's help line follows the tone (customer for the member welcome, organiser otherwise)", () => {
+  it("Need help? with support's address is over the footer, in the HTML and the plain text", () => {
     for (const [name, build] of Object.entries(all)) {
       const e = build("Sam");
-      const [line, other] = name === "member" ? ["Need a hand?", "Need help?"] : ["Need help?", "Need a hand?"];
-      expect(e.html, name).toContain('<a href="mailto:support@sheltuh.com.au" style="color:#000000;text-decoration:underline;text-underline-offset:3px">support@sheltuh.com.au</a>');
-      expect(e.html, name).not.toContain(line);
-      expect(e.text, name).toContain(`${line} support@sheltuh.com.au`);
-      expect(`${e.html}${e.text}`, name).not.toContain(other);
+      expect(e.html, name).toContain('>Need help? <a href="mailto:support@sheltuh.com.au" style="color:#000000;text-decoration:underline">support@sheltuh.com.au</a></p>');
+      expect(e.text, name).toContain("Need help? support@sheltuh.com.au");
+      expect(`${e.html}${e.text}`, name).not.toContain("Need a hand?");
     }
   });
 
@@ -166,27 +164,20 @@ describe("links and plain text", () => {
 });
 
 describe("layout rules (the Front page layout)", () => {
-  it("member: one orange call to action with a black label, orange mono step numbers (28px), one h1 (the Bootzy image)", () => {
-    const { html } = all.member("Sam");
+  it.each(Object.entries(all))("%s: one orange call to action with a white label and an arrow; no orange text, grey mono step numbers", (_name, build) => {
+    const { html } = build("Sam");
     expect(html.match(/<td align="center" bgcolor="#ff4800"/g)).toHaveLength(1);
-    expect(html).toMatch(/<td align="center" bgcolor="#ff4800"[^>]*><a [^>]*style="[^"]*color:#000000/);
-    expect(html.match(/<h1 /g)).toHaveLength(1);
-    expect(html).toMatch(/<h1 style="margin:0"><img class="kdi kd409" src="https:\/\/sheltuh\.test\/email\/display\/find-your-place\.png" width="409" height="102" alt="Find your place\. Find your people\."/);
-    expect(html).toMatch(/font-size:28px;line-height:32px;font-weight:500;color:#ff4800">01<\/td>/);
+    expect(html).toMatch(/<td align="center" bgcolor="#ff4800"[^>]*><a class="kbp" href="[^"]*" style="[^"]*color:#ffffff[^"]*">[^<]+<span aria-hidden="true">&nbsp;&#8594;<\/span><\/a>/);
+    expect(html).not.toMatch(/(?<![-\w])color:\s*#ff4800/);
+    const steps = [...html.matchAll(/font-size:12px;line-height:1\.55;font-weight:400;color:#55524a;[^"]*">(0\d)<\/td>/g)].map((m) => m[1]);
+    expect(steps.length).toBeGreaterThanOrEqual(3);
+    expect(steps).toEqual(steps.map((_, i) => `0${i + 1}`));
     const allowed = new Set<string>(Object.values(KIT));
     for (const m of html.matchAll(/(?:bgcolor="|color:\s*|solid\s+)(#[0-9a-f]{3,8}\b)/gi)) expect(allowed).toContain(m[1].toLowerCase());
   });
 
-  it.each(organiserEmails)("%s: one orange call to action with a black label; orange text only as the 28px step numbers", (_name, build) => {
-    const { html } = build("Sam");
-    expect(html.match(/<td align="center" bgcolor="#ff4800"/g)).toHaveLength(1);
-    expect(html).toMatch(/<td align="center" bgcolor="#ff4800"[^>]*><a class="kbp" href="[^"]*" style="[^"]*color:#000000/);
-    const steps = html.match(/>0\d<\/td>/g)?.length ?? 0;
-    expect(steps).toBeGreaterThan(0);
-    expect(html.match(/(?<![-\w])color:\s*#ff4800/g)).toHaveLength(steps);
-    expect(html).toMatch(/font-size:28px;line-height:32px;font-weight:500;color:#ff4800">01<\/td>/);
-    const allowed = new Set<string>(Object.values(KIT));
-    for (const m of html.matchAll(/(?:bgcolor="|color:\s*|solid\s+)(#[0-9a-f]{3,8}\b)/gi)) expect(allowed).toContain(m[1].toLowerCase());
+  it("member: the headline Find your place. Find your people.", () => {
+    expect(all.member("Sam").html).toMatch(/<h1 style="margin:0"><img class="kdi" src="https:\/\/sheltuh\.test\/email\/headline\/find-your-place\.png" width="\d+" height="\d+" alt="Find your place\. Find your people\."/);
   });
 
   it.each(Object.entries(all))("%s: Instrument Sans on every text element, self-hosted on https, never a third-party font host", (_name, build) => {
@@ -204,11 +195,16 @@ describe("layout rules (the Front page layout)", () => {
     expect(e.html).toContain("font-family:Arial,sans-serif!important"); // Outlook pinned
   });
 
-  it.each(organiserEmails)("%s: one h1 (the Bootzy headline image, sized for Outlook); body 17/26 (-0.085px)", (_name, build) => {
+  it.each(Object.entries(all))("%s: one h1 (the Bootzy headline image, its width fixed for Outlook); subheadings Bold, body text Regular", (_name, build) => {
     const { html } = build("Sam");
     expect(html.match(/<h1 /g)).toHaveLength(1);
-    expect(html).toMatch(/<h1 style="margin:0"><img class="kdi kd\d+" src="https:\/\/sheltuh\.test\/email\/display\/[a-z-]+\.png" width="\d+" height="\d+" alt="[^"]+"/);
-    expect(html).toContain("font-size:17px;line-height:26px;font-weight:400;color:#000000;letter-spacing:-0.085px");
+    expect(html).toMatch(/<h1 style="margin:0"><img class="kdi" src="https:\/\/sheltuh\.test\/email\/headline\/[a-z-]+\.png" width="\d+" height="\d+" alt="[^"]+"/);
+    expect(html).toContain("font-size:17.5px;line-height:1.55;font-weight:400;color:#000000");
+    // Each step: its title Bold 20, its text and its link Regular (16 and 15).
+    expect(html).toContain("font-size:20px;line-height:1.55;font-weight:700;color:#000000;letter-spacing:-.02em");
+    const small = [...html.matchAll(/<p style="[^"]*font-size:1[4-6](?:\.5)?px;[^"]*font-weight:(\d+)/g)].map((m) => m[1]);
+    expect(small.length).toBeGreaterThan(3);
+    expect(new Set(small)).toEqual(new Set(["400"]));
   });
 
   it.each(Object.entries(all))("%s: wordmark inline at the top and in the footer, no footer banner, privacy link", (_name, build) => {
