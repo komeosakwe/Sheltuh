@@ -136,6 +136,17 @@ describe("FreeOrderConfirm", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("a promo code with no use left just now: the server's words, and the same link can be tried again", async () => {
+    const words = "This promo code has no uses left right now, so nothing was booked.";
+    confirmFreeOrder.mockRejectedValue(new ApiError(409, words, undefined, { code: "promo_code_busy" }));
+    render(<FreeOrderConfirm />);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+    const heading = await screen.findByRole("heading", { name: "We couldn’t issue these tickets" });
+    expect(heading).toHaveAccessibleDescription(words);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(confirmFreeOrder).toHaveBeenCalledTimes(2));
+  });
+
   it("shows the server's own wording for an expired link", async () => {
     confirmFreeOrder.mockRejectedValue(new ApiError(410, "This link has expired. Your tickets were emailed to you when you confirmed it."));
     render(<FreeOrderConfirm />);

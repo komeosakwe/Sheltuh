@@ -56,6 +56,16 @@ function HolderLines({ order, timeZone }: { order: EventOrderRow; timeZone: stri
   );
 }
 
+/** The promo code the order used, under its tickets. */
+function PromoLine({ order }: { order: EventOrderRow }) {
+  if (!order.promoCode) return null;
+  return (
+    <p className="mt-1 text-sm text-muted wrap-anywhere">
+      Promo code <span className="font-mono">{order.promoCode}</span>
+    </p>
+  );
+}
+
 /** An empty name or email: the dash for the eye, and words ("No name", "No email") for a screen reader, which would otherwise say nothing or "em dash". */
 function Missing({ what }: { what: string }) {
   return (
@@ -347,6 +357,7 @@ function OrdersTable({ items, timeZone, caption }: { items: EventOrderRow[]; tim
               <td className={`${cellClass} break-all`}>{order.buyerEmail ?? <Missing what="No email" />}</td>
               <td className={cellClass}>
                 {orderTicketsText(order)}
+                <PromoLine order={order} />
                 <HolderLines order={order} timeZone={timeZone} />
               </td>
               <td className={`${cellClass} whitespace-nowrap tabular-nums`}>{orderPaidText(order)}</td>
@@ -369,7 +380,10 @@ function OrderCards({ items, timeZone, caption }: { items: EventOrderRow[]; time
           <p className="text-sm break-all text-muted">{order.buyerEmail ?? <Missing what="No email" />}</p>
           <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted">Tickets</dt>
-            <dd className="text-right">{orderTicketsText(order)}</dd>
+            <dd className="text-right">
+              {orderTicketsText(order)}
+              <PromoLine order={order} />
+            </dd>
             <dt className="text-muted">Paid</dt>
             <dd className="text-right tabular-nums">{orderPaidText(order)}</dd>
             <dt className="text-muted">Placed</dt>

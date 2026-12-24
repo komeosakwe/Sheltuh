@@ -36,6 +36,13 @@ vi.mock("@/lib/api/holder-messages", () => ({
   getHolderMessages: vi.fn(() => new Promise(() => {})),
   sendHolderMessage: vi.fn(),
 }));
+const listPromoCodes = vi.fn();
+vi.mock("@/lib/api/promo-codes", () => ({
+  listPromoCodes: (...args: unknown[]) => listPromoCodes(...args),
+  createPromoCode: vi.fn(),
+  updatePromoCode: vi.fn(),
+  deletePromoCode: vi.fn(),
+}));
 const downloadEventOrdersCsv = vi.fn();
 vi.mock("@/lib/api/event-orders", () => ({ downloadEventOrdersCsv: (...args: unknown[]) => downloadEventOrdersCsv(...args) }));
 
@@ -55,7 +62,7 @@ afterEach(() => {
 });
 beforeEach(() => {
   stubMatchMedia();
-  for (const fn of [push, createEventDraft, downloadEventOrdersCsv]) fn.mockReset();
+  for (const fn of [push, createEventDraft, downloadEventOrdersCsv, listPromoCodes]) fn.mockReset();
 });
 
 const EVENT: EventRecord = {
@@ -229,5 +236,33 @@ describe("Manage event — a panel's own close", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent(document.getElementById("panel-venue") as HTMLDialogElement, new Event("close"));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Manage event — Promo codes", () => {
+  const row = () => screen.queryByRole("button", { name: "Promo codes Manage" });
+
+  it.each([
+    ["a draft", {}],
+    ["one waiting for review", { status: "pending_review" }],
+    ["a live event", { status: "published", ticketingMode: "sheltuh" }],
+    ["a past one", { status: "published", startsAt: "2026-03-06T09:00:00.000Z", endsAt: "2026-03-06T12:30:00.000Z" }],
+  ] satisfies [string, Partial<EventRecord>][])("%s has the row; its panel reads the codes when it opens, outside the event's form", async (_name, over) => {
+    listPromoCodes.mockResolvedValue({ items: [] });
+    renderManage(over);
+    const button = row();
+    if (!button) throw new Error("no Promo codes row");
+    expect(button).toHaveAttribute("aria-haspopup", "dialog");
+    expect(listPromoCodes).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("dialog", { name: "Promo codes" });
+    await waitFor(() => expect(listPromoCodes).toHaveBeenCalledTimes(1));
+    expect(listPromoCodes.mock.calls[0][0]).toBe("evt-1");
+    expect(dialog.closest("form")).toBeNull();
+  });
+
+  it("isn't there for an event ticketed on another site", () => {
+    renderManage({ status: "published", ticketingMode: "external", externalTicketUrl: "https://example.com/t", ticketTypes: [] });
+    expect(row()).toBeNull();
   });
 });

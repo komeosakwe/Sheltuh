@@ -46,6 +46,10 @@ export interface CheckoutLineItemInput {
  * otherwise). It's part of the basket, so a changed amount starts a new
  * attempt.
  *
+ * `promoCode`: the promo code applied (CheckoutPromoInput), only for a basket
+ * it makes cheaper. The server works out the discount itself; also part of the
+ * basket. 409 `promo_code_invalid` if it can't be used any more.
+ *
  * `getToken`: pass it for a free order when signed in. Booking with the
  * account's own (verified) email then issues the tickets straight away; any
  * other email still gets a confirmation link. A token that can't be had is
@@ -81,6 +85,7 @@ export async function createCheckoutSession(
   getToken?: GetToken,
   supportCents?: number,
   buyerName?: string,
+  promoCode?: string,
 ) {
   const body = {
     lineItems,
@@ -88,6 +93,7 @@ export async function createCheckoutSession(
     ...(buyerName ? { buyerName } : {}),
     ...(trackingCode ? { trackingCode } : {}),
     ...(supportCents && supportCents > 0 ? { supportCents } : {}),
+    ...(promoCode ? { promoCode } : {}),
   };
   const result = await runCheckoutAttempt(eventId, body, async (key) => {
     let token: string | undefined;

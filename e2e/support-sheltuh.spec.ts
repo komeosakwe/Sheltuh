@@ -192,7 +192,8 @@ test.describe("general admission at 1280×900", () => {
     const two = support.getByRole("radio", { name: "A$2" });
     const five = support.getByRole("radio", { name: "A$5" });
     // From the + stepper, Tab moves on until the first chip (nothing chosen: the first radio takes focus).
-    for (let i = 0; i < 6 && !(await two.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
+    // On the way: the promo code's field and its Apply.
+    for (let i = 0; i < 8 && !(await two.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
     await expect(two).toBeFocused();
     await expect(two).not.toBeChecked();
     // The focus ring is drawn on the chip (the radio itself is visually hidden).
