@@ -171,8 +171,7 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
       "Second release",
       "BPT7-7P6W",
       "Show this at the door · ticket 1 of 1",
-      "Add to Apple Wallet",
-      "Add to Google Wallet",
+      // The wallet badges are images, their words the alt text.
       "To add your ticket to Apple Wallet, open this email on your iPhone or Mac.",
       "tell a friend to tell a friend.",
       "Need help? support@sheltuh.com.au",
@@ -272,7 +271,7 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
       expect(at, words).toBeGreaterThan(0);
       return [...email.html.slice(0, at).matchAll(/font-weight:(\d+)/g)].at(-1)![1];
     };
-    for (const bold of ["HERE &#38; NOW<", "Sat 14 Nov<", "5–9 pm<", "Second release<", "Apple Wallet<", "Google Wallet<", "tell a friend to tell a friend."]) expect(weightOf(bold), bold).toBe("700");
+    for (const bold of ["HERE &#38; NOW<", "Sat 14 Nov<", "5–9 pm<", "Second release<", "tell a friend to tell a friend."]) expect(weightOf(bold), bold).toBe("700");
     for (const regular of ["Your tickets are confirmed.</p>", "Show this at the door", "To add your ticket to Apple Wallet", "Need help?", "support@sheltuh.com.au<", "Order #A90133C9", "Interconnect Studio · Coburg North", "BPT7-7P6W"]) {
       expect(weightOf(regular), regular).toBe("400");
     }
@@ -799,24 +798,28 @@ describe("wallet buttons (ticketWalletLinks; the outbox passes which wallets are
     expect(single).not.toContain("Adds ticket");
   });
 
-  it("both are the design's own black buttons: real text, white on black (readable with images off), half the column each, the wallet's link round the whole button", () => {
+  it("both are the vendors' official badges, unaltered (owner, 24 Dec 2026): hosted PNGs, drawn the same height (Apple's artwork has 3% empty at its right and bottom), Apple's first, 12px apart, their wording as alt text, the wallet's link round the whole badge", () => {
     for (const [o, label] of [
       [order, ": ticket 1 of 2"],
       [{ ...order, tickets: [order.tickets[0]] } as OrderRecord, ""],
     ] as const) {
       const { html } = buildTicketEmail(o, event, SITE, BUILT, BOTH);
-      for (const [provider, name] of [["apple", "Apple Wallet"], ["google", "Google Wallet"]] as const) {
-        const button = html.match(new RegExp(`<td width="50%"[^>]*><table [^>]*><tr><td bgcolor="#000000" style="background-color:#000000;border-radius:16px;[^"]*">(<a href="${pattern(link(provider, 1))}"[^>]*>)([\\s\\S]*?)</a>`));
-        expect(button, provider).not.toBeNull();
-        const [, open, inside] = button!;
-        expect(open).toContain("display:block;padding:12px 18px;color:#ffffff;text-decoration:none");
+      expect(html.match(/class="wb-(?:apple|google)"/g)).toHaveLength(2);
+      for (const [provider, name, width, height, gap] of [["apple", "Apple Wallet", 155, 49, "8px"], ["google", "Google Wallet", 174, 48, "0"]] as const) {
+        const file = `${SITE}/email/ticket/${provider}-wallet-badge`;
+        const badge = html.match(new RegExp(`(<a href="${pattern(link(provider, 1))}"[^>]*>)(<img [^>]*>)</a>`));
+        const [, open, img] = badge ?? ["", "", ""];
+        expect(open).toContain(`display:inline-block;vertical-align:top;padding:0 ${gap} 12px 0;`);
         if (label) expect(open).toContain(`aria-label="Add to ${name}${label}"`);
         else expect(open).not.toContain("aria-label");
-        expect(inside).not.toContain("<img");
-        expect(inside.replace(/<[^>]+>/g, "")).toBe(`Add to ${name}`);
-        expect(inside).toMatch(/font-size:11px;line-height:14px;font-weight:700;color:#ffffff">Add to<\/span> <span [^>]*font-size:17px;line-height:22px;font-weight:700;color:#ffffff">/);
+        // No colour behind it, no rounding, nothing over it: the artwork alone.
+        expect(open + img).not.toMatch(/background|border-radius|opacity|filter/);
+        expect(img).toContain(`src="${file}@2x.png" srcset="${file}@3x.png 3x" width="${width}" height="${height}" alt="Add to ${name}"`);
       }
+      expect(html.indexOf("apple-wallet-badge")).toBeLessThan(html.indexOf("google-wallet-badge"));
     }
+    // On a phone, a little smaller and still the artwork's own shape.
+    expect(buildTicketEmail(order, event, SITE, BUILT, BOTH).html).toContain(".wb-apple{width:auto!important;height:47px!important}\n.wb-google{width:auto!important;height:46px!important}");
   });
 
   it("Apple's note, once under the buttons and in the plain text: how to add from a device without Wallet", () => {
@@ -832,13 +835,13 @@ describe("wallet buttons (ticketWalletLinks; the outbox passes which wallets are
     expect(google.html + google.text).not.toContain("Apple Wallet");
   });
 
-  it("the wallet PNGs (kept for the emails already sent) are the vendors' SVGs rendered at 2x and 3x a 174px width (at least 2x and 3x the 48px-tall size each is shown at), at their own proportions, transparent outside", () => {
-    for (const [svg, shown, width, height] of [
-      ["public/wallet/badges/US-UK_Add_to_Apple_Wallet_RGB_101421.svg", TICKET_EMAIL_WALLET_BADGES.apple, 110.739, 35.016],
-      ["public/wallet/badges/enAU_add_to_google_wallet_add-wallet-badge.svg", TICKET_EMAIL_WALLET_BADGES.google, 199, 55],
+  it("the wallet badges' PNGs are the vendors' SVGs rendered at 2x and 3x a 174px width (at least 2x and 3x the 48px-tall size each is shown at), at their own proportions, transparent outside", () => {
+    for (const [svg, shown, width, height, shownHeight] of [
+      ["public/wallet/badges/US-UK_Add_to_Apple_Wallet_RGB_101421.svg", TICKET_EMAIL_WALLET_BADGES.apple, 110.739, 35.016, 49],
+      ["public/wallet/badges/enAU_add_to_google_wallet_add-wallet-badge.svg", TICKET_EMAIL_WALLET_BADGES.google, 199, 55, 48],
     ] as const) {
       expect(readFileSync(path.join(process.cwd(), svg), "utf8")).toContain(`viewBox="0 0 ${width} ${height}"`);
-      expect(shown.height).toBe(48);
+      expect(shown.height).toBe(shownHeight);
       // Shown at the artwork's proportions, to within rounding (under half a pixel).
       expect(Math.abs((shown.height * width) / height - shown.width)).toBeLessThan(0.5);
       for (const [file, scale] of [[shown.x2, 2], [shown.x3, 3]] as const) {
@@ -854,7 +857,8 @@ describe("wallet buttons (ticketWalletLinks; the outbox passes which wallets are
 
   it("only the wallets that are on", () => {
     const google = buildTicketEmail(order, event, SITE, BUILT, { google: true, apple: false });
-    expect(visibleText(google.html)).toContain("Add to Google Wallet");
+    expect(google.html).toContain('alt="Add to Google Wallet"');
+    expect(google.html.match(/class="wb-(?:apple|google)"/g)).toHaveLength(1);
     expect(google.html).toContain(`href="${link("google", 1)}"`);
     expect(google.html).not.toContain("Apple Wallet");
     expect(google.text).not.toContain("Apple Wallet");

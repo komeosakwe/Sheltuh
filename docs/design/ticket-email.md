@@ -22,10 +22,10 @@
 >   under the others. A ticket sent on says who has it in place of its QR. No photo, venue or type: that part is left
 >   out. An event no longer listed says so. The ticket a friend is offered or receives
 >   (`lib/server/ticket-transfer-email.ts`) uses the same ticket, with the last entry and the event's line on it.
-> - **Wallet buttons:** the design's own black buttons in text, each shown only when that wallet is configured. Apple's
->   and Google's guidelines ask for their own unaltered badge artwork; the site's ticket page uses it
->   (`components/tickets/WalletButtons.tsx`), and the email's badge PNGs stay in `public/email/ticket/` for emails
->   already sent.
+> - **Wallet buttons:** the official "Add to Apple Wallet" and "Add to Google Wallet" badges, unaltered (owner, 24 Dec
+>   2026), in place of the design's text buttons: hosted PNGs of the vendors' SVGs, each shown only when that wallet is
+>   configured. Both drawn 48 tall (46 on a phone) at their own proportions, level with the ticket's left edge, 12px apart;
+>   on a phone narrower than 375 Google's goes under Apple's.
 > - **Email clients:** tables and inline styles. `object-fit` is in a style block of its own, last, so a client that
 >   doesn't know it keeps everything else and shows the photo uncropped, cut at the same height. No `calc`. The orange
 >   button's glow is decoration. With images off, every word but the headline is still text, and the headline's alt
