@@ -31,8 +31,8 @@ import type { EventRecord } from "./types";
  * List-Unsubscribe and List-Unsubscribe-Post headers). The text is the
  * organiser's, shown as escaped plain text in a labelled block; there is no
  * marketing, and it is sent as an automatic message (`Auto-Submitted`).
- * Its look is the Front page message (d1): the event chip, the host's initial,
- * name and "Message from the host · {sent}", their words in 19/30, who it went
+ * It shows the event card, the host's initial,
+ * name and "Message from the host · {sent}", their words, who it went
  * to, "View event" (and "View order"), "About {host} · Report this message ·
  * Stop messages from {host}", the When / Where panel and the quiet footer,
  * which says replies don't reach the host. The host's subject is the email's
@@ -97,7 +97,7 @@ export function buildHolderMessageEmail(input: {
   const heading = `An update about ${eventTitle}.`;
   const event = input.event && input.event.status === "published" ? input.event : null;
   const sentAt = input.sentAt && !Number.isNaN(Date.parse(input.sentAt)) ? emailDayTime(input.sentAt, event ?? {}) : "";
-  // d1's line under the host's name: "Message from the host · Fri 11 Dec, 4:10 pm".
+  // The line under the host's name: "Message from the host · Fri 11 Dec, 4:10 pm".
   const meta = sentAt ? `Message from the host · ${sentAt}` : "Message from the host";
   const paragraphs = paragraphsOf(body);
   const card = event ? emailSummaryCard(event, siteUrl, { heading: true }) : null;
@@ -125,17 +125,12 @@ export function buildHolderMessageEmail(input: {
     siteUrl,
     tone: "customer",
     body: kitStack([
-      // d1: the event chip first (no headline), then the host's message.
+      // The event card first (its title is the heading), then the host's message.
       card?.html ?? kitEventSummary({ siteUrl, title: eventTitle, dateLine: "", venueLine: "", imageUrl: null, heading: true }),
       // The host's own words, escaped plain text, their line breaks kept.
       kitStack([kitOrganiserMessage({ name: organiserName, meta, paragraphs }), kitText(escapeHtml(sentTo), { muted: true })], 24),
-      kitStack(
-        [
-          kitButtons(siteUrl, buttons),
-          kitText(actionLinks.map((l) => kitLink(l.href, escapeHtml(l.label))).join(" &middot; ")),
-        ],
-        32,
-      ),
+      { before: 22, html: kitButtons(siteUrl, buttons) },
+      { before: 22, html: kitText(actionLinks.map((l) => kitLink(l.href, escapeHtml(l.label))).join(" &middot; ")) },
       details.rows.length ? kitDetails(siteUrl, details.rows) : "",
       kitFooter(footer),
     ]),

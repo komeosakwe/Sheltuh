@@ -673,59 +673,58 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
    - The email (`lib/server/ticket-email.ts`) is rebuilt from the order on
      every attempt, images included, so the outbox stores no content. It
      is built on the shared layout (`lib/server/email-kit.ts`, below) with
-     its own poster ticket (`lib/server/email-ticket-layout.ts`,
-     docs/design/ticket-email.md; Figma "Ticket email v3", FINAL 1201,
-     Dec 2026): white, Instrument Sans and IBM Plex Mono self-hosted under
-     `public/fonts/` with Arial / Courier New fallbacks, light only. Top to
-     bottom: the wordmark, "Order #… · Confirmed" and "Hi, you're in.
-     Here's your ticket."; then a cream poster ticket for each live ticket
-     (the site's `FullTicket` in email-safe tables: the two orange tabs,
-     the event's square image, "date · time · Last entry", the address, a
-     dotted perforation with a notch each side, the QR, "{name} · {type}
-     Backup code {code}", the seat, a dashed rule, the big orange title,
-     the organiser's line on the ticket, the tagline and the teeth), up to
-     `TICKET_EMAIL_MAX_FULL_TICKETS` (8), each labelled "Ticket n of N"
-     (the buyer's checkout name and "(you)" on the first) when there are
-     several. A ticket already sent on (see "Ticket transfers") is drawn as
-     sent ("Sent to {name} · accepted {date}", "This QR code no longer works"), with no code
-     and no QR. Under them, only while sending is actually open
-     (`ticketSendingOpen`: `NEXT_PUBLIC_TICKET_TRANSFERS` on, the ticket's
-     price allowed by `TICKET_TRANSFER_RULES`, before the cut-off), "Not
-     arriving together? Send a friend their ticket →" (the ticket page's
-     `?send=n`); with two or more live tickets, a line that each QR is one
-     person's (`otherTicketsNote`), and, with more than one QR shown, "Each
-     QR gets one person in, once. Don't post screenshots of your tickets."
-     Tickets past the cap are a cream row each ("TICKET n of N", name and
-     type, View: the ticket page), with no code. Then the first live
-     ticket's wallet badges (`ticketWalletLinks`), captioned "Adds ticket n
-     of N" when there are several (the others' passes are on the ticket
-     page); "View your ticket(s)" and "Manage order" (both `/checkout/success`
-     for the order, the same link as ever); the date and venue rows (mono)
-     and event info rows (Google, Apple `.ics` and Outlook calendar links:
-     `lib/calendar.ts`); "Before you go" when the organiser wrote it; the
-     order summary (each line's all-inclusive amount from `lib/fees.ts`,
-     left out if the lines don't add up to the total), the refund policy
-     with `REFUND_ACL_STATEMENT`, "Going with friends?" (WhatsApp, Messages,
-     Email, Share page), support, and the shared footer. The buyer's name is
+     its own ticket (`ticketCard`, docs/design/ticket-email.md), to the
+     owner's Dec 2026 design: white, Instrument Sans and IBM Plex Mono
+     self-hosted under `public/fonts/` with Helvetica / Courier New
+     fallbacks, light only. The HTML holds what the design draws and nothing
+     else: the wordmark, "Order #… · Confirmed", SEE Ü THERE. (an image, alt
+     "See you there."), "Your tickets are confirmed."; a ticket for each
+     live ticket ("Admit one · Sheltüh", the event's photo, title and
+     venue, a dashed rule, date, time and ticket type, the QR, its code,
+     "Show this at the door · ticket n of N"), up to
+     `TICKET_EMAIL_MAX_FULL_TICKETS` (8); the first live ticket's wallet
+     buttons (`ticketWalletLinks`), captioned "Adds ticket n of N" when
+     there are several (the others' passes are on the ticket page); "tell a
+     friend to tell a friend.", "Need help?" and the footer. A seat is one
+     more field. A ticket already sent on (see "Ticket transfers") is drawn
+     as sent ("Sent to {name} · accepted {date}", "This QR code no longer
+     works"), with no code and no QR. Tickets past the cap are a ruled row
+     each ("Ticket n of N", name and type, View: the ticket page), with no
+     code. What the design leaves out is one tap away, with nothing drawn
+     for it: the order line, the photo and the title link to
+     `/checkout/success` for the order. All of it is in the plain-text part:
+     "View your ticket(s)" and "Manage order" (that same link), the date,
+     venue, address and directions, the Google, Apple `.ics` and Outlook
+     calendar links (`lib/calendar.ts`), the host, last entry, the
+     organiser's line on the ticket, "Before you go", the order summary
+     (each line's all-inclusive amount from `lib/fees.ts`, left out if the
+     lines don't add up to the total), the refund policy with
+     `TICKET_EMAIL_ACL_STATEMENT`, the share links (WhatsApp, Messages,
+     Email, Share page) and, with two or more live tickets, that each QR is
+     one person's (`otherTicketsNote`), "Don't post screenshots of your
+     tickets" and, only while sending is open (`ticketSendingOpen`: the
+     flag on, the ticket's price allowed by `TICKET_TRANSFER_RULES`, before
+     the cut-off), "Not arriving together? Send a friend their ticket" (the
+     ticket page's `?send=n`). The buyer's name, also only there, is
      passed in only when support hasn't changed the order's email (the
      ticket page's `withBuyerName` rule; `ticketEmailBuyerName` in
      `lib/server/email-outbox.ts`). For an event that's no longer published
-     (unpublished, back in draft or review, rejected) the image, date line,
-     address, ticket line, Before you go, links, send link and wallet badges
-     are replaced by "This event is no longer listed. Contact support@…"
+     (unpublished, back in draft or review, rejected) the photo, date,
+     venue, links and wallet buttons are replaced by "This event is no
+     longer listed. Contact support@…"
      (the ticket page's rule, and the public routes' `status =
      'published'`); the tickets still go out, and a resend follows the
-     event's status at the time. The wordmark is a PNG (Signal Orange on
-     transparent, 212×48 shown at 106×24 and 88×20,
-     `public/email/ticket/wordmark.png`, embedded as base64 in
-     `lib/server/email-ticket-wordmark.ts`, both written by
-     `scripts/render-ticket-email-assets.ts`) attached inline (`cid:`) like
+     event's status at the time. The wordmark is a PNG (black on
+     transparent, shown at 152×34 and 104×24,
+     `public/email/headline/wordmark.png`, embedded as base64 in
+     `lib/server/email-display.ts`, both written by
+     `scripts/render-email-display.ts`) attached inline (`cid:`) like
      the QR codes, so it shows where Outlook blocks remote images; alt text
      "Sheltüh". The remote images are decorative and on the site's own
-     origin, the same for everyone with no order data: the icon tiles and
-     wallet badges in `public/email/ticket/`, and the event's own image
-     (cropped square where the client can, capped at 400px tall, 360px on a
-     phone). Gmail clips HTML over 102 KB: past 90 KB
+     origin, the same for everyone with no order data: the headline and the
+     two dots in `public/email/headline/`, and the event's own photo
+     (cropped to 232px tall where the client can, cut at that height where
+     it can't). Gmail clips HTML over 102 KB: past 90 KB
      (`TICKET_EMAIL_HTML_BUDGET`; the largest order checkout allows is 400
      people) full tickets give way only if even no rows fit, then as many
      rows as the space left takes, and the rest are one line pointing at
@@ -737,12 +736,14 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      version 2, the plain symbol with nothing cleared: `ticketQrMatrix` in
      `lib/ticket-qr.ts` over the vendored encoder `lib/qr/qrcodegen.ts`; the
      ticket page's `TicketQr` adds the ü, the email doesn't) as a 1-bit PNG
-     on its own white square, a 4-module (24px shown) quiet zone that keeps
-     it scannable when a client darkens the cells around it
-     (`ticketPosterQrPng` in `lib/server/qr-image.ts`, 594 px shown at 198
-     px; `tests/ticket-qr-decode.test.tsx` decodes it with ZXing at every
-     shown size) attached inline (`cid:`, a multipart/related part,
-     `EmailMessage.inlineImages`, named `ticket-<n>-qr.png`, never after the
+     on its own white ground, a quiet zone in the image that keeps it
+     scannable when a client darkens the cells around it
+     (`ticketPosterQrPng` in `lib/server/qr-image.ts`: 176px of code, with
+     28px of white at the sides, 24px above and 17px below, drawn at 3x;
+     `tests/ticket-qr-decode.test.tsx` decodes it with ZXing at every shown
+     size, on white and on black) attached inline (`cid:`, a
+     multipart/related part, `EmailMessage.inlineImages`, named
+     `ticket-<n>-qr.png`, never after the
      code), so it shows even where remote images are blocked. Alt text
      names the ticket and points at the backup code printed beneath it, and
      the plain-text part tells text-only readers to show the entry code
@@ -763,19 +764,20 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      organiser email (the ticket email around its own card, the reminder,
      the holder message, free-ticket confirmation, waitlist, follower,
      invites and the welcome / onboarding emails) is built on one layout,
-     `lib/server/email-kit.ts`, to the designer's 20 Nov ("1120") frames:
-     a white 600px column on cream (customer) or warm grey (organiser),
-     the orange wordmark, eyebrow and heading, outlined notice boxes,
-     detail rows, the 56px orange call to action (48px on a phone, black
-     label) beside an outlined one, and one footer (no company line until
-     the owner confirms it). Table layout and inline styles, Instrument
-     Sans and IBM Plex Mono self-hosted, `mso-padding-alt` on the buttons,
-     the preheader hidden with `mso-hide:all`, so the emails can't drift
-     apart; `tests/server/email-brand.test.ts` holds every builder to it.
-     The admin review and ops alert emails use the same kit in Latte's
-     organiser shell (no admin email was drawn): the grey page, the black
-     hero, the organiser's own text (or the alert's details) in an outlined
-     box, the button and the footer line saying why the reader got it. No
+     `lib/server/email-kit.ts`, to the owner's Dec 2026 designs: a white
+     600px column, the black wordmark over a hairline, two dots and a mono
+     label, a Bootzy headline (always an image with alt text), ruled rows,
+     body text in Regular with headings and values in Bold, an orange call
+     to action with a white label, and one footer (no company line until the
+     owner confirms it). Table layout and inline styles, Instrument Sans and
+     IBM Plex Mono self-hosted, `mso-padding-alt` on the buttons, the
+     preheader hidden with `mso-hide:all`, so the emails can't drift apart;
+     `tests/server/email-brand.test.ts` holds every builder to it. The admin
+     review and ops alert emails are the same with an outlined "Admin" tag,
+     the organiser's own text under "As submitted by the organiser:", and a
+     footer line saying why the reader got it. The sign-in emails
+     (`supabase/templates/`) are generated from the same kit and pasted into
+     Supabase by hand (`supabase/templates/README.md`). No
      email is left on the classic ivory page of `lib/server/email-layout.ts`
      (only its helpers, `escapeHtml` and the wordmark, are still shared).
      Organiser emails A4 (7 days after approval) and A5 (the morning after

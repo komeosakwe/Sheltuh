@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { describeBookingFee, describeBookingFeeShort } from "@/lib/fees";
 import { DELAYED_PAYOUTS_COPY } from "@/lib/payouts-copy";
@@ -12,7 +10,6 @@ import {
   buildOrganiserMeetingEmail,
   buildOrganiserNextStepsEmail,
   buildOrganiserWelcomeEmail,
-  ORGANISER_MEETING_HERO_PATH,
 } from "@/lib/server/onboarding-email";
 
 /*
@@ -75,7 +72,7 @@ describe("subjects and preview text (Latte's organiser triggers table)", () => {
   it.each([
     ["A1", a1, "We’ve got your application", "A person on our team will review it within 2 business days."],
     ["A2", a2, "You’re in. Let’s get your first event live", "Three steps to your first event on Sheltüh."],
-    ["A3", a3, "Before you publish: a few things to know", "Listings, pricing, refunds, payouts and attendee privacy."],
+    ["A3", a3, "Before you publish: a few things to know", "A few things to know, then you’re ready to publish."],
     ["A4", a4, "More than tickets: what Sheltüh does for your events", "Discovery, promotion, insights and what’s coming next."],
     ["A5", () => a5(), "That’s a wrap on Here & <Now>", "Your page views, ticket sales and check-ins, plus next steps."],
     ["B1", b1, "Great to meet you, Sam: next steps for Here & Now", "How to sign up on any device, and what you get with Sheltüh."],
@@ -98,23 +95,24 @@ describe("the organiser look", () => {
     const { html, inlineImages } = build();
     expect(html).toContain(`<body bgcolor="${KIT.white}"`);
     expect(html.match(/<h1[ >]/g)).toHaveLength(1);
-    expect(html).toMatch(new RegExp(`<h1 style="margin:0"><img class="kdi kd\\d+" src="${SITE}/email/display/[a-z-]+\\.png"`));
-    // The rows (d1's welcome): a 1.5px black rule over each, the number in IBM Plex Mono Medium 28/32 orange
-    // (large text), the title Bold 19/26, the description 17/26 grey-600.
-    const numbers = [...html.matchAll(/border-top:1\.5px solid #000000;font-family:'IBM Plex Mono','Courier New',monospace;font-size:28px;line-height:32px;font-weight:500;color:#ff4800">(\d\d)<\/td>/g)];
+    expect(html).toMatch(new RegExp(`<h1 style="margin:0"><img class="kdi" src="${SITE}/email/headline/[a-z-]+\\.png"`));
+    // The rows: a black rule round the list and a light one between, the number in grey IBM Plex Mono, the title Bold
+    // 20, the text under it Regular 16.
+    expect(html).toContain("table-layout:fixed;border-top:1px solid #000000;border-bottom:1px solid #000000");
+    const numbers = [...html.matchAll(/font-family:'IBM Plex Mono',Menlo,Consolas,'Courier New',monospace;font-size:12px;line-height:1\.55;font-weight:400;color:#55524a;letter-spacing:\.1em;[^"]*">(\d\d)<\/td>/g)];
     expect(numbers.length).toBeGreaterThanOrEqual(3);
     expect(numbers[0][1]).toBe("01");
-    expect(html).toContain("font-size:19px;line-height:26px;font-weight:700;color:#000000");
-    expect(html).toContain(`font-size:17px;line-height:26px;font-weight:400;color:${KIT.muted}`);
+    expect(html).toContain("font-size:20px;line-height:1.55;font-weight:700;color:#000000");
+    expect(html).toContain("font-size:16px;line-height:1.55;font-weight:400;color:#000000");
     expect(html.split(WORDMARK)).toHaveLength(3);
     expect((inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
     expect(html).toContain('href="mailto:support@sheltuh.com.au"');
     expect(html).not.toMatch(/Pty Ltd|\bABN\s/);
-    // One orange call to action: 56px (18px label, 14.5px padding, a 1.5px border), black label, radius 8, no arrow.
+    // One orange call to action: 16px Bold in white, 16/28 padding, radius 14, an arrow after it.
     expect(html.match(/<a class="kbp"/g)).toHaveLength(1);
-    expect(html).toMatch(/bgcolor="#ff4800" style="background-color:#ff4800;border:1\.5px solid #ff4800;border-radius:8px;[^"]*"><a class="kbp" href="[^"]+" style="display:block;padding:14\.5px 32px;[^"]*font-size:18px;line-height:24px;font-weight:600;color:#000000/);
-    expect(html).not.toContain("/email/icons/arrow-right-black.png");
-    expect(html).not.toContain("&rarr;");
+    expect(html).toMatch(/bgcolor="#ff4800" style="background-color:#ff4800;border-radius:14px;[^"]*"><a class="kbp" href="[^"]+" style="display:inline-block;padding:16px 28px;[^"]*font-size:16px;line-height:20px;font-weight:700;color:#ffffff/);
+    // No photo: the design's pages have none but the event's own.
+    expect(html).not.toContain("/email/organiser/");
   });
 });
 
@@ -168,38 +166,14 @@ describe("A2 approved + onboarding", () => {
   });
 });
 
-describe("the hero photo (the final frames: A1, A2 and B1 share one image)", () => {
-  it.each([
-    ["A1", a1, "Application received"],
-    ["A2", a2, "You’re approved"],
-    ["B1", b1, "Great to meet you"],
-  ] as const)("%s: the photo full bleed under the header (600 wide, decorative, hosted), then the label", (_name, build, eyebrow) => {
-    const { html, inlineImages } = build();
-    inOrder(html, [
-      `<img class="kim" src="${SITE}${ORGANISER_MEETING_HERO_PATH}" width="600" alt="" style="display:block;border:0;width:100%;max-width:600px;height:auto;`,
-      `>${eyebrow}</p>`,
-    ]);
-    expect(html.split(ORGANISER_MEETING_HERO_PATH)).toHaveLength(2);
-    // Hosted, not attached.
-    expect((inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
-  });
-
-  it.each([
-    ["A3", a3],
-    ["A4", a4],
-    ["A5", () => a5()],
-  ] as const)("%s: no photo", (_name, build) => {
-    expect(build().html).not.toContain(ORGANISER_MEETING_HERO_PATH);
-  });
-});
-
 describe("A3 before your first event", () => {
   it("five essentials with their links, and the booking fee from lib/fees.ts", () => {
     const { html, text } = a3();
     inOrder(visible(html), [
       "Before your first event",
-      "Then you’re ready to publish.",
       "Hey there,",
+      "Here’s how listing, pricing, refunds and attendee privacy work on Sheltüh.",
+      "Open organiser dashboard",
       "The essentials",
       "01 Your listings",
       "Terms",
@@ -216,36 +190,27 @@ describe("A3 before your first event", () => {
     expect(text).toContain(`   Set up payouts: ${SITE}/dashboard/payouts`);
   });
 
-  it("has no photo (A3 to A5 have none): the label, the headline PNG (40/38 on a phone) and the summary", () => {
-    const { html } = a3();
-    expect(html).not.toContain(ORGANISER_MEETING_HERO_PATH);
-    // The two wordmarks and the headline are its only images.
-    expect(html.match(/<img /g)).toHaveLength(3);
+  it("the owner's design: the dots and label, the headline PNG, the greeting, one paragraph, the button; no summary, sign-off or reason", () => {
+    const { html, text } = a3();
+    // The wordmark twice, the two dots and the headline are its only images.
+    expect(html.match(/<img /g)).toHaveLength(4);
     const d = EMAIL_DISPLAY.fewThings;
-    expect(html).toContain(`<h1 style="margin:0"><img class="kdi kd${d.width}" src="${SITE}${d.path}" width="${d.width}" height="${d.height}" alt="A few things to know."`);
-    const phone = html.match(/@media only screen and \(max-width:620px\)\{([\s\S]*?)\n\}/)![1];
-    expect(phone).toContain(`.kd${d.width}{width:${Math.round((d.width * 40) / 52)}px!important;height:auto!important}`);
-  });
-
-  it("the body: the greeting and the paragraphs 17/26, -0.085px", () => {
-    const { html } = a3();
-    const body = `font-size:17px;line-height:26px;font-weight:400;color:${KIT.black};letter-spacing:-0.085px;overflow-wrap:break-word;word-wrap:break-word">`;
+    expect(html).toContain(`<h1 style="margin:0"><img class="kdi" src="${SITE}${d.path}" width="${d.width}" height="${d.height}" alt="A few things to know. Then you’re ready to publish."`);
+    const body = `font-size:17.5px;line-height:1.55;font-weight:400;color:${KIT.black};word-wrap:break-word;word-break:break-word">`;
     expect(html).toContain(`${body}Hey there,</p>`);
     expect(html).toContain(`${body}Here’s how listing, pricing, refunds and attendee privacy work on Sheltüh.</p>`);
-  });
-
-  it("the step rows' links stay underlined under the description, Medium 15/22, black", () => {
-    const { html } = a3();
-    expect(html).toContain(
-      `font-size:15px;line-height:22px;font-weight:500;color:${KIT.black};padding-top:8px"><a href="${SITE}/terms" style="color:${KIT.black};text-decoration:underline;text-underline-offset:3px">Terms</a></p>`,
-    );
-  });
-
-  it("the sign-off 17/26, two lines; support's address is in the footer (and Need help? in the plain text)", () => {
-    const { html, text } = a3();
-    expect(html).toContain(`font-size:17px;line-height:26px;font-weight:400;color:${KIT.black};letter-spacing:-0.085px;overflow-wrap:break-word;word-wrap:break-word">Here’s to bringing people together,<br>The Sheltüh team</p>`);
+    for (const part of [html, text]) {
+      expect(part).not.toContain("Here’s to bringing people together");
+      expect(part).not.toContain("You’re getting this email because");
+    }
     expect(html).toContain('href="mailto:support@sheltuh.com.au"');
     expect(text).toContain("Need help? support@sheltuh.com.au");
+  });
+
+  it("the step rows' links stay underlined under the description, Regular 15, black", () => {
+    expect(a3().html).toContain(
+      `font-size:15px;line-height:1.55;font-weight:400;color:${KIT.black};word-wrap:break-word;word-break:break-word;padding-top:8px"><a href="${SITE}/terms" style="color:${KIT.black};text-decoration:underline">Terms</a></p>`,
+    );
   });
 });
 
@@ -268,15 +233,15 @@ describe("A4 beyond tickets (built, not sent yet)", () => {
 });
 
 describe("A5 after your event (built, not sent yet)", () => {
-  it("four stat tiles, View analytics, next steps; the event's title escaped", () => {
+  it("the four figures in ruled rows, View analytics, next steps; the event's title escaped", () => {
     const { html, text } = a5();
     inOrder(visible(html), [
       "After your event",
       "That’s a wrap on Here & <Now>. Here’s how it went.",
-      "1,595 Page views",
-      "64 Tickets sold",
-      "8.7% Order conversion",
-      "45 Checked in",
+      "Page views 1,595",
+      "Tickets sold 64",
+      "Order conversion 8.7%",
+      "Checked in 45",
       "View analytics",
       "Next steps",
       "01 Your payout",
@@ -286,17 +251,11 @@ describe("A5 after your event (built, not sent yet)", () => {
     ]);
     expect(html).not.toContain("<Now>");
     expect(html).toContain(`href="${SITE}/dashboard/events/e1/analytics"`);
-    // The tiles (d1's cream panel): radius 12, padding 24, two to a line (stacked on a phone), the value Bold 26/32
-    // over its mono label (12, capitals, grey-600).
-    expect(html).toContain(`bgcolor="${KIT.cream}" style="background-color:${KIT.cream};border-radius:12px;border-collapse:separate"><tr><td class="kt" style="padding:24px">`);
-    expect(html).toContain(
-      `font-size:26px;line-height:32px;font-weight:700;color:${KIT.black};letter-spacing:-0.39px">1,595</p><p style="margin:0;font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;`,
-    );
-    expect(html.match(/<td class="ks" width="50%" valign="top" style="width:50%;padding:0 12px 0 0">/g)).toHaveLength(2);
-    expect(html.match(/<td class="ks ksg" width="50%" valign="top" style="width:50%;padding:0 0 0 12px">/g)).toHaveLength(2);
+    // A row each: the mono label beside the figure in Bold 16.5.
+    expect(html).toMatch(/text-transform:uppercase;[^"]*">Page views<\/td><td valign="top" style="[^"]*font-size:16\.5px;line-height:1\.4;font-weight:700;color:#000000;[^"]*">1,595<\/td>/);
     expect(text).toContain("Page views: 1,595\nTickets sold: 64\nOrder conversion: 8.7%\nChecked in: 45");
     expect(text).not.toContain("View full report");
-    expect(visible(a5(null).html)).toContain("– Order conversion");
+    expect(visible(a5(null).html)).toContain("Order conversion –");
   });
 
   it("the payout step says when the money arrives, in the dashboard's words (Latte's timing placeholder, confirmed)", () => {
@@ -304,7 +263,7 @@ describe("A5 after your event (built, not sent yet)", () => {
     const line =
       "Ticket revenue, minus fees, is paid to your account. We send your share about 2 days after your event ends. Stripe then pays your bank, usually in 1–3 business days.";
     expect(DELAYED_PAYOUTS_COPY).toBe(line.slice(line.indexOf("We send")));
-    expect(html).toContain(`;letter-spacing:-0.085px;overflow-wrap:break-word;word-wrap:break-word">${line}</p>`);
+    expect(html).toContain(`;padding-top:8px">${line}</p>`);
     expect(text).toContain(`01 Your payout\n   ${line}\n   Payout details: ${SITE}/dashboard/payouts`);
     expect(`${html}${text}`).not.toMatch(/to be confirmed|\[payout/i);
   });
@@ -340,49 +299,29 @@ describe("B1 after a meeting (a template for the team; not sent automatically)",
     expect(`${html}${text}`).not.toContain("sheltuh.test/organisers/apply.");
   });
 
-  it("the hero: the photo full bleed (absolute URL, 600 wide, decorative), then the label, the Bootzy headline and the summary", () => {
+  it("the label, the Bootzy headline and the summary; only the wordmark is attached", () => {
     const { html, inlineImages } = b1();
-    inOrder(html, [
-      `<img class="kim" src="${SITE}${ORGANISER_MEETING_HERO_PATH}" width="600" alt=""`,
-      ">Great to meet you</p>",
-      `alt="${EMAIL_DISPLAY.greatToMeetYou.alt}"`,
-      ">Let’s bring Here &#38; Now to Sheltüh. Here’s how to get started.</p>",
-    ]);
-    expect(ORGANISER_MEETING_HERO_PATH).toBe("/email/organiser/meeting-hero.jpg");
-    // Hosted, not attached: the attachments are still only the wordmark.
+    inOrder(html, [">Great to meet you</td>", `alt="${EMAIL_DISPLAY.greatToMeetYou.alt}"`, ">Let’s bring Here &#38; Now to Sheltüh. Here’s how to get started.</p>"]);
     expect((inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
-    // A local http dev server's preview shows it too, off its own origin, as the other hosted images.
-    const dev = buildOrganiserMeetingEmail({ to: "sam@example.com", firstName: "Sam", eventName: "X", teamMemberName: "Kome", siteUrl: "http://localhost:3000" });
-    expect(dev.html).toContain(`<img class="kim" src="http://localhost:3000${ORGANISER_MEETING_HERO_PATH}" width="600" alt=""`);
   });
 
-  it("the photo ships in public/ as a 1008 x 504 JPEG (2x the 504 x 252 it's shown at)", () => {
-    const file = readFileSync(path.join(process.cwd(), "public", ORGANISER_MEETING_HERO_PATH));
-    expect([file[0], file[1]]).toEqual([0xff, 0xd8]);
-    // The baseline frame (SOF0) holds height then width.
-    const sof = file.indexOf(Buffer.from([0xff, 0xc0]));
-    expect(sof).toBeGreaterThan(0);
-    expect([file.readUInt16BE(sof + 5), file.readUInt16BE(sof + 7)]).toEqual([504, 1008]);
-  });
-
-  it("the step lists: the mono label, the Bold 22/30 heading, then d1's rows", () => {
+  it("the step lists: the mono label, the Bold 22 heading, then the ruled rows", () => {
     const { html } = b1();
     inOrder(html, [
-      `font-size:13px;line-height:20px;font-weight:500;color:${KIT.black};letter-spacing:0.08em;text-transform:uppercase;overflow-wrap:break-word;word-wrap:break-word;padding-bottom:12px">What you get</p>`,
-      `font-size:22px;line-height:30px;font-weight:700;color:${KIT.black};letter-spacing:-0.22px;padding-bottom:16px;overflow-wrap:break-word;word-wrap:break-word">Everything we talked about.</p>`,
-      `border-top:1.5px solid #000000;font-family:'IBM Plex Mono'`,
+      `font-size:11.5px;line-height:1.55;font-weight:400;color:${KIT.muted};letter-spacing:.14em;text-transform:uppercase;word-wrap:break-word;word-break:break-word">What you get</h2>`,
+      `font-size:22px;line-height:1.15;font-weight:700;color:${KIT.black};letter-spacing:-.02em;word-wrap:break-word;word-break:break-word">Everything we talked about.</p>`,
+      `table-layout:fixed;border-top:1px solid #000000;border-bottom:1px solid #000000`,
     ]);
   });
 });
 
-describe("the member welcome (d1's welcome, with Pass it on's band)", () => {
-  it("the band, the label, Find your place. Find your people., the heading, the lead, three rows, one button, the footer", () => {
+describe("the member welcome", () => {
+  it("the label, Find your place. Find your people., the heading, the lead, three rows, one button, the footer", () => {
     const { html, text, subject } = buildMemberWelcomeEmail({ to: "fan@example.com", siteUrl: SITE });
     expect(subject).toBe("Welcome to Sheltüh — find your people");
     expect(html).toContain(`<body bgcolor="${KIT.white}"`);
     inOrder(html, [
-      `src="${SITE}/email/display/band-come-as-u-are.png" width="600" height="${EMAIL_DISPLAY.bandComeAsUAre.height}" alt="Come as you are."`,
-      ">Welcome</p>",
+      ">Welcome</td>",
       'alt="Find your place. Find your people."',
     ]);
     inOrder(visible(html), [

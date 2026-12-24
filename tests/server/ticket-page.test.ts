@@ -147,7 +147,7 @@ async function expectDistinctTicketsAndQrs(orderId: string, count: number) {
   for (const [i, code] of codes.entries()) {
     expect(qrs[i].cid).toBe(`ticket-qr-${i + 1}@sheltuh.com.au`);
     expect(qrs[i].content.equals(ticketPosterQrPng(code)!.png)).toBe(true);
-    expect(email.html).toContain(`>${code}</span>`);
+    expect(email.html).toContain(`>${code}</p>`);
     expect(email.text).toContain(`Entry code: ${code}`);
     expect(email.text).toContain(`Ticket ${i + 1} of ${count}`);
   }

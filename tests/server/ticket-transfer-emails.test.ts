@@ -77,8 +77,8 @@ function expectShell(message: EmailMessage) {
     expect(body).not.toMatch(/Pty Ltd|\bABN\s/);
   }
   expect(message.html).toContain('href="mailto:support@sheltuh.com.au"');
-  expect(message.html).toContain(">Privacy</a>");
-  expect(message.text).toContain("Need a hand?");
+  expect(message.html).toContain(">Privacy policy</a>");
+  expect(message.text).toContain("Need help?");
 }
 
 describe("the offer (to the address typed)", () => {
@@ -215,7 +215,7 @@ describe("after an accept", () => {
     expectShell(toRecipient);
     // The offer frame's intro pattern: the sender, then the event in capitals; the footer names the sender.
     // Figma "Your ticket (sent by a friend)" (769:12378): "From Alex Chen · Accepted", the title as typed.
-    expect(toRecipient.html).toContain(">From Alex Chen · Accepted</p>");
+    expect(toRecipient.html).toContain(">From Alex Chen · Accepted</td>");
     expect(toRecipient.html).toContain(">Your ticket to Neon Static.</p>");
     // The name they confirmed when accepting is on the ticket and in Good to know.
     expect(toRecipient.html).toContain(">The ticket is in your name — Sam Lee.</td>");
@@ -428,7 +428,7 @@ it("a send through the API with the flag on queues exactly one offer email per o
   expect(await sent()).toHaveLength(1);
 });
 
-describe("the layout around the ticket (Latte's offer frame)", () => {
+describe("the layout around the ticket", () => {
   const event = {
     eventId: "00000000-0000-4000-8000-00000000e001",
     slug: "here-and-now",
@@ -451,48 +451,57 @@ describe("the layout around the ticket (Latte's offer frame)", () => {
   const ticketEmail = (senderName = "Alex Chen") =>
     buildTransferTicketEmail({ to: "sam@example.com", siteUrl: SITE_URL, transferId: "3f2b9c4e-8a1d-4f6b-9e0c-7a5d2b8e1f43", senderName, code: "BPT7-7P6W", event, ticket });
 
-  it("Before you go: the organiser's rows as plain lines, no bold label, escaped", () => {
+  it("Before you go: the organiser's rows as plain lines, no label, escaped", () => {
     for (const message of [offerEmail(), ticketEmail()]) {
-      const box = message.html.slice(message.html.indexOf(">Before you go</p>"));
-      // Before you go: the values only, as bullets, the Entry row in IBM Plex Mono; the plain text keeps the labels.
-      expect(box).toMatch(/font-family:'IBM Plex Mono'[^"]*">Doors open 5:00 pm · last entry 8:00 pm\.<\/td>/);
+      const box = message.html.slice(message.html.indexOf(">Before you go</h2>"));
+      // The values only, Regular 16, in ruled rows; the plain text keeps the labels.
+      expect(box).toMatch(/font-size:16px;line-height:1\.55;font-weight:400;[^"]*">Doors open 5:00 pm · last entry 8:00 pm\.<\/td>/);
       expect(box).toContain(">18+ &#38; photo ID</td>");
-      expect(box.slice(0, box.indexOf("support@sheltuh.com.au"))).not.toMatch(/font-weight:600[^>]*>(Entry|Age)/);
+      expect(box.slice(0, box.indexOf("support@sheltuh.com.au"))).not.toMatch(/>(Entry|Age)/);
       expect(message.text).toContain("BEFORE YOU GO\nEntry: Doors open 5:00 pm · last entry 8:00 pm.\nAge <18>: 18+ & photo ID");
     }
   });
 
-  it("the event row's link reads View event page (the When / Where panel's links: underlined)", () => {
+  it("the event row's link reads View event page (underlined)", () => {
     for (const message of [offerEmail(), ticketEmail()]) {
-      expect(message.html).toContain(`${SITE_URL}/events/here-and-now" style="color:#000000;text-decoration:underline;text-underline-offset:2px">View event page</a>`);
+      expect(message.html).toContain(`${SITE_URL}/events/here-and-now" style="color:#000000;text-decoration:underline">View event page</a>`);
       expect(message.html).not.toContain("View event info");
     }
   });
 
-  it("both carry Pass it on's ticket stub: locked in the offer, live with the recipient's own QR and code in theirs", () => {
+  it("both carry the tickets email's ticket: locked in the offer, live with the recipient's own QR and code in theirs", () => {
     for (const message of [offerEmail(), ticketEmail()]) {
       expect(message.html.split('bgcolor="#ffffff" class="ticket"')).toHaveLength(2);
-      expect(message.html).toContain(`src="${SITE_URL}/email/display/admit-one.png" width="520" height="50" alt="Admit one"`);
-      expect(message.html).toContain(">Sat 14 Nov</p>");
-      expect(message.html).toContain(">5–9 pm</p>");
-      // The ticket's address leaves the state off (Figma 769:12104).
-      expect(message.html).toContain(">Interconnect Studio, 16 Catherine St, Coburg North</p>");
+      expect(message.html).toContain(">Admit one &middot; Sheltüh</td>");
+      expect(message.html).toContain(">Sat 14 Nov</div>");
+      expect(message.html).toContain(">5–9 pm</div>");
+      expect(message.html).toContain(">Interconnect Studio · Coburg North</p>");
       expect(message.html).toContain(">Here &#38; Now</h2>");
+      expect(message.html).toContain(">Second release</div>");
+      // The address is in the Where row.
+      expect(message.html).toContain(">16 Catherine St, Coburg North VIC</div>");
       // The title's phone size goes with the ticket.
       expect(message.html).toMatch(/\.tt\{font-size:\d+px!important/);
     }
     const offer = offerEmail();
-    // Figma 769:12323: the faded QR with the lock tile, 160 across, and one caption line.
+    // The faded QR with the lock tile, 160 across, and one caption line.
     expect(offer.html).toContain(`src="${SITE_URL}/email/ticket/qr-locked-lock.png" width="160" height="160" alt=""`);
     expect(offer.html).toContain(">Accept to get your QR<");
-    expect(offer.html).not.toContain("Backup code");
+    expect(offer.html).not.toContain("Show this at the door");
     expect(offer.html).not.toContain("cid:ticket-qr");
     const mine = ticketEmail();
-    expect(mine.html).toContain('<img src="cid:ticket-qr-1@sheltuh.com.au" width="198" height="198"');
-    expect(mine.html).toContain('<span style="white-space:nowrap">Backup code&nbsp;<span style="font-weight:500;letter-spacing:0.06em">BPT7-7P6W</span></span>');
-    expect(mine.html).toContain(">Second release</p>"); // the Ticket holder field
+    expect(mine.html).toContain('<img src="cid:ticket-qr-1@sheltuh.com.au" width="232" height="217"');
+    expect(mine.html).toMatch(/font-family:'IBM Plex Mono'[^"]*font-size:19px;[^"]*">BPT7-7P6W<\/p>/);
+    expect(mine.html).toContain(">Show this at the door</p>");
     expect(mine.text).toContain("Here & Now\nSat 14 Nov · 5–9 pm\nInterconnect Studio, 16 Catherine St, Coburg North\nTicket: Second release");
     expect(mine.inlineImages?.filter((i) => i.cid.startsWith("ticket-qr")).map((i) => i.cid)).toEqual(["ticket-qr-1@sheltuh.com.au"]);
+  });
+
+  it("the last entry is on both tickets when the event has one", () => {
+    const late = { ...event, lastEntryAt: "2026-11-14T09:00:00.000Z" } as EventRecord;
+    const mine = buildTransferTicketEmail({ to: "sam@example.com", siteUrl: SITE_URL, transferId: "3f2b9c4e-8a1d-4f6b-9e0c-7a5d2b8e1f43", senderName: "Alex Chen", code: "BPT7-7P6W", event: late, ticket });
+    expect(mine.html).toContain(">8 pm</div>");
+    expect(ticketEmail().html).not.toContain(">Last entry</div>");
   });
 
   it("the organiser's ticket note is for holders: on the recipient's ticket, never on the offer's locked one", () => {
@@ -500,7 +509,7 @@ describe("the layout around the ticket (Latte's offer frame)", () => {
     const offer = buildTransferOfferEmail({ to: "sam@example.com", siteUrl: SITE_URL, token: "t".repeat(43), senderName: "Alex Chen", event: noted, ticket });
     for (const body of [offer.html, offer.text]) expect(body).not.toContain("Secret door");
     const mine = buildTransferTicketEmail({ to: "sam@example.com", siteUrl: SITE_URL, transferId: "3f2b9c4e-8a1d-4f6b-9e0c-7a5d2b8e1f43", senderName: "Alex Chen", code: "BPT7-7P6W", event: noted, ticket });
-    expect(mine.html).toMatch(/>Secret door round the back &#60;3( &middot; hosted by [^<]+)?<\/p>/);
+    expect(mine.html).toContain(">Secret door round the back &#60;3</p>");
     expect(mine.text).toContain("Secret door round the back <3");
   });
 
@@ -515,9 +524,9 @@ describe("the layout around the ticket (Latte's offer frame)", () => {
     expect(offerEmail("Alex <b>Chen</b>").html).toContain("You’re getting this email because Alex &#60;b&#62;Chen&#60;/b&#62; sent you a ticket on Sheltüh.");
   });
 
-  it("the black wordmark: 106 x 24 in the header, 88 x 20 in the footer", () => {
+  it("the black wordmark: 152 x 34 in the header, 104 x 24 in the footer", () => {
     const html = ticketEmail().html;
-    expect(html).toMatch(/<td valign="middle"><img src="cid:[^"]+" width="106" height="24"/);
-    expect(html).toMatch(/<td valign="middle"><img src="cid:[^"]+" width="88" height="20"/);
+    expect(html).toMatch(/<td valign="middle"><img src="cid:[^"]+" width="152" height="34"/);
+    expect(html).toMatch(/<img src="cid:[^"]+" width="104" height="24"/);
   });
 });

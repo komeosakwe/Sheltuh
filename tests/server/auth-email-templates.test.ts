@@ -78,9 +78,9 @@ describe.each(codeTemplates)("$supabaseTemplate (code)", (t) => {
     expect(stub![1]).toContain("user-select:all");
     expect(stub![1]).toContain("-webkit-user-select:all");
     expect(stub![1]).toContain("letter-spacing:7px");
-    // The ticket stub's edge (Pass it on): 1.5px black, a dashed black perforation; no orange line.
-    expect(t.html).toContain(`border:1.5px solid ${KIT.black};border-radius:16px`);
-    expect(t.html).toContain(`border-top:2px dashed ${KIT.black}`);
+    // The ticket's edge: 1.5px black, radius 28, a dashed black perforation; no orange line.
+    expect(t.html).toContain(`border:1.5px solid ${KIT.black};border-radius:28px`);
+    expect(t.html).toContain(`border-top:1.5px dashed ${KIT.black}`);
     expect(t.html).not.toContain(`solid ${KIT.orange}`);
     expect(t.html).toContain("EXPIRES SOON");
   });
@@ -153,7 +153,7 @@ describe.each(templates)("$supabaseTemplate", (t) => {
     for (const asset of assets) expect(existsSync(path.join(process.cwd(), "public", asset)), asset).toBe(true);
     // The hosted wordmark is the same black image the other emails attach inline, and the headline is a hosted PNG.
     expect(readFileSync(path.join(process.cwd(), "public", AUTH_EMAIL_WORDMARK_PATH)).toString("base64")).toBe(EMAIL_WORDMARK_BLACK_PNG_BASE64);
-    expect(assets.some((a) => a.startsWith("/email/display/"))).toBe(true);
+    expect(assets.some((a) => a.startsWith("/email/headline/") && a !== AUTH_EMAIL_WORDMARK_PATH)).toBe(true);
   });
 
   it("has the kit's help line, footer links, language and light-only scheme", () => {

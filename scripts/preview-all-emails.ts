@@ -18,8 +18,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { buildAuthEmailTemplates, EMAIL as AUTH_EMAIL, TOKEN as AUTH_TOKEN } from "../lib/server/auth-email-templates";
 import { buildEventPublishedEmail, buildEventReviewEmail, buildOrganiserJoinedEmail, buildOrganiserReviewEmail } from "../lib/server/admin-review-email";
 import type { EmailMessage } from "../lib/server/email";
+import { buildEventReminderEmail } from "../lib/server/event-reminder-email";
 import { buildFollowerNewEventsEmail } from "../lib/server/follower-email";
 import { buildFreeConfirmationEmail } from "../lib/server/free-confirmation-email";
 import { buildHolderMessageEmail } from "../lib/server/holder-message-email";
@@ -34,7 +36,7 @@ import {
 } from "../lib/server/onboarding-email";
 import { buildCheckoutSurgeAlertEmail, buildOpsAlertEmail } from "../lib/server/ops-alert-email";
 import { buildTicketEmail } from "../lib/server/ticket-email";
-import { buildTransferBackEmail, buildTransferOfferEmail, buildTransferTicketEmail } from "../lib/server/ticket-transfer-email";
+import { buildTransferAcceptedEmail, buildTransferBackEmail, buildTransferOfferEmail, buildTransferTicketEmail } from "../lib/server/ticket-transfer-email";
 import type { EventRecord, OrderRecord } from "../lib/server/types";
 import { buildWaitlistAvailableEmail, buildWaitlistConfirmationEmail } from "../lib/server/waitlist-email";
 
@@ -220,8 +222,6 @@ const previews: Record<string, Preview> = {
         [{ ticketTypeId: "t", ticketTypeName: "Free entry", unitPriceCents: 0, feePolicy: "buyer-pays", quantity: 2 }],
         `${siteUrl}/checkout/confirm#token=preview`,
         24,
-        undefined,
-        new Date("2026-11-13T04:12:00.000Z"),
       ),
   },
   "c3-waitlist-confirm": {
@@ -270,7 +270,6 @@ const previews: Record<string, Preview> = {
         daysValid: 7,
         siteUrl,
         inviterName: "Kome",
-        now: new Date("2026-11-09T07:39:00.000Z"),
       }),
   },
   // The owner's real content: Mukisa's two emails, on the frame they are (Message from the organiser).
@@ -508,6 +507,40 @@ const previews: Record<string, Preview> = {
         closed: false,
       }),
   },
+  "t7-transfer-accepted": {
+    figma: {},
+    email: () =>
+      buildTransferAcceptedEmail({
+        to: "alex@example.com",
+        siteUrl,
+        orderId: ORDER_ID,
+        senderKind: "buyer",
+        holderName: "Sam Lee",
+        recipientEmail: "sam@example.com",
+        acceptedEmail: "sam@example.com",
+        maskedAcceptedEmail: "s••@example.com",
+        ticketNumber: 2,
+        ticketCount: 2,
+        event: hereAndNow,
+      }),
+  },
+  "t8-reminder": {
+    figma: {},
+    email: () => buildEventReminderEmail({ to: "alex@example.com", orderId: ORDER_ID, event: hereAndNow, siteUrl, now: NOW }),
+  },
+  // Supabase Auth's templates, with a sample code and address in its placeholders.
+  ...Object.fromEntries(
+    buildAuthEmailTemplates(siteUrl).map((t, i) => [
+      `s${i + 1}-${t.file.replace(/\.html$/, "")}`,
+      {
+        figma: {},
+        email: () => {
+          const fill = (text: string) => text.replaceAll(AUTH_TOKEN, "48213907").replaceAll(AUTH_EMAIL, "alex@example.com");
+          return { to: "alex@example.com", subject: fill(t.subject), text: "", html: fill(t.html) };
+        },
+      },
+    ]),
+  ),
 };
 
 const dataUri = (file: string, type: string) => `data:${type};base64,${readFileSync(file).toString("base64")}`;
