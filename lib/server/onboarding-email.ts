@@ -437,7 +437,10 @@ export function buildOrganiserAfterEventEmail(input: {
       { value: count(stats.pageViews), label: "Page views" },
       { value: count(stats.ticketsSold), label: "Tickets sold" },
       { value: conversion, label: "Order conversion" },
-      { value: count(stats.checkedIn), label: "Checked in" },
+      // Nothing scanned isn't nobody came (as the analytics page says it).
+      stats.checkedIn === 0 && stats.ticketsSold > 0
+        ? { value: "–", label: "Not scanned" }
+        : { value: count(stats.checkedIn), label: "Checked in" },
     ],
     button: { label: "View analytics", href: stats.analyticsHref },
     sections: [

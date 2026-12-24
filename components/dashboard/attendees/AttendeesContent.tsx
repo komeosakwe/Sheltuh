@@ -10,10 +10,12 @@ import DashEmptyState from "@/components/dashboard/ui/DashEmptyState";
 import { UsersIcon } from "@/components/dashboard/ui/icons";
 import StatusPill from "@/components/dashboard/ui/StatusPill";
 import { LoadingState } from "@/components/ui/ProgressLoader";
+import { useMinuteNow } from "@/components/ui/useMinuteNow";
 import { formatCount } from "@/lib/analytics-format";
 import { getOrganiserEventsSummary } from "@/lib/api/organiser-summary";
 import type { OrganiserEventSummary } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { doorScans } from "@/lib/door-scans";
 import { formatEventDateShort } from "@/lib/format";
 
 type Filter = "live" | "past";
@@ -156,8 +158,17 @@ function Attendees() {
   );
 }
 
+/** An event that's over with nothing scanned says so, as its report does (lib/door-scans.ts): a 0 would read as no one coming. */
+function unscannedWords(event: OrganiserEventSummary, now: number | null): string | undefined {
+  const attendance = event.attendance;
+  if (event.stage !== "ended" || !attendance || attendance.tickets === 0) return undefined;
+  const scans = doorScans({ checkedIn: attendance.checkedIn, ticketsSold: attendance.tickets }, event.endsAt, now);
+  return scans === "not-scanned" ? "Not scanned" : scans === "deleted" ? "No record" : undefined;
+}
+
 /** One event: its pill, name, date and place, then its counts and the ways on (Orders; Check-in while it's live). */
 function AttendeeCard({ event }: { event: OrganiserEventSummary }) {
+  const now = useMinuteNow();
   const pill = STAGE_PILL[event.stage];
   const external = event.ticketingMode === "external";
   const attendance = event.attendance;
@@ -188,13 +199,15 @@ function AttendeeCard({ event }: { event: OrganiserEventSummary }) {
         <dl className="flex flex-col rounded-control bg-surface px-4">
           {[
             { label: "Tickets", value: attendance?.tickets },
-            { label: "Checked in", value: attendance?.checkedIn },
+            { label: "Checked in", value: attendance?.checkedIn, words: unscannedWords(event, now) },
             { label: "Passed on", value: attendance?.transfers },
           ].map((stat) => (
             // One row each, label left and count right (as Payouts' year rows): three side by side don't fit a card.
             <div key={stat.label} className="flex items-center justify-between gap-4 border-b border-surface-border py-2.5 last:border-b-0">
               <dt className="dash-body-s text-muted">{stat.label}</dt>
-              <dd className="text-lg leading-[1.2] font-bold tabular-nums">{stat.value === undefined ? "–" : formatCount(stat.value)}</dd>
+              <dd className="text-lg leading-[1.2] font-bold tabular-nums">
+                {stat.words ?? (stat.value === undefined ? "–" : formatCount(stat.value))}
+              </dd>
             </div>
           ))}
         </dl>

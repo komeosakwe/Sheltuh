@@ -2,7 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import postgres from "postgres";
-import { createPostgresDb, type Db } from "@/lib/server/db";
+import { createPostgresDb, type Db, type QueryOptions } from "@/lib/server/db";
+import { BUILT_IN_ARRAYS } from "@/lib/server/postgres-arrays";
 
 const SUPABASE_DIR = path.resolve(import.meta.dirname, "../../../supabase");
 
@@ -50,12 +51,31 @@ export async function createTestDb(): Promise<{
   return serverUrl ? createServerTestDb(serverUrl) : createPgliteTestDb();
 }
 
+/**
+ * Fails a query that returns an array type the production client doesn't know
+ * (lib/server/postgres-arrays.ts: an array of an enum, say). It would get the
+ * array's text there, "{a,b}", with no error; PGlite reads it as an array.
+ */
+function undeclaredArrays(arrays: { oid: number; type: string }[]) {
+  const declared = new Set(BUILT_IN_ARRAYS.map(([, array]) => array));
+  const unknown = new Map(arrays.filter(({ oid }) => !declared.has(oid)).map(({ oid, type }) => [oid, type]));
+  return (columns: { name: string; type: number }[]) => {
+    for (const { name, type } of columns) {
+      if (unknown.has(type)) throw new Error(`Column "${name}" is ${unknown.get(type)}, which production reads as text: cast it to text[].`);
+    }
+  };
+}
+const ARRAY_TYPES = `select oid::int as oid, format_type(oid, null) as type from pg_type where typcategory = 'A'`;
+
 async function createPgliteTestDb() {
   const pg = new PGlite();
   for (const sql of setupSql()) await pg.exec(sql);
+  const check = undeclaredArrays((await pg.query<{ oid: number; type: string }>(ARRAY_TYPES)).rows);
   const db: Db = {
     async query<T>(text: string, params: unknown[] = []) {
-      return (await pg.query(text, params)).rows as T[];
+      const { rows, fields } = await pg.query(text, params);
+      check(fields.map(({ name, dataTypeID }) => ({ name, type: dataTypeID })));
+      return rows as T[];
     },
   };
   return { db, reset: async () => void (await pg.exec(RESET_SQL)) };
@@ -73,6 +93,15 @@ async function createServerTestDb(serverUrl: string) {
   for (const sql of setupSql()) await setup.unsafe(sql);
   await setup.end();
 
-  const db = createPostgresDb(url.toString());
+  const pool = createPostgresDb(url.toString());
+  const check = undeclaredArrays(await pool.query(ARRAY_TYPES));
+  const db: Db = {
+    async query<T>(text: string, params?: unknown[], options?: QueryOptions) {
+      const rows = await pool.query<T>(text, params, options);
+      // A postgres.js result: the rows, with their columns beside them. Several statements at once are several results.
+      for (const result of [rows, ...rows]) check((result as { columns?: { name: string; type: number }[] })?.columns ?? []);
+      return rows;
+    },
+  };
   return { db, reset: async () => void (await db.query(RESET_SQL)), url: url.toString() };
 }

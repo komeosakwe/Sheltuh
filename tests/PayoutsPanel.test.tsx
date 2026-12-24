@@ -92,7 +92,7 @@ describe("PayoutsPanel earnings", () => {
     expect(row).toHaveTextContent("Fri 13 Nov");
     expect(row).toHaveTextContent("Gross A$2,180 · Refunds A$51");
     // The truth about timing, never "every Friday"; refunds are those in full.
-    expect(screen.getByText(/Buyers paid the booking fee unless you chose to absorb it\. Refunds are tickets refunded in full\./)).toHaveTextContent(DELAY_COPY);
+    expect(screen.getByText(/Buyers paid the booking fee unless you chose to absorb it\. Refunds are tickets refunded in full\. Partial refunds aren’t taken off these amounts\./)).toHaveTextContent(DELAY_COPY);
     expect(screen.queryByText(/every Friday/)).toBeNull();
   });
 
