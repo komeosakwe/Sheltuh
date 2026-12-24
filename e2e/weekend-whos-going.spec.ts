@@ -376,3 +376,59 @@ for (const { width, going } of [{ width: 1280, going: 42 }, { width: 390, going:
     expect(at.y - (box.y + box.height)).toBeGreaterThanOrEqual(16);
   });
 }
+
+test.describe("adding yourself on the event page, first time, at 390×844", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  /** A ticket holder with no Who's Going profile yet. `saved`: the names sent to be saved. */
+  async function firstTimer(page: Page, ticketName?: string) {
+    await signedIn(page);
+    await mockApi(page);
+    const saved: unknown[] = [];
+    let going = false;
+    const profile = () => ({ displayName: "Mia Tran", suspended: false, createdAt: "2026-12-24T00:00:00.000Z", updatedAt: "2026-12-24T00:00:00.000Z" });
+    await page.route("**/api/profiles/me", (route) => {
+      if (route.request().method() === "PUT") {
+        saved.push(route.request().postDataJSON());
+        return route.fulfill({ json: profile() });
+      }
+      return saved.length > 0 ? route.fulfill({ json: profile() }) : route.fulfill({ status: 404, json: { error: "No profile yet." } });
+    });
+    await page.route("**/api/events/*/going/me", (route) => {
+      if (route.request().method() !== "GET") going = route.request().method() === "PUT";
+      const hasProfile = saved.length > 0;
+      return route.fulfill({ json: { going, eligible: true, hasProfile, ...(ticketName && !hasProfile ? { ticketName } : {}) } });
+    });
+    await page.goto("/events/here-and-now");
+    const panel = page.getByRole("region", { name: "Who's going", exact: true });
+    await panel.getByRole("button", { name: "Add yourself" }).tap({ timeout: 30_000 });
+    return { panel, saved };
+  }
+
+  test("the form takes the button's place with their ticket's name in it: tick, tap, on the list", async ({ page }) => {
+    const { panel, saved } = await firstTimer(page, "Mia Tran");
+    await expect(panel.getByRole("button", { name: "Add yourself" })).toHaveCount(0);
+    await expect(panel.getByLabel("Display name")).toHaveValue("Mia Tran");
+    // Not in the name: a phone's keyboard would cover the rest.
+    await expect(panel.getByLabel("Display name")).not.toBeFocused();
+    expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
+
+    // The 18+ box is theirs to tick.
+    await panel.getByRole("button", { name: "Show me as going" }).tap();
+    await expect(panel.getByText("Confirm you're 18 or older to be shown.")).toBeVisible();
+    expect(saved).toEqual([]);
+    await panel.getByRole("checkbox", { name: "I’m 18 or older" }).tap();
+    await panel.getByRole("button", { name: "Show me as going" }).tap();
+    await expect(panel.getByRole("button", { name: "Stop showing me" })).toBeVisible();
+    expect(saved).toEqual([{ displayName: "Mia Tran", adultConfirmed: true }]);
+  });
+
+  test("with no name on the ticket it's typed; Cancel brings the button back", async ({ page }) => {
+    const { panel } = await firstTimer(page);
+    await expect(panel.getByLabel("Display name")).toHaveValue("");
+    await expect(panel.getByLabel("Display name")).toBeFocused();
+    await panel.getByRole("button", { name: "Cancel" }).tap();
+    await expect(panel.getByRole("form")).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Add yourself" })).toBeFocused();
+  });
+});

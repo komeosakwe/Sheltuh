@@ -208,14 +208,14 @@ export async function insertOrder(
   event: { eventId: string; organiserId: string },
   buyerEmail: string | null,
   status: "pending" | "paid" | "failed" | "oversold_refund_required" | "refunded" = "paid",
-  { tickets = status === "paid" ? 1 : 0 }: { tickets?: number } = {},
+  { tickets = status === "paid" ? 1 : 0, buyerName = null }: { tickets?: number; buyerName?: string | null } = {},
 ) {
   const orderId = `ord_${crypto.randomUUID().replace(/-/g, "")}`;
   await api.db.query(
     `insert into public.orders (id, event_id, organiser_id, event_title, buyer_email, line_items,
-       subtotal_cents, buyer_fee_cents, total_cents, application_fee_cents, status)
-     values ($1, $2, $3, 'Test event', $4, '[]'::jsonb, 0, 0, 0, 0, $5::public.order_status)`,
-    [orderId, event.eventId, event.organiserId, buyerEmail, status],
+       subtotal_cents, buyer_fee_cents, total_cents, application_fee_cents, status, buyer_name)
+     values ($1, $2, $3, 'Test event', $4, '[]'::jsonb, 0, 0, 0, 0, $5::public.order_status, $6)`,
+    [orderId, event.eventId, event.organiserId, buyerEmail, status, buyerName],
   );
   for (let i = 0; i < tickets; i += 1) {
     await api.db.query(

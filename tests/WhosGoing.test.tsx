@@ -418,15 +418,14 @@ describe("Who's Going — signed in", () => {
       renderEvent(LIVE_EVENT);
       const region = await panel();
       const add = within(region).getByRole("button", { name: "Add yourself" });
-      expect(add).toHaveAttribute("aria-expanded", "false");
       // The rules' Secondary M (48px, the button label at every width; Round 2: no 12px label from lg).
       expect(add).toHaveClass("btn", "btn-outline");
       expect(add.className).not.toMatch(/btn-(sm|lg)|text-xs/);
       fireEvent.click(add);
-      expect(add).toHaveAttribute("aria-expanded", "true");
-      expect(add).toHaveAttribute("aria-controls", "wg-form");
       const form = within(region).getByRole("form", { name: "Add yourself to who’s going" });
-      return { region, add, form };
+      // The form takes the button's place: it isn't left above it with nothing to do (Kome, 24 Dec 2026).
+      expect(within(region).queryByRole("button", { name: "Add yourself" })).toBeNull();
+      return { region, form };
     }
 
     it("opens a labelled form, focuses the name, and keeps every control keyboard-reachable", async () => {
@@ -452,6 +451,22 @@ describe("Who's Going — signed in", () => {
 
       fireEvent.change(nameInput, { target: { value: "Mia" } });
       expect(within(form).getByText("3/40")).toBeInTheDocument();
+    });
+
+    it("starts from the name on their ticket, and then leaves the phone's keyboard closed", async () => {
+      member({ count: 3, attendees: people(3), me: status({ eligible: true, ticketName: "Mia Tran" }) });
+      const { form } = await openForm();
+      expect(within(form).getByLabelText("Display name")).toHaveValue("Mia Tran");
+      expect(within(form).getByText("Add yourself to who’s going")).toHaveFocus();
+      // Never ticked for anyone.
+      expect(within(form).getByRole("checkbox", { name: "I’m 18 or older" })).not.toBeChecked();
+    });
+
+    it("leaves the name empty when the ticket's is too long to be a display name", async () => {
+      member({ count: 3, attendees: people(3), me: status({ eligible: true, ticketName: "a".repeat(41) }) });
+      const { form } = await openForm();
+      expect(within(form).getByLabelText("Display name")).toHaveValue("");
+      expect(within(form).getByLabelText("Display name")).toHaveFocus();
     });
 
     it("says honestly what's shown: removal here or everywhere, one-tap reuse, the same name on every event", async () => {
@@ -601,11 +616,10 @@ describe("Who's Going — signed in", () => {
     });
 
     it("Cancel closes the form and returns focus to Add yourself", async () => {
-      const { region, add, form } = await openForm();
+      const { region, form } = await openForm();
       fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
       expect(within(region).queryByRole("form")).toBeNull();
-      expect(add).toHaveFocus();
-      expect(add).toHaveAttribute("aria-expanded", "false");
+      expect(within(region).getByRole("button", { name: "Add yourself" })).toHaveFocus();
     });
 
     it("marks the panel expanded while the form is open, outside the sticky ticket column", async () => {
