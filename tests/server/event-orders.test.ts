@@ -284,7 +284,7 @@ describe("which orders are listed, and what they show", () => {
     expect(refs(res.body.items)).toEqual([orderReference(refunded), orderReference(paid)]);
   });
 
-  it("the shape: reference, time, status, name, email, tickets, paid (support excluded), refunded and holders", async () => {
+  it("the shape: reference, time, status, name, email, tickets, paid (support excluded), refunded, promo code and holders", async () => {
     await addOrder({
       name: "Dee Lee",
       email: "dee@example.com",
@@ -310,12 +310,14 @@ describe("which orders are listed, and what they show", () => {
       "holders",
       "paidCents",
       "placedAt",
+      "promoCode",
       "reference",
       "refundedCents",
       "status",
       "tickets",
     ]);
     expect(row.holders).toEqual([]);
+    expect(row.promoCode).toBeNull();
     expect(row).toMatchObject({
       status: "paid",
       buyerName: "Dee Lee",
@@ -829,12 +831,12 @@ describe("the CSV", () => {
     expect(file.status).toBe(200);
     expect(file.text.startsWith("\uFEFF")).toBe(true);
     const lines = file.text.slice(1).trimEnd().split("\r\n");
-    expect(lines[0]).toBe('"Reference","Placed","Name","Email","Tickets","Paid (A$)","Refunded (A$)","Status","Transferred to"');
+    expect(lines[0]).toBe('"Reference","Placed","Name","Email","Tickets","Paid (A$)","Refunded (A$)","Status","Transferred to","Promo code"');
     expect(lines).toHaveLength(3);
     // Newest first: the refunded order with no details, then Dee's.
-    expect(lines[1]).toMatch(/^"#[0-9A-F]{8}","\d{4}-\d\d-\d\d \d\d:\d\d","","","1 × General admission","30\.00","30\.00","Refunded",""$/);
+    expect(lines[1]).toMatch(/^"#[0-9A-F]{8}","\d{4}-\d\d-\d\d \d\d:\d\d","","","1 × General admission","30\.00","30\.00","Refunded","",""$/);
     expect(lines[2]).toMatch(
-      new RegExp(`^"${orderReference(id)}","\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d","Dee Lee","dee@example.com","2 × General admission; 1 × VIP","93\\.00","5\\.00","Part refunded",""$`),
+      new RegExp(`^"${orderReference(id)}","\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d","Dee Lee","dee@example.com","2 × General admission; 1 × VIP","93\\.00","5\\.00","Part refunded","",""$`),
     );
   });
 
@@ -1066,10 +1068,10 @@ describe("tickets sent on (holders)", () => {
     expect(file.status).toBe(200);
     const lines = file.text.slice(1).trimEnd().split("\r\n");
     expect(lines).toHaveLength(3);
-    expect(lines[0].endsWith(',"Status","Transferred to"')).toBe(true);
-    expect(lines[1]).toMatch(/^"#[0-9A-F]{8}",.*"Bo Diaz","bo@example\.com",.*,"\(hidden\) <hidden> · General admission"$/);
+    expect(lines[0].endsWith(',"Status","Transferred to","Promo code"')).toBe(true);
+    expect(lines[1]).toMatch(/^"#[0-9A-F]{8}",.*"Bo Diaz","bo@example\.com",.*,"\(hidden\) <hidden> · General admission",""$/);
     // Formula defence on the cell: it starts with the holder's name.
-    expect(lines[2]).toMatch(/,"'=HYPERLINK\(1\) <sam@example\.com> · General admission; Kim Ng <kim@example\.com> · RSVP"$/);
+    expect(lines[2]).toMatch(/,"'=HYPERLINK\(1\) <sam@example\.com> · General admission; Kim Ng <kim@example\.com> · RSVP",""$/);
     expect(lines[2]).not.toMatch(/(^|,)"[=+\-@]/);
     // 2 orders + 2 shown holders: logged and charged.
     expect(await api.db.query(`select row_count from private.order_detail_exports`)).toEqual([{ row_count: 4 }]);

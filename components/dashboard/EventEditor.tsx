@@ -66,6 +66,7 @@ import {
 import ErrorSummary, { type ErrorSummaryItem } from "@/components/dashboard/editor/ErrorSummary";
 import { PreviewButton, PreviewPanel, PreviewSheet, usePreviewPlacement } from "@/components/dashboard/editor/PreviewPanel";
 import EditorPanel from "@/components/dashboard/editor/manage/EditorPanel";
+import PromoCodesPanel from "@/components/dashboard/PromoCodesPanel";
 import ManageEventLayout from "@/components/dashboard/editor/manage/ManageEventLayout";
 import {
   canAddSection,
@@ -122,6 +123,7 @@ import {
   MusicIcon,
   PinIcon,
   RefundIcon,
+  TagIcon,
   TextIcon,
   TicketIcon,
   UsersIcon,
@@ -387,6 +389,7 @@ type ManagePanel =
   | "live-details"
   | "message"
   | "settings"
+  | "promo-codes"
   // A section's own panel (SectionsEditor.tsx sectionPanelName).
   | `section-${string}`;
 
@@ -2284,7 +2287,7 @@ export default function EventEditor(props: Props) {
    * as the frames draw every value: the select's box with its chevron. It opens what can be done instead: the live
    * event's Tickets panel, or the Settings panel saying why it can't change and who can change it.
    */
-  function settingButton(key: string, value: string, opens: "settings" | "live-tickets") {
+  function settingButton(key: string, value: string, opens: "settings" | "live-tickets" | "promo-codes") {
     return (
       <button
         id={`option-${key}-button`}
@@ -2333,6 +2336,21 @@ export default function EventEditor(props: Props) {
       )}
     </EditorPanel>
   );
+
+  // The saved event's promo codes, live or not. Its requests and forms are its own, so it's never put in the event's form.
+  const promoCodesPanel =
+    manage && !external && current && current.ticketingMode !== "external" ? (
+      <EditorPanel
+        name="promo-codes"
+        open={panel === "promo-codes"}
+        onClose={closePanel("promo-codes")}
+        title="Promo codes"
+        note={null}
+        doneVariant="outline"
+      >
+        <PromoCodesPanel event={current} open={panel === "promo-codes"} getToken={getToken} />
+      </EditorPanel>
+    ) : null;
 
   /**
    * The settings beside the rows. `editable`: a draft's (every setting opens its editor); `live`: a live event's, whose age
@@ -2390,6 +2408,11 @@ export default function EventEditor(props: Props) {
             ) : (
               settingButton("fee", feeWord, "settings")
             )}
+          </OptionRow>
+        )}
+        {promoCodesPanel && (
+          <OptionRow icon={<TagIcon />} label="Promo codes" labelId="option-promo-codes">
+            {settingButton("promo-codes", "Manage", "promo-codes")}
           </OptionRow>
         )}
         {!external && (
@@ -2735,6 +2758,7 @@ export default function EventEditor(props: Props) {
               <>
                 {liveManagePanels()}
                 {settingsPanel}
+                {promoCodesPanel}
               </>
             }
           />
@@ -4275,6 +4299,7 @@ export default function EventEditor(props: Props) {
         />
         {previewSheet}
       </form>
+      {promoCodesPanel}
       {/* A live event's ticket panels hold forms of their own (release, lock, message), so they sit outside this one
           (a form can't hold a form). The line on the ticket is state, saved by this form's Save changes. */}
       {liveEdit &&
