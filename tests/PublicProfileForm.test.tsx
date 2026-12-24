@@ -20,6 +20,9 @@ vi.mock("@/lib/api/organisers", () => ({
   uploadOrganiserCover: vi.fn(),
   deleteOrganiserCover: vi.fn(),
   setOrganiserTags: vi.fn(),
+  // The Notifications card (tests/SaleEmailsCard.test.tsx): not offered here.
+  getSaleEmails: vi.fn().mockResolvedValue({ available: false, enabled: false }),
+  setSaleEmails: vi.fn(),
 }));
 
 let organiserState: { loading: boolean; organiser: OrganiserRecord | null; error: string | null };
