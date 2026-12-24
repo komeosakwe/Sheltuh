@@ -306,3 +306,14 @@ test("1280 desktop, by keyboard: beside the ticket, in view, added with Enter", 
   await page.keyboard.press("Enter");
   await expect(offers(page).getByRole("heading", { name: LISTED })).toBeFocused();
 });
+
+test("1280 desktop: More ways fits inside the share box", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockBookedGoing(page);
+  await openTicket(page);
+  const box = page.locator("[data-share-box]");
+  await box.scrollIntoViewIfNeeded();
+  const [outer, more] = await Promise.all([box.boundingBox(), box.getByRole("button", { name: "More ways" }).boundingBox()]);
+  if (!outer || !more) throw new Error("Share box not shown");
+  expect(more.x + more.width, "right edge").toBeLessThanOrEqual(outer.x + outer.width);
+});
