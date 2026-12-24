@@ -111,16 +111,16 @@ function usualPace(earlier: PaceEvent[]): SalesPace["usual"] {
 }
 
 async function salesPace(db: Db, event: EventRecord, organiserId: string, now: Date): Promise<SalesPace> {
-  // The organiser's own (events_organiser_created_idx), each with a sale (orders_event_paid_created_idx).
+  // This one, and the organiser's own before it that had a sale.
   const chosen = await db.query<{ id: string; title: string; starts_at: Date | string; time_zone: AustralianTimeZone; capacity: unknown }>(
     `select e.id, e.title, e.starts_at, e.time_zone, ${CAPACITY} as capacity
        from public.events e
-      where e.id = $2
-         or e.id in (select p.id from public.events p
+      where e.id = any(array_append(array(
+                     select p.id from public.events p
                       where p.organiser_id = $1 and p.id <> $2 and p.starts_at < $3::text::timestamptz and p.ends_at <= now()
                         and p.status = 'published' and p.ticketing_mode = 'sheltuh'
                         and exists (select 1 from public.orders o where o.event_id = p.id and o.status = 'paid')
-                      order by p.starts_at desc, p.id limit ${EARLIER_EVENTS})
+                      order by p.starts_at desc, p.id limit ${EARLIER_EVENTS}), $2::uuid))
       order by e.starts_at desc, e.id`,
     [organiserId, event.eventId, event.startsAt],
   );
@@ -201,12 +201,16 @@ async function salesTimes(db: Db, event: EventRecord): Promise<SalesTimes> {
 // Arrivals
 // ---------------------------------------------------------------------------
 
-/** Tickets of paid orders, and those checked in, per event (tickets_event_type_idx): as the door's own counts. */
+/**
+ * Tickets of paid orders, and those checked in, per event: as the door's own
+ * counts. The orders are narrowed by event too (an order's tickets are its
+ * event's), or a big event reads everyone's.
+ */
 async function doorCounts(db: Db, eventIds: string[]): Promise<Map<string, { checkedIn: number; ticketsSold: number }>> {
   const rows = await db.query<{ event_id: string; checked_in: number; sold: number }>(
     `select t.event_id, count(t.checked_in_at)::int as checked_in, count(*)::int as sold
        from public.tickets t join public.orders o on o.id = t.order_id and o.status = 'paid'
-      where t.event_id = any($1::uuid[]) group by 1`,
+      where t.event_id = any($1::uuid[]) and o.event_id = any($1::uuid[]) group by 1`,
     [eventIds],
   );
   return new Map(rows.map((r) => [r.event_id, { checkedIn: r.checked_in, ticketsSold: r.sold }]));
@@ -221,7 +225,7 @@ async function arrivals(db: Db, event: EventRecord, now: Date): Promise<Arrivals
     db.query<{ at: number; people: number }>(
       `select (floor(extract(epoch from t.checked_in_at) / ${ARRIVAL_MINUTES * 60}) * ${ARRIVAL_MINUTES * 60})::float8 as at, count(*)::int as people
          from public.tickets t join public.orders o on o.id = t.order_id and o.status = 'paid'
-        where t.event_id = $1 and t.checked_in_at is not null
+        where t.event_id = $1 and o.event_id = $1 and t.checked_in_at is not null
         group by 1 order by 1`,
       [event.eventId],
     ),

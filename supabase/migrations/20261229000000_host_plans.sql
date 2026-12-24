@@ -28,9 +28,9 @@
 -- host_plans_customer_key a webhook's lookup by customer.
 -- host_plan_comps_open_key serves the read of current free access;
 -- host_plan_comps_organiser_idx the cascade when an organiser is deleted. The
--- reports behind Pro need no index: they read orders by
--- orders_event_paid_created_idx, tickets by tickets_event_type_idx, views by
--- event_view_counts' key and events by events_organiser_created_idx.
+-- reports behind Pro need no index: they read orders, tickets, views and the
+-- event log by the indexes there are on event_id, and events by
+-- events_organiser_created_idx.
 --
 -- Access model as everywhere: RLS on, no policies, no grants to anon or
 -- authenticated; execute revoked from PUBLIC, search_path pinned, nothing
