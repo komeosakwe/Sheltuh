@@ -159,9 +159,9 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(row).toHaveClass("flex", "overflow-x-auto", "snap-x", "-mx-4", "px-4", "md:-mx-8", "md:px-8", "md:scroll-px-8", "lg:mx-0", "lg:grid", "lg:grid-cols-3", "lg:overflow-visible", "lg:px-0", "xl:grid-cols-4");
     expect(row.className).not.toMatch(/(?:^|\s)sm:/);
     for (const item of row.children) expect(item).toHaveClass("w-72", "shrink-0", "snap-start", "md:w-[calc((100%-1.5rem)/2)]", "lg:w-auto");
-    // Round 2 §1.4: 64 / 48 / 40 between sections.
-    expect(weekend).toHaveClass("mt-10", "md:mt-12", "lg:mt-16");
-    expect(screen.getByRole("region", { name: "All events" })).toHaveClass("mt-10", "md:mt-12", "lg:mt-16");
+    // The owner's spacing fix (21 Dec 2026): 40 / 32 / 24 between sections.
+    expect(weekend).toHaveClass("mt-6", "md:mt-8", "lg:mt-10");
+    expect(screen.getByRole("region", { name: "All events" })).toHaveClass("mt-6", "md:mt-8", "lg:mt-10");
 
     // All events: every upcoming event, soonest first with This weekend's last (so its first page
     // doesn't repeat them), the first eight, and its count (the load was complete).
@@ -472,5 +472,18 @@ describe("the home with a saved suburb (owner decision D5, browser-only)", () =>
     expect(titlesIn("This weekend")[0]).toBe("Event sat");
     expect(loadLocation).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("the home's filters and an event with several dates", () => {
+  it("This weekend shows the date that matches, not only the one it showed before filtering", async () => {
+    const group = { id: "g", moreDates: 1 };
+    // Saturday's date is paid, Sunday's is free.
+    loadHomeEvents.mockResolvedValue([{ ...SAT, group }, { ...SUN, group }]);
+    renderHome();
+    await flush();
+    expect(titlesIn("This weekend")).toEqual(["Event sat"]);
+    fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "free" } });
+    expect(titlesIn("This weekend")).toEqual(["Event sun"]);
   });
 });

@@ -1,6 +1,6 @@
 import Stripe from "stripe";
 import { expect, vi } from "vitest";
-import type { Caller } from "@/lib/server/auth";
+import { AuthUnavailableError, type Caller } from "@/lib/server/auth";
 import { AuthAdminError, type AuthAdmin } from "@/lib/server/auth-admin";
 import { ClipStorageError, type ClipStorage } from "@/lib/server/clip-storage";
 import type { Db } from "@/lib/server/db";
@@ -328,7 +328,7 @@ export type FakeStripe = ReturnType<typeof createFakeStripe>;
 
 /** A signed webhook request exactly as Stripe would send it. */
 export function stripeWebhookRequest(
-  event: { type: string; data: { object: unknown }; id?: string; created?: number },
+  event: { type: string; data: { object: unknown }; id?: string; created?: number; account?: string },
   secret = WEBHOOK_SECRET,
 ) {
   const payload = JSON.stringify({ id: "evt_test", object: "event", ...event });
@@ -585,6 +585,12 @@ export class TestApi {
   cronSecret: string | undefined = CRON_SECRET;
   /** The Stripe publishable key as Deps reports it; undefined to simulate it unset or of the wrong mode. */
   stripePublishableKey: string | undefined = PUBLISHABLE_KEY;
+  /** STRIPE_SECRET_KEY's mode as Deps reports it (the same as PUBLISHABLE_KEY's). */
+  stripeKeyMode: "test" | "live" | undefined = "test";
+  /** STRIPE_CONNECT_WEBHOOK_SECRET; undefined (the default) to simulate it unset. */
+  stripeConnectWebhookSecret: string | undefined;
+  /** Whether test payments count here (false simulates Vercel's Production). */
+  testPaymentsAllowed = true;
   /** DELAYED_PAYOUTS as Deps reports it: false (today's destination charges) unless a test turns it on. */
   delayedPayouts = false;
   /** Event clips' Storage; undefined to simulate SUPABASE_CLIP_STORAGE_KEY being unset. */
@@ -610,6 +616,16 @@ export class TestApi {
   readonly mailDomainAnswers = new Map<string, MailDomainAnswer>();
   /** Every domain looked up, in order. */
   readonly mailDomainLookups: string[] = [];
+  /**
+   * EVENT_REMINDER_FROM_HOUR as Deps reports it. 0 (from local midnight) unless a test sets it, so a test's cron run
+   * queues the reminders its events are due whatever the time of day it runs at; production's default is 8
+   * (DEFAULT_EVENT_REMINDER_FROM_HOUR).
+   */
+  eventReminderFromHour = 0;
+  /** How many times a handler marked the public event pages stale (Deps.revalidateEventPages). */
+  eventPageRevalidations = 0;
+  /** Supabase Auth can't be reached: no token can be checked. */
+  authDown = false;
   private readonly callers = new Map<string, Caller>();
 
   constructor(readonly db: Db) {
@@ -619,10 +635,17 @@ export class TestApi {
   get deps(): Deps {
     return {
       db: this.db,
-      verifyAccessToken: async (token) => this.callers.get(token) ?? null,
+      verifyAccessToken: async (token) => (this.authDown ? null : (this.callers.get(token) ?? null)),
+      checkAccessToken: async (token) => {
+        if (this.authDown) throw new AuthUnavailableError();
+        return this.callers.get(token) ?? null;
+      },
       stripe: () => this.stripe as unknown as Stripe,
       stripeWebhookSecret: () => WEBHOOK_SECRET,
+      stripeConnectWebhookSecret: () => this.stripeConnectWebhookSecret,
       stripePublishableKey: () => this.stripePublishableKey,
+      stripeKeyMode: () => this.stripeKeyMode,
+      testPaymentsAllowed: () => this.testPaymentsAllowed,
       siteUrl: () => SITE_URL,
       sendEmail: this.sendEmail,
       defer: (task) => {
@@ -641,6 +664,10 @@ export class TestApi {
       mailDomain: async (domain) => {
         this.mailDomainLookups.push(domain);
         return this.mailDomainAnswers.get(domain) ?? "accepts";
+      },
+      eventReminderFromHour: () => this.eventReminderFromHour,
+      revalidateEventPages: () => {
+        this.eventPageRevalidations += 1;
       },
     };
   }

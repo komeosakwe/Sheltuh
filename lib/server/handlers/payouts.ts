@@ -1,6 +1,8 @@
 import { requireAdmin, requireCaller } from "../auth";
+import { PARTIAL_REFUNDS_COPY } from "@/lib/payouts-copy";
 import type { Deps } from "../deps";
 import { requireCronSecret } from "../cron-auth";
+import { CRON_MONITORS, withCronMonitor } from "../monitoring";
 import { csvResponse, type CsvCell } from "../csv";
 import { HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
@@ -32,7 +34,8 @@ const TRANSFER_NOT_FOUND = "Transfer not found.";
 const TRANSFER_ID = /^[1-9][0-9]{0,17}$/;
 
 /**
- * GET /api/cron/payouts — Vercel Cron, daily (vercel.json). Sends every
+ * GET /api/cron/payouts — Vercel Cron, hourly at half past (vercel.json),
+ * inside a Sentry Crons check-in (CRON_MONITORS.payouts). Sends every
  * organiser share that is due (runOrderTransfers) and records the run for
  * GET /api/admin/transfers. Returns counts only. Safe to call more often and
  * from two schedulers at once: rows are leased with `skip locked`, and an
@@ -40,15 +43,17 @@ const TRANSFER_ID = /^[1-9][0-9]{0,17}$/;
  */
 export const runPayoutsCron: Handler = async (req, _params, deps) => {
   requireCronSecret(req, deps.cronSecret());
-  const summary = await runOrderTransfers(deps);
-  await deps.db.query(
-    `insert into private.cron_runs (name, finished_at, claimed, sent, retrying, failed)
-     values ('payouts', now(), $1, $2, $3, $4)
-     on conflict (name) do update set finished_at = excluded.finished_at, claimed = excluded.claimed,
-       sent = excluded.sent, retrying = excluded.retrying, failed = excluded.failed`,
-    [summary.claimed, summary.sent, summary.retrying, summary.failed],
-  );
-  return okPrivate(summary);
+  return withCronMonitor(CRON_MONITORS.payouts, deps, async () => {
+    const summary = await runOrderTransfers(deps);
+    await deps.db.query(
+      `insert into private.cron_runs (name, finished_at, claimed, sent, retrying, failed)
+       values ('payouts', now(), $1, $2, $3, $4)
+       on conflict (name) do update set finished_at = excluded.finished_at, claimed = excluded.claimed,
+         sent = excluded.sent, retrying = excluded.retrying, failed = excluded.failed`,
+      [summary.claimed, summary.sent, summary.retrying, summary.failed],
+    );
+    return okPrivate(summary);
+  });
 };
 
 /** The organiser's share of an order: what a destination charge would have paid them (total less support and the booking fee). */
@@ -213,7 +218,8 @@ export const STATEMENT_HEADER = ["Event", "Ended", "Status", "Gross", "Refunds",
  * GET /api/organisers/me/payouts/statement.csv?year=YYYY — the caller's
  * statement for one calendar year (events by their end date in their own
  * zone, EVENT_YEAR), oldest end first, one row per event with orders ever
- * paid by card, then a Total row: the event's title, the local date it ended,
+ * paid by card, then a Total row and a line saying partial refunds aren't
+ * taken off: the event's title, the local date it ended,
  * Status (`Due` while a share is waiting for its transfer, with its due date;
  * `Refunded` when every order was refunded in full; otherwise `Paid`, dated by
  * the last transfer if there was one: shares paid with the payment, and ones
@@ -278,6 +284,7 @@ export const getMyPayoutStatement: Handler = async (req, _params, deps) => {
     STATEMENT_HEADER,
     ...lines,
     ["Total", null, null, { cents: total.gross }, { cents: total.refunded }, { cents: total.absorbed }, { cents: total.amount }, null],
+    [PARTIAL_REFUNDS_COPY],
   ]);
 };
 

@@ -40,6 +40,7 @@ import type {
 import { ORGANISER_BIO_EXCERPT_LENGTH, remainingShownAtMost, type PublicTicketType } from "@/lib/api/public-events";
 import { isAgeRestriction, type AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventExtraPhoto } from "@/lib/event-extra-photos";
 import type { EventSection } from "@/lib/event-sections";
 import { plainText } from "@/lib/formatted-text";
 import {
@@ -390,11 +391,18 @@ const EVENT_COLUMNS = `
          -- What's left per ticket type: the public shape's soldOut (toPublicEventFromRow), and
          -- EventRecord.ticketsSold (organiser and admin only, ticketsSoldOf). Sales only.
          (select json_object_agg(t.id, greatest(t.quantity_available - t.quantity_sold, 0))
-            from public.ticket_types t where t.event_id = e.id) as ticket_remaining,
-         -- What a buyer can have right now: the above less other checkouts' live holds
-         -- (private.ticket_type_held; general admission holds, 20261221000100_ga_ticket_holds.sql).
-         -- The public shape's low-stock remaining (the public sees at most "10 or fewer").
-         (select json_object_agg(t.id, greatest(t.quantity_available - t.quantity_sold
+            from public.ticket_types t where t.event_id = e.id) as ticket_remaining`;
+
+/**
+ * What a buyer can have right now, per ticket type: what's unsold less other
+ * checkouts' live holds (private.ticket_type_held; general admission holds,
+ * 20261230000000_ga_ticket_holds.sql). The public shape's low-stock
+ * `remaining` (the public sees at most "10 or fewer"). Only in the public
+ * reads (PUBLIC_EVENT_SELECT, the feed, EVENT_DETAIL_SELECT), which all go
+ * through queryWithTicketsLeft (./ticket-holds.ts): it copes without the
+ * migration.
+ */
+export const TICKET_LEFT_COLUMN = `(select json_object_agg(t.id, greatest(t.quantity_available - t.quantity_sold
                                                 - private.ticket_type_held(t.event_id, t.id), 0))
             from public.ticket_types t where t.event_id = e.id) as ticket_left`;
 
@@ -436,8 +444,9 @@ const RECENT_LOG_COLUMN = `coalesce((
                     -- Admin curation of trending ('curated') stays out: editorial, admins
                     -- only (GET /admin/events/{id}/curation). So does an admin's release of
                     -- the event's ticket holds ('holds_released'): an ops action, audited
-                    -- in the log but not part of the event's history.
-                    where l.event_id = e.id and l.action not in ('curated', 'holds_released')
+                    -- in the log but not part of the event's history. (As text: the enum
+                    -- has no 'holds_released' before 20261230000000_ga_ticket_holds.sql.)
+                    where l.event_id = e.id and l.action::text not in ('curated', 'holds_released')
                     order by l.id desc
                     limit ${EVENT_LOG_LIMIT}) r
          ), '[]'::json) as moderation_log`;
@@ -481,6 +490,15 @@ export const ORGANISER_EVENT_LIST_SELECT = `
 const EVENT_SINGLE_COLUMNS = "e.sections";
 
 /**
+ * The extra photos (private.event_extra_photos), in the order added, for the
+ * event page and the admin's editor only (EVENT_DETAIL_SELECT,
+ * ADMIN_EVENT_ONE_SELECT): their ids and descriptions, never the bytes. Read
+ * both through queryWithExtraPhotos, which copes without the table.
+ */
+export const EXTRA_PHOTOS_COLUMN = `(select json_agg(json_build_object('id', p.id, 'description', p.description) order by p.seq)
+            from private.event_extra_photos p where p.event_id = e.id) as extra_photos`;
+
+/**
  * EVENT_SELECT for one event as its organiser or an admin sees it (the reads
  * by id): with its sections, whether it was ever approved, and its newest
  * EVENT_LOG_LIMIT log entries.
@@ -508,6 +526,9 @@ export const eventSelectWith = (extraColumns: string) => `
   select ${EVENT_COLUMNS},
          ${extraColumns}${EVENT_FROM}`;
 
+/** EVENT_SELECT for the public's lists: with what a buyer can have right now. Read it through queryWithTicketsLeft (./ticket-holds.ts). */
+export const PUBLIC_EVENT_SELECT = eventSelectWith(TICKET_LEFT_COLUMN);
+
 /**
  * EVENT_SELECT plus whether the organiser is platform-managed (no owner
  * account), the event's trending curation (private.event_curation: null
@@ -534,7 +555,7 @@ export function adminEventSelect(extra?: string, log: "submitted" | "recent" = "
   select ${extra ? `${extra},` : ""}${EVENT_COLUMNS},
          ${EVENT_SINGLE_COLUMNS},
          ${EVER_APPROVED_COLUMN},
-         ${log === "recent" ? RECENT_LOG_COLUMN : SUBMITTED_LOG_COLUMN},
+         ${log === "recent" ? `${EXTRA_PHOTOS_COLUMN},\n         ${RECENT_LOG_COLUMN}` : SUBMITTED_LOG_COLUMN},
          o.owner_user_id is null as organiser_platform_managed,
          ec.boost as curation_boost,
          ec.excluded as curation_excluded,
@@ -568,6 +589,7 @@ const LOG_CHANGE_FIELDS = [
   "image",
   "imageFocus",
   "bannerFit",
+  "extraPhotos",
   "seatMap",
   "clip",
   "clipDescription",
@@ -647,8 +669,10 @@ const EVENT_HOST_COLUMNS = ["website_url", "description"]
   )
   .join(",\n         ");
 
-/** EVENT_SELECT plus the Organiser card's columns and the sections (toPublicEventDetailFromRow). */
-export const EVENT_DETAIL_SELECT = eventSelectWith(`${EVENT_HOST_COLUMNS},\n         ${EVENT_SINGLE_COLUMNS}`);
+/** EVENT_SELECT plus the Organiser card's columns, the sections and the extra photos (toPublicEventDetailFromRow). */
+export const EVENT_DETAIL_SELECT = eventSelectWith(
+  `${EVENT_HOST_COLUMNS},\n         ${EVENT_SINGLE_COLUMNS},\n         ${EXTRA_PHOTOS_COLUMN},\n         ${TICKET_LEFT_COLUMN}`,
+);
 
 const bioSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -674,7 +698,7 @@ export function bioExcerpt(bio: string, max = ORGANISER_BIO_EXCERPT_LENGTH): str
 /**
  * The public shape of a row of EVENT_DETAIL_SELECT: toPublicEventFromRow plus
  * the Organiser card's organiserWebsiteUrl / organiserSocialLinks / organiserBio,
- * each only when the organiser is approved and has set it.
+ * each only when the organiser is approved and has set it, and the extra photos.
  */
 export function toPublicEventDetailFromRow(row: Row): PublicEvent {
   const websiteUrl = opt<string>(row.host_website_url);
@@ -685,6 +709,20 @@ export function toPublicEventDetailFromRow(row: Row): PublicEvent {
     ...(websiteUrl ? { organiserWebsiteUrl: websiteUrl } : {}),
     ...(Object.keys(links).length > 0 ? { organiserSocialLinks: links } : {}),
     ...(bio ? { organiserBio: bio } : {}),
+    ...extraPhotosOf(row),
+  };
+}
+
+/** The `extraPhotos` field for a row with EXTRA_PHOTOS_COLUMN: absent with none (and in rows without the column). */
+function extraPhotosOf(row: Row): { extraPhotos?: EventExtraPhoto[] } {
+  const stored = row.extra_photos as { id: string; description: string | null }[] | null | undefined;
+  if (!stored?.length) return {};
+  return {
+    extraPhotos: stored.map(({ id, description }) => ({
+      photoId: id,
+      url: `/api/events/${row.id as string}/photos/${id}`,
+      ...(description ? { description } : {}),
+    })),
   };
 }
 
@@ -919,7 +957,8 @@ function mapEvent(row: Row, audience: LogAudience): EventRecord {
     ...lastEntryOf(row),
     ...ageRestrictionOf(row),
     ...sectionsOf(row),
-    // Organiser and admin only: toPublicEvent never copies them. A row from before the columns reads as shown.
+    // A row from before the columns reads as shown. toPublicEvent copies whosGoingShown (cards leave their going row
+    // out when it's off), never whosGoingLocked (organiser and admin only).
     whosGoingShown: row.whos_going_enabled !== false,
     whosGoingLocked: row.whos_going_locked === true,
     ...(row.seating ? { seating: row.seating as EventSeating } : {}),
@@ -939,6 +978,7 @@ export function toAdminEvent(row: Row): AdminEventRecord {
   const approval = row.last_approval as { at: string; byOrganiser: boolean } | null | undefined;
   return {
     ...toEventForAdmin(row),
+    ...extraPhotosOf(row),
     organiserPlatformManaged: row.organiser_platform_managed === true,
     curation: {
       boost: row.curation_boost === null || row.curation_boost === undefined ? 1 : Number(row.curation_boost),
@@ -956,10 +996,11 @@ export function toAdminEvent(row: Row): AdminEventRecord {
  * holds of a large stock would give the stock (and, through it, sales) away
  * to anyone who knows how many they hold. Above it, `remaining` is sent only
  * as 0, when every unsold ticket (or all but less than one group) is in
- * other people's baskets; otherwise not at all. So a ticket type whose last tickets are all held is `remaining: 0`
- * without `soldOut`: they may come back when those checkouts end. A group
- * ticket shows it up to MAX_PEOPLE_PER_TYPE people (the most one order can
- * take), so the selector never offers more groups than are left.
+ * other people's baskets; otherwise not at all. So a ticket type whose last
+ * tickets are all held is `remaining: 0` without `soldOut`: they may come back
+ * when those checkouts end. A group ticket shows it up to MAX_PEOPLE_PER_TYPE
+ * people (the most one order can take), so the selector never offers more
+ * groups than are left.
  * A ticket type missing from `remaining` (none read) counts as on sale.
  */
 function toPublicTicketType(
@@ -1090,6 +1131,9 @@ export function toPublicEvent(
     ...(event.sections ? { sections: event.sections.map(copySection) } : {}),
     // Seated events only: a general admission event's payload is unchanged.
     ...(event.seating ? { seating: { version: event.seating.version } } : {}),
+    // The organiser's Who's Going switch (events.whos_going_enabled; Sheltüh's lock only ever holds it off): a card
+    // leaves its going row out when it's off. Not why (the lock stays organiser and admin only).
+    whosGoingShown: event.whosGoingShown !== false,
   };
 }
 
@@ -1183,7 +1227,7 @@ export function toOrder(row: Row): OrderRecord {
 /**
  * The buyer's confirmation-page view of an order (`where o.id = $1`). Only the
  * columns CustomerOrder needs: no ids, fee split, Stripe ids or order
- * timestamps. Ticket codes (with each ticket's check-in time) only while the
+ * timestamps but when it was placed (for a paid order's receipt). Ticket codes (with each ticket's check-in time) only while the
  * order is paid: a refunded order's tickets are void. The event's current
  * times, venue name, suburb and "Before you go" note are public event details
  * (never the street address), shown on the tickets; the mapper drops them for any order that
@@ -1206,7 +1250,7 @@ export function toOrder(row: Row): OrderRecord {
  * by ticket_transfers_ticket_idx and the partial unique indexes.
  */
 export const CUSTOMER_ORDER_SELECT = `
-  select o.id, o.status::text as status, o.event_title, o.buyer_email,
+  select o.id, o.status::text as status, o.created_at, o.event_title, o.buyer_email,
          o.subtotal_cents, o.buyer_fee_cents, o.total_cents, o.support_cents,
          e.slug as event_slug, e.status::text as event_status,
          e.starts_at as event_starts_at, e.ends_at as event_ends_at,
@@ -1344,6 +1388,8 @@ export function toCustomerOrder(row: Row): CustomerOrder {
     status,
     refundReason: refundReason(status, row.tickets_issued === true, Number(row.amount_refunded_cents ?? 0)),
     reference: orderReference(row.id as string),
+    // The receipt's "Ordered": only a paid order has a receipt.
+    createdAt: paid ? iso(row.created_at) : undefined,
     eventTitle: row.event_title as string,
     eventSlug: opt(row.event_slug),
     // What the tickets show: only while they're valid, and only while the event is published.
@@ -1432,7 +1478,7 @@ export const ADMIN_PAYMENT_EXCEPTION_SELECT = `
     from private.payment_exceptions e
     left join public.orders o on o.id = e.order_id`;
 
-const DETAIL_STRINGS = ["refundStatus", "orderStatus", "source", "reason", "currency"] as const;
+const DETAIL_STRINGS = ["refundStatus", "orderStatus", "source", "reason", "currency", "disputeStatus", "disputeReason"] as const;
 const DETAIL_NUMBERS = [
   "refundAmountCents",
   "amountRefundedCents",
@@ -1441,6 +1487,7 @@ const DETAIL_NUMBERS = [
   "amountChargedCents",
   "supportKeptCents",
   "transferAmountCents",
+  "disputeAmountCents",
 ] as const;
 
 /**
@@ -1449,13 +1496,15 @@ const DETAIL_NUMBERS = [
  * payment whose amount or currency wasn't its order's (the money went
  * somewhere it shouldn't have: the automatic refund needs checking), or an
  * order refunded after its organiser's transfer was sent (the money is
- * with the organiser until the transfer is reversed). Shared
+ * with the organiser until the transfer is reversed), or a dispute (it has a
+ * date to answer by). Shared
  * by the admin list and the ops alert email.
  */
 export function paymentExceptionUrgent(kind: string, orderStatus: string | null | undefined): boolean {
   return (
     kind === "amount_mismatch" ||
     kind === "transfer_reversal_required" ||
+    kind === "payment_dispute" ||
     (kind === "refund_not_completed" && orderStatus === "refunded")
   );
 }

@@ -59,21 +59,37 @@
 --     exactly as before. The out column ticket_type_id is new, so the old
 --     signature is dropped.
 --   * private.fulfil_order_detailed, redefined (as 20261120000000_group_tickets.sql):
---     a line is taken only if, beside what's sold, there's room for it after
---     every OTHER order's live holds. An order with its own live hold always
---     has that room (nothing else takes held tickets); one whose hold lapsed,
---     an order made by the previous app version (no hold), a member's free
---     order and a guest's confirmed free booking need the room to be
---     genuinely free, and are otherwise the sold-out path (a paid one:
---     oversold_refund_required, refunded automatically: the backstop for
---     races). The ticket type is locked before the held count is read, so the
+--     a line this order holds (live) needs only what's unsold: held tickets
+--     can't go to anyone else, and should the organiser have cut the stock
+--     below what's held, whoever holds and pays first still gets theirs. Any
+--     other line is taken only if there's room for it beside what's sold AND
+--     every other order's live holds: an order whose hold lapsed or was
+--     released, one over the hold cap, one made by the previous app version, a
+--     member's free order and a guest's confirmed free booking. Without that
+--     room it's the sold-out path (a paid one: oversold_refund_required,
+--     refunded automatically: the backstop for races). The ticket type is locked before the held count is read, so the
 --     count sees every hold committed before it. quantity_sold <=
 --     quantity_available (the table's check) still makes overselling
 --     impossible whatever any code does.
 --
+--   * private.confirm_free_order, redefined (as 20261228000000_promo_codes.sql,
+--     its two promo code changes included) with one more result,
+--     'tickets_held': enough of the booking's tickets are unsold, but not
+--     beside other people's checkouts. The booking is left as it was, as for
+--     'promo_code_used_up', so the link can be tried again when those end;
+--     fulfil_order would have failed it for good, as sold out. Only the app
+--     that makes holds can meet it. Any later redefinition must keep it.
 --   * private.purge_operational_data, redefined (as 20261203000000_ticket_transfers.sql)
 --     with one more out column, ticket_holds_deleted: holds that lapsed more
 --     than a day ago are deleted.
+--
+-- Promo codes (20261228000000_promo_codes.sql): nothing to add. A code's use is
+-- its pending order (counted, never stored), and the order carries the
+-- discounted prices, so the discount and the use last exactly as long as the
+-- order does: create_ga_order and hold_seats make the order through the same
+-- triggers (orders_promo_code included), a refusal undoes the order and so
+-- its use, and a hold that lapses changes neither (the pay deadline ends the
+-- order, which gives back both).
 --
 -- Not changed: guests' pending free bookings hold nothing until their link
 -- is confirmed (as seated ones); sold-out (soldOut, sold_out_at, the
@@ -83,7 +99,7 @@
 -- only.
 --
 -- Lock order (as "Reserved seating"): the event's seat advisory lock (seated
--- only), the order, the event (share), the client's hold lock (an advisory
+-- only), the order, the event (share), the promo code, the client's hold lock (an advisory
 -- lock per event and client key, holds only), ticket types in id order, seats
 -- in id order. The trigger deletes hold rows (by order) and takes no ticket
 -- type lock: a release only frees room, so a reader that misses it is
@@ -107,10 +123,18 @@
 -- security definer, and execute is revoked from PUBLIC, anon and
 -- authenticated.
 --
--- Deploy: apply before the app that calls private.create_ga_order. The
--- previous app version keeps working against it (it inserts general admission
--- orders itself, which then hold nothing, and calls hold_seats without the
--- new arguments).
+-- Deploy: either way round. The app that makes holds works without this file
+-- as the previous one did (lib/server/ticket-holds.ts) and starts holding
+-- within half a minute of its being applied; the previous app works with it:
+-- it makes its orders itself, holding nothing, calls hold_seats without the
+-- new arguments, and nothing is held.
+--
+-- Locks: all or nothing, in one transaction. The new tables' foreign keys and
+-- the trigger lock public.events, public.orders and public.ticket_types
+-- against writes (reads don't wait) for the moment the file takes. They're
+-- taken first and together, and never waited for while one is held, so this
+-- can't deadlock with a checkout or a payment: it tries for about 6 seconds,
+-- then stops ("BUSY") with nothing changed; run it again.
 --
 -- Reversible, not destructive: drop private.admin_release_ticket_holds,
 -- private.watch_ticket_holds and private.ticket_hold_watch (ops state only;
@@ -120,10 +144,29 @@
 -- and private.ticket_holds (live holds are lost: their orders can still pay,
 -- and are fulfilled if the tickets are still there, else refunded, as before
 -- this file); restore private.fulfil_order_detailed from
--- 20261120000000_group_tickets.sql, private.hold_seats from
+-- 20261120000000_group_tickets.sql, private.confirm_free_order from
+-- 20261228000000_promo_codes.sql, private.hold_seats from
 -- 20261122000000_order_buyer_details.sql (drop the new signature first) and
 -- private.purge_operational_data from 20261203000000_ticket_transfers.sql
 -- (drop it first: its out columns differ).
+
+begin;
+
+do $$
+begin
+  for v_try in 1..30 loop
+    begin
+      lock table public.events, public.orders, public.ticket_types in share row exclusive mode nowait;
+      return;
+    exception
+      -- Lets go of any it did get, so a checkout under way can finish.
+      when lock_not_available then
+        perform pg_sleep(0.2);
+    end;
+  end loop;
+  raise exception 'BUSY: a checkout was in the way. Nothing was changed: run this again.' using errcode = 'lock_not_available';
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- The holds
@@ -511,11 +554,11 @@ $$;
 -- ---------------------------------------------------------------------------
 
 -- As in 20261120000000_group_tickets.sql, except that each line's ticket type
--- is locked before anything is counted, and the line is taken only if there's
--- room for it beside what's sold AND every other order's live hold
--- (private.ticket_type_held, excluding this order). This order's own hold
--- needs no room of its own: the orders_release_ticket_holds trigger turns it
--- into the sale when the order is marked paid.
+-- is locked before anything is counted, and a line this order has no live hold
+-- for is taken only if there's room for it beside what's sold AND every other
+-- order's live hold (private.ticket_type_held). One it does hold needs only
+-- what's unsold, as ever: the orders_release_ticket_holds trigger turns the
+-- hold into the sale when the order is marked paid.
 create or replace function private.fulfil_order_detailed(
   p_order_id text, p_buyer_email text, p_payment_intent_id text, p_tickets jsonb,
   out order_status public.order_status, out alert_queued boolean
@@ -607,12 +650,18 @@ begin
           raise exception 'order % issues the wrong number of tickets for a group ticket', p_order_id using errcode = '22023';
         end if;
 
-        -- ga_ticket_holds (20261221000100): the ticket type is locked first, so the count of other orders'
+        -- ga_ticket_holds (20261230000000): the ticket type is locked first, so the count of other orders'
         -- live holds below (a statement of its own) sees every hold committed before the lock.
         perform 1 from public.ticket_types t
          where t.event_id = v_order.event_id and t.id = v_line ->> 'ticketTypeId'
            for no key update;
-        v_held := private.ticket_type_held(v_order.event_id, v_line ->> 'ticketTypeId', p_order_id);
+        -- An order that holds these tickets isn't counted against the others: they're its own.
+        v_held := case
+          when exists (select 1 from private.ticket_holds h
+                        where h.order_id = p_order_id and h.ticket_type_id = v_line ->> 'ticketTypeId'
+                          and h.expires_at > now() and h.people >= v_people) then 0
+          else private.ticket_type_held(v_order.event_id, v_line ->> 'ticketTypeId', p_order_id)
+        end;
 
         update public.ticket_types
         set quantity_sold = quantity_sold + v_people
@@ -720,6 +769,130 @@ begin
      where e.payment_intent_id = p_payment_intent_id and e.order_id is null;
   end if;
   order_status := v_result;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- A guest's free booking: tickets in other people's checkouts may come back
+-- ---------------------------------------------------------------------------
+
+-- As in 20261228000000_promo_codes.sql, plus the 'tickets_held' check just
+-- before fulfil_order. Returns (result, confirmed_order_id): 'confirmed',
+-- 'already_confirmed', 'expired_confirmed', 'not_found', 'expired',
+-- 'unavailable', 'ended', 'person_event_limit', 'no_longer_free',
+-- 'promo_code_unavailable', 'promo_code_used_up' and 'tickets_held' (the order
+-- left as it was by both), 'seats_taken' or 'sold_out'.
+create or replace function private.confirm_free_order(
+  p_token_hash text, p_tickets jsonb, p_person_limit integer,
+  out result text, out confirmed_order_id text)
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_pre record;
+  v_order public.orders;
+  v_ends_at timestamptz;
+  v_code_state text;
+begin
+  select o.event_id, o.seat_ids into v_pre from public.orders o where o.confirmation_token_hash = p_token_hash;
+  if found and v_pre.seat_ids is not null then
+    perform private.lock_event_seats(v_pre.event_id);
+  end if;
+
+  select * into v_order from public.orders o where o.confirmation_token_hash = p_token_hash for update;
+  if not found then
+    result := 'not_found';
+    return;
+  end if;
+  if v_order.confirmation_expires_at <= now() then
+    result := case when v_order.status = 'paid' then 'expired_confirmed' else 'expired' end;
+    return;
+  end if;
+  if v_order.status = 'paid' then
+    result := 'already_confirmed';
+    confirmed_order_id := v_order.id;
+    return;
+  end if;
+  if v_order.status <> 'pending' then
+    result := 'unavailable';
+    return;
+  end if;
+
+  -- A plain read, so this refusal comes first; checked again under the event's share lock below.
+  if exists (select 1 from public.events e where e.id = v_order.event_id and e.ends_at <= now()) then
+    update public.orders set status = 'failed' where id = v_order.id;
+    result := 'ended';
+    return;
+  end if;
+
+  if private.lock_free_allowance(v_order.event_id, v_order.buyer_email_key) + jsonb_array_length(p_tickets)
+       > p_person_limit then
+    update public.orders set status = 'failed' where id = v_order.id;
+    perform private.record_free_order_refusal('person_event_limit');
+    result := 'person_event_limit';
+    return;
+  end if;
+
+  select e.ends_at into v_ends_at from public.events e where e.id = v_order.event_id for share;
+  if v_ends_at <= now() then
+    update public.orders set status = 'failed' where id = v_order.id;
+    result := 'ended';
+    return;
+  end if;
+  -- Free now, or made free by the order's code at the full price it still has.
+  if exists (
+    select 1
+      from jsonb_array_elements(v_order.line_items) li
+      left join public.ticket_types t on t.event_id = v_order.event_id and t.id = li.value ->> 'ticketTypeId'
+     where t.id is null
+        or t.price_cents not in (0, coalesce((li.value -> 'promo' ->> 'fullPriceCents')::integer, 0))
+  ) then
+    update public.orders set status = 'failed' where id = v_order.id;
+    result := 'no_longer_free';
+    return;
+  end if;
+  -- Its last day is judged when it was booked: the link is good for a day after. A use is only taken now.
+  if v_order.promo_code_id is not null then
+    v_code_state := private.lock_promo_code(v_order.promo_code_id, v_order.event_id, v_order.id, v_order.created_at);
+    -- An unpaid checkout may give a use back: the link can be tried again.
+    if v_code_state = 'used_up' then
+      result := 'promo_code_used_up';
+      return;
+    end if;
+    if v_code_state is distinct from 'active' then
+      update public.orders set status = 'failed' where id = v_order.id;
+      result := 'promo_code_unavailable';
+      return;
+    end if;
+  end if;
+
+  -- ga_ticket_holds (20261230000000): tickets that are left, but in other people's checkouts, may come back: the
+  -- link can be tried again. Locked first (fulfil_order's locks, in its order), so the count is exact.
+  perform 1 from public.ticket_types t
+   where t.event_id = v_order.event_id
+     and t.id in (select li.value ->> 'ticketTypeId' from jsonb_array_elements(v_order.line_items) li)
+   order by t.id
+     for no key update;
+  if (select bool_and(x.unsold >= x.people) and bool_or(x.unsold - x.held < x.people)
+        from (select (li.value ->> 'quantity')::integer * coalesce((li.value ->> 'admits')::integer, 1) as people,
+                     t.quantity_available - t.quantity_sold as unsold,
+                     private.ticket_type_held(t.event_id, t.id, v_order.id) as held
+                from jsonb_array_elements(v_order.line_items) li
+                join public.ticket_types t on t.event_id = v_order.event_id and t.id = li.value ->> 'ticketTypeId') x) then
+    result := 'tickets_held';
+    return;
+  end if;
+
+  if private.fulfil_order(v_order.id, null, null, p_tickets) is distinct from 'paid' then
+    -- Nothing was charged, so there's nothing to refund.
+    update public.orders set status = 'failed' where id = v_order.id;
+    result := case when v_order.seat_ids is not null
+                        and cardinality(private.unavailable_seats(v_order.event_id, v_order.seat_ids, v_order.id)) > 0
+                   then 'seats_taken' else 'sold_out' end;
+    return;
+  end if;
+  result := 'confirmed';
+  confirmed_order_id := v_order.id;
 end;
 $$;
 
@@ -930,7 +1103,7 @@ begin
      and e.ends_at < now() - interval '30 days';
   get diagnostics ticket_transfers_deleted = row_count;
 
-  -- ga_ticket_holds (20261221000100): general admission holds that lapsed over a day ago. A hold goes
+  -- ga_ticket_holds (20261230000000): general admission holds that lapsed over a day ago. A hold goes
   -- when its order leaves pending (orders_release_ticket_holds), and a lapsed one is tidied by the next
   -- hold on its ticket type; this catches the rest (an order still pending, a ticket type nobody holds
   -- again). A lapsed hold already counts for nothing (every reader checks expires_at), so this only
@@ -940,32 +1113,6 @@ begin
 end;
 $$;
 
--- ---------------------------------------------------------------------------
--- Grants
--- ---------------------------------------------------------------------------
-
-revoke all on function private.person_name_ok(text) from public, anon, authenticated;
-revoke all on function private.ticket_transfers_guard() from public, anon, authenticated;
-revoke all on function private.tickets_code_not_reissued() from public, anon, authenticated;
-revoke all on function private.member_held_tickets(uuid, text) from public, anon, authenticated;
-revoke all on function private.expire_overdue_ticket_offer(text, timestamptz, interval) from public, anon, authenticated;
-revoke all on function private.ticket_offer_refusal(text, public.orders, public.events, text, uuid, text, text, boolean,
-  boolean, interval, integer, integer, integer) from public, anon, authenticated;
-revoke all on function private.insert_ticket_offer(text, text, uuid, text, uuid, uuid, text, text, text, timestamptz,
-  integer, interval, integer, interval, integer, interval) from public, anon, authenticated;
-revoke all on function private.create_ticket_transfer(text, integer, uuid, text, text, text, text, boolean, boolean, interval,
-  interval, integer, integer, integer, integer, interval, integer, interval, integer, interval) from public, anon, authenticated;
-revoke all on function private.create_holder_ticket_transfer(uuid, uuid, text, text, text, boolean, boolean, interval,
-  interval, integer, integer, integer, integer, interval, integer, interval, integer, interval) from public, anon, authenticated;
-revoke all on function private.cancel_ticket_transfer(uuid, text, text, uuid, text, uuid, text) from public, anon, authenticated;
-revoke all on function private.accept_ticket_transfer(text, uuid, text, text, text, interval, integer, integer, interval)
-  from public, anon, authenticated;
-revoke all on function private.decline_ticket_transfer(text) from public, anon, authenticated;
-revoke all on function private.expire_ticket_transfers(integer, interval) from public, anon, authenticated;
-revoke all on function private.check_in_ticket(uuid, uuid, uuid, text, uuid, integer, interval) from public, anon, authenticated;
-revoke all on function private.undo_check_in(uuid, uuid, uuid, uuid, text, integer, interval) from public, anon, authenticated;
-revoke all on function private.set_going(uuid, uuid, text) from public, anon, authenticated;
-revoke all on function private.order_email_change_block(text) from public, anon, authenticated;
 -- ---------------------------------------------------------------------------
 -- Grants
 -- ---------------------------------------------------------------------------
@@ -980,6 +1127,9 @@ revoke all on function private.hold_seats(text, uuid, uuid, text, jsonb, integer
   integer, text[], interval, integer, interval, integer, numeric, integer, text, boolean, text, integer)
   from public, anon, authenticated;
 revoke all on function private.fulfil_order_detailed(text, text, text, jsonb) from public, anon, authenticated;
+revoke all on function private.confirm_free_order(text, jsonb, integer) from public, anon, authenticated;
 revoke all on function private.purge_operational_data() from public, anon, authenticated;
 revoke all on function private.watch_ticket_holds(numeric, interval, interval) from public, anon, authenticated;
 revoke all on function private.admin_release_ticket_holds(uuid, uuid, text) from public, anon, authenticated;
+
+commit;

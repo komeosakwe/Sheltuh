@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { requireCaller, requireVerifiedCaller } from "../auth";
 import type { Db } from "../db";
+import { withEventGroups } from "../event-groups";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
-import { EVENT_SELECT, toPublicEventFromRow } from "../records";
+import { PUBLIC_EVENT_SELECT, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
+import { queryWithTicketsLeft } from "../ticket-holds";
 import type { FollowedOrganiser, FollowingIds, FollowStatus, UnsubscribeFollowResult } from "../types";
 import { fail } from "../validation";
 
@@ -182,20 +184,23 @@ export const listMyFollowingIds: Handler = async (req, _params, { db, verifyAcce
  * soonest first, up to 50 a page, in the feed's public shape (the home's
  * "From organisers you follow").
  */
-export const listFollowingEvents: Handler = async (req, _params, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const listFollowingEvents: Handler = async (req, _params, deps) => {
+  const { db } = deps;
+  const caller = await requireCaller(req, deps.verifyAccessToken);
   const qs = new URL(req.url).searchParams;
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
-  const rows = await db.query(
-    `${EVENT_SELECT}
+  const rows = await queryWithTicketsLeft(
+    db,
+    `${PUBLIC_EVENT_SELECT}
       where e.organiser_id in (select f.organiser_id from public.organiser_follows f where f.user_id = $1)
         and e.status = 'published' and e.ends_at > now() and o.status = 'approved'
       order by e.starts_at, e.id
       limit $2 offset $3`,
     [caller.userId, limit + 1, offset],
   );
-  return okPrivate(toPage(rows.map(toPublicEventFromRow), offset, limit));
+  const page = toPage(rows.map(toPublicEventFromRow), offset, limit);
+  return okPrivate({ ...page, items: await withEventGroups(page.items, req, deps) });
 };
 
 /**

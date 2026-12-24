@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { assertPostHogHost, assertPostHogKey, resolveAnalyticsConfig } from "./lib/analytics-config";
@@ -87,7 +88,8 @@ export const nextConfig: NextConfig = {
   // of it on purpose: an optimized copy can't be taken down. Next keeps serving its cached copy after the source starts
   // failing (a failed revalidation keeps the previous entry, and the image cache keeps every entry for at least
   // `minimumCacheTTL`), so an unpublished event's photo would outlive its route's hour (EVENT_IMAGE_CACHE) with no end.
-  // Their route serves them as uploaded. The stock photos change only with a deploy. tests/responsive-image.test.ts.
+  // Their route serves them as stored, or as the WebP copies made when they're uploaded (`&w=`, lib/event-photo-sizes.ts),
+  // under the photo's own access rule and CDN hour. The stock photos change only with a deploy. tests/responsive-image.test.ts.
   images: {
     localPatterns: [
       { pathname: "/events/*.{jpg,jpeg,png,webp}", search: "" },
@@ -276,6 +278,42 @@ export const nextConfig: NextConfig = {
 };
 
 /**
+ * Error tracking's build step (docs/DEPLOYMENT.md, "Error tracking (Sentry)"):
+ * only with SENTRY_AUTH_TOKEN (a build-time secret, never committed), which
+ * uploads the build's source maps to Sentry, so a production stack trace
+ * points at our source. The maps are then removed from the build output (the
+ * plugin's default for the hidden maps it turns on), so they're never served.
+ * Without the token the config is exactly nextConfig: no upload, no plugin.
+ * Sentry itself runs (or not) with SENTRY_DSN / NEXT_PUBLIC_SENTRY_DSN at
+ * runtime either way (instrumentation.ts, instrumentation-client.ts).
+ */
+export function withErrorTracking(
+  config: NextConfig,
+  env: Record<string, string | undefined> = process.env,
+): NextConfig {
+  const authToken = env.SENTRY_AUTH_TOKEN?.trim();
+  if (!authToken) return config;
+  return withSentryConfig(config, {
+    authToken,
+    org: env.SENTRY_ORG?.trim(),
+    project: env.SENTRY_PROJECT?.trim(),
+    silent: !env.CI,
+    telemetry: false,
+    widenClientFileUpload: true,
+    // Vercel bills an ISR write only when the output changed: keep what Sentry adds to a page identical between regenerations.
+    deterministicPrerenders: true,
+    // Errors only: no tracing (lib/sentry/options.ts) and no session replay, so leave their code out of the bundle.
+    bundleSizeOptimizations: {
+      excludeDebugStatements: true,
+      excludeTracing: true,
+      excludeReplayIframe: true,
+      excludeReplayShadowDom: true,
+      excludeReplayWorker: true,
+    },
+  });
+}
+
+/**
  * Next calls this with the phase it's loading the config for. The logo check
  * runs in the production-build phase only (`next build`, and `next typegen`,
  * which loads the config in that phase too); the Stripe key check above runs
@@ -283,5 +321,5 @@ export const nextConfig: NextConfig = {
  */
 export default function config(phase: string): NextConfig {
   if (phase === PHASE_PRODUCTION_BUILD) assertOAuthLogos(process.env.NEXT_PUBLIC_AUTH_PROVIDERS);
-  return nextConfig;
+  return withErrorTracking(nextConfig);
 }

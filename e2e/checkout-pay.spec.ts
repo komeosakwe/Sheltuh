@@ -60,6 +60,7 @@ function openPayment(msLeft = 15 * 60_000) {
     venueName: sample!.venueName,
     suburb: sample!.suburb,
     seated: false,
+    ticketsHeld: true,
     lines: [{ ticketTypeName: "General admission", quantity: 1, unitTotalCents: 3230, lineTotalCents: 3230, buyerPaysFee: true }],
     subtotalCents: 3000,
     buyerFeeCents: 230,
@@ -95,7 +96,7 @@ async function mockApi(page: Page, { orderPending = false, paymentGate, payment 
     if (url.pathname === `/api/events/${pub.eventId}/checkout` && request.method() === "POST") {
       seen.checkouts.push(request.postDataJSON());
       // As the API answers now: our own payment page, not Stripe's.
-      return route.fulfill({ status: 201, json: { url: `/checkout/pay?order=${ORDER_ID}`, orderId: ORDER_ID } });
+      return route.fulfill({ status: 201, json: { url: `/checkout/pay?order=${ORDER_ID}`, orderId: ORDER_ID, ticketsHeld: true } });
     }
     if (url.pathname === `/api/orders/by-session/${ORDER_ID}/payment` && request.method() === "GET") {
       if (paymentGate) await paymentGate;

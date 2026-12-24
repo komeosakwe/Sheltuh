@@ -3,9 +3,9 @@ import { publicEventUrl } from "@/lib/event-url";
 import { eventPlaceName } from "@/lib/place";
 import { subjectLine, type EmailMessage } from "./email";
 import { escapeHtml } from "./email-layout";
-import { kitButtons, kitDetails, kitFooter, kitFooterText,  kitHelpText, kitIntro, kitIntroText, kitNotice, kitPage, kitStack, kitText } from "./email-kit";
+import { kitButtons, kitDetails, kitFooter, kitFooterText, kitHelpText, kitIntro, kitIntroText, kitNotice, kitPage, kitStack, kitText } from "./email-kit";
 import { ticketWordmarkImage } from "./email-ticket-layout";
-import { emailSummaryCard, eventHero, formatTicketDate, formatTicketTime, ticketDetails } from "./ticket-email";
+import { emailSummaryCard, formatTicketDate, formatTicketTime, ticketDetails } from "./ticket-email";
 import type { EventRecord } from "./types";
 
 /**
@@ -15,9 +15,8 @@ import type { EventRecord } from "./types";
  * second carries a working leave link (Spam Act 2003: a functional
  * unsubscribe facility) in the body and as `List-Unsubscribe`.
  *
- * The brand look (white page, one white card, Signal Orange only on the button,
- * black text on it) is lib/server/email-kit.ts, shared with every email.
- * Everything essential is real text.
+ * The look is lib/server/email-kit.ts, shared with every email. Everything
+ * essential is real text.
  */
 
 /**
@@ -58,7 +57,7 @@ function linkOrigin(link: string): string {
   }
 }
 
-/** A guest's confirm-to-join email (Figma "Waitlist confirm", 578:12363 / 578:12413). Nothing is added to the list until the link's page is confirmed. */
+/** A guest's confirm-to-join email. Nothing is added to the list until the link's page is confirmed. */
 export function buildWaitlistConfirmationEmail(
   to: string,
   event: EventRecord,
@@ -69,14 +68,13 @@ export function buildWaitlistConfirmationEmail(
   const siteUrl = linkOrigin(link);
   const title = subjectLine(event.title);
   const lead = `${title} is sold out. Confirm below and we’ll email you the moment tickets come back.`;
-  // Nothing is held for anyone on the list (first come, first served): the frame's "we hold them for you for 24
-  // hours" isn't how the waitlist works, so the first line says what does happen.
+  // Nothing is held for anyone on the list (first come, first served).
   const how = [
     "When tickets come back, we email everyone on the waitlist — first come, first served.",
     "You only pay if you get them.",
     "Leave the waitlist any time from the event page.",
   ];
-  const card = emailSummaryCard(event, siteUrl, { noImage: true });
+  const card = emailSummaryCard(event, siteUrl);
   const display = { siteUrl, image: EMAIL_DISPLAY.confirmSpot };
   const footer = { siteUrl, tone: "customer" as const, reason: "You’re getting this email because you asked to join a waitlist on Sheltüh." };
   const text = [
@@ -102,13 +100,12 @@ export function buildWaitlistConfirmationEmail(
     preheader: `${title} · ${when(event)}`,
     siteUrl,
     tone: "customer",
-    hero: eventHero(event, siteUrl),
     body: kitStack([
       kitIntro("Waitlist", headline, { display }),
-      kitText(escapeHtml(lead)),
-      card.html,
+      { before: 18, html: kitText(escapeHtml(lead), { lead: true }) },
+      { before: 28, html: card.html },
+      { before: 22, html: kitButtons(siteUrl, [{ label: "Join the waitlist", href: link, kind: "primary" }]) },
       kitNotice("How the waitlist works", how.map(escapeHtml)),
-      kitButtons(siteUrl, [{ label: "Join the waitlist", href: link, kind: "primary", large: true }]),
       kitFooter(footer),
     ]),
   });
@@ -117,8 +114,7 @@ export function buildWaitlistConfirmationEmail(
 }
 
 /**
- * "Tickets are back", to someone on the waitlist (Figma "Waitlist available", 578:12464 / 578:12511). First come,
- * first served: nothing is held for them, so the frame's hold line and band aren't drawn. `eventLink` is the event
+ * "Tickets are back", to someone on the waitlist. First come, first served: nothing is held for them. `eventLink` is the event
  * page's tickets section; `leaveLink` takes them off this event's list.
  */
 export function buildWaitlistAvailableEmail(
@@ -131,7 +127,7 @@ export function buildWaitlistAvailableEmail(
   const headline = `Tickets are back for ${title}.`;
   const siteUrl = linkOrigin(eventLink);
   const lead = "Some tickets have just been released. They’re first come, first served — the waitlist doesn’t hold one for you.";
-  const card = emailSummaryCard(event, siteUrl, { noImage: true });
+  const card = emailSummaryCard(event, siteUrl);
   const display = { siteUrl, image: EMAIL_DISPLAY.ticketsBack };
   const details = ticketDetails(event, siteUrl);
   const footer = {
@@ -161,11 +157,10 @@ export function buildWaitlistAvailableEmail(
     preheader: `${title} · ${when(event)}`,
     siteUrl,
     tone: "customer",
-    hero: eventHero(event, siteUrl),
     body: kitStack([
       kitIntro("Waitlist · Tickets available", headline, { display }),
-      kitText(escapeHtml(lead)),
-      card.html,
+      { before: 18, html: kitText(escapeHtml(lead), { lead: true }) },
+      { before: 28, html: card.html },
       kitButtons(siteUrl, [
         { label: "Buy tickets", href: eventLink, kind: "primary" },
         { label: "Leave the waitlist", href: leaveLink, kind: "secondary" },

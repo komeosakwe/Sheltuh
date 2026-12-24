@@ -9,6 +9,7 @@ import { ADMIN_PAYOUTS_REQUIRED, payoutsRefused } from "../payouts-refusal";
 import { payoutsSchemaMissing } from "../payout-schema";
 import { ADMIN_EVENT_SELECT, ADMIN_ORGANISER_SELECT, adminEventSelect, toAdminEvent, toAdminOrganiser } from "../records";
 import type { Handler } from "../route";
+import { orBeforeTicketHolds } from "../ticket-holds";
 import { MAX_TICKETING_REASON_LENGTH, parseTicketing } from "../ticketing-input";
 import type {
   AdminEventRecord,
@@ -225,6 +226,8 @@ export const adminSuspendOrganiser: Handler<{ organiserId: string }> = async (re
   if (row.result === "not_approved") {
     throw new HttpError(409, "Only an approved organiser can be suspended — this one may already have been suspended.");
   }
+  // Their published events are down: their cached pages must not keep showing them.
+  if (row.events_unpublished > 0) deps.revalidateEventPages();
   const result: SuspendOrganiserResult = {
     organiser: (await findAdminOrganiser(deps.db, organiserId))!,
     eventsUnpublished: row.events_unpublished,
@@ -676,6 +679,8 @@ async function moderateEvent(
   // notified (private.notify_waitlist); the first time, the organiser's
   // followers (private.notify_followers).
   if (to === "published") sendPublishEmailsSoon(deps);
+  // Published or taken down: the event's cached page changes (a rejection was never public).
+  if (to === "published" || from === "published") deps.revalidateEventPages();
   return okPrivate(await requireEventForAdmin(deps.db, eventId));
 }
 
@@ -740,6 +745,7 @@ export const adminUnpublishEvent: Handler<{ eventId: string }> = async (req, { e
   if (row.result === "not_published") {
     throw new HttpError(409, "This event is no longer published — it may already have been reviewed.");
   }
+  deps.revalidateEventPages();
   return okPrivate(await requireEventForAdmin(deps.db, eventId));
 };
 
@@ -775,9 +781,22 @@ export const adminReleaseTicketHolds: Handler<{ eventId: string }> = async (req,
     });
   }
   if (Object.keys(errors).length > 0) fail(errors);
-  const [row] = await deps.db.query<{ result: "released" | "not_found"; orders: number | null; people: number | null }>(
-    `select result, orders, people from private.admin_release_ticket_holds($1, $2, $3)`,
-    [eventId, admin.userId, reason],
+  type Released = { result: "released" | "not_found"; orders: number | null; people: number | null };
+  const [row] = await orBeforeTicketHolds(
+    deps.db,
+    () =>
+      deps.db.query<Released>(`select result, orders, people from private.admin_release_ticket_holds($1, $2, $3)`, [
+        eventId,
+        admin.userId,
+        reason,
+      ]),
+    // Before the migration: nothing is ever held.
+    () =>
+      deps.db.query<Released>(
+        `select case when exists (select 1 from public.events e where e.id = $1) then 'released' else 'not_found' end as result,
+                0 as orders, 0 as people`,
+        [eventId],
+      ),
   );
   if (row.result === "not_found") throw new HttpError(404, "Event not found.");
   // Counts only: no order or buyer.

@@ -8,7 +8,9 @@
 import { requireAdmin } from "../auth";
 import { PG_CHECK_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
 import { sendFollowerEmailsSoon, sendPublishEmailsSoon } from "../email-outbox";
+import { queryWithExtraPhotos } from "../event-extra-photos";
 import { parseEventInput, storedAdmitsOf, storedPlaceOf, type EventInput, type ParseEventOptions } from "../event-input";
+import { attachEventImageSizes } from "../event-image-sizes";
 import { createdPrivate, HttpError, okPrivate, readJson } from "../http";
 import { parseMessageText } from "../message-input";
 import { socialInsertParts } from "../organiser-input";
@@ -18,7 +20,7 @@ import type { Handler } from "../route";
 import { MAX_TICKETING_REASON_LENGTH } from "../ticketing-input";
 import type { AdminEventRecord } from "../types";
 import { EXPECTED_UPDATED_AT_MESSAGE, fail, parseFocusQuery, parseImageDisplayBody, parseOptionalExpectedUpdatedAt } from "../validation";
-import { readEventImage } from "./event-images";
+import { readEventImageWithSizes } from "./event-images";
 import {
   ADMIN_PAYOUTS_REQUIRED,
   ageRestrictionTightened,
@@ -42,7 +44,7 @@ export const PLATFORM_PAID_REFUSED =
 export const EVENT_EDIT_CONFLICT =
   "Someone else changed this event since you opened it, so your changes weren't saved. Reload it to see the latest version, then make your changes again.";
 
-const EVENT_NOT_FOUND = "Event not found.";
+export const EVENT_NOT_FOUND = "Event not found.";
 
 // ---------------------------------------------------------------------------
 // Reading
@@ -50,11 +52,11 @@ const EVENT_NOT_FOUND = "Event not found.";
 
 async function findAdminEvent(db: Db, eventId: string): Promise<AdminEventRecord | undefined> {
   if (!isUuid(eventId)) return undefined;
-  const [row] = await db.query(`${ADMIN_EVENT_ONE_SELECT} where e.id = $1`, [eventId]);
+  const [row] = await queryWithExtraPhotos(db, `${ADMIN_EVENT_ONE_SELECT} where e.id = $1`, [eventId]);
   return row ? toAdminEvent(row) : undefined;
 }
 
-async function requireAdminEvent(db: Db, eventId: string): Promise<AdminEventRecord> {
+export async function requireAdminEvent(db: Db, eventId: string): Promise<AdminEventRecord> {
   const event = await findAdminEvent(db, eventId);
   if (!event) throw new HttpError(404, EVENT_NOT_FOUND);
   return event;
@@ -244,7 +246,10 @@ export const adminCreateEvent: Handler = async (req, _params, deps) => {
   }
   // Only "created" and "published" are left, and both carry the new event's id.
   // Published: the organiser's followers were queued an email (private.notify_followers).
-  if (outcome.result === "published") sendFollowerEmailsSoon(deps);
+  if (outcome.result === "published") {
+    sendFollowerEmailsSoon(deps);
+    deps.revalidateEventPages();
+  }
   return createdPrivate(await requireAdminEvent(db, outcome.new_event_id));
 };
 
@@ -352,6 +357,8 @@ export const adminUpdateEvent: Handler<{ eventId: string }> = async (req, { even
   // More tickets, a new ticket type or a publish may have notified the event's
   // waitlist (private.notify_waitlist); a first publish, its organiser's followers.
   sendPublishEmailsSoon(deps);
+  // Any status: a published event's cached page shows the old details, and a publish makes one public.
+  deps.revalidateEventPages();
   return okPrivate(await requireAdminEvent(db, eventId));
 };
 
@@ -359,7 +366,7 @@ export const adminUpdateEvent: Handler<{ eventId: string }> = async (req, { even
 // Photos
 // ---------------------------------------------------------------------------
 
-async function requireEventExists(db: Db, eventId: string): Promise<void> {
+export async function requireEventExists(db: Db, eventId: string): Promise<void> {
   const rows = isUuid(eventId) ? await db.query(`select 1 from public.events where id = $1`, [eventId]) : [];
   if (rows.length === 0) throw new HttpError(404, EVENT_NOT_FOUND);
 }
@@ -369,18 +376,23 @@ async function requireEventExists(db: Db, eventId: string): Promise<void> {
  * organiser upload's rules (at most 2 MB, 413; JPEG, PNG or WebP by its own
  * bytes, 400), logged `edited` (`changes.image`). 200 with the event; 404.
  */
-export const adminPutEventImage: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
+export const adminPutEventImage: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
+  const { db, verifyAccessToken } = deps;
   const admin = await requireAdmin(req, verifyAccessToken);
   // Before the body is read: an unknown event isn't worth reading 2 MB for.
   await requireEventExists(db, eventId);
   // `?fx=&fy=` (whole percentages, both or neither): the photo's focus point; none means no focus.
   const focus = parseFocusQuery(req.url);
-  const { bytes, contentType } = await readEventImage(req);
+  const { bytes, contentType, sizes } = await readEventImageWithSizes(req);
   const [row] = await db.query<{ result: "updated" | "not_found" }>(
     `select private.admin_put_event_image($1, $2, $3, $4::bytea, $5::smallint, $6::smallint) as result`,
     [eventId, admin.userId, contentType, bytes, focus?.x ?? null, focus?.y ?? null],
   );
   if (row.result === "not_found") throw new HttpError(404, EVENT_NOT_FOUND);
+  // Its sized copies, as for the organiser's upload (event-images.ts putEventImage).
+  await attachEventImageSizes(db, eventId, bytes, sizes);
+  // The photo's version is in a published event's cached link preview.
+  deps.revalidateEventPages();
   return okPrivate(await requireAdminEvent(db, eventId));
 };
 
@@ -391,7 +403,8 @@ export const adminPutEventImage: Handler<{ eventId: string }> = async (req, { ev
  * logged `edited` (`changes.imageFocus`, `changes.bannerFit`; nothing when unchanged). 200 with the event;
  * 400 `fieldErrors.imageFocus` / `bannerFit`; 404; 409 when there's no photo.
  */
-export const adminPatchEventImageFocus: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
+export const adminPatchEventImageFocus: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
+  const { db, verifyAccessToken } = deps;
   const admin = await requireAdmin(req, verifyAccessToken);
   if (!isUuid(eventId)) throw new HttpError(404, EVENT_NOT_FOUND);
   const display = parseImageDisplayBody(await readJson(req));
@@ -401,11 +414,13 @@ export const adminPatchEventImageFocus: Handler<{ eventId: string }> = async (re
   );
   if (row.result === "not_found") throw new HttpError(404, EVENT_NOT_FOUND);
   if (row.result === "no_image") throw new HttpError(409, "Add a photo first.");
+  if (row.result === "updated") deps.revalidateEventPages();
   return okPrivate(await requireAdminEvent(db, eventId));
 };
 
 /** DELETE /api/admin/events/[eventId]/image — any status; logged `edited` when there was a photo. 200 with the event; 404. */
-export const adminDeleteEventImage: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
+export const adminDeleteEventImage: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
+  const { db, verifyAccessToken } = deps;
   const admin = await requireAdmin(req, verifyAccessToken);
   if (!isUuid(eventId)) throw new HttpError(404, EVENT_NOT_FOUND);
   const [row] = await db.query<{ result: "deleted" | "unchanged" | "not_found" }>(
@@ -413,5 +428,6 @@ export const adminDeleteEventImage: Handler<{ eventId: string }> = async (req, {
     [eventId, admin.userId],
   );
   if (row.result === "not_found") throw new HttpError(404, EVENT_NOT_FOUND);
+  if (row.result === "deleted") deps.revalidateEventPages();
   return okPrivate(await requireAdminEvent(db, eventId));
 };

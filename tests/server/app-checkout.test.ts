@@ -196,7 +196,8 @@ describe("POST …/checkout with paymentUi: payment_sheet", () => {
     expect(res.status).toBe(201);
     const orderId = res.body.orderId as string;
     expect(orderId).toMatch(/^ord_[0-9a-f]{32}$/);
-    expect(Object.keys(res.body).sort()).toEqual(["orderAccess", "orderId", "url"]);
+    expect(Object.keys(res.body).sort()).toEqual(["orderAccess", "orderId", "ticketsHeld", "url"]);
+    expect(res.body.ticketsHeld).toBe(true);
     expect(res.body.url).toBe(`/checkout/pay?order=${orderId}`);
     expect(res.headers.get("cache-control")).toContain("no-store");
 

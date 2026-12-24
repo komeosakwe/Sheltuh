@@ -149,6 +149,32 @@ describe("money split by ticket type", () => {
     expect(rows[2]).toMatchObject({ name: "Early bird", ticketsSold: 1 });
     expect(rows[2].priceCents).toBeUndefined();
   });
+
+  it("after a partial refund no row's fees pass its gross, and the rows still add up", () => {
+    // One order of a cheap ticket and three dearer ones, with only a few cents left: where rounding shows.
+    const fee = calculateBookingFeeCents;
+    const total = 100 + fee(100) + 3 * (150 + fee(150));
+    const allFees = fee(100) + 3 * fee(150);
+    for (let left = 1; left <= 40; left += 1) {
+      const refund = { totalCents: total, refundedCents: total - left };
+      const line = (id: string, unitPriceCents: number, quantity: number) => ({
+        ticketTypeId: id,
+        ticketTypeName: id,
+        unitPriceCents,
+        feePolicy: "buyer-pays" as const,
+        quantity,
+        refund,
+      });
+      const snapshot = { orders: 1, ticketsSold: 4, grossCents: left, feesCents: Math.round((allFees * left) / total) };
+      const rows = ticketTypeSales([], [line("cheap", 100, 1), line("dear", 150, 3)], snapshot);
+      for (const r of rows) {
+        expect(r.netCents, `${left}c left`).toBeGreaterThanOrEqual(0);
+        expect(r.netCents).toBe(r.grossCents - r.feesCents);
+      }
+      expect(rows.reduce((a, r) => a + r.grossCents, 0)).toBe(snapshot.grossCents);
+      expect(rows.reduce((a, r) => a + r.feesCents, 0)).toBe(snapshot.feesCents);
+    }
+  });
 });
 
 describe("bot detection", () => {

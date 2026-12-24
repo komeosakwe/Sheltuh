@@ -2,10 +2,12 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import AddToCalendar from "@/components/AddToCalendar";
 import BeforeYouGo from "@/components/events/BeforeYouGo";
+import EventExtraPhotos from "@/components/events/EventExtraPhotos";
 import EventSections from "@/components/events/EventSections";
 import EventViewBeacon from "@/components/analytics/EventViewBeacon";
 import EventViewedTracker from "@/components/analytics/EventViewedTracker";
 import EventArt from "@/components/EventArt";
+import EventDates from "@/components/events/EventDates";
 import EventHost from "@/components/events/EventHost";
 import EventLocation from "@/components/events/EventLocation";
 import { EventOrganiserProvider } from "@/components/events/EventOrganiserProvider";
@@ -33,6 +35,7 @@ import WhosGoing from "@/components/WhosGoing";
 import { WhosGoingProvider } from "@/components/whos-going/WhosGoingProvider";
 import type { PreviewMissing } from "@/components/dashboard/editor/preview-event";
 import WhosGoingCard from "@/components/whos-going/WhosGoingCard";
+import { goingFillerSource } from "@/lib/going-display";
 import { ageTagLabel } from "@/lib/age-tag";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { isSafeTicketUrl, reportEventHref } from "@/lib/event-url";
@@ -554,6 +557,8 @@ export default function EventDetailsView({
                 )}
               </div>
             </dl>
+            {/* The event's other dates and places, right under this one's (nothing for an event with one date). */}
+            <EventDates event={event} />
             {/* The ticket panel, from lg only: just the price and the one orange action (owner, 27 Nov 2026: Option A;
                 Save and Share are on the photo), boxed, sticky under the header while the details scroll by, and last
                 in the column (after Who's going, as in the mock). None once the event has ended, or before anything's
@@ -567,12 +572,17 @@ export default function EventDetailsView({
                 {panelBuy}
               </div>
             )}
-            {/* Who's going (the owner's event mock): the count, a few faces and I'm going (or See who's going, View
-                attendees), to the panel further down. Nothing while there's no count to show and nothing to do. */}
-            {!preview && <WhosGoingCard />}
+            {/* Who's going (the owner's event mock): the count, a few faces, and I'm going for a ticket
+                holder who can add themselves, to the panel further down. Never empty: with no count, the filler squares and "Who’s going?".
+                From lg only: below it the panel itself comes next, with the same squares and count. */}
+            {!preview && <WhosGoingCard source={goingFillerSource(event)} className="max-lg:hidden" />}
           </div>
 
           <div className="flex min-w-0 flex-col gap-10 max-lg:pt-4 lg:col-span-7 lg:row-start-2 lg:gap-12 xl:col-span-8">
+            {/* Owner's order (24 Dec 2026): Who's Going, before the tickets; then About, Location, Refunds and Good to know. */}
+            {!external && !preview && <WhosGoing source={goingFillerSource(event)} />}
+            {external && !preview && <ExternalGoing event={event} />}
+
             {/* The buy bar's and the panel's target: focusable, so jumping here moves keyboard and
                 screen-reader focus to the tickets too, with the global focus-visible ring around the
                 section to show where you've landed. None for an external event on sale (owner, 15 Nov 2026): its
@@ -633,9 +643,8 @@ export default function EventDetailsView({
             {/* The organiser's own sections (links, lineup, playlist, their own), in their order, under the description. */}
             <EventSections sections={event.sections} />
 
-            {/* Owner's order (30 Oct 2026): About, Who's Going, Location, Refunds, then Good to know. */}
-            {!external && !preview && <WhosGoing />}
-            {external && !preview && <ExternalGoing event={event} />}
+            {/* The extra photos an admin added beside the main one (none in the editor's preview). */}
+            <EventExtraPhotos photos={event.extraPhotos} title={event.title} />
 
             {/* The organiser's "Before you go" rows (doors, age limit, what to bring), when there are any: "The essentials.",
                 just before Location, so what to know before setting out sits with where to go. Not in the key facts by the

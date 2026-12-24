@@ -276,11 +276,11 @@ Layout `flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-6`.
 - **Definitions:** `details.mt-4.text-sm` with `summary.inline-flex.min-h-11.items-center.underline.underline-offset-4`
   "How these are worked out", then a `dl`:
   - Views: Times your event page was opened. We count page loads, not people.
-  - Orders: Completed orders, free and paid. Refunded and failed orders aren't counted.
+  - Orders: Completed orders, free and paid. Orders refunded in full, failed or unfinished aren't counted.
   - Tickets sold: Tickets in those orders.
-  - Gross: What buyers paid, including any booking fees they paid.
-  - Fees: Sheltüh booking fees (6% of ticket face value + A$0.50 per paid ticket), whether buyers paid them or you absorbed them.
-  - Net: Gross minus fees. This is what Stripe pays out to you. Card processing costs come out of our share, not yours.
+  - Gross: What buyers paid, including any booking fees they paid, less any refunds.
+  - Fees: Sheltüh booking fees (6% of ticket face value + A$0.50 per paid ticket), whether buyers paid them or you absorbed them, less their share of any refunds.
+  - Net: Gross minus fees: your share. Card processing costs come out of our share, not yours. Payouts shows your share before any part refunds.
   - Conversion: Orders divided by views.
 
 **5.11 `TimeSeriesChart.tsx`.** Props: `{ id: string; title: string; unitLabel: string; points: { date: string; value: number | null }[]; previous?: (number | null)[]; previousLabel?: string; bucket: "day" | "week" | "month" }`.
@@ -375,10 +375,7 @@ Price, Sold, Gross, Fees and Net, plus totals.
 once per event per day, as totals. We don't use cookies, store IP addresses or give visitors an ID, so we can't show
 unique visitors. Today's numbers are still adding up." It's also the explainer whenever there's no data.
 
-**5.17 `LaterStagesNote.tsx`** (layout reserve). `section.border-t.border-surface-border.pt-5` with
-`p.eyebrow.text-muted` "Coming later" and `p.mt-2.text-sm.text-muted.max-w-2xl` "Door check-ins and which suburbs your
-attendees come from. They'll appear here when they're ready." No fake chart and no placeholder numbers. Stage C
-sections slot in above it at full width.
+**5.17** Removed: the "Coming later" note. The pages promise nothing that isn't built.
 
 **5.18 `/dashboard/analytics`:** `app/dashboard/analytics/page.tsx` (metadata "Analytics — Sheltüh") and
 `components/analytics/AnalyticsOverview.tsx`, in order:
@@ -396,7 +393,7 @@ sections slot in above it at full width.
    - The row header links to that event's analytics (`font-semibold hover:underline underline-offset-4`), with
      `text-xs text-muted` "Fri 25 Sep · Published" under it.
    - Order: upcoming soonest first, then past newest first. Events with no activity show 0s.
-5. `AnalyticsPrivacyNote`, then `LaterStagesNote`.
+5. `AnalyticsPrivacyNote`.
 
 **5.19 `/dashboard/events/[id]/analytics`:** `app/dashboard/events/[id]/analytics/page.tsx` and
 `components/analytics/EventAnalytics.tsx`, in order:
@@ -407,9 +404,11 @@ sections slot in above it at full width.
    - Actions: `ButtonLink variant="outline"` "View event page" (published only) and "Export CSV" (the daily table, as
      `sheltuh-{slug}_{from}_{to}.csv`).
 3. `RangeControls` (`allowAllTime`), then `StatGrid`.
+   - Then `Attendance` ("At the door") and `Waitlist`, side by side from `col-lg` (7 and 5 columns), not for an
+     external event. What they say when little or nothing was scanned: `docs/architecture.md`, "Organiser analytics".
 4. **`Panel title="Over time"`:** the two charts (`gap-8`), then the table `details`.
 5. **Row:** `TicketTypeTable` and `TrafficSources`.
-6. `TrackingLinks`, `AnalyticsPrivacyNote`, `LaterStagesNote`.
+6. `TrackingLinks`, `AnalyticsPrivacyNote`.
 
 | State (both pages) | Render |
 | --- | --- |
@@ -495,7 +494,7 @@ sections slot in above it at full width.
 - Demo analytics with sample numbers (later: `lib/sample-analytics.ts` with a `DemoNotice`).
 - Sortable columns, per-link time series and email reports.
 - Hearts on map rows, and count badges on the nav heart.
-- Unique visitors, and stage C beyond the §5.17 note.
+- Unique visitors, and where attendees come from.
 - Unifying `/dashboard/[eventId]` with `/dashboard/events/[id]`.
 
 **Docs after the build:**

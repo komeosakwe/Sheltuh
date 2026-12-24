@@ -22,8 +22,8 @@ describe("eventOrdersCsv", () => {
     const text = toCsv(eventOrdersCsv([row()], "Australia/Melbourne"));
     expect(text.startsWith("﻿")).toBe(true);
     expect(body([row()])).toEqual([
-      '﻿"Reference","Placed","Name","Email","Tickets","Paid (A$)","Refunded (A$)","Status","Transferred to"',
-      '"#A1B2C3D4","2027-03-06 20:30","Dee Lee","dee@example.com","2 × General admission","64.60","0.00","Paid",""',
+      '﻿"Reference","Placed","Name","Email","Tickets","Paid (A$)","Refunded (A$)","Status","Transferred to","Promo code"',
+      '"#A1B2C3D4","2027-03-06 20:30","Dee Lee","dee@example.com","2 × General admission","64.60","0.00","Paid","",""',
       "",
     ]);
   });
@@ -69,7 +69,12 @@ describe("eventOrdersCsv", () => {
     expect(transferredToText({ holders })).toBe("Sam Lee <sam@example.com> · General admission; (hidden) <hidden> · VIP");
     expect(transferredToText({ holders: [] })).toBe("");
     expect(transferredToText({})).toBe("");
-    expect(body([row({ holders })])[1]).toMatch(/,"Paid","Sam Lee <sam@example\.com> · General admission; \(hidden\) <hidden> · VIP"$/);
+    expect(body([row({ holders })])[1]).toMatch(/,"Paid","Sam Lee <sam@example\.com> · General admission; \(hidden\) <hidden> · VIP",""$/);
+  });
+
+  it("the promo code an order used is the last cell", () => {
+    expect(body([row({ promoCode: "EARLY20" })])[1]).toMatch(/,"Paid","","EARLY20"$/);
+    expect(body([row({ promoCode: null })])[1]).toMatch(/,"Paid","",""$/);
   });
 
   it("a holder's name starting with a formula character is plain text", () => {

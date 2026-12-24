@@ -6,6 +6,7 @@ import StripePreconnect from "@/components/checkout/StripePreconnect";
 import { ApiError } from "@/lib/api/client";
 import type { OrderPaymentLookup } from "@/lib/api/types";
 import { REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
+import { takeSharePrompt } from "@/lib/share-prompt";
 
 /**
  * /checkout/pay (docs/design/checkout-pay.md): every state, with Stripe.js
@@ -123,6 +124,7 @@ const OPEN_GA: OrderPaymentLookup = {
   venueName: "The Tote",
   suburb: "Collingwood",
   seated: false,
+  ticketsHeld: true,
   lines: [
     { ticketTypeName: "General admission", quantity: 2, unitTotalCents: 3230, lineTotalCents: 6460, buyerPaysFee: true },
     { ticketTypeName: "Free list", quantity: 1, unitTotalCents: 0, lineTotalCents: 0, buyerPaysFee: false },
@@ -137,6 +139,7 @@ const OPEN_SEATED: OrderPaymentLookup = {
   eventTitle: "Off-Kilter",
   eventSlug: "off-kilter",
   seated: true,
+  ticketsHeld: undefined, // Only seats: no general admission tickets to hold.
   lines: [
     {
       ticketTypeName: "Full price",
@@ -238,6 +241,8 @@ describe("CheckoutPayment: open", () => {
     expect(form.querySelector("[data-payment-slot]")).not.toHaveClass("min-h-144");
     // Reads only.
     noWrites();
+    // Paid for in this tab: the order's page opens on the share prompt.
+    expect(takeSharePrompt(ORDER_ID)).toBe(true);
   });
 
   it("says what's being bought, and the all-inclusive total is the loudest number", async () => {
@@ -412,14 +417,14 @@ describe("CheckoutPayment: open", () => {
     expect(screen.queryByText(/Your seats are held/)).toBeNull();
   });
 
-  it("an order over a hold cap (ticketsNotHeld): never says its tickets are held; a seated one, only its seats", async () => {
-    getOrderPayment.mockResolvedValue({ ...OPEN_GA, ticketsNotHeld: true });
+  it("an order whose tickets aren't held (ticketsHeld: false): never says its tickets are held; a seated one, only its seats", async () => {
+    getOrderPayment.mockResolvedValue({ ...OPEN_GA, ticketsHeld: false });
     const { unmount } = render(<CheckoutPayment />);
     expect(await screen.findByText("These tickets aren’t held for you: they go to whoever pays first.")).toBeInTheDocument();
     expect(screen.queryByText(/held until/)).toBeNull();
     unmount();
 
-    getOrderPayment.mockResolvedValue({ ...OPEN_SEATED, ticketsNotHeld: true });
+    getOrderPayment.mockResolvedValue({ ...OPEN_SEATED, ticketsHeld: false });
     render(<CheckoutPayment />);
     expect(
       await screen.findByText(
@@ -428,16 +433,30 @@ describe("CheckoutPayment: open", () => {
     ).toBeInTheDocument();
   });
 
+  it("nothing about holds when the server doesn't say (no holds on its database yet), and Back stores nothing", async () => {
+    getOrderPayment.mockResolvedValue({ ...OPEN_GA, ticketsHeld: undefined });
+    render(<CheckoutPayment />);
+    const back = await screen.findByRole("link", { name: "Back to the event" });
+    expect(screen.queryByText(/held/)).toBeNull();
+    fireEvent.click(back);
+    expect(window.sessionStorage.getItem("sheltuh:pending-checkout")).toBeNull();
+  });
+
   it.each([
-    ["general admission", OPEN_GA, "Back to the event", "neon-static"],
-    ["seated", OPEN_SEATED, "Change seats", "off-kilter"],
-  ] as const)("%s: Back stores the order for the page it goes to, which releases the hold", async (_, payment, label, slug) => {
+    ["general admission", OPEN_GA, "Back to the event", "neon-static", true],
+    ["seated", OPEN_SEATED, "Change seats", "off-kilter", undefined],
+  ] as const)("%s: Back stores the order for the page it goes to, which releases the hold", async (_, payment, label, slug, held) => {
     getOrderPayment.mockResolvedValue(payment);
     render(<CheckoutPayment />);
     const back = await screen.findByRole("link", { name: label });
     expect(window.sessionStorage.getItem("sheltuh:pending-checkout")).toBeNull();
     fireEvent.click(back);
-    expect(JSON.parse(window.sessionStorage.getItem("sheltuh:pending-checkout") ?? "null")).toMatchObject({ orderId: ORDER_ID, slug });
+    expect(JSON.parse(window.sessionStorage.getItem("sheltuh:pending-checkout") ?? "null")).toEqual({
+      orderId: ORDER_ID,
+      slug,
+      at: expect.any(Number),
+      ...(held ? { held } : {}),
+    });
     // Nothing is cancelled from here: the page Back goes to does that.
     expect(writes.cancelPendingOrder).not.toHaveBeenCalled();
   });
@@ -909,6 +928,19 @@ describe("CheckoutPayment: other answers", () => {
     await formMounted();
     expect(getOrderPayment).toHaveBeenCalledTimes(2);
     expect(heading()).toHaveFocus();
+  });
+
+  it("a 503 from the payment provider: says so, never that nothing was charged, and Try again loads it", async () => {
+    getOrderPayment
+      .mockRejectedValueOnce(new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }))
+      .mockResolvedValue(OPEN_GA);
+    render(<CheckoutPayment />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We can’t reach our payment provider right now. Try again in a moment.");
+    expect(alert).not.toHaveTextContent("You haven’t been charged");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await formMounted();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("a 429 (asked too often): wait a minute, nothing charged, and Try again loads it", async () => {

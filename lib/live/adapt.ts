@@ -38,6 +38,20 @@ export function adaptPublicEvent(event: PublicEvent): SheltuhEvent {
     ...(event.organiserLogoThumbUrl ? { organiserLogoThumbUrl: event.organiserLogoThumbUrl } : {}),
     // Only on feed events with at least 3 going: absent means no count to show.
     ...(typeof event.goingCount === "number" ? { goingCount: event.goingCount } : {}),
+    // Only with other dates: an event without them adapts exactly as before.
+    ...(event.group
+      ? {
+          group: {
+            id: event.group.id,
+            moreDates: event.group.moreDates,
+            ...(event.group.title ? { title: event.group.title } : {}),
+            ...(event.group.cities ? { cities: event.group.cities } : {}),
+            ...(event.group.dates ? { dates: event.group.dates.map((date) => ({ ...date })) } : {}),
+          },
+        }
+      : {}),
+    // Only when the host switched Who's Going off (absent means shown): its cards have no going row.
+    ...(event.whosGoingShown === false ? { whosGoingShown: false } : {}),
     // Host card extras, only on the single-event route and only when set.
     ...(event.organiserWebsiteUrl ? { organiserWebsiteUrl: event.organiserWebsiteUrl } : {}),
     ...(event.organiserSocialLinks && Object.keys(event.organiserSocialLinks).length > 0
@@ -50,6 +64,16 @@ export function adaptPublicEvent(event: PublicEvent): SheltuhEvent {
     ...(event.imageFocus ? { imageFocus: { x: event.imageFocus.x, y: event.imageFocus.y } } : {}),
     // Only when the banner shows the whole photo: an event without it adapts exactly as before.
     ...(event.bannerFit === "whole" ? { bannerFit: "whole" as const } : {}),
+    // Only on the single event, and only with extra photos.
+    ...(event.extraPhotos?.length
+      ? {
+          extraPhotos: event.extraPhotos.map(({ photoId, url, description }) => ({
+            photoId,
+            url,
+            ...(description ? { description } : {}),
+          })),
+        }
+      : {}),
     // Only with rows: an event without them adapts exactly as before.
     ...(event.beforeYouGo?.length ? { beforeYouGo: event.beforeYouGo.map(({ label, value }) => ({ label, value })) } : {}),
     // The code as the page shows it ("18+", "All ages"; ageTagLabel reads it): only when set.

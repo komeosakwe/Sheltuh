@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EventEditor from "@/components/dashboard/EventEditor";
 import { ApiError } from "@/lib/api/client";
@@ -11,6 +11,8 @@ import {
   publishReviewReason,
   removedBefore,
 } from "@/lib/organiser-events";
+import { LOGO_SIGN_IN_IN_PLACE } from "@/components/dashboard/OrganiserLogoField";
+import { SessionExpiredError } from "@/lib/auth/session-token";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { showStep } from "./test-utils/editorSteps";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
@@ -22,6 +24,17 @@ vi.mock("@/components/dashboard/VenuePinMapLeaflet", async () => (await import("
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
+}));
+
+// The editor's own picture field (OrganiserLogoField): its upload, stood in for.
+const uploadOrganiserLogo = vi.fn();
+vi.mock("@/lib/api/organisers", () => ({
+  uploadOrganiserLogo: (...args: unknown[]) => uploadOrganiserLogo(...args),
+  deleteOrganiserLogo: vi.fn(),
+}));
+vi.mock("@/lib/image", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/image")>()),
+  prepareEventImage: vi.fn(async () => new Blob(["shrunk"], { type: "image/jpeg" })),
 }));
 
 const updateEventDraft = vi.fn();
@@ -50,6 +63,8 @@ beforeEach(() => {
   updateEventDraft.mockReset();
   publishEvent.mockReset();
   updateEventDraft.mockImplementation(async () => ({ ...EVENT }));
+  uploadOrganiserLogo.mockReset();
+  Object.assign(URL, { createObjectURL: vi.fn(() => "blob:preview"), revokeObjectURL: vi.fn() });
 });
 
 const EVENT: EventRecord = {
@@ -89,7 +104,7 @@ const REJECTED: EventRecord = {
   moderationLog: log("submitted", "rejected"),
 };
 
-function renderEditor(initial: EventRecord = EVENT, extra: { eventReviewRequired?: boolean } = {}) {
+function renderEditor(initial: EventRecord = EVENT, extra: { eventReviewRequired?: boolean; organiserHasLogo?: boolean } = {}) {
   const onSaved = vi.fn();
   render(
     <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
@@ -98,6 +113,7 @@ function renderEditor(initial: EventRecord = EVENT, extra: { eventReviewRequired
         initial={initial}
         onSaved={onSaved}
         eventReviewRequired={extra.eventReviewRequired}
+        organiserHasLogo={extra.organiserHasLogo}
       />
     </FakeAuthProvider>,
   );
@@ -355,5 +371,163 @@ describe("EventEditor — a publish refused (409)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't reach Sheltüh.");
     expect(screen.getByRole("button", { name: "Publish now" })).not.toHaveAttribute("aria-disabled");
+  });
+});
+
+describe("EventEditor — publishing needs a profile picture", () => {
+  const LOGO_TEXT = /^Add a profile picture before you publish or submit\./;
+
+  const picker = () => screen.getByLabelText(/^Profile picture or logo/, { selector: "input" });
+
+  function expectLogoRefusal(refusal: HTMLElement) {
+    // Added in place, never by leaving the editor (no autosave: an unsaved event would be lost).
+    expect(screen.queryByRole("link", { name: /profile picture/i })).toBeNull();
+    expect(document.querySelector("a[href='/dashboard/profile#logo']")).toBeNull();
+    // The picture field, right after the refusal (and only there: its ids are fixed), its picker next in tab order.
+    const field = document.querySelectorAll("[data-editor-picture]");
+    expect(field).toHaveLength(1);
+    expect(refusal.nextElementSibling).toBe(field[0]);
+    // Then Publish…, under the field (the refusal above it).
+    expect(field[0].nextElementSibling).toBe(publishButton());
+    expect(picker()).toHaveAttribute("type", "file");
+    expect(screen.queryByRole("button", { name: "Publish now" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Publish…" })).toBeInTheDocument();
+    // The Check it row says it too; its button goes to the same picker.
+    const row = document.querySelector<HTMLElement>("[data-check='picture']")!;
+    expect(row).toHaveAttribute("data-state", "todo");
+    fireEvent.click(within(row).getByRole("button", { name: "Add picture: Profile picture" }));
+    expect(picker()).toHaveFocus();
+  }
+
+  it("known to have none: Publish… says so, focused, with the picture field to add one; nothing is saved or sent", async () => {
+    renderEditor(EVENT, { organiserHasLogo: false });
+    fireEvent.click(publishButton());
+    const refusal = await screen.findByRole("group", { name: LOGO_TEXT });
+    await waitFor(() => expect(refusal).toHaveFocus());
+    expectLogoRefusal(refusal);
+    expect(updateEventDraft).not.toHaveBeenCalled();
+    expect(publishEvent).not.toHaveBeenCalled();
+  });
+
+  it("refused by the API (400 logo_required: the page didn't know): the same refusal, and the row to fix", async () => {
+    publishEvent.mockRejectedValue(
+      new ApiError(400, "Add a profile picture before publishing.", { logo: "Add a profile picture before publishing." }, {
+        error: "Add a profile picture before publishing.",
+        code: "logo_required",
+      }),
+    );
+    const { onSaved } = renderEditor();
+    expect(document.querySelector("[data-check='picture']")).toBeNull();
+    fireEvent.click(publishButton());
+    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    const refusal = await screen.findByRole("group", { name: LOGO_TEXT });
+    await waitFor(() => expect(refusal).toHaveFocus());
+    expectLogoRefusal(refusal);
+    // Said once (the focus move reads it), never as an alert too; the form is kept.
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("Event name")).toHaveValue("Night Market");
+    expect(onSaved).not.toHaveBeenCalledWith(expect.objectContaining({ status: "published" }));
+    // Pressed again, it's refused here without asking the API.
+    publishEvent.mockClear();
+    fireEvent.click(publishButton());
+    expect(screen.queryByRole("button", { name: "Publish now" })).toBeNull();
+    expect(publishEvent).not.toHaveBeenCalled();
+  });
+
+  it("adding the picture in place keeps the unsaved edits: the refusal goes, the row's done, and Publish… asks as usual", async () => {
+    const LOGO = "/api/organisers/org-1/logo?v=2";
+    uploadOrganiserLogo.mockResolvedValue({ organiserId: "org-1", status: "approved", displayName: "Test Org", logoUrl: LOGO });
+    renderEditor(EVENT, { organiserHasLogo: false });
+    // An edit not saved yet (the editor has no autosave).
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Night Market (late)" } });
+    fireEvent.click(publishButton());
+    const refusal = await screen.findByRole("group", { name: LOGO_TEXT });
+
+    fireEvent.change(picker(), { target: { files: [new File(["png"], "logo.png", { type: "image/png" })] } });
+    expect(await screen.findByRole("img", { name: "Your profile picture" })).toHaveAttribute("src", LOGO);
+    expect(uploadOrganiserLogo).toHaveBeenCalledTimes(1);
+    // Still in the editor, the edit kept, nothing saved.
+    expect(screen.getByLabelText("Event name")).toHaveValue("Night Market (late)");
+    expect(updateEventDraft).not.toHaveBeenCalled();
+    // The refusal has gone; the field stays (its status is read, focus isn't dropped), and the row is done.
+    expect(refusal).not.toBeInTheDocument();
+    const field = document.querySelectorAll<HTMLElement>("[data-editor-picture]");
+    expect(field).toHaveLength(1);
+    expect(within(field[0]).getByRole("status")).toHaveTextContent("Profile picture saved. You can publish now.");
+    const row = document.querySelector<HTMLElement>("[data-check='picture']")!;
+    expect(row).toHaveAttribute("data-state", "done");
+    expect(row).toHaveTextContent("Added");
+    expect(document.getElementById("edit-bar-note")).not.toHaveTextContent(/to fix/);
+
+    // Publishing goes ahead, with the edit.
+    publishEvent.mockResolvedValue({ ...EVENT, title: "Night Market (late)", status: "published" });
+    updateEventDraft.mockImplementation(async (_id: string, input: { title: string }) => ({ ...EVENT, title: input.title }));
+    fireEvent.click(publishButton());
+    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    await waitFor(() => expect(publishEvent).toHaveBeenCalledTimes(1));
+    expect(updateEventDraft.mock.lastCall?.[1]).toEqual(expect.objectContaining({ title: "Night Market (late)" }));
+  });
+
+  it("Publish… pressed mid-upload: not refused, the field isn't reset, and the row and field agree once it's saved", async () => {
+    const LOGO = "/api/organisers/org-1/logo?v=4";
+    let resolve: (record: unknown) => void = () => {};
+    uploadOrganiserLogo.mockReturnValue(new Promise((r) => (resolve = r)));
+    renderEditor(EVENT, { organiserHasLogo: false });
+    fireEvent.click(publishButton());
+    await screen.findByRole("group", { name: LOGO_TEXT });
+    const field = document.querySelector<HTMLElement>("[data-editor-picture]")!;
+
+    fireEvent.change(picker(), { target: { files: [new File(["png"], "logo.png", { type: "image/png" })] } });
+    expect(await within(field).findByRole("img", { name: "Your new profile picture, uploading" })).toBeInTheDocument();
+    // Publish… again, while it uploads: the question opens (the picture is on its way), nothing is refused.
+    fireEvent.click(publishButton());
+    expect(screen.getByRole("button", { name: "Publish now" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: LOGO_TEXT })).toBeNull();
+    // The same field, still uploading: never moved, so never reset.
+    expect(document.querySelector("[data-editor-picture]")).toBe(field);
+    expect(within(field).getByRole("img", { name: "Your new profile picture, uploading" })).toBeInTheDocument();
+    expect(within(field).getByRole("status")).toHaveTextContent("Uploading your picture…");
+
+    await act(async () => resolve({ organiserId: "org-1", status: "approved", displayName: "Test Org", logoUrl: LOGO }));
+    expect(document.querySelector("[data-editor-picture]")).toBe(field);
+    expect(within(field).getByRole("img", { name: "Your profile picture" })).toHaveAttribute("src", LOGO);
+    expect(within(field).getByRole("status")).toHaveTextContent("Profile picture saved. You can publish now.");
+    expect(document.querySelector("[data-check='picture']")).toHaveAttribute("data-state", "done");
+  });
+
+  it("an expired session in the field: the editor's own sign-in (the event kept), never a link away", async () => {
+    uploadOrganiserLogo.mockRejectedValue(new SessionExpiredError());
+    renderEditor(EVENT, { organiserHasLogo: false });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Kept" } });
+    fireEvent.change(picker(), { target: { files: [new File(["png"], "logo.png", { type: "image/png" })] } });
+    const field = document.querySelector<HTMLElement>("[data-editor-picture]")!;
+    // The field's note points to the editor's sign-in (whose alert says it: the note isn't a second alert).
+    expect(await within(field).findByText(LOGO_SIGN_IN_IN_PLACE)).toBeInTheDocument();
+    expect(within(field).queryByRole("alert")).toBeNull();
+    expect(within(field).queryByRole("link")).toBeNull();
+    // The editor's sign-in form, for this draft's account.
+    await waitFor(() => expect(screen.getByLabelText("Email")).toHaveValue("owner@example.com"));
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+    expect(screen.getByLabelText("Event name")).toHaveValue("Kept");
+  });
+
+  it("the page learns of the new picture (announceOrganiserChange → organiserHasLogo): the same, done", async () => {
+    uploadOrganiserLogo.mockResolvedValue({ organiserId: "org-1", status: "approved", displayName: "Test Org", logoUrl: "/l?v=3" });
+    const tree = (hasLogo: boolean) => (
+      <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
+        <EventEditor getToken={vi.fn().mockResolvedValue("token")} initial={EVENT} onSaved={vi.fn()} organiserHasLogo={hasLogo} />
+      </FakeAuthProvider>
+    );
+    const view = render(tree(false));
+    showStep(3);
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Kept" } });
+    fireEvent.change(picker(), { target: { files: [new File(["png"], "logo.png", { type: "image/png" })] } });
+    await screen.findByRole("img", { name: "Your profile picture" });
+    // As the page re-renders it once useOrganiser has the new record.
+    view.rerender(tree(true));
+    expect(screen.getByLabelText("Event name")).toHaveValue("Kept");
+    expect(document.querySelector("[data-check='picture']")).toHaveAttribute("data-state", "done");
+    fireEvent.click(publishButton());
+    expect(screen.getByRole("button", { name: "Publish now" })).toBeInTheDocument();
   });
 });

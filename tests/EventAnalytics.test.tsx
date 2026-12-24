@@ -226,7 +226,7 @@ describe("EventAnalytics — report", () => {
     api.getEventAnalytics.mockResolvedValue(eventReport({ attendance: null }));
     renderEvent();
     const panel = await screen.findByRole("region", { name: "At the door" });
-    expect(within(panel).getByText("No tickets have been sold yet, so there’s no one to check in.")).toBeInTheDocument();
+    expect(within(panel).getByText("There are no sold tickets to check in.")).toBeInTheDocument();
   });
 
   it("attendance missing (an older response): no panel", async () => {

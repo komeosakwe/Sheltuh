@@ -568,10 +568,8 @@ describe("after payment", () => {
     // The order's own figures add up, so the summary itemises them (Latte's 1120 ticket email): the booking fee,
     // Support Sheltüh, then the total.
     expect(email.text).toContain("Booking fee: A$4.60\nSupport Sheltüh: A$5.00\nTotal paid: A$149.60\n");
-    expect(email.html).toContain(">Support Sheltüh</td>");
-    expect(email.html).toContain(">A$5.00</td>");
-    expect(email.html).toContain("A$149.60");
-    expect(email.html.indexOf(">Booking fee</td>")).toBeLessThan(email.html.indexOf(">Support Sheltüh</td>"));
+    // The HTML, as designed, has no order summary.
+    expect(email.html).not.toContain("A$");
   });
 
   it("without support the ticket page has no supportCents and the email no line", async () => {
@@ -1287,7 +1285,7 @@ describe("the database", () => {
     );
     expect(fn.forms).toBe(1);
     // p_buyer_name (20261122000000_order_buyer_details.sql) follows p_support_cents; then p_hold_tickets, p_client_key
-    // and p_client_cap (20261221000100_ga_ticket_holds.sql). All default.
+    // and p_client_cap (20261230000000_ga_ticket_holds.sql). All default.
     expect(fn.args).toMatch(
       /p_cap_share numeric, p_support_cents integer, p_buyer_name text, p_hold_tickets boolean, p_client_key text, p_client_cap integer, OUT result text/,
     );
@@ -1324,31 +1322,23 @@ describe("ticket email (unit)", () => {
     tickets: [{ ticketCode: "ABCD-EFGH", ticketTypeId: "ga", ticketTypeName: "GA" }],
   } as OrderRecord;
 
-  it("a Support Sheltüh row above the total (HTML and text); none for an order without it", () => {
+  it("a Support Sheltüh line above the total in the plain text; none for an order without it", () => {
     const email = buildTicketEmail(order, event, "https://sheltuh.com.au");
     expect(email.text).toContain("Order reference: #");
     expect(email.text).toContain("\nSupport Sheltüh: A$5.00\nTotal paid: A$37.30 (incl. booking fees and Support Sheltüh)\n");
-    const row = email.html.indexOf(">Support Sheltüh</td>");
-    expect(row).toBeGreaterThan(email.html.indexOf(">Order reference</td>"));
-    expect(row).toBeLessThan(email.html.indexOf(">Total paid</td>"));
-
     const plain = buildTicketEmail({ ...order, totalCents: 3230, supportCents: undefined }, event, "https://sheltuh.com.au");
     expect(plain.text).toContain("Total paid: A$32.30 (incl. booking fees)");
     expect(plain.text).not.toContain("Support Sheltüh");
     expect(plain.html).not.toContain("Support Sheltüh");
   });
 
-  it("with support, the refund terms say it's refunded only with the whole order (HTML and text); not without it", () => {
+  it("with support, the refund terms say it's refunded only with the whole order (plain text); not without it", () => {
     const withPolicy = { ...event, refundPolicy: "no_change_of_mind" } as EventRecord;
     const email = buildTicketEmail(order, withPolicy, "https://sheltuh.com.au");
     expect(SUPPORT_REFUND_NOTE).toBe("Support Sheltüh is refunded only if your whole order is refunded.");
     // Right after the refund paragraph (the policy, then the Australian Consumer Law sentence:
     // docs/design/ticket-email.md §5.8).
     expect(email.text).toContain(`No refunds for change of mind. You can still get a refund if the event is cancelled or significantly changed, as the Australian Consumer Law requires.\n${SUPPORT_REFUND_NOTE}`);
-    const at = email.html.indexOf(`>${SUPPORT_REFUND_NOTE}</p>`);
-    expect(at).toBeGreaterThan(email.html.indexOf("No refunds for change of mind."));
-    expect(at).toBeGreaterThan(email.html.indexOf("You can still get a refund"));
-
     for (const without of [{ ...order, totalCents: 3230, supportCents: undefined }, { ...order, totalCents: 3230, supportCents: 0 }]) {
       const plain = buildTicketEmail(without as OrderRecord, withPolicy, "https://sheltuh.com.au");
       expect(plain.text).toContain("No refunds for change of mind.");

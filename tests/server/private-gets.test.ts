@@ -22,6 +22,7 @@ import { listFavouriteIds, listFavourites } from "@/lib/server/handlers/favourit
 import { getFollow, listFollowingEvents, listMyFollowing, listMyFollowingIds } from "@/lib/server/handlers/follows";
 import { getMyExternalGoing } from "@/lib/server/handlers/external-going";
 import { getGoingSummary, getMyGoing, listGoingAttendees } from "@/lib/server/handlers/going";
+import { getHealth } from "@/lib/server/handlers/health";
 import { adminListInvites } from "@/lib/server/handlers/invites";
 import { getMe } from "@/lib/server/handlers/me";
 import { listMyTickets } from "@/lib/server/handlers/my-tickets";
@@ -35,7 +36,9 @@ import { runCheckoutExpiryCron } from "@/lib/server/handlers/checkout-expiry";
 import { getPayoutAccount } from "@/lib/server/handlers/payout-account";
 import { adminListTransfers, getMyPayouts, runPayoutsCron } from "@/lib/server/handlers/payouts";
 import { getMyProfile, putMyProfile } from "@/lib/server/handlers/profiles";
+import { listPromoCodes } from "@/lib/server/handlers/promo-codes";
 import { adminListReports } from "@/lib/server/handlers/reports";
+import { getSaleEmails } from "@/lib/server/handlers/sale-emails";
 import { listTrackingLinks } from "@/lib/server/handlers/tracking-links";
 import { adminGetEventCuration, runTrendingCron } from "@/lib/server/handlers/trending";
 import { adminListTicketTransfers } from "@/lib/server/handlers/ticket-transfers";
@@ -131,6 +134,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "getMyOrganiser", handler: h(getMyOrganiser), as: asOrganiser },
   { name: "getMyPayouts", handler: h(getMyPayouts), as: asOrganiser },
   { name: "getPayoutAccount", handler: h(getPayoutAccount), as: asOrganiser },
+  { name: "getSaleEmails", handler: h(getSaleEmails), as: asOrganiser },
   { name: "listMyEvents", handler: h(listMyEvents), as: asOrganiser },
   { name: "getMyEvent", handler: h(getMyEvent), as: asOrganiser, params: event },
   { name: "getAnalyticsOverview", handler: h(getAnalyticsOverview), as: asOrganiser },
@@ -141,6 +145,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "adminGetEventAnalyticsCsv", handler: h(adminGetEventAnalyticsCsv), as: asAdmin, params: event },
   { name: "getEventAnalytics", handler: h(getEventAnalytics), as: asOrganiser, params: event },
   { name: "getEventAnalyticsCsv", handler: h(getEventAnalyticsCsv), as: asOrganiser, params: event },
+  { name: "listPromoCodes", handler: h(listPromoCodes), as: asOrganiser, params: event },
   { name: "listTrackingLinks", handler: h(listTrackingLinks), as: asOrganiser, params: event },
   { name: "getCheckInSummary", handler: h(getCheckInSummary), as: asOrganiser, params: event },
   { name: "getEventOrders", handler: h(getEventOrders), as: asOrganiser, params: event },
@@ -162,6 +167,7 @@ const PUBLIC_GETS = new Set([
   "getPublicOrganiserProfile",
   "getTrendingEvents",
   "getEventImage",
+  "getEventExtraPhoto", // event-extra-photos.test.ts pins its headers, live and not
   "getOrganiserLogo",
   "getOrganiserCover",
   "getSeatMap",
@@ -180,6 +186,13 @@ const PUBLIC_GETS = new Set([
 const PUBLIC_UNCACHED_GETS: Case[] = [
   { name: "getGoingSummary", handler: h(getGoingSummary), as: asMember, params: event },
 ];
+
+/**
+ * Public GETs that answer `no-store`: the same for every caller (they never
+ * read a token) and never kept by any cache, because each answer must be
+ * fresh (an uptime monitor's probe). health.test.ts covers the failure paths.
+ */
+const PUBLIC_NO_STORE_GETS: Case[] = [{ name: "getHealth", handler: h(getHealth), as: asMember }];
 
 /** Private GETs that need more state than a table row; each file named asserts the header. */
 const COVERED_ELSEWHERE: Record<string, string> = {
@@ -209,6 +222,29 @@ describe("authenticated GETs are private", () => {
       const res = await runHandler(c.handler, req, c.params?.() ?? {}, api.deps);
       expect([c.name, res.status]).toEqual([c.name, 200]);
       expect(res.headers.get("cache-control") ?? "").toMatch(/(^|,\s*)private(\s*,|$)/);
+    });
+  }
+});
+
+describe("public GETs that are never stored", () => {
+  for (const c of PUBLIC_NO_STORE_GETS) {
+    it(c.name, async () => {
+      const responses = await Promise.all(
+        [undefined, c.as()].map((token) =>
+          runHandler(
+            c.handler,
+            new Request(`${SITE_URL}/api/test`, { headers: token ? { authorization: `Bearer ${token}` } : {} }),
+            c.params?.() ?? {},
+            api.deps,
+          ),
+        ),
+      );
+      for (const res of responses) {
+        expect([c.name, res.status, res.headers.get("cache-control")]).toEqual([c.name, 200, "no-store"]);
+      }
+      // Nothing in it depends on who asks.
+      const [anonymous, signedIn] = await Promise.all(responses.map((res) => res.json()));
+      expect(signedIn).toEqual(anonymous);
     });
   }
 });
@@ -306,6 +342,7 @@ describe("every GET route is classified", () => {
       ...PRIVATE_GETS.map((c) => c.name),
       ...PUBLIC_GETS,
       ...PUBLIC_UNCACHED_GETS.map((c) => c.name),
+      ...PUBLIC_NO_STORE_GETS.map((c) => c.name),
       ...Object.keys(COVERED_ELSEWHERE),
     ]);
     const routes = getRouteHandlers();

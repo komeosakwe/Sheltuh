@@ -2,7 +2,7 @@ import { EMAIL_DISPLAY } from "./email-display";
 import { organiserPageLink, publicEventUrl } from "@/lib/event-url";
 import { subjectLine, type EmailMessage } from "./email";
 import { escapeHtml } from "./email-layout";
-import { kitButtons, kitChips, kitFooter, kitBand, kitFooterText,  kitHelpText, kitIntro, kitIntroText, kitLinkLine, kitPage, kitStack, kitText } from "./email-kit";
+import { kitButtons, kitChips, kitFooter, kitFooterText, kitHelpText, kitIntro, kitIntroText, kitLinkLine, kitPage, kitStack, kitText } from "./email-kit";
 import { ticketWordmarkImage } from "./email-ticket-layout";
 import type { EventRecord } from "./types";
 import { emailSummaryCard } from "./ticket-email";
@@ -29,7 +29,7 @@ export function followerUnsubscribeLink(siteUrl: string, token: string): string 
 export const FOLLOWER_EMAIL_MAX_ALSO_FOLLOWING = 3;
 
 /**
- * Figma "Follower new events" (578:12559 / 578:12611, 1125). `events`: the new events still published and
+ * `events`: the new events still published and
  * upcoming, soonest first (at least one). `total`: how many there are in all (more than `events` when the list was
  * cut at FOLLOWER_EMAIL_MAX_EVENTS). `alsoFollowing`: other organisers the member follows, for "More from people you
  * follow" (none: no such block).
@@ -91,14 +91,12 @@ export function buildFollowerNewEventsEmail(input: {
     preheader: events.map((event) => subjectLine(event.title)).join(" · "),
     siteUrl,
     tone: "customer",
-    // Pass it on's band (an announcement): the repeated "Tell a friend" on orange, full bleed.
-    hero: kitBand(siteUrl, EMAIL_DISPLAY.bandTellAFriend),
     body: kitStack([
       kitIntro(`From ${organiserName}`, heading, { display: { siteUrl, image: EMAIL_DISPLAY.newEvents } }),
-      kitText(escapeHtml(lead)),
-      ...cards.map((c) => c.html),
+      { before: 18, html: kitText(escapeHtml(lead), { lead: true }) },
+      ...cards.map((c, i) => ({ before: i === 0 ? 28 : 14, html: c.html })),
       more > 0 ? kitText(escapeHtml(`And ${more} more on ${organiserName}’s page.`), { muted: true }) : "",
-      kitButtons(siteUrl, [{ label: "See all events", href: organiserLink, kind: "primary", large: true }]),
+      kitButtons(siteUrl, [{ label: "See all events", href: organiserLink, kind: "primary" }]),
       also.length ? kitChips("More from people you follow", also) : "",
       kitLinkLine(unfollowLabel, organiserLink),
       kitFooter(footer),

@@ -657,8 +657,10 @@ describe("early refunds meeting other outcomes at fulfilment", () => {
     expect((await earlyRows())[0].applied_order_id).toBe(second);
     expect(await exceptions()).toEqual([]);
     expect(await alertJobs()).toEqual([]);
-    // L2: no alert was queued, so no ops-alert run was deferred either.
-    expect(api.deferred).toHaveLength(0);
+    // L2: no alert was queued, so no ops-alert run was deferred either: only the buyer's own email.
+    expect(api.deferred).toHaveLength(1);
+    await api.runDeferred();
+    expect(api.sendEmail.mock.calls.filter(([message]) => message.to === OPS_ALERT_EMAIL)).toEqual([]);
     expect(await lookup(second)).toMatchObject({ status: "refunded" });
     expectLogHygiene(second, "pi_second");
   });

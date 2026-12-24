@@ -1,10 +1,13 @@
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import { isPaymentIntentId, stripeErrorLabel } from "../checkout-attempts";
 import { requireCronSecret } from "../cron-auth";
+import { CRON_MONITORS, withCronMonitor } from "../monitoring";
 import type { Deps } from "../deps";
 import { okPrivate } from "../http";
 import type { Handler } from "../route";
+import { orBeforeTicketHolds } from "../ticket-holds";
 import { closeStripeSession, isStripeNotFound, type StripeSessionClose } from "./orders";
+import { runPaymentRecovery } from "./payment-recovery";
 
 /**
  * The checkout pay deadline's sweeper (docs/architecture.md, "Checkout pay
@@ -41,14 +44,15 @@ import { closeStripeSession, isStripeNotFound, type StripeSessionClose } from ".
  *   (claim_overdue_checkouts, `skip locked`), and releasing is idempotent.
  * - Bounded: at most `maxOrders` per run, `concurrency` at once, no new one
  *   started after `budgetMs`, each Stripe call capped (STRIPE_REQUEST), so a
- *   run ends inside the route's 60-second maxDuration. Whatever is left is
- *   the next run's (every 2 minutes, vercel.json).
+ *   run ends within 45 seconds (the route's maxDuration is 120, for the
+ *   payment checks after it). Whatever is left is the next run's (every 2
+ *   minutes, vercel.json).
  * - Logs counts only: never an order id, a session id or a secret.
  */
 
 /** One run's bounds. The last order started at budgetMs makes two Stripe calls of 10 s at most: 45 s in all. */
 export const CHECKOUT_EXPIRY_RUN = { maxOrders: 50, concurrency: 4, budgetMs: 25_000 } as const;
-/** How long a run holds an order: well over its two capped Stripe calls, and the route's maxDuration (60 s). */
+/** How long a run holds an order: well over its two capped Stripe calls, and the sweep's own 45 s. */
 export const CHECKOUT_EXPIRY_LEASE = "90 seconds";
 /** Each Stripe call: capped, and no automatic retry (the next run is the retry). */
 export const CHECKOUT_EXPIRY_STRIPE_REQUEST = { timeout: 10_000, maxNetworkRetries: 0 } as const;
@@ -247,11 +251,16 @@ export async function runCheckoutExpiry(
 async function warnTicketHoldsHigh(deps: Deps): Promise<number> {
   let rows: { event_id: string; ticket_type_id: string; held: number; unsold: number; clients: number; minutes: number }[];
   try {
-    rows = await deps.db.query(
-      `select w.event_id, w.ticket_type_id, w.held, w.unsold, w.clients,
-              floor(extract(epoch from now() - w.high_since) / 60)::integer as minutes
-         from private.watch_ticket_holds($1, $2::interval, $3::interval) w`,
-      [TICKET_HOLDS_WATCH.share, TICKET_HOLDS_WATCH.for, TICKET_HOLDS_WATCH.alertEvery],
+    rows = await orBeforeTicketHolds(
+      deps.db,
+      () =>
+        deps.db.query(
+          `select w.event_id, w.ticket_type_id, w.held, w.unsold, w.clients,
+                  floor(extract(epoch from now() - w.high_since) / 60)::integer as minutes
+             from private.watch_ticket_holds($1, $2::interval, $3::interval) w`,
+          [TICKET_HOLDS_WATCH.share, TICKET_HOLDS_WATCH.for, TICKET_HOLDS_WATCH.alertEvery],
+        ),
+      async () => [],
     );
   } catch (err) {
     console.error(`Checkout expiry: couldn't check ticket holds (${err instanceof Error ? err.name : "unknown error"}).`);
@@ -272,10 +281,16 @@ async function warnTicketHoldsHigh(deps: Deps): Promise<number> {
  * GET /api/cron/checkout-expiry — closes card checkouts whose pay deadline
  * (CHECKOUT_PAY_MINUTES) has passed (runCheckoutExpiry). Bearer CRON_SECRET
  * (lib/server/cron-auth.ts), like the other cron routes. Called by Vercel
- * Cron every 2 minutes (vercel.json; Vercel Pro). Returns the run's counts
- * only, `private, no-store`.
+ * Cron every 2 minutes (vercel.json; Vercel Pro), inside a Sentry Crons
+ * check-in (CRON_MONITORS.checkoutExpiry). Then the payments nobody else
+ * comes back to (./payment-recovery.ts). Returns the sweep's counts only,
+ * `private, no-store`.
  */
 export const runCheckoutExpiryCron: Handler = async (req, _params, deps) => {
   requireCronSecret(req, deps.cronSecret());
-  return okPrivate(await runCheckoutExpiry(deps));
+  return withCronMonitor(CRON_MONITORS.checkoutExpiry, deps, async () => {
+    const summary = await runCheckoutExpiry(deps);
+    await runPaymentRecovery(deps);
+    return okPrivate(summary);
+  });
 };
