@@ -1,4 +1,4 @@
-import { formatAudExact } from "@/lib/format";
+import { formatAudExact } from "@/lib/analytics-format";
 import { subjectLine, type EmailMessage } from "./email";
 import { EMAIL_DISPLAY } from "./email-display";
 import {

@@ -409,6 +409,26 @@ describe("every transactional email uses the shared brand layout", () => {
     expect(headers).toEqual({ "Auto-Submitted": "auto-generated" });
   });
 
+  it("the host's sale email: thousands are grouped, in the HTML and the text", () => {
+    const { html, text } = buildHostSaleEmail({
+      to: "host@example.com",
+      event,
+      siteUrl: site,
+      orders: 3,
+      lines: [
+        { ticketTypeName: "GA", quantity: 1250, admits: 1, amountCents: 3125000 },
+        { ticketTypeName: "Table", quantity: 2, admits: 10, amountCents: 50000 },
+      ],
+      netCents: 2985000,
+      sold: 1270,
+      capacity: 12000,
+    });
+    for (const amount of ["A$31,250.00", "A$500.00", "−A$1,900.00", "A$29,850.00"]) expect(html).toContain(`>${amount}<`);
+    expect(text).toContain("1,250 × GA: A$31,250.00\n");
+    expect(text).toContain("Booking fees you cover: −A$1,900.00\nYour share, after fees: A$29,850.00\n");
+    expect(html + text).not.toMatch(/A\$\d{4}/);
+  });
+
   it("the reminder and the holder message: escaped text, an automatic message, why it came; only the message names its sender and has a stop link", () => {
     const reminder = emails.eventReminder();
     expect(reminder.html).toContain("Neon &#38; &#60;Static&#62;");
