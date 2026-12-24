@@ -3973,16 +3973,26 @@ throws 402 with `code: "pro_required"`. A host has Pro while:
 
 - free access is running (up to the end of its last day in Melbourne), or
 - the copy of their subscription says `active` or `trialing` (a cancelled
-  one stays `active` in Stripe until the day it was paid to), or
+  one stays `active` in Stripe until the day it was paid to), and it isn't
+  more than 3 days past its renewal, or 1 day past a cancelled one's last
+  day: later than that Stripe's event was lost, and it reads as `ended`, or
 - it says `past_due`, for `PRO_GRACE_DAYS` (14) from when we first saw it.
 
-Any other status, one we don't know included, is Free. Suspended hosts get
+Any other status, one we don't know included, is Free. Pro is offered
+(`billing.available`) to any approved host who doesn't have it, whatever the
+copy says: checkout asks Stripe before refusing. Suspended hosts get
 none of the reports (`requireApprovedOrganiser`) but keep the plan and portal
 routes, so they can cancel. Suspending doesn't cancel a subscription.
 
 **Free access** (`POST /admin/organisers/{id}/pro` and `…/pro/end`): a last
 day (today to two years on) and a reason, both on the organiser's log as
 "Free Pro access". Only for approved organisers; ending works at any status.
+Giving it, and suspending a host, closes the checkout pages they have open.
+
+**Limits.** An account can load 60 of these reports a minute, and 120 of the
+free analytics (`REPORT_LIMITS`, `lib/server/report-limit.ts`): 429 with
+`Retry-After`, taken after every other refusal. One report runs two queries at
+a time, so it never holds the whole pool.
 
 **The reports** (`GET /organisers/me/events/{id}/insights` and
 `…/insights/compare`) are counts and times, never a buyer. Sales are defined
@@ -3992,16 +4002,23 @@ in people, money less partial refunds.
 - *Sales pace*: running totals by days before the event, in its own time
   zone, beside the host's 5 newest earlier events that are over, still
   published and sold here. `atThisPoint` compares at exactly the same
-  distance. `usual` needs 3 earlier events of 30 or more tickets.
+  distance, in time that passes; it's null for an event that wasn't live yet
+  that far ahead. `usual` needs 3 earlier events of 30 or more tickets that
+  were.
 - *When tickets sell*: by hour and weekday in the event's zone. `enough` from
   100 orders.
 - *Arrivals*: check-ins by quarter hour, with `door` (`lib/door-scans.ts`)
   saying whether tickets were scanned at all. `enough` from 50 scanned.
   Check-in times go 25 months after the event.
-- *Ticket releases*: from when each type was on sale, its first and last
-  sale, and when it first sold out. What wasn't recorded is `unknown` or
-  null, never guessed: `sold_out_at` more than 25 hours after the last order
-  is the back-fill's time, not the sell-out's.
+- *Ticket releases*: when each type first went on sale, its first and last
+  sale, and when it first sold out. A type that was waiting when the event
+  went live opened when the one above sold out, or when it was stopped waiting
+  (the logged edits: a lock change or an admin's), whichever came first. What
+  wasn't recorded is `unknown` or null, never guessed: the order of types
+  changed, a change wasn't logged, or the event was taken down and published
+  again with no sale before. `sold_out_at` more than 25 hours after the last
+  order is the back-fill's time, not the sell-out's, unless a logged edit cut
+  the quantity at that moment.
 - *Side by side*: each event's whole life, through the same `totals()` as its
   own analytics. No conversion rate unless views were counted all along.
 
@@ -4016,14 +4033,18 @@ Before each checkout the Stripe price must be active, A$, monthly and
 exactly `PRO_PRICE_CENTS` (`lib/plans.ts`, what `/pricing` shows), or nothing
 is sold. The customer is recorded before the checkout opens, existing
 subscriptions are read from Stripe first, and an open page is reused, so a
-host isn't sold two. If it happens anyway the admins are emailed.
+host isn't sold two. If it happens anyway the admins are emailed. A page
+stays open an hour at most, and one at another price is closed. Opening the
+customer portal reads the subscription again too.
 
 **The webhook** (the same endpoint). `customer.subscription.created`,
 `.updated` and `.deleted` only say it's time to look: `syncHostPlan` reads the
 customer's subscriptions from Stripe and saves the one that counts, so events
 may repeat or arrive in any order. Overlapping reads are numbered
 (`sync_started`), and an older one never overwrites a newer (`sync_applied`).
-If Stripe can't be read it answers 500 and the event comes again. This runs
+If Stripe can't be read it answers 500 and the event comes again. A customer
+deleted in Stripe has no subscription, and the next checkout makes a new one.
+This runs
 whether or not billing is on. Subscription checkouts (`mode: "subscription"`)
 are never looked up as orders; a refund or payment intent that no order has
 is ignored, as before; a dispute of a Pro payment is emailed as one, not as
@@ -4036,9 +4057,12 @@ Turning billing on: `docs/DEPLOYMENT.md`, "Selling Pro".
 
 ### Accepted limits (Pro plan)
 
-- Access follows the last state read from Stripe. If its events stop
-  arriving, a cancelled host keeps Pro until the next event or checkout;
-  there's no timed check.
+- Access follows the last state read from Stripe; there's no timed check. If
+  its events stop arriving, a host whose subscription ended early (refunded
+  and cancelled at once, say) keeps Pro until 3 days past the renewal they
+  had paid to, and one whose subscription renewed loses it then, until they
+  open checkout or the billing page or the next event comes.
+- Suspending a host doesn't cancel their subscription.
 - A renewal's receipt and failed payment emails are Stripe's own (Dashboard
   settings). The app sends none.
 - Free access and a subscription can overlap if the free access is given
@@ -7490,7 +7514,7 @@ limiters (`take_rate_limit`, `take_client_rate_limit`,
 `take_event_rate_limit`, `take_platform_rate_limit`) are fixed windows
 started by their first hit that answer only allowed or not, so the value is
 the window's length (`windowSeconds(limit.window)`), the longest the reset
-can be: 60 for the per-minute ones (payment page, GA checkout per minute,
+can be: 60 for the per-minute ones (reports, payment page, GA checkout per minute,
 wallet passes, invite resend cooldown, organiser dashboard summaries), 300 check-ins (and an email resent
 in the last 5 minutes), 600 the per-10-minute ones (checkout per client,
 seat-hold attempts, Who's Going list, member profiles and photos, Orders
@@ -7655,7 +7679,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /organisers/me/plan` | organiser (any status). 200 `HostPlan`: Free or Pro, why, until when, and what can be bought or managed |
 | `POST /organisers/me/plan/checkout` | organiser. 200 `{url}` (Stripe's page); 404 `billing_off`; 409 `already_subscribed` / `has_free_access`; 429; 502 or 503 `billing_unavailable` |
 | `POST /organisers/me/plan/portal` | organiser at any status, billing on or off. 200 `{url}`; 404 `no_billing_account`; 429; 502 |
-| `GET /organisers/me/events/{id}/insights` | organiser with Pro (own events; see "Pro plan"). 200 `EventInsights`; 404 first, then 402 `pro_required`, then 409 `external_ticketing` |
+| `GET /organisers/me/events/{id}/insights` | organiser with Pro (own events; see "Pro plan"). 200 `EventInsights`; 404 first, then 402 `pro_required`, then 409 `external_ticketing`, then 429 |
 | `GET /organisers/me/insights/compare?events=id,id` | as above, for 2 to 5 own events. 200 `EventComparison`; 400 `fieldErrors.events` |
 | `GET` / `POST /admin/organisers/{id}/pro` `{until, reason}` · `POST …/pro/end` `{reason}` | admin. 200 `AdminHostPlan`; 400 `fieldErrors`; 404; giving is 409 unless they're approved; 503 `pro_unavailable` before its migration |
 | `GET /organisers/me/overview` | organiser: own events only. `OrganiserOverview` (this week's tickets, views, new followers; the banner's event; the next two events; drafts count; Performance). `private, no-store`; 60 a minute per account with the other summary read (429 `rate_limited`). See "Organiser dashboard summaries" |

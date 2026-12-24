@@ -20,8 +20,6 @@ export const isLiveStatus = (status: string) => LIVE.has(status);
 export interface HostPlanState {
   access: HostPlan["access"];
   subscription: HostSubscription | null;
-  /** The subscription is still going in Stripe, paid for or not. */
-  live: boolean;
   /** Their customer in Stripe, on the platform's own account. */
   customerId: string | null;
   /** The free access running now. */
@@ -32,6 +30,14 @@ export interface HostPlanState {
 export const planLivemode = (deps: Pick<Deps, "stripeKeyMode">): boolean => deps.stripeKeyMode() !== "test";
 
 const DAY_MS = 24 * 60 * 60_000;
+/**
+ * How long a copy still counts past the day it was good to, while Stripe's
+ * word on what came next (renewed, unpaid, over) is on its way: a cancelled
+ * subscription's last day, and any other's renewal. Later than that the event
+ * was lost; the next checkout or visit to the billing page asks Stripe again.
+ */
+const LATE_END_MS = DAY_MS;
+const LATE_RENEWAL_MS = 3 * DAY_MS;
 const iso = (at: Date | null) => at?.toISOString() ?? null;
 
 interface PlanRow {
@@ -47,17 +53,23 @@ interface PlanRow {
 }
 
 /** The subscription as the API tells it. */
-function subscriptionOf(row: PlanRow): HostSubscription | null {
+function subscriptionOf(row: PlanRow, now: number): HostSubscription | null {
   const date = (value: Date | string | null) => (value === null ? null : new Date(value));
   const endsAt = date(row.ends_at);
   switch (row.status) {
     case null:
       return null;
     case "active":
-    case "trialing":
+    case "trialing": {
+      const renewsAt = date(row.current_period_end);
+      const goodTo = endsAt ?? renewsAt;
+      if (goodTo && goodTo.getTime() + (endsAt ? LATE_END_MS : LATE_RENEWAL_MS) <= now) {
+        return { state: "ended", renewsAt: null, endsAt: iso(goodTo) };
+      }
       return endsAt
         ? { state: "cancelling", renewsAt: null, endsAt: iso(endsAt) }
-        : { state: "active", renewsAt: iso(date(row.current_period_end)), endsAt: null };
+        : { state: "active", renewsAt: iso(renewsAt), endsAt: null };
+    }
     case "past_due": {
       const grace = new Date(date(row.past_due_since)!.getTime() + PRO_GRACE_DAYS * DAY_MS);
       // One that was cancelled as well still ends when it was going to.
@@ -76,7 +88,7 @@ function subscriptionOf(row: PlanRow): HostSubscription | null {
 /** Pro from the subscription alone, or null. */
 function subscriptionAccess(subscription: HostSubscription | null, now: number): HostPlan["access"] {
   switch (subscription?.state) {
-    // Stripe says when it's over (its status changes), so a late event never cuts off a host who has paid.
+    // Stripe says when it's over (its status changes), so an event that's a little late never cuts off a host who has paid.
     case "active":
     case "cancelling":
       return { source: "subscription", until: subscription.endsAt };
@@ -89,7 +101,7 @@ function subscriptionAccess(subscription: HostSubscription | null, now: number):
   }
 }
 
-const FREE: HostPlanState = { access: null, subscription: null, live: false, customerId: null, comp: null };
+const FREE: HostPlanState = { access: null, subscription: null, customerId: null, comp: null };
 
 /** The organiser's plan now. Everyone is on Free before the migration is applied. */
 export async function getHostPlan(db: Db, organiserId: string, livemode: boolean, now = Date.now()): Promise<HostPlanState> {
@@ -108,7 +120,7 @@ export async function getHostPlan(db: Db, organiserId: string, livemode: boolean
     throw err;
   }
   if (!row) return FREE;
-  const subscription = subscriptionOf(row);
+  const subscription = subscriptionOf(row, now);
   const comp = row.comp_ends_at
     ? {
         until: row.comp_until!,
@@ -127,7 +139,6 @@ export async function getHostPlan(db: Db, organiserId: string, livemode: boolean
   return {
     access: lasts(free) > lasts(paid) ? free : paid,
     subscription,
-    live: row.status !== null && isLiveStatus(row.status),
     customerId: row.customer_id,
     comp,
   };

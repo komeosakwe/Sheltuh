@@ -196,6 +196,9 @@ export function createFakeStripe() {
   const customers = new Map<string, { id: string; deleted?: true; params?: unknown }>();
   const customersByKey = new Map<string, string>();
   const subscriptions: FakeSubscription[] = [];
+  // What Stripe answers about a customer that isn't there; one that was deleted can still be retrieved, as `deleted`.
+  const noSuchCustomer = () =>
+    new Stripe.errors.StripeInvalidRequestError({ message: "No such customer", type: "invalid_request_error", code: "resource_missing", statusCode: 404 });
   return {
     /** Every subscription Stripe has, on any customer: a test changes them, then sends an event. */
     planSubscriptions: subscriptions,
@@ -210,9 +213,7 @@ export function createFakeStripe() {
       }),
       retrieve: vi.fn(async (...args: [id: string, params?: unknown, options?: unknown]) => {
         const customer = customers.get(args[0]);
-        if (!customer) {
-          throw new Stripe.errors.StripeInvalidRequestError({ message: "No such customer", type: "invalid_request_error", code: "resource_missing", statusCode: 404 });
-        }
+        if (!customer) throw noSuchCustomer();
         return { ...customer, object: "customer" };
       }),
     },
@@ -220,6 +221,7 @@ export function createFakeStripe() {
       // Stripe's list: the customer's, newest first; `status: "all"` includes the cancelled ones.
       list: vi.fn(async (params: { customer: string; status?: string }, ...options: unknown[]) => {
         void options;
+        if (customers.get(params.customer)?.deleted) throw noSuchCustomer();
         return {
           object: "list",
           has_more: false,
@@ -245,6 +247,7 @@ export function createFakeStripe() {
       sessions: {
         create: vi.fn(async (params: { customer: string; return_url: string }, ...options: unknown[]) => {
           void options;
+          if (customers.get(params.customer)?.deleted) throw noSuchCustomer();
           return { id: "bps_test_1", object: "billing_portal.session", url: `https://billing.stripe.test/${params.customer}` };
         }),
       },

@@ -262,6 +262,12 @@ function subscribe(customer: string, overrides: Partial<FakeSubscription> = {}):
 }
 
 /** An event as Stripe sends it, carrying the subscription as it was when it happened. */
+/** The checkout pages the host's customer has open in Stripe. */
+function openPages(...pages: { id: string; url: string; metadata: Record<string, string> }[]) {
+  api.stripe.checkout.sessions.list.mockResolvedValue({ data: pages.map((page) => ({ mode: "subscription", expires_at: now() + 3000, ...page })) });
+}
+const closed = () => api.stripe.checkout.sessions.expire.mock.calls.map(([id]) => id);
+
 const send = (type: "created" | "updated" | "deleted", object: FakeSubscription, id = `evt_sub_${type}`) =>
   api.send(stripeWebhook, stripeWebhookRequest({ id, type: `customer.subscription.${type}`, data: { object } }));
 
@@ -298,14 +304,81 @@ describe("subscribing", () => {
     expect(new Set(keys.map((k: string) => k.replace(/-\d+$/, ""))).size).toBe(1);
 
     api.stripe.checkout.sessions.create.mockClear();
-    api.stripe.checkout.sessions.list.mockResolvedValue({
-      data: [
-        { mode: "subscription", url: "https://checkout.stripe.test/old-price", metadata: { priceId: "price_old" }, expires_at: now() + DAY },
-        { mode: "subscription", url: "https://checkout.stripe.test/open", metadata: { priceId: PRICE }, expires_at: now() + DAY },
-      ],
-    });
+    openPages(
+      { id: "cs_old_price", url: "https://checkout.stripe.test/old-price", metadata: { priceId: "price_old" } },
+      { id: "cs_open", url: "https://checkout.stripe.test/open", metadata: { priceId: PRICE } },
+    );
     expect((await checkout()).body.url).toBe("https://checkout.stripe.test/open");
     expect(api.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    // The one at another price can't be paid any more.
+    expect(closed()).toEqual(["cs_old_price"]);
+  });
+
+  it("a page closes within the hour, and says A$; two clicks in a minute ask Stripe for exactly the same", async () => {
+    sellPro();
+    vi.useFakeTimers({ now: Date.parse("2027-02-01T03:00:05Z"), toFake: ["Date"] });
+    try {
+      await checkout();
+      vi.setSystemTime(Date.parse("2027-02-01T03:00:55Z"));
+      await checkout();
+    } finally {
+      vi.useRealTimers();
+    }
+    const [first, second] = api.stripe.checkout.sessions.create.mock.calls;
+    expect(first[0]).toMatchObject({ currency: "aud", expires_at: Date.parse("2027-02-01T04:00:00Z") / 1000 });
+    expect(second).toEqual(first);
+  });
+
+  it("free access and suspension close the pages that were open", async () => {
+    await customerOf();
+    openPages({ id: "cs_open", url: "https://checkout.stripe.test/open", metadata: { priceId: PRICE } });
+    await give({ until: inDays(30), reason: "Trial host" });
+    expect(closed()).toEqual([]);
+    await api.runDeferred();
+    expect(closed()).toEqual(["cs_open"]);
+
+    await end({ reason: "Over" });
+    // Stripe refusing to close one (it was just paid) changes nothing for the admin.
+    const { default: Stripe } = await import("stripe");
+    api.stripe.checkout.sessions.expire.mockRejectedValueOnce(
+      new Stripe.errors.StripeInvalidRequestError({ message: "Not open", type: "invalid_request_error" }),
+    );
+    const params = { organiserId: host.organiserId };
+    expect((await api.call(adminSuspendOrganiser, { token: admin.token, params, body: { reason: "Broke the rules" } })).status).toBe(200);
+    await api.runDeferred();
+    expect(closed()).toEqual(["cs_open", "cs_open"]);
+  });
+
+  it("asks Stripe nothing when a host who never went to checkout is suspended or given free access", async () => {
+    await give({ until: inDays(30), reason: "Trial host" });
+    await api.call(adminSuspendOrganiser, { token: admin.token, params: { organiserId: host.organiserId }, body: { reason: "Broke the rules" } });
+    await api.runDeferred();
+    expect(api.stripe.checkout.sessions.list).not.toHaveBeenCalled();
+  });
+
+  it("free access given while the page was being made: the page is closed and not handed over", async () => {
+    sellPro();
+    api.stripe.checkout.sessions.create.mockImplementationOnce(async () => {
+      await give({ until: inDays(30), reason: "Trial host" });
+      openPages({ id: "cs_late", url: "https://checkout.stripe.test/late", metadata: { priceId: PRICE } });
+      return { id: "cs_late", url: "https://checkout.stripe.test/late" };
+    });
+    const res = await checkout();
+    expect([res.status, res.body.code]).toEqual([409, "has_free_access"]);
+    expect(closed()).toEqual(["cs_late"]);
+  });
+
+  it("a host who changed their name or email since isn't stuck on the same customer request", async () => {
+    sellPro();
+    const { default: Stripe } = await import("stripe");
+    // Made in Stripe, but the answer was lost.
+    api.stripe.customers.create.mockRejectedValueOnce(new Stripe.errors.StripeConnectionError({ message: "lost" }));
+    expect((await checkout()).status).toBe(502);
+    await api.db.query(`update public.organisers set display_name = 'New name' where id = $1`, [host.organiserId]);
+    expect((await checkout()).status).toBe(200);
+    const [first, second] = api.stripe.customers.create.mock.calls.map(([params, options]) => ({ name: params.name, key: options?.idempotencyKey }));
+    expect(second.name).toBe("New name");
+    expect(second.key).not.toBe(first.key);
   });
 
   it("never sells at a price other than the one shown", async () => {
@@ -477,6 +550,100 @@ describe("Stripe's events", () => {
       expect((await send("updated", subscription)).status).toBe(200);
       expect([status, (await plan()).plan]).toEqual([status, expected]);
     }
+  });
+
+  describe("that never came", () => {
+    const age = (sql: string) => api.db.query(`update private.host_plans set ${sql}`);
+
+    it("a cancelled subscription ends by itself a day after its last", async () => {
+      const customer = await customerOf();
+      await send("updated", subscribe(customer, { cancel_at_period_end: true }));
+      await age("ends_at = now() - interval '23 hours'");
+      expect(await plan()).toMatchObject({ plan: "pro", subscription: { state: "cancelling" }, billing: { available: false } });
+      await age("ends_at = now() - interval '25 hours'");
+      expect(await plan()).toMatchObject({ plan: "free", subscription: { state: "ended" }, billing: { available: true, canManage: true } });
+      expect((await insights()).status).toBe(402);
+    });
+
+    it("an active one counts for 3 days past its renewal", async () => {
+      const customer = await customerOf();
+      await send("updated", subscribe(customer));
+      await age("current_period_end = now() - interval '71 hours'");
+      expect((await plan()).plan).toBe("pro");
+      await age("current_period_end = now() - interval '73 hours'");
+      expect(await plan()).toMatchObject({ plan: "free", subscription: { state: "ended" }, billing: { available: true } });
+      // It had renewed: asking for a new one finds that out, and gives Pro back.
+      const res = await checkout();
+      expect([res.status, res.body.code]).toEqual([409, "already_subscribed"]);
+      expect(await plan()).toMatchObject({ plan: "pro", subscription: { state: "active" }, billing: { available: false } });
+    });
+
+    it("whatever the copy says, one that's over in Stripe doesn't stop a new one", async () => {
+      const customer = await customerOf();
+      const subscription = subscribe(customer);
+      for (const status of ["active", "past_due", "unpaid", "paused"]) {
+        subscription.status = status;
+        await send("updated", subscription);
+        if (status === "past_due") await age("past_due_since = now() - interval '15 days'");
+        Object.assign(subscription, { status: "canceled", ended_at: now() });
+        if (status !== "active") expect([status, (await plan()).billing.available]).toEqual([status, true]);
+        expect([status, (await checkout()).status]).toEqual([status, 200]);
+        expect((await plan()).subscription).toMatchObject({ state: "ended" });
+        subscription.ended_at = null;
+      }
+    });
+
+    it("one still unpaid in Stripe isn't doubled: the host is sent to fix their card", async () => {
+      const customer = await customerOf();
+      await send("updated", subscribe(customer, { status: "unpaid" }));
+      const res = await checkout();
+      expect([res.status, res.body.code]).toEqual([409, "already_subscribed"]);
+      expect(res.body.error).toContain("Update your card");
+      expect(api.stripe.checkout.sessions.create).toHaveBeenCalledTimes(1);
+    });
+
+    it("opening the billing page puts the copy right, and works when it can't be", async () => {
+      const customer = await customerOf();
+      const subscription = subscribe(customer);
+      await send("updated", subscription);
+      Object.assign(subscription, { status: "canceled", ended_at: now() });
+      const portal = () => api.call(openBillingPortal, { token: host.token, method: "POST" });
+      api.stripe.subscriptions.list.mockRejectedValueOnce(new Error("Stripe is down"));
+      expect((await portal()).status).toBe(200);
+      expect((await plan()).plan).toBe("pro");
+      expect((await portal()).status).toBe(200);
+      expect((await plan()).plan).toBe("free");
+    });
+  });
+
+  it("a customer deleted in Stripe has no subscription, and can start again as a new one", async () => {
+    const customer = await customerOf();
+    const subscription = subscribe(customer);
+    await send("created", subscription);
+    api.stripe.planCustomers.set(customer, { id: customer, deleted: true });
+    expect((await send("deleted", { ...subscription, status: "canceled" })).status).toBe(200);
+    expect(await plan()).toMatchObject({ plan: "free", subscription: null, billing: { available: true, canManage: false } });
+    const portal = await api.call(openBillingPortal, { token: host.token, method: "POST" });
+    expect([portal.status, portal.body.code]).toEqual([404, "no_billing_account"]);
+
+    expect((await checkout()).status).toBe(200);
+    const [row] = await api.db.query<{ id: string }>(`select stripe_customer_id as id from private.host_plans`);
+    expect(row.id).not.toBe(customer);
+    await send("created", subscribe(row.id));
+    expect((await plan()).plan).toBe("pro");
+    // A last word about the old customer changes nothing.
+    expect((await send("deleted", subscription)).status).toBe(200);
+    expect((await plan()).plan).toBe("pro");
+  });
+
+  it("any other error about the customer isn't taken for that", async () => {
+    const customer = await customerOf();
+    const subscription = subscribe(customer);
+    await send("created", subscription);
+    const { default: Stripe } = await import("stripe");
+    api.stripe.subscriptions.list.mockRejectedValueOnce(new Stripe.errors.StripeConnectionError({ message: "down" }));
+    expect((await send("updated", subscription)).status).toBe(500);
+    expect((await plan()).plan).toBe("pro");
   });
 
   it("a failure to read Stripe is a 500, so the event comes again", async () => {

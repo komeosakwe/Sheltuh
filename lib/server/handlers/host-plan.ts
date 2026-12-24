@@ -7,7 +7,7 @@ import { getHostPlan, hostPlansMissing, planLivemode, type HostPlanState } from 
 import { HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { parseMessageText } from "../message-input";
 import { isUuid } from "../pagination";
-import { alreadySubscribed, billingPortalUrl, proCheckoutUrl } from "../pro-billing";
+import { billingPortalUrl, closeProCheckouts, proCheckoutUrl } from "../pro-billing";
 import type { Handler } from "../route";
 import type { OrganiserRecord } from "../types";
 import { fail } from "../validation";
@@ -33,7 +33,7 @@ function toHostPlan(deps: Deps, organiser: OrganiserRecord, state: HostPlanState
     access: state.access,
     subscription: state.subscription,
     billing: {
-      available: deps.proBilling() !== undefined && organiser.status === "approved" && !state.live && !state.comp,
+      available: deps.proBilling() !== undefined && organiser.status === "approved" && !state.access,
       canManage: state.subscription !== null,
       priceCents: PRO_PRICE_CENTS,
     },
@@ -63,6 +63,12 @@ async function takeBillingTurn(deps: Deps, userId: string): Promise<void> {
   });
 }
 
+async function refuseIfFree(deps: Deps, organiserId: string): Promise<HostPlanState> {
+  const state = await getHostPlan(deps.db, organiserId, planLivemode(deps));
+  if (!state.comp) return state;
+  throw new HttpError(409, "You have Pro free right now. You can subscribe once that ends.", undefined, { code: "has_free_access" });
+}
+
 /**
  * POST /api/organisers/me/plan/checkout: 200 ProBillingLink, Stripe's page to
  * subscribe on. Nothing is decided here: Pro starts when Stripe says the
@@ -75,14 +81,22 @@ export const startProCheckout: Handler = async (req, _params, deps) => {
   const billing = deps.proBilling();
   if (!billing) throw new HttpError(404, "Pro isn't on sale yet.", undefined, { code: "billing_off" });
   const organiser = await requireApprovedOrganiser(deps.db, caller);
-  const state = await getHostPlan(deps.db, organiser.organiserId, planLivemode(deps));
-  if (state.live) throw alreadySubscribed();
-  if (state.comp) {
-    throw new HttpError(409, "You have Pro free right now. You can subscribe once that ends.", undefined, { code: "has_free_access" });
-  }
+  const { customerId } = await refuseIfFree(deps, organiser.organiserId);
   await takeBillingTurn(deps, caller.userId);
-  return okPrivate({ url: await proCheckoutUrl(deps, billing.priceId, organiser, state.customerId) } satisfies ProBillingLink);
+  const url = await proCheckoutUrl(deps, billing.priceId, organiser, customerId);
+  // An admin may have given Pro free, or suspended them, meanwhile: closing the open pages then came too early for this one.
+  try {
+    await requireApprovedOrganiser(deps.db, caller);
+    await refuseIfFree(deps, organiser.organiserId);
+  } catch (err) {
+    await closeProCheckouts(deps, organiser.organiserId);
+    throw err;
+  }
+  return okPrivate({ url } satisfies ProBillingLink);
 };
+
+const nothingToManage = () =>
+  new HttpError(404, "You don't have a subscription to manage.", undefined, { code: "no_billing_account" });
 
 /**
  * POST /api/organisers/me/plan/portal: 200 ProBillingLink, Stripe's page to
@@ -95,9 +109,11 @@ export const openBillingPortal: Handler = async (req, _params, deps) => {
   const caller = await requireCaller(req, deps.verifyAccessToken);
   const organiser = await findOrganiserByOwner(deps.db, caller.userId);
   const customerId = organiser && (await getHostPlan(deps.db, organiser.organiserId, planLivemode(deps))).customerId;
-  if (!customerId) throw new HttpError(404, "You don't have a subscription to manage.", undefined, { code: "no_billing_account" });
+  if (!customerId) throw nothingToManage();
   await takeBillingTurn(deps, caller.userId);
-  return okPrivate({ url: await billingPortalUrl(deps, customerId) } satisfies ProBillingLink);
+  const url = await billingPortalUrl(deps, customerId);
+  if (!url) throw nothingToManage();
+  return okPrivate({ url } satisfies ProBillingLink);
 };
 
 // ---------------------------------------------------------------------------
@@ -164,6 +180,8 @@ export const adminGiveFreePro: Handler<{ organiserId: string }> = async (req, { 
   ]);
   if (result === "not_found") throw new HttpError(404, ORGANISER_NOT_FOUND);
   if (result === "not_approved") throw new HttpError(409, "Only an approved organiser can be given Pro.");
+  // Nobody pays for what they now have free.
+  deps.defer(() => closeProCheckouts(deps, organiserId));
   return okPrivate(await adminHostPlan(deps, organiserId));
 };
 

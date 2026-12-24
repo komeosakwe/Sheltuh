@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import type Stripe from "stripe";
 import { PRO_PRICE_CENTS } from "@/lib/plans";
 import { SESSION_PAYMENT_OPTIONS, STRIPE_SESSION_REQUEST, stripeErrorLabel } from "./checkout-attempts";
 import type { Deps } from "./deps";
-import { copyOfSubscription, hostPlansMissing, isLiveStatus, planLivemode, type SubscriptionCopy } from "./host-plan";
+import { copyOfSubscription, getHostPlan, hostPlansMissing, isLiveStatus, planLivemode, type SubscriptionCopy } from "./host-plan";
 import { HttpError } from "./http";
 import { raiseOpsNotice } from "./ops-notice";
 import type { OrganiserRecord } from "./types";
@@ -21,6 +22,8 @@ export const HOST_PLAN_PURPOSE = "host_plan";
 /** Where Stripe sends the host back to. */
 const PRO_PAGE = "/dashboard/pro";
 
+/** How long a checkout page stays open (Stripe takes 30 minutes to 24 hours). */
+const CHECKOUT_MINUTES = 60;
 /** A checkout page is offered again only with at least this long left. */
 const REUSE_MIN_SECONDS = 5 * 60;
 
@@ -50,13 +53,23 @@ function decidingSubscription(subscriptions: Stripe.Subscription[]): Stripe.Subs
   return [...subscriptions].sort((a, b) => rank(a.status) - rank(b.status) || b.created - a.created)[0];
 }
 
+async function subscriptionsOf(deps: Deps, customer: string): Promise<Stripe.Subscription[]> {
+  try {
+    return (await deps.stripe().subscriptions.list({ customer, status: "all", limit: 100 }, STRIPE_SESSION_REQUEST)).data;
+  } catch (err) {
+    if (isMissingInStripe(err)) return [];
+    throw err;
+  }
+}
+
 /**
  * Copies the customer's subscription from Stripe as it is now, and returns
  * it (null: none). Safe to repeat and in any order: each read takes the row's
  * next number before asking Stripe, and is saved only if no later one was. A
  * change sends an event after it, whose own read is then later than every
- * read that missed it. Throws Stripe's error as is. Undefined when no host
- * has that customer.
+ * read that missed it. A customer deleted in Stripe has none (deleting one
+ * ends its subscriptions). Throws any other error of Stripe's as is.
+ * Undefined when no host has that customer.
  */
 export async function syncHostPlan(deps: Deps, customerId: string): Promise<SubscriptionCopy | null | undefined> {
   const livemode = planLivemode(deps);
@@ -68,7 +81,7 @@ export async function syncHostPlan(deps: Deps, customerId: string): Promise<Subs
   );
   if (!turn) return undefined;
 
-  const { data } = await deps.stripe().subscriptions.list({ customer: customerId, status: "all", limit: 100 }, STRIPE_SESSION_REQUEST);
+  const data = await subscriptionsOf(deps, customerId);
   const deciding = decidingSubscription(data);
   const copy = deciding ? copyOfSubscription(deciding) : null;
   await deps.db.query(
@@ -163,18 +176,18 @@ async function ensureCustomer(deps: Deps, organiser: OrganiserRecord, recorded: 
     if (!gone) return recorded;
   }
   const livemode = planLivemode(deps);
+  const customer = {
+    name: organiser.displayName,
+    email: organiser.contactEmail,
+    metadata: { purpose: HOST_PLAN_PURPOSE, organiserId: organiser.organiserId },
+  };
+  // Stripe refuses a key used again with other details, so a host who has changed theirs since gets another key.
+  const details = createHash("sha256").update(JSON.stringify([customer.name, customer.email])).digest("hex").slice(0, 16);
   const made = await askStripe("make a host's customer", () =>
-    deps.stripe().customers.create(
-      {
-        name: organiser.displayName,
-        email: organiser.contactEmail,
-        metadata: { purpose: HOST_PLAN_PURPOSE, organiserId: organiser.organiserId },
-      },
-      {
-        idempotencyKey: `pro-customer-${livemode ? "live" : "test"}-${organiser.organiserId}-${recorded ?? "first"}`,
-        ...STRIPE_SESSION_REQUEST,
-      },
-    ),
+    deps.stripe().customers.create(customer, {
+      idempotencyKey: `pro-customer-${livemode ? "live" : "test"}-${organiser.organiserId}-${recorded ?? "first"}-${details}`,
+      ...STRIPE_SESSION_REQUEST,
+    }),
   );
   try {
     // Only over the one it replaces: another request may have been first.
@@ -211,57 +224,121 @@ async function checkPrice(deps: Deps, priceId: string): Promise<void> {
   }
 }
 
+const openCheckouts = async (deps: Deps, customer: string) =>
+  (await deps.stripe().checkout.sessions.list({ customer, status: "open", limit: 100 }, STRIPE_SESSION_REQUEST)).data.filter(
+    (session) => session.mode === "subscription",
+  );
+
+/** Closes checkout pages. One that can't be (just paid, say) is logged and left: they close by themselves within the hour. */
+async function closeCheckouts(deps: Deps, sessions: Stripe.Checkout.Session[]): Promise<void> {
+  for (const { id } of sessions) {
+    try {
+      await deps.stripe().checkout.sessions.expire(id, {}, STRIPE_SESSION_REQUEST);
+    } catch (err) {
+      if (!isStripeError(err)) throw err;
+      console.warn(`Pro billing: a checkout page couldn't be closed (${stripeErrorLabel(err)}).`);
+    }
+  }
+}
+
+/**
+ * Closes the checkout pages a host has open, once they shouldn't pay any
+ * more: they were given Pro free, or suspended. For Deps.defer: never throws,
+ * and asks Stripe only about a host who has been to checkout.
+ */
+export async function closeProCheckouts(deps: Deps, organiserId: string): Promise<void> {
+  try {
+    const { customerId } = await getHostPlan(deps.db, organiserId, planLivemode(deps));
+    if (customerId) await closeCheckouts(deps, await openCheckouts(deps, customerId));
+  } catch (err) {
+    console.warn(`Pro billing: a host's checkout pages couldn't be closed (${stripeErrorLabel(err)}).`);
+  }
+}
+
 /**
  * The page on Stripe where the host subscribes. Never a second subscription:
- * the customer's own are read from Stripe first (409 `already_subscribed`), a
- * page still open is given again, and two requests at once get one page (the
- * idempotency key, good for the minute).
+ * the customer's own are read from Stripe first (409 `already_subscribed`;
+ * the copy kept here isn't enough to refuse on, an event may have been lost),
+ * a page still open is given again, and two requests at once get one page (the
+ * idempotency key, good for the minute). Pages at another price are closed.
  */
 export async function proCheckoutUrl(deps: Deps, priceId: string, organiser: OrganiserRecord, recorded: string | null): Promise<string> {
+  const refuseASecond = async (customer: string) => {
+    const current = await askStripe("read a host's subscription", () => syncHostPlan(deps, customer));
+    if (current && isLiveStatus(current.status)) throw alreadySubscribed(current.status);
+  };
+  if (recorded) await refuseASecond(recorded);
   await checkPrice(deps, priceId);
   const customer = await ensureCustomer(deps, organiser, recorded);
-  const current = await askStripe("read a host's subscription", () => syncHostPlan(deps, customer));
-  if (current && isLiveStatus(current.status)) throw alreadySubscribed();
+  if (customer !== recorded) await refuseASecond(customer);
 
-  const { sessions } = deps.stripe().checkout;
-  const { data: open } = await askStripe("list a host's checkouts", () =>
-    sessions.list({ customer, status: "open", limit: 10 }, STRIPE_SESSION_REQUEST),
+  const open = await askStripe("list a host's checkouts", () => openCheckouts(deps, customer));
+  await closeCheckouts(
+    deps,
+    open.filter((s) => s.metadata?.priceId !== priceId),
   );
-  const usable = open.find(
-    (s) => s.mode === "subscription" && s.url && s.metadata?.priceId === priceId && s.expires_at - Date.now() / 1000 > REUSE_MIN_SECONDS,
-  );
+  const usable = open.find((s) => s.url && s.metadata?.priceId === priceId && s.expires_at - Date.now() / 1000 > REUSE_MIN_SECONDS);
   if (usable?.url) return usable.url;
 
   const metadata = { purpose: HOST_PLAN_PURPOSE, organiserId: organiser.organiserId, priceId };
+  // The same for every request in the minute, as the idempotency key is: Stripe refuses a key with other details.
+  const minute = Math.floor(Date.now() / 60_000);
   const made = await askStripe("make a host's checkout", () =>
-    sessions.create(
+    deps.stripe().checkout.sessions.create(
       {
         mode: "subscription",
         customer,
+        // As checkPrice found it: never shown or charged in another currency.
+        currency: "aud",
         line_items: [{ price: priceId, quantity: 1 }],
         // Cards (and the wallets that hold them): paid or not at once.
         payment_method_types: ["card"],
         success_url: `${deps.siteUrl()}${PRO_PAGE}?checkout=done`,
         cancel_url: `${deps.siteUrl()}${PRO_PAGE}?checkout=cancelled`,
+        expires_at: (minute + CHECKOUT_MINUTES) * 60,
         metadata,
         subscription_data: { metadata },
         ...SESSION_PAYMENT_OPTIONS,
       },
-      { idempotencyKey: `pro-checkout-${customer}-${priceId}-${Math.floor(Date.now() / 60_000)}`, ...STRIPE_SESSION_REQUEST },
+      { idempotencyKey: `pro-checkout-${customer}-${priceId}-${minute}`, ...STRIPE_SESSION_REQUEST },
     ),
   );
   if (!made.url) throw billingUnavailable(502);
   return made.url;
 }
 
-export function alreadySubscribed(): HttpError {
-  return new HttpError(409, "You already have a Pro subscription.", undefined, { code: "already_subscribed" });
+/** 409: they have one going, by Stripe's word just now, paid up or not. */
+function alreadySubscribed(status: string): HttpError {
+  const paid = status === "active" || status === "trialing";
+  return new HttpError(
+    409,
+    paid ? "You already have a Pro subscription." : "Your Pro subscription has a payment that didn't go through. Update your card on the billing page.",
+    undefined,
+    { code: "already_subscribed" },
+  );
 }
 
-/** Stripe's page for the host's card, invoices and cancelling. */
-export async function billingPortalUrl(deps: Deps, customerId: string): Promise<string> {
-  const session = await askStripe("open the billing page", () =>
-    deps.stripe().billingPortal.sessions.create({ customer: customerId, return_url: `${deps.siteUrl()}${PRO_PAGE}` }, STRIPE_SESSION_REQUEST),
-  );
-  return session.url;
+/**
+ * Stripe's page for the host's card, invoices and cancelling. The copy is read
+ * again on the way, so one that missed an event is put right; failing to
+ * never keeps a host from cancelling. Null when Stripe has no such customer
+ * any more: there's nothing left to manage.
+ */
+export async function billingPortalUrl(deps: Deps, customerId: string): Promise<string | null> {
+  try {
+    await syncHostPlan(deps, customerId);
+  } catch (err) {
+    console.warn(`Pro billing: a host's subscription couldn't be read again (${stripeErrorLabel(err)}).`);
+  }
+  return askStripe("open the billing page", async () => {
+    try {
+      const session = await deps
+        .stripe()
+        .billingPortal.sessions.create({ customer: customerId, return_url: `${deps.siteUrl()}${PRO_PAGE}` }, STRIPE_SESSION_REQUEST);
+      return session.url;
+    } catch (err) {
+      if (isMissingInStripe(err)) return null;
+      throw err;
+    }
+  });
 }
