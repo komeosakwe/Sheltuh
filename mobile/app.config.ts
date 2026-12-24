@@ -5,6 +5,7 @@ import {
   applePayMerchantIdProblem,
   googleIosUrlScheme,
   googleProjectNumber,
+  metaAppIdProblem,
   parseApiOrigin,
   parseSupabaseUrl,
   publishableKeyProblem,
@@ -20,6 +21,7 @@ import SECRET_PATTERN_LIST from "./scripts/secret-patterns.json";
  * EXPO_PUBLIC_AUTH_PROVIDERS, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID and EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID (with, in the
  * development environment only, GOOGLE_PRODUCTION_WEB_CLIENT_ID: see googleProjectProblem); for the checkout's
  * card fields and wallets, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY and EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID (both optional);
+ * for sharing straight to an Instagram story, EXPO_PUBLIC_META_APP_ID (optional);
  * and, for the Android map, GOOGLE_MAPS_ANDROID_API_KEY (a production build for Android needs it: androidMapsKey).
  * Every EXPO_PUBLIC_ value is baked into the JavaScript bundle, so none may be a secret.
  */
@@ -138,6 +140,8 @@ export function assertReleaseEnv(env: Env): void {
   if (merchantProblem) throw new Error(merchantProblem);
   const stripeKeyProblem = stripePublishableKeyProblem(env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY, production);
   if (stripeKeyProblem) throw new Error(stripeKeyProblem);
+  const metaProblem = metaAppIdProblem(env.EXPO_PUBLIC_META_APP_ID);
+  if (metaProblem) throw new Error(metaProblem);
   const mapsKeyProblem = androidMapsKeyProblem(env);
   if (mapsKeyProblem) throw new Error(mapsKeyProblem);
   if (production && parseApiOrigin(env.EXPO_PUBLIC_API_ORIGIN, false) !== PRODUCTION_API_ORIGIN) {
@@ -315,6 +319,12 @@ export const INTENT_FILTERS = [
   },
 ] satisfies NonNullable<NonNullable<ExpoConfig["android"]>["intentFilters"]>;
 
+/**
+ * The only other app iOS lets this one ask about: Instagram's story composer (modules/instagram-stories). Android's
+ * half is that module's own manifest.
+ */
+export const QUERIES_SCHEMES = ["instagram-stories"];
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   assertReleaseEnv(process.env);
   const development = isDevelopmentBuild(process.env);
@@ -334,6 +344,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       bundleIdentifier: id,
       supportsTablet: false,
       config: { usesNonExemptEncryption: false },
+      infoPlist: { LSApplicationQueriesSchemes: QUERIES_SCHEMES },
       // The checkout's name is declared for every build, which covers Google sign-in's name too (its ID token carries it).
       privacyManifests: PRIVACY_MANIFEST,
       // Store and preview builds only: the site lists only the store id, so a development build never claims links.

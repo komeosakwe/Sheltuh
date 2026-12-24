@@ -1,4 +1,5 @@
-import { act, configure, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
+import { act, configure, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react-native";
+import * as Clipboard from "expo-clipboard";
 import { File } from "expo-file-system";
 import * as WebBrowser from "expo-web-browser";
 import { useImperativeHandle, type ReactNode, type Ref } from "react";
@@ -14,6 +15,7 @@ import { checkoutPromos, checkoutSelections } from "~/fan/checkout/checkout-stor
 import { FREE_CHECK } from "~/fan/checkout/free-booking";
 import { createLostBookings } from "~/fan/checkout/lost-bookings";
 import { loadStripeModule, type CardFieldInput, type StripeModule } from "~/fan/checkout/stripe-module";
+import { SETTLE_MS, YOURE_IN_MS } from "~/fan/checkout/YoureGoing";
 import { useStripeRedirects } from "~/fan/checkout/stripe-redirect";
 import { seatCheckout } from "~/fan/seats/handoff";
 import type { TicketsCache } from "~/fan/tickets/tickets-cache";
@@ -240,6 +242,13 @@ async function pressOnly(label: string) {
   });
 }
 
+/** From "You’re in." to E5, as a tap does; E5 takes no taps until it has settled. */
+async function toSharing() {
+  await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
+  await press("Continue");
+  await act(async () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS + 50)));
+}
+
 async function press(label: string | RegExp) {
   await fireEvent.press(screen.getByRole("button", { name: label }));
 }
@@ -371,7 +380,7 @@ describe("a seated checkout (the seat picker's Continue) hands how it ended back
     seatCheckout.keep(SEATED.id, { mapVersion: 4, selectedIds: ["B1", "B2"], gaQuantities: {} });
     order.mockResolvedValue({ ...PAID, eventTitle: "Quartet" });
     await payForSeats();
-    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
     expect(seatCheckout.takeReturn(SEATED.id)).toEqual({ kind: "done" });
     expect(seatCheckout.kept(SEATED.id)).toBeUndefined();
   });
@@ -571,7 +580,7 @@ describe("the checkout screen", () => {
     await fillIn();
     await press("Pay A$49.76");
 
-    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy(), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy(), { timeout: 5000 });
     expect(start).toHaveBeenCalledTimes(1);
     expect(start).toHaveBeenCalledWith(mockApi, EVENT.id, {
       lineItems: [{ ticketTypeId: "t1", quantity: 2 }],
@@ -589,6 +598,7 @@ describe("the checkout screen", () => {
     });
     expect(stripe.confirmPlatformPayPayment).not.toHaveBeenCalled();
     expect(order).toHaveBeenCalledWith(mockApi, ORDER_ID);
+    await toSharing();
     expect(screen.getByText("2 tickets are in Tickets. Tell people — that’s how they find the night.")).toBeTruthy();
     // The selection starts again, and the tickets are written to the encrypted cache (with the epoch from the start).
     expect(checkoutSelections.get(EVENT.id)).toBeUndefined();
@@ -615,7 +625,7 @@ describe("the checkout screen", () => {
     expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: false });
     await fillIn();
     await press("Pay A$49.76");
-    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
     // Only the reads of whether it could work (before Pay); never the join.
     expect(mockApi.request).not.toHaveBeenCalledWith(expect.stringContaining("/going/me"), expect.objectContaining({ method: "PUT" }));
   });
@@ -626,6 +636,8 @@ describe("the checkout screen", () => {
     /** The account's Who's Going (GET …/going/me), the public summary (GET …/going), and the join's answer. */
     function answers({ hasProfile = true, closed = false, hidden = false, join }: { hasProfile?: boolean; hidden?: boolean; closed?: boolean; join?: () => unknown } = {}) {
       requests.mockImplementation(async (path: string, options?: { method?: string }) => {
+        if (path === "/profiles/me" && options?.method === "PUT") return { displayName: "Alex Example" };
+        if (path === `/events/${EVENT.id}/interested/me`) return { interested: false, open: true };
         if (path === `/events/${EVENT.id}/going`) return { count: 0, closed, countHidden: !closed };
         if (path === `/events/${EVENT.id}/going/me` && options?.method === "PUT") return join ? join() : { going: true, eligible: true, hasProfile };
         if (path === `/events/${EVENT.id}/going/me`) return { going: false, eligible: false, hasProfile, ...(hidden ? { goingHidden: true } : {}) };
@@ -633,20 +645,33 @@ describe("the checkout screen", () => {
       });
     }
 
-    it("no Who's going profile: off, can't be turned on, says why; Done joins nothing and links to make one", async () => {
+    it("no Who's going profile: off, can't be turned on, says why; then Add yourself, with the name on the order and 18+ never ticked", async () => {
       answers({ hasProfile: false });
       await openWith(EVENT, { t1: 2 });
       await show();
-      await waitFor(() => expect(screen.getByTestId("show-going-reason")).toHaveTextContent("You’ll need a profile first. Make one in Me, under Edit profile."));
+      await waitFor(() => expect(screen.getByTestId("show-going-reason")).toHaveTextContent("You’re not on Who’s going yet. Add yourself once you’ve got your tickets."));
       const toggle = screen.getByRole("switch", { name: "Show me as going" });
       expect(toggle.props.accessibilityState).toMatchObject({ checked: false, disabled: true });
       await fillIn();
       await press("Pay A$49.76");
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
+      await toSharing();
       expect(joined()).toBe(false);
-      await fireEvent.press(screen.getByRole("link", { name: "Set up your profile to appear in Who’s going" }));
-      // Made in the app, on Edit profile.
-      expect(mockRouter.push).toHaveBeenCalledWith("/settings/profile");
+      await fireEvent.press(screen.getByRole("button", { name: "Add yourself to who’s going" }));
+      const form = within(await screen.findByTestId("add-yourself"));
+      expect(form.getByLabelText("Display name").props.value).toBe("Alex Example");
+      expect(form.getByRole("checkbox", { name: "I’m 18 or older" }).props.accessibilityState).toMatchObject({ checked: false });
+      await fireEvent.press(form.getByRole("button", { name: "Show me as going" }));
+      expect(form.getByText("Confirm you’re 18 or older to be shown.")).toBeTruthy();
+      expect(joined()).toBe(false);
+      await fireEvent.press(form.getByRole("checkbox", { name: "I’m 18 or older" }));
+      await fireEvent.press(form.getByRole("button", { name: "Show me as going" }));
+      // Made and joined here: nobody's sent to another screen for it.
+      await waitFor(() => expect(screen.getByTestId("going-added")).toHaveTextContent("You’re on the list."));
+      expect(requests).toHaveBeenCalledWith("/profiles/me", { method: "PUT", body: { displayName: "Alex Example", adultConfirmed: true } });
+      expect(joined()).toBe(true);
+      expect(mockRouter.push).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("add-yourself")).toBeNull();
     });
 
     it("the account's own Show me as going is off (Privacy): starts off, says where to turn it on, and joins nothing", async () => {
@@ -657,8 +682,9 @@ describe("the checkout screen", () => {
       expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: false, disabled: true });
       await fillIn();
       await press("Pay A$49.76");
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
       expect(joined()).toBe(false);
+      await toSharing();
       expect(screen.queryByTestId("going-not-shown")).toBeNull();
     });
 
@@ -670,9 +696,10 @@ describe("the checkout screen", () => {
       expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: false, disabled: true });
       await fillIn();
       await press("Pay A$49.76");
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
       expect(joined()).toBe(false);
-      expect(screen.queryByTestId("going-profile-link")).toBeNull();
+      await toSharing();
+      expect(screen.queryByTestId("going-add-yourself")).toBeNull();
       expect(screen.queryByTestId("going-not-shown")).toBeNull();
     });
 
@@ -685,13 +712,14 @@ describe("the checkout screen", () => {
       expect(screen.queryByTestId("show-going-reason")).toBeNull();
       await fillIn();
       await press("Pay A$49.76");
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
       await waitFor(() => expect(joined()).toBe(true));
-      expect(screen.queryByTestId("going-profile-link")).toBeNull();
+      await toSharing();
+      expect(screen.queryByTestId("going-add-yourself")).toBeNull();
       expect(screen.queryByTestId("going-not-shown")).toBeNull();
     });
 
-    it("the join's 409 (no profile after all): E5 links to make one", async () => {
+    it("the join's 409 (no profile after all): E5 offers Add yourself", async () => {
       answers({
         join: () => {
           throw new ApiError(409, "Create a profile before you show that you're going.");
@@ -702,7 +730,8 @@ describe("the checkout screen", () => {
       await act(async () => undefined);
       await fillIn();
       await press("Pay A$49.76");
-      await waitFor(() => expect(screen.getByTestId("going-profile-link")).toBeTruthy());
+      await toSharing();
+      await waitFor(() => expect(screen.getByTestId("going-add-yourself")).toBeTruthy());
     });
 
     it("any other refusal of the join (a suspended profile's 403): E5 says it didn't work", async () => {
@@ -716,8 +745,9 @@ describe("the checkout screen", () => {
       await act(async () => undefined);
       await fillIn();
       await press("Pay A$49.76");
+      await toSharing();
       await waitFor(() => expect(screen.getByTestId("going-not-shown")).toHaveTextContent("Couldn’t add you to Who’s going. Try again from the event page."));
-      expect(screen.queryByTestId("going-profile-link")).toBeNull();
+      expect(screen.queryByTestId("going-add-yourself")).toBeNull();
     });
   });
 
@@ -745,7 +775,7 @@ describe("the checkout screen", () => {
       expect(screen.getByRole("button", { name: "Pay A$49.76" })).toBeEnabled();
       expect(stripe.confirmPayment).not.toHaveBeenCalled();
       // No second press: the screen reads the payment again after the server's 1 s, then pays.
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy(), { timeout: 4000 });
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy(), { timeout: 4000 });
       expect(start).toHaveBeenCalledTimes(1);
       expect(payment).toHaveBeenCalledTimes(2);
       expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
@@ -800,7 +830,7 @@ describe("the checkout screen", () => {
       expect(payment).toHaveBeenCalledTimes(1);
       expect(stripe.confirmPayment).not.toHaveBeenCalled();
       await press("Keep buying");
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy(), { timeout: 4000 });
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy(), { timeout: 4000 });
       expect(payment).toHaveBeenCalledTimes(2);
       expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
     });
@@ -836,7 +866,7 @@ describe("the checkout screen", () => {
       expect(payment).toHaveBeenCalledTimes(2);
       expect(stripe.confirmPlatformPayPayment).not.toHaveBeenCalled();
       await fireEvent.press(screen.getByTestId("wallet-button"));
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
       expect(stripe.confirmPlatformPayPayment).toHaveBeenCalledTimes(1);
       expect(start).toHaveBeenCalledTimes(1);
     });
@@ -854,10 +884,80 @@ describe("the checkout screen", () => {
     // Paid after all: the read says so, and nothing is confirmed again.
     payment.mockResolvedValueOnce({ status: "done" });
     await press("Pay A$49.76");
-    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
     expect(payment).toHaveBeenCalledTimes(2);
     expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
     expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  describe("You’re in., then sharing (the web's two moments)", () => {
+    const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+    async function paid() {
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
+    }
+
+    it("says what's booked and where the tickets went, then moves on by itself to the card in a story frame", async () => {
+      await paid();
+      expect(screen.getByText(EVENT.title)).toBeTruthy();
+      expect(screen.getByText("Tickets sent to fan@example.com.")).toBeTruthy();
+      expect(screen.queryByTestId("story-frame")).toBeNull();
+      await wait(YOURE_IN_MS + 100);
+      expect(screen.getByRole("header", { name: "Share that you’re going." })).toBeTruthy();
+      expect(screen.queryByTestId("youre-in")).toBeNull();
+      const card = within(screen.getByRole("image", { name: `I’m going to ${EVENT.title}: the story card` }));
+      expect(card.getByTestId("story-card").props.source).toEqual([{ uri: `${siteUrl("")}/events/event-1/story-card?format=story` }]);
+      expect(card.getByText("Your story")).toBeTruthy();
+      expect(card.getByText("AE")).toBeTruthy();
+    });
+
+    it("takes no taps as it changes, so a double tap presses nothing", async () => {
+      await paid();
+      await press("Continue");
+      expect(screen.getByTestId("youre-going").props.pointerEvents).toBe("none");
+      await wait(SETTLE_MS + 50);
+      expect(screen.getByTestId("youre-going").props.pointerEvents).toBe("auto");
+    });
+
+    it("waits for Continue with a screen reader on", async () => {
+      const reader = jest.mocked(AccessibilityInfo.isScreenReaderEnabled).mockResolvedValue(true);
+      try {
+        await paid();
+        await wait(YOURE_IN_MS + 200);
+        expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy();
+        await toSharing();
+        expect(screen.getByRole("header", { name: "Share that you’re going." })).toBeTruthy();
+      } finally {
+        // React Native’s own mock: put back, not restored to nothing.
+        reader.mockResolvedValue(false);
+      }
+    });
+
+    it("copies the event's own link", async () => {
+      const copy = jest.spyOn(Clipboard, "setStringAsync").mockResolvedValue(true);
+      try {
+        await paid();
+        await toSharing();
+        await press("Copy event link");
+        expect(copy).toHaveBeenCalledWith(`${siteUrl("")}/events/event-1`);
+        await waitFor(() => expect(screen.getByText("Link copied.")).toBeTruthy());
+      } finally {
+        copy.mockRestore();
+      }
+    });
+
+    it("an event whose page isn't public has nothing to share: its photo and the tickets", async () => {
+      order.mockResolvedValue({ ...PAID, eventListed: false });
+      await paid();
+      await toSharing();
+      expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "View tickets" })).toBeTruthy();
+      for (const name of ["Share event", "Share to story", "Copy event link", "Add to calendar"]) expect(screen.queryByRole("button", { name })).toBeNull();
+      expect(screen.queryByTestId("story-frame")).toBeNull();
+    });
   });
 
   it("You're going.: Share event, Share to story (the story card, as an image), Add to calendar", async () => {
@@ -867,7 +967,8 @@ describe("the checkout screen", () => {
       await show();
       await fillIn();
       await press("Pay A$49.76");
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
+      await toSharing();
       await press("Share event");
       expect(share).toHaveBeenLastCalledWith(expect.objectContaining({ url: `${siteUrl("")}/events/event-1` }));
       await press("Share to story");
@@ -890,7 +991,7 @@ describe("the checkout screen", () => {
     await show();
     await fillIn();
     await press("Pay A$49.76");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toBeTruthy());
+    await toSharing();
     await press("Close");
     expect(mockRouter.back).toHaveBeenCalledTimes(1);
     expect(mockRouter.push).not.toHaveBeenCalled();
@@ -914,7 +1015,7 @@ describe("the checkout screen", () => {
     expect(payment).toHaveBeenCalledTimes(1);
 
     await press("Pay A$49.76");
-    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
     expect(start).toHaveBeenCalledTimes(1);
     expect(payment).toHaveBeenCalledTimes(2);
     expect(stripe.confirmPayment).toHaveBeenCalledTimes(2);
@@ -1026,7 +1127,7 @@ describe("the checkout screen", () => {
       expect(swallowed).toBe(true);
       expect(mockRouter.back).not.toHaveBeenCalled();
       await act(async () => finish({ url: `/checkout/pay?order=${ORDER_ID}`, orderId: ORDER_ID }));
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
       await act(async () => {
         pressBack();
       });
@@ -1155,7 +1256,7 @@ describe("the checkout screen", () => {
     await press("Pay A$49.76");
     await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent(/You’re offline/));
     await press("Pay A$49.76");
-    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
     expect(start).toHaveBeenCalledTimes(1);
     expect(payment).toHaveBeenCalledTimes(2);
   });
@@ -1231,7 +1332,7 @@ describe("the checkout screen", () => {
       expect(mockPending.remove).not.toHaveBeenCalled();
       answer({});
       await pressing;
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
       expect(mockPending.remove).toHaveBeenCalledWith(ORDER_ID);
     });
 
@@ -1263,7 +1364,7 @@ describe("the checkout screen", () => {
     it("a phone that can't keep it still takes the payment; a free order isn't kept", async () => {
       mockPending.save.mockRejectedValueOnce(new Error("keychain unavailable"));
       await pay();
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
       await screen.unmount();
       mockPending.save.mockClear();
       start.mockResolvedValue({ url: `/checkout/success?session_id=${FREE_ORDER_ID}` });
@@ -1271,7 +1372,7 @@ describe("the checkout screen", () => {
       await show();
       await typeName();
       await press("Get free tickets");
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
       expect(mockPending.save).not.toHaveBeenCalled();
     });
   });
@@ -1325,7 +1426,8 @@ describe("the checkout screen", () => {
     expect(screen.getByRole("link", { name: "Terms of use" })).toBeTruthy();
     await typeName();
     await press("Get free tickets");
-    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
+    await toSharing();
     expect(screen.getByText("1 ticket is in Tickets. Tell people — that’s how they find the night.")).toBeTruthy();
     expect(order).toHaveBeenCalledWith(mockApi, FREE_ORDER_ID);
     expect(loadStripe).not.toHaveBeenCalled();
@@ -1355,7 +1457,8 @@ describe("the checkout screen", () => {
       await show();
       await typeName();
       await press("Get free tickets");
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
+      await toSharing();
       expect(openBrowser).not.toHaveBeenCalled();
       expect(bodies).toEqual([{ lineItems: [{ ticketTypeId: "f1", quantity: 1 }], buyerEmail: "fan@example.com", buyerName: "Alex Example" }]);
       await press(/tickets/i);
@@ -1375,7 +1478,7 @@ describe("the checkout screen", () => {
     await show();
     await typeName();
     await press("Get free tickets");
-    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
     expect(start).toHaveBeenCalledTimes(1);
     expect(order).toHaveBeenCalledTimes(2);
     expect(payment).not.toHaveBeenCalled();
@@ -1434,6 +1537,7 @@ describe("the checkout screen", () => {
       await show();
       await typeName();
     }
+    /** Every look at Tickets runs out, longer than "You’re in." stays: a booking that went through ends on sharing. */
     async function book() {
       await pressOnly("Get free tickets");
       for (let look = 0; look < FREE_CHECK.tries; look += 1) await act(async () => jest.advanceTimersByTime(FREE_CHECK.everyMs));
@@ -1446,7 +1550,7 @@ describe("the checkout screen", () => {
       checkoutSelections.set(FREE_EVENT.id, { f1: 1 });
       await openFree();
       await book();
-      expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
+      expect(screen.getByRole("header", { name: "Share that you’re going." })).toBeTruthy();
       expect(order).toHaveBeenCalledWith(mockApi, booking(2).orderId);
       expect(posts()).toBe(1);
       expect(checkoutSelections.get(FREE_EVENT.id)).toBeUndefined();
@@ -1464,7 +1568,7 @@ describe("the checkout screen", () => {
       await book();
       expect(posts()).toBe(2);
       expect(order).toHaveBeenCalledWith(mockApi, FREE_ORDER_ID);
-      expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
+      expect(screen.getByRole("header", { name: "Share that you’re going." })).toBeTruthy();
     });
 
     const already = (have: number, more: number) => `You already have ${have} ${have === 1 ? "ticket" : "tickets"} for this event. To book ${more} more, press Get free tickets again.`;
@@ -1482,7 +1586,7 @@ describe("the checkout screen", () => {
       expect(disk.size).toBe(1);
       myTickets.mockResolvedValue(page(booking(3)));
       await book();
-      expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
+      expect(screen.getByRole("header", { name: "Share that you’re going." })).toBeTruthy();
       expect(order).toHaveBeenCalledWith(mockApi, booking(3).orderId);
       expect(posts()).toBe(1);
       expect(disk.size).toBe(0);
@@ -1509,7 +1613,7 @@ describe("the checkout screen", () => {
       expect(posts()).toBe(2);
       expect(postCalls()[1]?.[1]?.body).toMatchObject({ lineItems: [{ ticketTypeId: "f1", quantity: 2 }] });
       expect(order).toHaveBeenCalledWith(mockApi, FREE_ORDER_ID);
-      expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
+      expect(screen.getByRole("header", { name: "Share that you’re going." })).toBeTruthy();
     });
 
     it.each([
@@ -1550,7 +1654,7 @@ describe("the checkout screen", () => {
       // Readable again: it's found.
       myTickets.mockResolvedValue(page(booking(3)));
       await book();
-      expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
+      expect(screen.getByRole("header", { name: "Share that you’re going." })).toBeTruthy();
       expect(posts()).toBe(1);
     });
 
@@ -1562,7 +1666,7 @@ describe("the checkout screen", () => {
       await openFree();
       await book();
       expect(posts()).toBe(1);
-      expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
+      expect(screen.getByRole("header", { name: "Share that you’re going." })).toBeTruthy();
     });
 
     it.each([
@@ -1606,7 +1710,7 @@ describe("the checkout screen", () => {
       myTickets.mockResolvedValueOnce(page()).mockResolvedValue(page(booking(2)));
       await openFree();
       await book();
-      expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
+      expect(screen.getByRole("header", { name: "Share that you’re going." })).toBeTruthy();
       expect(posts()).toBe(1);
     });
 
@@ -1766,7 +1870,7 @@ describe("the checkout screen", () => {
       expect(screen.getByText("You’re offline. We’ll keep checking when you’re back.")).toBeTruthy();
       await press("Try again");
       await act(async () => undefined);
-      expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
+      expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy();
     } finally {
       jest.useRealTimers();
     }
@@ -1800,7 +1904,7 @@ describe("the checkout screen", () => {
       expect(screen.getByTestId("wallet-button").props.accessibilityHint).toBe("1/3");
       await typeName();
       await fireEvent.press(screen.getByTestId("wallet-button"));
-      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
       expect(stripe.confirmPlatformPayPayment).toHaveBeenCalledWith(SECRET, {
         applePay: { cartItems: [{ paymentType: "Immediate", label: "Sheltüh", amount: "49.76" }], merchantCountryCode: "AU", currencyCode: "AUD" },
         googlePay: { testEnv: true, merchantName: "Sheltüh", merchantCountryCode: "AU", currencyCode: "AUD" },
@@ -1881,7 +1985,7 @@ describe("the checkout screen", () => {
       answer({});
       await pressing;
     });
-    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
     expect(screen.queryByTestId("bank-check")).toBeNull();
   });
 
@@ -1898,7 +2002,7 @@ describe("the checkout screen", () => {
     expect(stripe.confirmPayment).not.toHaveBeenCalled();
     await fireEvent.changeText(screen.getByTestId("card-field"), A_CARD);
     await press("Pay A$49.76");
-    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
     expect(start).toHaveBeenCalledTimes(1);
     expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
   });
@@ -1910,7 +2014,7 @@ describe("the checkout screen", () => {
     await show();
     await fillIn();
     await press("Pay A$49.76");
-    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
     expect(stripe.initStripe).toHaveBeenNthCalledWith(1, expect.objectContaining({ publishableKey: PK }));
     expect(stripe.initStripe).toHaveBeenNthCalledWith(2, expect.objectContaining({ publishableKey: other }));
     expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);

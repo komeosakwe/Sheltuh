@@ -15,11 +15,11 @@ export function LegalNote({ lead = "By continuing you agree to Sheltüh’s" }: 
         {lead}
       </AppText>
       <View style={styles.links}>
-        <TextLink label="Terms of Use" hint="Opens in your browser" onPress={() => openSitePage(termsUrl())} />
+        <TextLink label="Terms of Use" hint="Opens a web page in the app" onPress={() => openSitePage(termsUrl())} />
         <AppText variant="bodyS" tone="muted">
           and
         </AppText>
-        <TextLink label="Privacy Policy" hint="Opens in your browser" onPress={() => openSitePage(privacyUrl())} />
+        <TextLink label="Privacy Policy" hint="Opens a web page in the app" onPress={() => openSitePage(privacyUrl())} />
       </View>
     </View>
   );
@@ -44,7 +44,7 @@ export function LegalLine({ lead = "By signing up you agree to the" }: { lead?: 
       <Text
         accessibilityRole="link"
         accessibilityLabel="Terms of Use"
-        accessibilityHint="Opens in your browser"
+        accessibilityHint="Opens a web page in the app"
         onPress={() => openSitePage(termsUrl())}
         style={styles.legalLink}
       >
@@ -54,7 +54,7 @@ export function LegalLine({ lead = "By signing up you agree to the" }: { lead?: 
       <Text
         accessibilityRole="link"
         accessibilityLabel="Privacy Policy"
-        accessibilityHint="Opens in your browser"
+        accessibilityHint="Opens a web page in the app"
         onPress={() => openSitePage(privacyUrl())}
         style={styles.legalLink}
       >

@@ -1,14 +1,19 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import * as WebBrowser from "expo-web-browser";
 import { Linking } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import AboutScreen from "~/app/acknowledgements";
 import { siteUrl } from "~/ui/legal";
+
+jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
+const openBrowser = jest.mocked(WebBrowser.openBrowserAsync);
 
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
 }));
 
+beforeEach(() => openBrowser.mockResolvedValue({ type: WebBrowser.WebBrowserResultType?.DISMISS ?? "dismiss" } as WebBrowser.WebBrowserResult));
 afterEach(() => jest.restoreAllMocks());
 
 async function renderAbout() {
@@ -35,13 +40,18 @@ describe("About and legal", () => {
     ["Privacy policy", "/privacy"],
     ["Terms", "/terms"],
     ["Help", "/help"],
-  ])("%s opens %s on the site in the browser", async (name, path) => {
-    const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+  ])("%s opens %s on the site in the in-app browser", async (name, path) => {
+    const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined).mockClear();
     await renderAbout();
     const link = screen.getByRole("link", { name });
-    expect(link.props.accessibilityHint).toBe("Opens in your browser");
+    expect(link.props.accessibilityHint).toBe("Opens a web page in the app");
     await fireEvent.press(link);
-    expect(openURL).toHaveBeenCalledWith(siteUrl(path));
+    expect(openBrowser).toHaveBeenLastCalledWith(siteUrl(path));
+    expect(openURL).not.toHaveBeenCalled();
+    // No in-app browser on the phone: its own.
+    openBrowser.mockRejectedValueOnce(new Error("no browser"));
+    await fireEvent.press(link);
+    await waitFor(() => expect(openURL).toHaveBeenCalledWith(siteUrl(path)));
     // The page on the API's own site (whichever origin this build has), never anywhere else.
     expect(siteUrl(path)).toMatch(new RegExp(`^https://[^/]+${path}$`));
   });

@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View, type TextInstance } from "react-native";
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, View, type PressableInstance, type TextInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePalette } from "~/theme/palette";
 import { radius, space, TARGET_MIN } from "~/theme/tokens";
@@ -11,13 +11,38 @@ import { Icon, type IconName } from "~/ui/Icon";
 import { IconButton } from "~/ui/IconButton";
 import { IMAGE_CACHE } from "~/ui/image-cache";
 import { topBarTop } from "~/ui/Screen";
+import { Sheet } from "~/ui/Sheet";
 import { EventImage } from "../EventImage";
-import { ADD_TO_CALENDAR, CLOSE, SHARE_EVENT, SHARE_TO_STORY, VIEW_TICKETS, doneCopy } from "./checkout-copy";
+import { ADD_YOURSELF_TITLE, ADDED, AddYourself, type AddYourselfFailure } from "../people/AddYourself";
+import {
+  ADD_TO_CALENDAR,
+  CLOSE,
+  CONTINUE,
+  COPY_FAILED,
+  COPY_LINK,
+  LINK_COPIED,
+  OPENING_STORY,
+  SHARE_EVENT,
+  SHARE_TO_STORY,
+  VIEW_TICKETS,
+  YOURE_IN,
+  doneCopy,
+  ticketsSentTo,
+} from "./checkout-copy";
 import type { DraftEvent } from "./checkout-draft";
-import { GOING_NOT_SHOWN, GOING_PROFILE_LINK, type GoingNote } from "./show-going";
+import { GOING_NOT_SHOWN, type GoingNote } from "./show-going";
+import { StoryFrame } from "./StoryFrame";
 
 interface Props {
   event: DraftEvent;
+  /** "Sat 14 Nov · 5–9 pm". */
+  when: string;
+  /** Where the tickets went. */
+  email: string | undefined;
+  /** The name on the order: the initials on the story, and where a first display name starts. */
+  buyerName: string;
+  /** The event's page is public, so there's a card and a link to share. */
+  shareable: boolean;
   /** The people the order admits. */
   people: number;
   /** The event's "I’m going." story card (the web's /events/{slug}/story-card?format=story, a public JPEG). */
@@ -25,103 +50,213 @@ interface Props {
   /** The photo's absolute address, for the card's place while it loads or if it can't. */
   imageUrl: string | undefined;
   onClose: () => void;
-  onShareStory: () => void;
+  /** Resolves once Instagram (or the share sheet) has been opened, or couldn't be. */
+  onShareStory: () => Promise<void>;
   onShareEvent: () => void;
+  /** Whether the link was copied. */
+  onCopyLink: () => Promise<boolean>;
   onAddToCalendar: () => void;
   onViewTickets: () => void;
   /** Sharing couldn't open: said under the buttons. */
   shareFailed?: string | null;
-  /** "Show me as going" didn't show the buyer (show-going.ts): a quiet link to make a profile, or a line. */
+  /** "Show me as going" didn't show the buyer (show-going.ts): Add yourself, or a line. */
   goingNote?: GoingNote | null;
-  onMakeProfile?: () => void;
+  onAddYourself?: (displayName: string) => Promise<AddYourselfFailure | null>;
 }
 
 /** App v8 E5's story card: 240 by 427 (the card's 9:16), radius 16. */
 const CARD = { width: 240, height: 427 } as const;
 
+/** How long "You’re in." stays before it moves on by itself (the web's YOURE_IN_MS). */
+export const YOURE_IN_MS = 1_800;
+/** How long E5 takes no taps as it replaces "You’re in.", so the second of a double tap presses nothing (the web's). */
+export const SETTLE_MS = 400;
+
 /**
- * App v8 E5 "You’re going.": Close at the top right; the heading in Bootzy and its line, centred; the event's story card;
- * Share event (outline) and Share to story (orange); then Add to calendar and View tickets. The Figma's "Send Sam's
- * ticket" and "Change template · Photo" wait for sending tickets and card templates in the app.
+ * What a buyer sees once their order is confirmed, in the web's two moments (components/share/BookedSharePrompt.tsx):
+ * "You’re in.", with the event and where the tickets went, which moves on by itself after YOURE_IN_MS or at once with a
+ * tap; then App v8's E5, sharing that they're going. With a screen reader it waits for Continue, so nothing is cut off.
  */
-export function YoureGoing({
+export function YoureGoing(props: Props) {
+  const [moment, setMoment] = useState<"in" | "share">("in");
+  useEffect(() => {
+    if (moment !== "in") return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let gone = false;
+    const start = (screenReader: boolean) => {
+      if (!gone && !screenReader) timer = setTimeout(() => setMoment("share"), YOURE_IN_MS);
+    };
+    AccessibilityInfo.isScreenReaderEnabled().then(start, () => start(false));
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, [moment]);
+  return moment === "in" ? <YoureIn {...props} onContinue={() => setMoment("share")} /> : <ShareIt {...props} />;
+}
+
+function YoureIn({ event, when, email, people, onContinue }: Props & { onContinue: () => void }) {
+  const palette = usePalette();
+  const insets = useSafeAreaInsets();
+  const titleRef = useRef<TextInstance>(null);
+  useEffect(() => focusOn(titleRef), []);
+  return (
+    <View testID="youre-in" style={[styles.fill, { backgroundColor: palette.background }]}>
+      <ScrollView contentContainerStyle={[styles.in, { paddingTop: topBarTop(insets.top) + space(2), paddingBottom: insets.bottom + space(2) }]}>
+        <AppText ref={titleRef} variant="fDisplay" accessibilityRole="header" style={styles.centred}>
+          {YOURE_IN}
+        </AppText>
+        <AppText variant="fBodyMStrong" style={styles.centred}>
+          {event.title}
+        </AppText>
+        <AppText variant="fMonoRegular" tone="muted" style={styles.centred}>
+          {when}
+        </AppText>
+        {email ? (
+          <AppText variant="fBodyS" tone="muted" style={styles.centred}>
+            {ticketsSentTo(people, email)}
+          </AppText>
+        ) : null}
+      </ScrollView>
+      {/* A tap anywhere moves on. Last, so a screen reader hears what's booked first. */}
+      <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel={CONTINUE} onPress={onContinue} />
+    </View>
+  );
+}
+
+/**
+ * App v8 E5: Close at the top right; the heading in Bootzy and its line, centred; the event's story card, drawn as it'll
+ * look once posted (StoryFrame); Share event (outline) and Share to story (orange); then Add to calendar, View tickets
+ * and Copy event link. The Figma's "Send Sam's ticket" and "Change template · Photo" wait for sending tickets and card
+ * templates in the app. An event whose page isn't public has no card or link: its photo and View tickets.
+ */
+function ShareIt({
   event,
+  buyerName,
+  shareable,
   people,
   storyCardUrl,
   imageUrl,
   onClose,
   onShareStory,
   onShareEvent,
+  onCopyLink,
   onAddToCalendar,
   onViewTickets,
   shareFailed,
   goingNote = null,
-  onMakeProfile,
+  onAddYourself,
 }: Props) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
-  const copy = doneCopy(people);
+  const copy = doneCopy(people, shareable);
   const [cardFailed, setCardFailed] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const addRef = useRef<PressableInstance>(null);
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(true), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, []);
   // As every outcome: focus on the heading as it appears, then its line is said once.
   const titleRef = useRef<TextInstance>(null);
   useEffect(() => focusOn(titleRef, () => announceQueued(copy.body)), [copy.body]);
+  const shareStory = async () => {
+    if (opening) return;
+    setCopied(null);
+    setOpening(true);
+    await onShareStory();
+    setOpening(false);
+  };
+  const copyLink = async () => {
+    const said = (await onCopyLink()) ? LINK_COPIED : COPY_FAILED;
+    setCopied(said);
+    announceQueued(said);
+  };
+  const photo = <EventImage event={event} uri={imageUrl} aspect={CARD.width / CARD.height} radius={radius.card} />;
   return (
-    <View testID="youre-going" style={[styles.fill, { backgroundColor: palette.background }]}>
+    <View testID="youre-going" pointerEvents={settled ? "auto" : "none"} style={[styles.fill, { backgroundColor: palette.background }]}>
       <View style={[styles.top, { paddingTop: topBarTop(insets.top), paddingRight: space(2) + insets.right }]}>
         <IconButton glass={40} icon="close" label={CLOSE} onPress={onClose} />
       </View>
       <ScrollView style={styles.fill} contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, space(2)) + space(2) }]}>
         <View style={styles.column}>
-          <AppText ref={titleRef} variant="fDisplay" accessibilityRole="header" style={styles.centred}>
+          <AppText ref={titleRef} variant={shareable ? "fTitleM" : "fDisplay"} accessibilityRole="header" style={styles.centred}>
             {copy.title}
           </AppText>
           <AppText variant="fBodyM" tone="muted" style={[styles.centred, styles.body]}>
             {copy.body}
           </AppText>
-          <View style={[styles.card, { backgroundColor: palette.surface }]} accessible accessibilityRole="image" accessibilityLabel={`I’m going to ${event.title}: the story card`}>
-            {cardFailed ? (
-              <EventImage event={event} uri={imageUrl} aspect={CARD.width / CARD.height} radius={radius.card} />
+          <View
+            style={[styles.card, { backgroundColor: palette.surface }]}
+            accessible
+            accessibilityRole="image"
+            accessibilityLabel={shareable ? `I’m going to ${event.title}: the story card` : event.title}
+          >
+            {shareable ? (
+              <StoryFrame width={CARD.width} name={buyerName}>
+                {cardFailed ? (
+                  photo
+                ) : (
+                  <Image testID="story-card" source={{ uri: storyCardUrl }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy={IMAGE_CACHE} onError={() => setCardFailed(true)} />
+                )}
+              </StoryFrame>
             ) : (
-              <Image source={{ uri: storyCardUrl }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy={IMAGE_CACHE} onError={() => setCardFailed(true)} />
+              photo
             )}
           </View>
-          <View style={styles.pair}>
-            <View style={styles.half}>
-              <Button variant="outline" label={SHARE_EVENT} onPress={onShareEvent} hint="Opens sharing with the event’s link" />
+          {shareable ? (
+            <View style={styles.pair}>
+              <View style={styles.half}>
+                <Button variant="outline" label={SHARE_EVENT} onPress={onShareEvent} hint="Opens sharing with the event’s link" />
+              </View>
+              <View style={styles.half}>
+                <Button variant="signal" label={SHARE_TO_STORY} busy={opening} busyLabel={OPENING_STORY} onPress={() => void shareStory()} hint="Opens Instagram, or sharing, with the story card" />
+              </View>
             </View>
-            <View style={styles.half}>
-              <Button variant="signal" label={SHARE_TO_STORY} onPress={onShareStory} hint="Opens sharing with the story card" />
-            </View>
-          </View>
+          ) : null}
           {shareFailed ? (
-            <AppText variant="fBodyS" tone="danger" accessibilityRole="alert" style={styles.centred}>
+            <AppText variant="fBodyS" tone="danger" accessibilityRole="alert" style={[styles.centred, styles.status]}>
               {shareFailed}
+            </AppText>
+          ) : copied ? (
+            <AppText variant="fBodyS" tone="muted" style={[styles.centred, styles.status]}>
+              {copied}
             </AppText>
           ) : null}
           <View style={styles.more}>
-            <MoreLink icon="calendar" label={ADD_TO_CALENDAR} hint="Opens the event’s calendar file" onPress={onAddToCalendar} />
+            {shareable ? <MoreLink icon="calendar" label={ADD_TO_CALENDAR} hint="Opens the event’s calendar file" onPress={onAddToCalendar} /> : null}
             <MoreLink icon="ticket" label={VIEW_TICKETS} onPress={onViewTickets} />
+            {shareable ? <MoreLink icon="copy" label={COPY_LINK} onPress={() => void copyLink()} /> : null}
           </View>
-          {goingNote === "profile" && onMakeProfile ? (
+          {goingNote === "profile" && onAddYourself ? (
             <Pressable
-              testID="going-profile-link"
-              accessibilityRole="link"
-              accessibilityLabel={GOING_PROFILE_LINK}
-              onPress={onMakeProfile}
+              ref={addRef}
+              testID="going-add-yourself"
+              accessibilityRole="button"
+              accessibilityLabel={ADD_YOURSELF_TITLE}
+              onPress={() => setAdding(true)}
               hitSlop={(TARGET_MIN - 24) / 2}
               style={({ pressed }) => [styles.note, pressed && styles.pressed]}
             >
               <AppText variant="fBodyS" tone="muted" style={[styles.centred, styles.underline]}>
-                {GOING_PROFILE_LINK}
+                {ADD_YOURSELF_TITLE}
               </AppText>
             </Pressable>
-          ) : goingNote === "failed" ? (
-            <AppText testID="going-not-shown" variant="fBodyS" tone="muted" style={[styles.centred, styles.note]}>
-              {GOING_NOT_SHOWN}
+          ) : goingNote === "failed" || goingNote === "added" ? (
+            <AppText testID={goingNote === "failed" ? "going-not-shown" : "going-added"} variant="fBodyS" tone="muted" style={[styles.centred, styles.note]}>
+              {goingNote === "failed" ? GOING_NOT_SHOWN : `${ADDED}.`}
             </AppText>
           ) : null}
         </View>
       </ScrollView>
+      {onAddYourself ? (
+        <Sheet visible={adding && goingNote === "profile"} keyboard title={ADD_YOURSELF_TITLE} subtitle={event.title} onClose={() => setAdding(false)} returnFocusTo={addRef}>
+          {adding ? <AddYourself ticketName={buyerName} onAdd={onAddYourself} /> : null}
+        </Sheet>
+      ) : null}
     </View>
   );
 }
@@ -145,7 +280,9 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: space(2), paddingTop: 29 },
   column: { width: "100%", maxWidth: 560, alignSelf: "center" },
   centred: { textAlign: "center" },
+  in: { flexGrow: 1, justifyContent: "center", paddingHorizontal: space(3), rowGap: space(1.5) },
   body: { marginTop: space(1) },
+  status: { marginTop: space(1) },
   card: { alignSelf: "center", width: CARD.width, height: CARD.height, borderRadius: radius.card, overflow: "hidden", marginTop: space(2) },
   pair: { flexDirection: "row", flexWrap: "wrap", gap: space(2), marginTop: space(2) },
   half: { flexGrow: 1, flexBasis: 136 },

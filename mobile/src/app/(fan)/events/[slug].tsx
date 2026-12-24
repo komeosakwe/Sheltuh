@@ -226,6 +226,8 @@ export default function EventScreen() {
               title={event.title}
               via={imGoing.via}
               blocked={imGoing.blocked}
+              ticketName={imGoing.ticketName}
+              onAddYourself={imGoing.addYourself}
               onClose={() => setAsking(false)}
               onGoing={() => imGoing.press(goingRow)}
               onTickets={() => bar.current?.openTickets()}

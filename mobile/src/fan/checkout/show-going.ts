@@ -29,7 +29,7 @@ export async function readShowGoing(api: ApiClient, eventId: string, signal?: Ab
 export function showGoingUnavailable(check: ShowGoingCheck): string | null {
   switch (check) {
     case "no_profile":
-      return "You’ll need a profile first. Make one in Me, under Edit profile.";
+      return "You’re not on Who’s going yet. Add yourself once you’ve got your tickets.";
     case "hidden":
       return "You’ve turned this off for every event. Turn it on in Me, under Privacy.";
     case "closed":
@@ -39,10 +39,8 @@ export function showGoingUnavailable(check: ShowGoingCheck): string | null {
   }
 }
 
-/** E5's line when the buyer wasn't shown as going: no profile (a link to make one), or anything else that failed. */
-export type GoingNote = "profile" | "failed";
-
-export const GOING_PROFILE_LINK = "Set up your profile to appear in Who’s going";
+/** E5's line on Who's going: no profile (Add yourself, there and then), added, or anything else that failed. */
+export type GoingNote = "profile" | "added" | "failed";
 export const GOING_NOT_SHOWN = "Couldn’t add you to Who’s going. Try again from the event page.";
 
 /** What a refused join means on E5: 409 is `no_profile`; anything else (403, 404, offline) just didn't work. */

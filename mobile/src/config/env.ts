@@ -53,6 +53,31 @@ export const stripeEnv = {
   publishableKey: process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim(),
 };
 
+/**
+ * The Meta app's ID (developers.facebook.com), which Instagram needs before it opens its story composer for "Share to
+ * story" (src/fan/checkout/done-share.ts). Public: it goes in the address that opens Instagram. Unset (the default): Share to
+ * story opens the phone's share sheet instead.
+ */
+export const metaEnv = {
+  appId: process.env.EXPO_PUBLIC_META_APP_ID?.trim(),
+};
+
+/** A Meta app ID: digits only. */
+export const META_APP_ID_PATTERN = /^\d{10,20}$/;
+
+/** The Meta app ID when it's set and well formed; null otherwise (the share sheet). */
+export function metaAppId(raw: string | undefined): string | null {
+  const id = raw?.trim() ?? "";
+  return META_APP_ID_PATTERN.test(id) ? id : null;
+}
+
+/** What's wrong with EXPO_PUBLIC_META_APP_ID, in words, or null (unset is fine: the share sheet). */
+export function metaAppIdProblem(raw: string | undefined): string | null {
+  const id = raw?.trim() ?? "";
+  if (id === "" || META_APP_ID_PATTERN.test(id)) return null;
+  return "EXPO_PUBLIC_META_APP_ID must be a Meta app ID: digits only (Meta for Developers, App settings, Basic). Never the app secret.";
+}
+
 /** A Stripe publishable key's shape (anything else is never handed to the SDK). */
 export const STRIPE_PUBLISHABLE_KEY_PATTERN = /^pk_(test|live)_[A-Za-z0-9]+$/;
 

@@ -15,6 +15,7 @@ import { ToggleRow } from "~/ui/Toggle";
 import { EventImage } from "../EventImage";
 import { timeRange } from "../figma-labels";
 import { useLargeText } from "../large-text";
+import type { AddYourselfFailure } from "../people/AddYourself";
 import { refundLine } from "../refund-line";
 import { BankCheckSheet } from "./BankCheckSheet";
 import {
@@ -86,7 +87,7 @@ import { PaymentOptions } from "./PaymentOptions";
 import type { GoingNote } from "./show-going";
 import { YoureGoing } from "./YoureGoing";
 
-/** The purchase terms on sheltuh.com.au (P2: the legal pages open in the phone's browser). */
+/** The purchase terms on sheltuh.com.au (the legal pages open in the in-app browser). */
 export const purchaseTermsUrl = () => siteUrl("/purchase-terms");
 
 export interface CheckoutViewActions {
@@ -140,13 +141,14 @@ export interface CheckoutDialogs {
 export interface DoneActions {
   storyCardUrl: string;
   imageUrl: string | undefined;
-  onShareStory: () => void;
+  onShareStory: () => Promise<void>;
   onShareEvent: () => void;
   onAddToCalendar: () => void;
   shareFailed: string | null;
-  /** The buyer wasn't shown on Who's Going: no profile (a link to make one), or it failed (show-going.ts). */
+  onCopyLink: () => Promise<boolean>;
+  /** The buyer wasn't shown on Who's Going: no profile (Add yourself), or it failed (show-going.ts). */
   goingNote?: GoingNote | null;
-  onMakeProfile?: () => void;
+  onAddYourself?: (displayName: string) => Promise<AddYourselfFailure | null>;
 }
 
 interface Props extends CheckoutViewActions {
@@ -268,7 +270,7 @@ function LinkedText({ runs }: { runs: (string | { label: string; onPress: () => 
         typeof run === "string" ? (
           run
         ) : (
-          <Text key={index} accessibilityRole="link" accessibilityHint="Opens in your browser" onPress={run.onPress} style={[styles.underline, { color: palette.muted }]}>
+          <Text key={index} accessibilityRole="link" accessibilityHint="Opens a web page in the app" onPress={run.onPress} style={[styles.underline, { color: palette.muted }]}>
             {run.label}
           </Text>
         ),
@@ -281,7 +283,7 @@ function LinkedText({ runs }: { runs: (string | { label: string; onPress: () => 
  * The native checkout (App v8 E4, docs/design/app-fan-b4.md §6.2), drawn from the machine's state: the header (Back,
  * "Checkout"), then, scrolling, the hold bar once tickets are held, the event, "Your order", "Your details", "Show me as
  * going", "Payment" and the terms; the footer fixed under them (the count, and Pay). Over it, as they come up: "Leave
- * checkout?" (X1), the wallet's refusal (AP3) and the bank's check (C3). Done is E5, "You're going."; any other ending
+ * checkout?" (X1), the wallet's refusal (AP3) and the bank's check (C3). Done is "You're in.", then E5; any other ending
  * replaces the content with its outcome. No calls here: the screen (CheckoutScreen.tsx) runs them.
  */
 export function CheckoutView(props: Props) {
@@ -308,17 +310,22 @@ export function CheckoutView(props: Props) {
     return (
       <YoureGoing
         event={event}
+        when={when}
+        email={email}
+        buyerName={name}
+        shareable={state.outcome.order.eventListed !== false}
         people={people(state.outcome)}
         storyCardUrl={done.storyCardUrl}
         imageUrl={done.imageUrl}
         onClose={onBackToEvent}
         onShareStory={done.onShareStory}
         onShareEvent={done.onShareEvent}
+        onCopyLink={done.onCopyLink}
         onAddToCalendar={done.onAddToCalendar}
         onViewTickets={props.onViewTickets}
         shareFailed={done.shareFailed}
         goingNote={done.goingNote ?? null}
-        onMakeProfile={done.onMakeProfile}
+        onAddYourself={done.onAddYourself}
       />
     );
   }

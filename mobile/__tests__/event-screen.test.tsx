@@ -77,12 +77,15 @@ interface Answers {
   mine?: (method: string) => unknown;
   /** The ticketless "I'm going" (GET, PUT, DELETE …/interested/me); none: the route isn't there (an older server). */
   interest?: (method: string) => unknown;
+  /** Making the account's profile (PUT /profiles/me): its answer, or throw to refuse. */
+  profile?: () => unknown;
   /** The host's upcoming events (GET /organisers/{id}/profile), or a function that throws. */
   hostEvents?: PublicEvent[] | (() => never);
 }
 
-function route({ event, going = OPEN_GOING, mine, interest, hostEvents = [] }: Answers) {
+function route({ event, going = OPEN_GOING, mine, interest, profile, hostEvents = [] }: Answers) {
   return (path: string, options: RequestOptions = {}) => {
+    if (path === "/profiles/me" && options.method === "PUT") return profile ? profile() : {};
     if (path.endsWith("/interested/me")) {
       if (!interest) throw new ApiError(404, "Not found.");
       return interest(options.method ?? "GET");
@@ -541,16 +544,76 @@ describe("the event page", () => {
       expect(mockApi.calls.some((call) => call.path.endsWith("/going/me") && call.options.method === "PUT")).toBe(false);
     });
 
-    it("a ticket holder with no Who’s going profile is told where to make one", async () => {
-      auth = fakeAuth(SIGNED_IN);
-      await openEvent(publicEvent(1, { title: "Here & Now" }), {}, { mine: () => ({ going: false, eligible: true, hasProfile: false }) });
-      await screen.findByRole("header", { name: "Here & Now" });
-      await act(async () => undefined);
-      await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
-      const sheet = await prompt();
-      expect(sheet.getByText("You’ve got a ticket. Make a profile in Me to join the list.")).toBeTruthy();
-      await fireEvent.press(sheet.getByRole("button", { name: "Done" }));
-      await waitFor(() => expect(screen.queryByTestId("going-prompt")).toBeNull());
+    describe("Add yourself, for a ticket holder with no Who’s going profile", () => {
+      const made = () => mockApi.calls.filter((call) => call.path === "/profiles/me" && call.options.method === "PUT");
+      const joined = () => mockApi.calls.filter((call) => call.path.endsWith("/going/me") && call.options.method === "PUT");
+      async function openForm({ ticketName, profile, join }: { ticketName?: string; profile?: () => unknown; join?: () => unknown } = {}) {
+        auth = fakeAuth(SIGNED_IN);
+        let going = false;
+        const mine = (method: string) => {
+          if (method === "PUT") {
+            join?.();
+            going = true;
+          }
+          return { going, eligible: true, hasProfile: going, ...(going || !ticketName ? {} : { ticketName }) };
+        };
+        await openEvent(publicEvent(1, { title: "Here & Now" }), {}, { mine, profile });
+        await screen.findByRole("header", { name: "Here & Now" });
+        await act(async () => undefined);
+        await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
+        return prompt();
+      }
+
+      it("starts from the ticket's name, never ticks 18 or older, and adds them there and then", async () => {
+        const sheet = await openForm({ ticketName: "Sam Lee" });
+        expect(sheet.getByText("You’ve got a ticket. Add yourself so people can see you’ll be there.")).toBeTruthy();
+        expect(sheet.getByLabelText("Display name").props.value).toBe("Sam Lee");
+        expect(sheet.getByRole("checkbox", { name: "I’m 18 or older" }).props.accessibilityState).toMatchObject({ checked: false });
+        expect(sheet.getByText(/We never show your email or ticket details\./)).toBeTruthy();
+        await fireEvent.press(sheet.getByRole("button", { name: "Show me as going" }));
+        expect(sheet.getByText("Confirm you’re 18 or older to be shown.")).toBeTruthy();
+        expect(made()).toHaveLength(0);
+        await fireEvent.press(sheet.getByRole("checkbox", { name: "I’m 18 or older" }));
+        await fireEvent.changeText(sheet.getByLabelText("Display name"), "  Sam L.  ");
+        await fireEvent.press(sheet.getByRole("button", { name: "Show me as going" }));
+        await waitFor(() => expect(screen.queryByTestId("going-prompt")).toBeNull());
+        expect(made().map((call) => call.options.body)).toEqual([{ displayName: "Sam L.", adultConfirmed: true }]);
+        expect(joined()).toHaveLength(1);
+        expect(await screen.findByRole("button", { name: "Going to Here & Now" })).toBeTruthy();
+      });
+
+      it.each([
+        ["no name on the ticket", undefined],
+        ["a name too long to be a display name", "A".repeat(41)],
+      ])("%s: left for them to type", async (_, ticketName) => {
+        const sheet = await openForm({ ticketName });
+        expect(sheet.getByLabelText("Display name").props.value).toBe("");
+        await fireEvent.press(sheet.getByRole("button", { name: "Show me as going" }));
+        expect(sheet.getByLabelText("Display name. Enter a display name.")).toBeTruthy();
+        expect(made()).toHaveLength(0);
+      });
+
+      it("a refused name is said on the field, and a refusal of the join under it, with the form still there", async () => {
+        let refuse = true;
+        const sheet = await openForm({
+          ticketName: "Sam Lee",
+          profile: () => {
+            if (refuse) throw new ApiError(400, "Check the form.", { displayName: "That name isn't allowed." });
+            return {};
+          },
+          join: () => {
+            throw new ApiError(403, "Your profile can't be shown on events right now.");
+          },
+        });
+        await fireEvent.press(sheet.getByRole("checkbox", { name: "I’m 18 or older" }));
+        await fireEvent.press(sheet.getByRole("button", { name: "Show me as going" }));
+        expect(await sheet.findByLabelText("Display name. That name isn't allowed.")).toBeTruthy();
+        expect(joined()).toHaveLength(0);
+        refuse = false;
+        await fireEvent.press(sheet.getByRole("button", { name: "Show me as going" }));
+        expect(await sheet.findByText("Your profile can't be shown on events right now.")).toBeTruthy();
+        expect(screen.getByTestId("add-yourself")).toBeTruthy();
+      });
     });
 
     it("signed out (a session that ended here): the row asks to sign in first", async () => {
@@ -620,13 +683,23 @@ describe("the event page", () => {
       expect(calls("/interested/me", "PUT")).toHaveLength(0);
     });
 
-    it("a ticket holder without a profile can still add to the count, and is told where to make one", async () => {
+    it("a ticket holder without a profile can add themselves, or just add to the count; then still add their name", async () => {
       auth = fakeAuth(SIGNED_IN);
-      await openEvent(publicEvent(1, { title: "Here & Now" }), {}, { mine: () => ({ going: false, eligible: true, hasProfile: false }), interest: interest() });
+      await openEvent(publicEvent(1, { title: "Here & Now" }), {}, { mine: () => ({ going: false, eligible: true, hasProfile: false, ticketName: "Sam Lee" }), interest: interest() });
       await screen.findByRole("button", { name: "I’m going to Here & Now" });
       await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
       const sheet = await prompt();
-      expect(sheet.getByText("Say you’re going to add to the count, or make a profile in Me to join the list.")).toBeTruthy();
+      expect(sheet.getByTestId("add-yourself")).toBeTruthy();
+      await fireEvent.press(sheet.getByRole("button", { name: "Just add me to the count" }));
+      expect(await screen.findByRole("button", { name: "Going to Here & Now" })).toBeTruthy();
+      expect(calls("/interested/me", "PUT")).toHaveLength(1);
+      expect(mockApi.calls.some((call) => call.path === "/profiles/me")).toBe(false);
+      // In the count: Undo or Done, and the form when they ask for it.
+      await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
+      const going = await prompt();
+      expect(going.queryByTestId("add-yourself")).toBeNull();
+      await fireEvent.press(going.getByRole("button", { name: "Add yourself to who’s going" }));
+      expect((await prompt()).getByLabelText("Display name").props.value).toBe("Sam Lee");
     });
 
     it("the going row shows Who’s going and the ticketless count as two numbers, never their sum", async () => {
@@ -686,6 +759,44 @@ describe("the event page", () => {
       await fireEvent.press(await screen.findByRole("button", { name: "I’m going to Here & Now" }));
       expect(await screen.findByText(text)).toBeTruthy();
       expect(screen.getByRole("button", { name: "I’m going to Here & Now" })).toBeTruthy();
+    });
+  });
+
+  describe("More photos (the extra photos an admin added)", () => {
+    const PHOTOS = [
+      { photoId: "p1", url: "/api/event-photos/p1", description: "The room before doors" },
+      { photoId: "p2", url: "/api/event-photos/p2" },
+      { photoId: "p3", url: "https://elsewhere.example/p3.jpg" },
+    ];
+    const hidden = { includeHiddenElements: true };
+
+    it("shows each as a square, and opens the whole photo in the app", async () => {
+      await openEvent(publicEvent(1, { title: "Here & Now", extraPhotos: PHOTOS }));
+      expect(await screen.findByRole("header", { name: "More photos" })).toBeTruthy();
+      // The site's own photos only: anything else is dropped.
+      expect(screen.getAllByTestId("extra-photo", hidden)).toHaveLength(2);
+      expect(screen.getByRole("imagebutton", { name: "Here & Now, extra photo 2" })).toBeTruthy();
+      await fireEvent.press(screen.getByRole("imagebutton", { name: "The room before doors" }));
+      const viewer = within(await screen.findByTestId("photo-viewer"));
+      expect(viewer.getByRole("image", { name: "The room before doors" })).toBeTruthy();
+      await fireEvent.press(viewer.getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByTestId("photo-viewer")).toBeNull());
+    });
+
+    it("leaves out one that doesn't load, and the heading once none do", async () => {
+      await openEvent(publicEvent(1, { title: "Here & Now", extraPhotos: PHOTOS.slice(0, 2) }));
+      await screen.findByRole("header", { name: "More photos" });
+      await fireEvent(screen.getAllByTestId("extra-photo", hidden)[0], "error", { nativeEvent: { error: "404" } });
+      expect(screen.queryByRole("imagebutton", { name: "The room before doors" })).toBeNull();
+      expect(screen.getByRole("imagebutton", { name: "Here & Now, extra photo 2" })).toBeTruthy();
+      await fireEvent(screen.getAllByTestId("extra-photo", hidden)[0], "error", { nativeEvent: { error: "404" } });
+      expect(screen.queryByRole("header", { name: "More photos" })).toBeNull();
+    });
+
+    it("isn't there without any", async () => {
+      await openEvent(publicEvent(1, { title: "Here & Now" }));
+      await screen.findByRole("header", { name: "Here & Now" });
+      expect(screen.queryByRole("header", { name: "More photos" })).toBeNull();
     });
   });
 

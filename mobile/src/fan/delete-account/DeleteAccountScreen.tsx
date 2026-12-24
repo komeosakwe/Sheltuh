@@ -239,7 +239,7 @@ export function DeleteAccountScreen() {
     </AppText>
   );
   const supportLink = <TextLink label={SUPPORT_LINK} hint="Opens your email app" onPress={openSupportEmail} />;
-  const deleteOnSite = <TextLink label="Delete at sheltuh.com.au" hint="Opens in your browser" onPress={() => openSitePage(siteUrl("/account/delete"))} />;
+  const deleteOnSite = <TextLink label="Delete at sheltuh.com.au" hint="Opens a web page in the app" onPress={() => openSitePage(siteUrl("/account/delete"))} />;
 
   if (state.status === "signed-out" || state.status === "unconfigured") {
     const configured = state.status === "signed-out";
@@ -542,7 +542,7 @@ function Lists({
       <View style={styles.section}>
         <Section title={KEPT_HEADING}>
           <BulletList items={kept} />
-          {withPrivacy ? <TextLink label="Privacy policy" hint="Opens in your browser" onPress={() => openSitePage(privacyUrl())} /> : null}
+          {withPrivacy ? <TextLink label="Privacy policy" hint="Opens a web page in the app" onPress={() => openSitePage(privacyUrl())} /> : null}
         </Section>
       </View>
     </>

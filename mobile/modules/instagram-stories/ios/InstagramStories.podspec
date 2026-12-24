@@ -1,0 +1,18 @@
+Pod::Spec.new do |s|
+  s.name           = 'InstagramStories'
+  s.version        = '1.0.0'
+  s.summary        = 'Opens Instagram’s story composer with an image already placed.'
+  s.description    = s.summary
+  s.license        = 'UNLICENSED'
+  s.author         = 'Sheltüh'
+  s.homepage       = 'https://sheltuh.com.au'
+  s.platforms      = { :ios => '16.4' }
+  s.swift_version  = '5.9'
+  s.source         = { git: '' }
+  s.static_framework = true
+
+  s.dependency 'ExpoModulesCore'
+
+  s.source_files = '**/*.{h,m,swift}'
+  s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
+end

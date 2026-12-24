@@ -447,7 +447,7 @@ function TicketMenu({ view, hasTickets, onOpen, onHost, onReport }: { view: Tick
       <MenuOption title="Order details" icon="receipt" onPress={() => onOpen("order")} />
       {hasTickets ? <MenuOption title="Ticket information" icon="ticket" onPress={() => onOpen("tickets")} /> : null}
       {onHost ? <MenuOption title="Contact the host" icon="mail" hint="Opens their page" onPress={onHost} /> : null}
-      {own ? <MenuOption title="Refunds" icon="refund" hint="Opens our refund policy in your browser" onPress={() => openSitePage(siteUrl("/refunds"))} /> : null}
+      {own ? <MenuOption title="Refunds" icon="refund" hint="Opens our refund policy" onPress={() => openSitePage(siteUrl("/refunds"))} /> : null}
       {own ? (
         <MenuOption
           title="Cancel order"

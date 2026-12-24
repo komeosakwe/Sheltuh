@@ -1,3 +1,4 @@
+import * as WebBrowser from "expo-web-browser";
 import { AuthApiError } from "@supabase/supabase-js";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { useEffect, useState } from "react";
@@ -312,7 +313,7 @@ describe("Delete account", () => {
 
   describe("delete mode", () => {
     it("names the account, leads with upcoming tickets, words the lists for an unconfirmed email, and links the privacy policy", async () => {
-      const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+      const openBrowser = jest.spyOn(WebBrowser, "openBrowserAsync").mockResolvedValue({ type: WebBrowser.WebBrowserResultType.DISMISS });
       api(deletionState({ upcoming: { bought: 2, received: 1 }, withdrawsBuyerDetails: false }));
       await renderScreen(signedIn());
       expect(await screen.findByText(EMAIL)).toBeTruthy();
@@ -323,7 +324,7 @@ describe("Delete account", () => {
       expect(screen.getByText(/Their QR codes were emailed to fan@example\.com\./)).toBeTruthy();
       for (const item of [...deletedWithAccount(false), ...keptAfterDeletion(false)]) expect(screen.getByText(item)).toBeTruthy();
       await fireEvent.press(screen.getByRole("link", { name: "Privacy policy" }));
-      expect(openURL).toHaveBeenCalledWith(expect.stringMatching(/\/privacy$/));
+      expect(openBrowser).toHaveBeenCalledWith(expect.stringMatching(/\/privacy$/));
     });
 
     it("shows no tickets block when there are none", async () => {
@@ -1103,13 +1104,13 @@ describe("Delete account", () => {
     it("on Android, an Apple-only account is told it can't confirm here, with the web and Forgot password?", async () => {
       jest.replaceProperty(Platform, "OS", "android");
       mockOffered = ["google"];
-      const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+      const openBrowser = jest.spyOn(WebBrowser, "openBrowserAsync").mockResolvedValue({ type: WebBrowser.WebBrowserResultType.DISMISS });
       api(deletionState());
       await renderScreen(signedIn(["apple"]));
       expect(await screen.findByText(/Your account uses Sign in with Apple, which isn’t available on Android\./)).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Delete account" })).toBeNull();
       await fireEvent.press(screen.getByRole("link", { name: "Delete at sheltuh.com.au" }));
-      expect(openURL).toHaveBeenCalledWith(expect.stringMatching(/\/account\/delete$/));
+      expect(openBrowser).toHaveBeenCalledWith(expect.stringMatching(/\/account\/delete$/));
       expect(screen.getByRole("button", { name: "Forgot password?" })).toBeTruthy();
     });
 

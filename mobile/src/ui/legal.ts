@@ -1,3 +1,4 @@
+import * as WebBrowser from "expo-web-browser";
 import { Linking } from "react-native";
 import { appEnv, parseApiOrigin } from "~/config/env";
 
@@ -9,7 +10,10 @@ export function siteUrl(path: string): string {
 export const privacyUrl = () => siteUrl("/privacy");
 export const termsUrl = () => siteUrl("/terms");
 
-/** Opens a page of the site in the phone's browser (if none will open it, there's nothing more to do). */
+/**
+ * Opens a page of the site over the app, in the in-app browser: Done, or Back, is where they were. Without one (an
+ * Android phone with no Custom Tabs), the phone's own browser.
+ */
 export function openSitePage(url: string): void {
-  Linking.openURL(url).catch(() => undefined);
+  WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url).catch(() => undefined));
 }

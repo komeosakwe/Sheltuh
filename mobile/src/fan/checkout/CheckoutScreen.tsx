@@ -1,3 +1,4 @@
+import * as Clipboard from "expo-clipboard";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
@@ -5,7 +6,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { Alert, AppState, BackHandler, Platform, StyleSheet, type TextInputInstance, type TextInstance } from "react-native";
 import { cancelCheckout, checkoutErrorCode, checkoutOrderId, getCheckoutPayment, getOrder, startCheckout, type CheckoutInput } from "~/api/checkout";
 import { ApiError, type ApiClient } from "~/api/client";
-import { joinWhosGoing } from "~/api/going";
+import { addYourselfToWhosGoing, joinWhosGoing } from "~/api/going";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { applePayEnv, applePayMerchantId, stripeEnv, stripePublishableKey } from "~/config/env";
@@ -13,10 +14,11 @@ import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/s
 import { FAN_SIGN_IN, useMember } from "~/fan/member/MemberProvider";
 import { CONFIRM_EMAIL_TO_BUY } from "~/fan/member/member-words";
 import { deviceTicketsCache } from "~/fan/tickets/device";
+import { ADDED, addYourselfFailure } from "~/fan/people/AddYourself";
 import { itemKey, orderView } from "~/fan/tickets/ticket-view";
 import { chooseTicket } from "~/fan/tickets/tickets-store";
 import { seatCheckout, seatReturnFromCancel, seatReturnFromError, seatReturnFromOutcome, type SeatCheckoutReturn } from "~/fan/seats/handoff";
-import { buyerNameError, type CancelOrderResult, type CheckoutResult, type CustomerOrder, type MyTicketOrderItem } from "~/shared";
+import { buyerNameError, publicEventUrl, type CancelOrderResult, type CheckoutResult, type CustomerOrder, type MyTicketOrderItem } from "~/shared";
 import { announceQueued, focusOn } from "~/ui/announce";
 import { siteUrl } from "~/ui/legal";
 import {
@@ -757,7 +759,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
 
   // Done: the selection starts again, and the tickets are kept on this phone for the door (the encrypted cache). With
   // "Show me as going" on, the buyer joins Who's Going. A refusal changes nothing about the tickets, but it's never
-  // silent: E5 says so, with a link to make a profile for the 409 (no Who's Going profile).
+  // silent: E5 says so, with Add yourself for the 409 (no Who's Going profile).
   const done = state.outcome?.kind === "done" ? state.outcome.order : null;
   const goingSent = useRef(false);
   useEffect(() => {
@@ -990,22 +992,36 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         storyCardUrl: storyCardUrl(slug),
         imageUrl: api?.assetUrl(draft.event.imageUrl),
         shareFailed,
-        onShareStory: () => {
+        onShareStory: async () => {
           setShareFailed(null);
-          shareStoryCard({ slug, os: Platform.OS, fallback: shareContent }).catch(() => setShareFailed(SHARE_FAILED_MESSAGE));
+          await shareStoryCard({ slug, os: Platform.OS, fallback: shareContent }).catch(() => setShareFailed(SHARE_FAILED_MESSAGE));
         },
         onShareEvent: () => {
           setShareFailed(null);
           openShareSheet(shareContent).catch(() => setShareFailed(SHARE_FAILED_MESSAGE));
         },
+        onCopyLink: () => {
+          setShareFailed(null);
+          return Clipboard.setStringAsync(publicEventUrl(slug, siteUrl(""))).catch(() => false);
+        },
         // The in-app browser, not openURL: the site's links open the app itself (app links), which would loop back here.
         onAddToCalendar: () => {
           WebBrowser.openBrowserAsync(calendarUrl(slug)).catch(() => undefined);
         },
-        // Not shown on Who's Going: the 409 (no profile) or, with the toggle off for want of one, a quiet link to
-        // make it; any other refusal, a line. Nothing when the buyer turned it off, or Who's Going is off.
+        // Not shown on Who's Going: the 409 (no profile) or, with the toggle off for want of one, Add yourself, right
+        // there; any other refusal, a line. Nothing when the buyer turned it off, or Who's Going is off.
         goingNote: goingRefused ?? (goingCheck === "no_profile" ? "profile" : null),
-        onMakeProfile: () => router.push("/settings/profile"),
+        onAddYourself: async (displayName) => {
+          if (!api) return addYourselfFailure(null);
+          try {
+            await addYourselfToWhosGoing(api, eventId, displayName);
+            if (mounted.current) setGoingRefused("added");
+            announceQueued(ADDED);
+            return null;
+          } catch (err) {
+            return addYourselfFailure(err);
+          }
+        },
       }}
       titleRef={titleRef}
       nameRef={nameRef}

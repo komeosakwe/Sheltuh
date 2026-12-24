@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import type { HostInstance } from "react-native";
 import { ApiError, SignedOutError, type ApiClient } from "~/api/client";
-import { getMyGoing, setMyGoing, type GoingVia, type MyGoing } from "~/api/going";
+import { addYourselfToWhosGoing, getMyGoing, setMyGoing, type GoingVia, type MyGoing } from "~/api/going";
 import { hasEnded, type SheltuhEvent } from "~/shared";
 import { announceQueued } from "~/ui/announce";
 import { useMember } from "./member/MemberProvider";
+import { ADDED, addYourselfFailure, type AddYourselfFailure } from "./people/AddYourself";
 
 export const GOING_FAILED = "Couldn’t update going. Try again.";
 export const CONFIRM_EMAIL_TO_GO = "Confirm your email to say you’re going";
@@ -60,6 +61,9 @@ export interface ImGoing {
    * `profile` (a ticket, but no Who's Going profile yet), or null: nothing (ended, closed, or not read yet).
    */
   ask: GoingAsk | null;
+  /** With `blocked: "profile"`: the name on their ticket, and adding themselves with a first display name. */
+  ticketName: string | undefined;
+  addYourself: (displayName: string) => Promise<AddYourselfFailure | null>;
 }
 
 export type GoingAsk = "going" | "say" | "ticket" | "profile";
@@ -127,6 +131,23 @@ export function useImGoing(api: ApiClient | null, event: SheltuhEvent | null, no
     [api, id, mode, member],
   );
 
+  const addYourself = useCallback(
+    async (displayName: string): Promise<AddYourselfFailure | null> => {
+      if (!api || !id) return addYourselfFailure(null);
+      try {
+        const read = await addYourselfToWhosGoing(api, id, displayName);
+        setMine({ id, ...read });
+        setError(null);
+        setChanges((n) => n + 1);
+        announceQueued(ADDED);
+        return null;
+      } catch (failure) {
+        return addYourselfFailure(failure);
+      }
+    },
+    [api, id],
+  );
+
   const press = (opener?: RefObject<HostInstance | null>) => {
     if (busy) return;
     // Signed out, the button is only on an event sold elsewhere: once signed in, that's the going it says.
@@ -142,5 +163,5 @@ export function useImGoing(api: ApiClient | null, event: SheltuhEvent | null, no
   const shown = !ended && Boolean(id) && (member.signedIn ? Boolean(current?.canSet) : mode === "external");
   const ask: GoingAsk | null =
     ended || !current ? null : current.going ? "going" : current.canSet ? "say" : mode === "external" ? null : current.blocked;
-  return { shown, going: current?.going ?? false, busy, error, press, changes, ask, via: current?.via ?? null, blocked: current?.blocked ?? null };
+  return { shown, going: current?.going ?? false, busy, error, press, changes, ask, via: current?.via ?? null, blocked: current?.blocked ?? null, ticketName: current?.ticketName, addYourself };
 }

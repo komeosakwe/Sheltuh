@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { Share } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { BuyBar } from "~/fan/BuyBar";
+import { metaEnv } from "~/config/env";
 import { holdTime } from "~/fan/checkout/CheckoutCountdown";
 import { calendarUrl, shareStoryCard, storyCardFileName, storyCardUrl } from "~/fan/checkout/done-share";
 import { orderRows } from "~/fan/checkout/OrderSummary";
@@ -22,8 +23,10 @@ const mockDownload = jest.fn(async (_url: string, destination: { uri: string }, 
 jest.mock("expo-file-system", () => ({
   File: class {
     uri: string;
+    contentUri: string;
     constructor(dir: string, name: string) {
       this.uri = `file:///${dir}/${name}`;
+      this.contentUri = `content://files/${name}`;
     }
     static downloadFileAsync(url: string, destination: { uri: string }, options: unknown): Promise<{ uri: string }> {
       return mockDownload(url, destination, options);
@@ -31,6 +34,10 @@ jest.mock("expo-file-system", () => ({
   },
   Paths: { cache: "cache" },
 }));
+
+/** Instagram's composer, as the native module has it; null: the app hasn't got the module (Expo Go). */
+let mockInstagram: { shareBackgroundImage: jest.Mock<Promise<boolean>, [string, string]> } | null = null;
+jest.mock("../modules/instagram-stories", () => ({ instagramStories: () => mockInstagram }));
 
 function shown(element: ReactElement) {
   return (
@@ -158,6 +165,60 @@ describe("You're going.'s sharing", () => {
     } finally {
       share.mockRestore();
     }
+  });
+});
+
+describe("Share to story, straight into Instagram", () => {
+  const APP_ID = "123456789012345";
+  const LINK = { message: "Here & Now\nhttps://x/e" };
+  let share: jest.SpyInstance;
+  beforeEach(() => {
+    mockDownload.mockClear();
+    metaEnv.appId = APP_ID;
+    mockInstagram = { shareBackgroundImage: jest.fn(async (_image: string, _appId: string) => true) };
+    share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined });
+  });
+  afterEach(() => {
+    metaEnv.appId = undefined;
+    mockInstagram = null;
+    share.mockRestore();
+  });
+  const send = (os: "ios" | "android") => shareStoryCard({ slug: "here-and-now", os, fallback: LINK });
+
+  it.each([
+    ["ios", "file:///cache/story-card-here-and-now.jpg"],
+    ["android", "content://files/story-card-here-and-now.jpg"],
+  ] as const)("on %s the composer opens with the card placed, and no share sheet", async (os, image) => {
+    await expect(send(os)).resolves.toBe("instagram");
+    expect(mockDownload).toHaveBeenCalledTimes(1);
+    expect(mockInstagram?.shareBackgroundImage).toHaveBeenCalledWith(image, APP_ID);
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Instagram isn't on the phone", () => mockInstagram?.shareBackgroundImage.mockResolvedValue(false)],
+    ["the native call fails", () => mockInstagram?.shareBackgroundImage.mockRejectedValue(new Error("native"))],
+    ["there's no Meta app ID", () => (metaEnv.appId = undefined)],
+    ["the Meta app ID isn't one", () => (metaEnv.appId = "not-an-id")],
+    ["it's Expo Go (no module)", () => (mockInstagram = null)],
+  ])("falls back to the share sheet when %s", async (_, given) => {
+    given();
+    await expect(send("ios")).resolves.toBe("sheet");
+    expect(share).toHaveBeenLastCalledWith({ url: "file:///cache/story-card-here-and-now.jpg" });
+    await expect(send("android")).resolves.toBe("sheet");
+    expect(share).toHaveBeenLastCalledWith(LINK);
+  });
+
+  it("Android: a card that can't be fetched still shares the event's link", async () => {
+    mockDownload.mockRejectedValueOnce(new Error("offline"));
+    await expect(send("android")).resolves.toBe("sheet");
+    expect(mockInstagram?.shareBackgroundImage).not.toHaveBeenCalled();
+    expect(share).toHaveBeenLastCalledWith(LINK);
+  });
+
+  it("the module itself is missing in Expo Go, never an error", () => {
+    const real = jest.requireActual<typeof import("../modules/instagram-stories")>("../modules/instagram-stories");
+    expect(real.instagramStories()).toBeNull();
   });
 });
 

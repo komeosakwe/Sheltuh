@@ -124,7 +124,7 @@ export function SendTicketForm({
         </AppText>
       ) : null}
       <Button hug size="m" variant="signal" label="Send ticket" busy={busy} busyLabel="Sending…" onPress={() => void send()} />
-      <TextLink label="How we use their details" hint="Opens our privacy policy in your browser" onPress={() => openSitePage(privacyUrl())} />
+      <TextLink label="How we use their details" hint="Opens our privacy policy" onPress={() => openSitePage(privacyUrl())} />
     </View>
   );
 }

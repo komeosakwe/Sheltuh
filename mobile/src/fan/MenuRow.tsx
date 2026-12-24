@@ -14,7 +14,7 @@ interface Props {
   badge?: string;
   /** A 20pt icon at the left. */
   icon?: IconName;
-  /** Said after the row's name ("Opens in your browser"). */
+  /** Said after the row's name ("Opens a web page in the app"). */
   hint?: string;
 }
 

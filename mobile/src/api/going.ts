@@ -2,6 +2,7 @@ import type { MyExternalGoing, MyGoingStatus, SheltuhEvent } from "~/shared";
 import { NotFoundError } from "./events";
 import { RequestAbortedError, type ApiClient } from "./client";
 import { isUuid } from "./ids";
+import { createMyProfile } from "./profile";
 
 /**
  * GET, PUT, DELETE /events/{id}/interested/me: a ticketless "I'm going" on a Sheltüh-ticketed event, counted in the
@@ -40,6 +41,8 @@ export interface MyGoing {
    * it's the ticketless "I'm going".
    */
   blocked: "ticket" | "profile" | null;
+  /** The name on their ticket, to start a first display name from (only with `blocked: "profile"`). */
+  ticketName?: string;
 }
 
 type GoingEvent = Pick<SheltuhEvent, "id" | "ticketingMode">;
@@ -65,9 +68,10 @@ export function sheltuhMine(status: MyGoingStatus, interest: MyEventInterest | n
   if (status.going === true) return { going: true, canSet: true, via: "whos", blocked: null };
   if (status.eligible === true && status.hasProfile === true) return { going: false, canSet: true, via: "whos", blocked: null };
   const blocked = status.eligible === true ? "profile" : "ticket";
-  if (interest?.interested === true) return { going: true, canSet: true, via: "interest", blocked };
-  if (interest?.open === true) return { going: false, canSet: true, via: "interest", blocked };
-  return { going: false, canSet: false, via: "whos", blocked };
+  const name = blocked === "profile" && typeof status.ticketName === "string" ? { ticketName: status.ticketName } : {};
+  if (interest?.interested === true) return { going: true, canSet: true, via: "interest", blocked, ...name };
+  if (interest?.open === true) return { going: false, canSet: true, via: "interest", blocked, ...name };
+  return { going: false, canSet: false, via: "whos", blocked, ...name };
 }
 
 /** The interest, or null when it can't be read (an older server without the route, or any failure but a cancel). */
@@ -118,4 +122,16 @@ export async function getWhosGoingStatus(api: ApiClient, eventId: string, signal
 export async function joinWhosGoing(api: ApiClient, eventId: string): Promise<MyGoingStatus> {
   if (!isUuid(eventId)) throw new NotFoundError();
   return api.request<MyGoingStatus>(whosPath(eventId), { method: "PUT" });
+}
+
+/**
+ * "Add yourself" (the web's BookedGoing and OptInForm): makes the account's Who's Going profile with `displayName`,
+ * then joins this event's list. Only on the person's own press, with their own 18+ tick. Pressed again after the join
+ * alone failed, the profile is saved again under the same name, so nothing is doubled.
+ */
+export async function addYourselfToWhosGoing(api: ApiClient, eventId: string, displayName: string): Promise<MyGoing> {
+  if (!isUuid(eventId)) throw new NotFoundError();
+  await createMyProfile(api, displayName);
+  const status = await joinWhosGoing(api, eventId);
+  return sheltuhMine(status, await readInterest(api, eventId));
 }

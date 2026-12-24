@@ -42,7 +42,7 @@ export default function AboutScreen() {
             <TextLink
               key={page.label}
               label={page.label}
-              hint="Opens in your browser"
+              hint="Opens a web page in the app"
               variant="body"
               onPress={() => openSitePage(page.url())}
             />

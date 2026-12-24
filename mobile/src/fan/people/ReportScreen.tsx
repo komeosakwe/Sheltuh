@@ -196,7 +196,7 @@ function ReportForm<R extends string>({ kind }: { kind: ReportKind<R> }) {
           })}
         </View>
         <TextField subtle label="Tell us more (optional)" value={details} onChangeText={setDetails} multiline minHeight={87} help={over > 0 ? `${over} over` : undefined} />
-        <TextLink label="How we use reports" hint="Opens our privacy policy in your browser" onPress={() => openSitePage(privacyUrl())} />
+        <TextLink label="How we use reports" hint="Opens our privacy policy" onPress={() => openSitePage(privacyUrl())} />
       </View>
     </SettingsScreen>
   );

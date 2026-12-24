@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { ConfigContext, ExpoConfig } from "expo/config";
 import appConfig, {
   APP_ID,
@@ -13,6 +15,7 @@ import appConfig, {
   signInPlugins,
   stripePlugin,
 } from "../app.config";
+import { metaAppId } from "~/config/env";
 import SECRET_PATTERN_LIST from "../scripts/secret-patterns.json";
 
 const PUBLIC = {
@@ -548,6 +551,26 @@ describe("app.config.ts", () => {
       expect(() => assertReleaseEnv({ ...PUBLIC, ...SOCIAL, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: join("GOC", "SPX-", "Abc123def") })).toThrow(
         /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID holds a Google OAuth client secret, a server-only secret/,
       );
+    });
+  });
+
+  describe("Share to story straight into Instagram", () => {
+    it("iOS may ask whether Instagram's story composer is there, and nothing else; Android the same, in the module's manifest", () => {
+      expect(configFor({}).ios?.infoPlist).toEqual({ LSApplicationQueriesSchemes: ["instagram-stories"] });
+      const manifest = readFileSync(path.join(__dirname, "../modules/instagram-stories/android/src/main/AndroidManifest.xml"), "utf8");
+      expect(manifest.match(/<action android:name="[^"]+"/g)).toEqual(['<action android:name="com.instagram.share.ADD_TO_STORY"']);
+      expect(manifest).not.toMatch(/uses-permission|QUERY_ALL_PACKAGES/);
+    });
+
+    it("takes a Meta app ID, or none; anything else (its secret, say) stops the build", () => {
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "production" }]) {
+        for (const good of [undefined, "", " 123456789012345 "]) expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_META_APP_ID: good })).not.toThrow();
+        for (const bad of ["fb123456789012345", "12345", "0123456789abcdef0123456789abcdef"]) {
+          expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_META_APP_ID: bad })).toThrow(/EXPO_PUBLIC_META_APP_ID must be a Meta app ID/);
+        }
+      }
+      expect(metaAppId(" 123456789012345 ")).toBe("123456789012345");
+      expect(metaAppId("nope")).toBeNull();
     });
   });
 

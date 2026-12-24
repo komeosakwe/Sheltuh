@@ -198,16 +198,29 @@ export const CONFIRMING_OFFLINE = "You’re offline. We’ll keep checking when 
 export const TRY_AGAIN = "Try again";
 
 /**
- * App v8 E5: "You’re going." and "2 tickets are in Tickets. Tell people — that’s how they find the night." (n counts
+ * App v8 E5: "You’re going." (the web's "Share that you’re going." when there's a card to share) and "2 tickets are in Tickets. Tell people — that’s how they find the night." (n counts
  * people). The Figma's "and your Wallet" waits for wallet passes in the app (the app can't sign one).
  */
-export function doneCopy(people: number): OutcomeCopy {
-  const tickets = people === 1 ? "1 ticket is" : `${people} tickets are`;
-  return { title: "You’re going.", body: `${tickets} in Tickets. Tell people — that’s how they find the night.` };
+export function doneCopy(people: number, shareable = true): OutcomeCopy {
+  const tickets = `${people === 1 ? "1 ticket is" : `${people} tickets are`} in Tickets.`;
+  return shareable
+    ? { title: "Share that you’re going.", body: `${tickets} Tell people — that’s how they find the night.` }
+    : { title: "You’re going.", body: tickets };
+}
+
+/** The moment before E5, as the web's BookedSharePrompt: what they've booked, and where the tickets went. */
+export const YOURE_IN = "You’re in.";
+export const CONTINUE = "Continue";
+export function ticketsSentTo(people: number, email: string): string {
+  return `${people === 1 ? "Ticket" : "Tickets"} sent to ${email}.`;
 }
 
 /** E5's actions. */
 export const SHARE_TO_STORY = "Share to story";
+export const OPENING_STORY = "Opening…";
+export const COPY_LINK = "Copy event link";
+export const LINK_COPIED = "Link copied.";
+export const COPY_FAILED = "Couldn’t copy the link. Try again.";
 export const SHARE_EVENT = "Share event";
 export const ADD_TO_CALENDAR = "Add to calendar";
 export const CLOSE = "Close";

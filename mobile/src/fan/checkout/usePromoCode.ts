@@ -56,7 +56,7 @@ export function usePromoCode(api: ApiClient | null, event: Pick<SheltuhEvent, "i
     setProblem(words);
     AccessibilityInfo.announceForAccessibility(words);
   };
-  const use = (next: PromoCodeLookup | null) => {
+  const putInUse = (next: PromoCodeLookup | null) => {
     checkoutPromos.set(event.id, next);
     setPromo(next);
   };
@@ -96,7 +96,7 @@ export function usePromoCode(api: ApiClient | null, event: Pick<SheltuhEvent, "i
         const lookup = await lookUpPromoCode(api, event.id, typed, check.signal);
         if (check.signal.aborted) return;
         setText("");
-        use(lookup);
+        putInUse(lookup);
         focusOn(removeRef, () => AccessibilityInfo.announceForAccessibility("Promo code applied."));
       } catch (err) {
         if (!check.signal.aborted) say(lookupProblem(err));
@@ -105,7 +105,7 @@ export function usePromoCode(api: ApiClient | null, event: Pick<SheltuhEvent, "i
       }
     },
     remove() {
-      use(null);
+      putInUse(null);
       setText("");
       setProblem(null);
       AccessibilityInfo.announceForAccessibility("Promo code removed.");
