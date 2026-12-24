@@ -5,7 +5,7 @@ import { pgConstraint, pgErrorCode, PG_UNIQUE_VIOLATION } from "../db";
 import type { Deps } from "../deps";
 import type { EmailMessage } from "../email";
 import { redactForLog } from "../email-address";
-import { sendTicketEmailSoon } from "../email-outbox";
+import { sendOrderEmailsSoon } from "../email-outbox";
 import { buildFreeConfirmationEmail, freeOrderConfirmLink } from "../free-confirmation-email";
 import { HttpError, PRIVATE_NO_STORE, readJson, tooManyRequests, windowSeconds } from "../http";
 import { orderReference } from "../order-reference";
@@ -147,7 +147,7 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
     });
     switch (result) {
       case "paid":
-        sendTicketEmailSoon(deps, orderId);
+        sendOrderEmailsSoon(deps, orderId);
         return Response.json({ url: successUrl(deps, orderId) } satisfies CheckoutResult, { status: 201, headers: PRIVATE_NO_STORE });
       case "person_event_limit":
         throw new HttpError(409, PERSON_LIMIT);
@@ -269,7 +269,7 @@ export const confirmFreeOrder: Handler = async (req, _params, deps) => {
   });
   switch (row.result) {
     case "confirmed":
-      sendTicketEmailSoon(deps, row.confirmed_order_id as string);
+      sendOrderEmailsSoon(deps, row.confirmed_order_id as string);
       break;
     case "already_confirmed":
       break;

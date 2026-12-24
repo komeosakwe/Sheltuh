@@ -470,7 +470,7 @@ describe("cron route", () => {
 });
 
 describe("cron route, called every 5 minutes", () => {
-  it("with nothing due, answers with zeros in six queries, sends nothing and touches no job", async () => {
+  it("with nothing due, answers with zeros in seven queries, sends nothing and touches no job", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     api.sendEmail.mockRejectedValueOnce(new Error("down"));
     await paidOrder("fan@example.com", { runDeferred: true }); // a retry, not due for a minute
@@ -495,11 +495,12 @@ describe("cron route, called every 5 minutes", () => {
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ claimed: 0, sent: 0, retrying: 0, failed: 0 });
       // Queueing member welcomes (private.queue_member_welcomes) and event reminders (private.queue_event_reminders),
-      // expiring overdue ticket transfer offers (private.expire_ticket_transfers), one "anything due?" probe
+      // expiring overdue ticket transfer offers (private.expire_ticket_transfers), queueing hosts' sale emails
+      // (private.queue_host_sale_emails), one "anything due?" probe
       // (anyEmailJobDue: no claim is attempted when it says no, and no overdue check either), recording the run and
       // the trending refresh that rides on this cron (refreshTrending: the payouts job took trending's slot in
       // vercel.json).
-      expect(queries).toBe(6);
+      expect(queries).toBe(7);
     }
     expect(counting.sendEmail).not.toHaveBeenCalled();
     expect(await stored()).toEqual(before);
@@ -615,6 +616,7 @@ describe("admin health", () => {
         "transfer_declined",
         "transfer_expired",
         "transfer_ticket",
+        "host_sale",
       ].map(
         (kind) => ({ kind, ...zeros }),
       ),
