@@ -131,7 +131,8 @@ export default function PromoCodeRow({
     }
   }
 
-  const word = <span className="sr-only"> {code.code}</span>;
+  // Which code a button is for, said but not shown.
+  const word = <span className="sr-only">{code.code}</span>;
   return (
     <li data-promo-code-row={code.code} className="flex flex-col gap-3 py-5 first:pt-0 last:pb-0">
       <div className="flex items-start justify-between gap-3">
@@ -169,8 +170,7 @@ export default function PromoCodeRow({
       </dl>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" className={ACTION} busy={busy === "toggle"} onClick={() => void toggle()}>
-          {code.status === "off" ? "Turn on" : "Turn off"}
-          {word}
+          {code.status === "off" ? "Turn on" : "Turn off"} {word}
         </Button>
         <Button
           ref={editRef}
@@ -183,12 +183,10 @@ export default function PromoCodeRow({
             setOpen(open === "edit" ? null : "edit");
           }}
         >
-          Edit
-          {word}
+          Edit {word}
         </Button>
         <Button ref={deleteRef} variant="danger" size="sm" className={ACTION} onClick={askDelete}>
-          Delete
-          {word}
+          Delete {word}
         </Button>
       </div>
 

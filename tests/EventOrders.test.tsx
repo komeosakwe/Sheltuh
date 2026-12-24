@@ -311,3 +311,16 @@ describe("EventOrders", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 });
+
+describe("EventOrders: promo codes", () => {
+  it("names the code an order used, in the table and on the phone's cards; nothing for the others", async () => {
+    api.getEventOrders.mockResolvedValue(pageOf([order(1, { promoCode: "EARLY20" }), order(2)]));
+    renderOrders();
+    const table = await screen.findByRole("table", { name: "Orders for Night Market" });
+    const [first, second] = within(table).getAllByRole("row").slice(1);
+    expect(first).toHaveTextContent("Promo code EARLY20");
+    expect(second).not.toHaveTextContent("Promo code");
+    // The table's and the card's.
+    expect(screen.getAllByText("EARLY20")).toHaveLength(2);
+  });
+});
