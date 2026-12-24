@@ -153,6 +153,7 @@ describe("Data API lock-out", () => {
       { table_name: "event_clip_uploads", rls: true },
       { table_name: "event_clips", rls: true },
       { table_name: "event_curation", rls: true },
+      { table_name: "event_promo_codes", rls: true },
       { table_name: "event_rate_limits", rls: true },
       { table_name: "event_reminders", rls: true },
       { table_name: "event_view_cap_days", rls: true },
@@ -758,6 +759,20 @@ describe("Data API lock-out", () => {
   it("the dispute record and unpaid order clearing functions pin search_path and aren't client-executable", async () => {
     const names = ["clear_unpaid_order_details", "record_payment_dispute"];
     expect(await privateFunctions(names)).toEqual(locked(names));
+  });
+
+  it("the promo code functions pin search_path, aren't security definer or client-executable; event_promo_codes has no policies", async () => {
+    const names = ["confirm_free_order", "create_promo_code", "lock_promo_code", "orders_promo_code", "promo_code_state", "promo_code_uses"];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const [policies] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_policy p where p.polrelid = 'private.event_promo_codes'::regclass`,
+    );
+    expect(policies.n).toBe(0);
   });
 
   it("the email outbox health function exists, pins search_path and isn't client-executable; cron_runs has no policies", async () => {
