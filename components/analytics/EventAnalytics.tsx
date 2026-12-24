@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { EmptyState, Notice, Panel } from "@/components/ui/Section";
 import { isViewsUnreliable, unreliableDays, viewsCoverage } from "@/lib/analytics-data";
-import { daysInRange, formatAudExact, formatCount, formatDay } from "@/lib/analytics-format";
+import { daysInRange, formatCount, formatDay } from "@/lib/analytics-format";
 import { rangeLabel, rangeSearch, toQuery, type RangeState } from "@/lib/analytics-range";
 import {
   downloadAdminEventAnalyticsCsv,
@@ -16,7 +16,7 @@ import {
 import type { GetToken } from "@/lib/api/client";
 import type { AnalyticsEventSummary, EventAnalytics as Report } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { eventZone, formatEventDateShort } from "@/lib/format";
+import { eventZone, formatAudExact, formatEventDateShort } from "@/lib/format";
 import AnalyticsGate, { NotApprovedOrganiser } from "./AnalyticsGate";
 import Attendance from "./Attendance";
 import DataTable from "./DataTable";

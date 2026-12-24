@@ -127,6 +127,28 @@ describe("the phone's Share screen (805:8938)", () => {
   });
 });
 
+describe("what to pick in the share menu", () => {
+  const HINT = "Choose Instagram, then Story.";
+  const canShareFiles = () => Object.defineProperty(navigator, "canShare", { value: () => true, configurable: true });
+
+  it("is under Share to Instagram, as its description, only where the browser can share the card", () => {
+    const { unmount } = render(<StoryShareScreen event={WITH_PHOTO} onClose={vi.fn()} titleId="t" />);
+    expect(screen.queryByText(HINT)).toBeNull();
+    unmount();
+    canShareFiles();
+    render(<StoryShareScreen event={WITH_PHOTO} onClose={vi.fn()} titleId="t" />);
+    expect(screen.getByRole("button", { name: "Share to Instagram" })).toHaveAccessibleDescription(HINT);
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+  });
+
+  it("isn't in the desktop dialog, nor by the ticket page's button, which opens our own screen", () => {
+    canShareFiles();
+    render(<StoryShareDialog open onClose={vi.fn()} event={WITH_PHOTO} />);
+    render(<ShareStoryBox event={WITH_PHOTO} inviteTitle="Here & Now" inviteDate="Sat 14 Nov" />);
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+});
+
 describe("the desktop dialog (805:11132)", () => {
   it("Tell people you’re going: the words, the picker, Download image for the chosen template, Copy event link and the phone's QR", () => {
     render(<StoryShareDialog open onClose={vi.fn()} event={WITH_PHOTO} />);

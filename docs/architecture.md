@@ -4645,8 +4645,13 @@ scanner at `/dashboard/[eventId]/check-in` (`components/check-in/*`,
   in, or Not verified (`lib/check-in/door-copy.ts`). An answer the client
   doesn't recognise fails closed (Not verified). A scan that wasn't verified
   keeps its request id for a minute, so scanning that code again replays the
-  server's original answer. The panel for `already_checked_in` offers "Undo
-  check-in" for the ticket's current admission (the result's `checkInId`),
+  server's original answer. While live, the camera and the reader are
+  watched for stopping without an error (`lib/check-in/camera-watch.ts`): the
+  scanner restarts itself once, then says it stopped and offers Resume
+  camera, rather than looking live. A reader that keeps answering but never
+  finds a code can't be told from an empty frame; the door's notice that few
+  tickets are checked in (`lib/check-in/low-scans.ts`) is the backstop. The
+  panel for `already_checked_in` offers "Undo check-in" for the ticket's current admission (the result's `checkInId`),
   as well as Undo on undoable rows in Recent scans.
 - **The app's door** (`mobile/src/door/`, the native app plan) uses the
   same endpoints and the same rules: `scan-machine.ts` is a port of the
@@ -5382,8 +5387,9 @@ the share prompt (`components/share/BookedSharePrompt.tsx`), in two moments:
 
 On a phone or tablet the card is downloaded from the first moment on, so the
 tap opens the share sheet at once (iOS Safari refuses one asked for after a
-slow download); where a file can't be shared, the image is saved and the event
-link copied. With a mouse: Download image, Copy event link and the QR of
+slow download), with "Choose Instagram, then Story." under the button, since a
+website can't open Instagram with a picture; where a file can't be shared, the
+image is saved and the event link copied, without that line. With a mouse: Download image, Copy event link and the QR of
 `/events/{slug}/share`.
 
 - **Who sees it.** Only the tab that checked the order out, once per order.

@@ -1,5 +1,6 @@
 import { Panel } from "@/components/ui/Section";
-import { compareSales, formatAudExact, formatConversion, formatCount } from "@/lib/analytics-format";
+import { compareSales, formatConversion, formatCount } from "@/lib/analytics-format";
+import { formatAudExact } from "@/lib/format";
 import type { TrackingLinkStats } from "@/lib/api/types";
 import DataTable from "./DataTable";
 import { ValueOrNoData } from "./NoData";

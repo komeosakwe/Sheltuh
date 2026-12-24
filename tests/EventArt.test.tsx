@@ -103,6 +103,45 @@ describe("EventArt", () => {
   });
 });
 
+// A photo that was `complete` before React attached its handlers, read as 0 px wide: jsdom loads no images, so the
+// browser's answers are stubbed (the real ones: e2e/event-art.spec.ts).
+describe("EventArt with a photo that already reads 0 px wide", () => {
+  const stubs: [string, unknown][] = [
+    ["complete", true],
+    ["currentSrc", "http://localhost/_next/image?url=%2Fevents%2Fx.jpg&w=3840&q=75"],
+    ["naturalWidth", 0],
+  ];
+  const originals = stubs.map(([name]) => [name, Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, name)] as const);
+
+  function stubImage(decode: () => Promise<void>) {
+    for (const [name, value] of stubs) Object.defineProperty(HTMLImageElement.prototype, name, { configurable: true, get: () => value });
+    Object.defineProperty(HTMLImageElement.prototype, "decode", { configurable: true, value: decode });
+  }
+
+  afterEach(() => {
+    for (const [name, descriptor] of [...originals, ["decode", undefined] as const]) {
+      if (descriptor) Object.defineProperty(HTMLImageElement.prototype, name, descriptor);
+      else Reflect.deleteProperty(HTMLImageElement.prototype, name);
+    }
+  });
+
+  it("keeps a loaded photo (decode() resolves): a srcset photo reads 0 while the page is about 1px wide", async () => {
+    stubImage(() => Promise.resolve());
+    const { container } = render(<EventArt poster={poster} title="x" imageUrl="/events/x.jpg" sizes="100vw" />);
+    await act(async () => {});
+    expect(container.querySelector("img")).not.toBeNull();
+    expect(container.querySelector("svg")).toBeNull();
+  });
+
+  it("falls back to the poster art for a photo that had failed (decode() rejects)", async () => {
+    stubImage(() => Promise.reject(new DOMException("The source image cannot be decoded.", "EncodingError")));
+    const { container } = render(<EventArt poster={poster} title="x" imageUrl="/events/x.jpg" sizes="100vw" />);
+    await act(async () => {});
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("svg")).not.toBeNull();
+  });
+});
+
 describe("EventArt photo focus", () => {
   it("centres the crop on the focus point, and leaves a photo without one alone", () => {
     const { container, rerender } = render(<EventArt poster={poster} title="x" imageUrl="/events/x.jpg" />);

@@ -1,6 +1,6 @@
 import { formatCount } from "./analytics-format";
 import type { OrganiserEventSummary, OrganiserOverview, OrganiserRecord } from "./api/types";
-import { eventZone, formatDayWithYear, formatEventDateKey, formatEventDateShort } from "./format";
+import { eventZone, formatAud, formatDayWithYear, formatEventDateKey, formatEventDateShort } from "./format";
 import { SOCIAL_HANDLE_FIELDS } from "./organiser-profile";
 import { cachedDateTimeFormat } from "./time-zones";
 
@@ -10,18 +10,6 @@ import { cachedDateTimeFormat } from "./time-zones";
  * "Organiser dashboard summaries"). Nothing here makes a number up: what the API can't say is left
  * out by the caller, never shown as a stand-in.
  */
-
-/**
- * Money on the dashboard's cards: whole dollars as drawn ("A$2,230", "A$0"), with the cents when
- * there are some ("A$2,230.45"), so a total is never rounded into something buyers didn't pay.
- */
-export function formatDashMoney(cents: number): string {
-  const whole = Math.trunc(cents / 100);
-  const rest = Math.abs(cents % 100);
-  const sign = cents < 0 ? "−" : "";
-  const dollars = formatCount(Math.abs(whole));
-  return rest === 0 ? `${sign}A$${dollars}` : `${sign}A$${dollars}.${String(rest).padStart(2, "0")}`;
-}
 
 /** A week's figure on a stat card: "+86" when there's any, "0" when there's none (nothing was added). */
 export function formatWeekCount(n: number): string {
@@ -37,7 +25,7 @@ type SalesFields = Pick<OrganiserEventSummary, "ticketingMode" | "ticketsSold" |
  */
 export function salesLine(event: SalesFields): string {
   if (event.ticketingMode === "external") return event.free ? "Free entry" : "Tickets sold elsewhere";
-  const money = event.free ? "Free" : event.grossCents > 0 ? formatDashMoney(event.grossCents) : "—";
+  const money = event.free ? "Free" : event.grossCents > 0 ? formatAud(event.grossCents) : "—";
   return `${soldLine(event)} · ${money}`;
 }
 

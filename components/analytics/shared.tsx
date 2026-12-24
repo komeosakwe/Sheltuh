@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatAudExact, formatChange, formatConversion, formatCount } from "@/lib/analytics-format";
+import { formatChange, formatConversion, formatCount } from "@/lib/analytics-format";
+import { formatAudExact } from "@/lib/format";
 import { ApiError } from "@/lib/api/client";
 import type { AnalyticsTotals, EventStatus } from "@/lib/api/types";
 import type { Stat } from "./StatGrid";

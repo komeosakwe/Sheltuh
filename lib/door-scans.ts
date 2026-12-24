@@ -9,7 +9,7 @@ const CHECK_INS_SURE_MS = 730 * DAY_MS;
 /** Waitlist entries are deleted 30 days after the event ends. */
 const WAITLIST_KEPT_MS = 30 * DAY_MS;
 /** Under this share of sold tickets scanned, the count says more about the scanning than about who came. */
-const FEW_SHARE = 0.1;
+export const FEW_SHARE = 0.1;
 
 /**
  * What the door's count can honestly say:

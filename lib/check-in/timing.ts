@@ -33,6 +33,26 @@ export const DOOR_TIMING = {
   countAnnounceDebounceMs: 1500,
   /** About 8 decodes a second. */
   decodeIntervalMs: 125,
+  /** While the camera is live, it's checked this often for having silently stopped (camera-watch.ts). */
+  stallCheckMs: 1000,
+  /** No moving picture for this long (muted, paused, frozen or never started): the camera has stopped. */
+  pictureStallMs: 8000,
+  /** One decode still unanswered after this long: the reader has stopped. An old phone's first decode takes seconds. */
+  decodeStallMs: 15_000,
+  /** The scanner restarts itself at most once in this long; a second stall is shown instead. */
+  autoRestartEveryMs: 120_000,
+  /** The camera hasn't answered after this long (long enough to read and answer the permission message). */
+  cameraStartTimeoutMs: 30_000,
+  /** The video hasn't said it's playing after this long: go on, and let the stall check decide. */
+  videoPlayTimeoutMs: 5000,
+  /** The browser's own QR reader hasn't said what it reads after this long: use ours. */
+  nativeReaderTimeoutMs: 5000,
+  /** Our QR reader (1 MB) hasn't loaded after this long: "The scanner couldn't load". */
+  readerLoadTimeoutMs: 45_000,
+  /** The door says few tickets are checked in only this long after the event starts. */
+  fewScannedAfterMs: 30 * 60_000,
+  /** And not while tickets are being scanned: someone let in within this long. */
+  scanningNowMs: 10 * 60_000,
 } as const;
 
 /** Vibration patterns (Android only; iOS Safari has no navigator.vibrate). */

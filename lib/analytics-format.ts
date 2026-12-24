@@ -13,18 +13,11 @@
 import { formatEventDateKey } from "@/lib/format";
 
 const countFormatter = new Intl.NumberFormat("en-AU");
-const moneyFormatter = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percentFormatter = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** 1204 → "1,204". */
 export function formatCount(n: number): string {
   return countFormatter.format(n);
-}
-
-/** Cents → "A$1,204.50", always two decimals; negatives use a real minus: "−A$12.00". */
-export function formatAudExact(cents: number): string {
-  const amount = `A$${moneyFormatter.format(Math.abs(cents) / 100)}`;
-  return cents < 0 ? `−${amount}` : amount;
 }
 
 /**
