@@ -107,10 +107,12 @@ export async function takeSaleAllowance(
  * away, so it's brought back to the limit first: otherwise the hit given back
  * would make no room. The last hit takes the row with it: a counter is never 0
  * (the tables' own check), and no row means none used.
+ * `at` goes as text: the driver rounds a timestamptz parameter down to the
+ * millisecond, which would put it before a window opened at `at` itself.
  */
 async function giveBack(db: Db, bucket: string, limit: number, at: string, userId?: string): Promise<void> {
   const table = userId ? "private.rate_limits" : "private.platform_rate_limits";
-  const open = `bucket = $1 and window_started_at <= $3::timestamptz${userId ? " and user_id = $4::uuid" : ""}`;
+  const open = `bucket = $1 and window_started_at <= $3::text::timestamptz${userId ? " and user_id = $4::uuid" : ""}`;
   await db.query(
     `with emptied as (delete from ${table} where ${open} and least(hits, $2::integer) <= 1)
      update ${table} set hits = least(hits, $2::integer) - 1 where ${open} and least(hits, $2::integer) > 1`,
