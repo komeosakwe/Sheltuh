@@ -649,3 +649,52 @@ describe("Overview — a switch of accounts (the frame stays mounted)", () => {
     expect(within(await screen.findByRole("region", { name: "This week" })).getByText("+3")).toBeInTheDocument();
   });
 });
+
+describe("Overview — the profile picture prompt", () => {
+  it("an organiser without a profile picture (one from before they were required): a titled prompt, its link to the picture field, and the page as usual", async () => {
+    organiser = { organiserId: "org-1", status: "approved", displayName: "Here & Now", ...SET_UP, logoUrl: undefined };
+    getOrganiserOverview.mockResolvedValue(overview());
+    renderOverview();
+    const banner = await screen.findByRole("region", { name: "Add a profile picture" });
+    expect(banner).toHaveAttribute("data-profile-picture-banner");
+    expect(banner).toHaveTextContent("You need one before you can publish an event or send one for review.");
+    expect(banner).toHaveTextContent("Your live events aren’t affected.");
+    expect(within(banner).getByRole("link", { name: "Add profile picture" })).toHaveAttribute("href", "/dashboard/profile#logo");
+    // Not an alert: nothing just went wrong.
+    expect(screen.queryByRole("alert")).toBeNull();
+    // The rest of the dashboard is there: their live events, the drafts.
+    await loaded();
+    expect(screen.getByRole("region", { name: "Nice work! Here & Now is selling" })).toBeInTheDocument();
+    expect(document.querySelector("[data-drafts-bar]")).not.toBeNull();
+  });
+
+  it("not while it loads, and none once they have a picture", async () => {
+    organiser = { organiserId: "org-1", status: "approved", displayName: "Here & Now", ...SET_UP, logoUrl: undefined };
+    getOrganiserOverview.mockReturnValue(new Promise(() => {}));
+    renderOverview();
+    expect(await screen.findByText("Loading your dashboard…")).toBeInTheDocument();
+    expect(document.querySelector("[data-profile-picture-banner]")).toBeNull();
+    cleanup();
+
+    organiser = { organiserId: "org-1", status: "approved", displayName: "Here & Now", ...SET_UP };
+    getOrganiserOverview.mockResolvedValue(overview());
+    renderOverview();
+    await loaded();
+    expect(document.querySelector("[data-profile-picture-banner]")).toBeNull();
+  });
+
+  it("a new organiser without one: the prompt says it's required to publish, once (the profile step doesn't repeat it)", async () => {
+    organiser = { organiserId: "org-1", status: "approved", displayName: "Print Club", description: "", payoutsEnabled: true };
+    getOrganiserOverview.mockResolvedValue(
+      overview({ thisWeek: { ...overview().thisWeek, ticketsSold: 0, views: 0, newFollowers: 0 }, highlight: null, upcoming: [], draftsCount: 0, performance: [] }),
+    );
+    renderOverview();
+    const banner = await screen.findByRole("region", { name: "Add a profile picture" });
+    expect(banner).toHaveTextContent("You need one before you can publish an event");
+    const profile = document.querySelector<HTMLElement>('[data-get-started-step="profile"]');
+    expect(profile).toHaveTextContent("Add your logo, a short bio and a link, so buyers know who you are.");
+    expect(profile).not.toHaveTextContent(/required|publish/i);
+    // The one prompt that says it's required: the banner.
+    expect(screen.getAllByText(/before you can publish|required to publish/)).toHaveLength(1);
+  });
+});

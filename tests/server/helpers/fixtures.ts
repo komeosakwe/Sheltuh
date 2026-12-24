@@ -36,13 +36,46 @@ export async function signUpAdmin(api: TestApi) {
   return api.signUp({ admin: true });
 }
 
-/** A signed-up user with an admin-approved organiser application. */
-export async function approvedOrganiser(api: TestApi, admin: { token: string }, overrides: Record<string, unknown> = {}) {
+/**
+ * A signed-up user with an admin-approved organiser application. It has a
+ * profile picture (giveOrganiserLogo), which publishing and submitting events
+ * need (lib/server/logo-refusal.ts), unless `options.logo` is false.
+ */
+export async function approvedOrganiser(
+  api: TestApi,
+  admin: { token: string },
+  overrides: Record<string, unknown> = {},
+  options: { logo?: boolean } = {},
+) {
   const user = await api.signUp();
   const applied = await api.call(applyAsOrganiser, { token: user.token, body: { ...application, ...overrides } });
   const organiserId = applied.body.organiserId as string;
   await api.call(adminApproveOrganiser, { token: admin.token, params: { organiserId }, method: "POST" });
+  if (options.logo !== false) await giveOrganiserLogo(api, organiserId);
   return { ...user, organiserId };
+}
+
+/**
+ * Stores a logo for the organiser directly (placeholder bytes, not an image:
+ * for tests that only need the organiser to have one; PUT /organisers/me/logo
+ * is tested in organiser-logos.test.ts), without logging it, as a logo from
+ * before the profile edit log would be.
+ */
+export async function giveOrganiserLogo(api: TestApi, organiserId: string) {
+  await api.db.query(
+    `insert into private.organiser_logos (organiser_id, image, thumb) values ($1, decode('00', 'hex'), decode('00', 'hex'))
+     on conflict (organiser_id) do nothing`,
+    [organiserId],
+  );
+}
+
+/**
+ * Deletes the organiser's logo directly: an organiser from before profile
+ * pictures were required (or one who removed theirs), whose events are
+ * already live.
+ */
+export async function removeOrganiserLogo(api: TestApi, organiserId: string) {
+  await api.db.query(`delete from private.organiser_logos where organiser_id = $1`, [organiserId]);
 }
 
 /**
@@ -94,7 +127,8 @@ export async function publishedEvent(
   // disablePayouts after this.
   if (hasPaidSheltuhTickets(draft)) await setUpPayouts(api, draft.organiserId);
   const params = { eventId: draft.eventId };
-  await api.call(submitEventForReview, { token: organiser.token, params, method: "POST" });
+  const submitted = await api.call(submitEventForReview, { token: organiser.token, params, method: "POST" });
+  if (submitted.status !== 200) throw new Error(`submitEventForReview failed: ${submitted.status} ${JSON.stringify(submitted.body)}`);
   const res = await api.call(adminApproveEvent, { token: admin.token, params, method: "POST" });
   return res.body as EventRecord;
 }

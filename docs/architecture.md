@@ -1043,15 +1043,47 @@ after the fact, and a few kinds go to the review queue first.
   - An organiser's draft (or rejected) event: `POST /events/{id}/publish`
     → `published`, or → `pending_review` when an exception below applies
     (the response's `status` says which). It needs a confirmed venue
-    location first (409 `location_required`; see "Venue location").
+    location first (409 `location_required`; see "Venue location"), and a
+    profile picture (below).
   - `POST /events/{id}/submit` (always → `pending_review`) is kept for the
     previous editor and the deploy window, unchanged apart from
-    `location_required` (see "Not built yet").
+    `location_required` and the profile picture (see "Not built yet").
   - Admins: `pending_review` → `published` (approve) or `rejected`;
     `published` → draft (unpublish, with an optional reason); an admin's
     create or edit can publish directly ("Admin authoring"); a takedown
     unpublishes the organiser's published events and rejects those waiting
     ("Organiser profiles").
+- **A profile picture first** (owner decision, 21 Dec 2026;
+  `lib/server/logo-refusal.ts`). An organiser's publish or submit of a
+  draft or rejected event needs their logo (`private.organiser_logos`, the
+  "Logo" of "Organiser profiles"; the UI calls it their profile picture):
+  400 `code: "logo_required"`, `fieldErrors.logo` "Add a profile picture
+  before publishing.", nothing written. Checked in the handlers, after who
+  may and whose event (401, 403, 404 as before) and before the database
+  call, so **no migration**: nothing already live is touched. Only a draft
+  or rejected event is refused, so a repeat publish of a live event is
+  still the idempotent 200 and one waiting for review still gets its 409.
+  Organisers from before the rule keep their dashboard and their live
+  events (live edits, check-in, orders and messages need no picture); the
+  Overview asks them for one (`ProfilePictureBanner`; its get-started
+  profile step doesn't say it again), and in the editor the picture is
+  added in place, never on another page (the editor has no autosave, so
+  leaving would lose an unsaved event): Check it has a Profile picture row
+  to fix and the picture field (`OrganiserLogoField`) under the list, and
+  Publish… says so before asking the API, with the field moved under its
+  refusal. A picture added there clears the refusal, marks the row done and
+  updates the page's organiser (`announceOrganiserChange`, so
+  `organiserHasLogo` follows). A new organiser joining with
+  a link adds one before the dashboard opens; an applicant is told on the
+  form and adds it once approved (the logo upload is for approved
+  organisers only). **Admins are exempt**: admin authoring (a
+  platform-managed organiser has no owner, so no way to add a logo) and an
+  admin's approval of an event waiting for review (submitted before the
+  rule, or before the organiser removed their logo) are their own judgement.
+  An admin who also runs an organiser publishes its events through the
+  organiser routes, so the rule applies to them there. Read outside the
+  publish's transaction: a logo removed from another tab in between doesn't
+  stop that one publish (no invariant depends on it).
 - **Logged as `approved`, by the organiser.** A publish that goes live is
   `transition_event` → `published` with action `approved` and the
   organiser's own account as the actor: not a new action. So everything that
@@ -5195,6 +5227,9 @@ Admins create events themselves, for any organiser
   idempotent). **Privacy**: a logo is business content, public once
   approved; the Organiser Agreement should say uploads are public and kept
   until removed (deleted with the organiser).
+  **Required to publish** since 21 Dec 2026 (see "Publishing events", "A
+  profile picture first"); the field says "Profile picture or logo
+  (required)".
   **UI**: the organiser picks it on Dashboard → Public profile
   (`components/dashboard/OrganiserLogoField.tsx`, approved only; shrunk in
   the browser by `lib/image.ts` first, saved at once); the event page shows
@@ -7028,8 +7063,8 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /organisers/{organiserId}/profile` | public (approved organisers only; anything else, or a non-uuid id, is a 404). 200: `public, max-age=0, s-maxage=60, stale-while-revalidate=120` ("CDN windows") |
 | `POST /organisers/me/connect/onboard` · `…/connect/refresh` | organiser |
 | `GET /organisers/me/payout-account` | organiser (404 without an application). `PayoutAccount`: `{ account: { bankName, last4 } \| null }`, the AUD bank Stripe pays into (`accounts.listExternalAccounts`, the default for AUD, else the first AUD one), read from Stripe each time, never stored or logged; null when not approved, no account, payouts off, no AUD bank, or a Stripe error (logged as type/code only); 429 over 30 in 10 minutes (`payout_account`); `private, no-store`. Changing the bank stays on the onboarding link |
-| `POST /events` · `PATCH /events/{id}` · `POST /events/{id}/submit` | organiser (own events). Body adds optional `state` and `timeZone`, together or neither (see "Events: state and time zone"). Body adds `ticketingMode` (absent: `sheltuh` on POST; on PATCH, the stored ticketing is kept), `externalTicketUrl`, `externalFree`, `externalPriceFromCents` (see "External ticketing"). Body adds optional `location` (`{source: "places", placeId, pin?}`, `{source: "manual_pin", pin}` or `null`; absent: none on POST, kept on PATCH; see "Venue location"): 400 `fieldErrors.location` (shape, bounds, too far from the suburb, unknown or non-Australian Google place, or a kept Google place in another state after the suburb or state changed) or `fieldErrors.suburb` (a new Google place is in another state); 503 `fieldErrors.location`, `code: "places_unavailable"` (a new Google place couldn't be checked). PATCH: 409 unless draft or rejected; 409 (fieldErrors on the field) changing the mode or link of an event that has been approved before; optional `expectedUpdatedAt`: 409 `event_edit_conflict` when the event changed since (see "Editing a draft: version check" above). Submit (always to review; the publish route below is the editor's): 409 `payouts_required` or `location_required` (`fieldErrors.location`) |
-| `POST /events/{id}/publish` | organiser (own events; see "Publishing events"). No body. 200 `PublishEventResponse` (`EventRecord`, `private, no-store`): `status` `published` (live now) or `pending_review` (sent to review, with `reviewReason`: `review_required`, `removed_before`, `seated`, `unknown_ticket_site`, `first_paid_event` or `daily_limit`); an event already published is a 200 too, unchanged. 403 not an approved organiser; 404 not theirs; 409 with `code`: `payouts_required`, `location_required` (`fieldErrors.location`), `event_ended`, `in_review` (already waiting), `event_changed` (its ticket link changed meanwhile: reload and retry). Emails after the response (`maxDuration` 60) |
+| `POST /events` · `PATCH /events/{id}` · `POST /events/{id}/submit` | organiser (own events). Body adds optional `state` and `timeZone`, together or neither (see "Events: state and time zone"). Body adds `ticketingMode` (absent: `sheltuh` on POST; on PATCH, the stored ticketing is kept), `externalTicketUrl`, `externalFree`, `externalPriceFromCents` (see "External ticketing"). Body adds optional `location` (`{source: "places", placeId, pin?}`, `{source: "manual_pin", pin}` or `null`; absent: none on POST, kept on PATCH; see "Venue location"): 400 `fieldErrors.location` (shape, bounds, too far from the suburb, unknown or non-Australian Google place, or a kept Google place in another state after the suburb or state changed) or `fieldErrors.suburb` (a new Google place is in another state); 503 `fieldErrors.location`, `code: "places_unavailable"` (a new Google place couldn't be checked). PATCH: 409 unless draft or rejected; 409 (fieldErrors on the field) changing the mode or link of an event that has been approved before; optional `expectedUpdatedAt`: 409 `event_edit_conflict` when the event changed since (see "Editing a draft: version check" above). Submit (always to review; the publish route below is the editor's): 409 `payouts_required` or `location_required` (`fieldErrors.location`); 400 `code: "logo_required"` (`fieldErrors.logo`) for a draft or rejected event whose organiser has no profile picture (logo) |
+| `POST /events/{id}/publish` | organiser (own events; see "Publishing events"). No body. 200 `PublishEventResponse` (`EventRecord`, `private, no-store`): `status` `published` (live now) or `pending_review` (sent to review, with `reviewReason`: `review_required`, `removed_before`, `seated`, `unknown_ticket_site`, `first_paid_event` or `daily_limit`); an event already published is a 200 too, unchanged. 403 not an approved organiser; 404 not theirs; 400 `code: "logo_required"` (`fieldErrors.logo`): a draft or rejected event whose organiser has no profile picture (logo); 409 with `code`: `payouts_required`, `location_required` (`fieldErrors.location`), `event_ended`, `in_review` (already waiting), `event_changed` (its ticket link changed meanwhile: reload and retry). Emails after the response (`maxDuration` 60) |
 | `POST /events/{eventId}/ticket-types/{ticketTypeId}/release` `{quantityAvailable}` | organiser (own event; see "Releasing more tickets"). 200 `{eventId, ticketTypeId, quantityAvailable, quantitySold}` (`private, no-store`). 400 `fieldErrors.quantityAvailable` (not a whole number, not above the current total, over 100,000); 403 not an approved organiser; 404 not theirs or no such ticket type; 409 not published, ended, external or a seated tier; 429 over 30 releases an hour. The waitlist's emails are sent after the response (`maxDuration` 60) |
 | `PUT /events/{eventId}/ticket-types/{ticketTypeId}/lock` `{opensAfterPrevious}` | organiser (own event; see "Sequential ticket releases"). 200 `{eventId, ticketTypeId, opensAfterPrevious, opensAfter?}` (`private, no-store`; `opensAfter {ticketTypeId, name}` only while the tier is waiting). 400 `fieldErrors.opensAfterPrevious` (not a boolean, or the first ticket); 403 not an approved organiser; 404 not theirs or no such ticket type; 409 not published, ended, external or a seated tier; 429 over 30 changes an hour. Asking for the current value is a 200 and changes nothing |
 | `PATCH /events/{eventId}/live` | organiser (own published, not ended event; see "Live edits"). Body `LiveEventUpdateInput`: `expectedUpdatedAt` (required) and at least one of `description`, `category`, `beforeYouGo`, `ticketNote`, `ageRestriction`, `sections`. 200 `EventRecord` (`private, no-store`; also when nothing changes). 400 fieldErrors (any other field is named: it can't change live); 401; 403 not an approved organiser; 404 not theirs; 409 `code` `event_not_published`, `event_ended`, `review_required`, `event_changed` (stale, `fieldErrors.expectedUpdatedAt`) or `age_restriction_tightened`; 429 `rate_limited` (60 an hour per account) or `event_rate_limited` (30 a day per event) |

@@ -10,7 +10,7 @@ import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
 import { runHandler } from "@/lib/server/route";
 import type { EventRecord } from "@/lib/server/types";
 import { embeddedSession, sessionAmount, SITE_URL, stripeWebhookRequest, TestApi } from "./helpers/api";
-import { application, approvedOrganiser, enablePayouts, eventInput, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { application, approvedOrganiser, enablePayouts, eventInput, giveOrganiserLogo, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 // Ticket check-in: lib/server/handlers/check-ins.ts,
@@ -324,6 +324,7 @@ describe("admins at the door of a platform-managed organiser's event", () => {
     const adminOrganiser = await api.signUp({ admin: true });
     const applied = await api.call(applyAsOrganiser, { token: adminOrganiser.token, body: { ...application, displayName: "Backstage Collective" } });
     await api.call(adminApproveOrganiser, { token: admin.token, params: { organiserId: applied.body.organiserId }, method: "POST" });
+    await giveOrganiserLogo(api, applied.body.organiserId);
     const theirs = await publishedEvent(api, adminOrganiser, admin, { title: "Their Own Night", ticketTypes: FREE_TICKETS });
     const res = await scan(adminOrganiser.token, UNKNOWN_CODE, crypto.randomUUID(), theirs.eventId);
     expect(res.status).toBe(200);

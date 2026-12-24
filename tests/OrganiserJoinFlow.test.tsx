@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import OrganiserJoinFlow, { JOINED_PATH } from "@/components/organisers/OrganiserJoinFlow";
+import OrganiserJoinFlow, { JOINED_PATH, PICTURE_REQUIRED } from "@/components/organisers/OrganiserJoinFlow";
 import { ApiError } from "@/lib/api/client";
 import type { OrganiserRecord } from "@/lib/api/types";
 import type { AuthContextValue } from "@/lib/auth/AuthContext";
@@ -17,9 +17,18 @@ vi.mock("@/lib/api/organiser-links", () => ({
 }));
 
 const getMyOrganiser = vi.fn();
+const uploadOrganiserLogo = vi.fn();
 vi.mock("@/lib/api/organisers", () => ({
   getMyOrganiser: (...args: unknown[]) => getMyOrganiser(...args),
+  uploadOrganiserLogo: (...args: unknown[]) => uploadOrganiserLogo(...args),
+  deleteOrganiserLogo: vi.fn(),
 }));
+const prepareEventImage = vi.fn();
+vi.mock("@/lib/image", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/image")>()),
+  prepareEventImage: (...args: unknown[]) => prepareEventImage(...args),
+}));
+const LOGO_URL = "/api/organisers/org-1/logo?v=1730000000000";
 
 const { api } = vi.hoisted(() => ({ api: { configured: true } }));
 vi.mock("@/lib/api/client", async (importOriginal) => ({
@@ -87,7 +96,7 @@ function renderFlow(initial: Partial<AuthContextValue> = SIGNED_OUT, { at = `/or
 beforeEach(() => {
   api.configured = true;
   sessionStorage.clear();
-  for (const fn of [viewOrganiserLink, joinWithOrganiserLink, getMyOrganiser, push]) fn.mockReset();
+  for (const fn of [viewOrganiserLink, joinWithOrganiserLink, getMyOrganiser, uploadOrganiserLogo, prepareEventImage, push]) fn.mockReset();
   viewOrganiserLink.mockResolvedValue({ expiresAt: EXPIRES });
   getMyOrganiser.mockRejectedValue(new ApiError(404, "No organiser application found."));
 });
@@ -157,7 +166,7 @@ describe("/organisers/join before signing in", () => {
 });
 
 describe("/organisers/join signed in", () => {
-  it("asks only for the name and categories, then joins and goes to the dashboard, forgetting the token", async () => {
+  it("asks only for the name and categories, then joins and goes to the dashboard, forgetting the token (it has a profile picture)", async () => {
     // The organiser record asked for again after the join, held until the test answers it.
     let answerRecord: (record: OrganiserRecord) => void = () => {};
     joinWithOrganiserLink.mockImplementation(async () => {
@@ -189,10 +198,54 @@ describe("/organisers/join signed in", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(push).not.toHaveBeenCalled();
-    answerRecord(organiser("approved", "Neon Collective"));
+    answerRecord({ ...organiser("approved", "Neon Collective"), logoUrl: LOGO_URL });
     await waitFor(() => expect(push).toHaveBeenCalledWith(JOINED_PATH));
     expect(push).toHaveBeenCalledTimes(1);
     expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  it("without a profile picture: the picture step before the dashboard, which waits for one (an error, the picker focused)", async () => {
+    joinWithOrganiserLink.mockImplementation(async () => {
+      getMyOrganiser.mockResolvedValue(organiser("approved", "Neon Collective"));
+      return { organiserId: "org-1", displayName: "Neon Collective" };
+    });
+    renderFlow(SIGNED_IN);
+    const form = await screen.findByRole("form", { name: "Join as an organiser" });
+    fireEvent.change(within(form).getByLabelText("Organiser name"), { target: { value: "Neon Collective" } });
+    fireEvent.click(within(form).getByLabelText("Live music"));
+    fireEvent.click(within(form).getByRole("button", { name: "Join as an organiser" }));
+
+    const heading = await screen.findByRole("heading", { level: 1, name: "Add your profile picture" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.getByText(/you need one before you can publish an event/)).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(push).not.toHaveBeenCalled();
+    const picker = screen.getByLabelText(/^Profile picture or logo/, { selector: "input" });
+    expect(picker).toBeRequired();
+    // Not a dead end: a secondary way on without one (the dashboard's banner and the publish refusal still ask).
+    expect(screen.getByRole("link", { name: "I’ll add it later" })).toHaveAttribute("href", JOINED_PATH);
+
+    // Continue without one: said by the field, the picker focused and described by it; still here.
+    fireEvent.click(screen.getByRole("button", { name: "Continue to your dashboard" }));
+    await waitFor(() => expect(picker).toHaveFocus());
+    expect(picker).toHaveAttribute("aria-invalid", "true");
+    expect(picker).toHaveAccessibleDescription(new RegExp(`^${PICTURE_REQUIRED}`));
+    expect(push).not.toHaveBeenCalled();
+
+    // Chosen and saved: the error goes, and Continue opens the dashboard.
+    const prepared = new Blob(["shrunk"], { type: "image/png" });
+    prepareEventImage.mockResolvedValue(prepared);
+    uploadOrganiserLogo.mockResolvedValue({ ...organiser("approved", "Neon Collective"), logoUrl: LOGO_URL });
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:1"), revokeObjectURL: vi.fn() });
+    fireEvent.change(picker, { target: { files: [new File(["x"], "logo.png", { type: "image/png" })] } });
+    expect(await screen.findByRole("img", { name: "Your profile picture" })).toHaveAttribute("src", LOGO_URL);
+    expect(uploadOrganiserLogo).toHaveBeenCalledWith(prepared, expect.any(Function));
+    expect(screen.queryByText(PICTURE_REQUIRED)).toBeNull();
+    // Still on the step (nothing moves on by itself) until Continue.
+    expect(screen.getByRole("heading", { level: 1, name: "Add your profile picture" })).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Continue to your dashboard" }));
+    expect(push).toHaveBeenCalledWith(JOINED_PATH);
   });
 
   it("checks the fields first: each described by its error, focus on the first; nothing sent", async () => {
