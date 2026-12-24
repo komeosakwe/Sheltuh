@@ -98,7 +98,8 @@ export default function PromoCodeField({
       <label id={labelId} htmlFor={id} className="text-sm font-semibold">
         Promo code
       </label>
-      <div className="flex items-stretch gap-2">
+      {/* Side by side; with much larger text on a narrow phone, Apply goes under the field. */}
+      <div className="flex flex-wrap items-stretch gap-2">
         <input
           ref={inputRef}
           id={id}
@@ -117,10 +118,10 @@ export default function PromoCodeField({
           aria-invalid={problem?.invalid ? true : undefined}
           aria-describedby={problem ? problemId : undefined}
           // 16px text so iOS doesn't zoom on focus, and a 48px target, as tall as Apply.
-          className="min-h-12 min-w-0 flex-1 px-4 py-2 font-mono text-base placeholder:font-sans"
+          className="min-h-12 min-w-0 grow basis-24 px-4 py-2 font-mono text-base placeholder:font-sans"
         />
         {/* "Checking…" keeps the width it had, so the field doesn't shrink under the cursor. */}
-        <Button type="submit" variant="outline" busy={checking || busy} className="min-w-32 shrink-0 px-4">
+        <Button type="submit" variant="outline" busy={checking || busy} className="w-32 max-w-full shrink-0 px-4">
           {checking ? "Checking…" : "Apply"}
         </Button>
       </div>
