@@ -21,8 +21,11 @@ export function logoFileError(file: File): string | null {
   return null;
 }
 
-/** What to say when an upload or removal fails: plain words for each of the API's answers. */
-export function logoErrorMessage(err: unknown, fallback: string): string {
+/**
+ * What to say when an upload or removal fails: plain words for each of the API's answers. `reload`: how a reload is
+ * advised ("Save your draft, then reload the page" where one would lose unsaved work).
+ */
+export function logoErrorMessage(err: unknown, fallback: string, reload = "Reload the page"): string {
   if (err instanceof SessionExpiredError) return SESSION_EXPIRED_MESSAGE;
   if (err instanceof ImageError) return err.message;
   if (!(err instanceof ApiError)) return fallback;
@@ -34,15 +37,15 @@ export function logoErrorMessage(err: unknown, fallback: string): string {
     case 400:
       return err.fieldErrors?.logo ?? "We couldn’t use that file. Choose a JPEG, PNG or WebP image.";
     case 403:
-      return "Only approved organisers can add a logo. Reload the page to check your profile’s status.";
+      return `Only approved organisers can add a profile picture. ${reload} to check your profile’s status.`;
     case 404:
-      return "We couldn’t find your organiser profile. Reload the page and try again.";
+      return `We couldn’t find your organiser profile. ${reload} and try again.`;
     case 409:
-      return "Your organiser profile changed while the logo was uploading, so it wasn’t saved. Reload the page to check its status.";
+      return `Your organiser profile changed while the picture was uploading, so it wasn’t saved. ${reload} to check its status.`;
     case 413:
       return TOO_LARGE;
     case 429:
-      return "You’ve changed your logo a lot today. Try again tomorrow.";
+      return "You’ve changed your profile picture a lot today. Try again tomorrow.";
     case 503:
       return "We’re busy processing images right now. Try again in a minute.";
     default:

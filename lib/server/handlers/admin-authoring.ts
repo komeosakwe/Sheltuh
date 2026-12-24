@@ -10,6 +10,7 @@ import { PG_CHECK_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
 import { sendFollowerEmailsSoon, sendPublishEmailsSoon } from "../email-outbox";
 import { queryWithExtraPhotos } from "../event-extra-photos";
 import { parseEventInput, storedAdmitsOf, storedPlaceOf, type EventInput, type ParseEventOptions } from "../event-input";
+import { attachEventImageSizes } from "../event-image-sizes";
 import { createdPrivate, HttpError, okPrivate, readJson } from "../http";
 import { parseMessageText } from "../message-input";
 import { socialInsertParts } from "../organiser-input";
@@ -19,7 +20,7 @@ import type { Handler } from "../route";
 import { MAX_TICKETING_REASON_LENGTH } from "../ticketing-input";
 import type { AdminEventRecord } from "../types";
 import { EXPECTED_UPDATED_AT_MESSAGE, fail, parseFocusQuery, parseImageDisplayBody, parseOptionalExpectedUpdatedAt } from "../validation";
-import { readEventImage } from "./event-images";
+import { readEventImageWithSizes } from "./event-images";
 import {
   ADMIN_PAYOUTS_REQUIRED,
   ageRestrictionTightened,
@@ -382,12 +383,14 @@ export const adminPutEventImage: Handler<{ eventId: string }> = async (req, { ev
   await requireEventExists(db, eventId);
   // `?fx=&fy=` (whole percentages, both or neither): the photo's focus point; none means no focus.
   const focus = parseFocusQuery(req.url);
-  const { bytes, contentType } = await readEventImage(req);
+  const { bytes, contentType, sizes } = await readEventImageWithSizes(req);
   const [row] = await db.query<{ result: "updated" | "not_found" }>(
     `select private.admin_put_event_image($1, $2, $3, $4::bytea, $5::smallint, $6::smallint) as result`,
     [eventId, admin.userId, contentType, bytes, focus?.x ?? null, focus?.y ?? null],
   );
   if (row.result === "not_found") throw new HttpError(404, EVENT_NOT_FOUND);
+  // Its sized copies, as for the organiser's upload (event-images.ts putEventImage).
+  await attachEventImageSizes(db, eventId, bytes, sizes);
   // The photo's version is in a published event's cached link preview.
   deps.revalidateEventPages();
   return okPrivate(await requireAdminEvent(db, eventId));
