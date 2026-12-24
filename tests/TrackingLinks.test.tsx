@@ -40,6 +40,25 @@ describe("TrackingLinks", () => {
     expect(api.listTrackingLinks).toHaveBeenCalledWith("evt-1", getToken);
   });
 
+  it("shows each link's tickets, best seller first; level links stay newest first", async () => {
+    const none = { views: 0, orders: 0, ticketsSold: 0, grossCents: 0 };
+    api.listTrackingLinks.mockResolvedValue({
+      items: [
+        { ...link("l5", "Newest"), ...none },
+        { ...link("l4", "Older"), ...none },
+        { ...link("l3", "Poster"), views: 900, orders: 3, ticketsSold: 3, grossCents: 9000 },
+        { ...link("l2", "John"), views: 40, orders: 2, ticketsSold: 11, grossCents: 5000 },
+        { ...link("l1", "Bio"), views: 10, orders: 3, ticketsSold: 3, grossCents: 9500 },
+      ],
+    });
+    renderLinks();
+    await screen.findByRole("table");
+    expect(within(table()).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["John", "Bio", "Poster", "Newest", "Older"]);
+    expect(within(table()).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Label", "Link", "Views", "Orders", "Tickets", "Revenue (gross)", "Manage"]);
+    const cells = within(within(table()).getByRole("rowheader", { name: "John" }).closest("tr")!).getAllByRole("cell").map((c) => c.textContent);
+    expect(cells.slice(1, 5)).toEqual(["40", "2", "11", "A$50.00"]);
+  });
+
   it("scrolls to itself when opened at #links, and not otherwise", async () => {
     api.listTrackingLinks.mockResolvedValue({ items: [] });
     const scroll = vi.fn();
