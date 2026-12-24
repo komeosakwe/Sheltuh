@@ -991,6 +991,12 @@ the API computed (`buyer_fee_cents`, `application_fee_cents`, `total_cents`)
 and nothing recomputes them later. Owner decision, October 2026: 6% +
 A$0.50, up from September 2026's 4% + A$0.50 (`docs/PROJECT_CONTEXT.md`).
 
+Who pays it is set per ticket type (`feePolicy`). A new event starts on
+the organiser absorbing it (the editor's "I absorb it", `DEFAULT_FEE_POLICY`
+in `components/dashboard/editor/manage/manage-summary.ts`; owner decision,
+December 2026, over the Figma frames' "Buyer pays"), so buyers see the
+ticket price as is until the organiser chooses "Buyer pays".
+
 **Changing the booking fee** (edit `lib/fees.ts`, then the tests that pin
 amounts):
 

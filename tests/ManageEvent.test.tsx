@@ -164,10 +164,12 @@ describe("Manage event — More ⋯", () => {
 describe("Manage event — settings", () => {
   it("draws each setting as a button with its value, opening the Settings panel", () => {
     renderManage({ status: "published", ticketingMode: "sheltuh" });
-    const visibility = screen.getByRole("button", { name: "Who can find this event? Public" });
-    expect(visibility).toHaveAttribute("aria-controls", "panel-settings");
-    fireEvent.click(visibility);
+    const fee = screen.getByRole("button", { name: /^Booking fee / });
+    expect(fee).toHaveAttribute("aria-controls", "panel-settings");
+    fireEvent.click(fee);
     expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    // Every event is public: there is no setting to show for it (owner decision, December 2026).
+    expect(screen.queryByText("Who can find this event?")).toBeNull();
   });
 
   it("a live event's Tickets value opens its tickets panel", () => {
