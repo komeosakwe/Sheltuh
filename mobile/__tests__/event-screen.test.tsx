@@ -1027,6 +1027,7 @@ describe("the event page", () => {
         "Add one Absorbed",
         "Remove one Community",
         "Add one Community",
+        "Apply promo code",
         "Checkout",
       ]);
       expect(panel.getByRole("button", { name: "Checkout" })).toHaveProp("accessibilityHint", "Choose tickets first");

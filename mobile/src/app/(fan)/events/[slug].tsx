@@ -201,6 +201,7 @@ export default function EventScreen() {
               onOpen={open}
               // The chosen tickets' checkout: the app's own (src/app/(fan)/checkout.tsx, Stripe's card field and wallets), with
               // the tracking code. Switched off on the server, it opens the web's checkout itself.
+              promoApi={api}
               onCheckout={api ? (selection) => openNativeCheckout(router, event, selection, ref) : undefined}
               // A seated event on sale: the app's seat picker (src/app/(fan)/seats/[slug].tsx), behind the same
               // sign-in as this page; its Continue opens the same native checkout. No API: the web's seat page.

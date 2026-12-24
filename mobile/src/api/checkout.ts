@@ -76,6 +76,8 @@ export interface CheckoutInput {
   buyerName: string;
   /** The event's tracking-link code the fan arrived with (attribution only; lib/tracking-ref.ts). */
   trackingCode?: string;
+  /** The promo code in use, only when it makes this basket cheaper (CheckoutPromoInput). */
+  promoCode?: string;
   /** Nothing to pay, as the app prices it (the server prices it again, and answers a paid order if it isn't). */
   free?: boolean;
 }
@@ -90,6 +92,7 @@ export function checkoutBody(input: CheckoutInput) {
     buyerEmail: input.buyerEmail,
     buyerName: input.buyerName,
     ...(input.trackingCode ? { trackingCode: input.trackingCode } : {}),
+    ...(input.promoCode ? { promoCode: input.promoCode } : {}),
     ...(input.free ? {} : { paymentUi: APP_PAYMENT_UI }),
   };
 }

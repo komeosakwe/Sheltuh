@@ -53,6 +53,8 @@
     "lib/checkout-countdown.ts",
     "lib/checkout-attempt-runner.ts",
     "lib/checkout-pay.ts",
+    "lib/promo-basket.ts",
+    "lib/promo-text.ts",
     "lib/buyer-details.ts",
     "lib/ticket-qr.ts",
     "lib/qr/qrcodegen.ts",

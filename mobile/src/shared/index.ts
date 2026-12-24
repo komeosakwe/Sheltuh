@@ -76,6 +76,7 @@ export type {
   PlacesAutocompleteResponse,
   PlaceSuggestion,
   ProfileExtras,
+  PromoCodeLookup,
   ProfileInput,
   ProfilePatchInput,
   ProfileRecord,
@@ -239,6 +240,8 @@ export {
   checkoutTimeUpBody,
   formatHoldDeadline,
 } from "@/lib/checkout-pay";
+export { promoDiscountCents, withPromoPrices } from "@/lib/promo-basket";
+export { PROMO_TEXT, promoNotCovered, promoNote } from "@/lib/promo-text";
 export { BUYER_NAME_MAX, buyerNameError, DETAILS_NOTICE } from "@/lib/buyer-details";
 export {
   QR_LOGO_CLEAR_MODULES,

@@ -1,6 +1,6 @@
 import { ApiError } from "~/api/client";
 import { checkoutErrorCode } from "~/api/checkout";
-import { clockOffsetMs, formatAudExact, formatSeatLine, localDeadline, type CustomerOrder, type CustomerOrderLookup, type OrderPaymentLookup } from "~/shared";
+import { clockOffsetMs, formatAudExact, formatSeatLine, localDeadline, PROMO_TEXT, type CustomerOrder, type CustomerOrderLookup, type OrderPaymentLookup } from "~/shared";
 import {
   alreadyHaveNotice,
   CANCELLED_NOTICE,
@@ -155,6 +155,8 @@ export type CheckoutEvent =
   | { type: "time_up" }
   | { type: "confirmation_sent"; hours: number }
   | { type: "stripe_missing" }
+  /** The server can't take the promo code any more: it's gone, and these are the tickets without it. */
+  | { type: "promo_removed"; figures: SummaryFigures }
   | { type: "failure"; failure: Failure };
 
 export function initialCheckout(figures: SummaryFigures): CheckoutState {
@@ -220,7 +222,7 @@ function serverFigures(lookup: Extract<OrderPaymentLookup, { status: "open" }>, 
       const same = unused.findIndex(
         (old) => old.feeCents !== undefined && old.name === line.ticketTypeName && old.quantity === line.quantity && old.lineTotalCents === line.lineTotalCents,
       );
-      const feeCents = same === -1 ? undefined : unused.splice(same, 1)[0]?.feeCents;
+      const { feeCents, discountCents } = (same === -1 ? undefined : unused.splice(same, 1)[0]) ?? {};
       return {
         key: `${index}:${line.ticketTypeName}`,
         name: line.ticketTypeName,
@@ -229,12 +231,14 @@ function serverFigures(lookup: Extract<OrderPaymentLookup, { status: "open" }>, 
         lineTotalCents: line.lineTotalCents,
         buyerPaysFee: line.buyerPaysFee,
         ...(feeCents !== undefined ? { feeCents } : {}),
+        ...(discountCents !== undefined && lookup.promoCode ? { discountCents } : {}),
         ...(line.admits ? { admits: line.admits } : {}),
         ...(line.seats && line.seats.length > 0 ? { seats: line.seats.map((seat) => formatSeatLine(seat)) } : {}),
       };
     }),
     totalCents: lookup.totalCents,
     buyerFeeCents: lookup.buyerFeeCents,
+    ...(lookup.promoCode ? { promoCode: lookup.promoCode } : {}),
   };
 }
 
@@ -347,6 +351,8 @@ export function checkoutReducer(state: CheckoutState, event: CheckoutEvent): Che
       return outcome(state, { kind: "check_inbox", hours: event.hours });
     case "stripe_missing":
       return outcome(state, { kind: "stripe_unavailable" });
+    case "promo_removed":
+      return withNotice({ ...state, figures: event.figures }, { kind: "total_changed", text: PROMO_TEXT.removed, tone: "danger" });
     case "failure":
       return applyFailure(state, event.failure);
   }
@@ -437,6 +443,8 @@ export function classifyFailure(err: unknown, { hasOrder }: { hasOrder: boolean 
   const ticketMessages = Object.entries(fields)
     .filter(([field]) => !BUYER_FIELDS.has(field))
     .map(([, message]) => message);
+  // The code is good, but not for this basket, or not just now: the server's words, and the way on without it.
+  if (fields.promoCode && code !== "promo_code_invalid") return { kind: "stock", message: `${fields.promoCode} ${PROMO_TEXT.goWithout}` };
   if (ticketMessages.length > 0) return { kind: "stock", message: ticketMessages.join(" ") };
   if (err.status === 409 && code !== "checkout_completed" && code !== "checkout_in_progress") return { kind: "stock", message: err.message };
   if (fields.buyerEmail) return { kind: "error", message: fields.buyerEmail };

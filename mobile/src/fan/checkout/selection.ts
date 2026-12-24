@@ -8,6 +8,7 @@ import {
   stepperLimit,
   sumOrderSummaries,
   type OrderSummary,
+  type PromoCodeLookup,
   type Quantities,
   type StepperLimit,
   type TicketType,
@@ -26,6 +27,8 @@ import { checkoutLook, PRESELECT_SINGLE } from "./options";
 export interface CheckoutSelection {
   eventId: string;
   quantities: Quantities;
+  /** The promo code in use, when it makes these tickets cheaper, with the server's prices for it. */
+  promo?: PromoCodeLookup;
 }
 
 /** Said when Checkout is pressed with nothing chosen (focus moves to the first on-sale row's +). */

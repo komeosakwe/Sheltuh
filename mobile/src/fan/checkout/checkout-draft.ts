@@ -4,8 +4,11 @@ import { selectionTotals } from "~/fan/checkout/selection";
 import {
   getTicketBuyerTotalCents,
   isGroupTicket,
+  promoDiscountCents,
   quickBuyHref,
+  withPromoPrices,
   type CheckoutSeatsInput,
+  type PromoCodeLookup,
   type Quantities,
   type SheltuhEvent,
   type TicketType,
@@ -43,6 +46,8 @@ export interface DraftSelection {
   /** General admission: ticket type id → how many (each above 0). */
   quantities: Quantities;
   seats?: SeatsSelection;
+  /** The promo code in use, with the server's prices for it. */
+  promo?: PromoCodeLookup;
 }
 
 /** The event fields the checkout shows: its block, the refund line, and the names and prices of what was chosen. */
@@ -69,6 +74,7 @@ export interface CheckoutDraft {
   event: DraftEvent;
   quantities: Quantities;
   seats?: SeatsSelection;
+  promo?: PromoCodeLookup;
   /** The event's tracking-link code the fan arrived with (attribution only). */
   trackingCode?: string;
   /** The web's checkout for this event (with `?ref=`), opened when paying in the app is switched off (503). */
@@ -140,6 +146,7 @@ export async function openNativeCheckout(router: Pick<ReturnType<typeof useRoute
     },
     quantities,
     ...(seats ? { seats } : {}),
+    ...(selection.promo ? { promo: selection.promo } : {}),
     ...(trackingCode ? { trackingCode } : {}),
     webCheckoutUrl: withRef(siteUrl(""), quickBuyHref(event), trackingCode ?? null),
   });
@@ -158,6 +165,13 @@ export function draftSeats(draft: CheckoutDraft): CheckoutSeatsInput | undefined
   return draft.seats ? { mapVersion: draft.seats.mapVersion, seatIds: draft.seats.seats.map((seat) => seat.seatId) } : undefined;
 }
 
+/** The promo code POST …/checkout takes: only one that makes these tickets cheaper (the server refuses any other). */
+export function draftPromoCode(draft: CheckoutDraft): string | undefined {
+  if (!draft.promo) return undefined;
+  const full = draft.event.ticketTypes;
+  return promoDiscountCents(full, withPromoPrices(full, draft.promo), draft.quantities) > 0 ? draft.promo.code : undefined;
+}
+
 /** One line of the order summary, before or after the order exists. */
 export interface SummaryLine {
   key: string;
@@ -172,6 +186,8 @@ export interface SummaryLine {
   seats?: string[];
   /** The booking fee inside `lineTotalCents`, when it's known (the draft's own figures: lib/fees.ts). */
   feeCents?: number;
+  /** What the promo code takes off this line, when it's known (the draft's own figures). */
+  discountCents?: number;
   /** The server's word on whether the line's amounts include a booking fee (its `…/payment` lines). */
   buyerPaysFee?: boolean;
 }
@@ -180,12 +196,14 @@ export interface SummaryFigures {
   lines: SummaryLine[];
   totalCents: number;
   buyerFeeCents: number;
+  /** The promo code the amounts already allow for. */
+  promoCode?: string;
 }
 
-/** Each chosen type's count: general admission's quantities and seats counted by tier. */
+/** Each chosen type's count, at the promo code's price: general admission's quantities and seats counted by tier. */
 function chosenCounts(draft: CheckoutDraft): Map<TicketType, { quantity: number; seats: string[] }> {
   const counts = new Map<TicketType, { quantity: number; seats: string[] }>();
-  for (const ticket of draft.event.ticketTypes) {
+  for (const ticket of withPromoPrices(draft.event.ticketTypes, draft.promo ?? null)) {
     const quantity = draft.quantities[ticket.id] ?? 0;
     const seats = (draft.seats?.seats ?? []).filter((seat) => seat.ticketTypeId === ticket.id);
     if (quantity + seats.length > 0) {
@@ -202,13 +220,15 @@ function chosenCounts(draft: CheckoutDraft): Map<TicketType, { quantity: number;
  */
 export function draftFigures(draft: CheckoutDraft): SummaryFigures {
   const counts = [...chosenCounts(draft)];
-  const lines = counts.map(([ticket, { quantity, seats }]) => ({
+  const discounts = counts.map(([ticket, { quantity }]) => promoDiscountCents(draft.event.ticketTypes.filter((full) => full.id === ticket.id), [ticket], { [ticket.id]: quantity }));
+  const lines = counts.map(([ticket, { quantity, seats }], index) => ({
     key: ticket.id,
     name: ticket.name,
     quantity,
     unitTotalCents: getTicketBuyerTotalCents(ticket),
     lineTotalCents: selectionTotals([ticket], { [ticket.id]: quantity }).totalCents,
     feeCents: selectionTotals([ticket], { [ticket.id]: quantity }).buyerFeeCents,
+    ...(discounts[index] ? { discountCents: discounts[index] } : {}),
     ...(isGroupTicket(ticket) && ticket.admits ? { admits: ticket.admits } : {}),
     ...(seats.length > 0 ? { seats } : {}),
   }));
@@ -216,7 +236,8 @@ export function draftFigures(draft: CheckoutDraft): SummaryFigures {
     counts.map(([ticket]) => ticket),
     Object.fromEntries(counts.map(([ticket, { quantity }]) => [ticket.id, quantity])),
   );
-  return { lines, totalCents: all.totalCents, buyerFeeCents: all.buyerFeeCents };
+  const promoCode = draftPromoCode(draft);
+  return { lines, totalCents: all.totalCents, buyerFeeCents: all.buyerFeeCents, ...(promoCode ? { promoCode } : {}) };
 }
 
 /** Nothing was chosen (a stale draft): the screen closes. */

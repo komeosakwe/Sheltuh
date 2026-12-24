@@ -132,7 +132,7 @@ export function EventActionBar({ ref, ...props }: Props) {
         </View>
       </View>
       {panel ? (
-        <Sheet visible={open} title="Tickets" subtitle={`${event.title} · ${whenLine(event, now)}`} onClose={() => setOpen(false)} onClosed={leave} returnFocusTo={button}>
+        <Sheet visible={open} keyboard title="Tickets" subtitle={`${event.title} · ${whenLine(event, now)}`} onClose={() => setOpen(false)} onClosed={leave} returnFocusTo={button}>
           <BuyBar {...props} onChooseSeats={chooseSeats} onCheckout={checkout} inSheet />
         </Sheet>
       ) : null}

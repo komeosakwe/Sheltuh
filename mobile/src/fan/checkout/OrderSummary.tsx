@@ -19,6 +19,8 @@ export interface OrderRows {
   rows: OrderRow[];
   /** The booking fee row's amount; null when there's none, or the lines' fees can't be told apart (each line then shows its all-in amount). */
   feeCents: number | null;
+  /** The promo code's row: what it takes off, or null when only the code is known (the rows are then already less it). */
+  promo: { code: string; discountCents: number | null } | null;
   totalCents: number;
 }
 
@@ -47,14 +49,19 @@ export function orderRows(figures: SummaryFigures): OrderRows {
   if (unknown === 1 && figures.buyerFeeCents >= sumKnown) fees[fees.indexOf(null)] = figures.buyerFeeCents - sumKnown;
   const sum = fees.reduce<number>((total, fee) => total + (fee ?? 0), 0);
   const known = fees.every((fee) => fee !== null) && sum === figures.buyerFeeCents;
+  // Each row before the code, and the code's row what it takes off, as long as every line's share is known.
+  const discount = known ? figures.lines.reduce((total, line) => total + (line.discountCents ?? 0), 0) : 0;
+  const promo = figures.promoCode ? { code: figures.promoCode, discountCents: discount > 0 ? discount : null } : null;
+  const discountOf = (line: SummaryLine) => (promo?.discountCents ? (line.discountCents ?? 0) : 0);
   return {
     rows: figures.lines.map((line, index) => ({
       key: line.key,
       label: rowLabel(line),
-      amountCents: known ? line.lineTotalCents - (fees[index] ?? 0) : line.lineTotalCents,
+      amountCents: known ? line.lineTotalCents - (fees[index] ?? 0) + discountOf(line) : line.lineTotalCents,
       ...(line.seats ? { seats: line.seats } : {}),
     })),
     feeCents: known && figures.buyerFeeCents > 0 ? figures.buyerFeeCents : null,
+    promo,
     totalCents: figures.totalCents,
   };
 }
@@ -97,6 +104,21 @@ export function OrderSummary({ figures }: { figures: SummaryFigures }) {
             ))}
           </View>
         ))}
+        {shown.promo ? (
+          <View
+            testID="order-promo"
+            accessible
+            accessibilityLabel={shown.promo.discountCents === null ? `Promo code ${shown.promo.code} applied` : `Promo code ${shown.promo.code}, ${formatAudExact(shown.promo.discountCents)} off`}
+            style={[styles.row, large && styles.stacked]}
+          >
+            <AppText variant="fBodyS" tone="muted" style={styles.label}>
+              Promo code {shown.promo.code}
+            </AppText>
+            <AppText variant="fBodyS" style={styles.tabular}>
+              {shown.promo.discountCents === null ? "Applied" : `−${formatAudExact(shown.promo.discountCents)}`}
+            </AppText>
+          </View>
+        ) : null}
         {shown.feeCents !== null ? (
           <View accessible accessibilityLabel={`${FEE_ROW_LABEL}, ${formatAudExact(shown.feeCents)}`} style={[styles.row, large && styles.stacked]}>
             <AppText variant="fBodyS" tone="muted" style={styles.label}>

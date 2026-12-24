@@ -1,7 +1,8 @@
 import { createContext, useContext, useRef, useState, type ReactNode, type Ref } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type PressableInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { formatAudExact, FREE_TICKETS_LIMIT_TEXT, freeTicketsIn, MAX_FREE_TICKETS_PER_ORDER, type SheltuhEvent } from "~/shared";
+import { formatAudExact, FREE_TICKETS_LIMIT_TEXT, freeTicketsIn, MAX_FREE_TICKETS_PER_ORDER, promoDiscountCents, promoNote, type SheltuhEvent } from "~/shared";
+import type { ApiClient } from "~/api/client";
 import { usePalette } from "~/theme/palette";
 import { radius, space, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -20,12 +21,14 @@ import {
   selectionTotals,
   type CheckoutSelection,
 } from "./checkout/selection";
+import { PromoCodeField } from "./checkout/PromoCodeField";
 import { TicketRows } from "./checkout/TicketRows";
+import { usePromoCode } from "./checkout/usePromoCode";
 import { useSelection } from "./checkout/useSelection";
 import { WaitlistAction, WAITLIST_UNAVAILABLE, type WaitlistView } from "./checkout/WaitlistAction";
 import { useLargeText } from "./large-text";
 import { refundLine } from "./refund-line";
-import type { PanelRow, PanelTier, SeatedPanel, TicketPanel } from "./ticket-panel";
+import { panelRow, type PanelRow, type PanelTier, type SeatedPanel, type TicketPanel } from "./ticket-panel";
 
 export const OPEN_FAILED_MESSAGE = "Couldn’t open checkout. Try again.";
 /** The chevron's name; its expanded state says whether the ticket details show. */
@@ -68,6 +71,8 @@ interface Props {
    */
   waitlist?: WaitlistView;
   onLeaveWaitlist?: () => void;
+  /** Checks promo codes (the Tickets sheet of a general admission event with a paid ticket). Absent: no promo code field. */
+  promoApi?: ApiClient | null;
   /**
    * Inside the action bar's Tickets sheet (App v8 E3; EventActionBar): the panel's content alone, always expanded,
    * with no card, no "Tickets" head (the sheet's title) and no chevron.
@@ -182,19 +187,23 @@ function Head({ toggle }: { toggle: ReactNode }) {
 }
 
 /** A general admission event: steppers, the live total and Checkout (or, with no API, a line saying it can't). */
-function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) {
+function SelectPanel({ event, rows: fullPriceRows, onCheckout, promoApi = null }: Props & { rows: PanelRow[] }) {
   const palette = usePalette();
   const { expanded, setExpanded, toggle } = useDetails();
-  const { quantities, step } = useSelection(event);
+  // With a promo code in use every price here is the server's for it, so the rows, limits and totals all follow.
+  const box = usePromoCode(promoApi, event);
+  const { promo, ticketTypes } = box;
+  const { quantities, step } = useSelection({ id: event.id, ticketTypes });
+  const rows = promo ? ticketTypes.map((ticket) => panelRow(ticket, ticketTypes)) : fullPriceRows;
   const firstPlus = useRef<PressableInstance>(null);
   const work = usePressWork(OPEN_FAILED_MESSAGE);
   const inSheet = useContext(InSheet);
   const large = useLargeText();
   const count = chosenCount(quantities);
   const chosen = count > 0;
-  const totals = selectionTotals(event.ticketTypes, quantities);
-  const button = checkoutButton(event.ticketTypes, quantities);
-  const freeCapReached = freeTicketsIn(event.ticketTypes, quantities) >= MAX_FREE_TICKETS_PER_ORDER;
+  const totals = selectionTotals(ticketTypes, quantities);
+  const button = checkoutButton(ticketTypes, quantities);
+  const freeCapReached = freeTicketsIn(ticketTypes, quantities) >= MAX_FREE_TICKETS_PER_ORDER;
 
   const press = () => {
     if (!chosen) {
@@ -203,7 +212,10 @@ function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) 
       focusOn(firstPlus, () => AccessibilityInfo.announceForAccessibility(CHOOSE_FIRST_MESSAGE));
       return;
     }
-    if (onCheckout) work.run(() => onCheckout(checkoutSelection(event.id, quantities)));
+    if (box.stopsCheckout()) return;
+    // The code goes along only when it takes something off these tickets.
+    const used = promo && promoDiscountCents(event.ticketTypes, ticketTypes, quantities) > 0 ? { promo } : {};
+    if (onCheckout) work.run(() => onCheckout({ ...checkoutSelection(event.id, quantities), ...used }));
   };
 
   return (
@@ -212,13 +224,16 @@ function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) 
         <>
           <Head toggle={toggle} />
           <View style={styles.rows}>
-            <TicketRows rows={rows} ticketTypes={event.ticketTypes} quantities={quantities} onStep={step} firstPlusRef={firstPlus} rules={inSheet ? "below" : "above"} />
+            <TicketRows rows={rows} ticketTypes={ticketTypes} quantities={quantities} onStep={step} firstPlusRef={firstPlus} rules={inSheet ? "below" : "above"} />
             {freeCapReached ? (
               <AppText variant="metaS" tone="muted">
                 {FREE_TICKETS_LIMIT_TEXT}
               </AppText>
             ) : null}
-            {/* App v8 E3: the refund line under the tickets, before the total (the Figma's promo code waits for the server). */}
+            {/* App v8 E3: the promo code, then the refund line, before the total. */}
+            {inSheet && promoApi && onCheckout && event.ticketTypes.some((ticket) => ticket.priceCents > 0) ? (
+              <PromoCodeField box={box} note={promo && promoNote(promo.code, event.ticketTypes, ticketTypes, quantities)} />
+            ) : null}
             {inSheet ? (
               <AppText testID="sheet-refund-line" variant="fBodyS" tone="muted">
                 {refundLine(event)}
@@ -279,7 +294,7 @@ function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) 
           {expanded && chosen ? (
             // The button's hint says it: hidden here, so it isn't read twice.
             <AppText variant="metaS" tone="muted" style={styles.centred} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              {feeInclusionLine(selectionTotals(event.ticketTypes, quantities))}
+              {feeInclusionLine(totals)}
             </AppText>
           ) : null}
           <View style={styles.action}>

@@ -5,6 +5,9 @@ import { announceQueued } from "~/ui/announce";
 import { checkoutSelections } from "./checkout-store";
 import { clampQuantities, initialQuantities, loweredWords, stepTo } from "./selection";
 
+/** The event, with its ticket types at the prices in use (a promo code's, when there is one). */
+type SelectionEvent = Pick<SheltuhEvent, "id" | "ticketTypes">;
+
 interface Held {
   eventId: string;
   ticketTypes: TicketType[];
@@ -14,7 +17,7 @@ interface Held {
 }
 
 /** The event's selection as last left (checkout-store), held to its limits now, or where the panel starts. */
-function start(event: SheltuhEvent): Held {
+function start(event: SelectionEvent): Held {
   const stored = checkoutSelections.get(event.id);
   if (!stored) return { eventId: event.id, ticketTypes: event.ticketTypes, quantities: initialQuantities(event.ticketTypes), notice: null };
   return clamped({ eventId: event.id, ticketTypes: event.ticketTypes, quantities: stored, notice: null }, event.ticketTypes);
@@ -35,7 +38,7 @@ function clamped(held: Held, ticketTypes: TicketType[]): Held {
  * app, held to the event's limits each time it's read again (a lowered count is said: "Early: now 3. Only 3 left."),
  * and stepped one at a time with the web selector's words (§7.1).
  */
-export function useSelection(event: SheltuhEvent) {
+export function useSelection(event: SelectionEvent) {
   const [held, setHeld] = useState<Held>(() => start(event));
   let current = held;
   if (held.eventId !== event.id) {

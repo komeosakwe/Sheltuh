@@ -10,7 +10,7 @@ import { AuthContext, type AuthState } from "~/auth/AuthProvider";
 import { applePayEnv, stripeEnv } from "~/config/env";
 import { checkoutDraft, openNativeCheckout } from "~/fan/checkout/checkout-draft";
 import { CheckoutScreen, CONFIRM_POLL, SEAT_RELEASE_WAIT_MS } from "~/fan/checkout/CheckoutScreen";
-import { checkoutSelections } from "~/fan/checkout/checkout-store";
+import { checkoutPromos, checkoutSelections } from "~/fan/checkout/checkout-store";
 import { FREE_CHECK } from "~/fan/checkout/free-booking";
 import { createLostBookings } from "~/fan/checkout/lost-bookings";
 import { loadStripeModule, type CardFieldInput, type StripeModule } from "~/fan/checkout/stripe-module";
@@ -18,7 +18,7 @@ import { useStripeRedirects } from "~/fan/checkout/stripe-redirect";
 import { seatCheckout } from "~/fan/seats/handoff";
 import type { TicketsCache } from "~/fan/tickets/tickets-cache";
 import { chosenTicket, clearTicketsStore } from "~/fan/tickets/tickets-store";
-import { adaptPublicEvent, type CustomerOrder, type MyTicketOrderItem, type OrderPaymentLookup, type SheltuhEvent } from "~/shared";
+import { adaptPublicEvent, PROMO_TEXT, type CustomerOrder, type MyTicketOrderItem, type OrderPaymentLookup, type PromoCodeLookup, type SheltuhEvent } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
@@ -196,8 +196,8 @@ function fakeStripe(): StripeModule & FakeStripe {
 
 let stripe: ReturnType<typeof fakeStripe>;
 
-async function openWith(event: SheltuhEvent, quantities: Record<string, number>, extra: { seats?: Parameters<typeof openNativeCheckout>[2]["seats"]; ref?: string } = {}) {
-  await openNativeCheckout({ push: jest.fn() }, event, { eventId: event.id, quantities, ...(extra.seats ? { seats: extra.seats } : {}) }, extra.ref);
+async function openWith(event: SheltuhEvent, quantities: Record<string, number>, extra: { seats?: Parameters<typeof openNativeCheckout>[2]["seats"]; promo?: PromoCodeLookup; ref?: string } = {}) {
+  await openNativeCheckout({ push: jest.fn() }, event, { eventId: event.id, quantities, ...(extra.seats ? { seats: extra.seats } : {}), ...(extra.promo ? { promo: extra.promo } : {}) }, extra.ref);
 }
 
 async function show(auth: AuthState = SIGNED_IN) {
@@ -1949,5 +1949,57 @@ describe("the checkout screen", () => {
     } finally {
       add.mockRestore();
     }
+  });
+});
+
+describe("a promo code", () => {
+  /** 20% off: A$18.40 a ticket, A$20 with the fee. */
+  const EARLY20: PromoCodeLookup = { code: "EARLY20", prices: [{ ticketTypeId: "t1", priceCents: 1840 }] };
+  const FREEBIE: PromoCodeLookup = { code: "FREEBIE", prices: [{ ticketTypeId: "t1", priceCents: 0 }] };
+  const gone = () => new ApiError(409, "This code isn't valid.", { promoCode: "This code isn't valid." }, { code: "promo_code_invalid" });
+
+  it("goes with the order, and the server's lower total is the one paid", async () => {
+    payment.mockResolvedValue(
+      openLookup({ promoCode: "EARLY20", lines: [{ ticketTypeName: "Early", quantity: 2, unitTotalCents: 2000, lineTotalCents: 4000, buyerPaysFee: true }], subtotalCents: 3680, buyerFeeCents: 320, totalCents: 4000 }),
+    );
+    await openWith(EVENT, { t1: 2 }, { promo: EARLY20 });
+    await show();
+    expect(screen.getByLabelText("Promo code EARLY20, A$9.20 off")).toBeTruthy();
+    await fillIn();
+    await press("Pay A$40.00");
+    await waitFor(() => expect(stripe.confirmPayment).toHaveBeenCalled());
+    expect(start).toHaveBeenCalledWith(mockApi, EVENT.id, expect.objectContaining({ promoCode: "EARLY20" }));
+    expect(start.mock.calls[0]?.[2]).not.toHaveProperty("free");
+    await waitFor(() => expect(checkoutPromos.get(EVENT.id)).toBeNull());
+  });
+
+  it("that makes the tickets free books them with no payment", async () => {
+    start.mockResolvedValue({ url: `/checkout/success?session_id=${FREE_ORDER_ID}` });
+    order.mockResolvedValue({ ...PAID, totalCents: 0, subtotalCents: 0, buyerFeeCents: 0 });
+    await openWith(EVENT, { t1: 1 }, { promo: FREEBIE });
+    await show();
+    await typeName();
+    await press("Get free tickets");
+    await waitFor(() => expect(start).toHaveBeenCalledWith(mockApi, EVENT.id, expect.objectContaining({ promoCode: "FREEBIE", free: true })));
+    expect(payment).not.toHaveBeenCalled();
+  });
+
+  it("that can't be used any more is taken off: the full total is shown before anything is paid", async () => {
+    checkoutPromos.set(EVENT.id, FREEBIE);
+    start.mockRejectedValueOnce(gone());
+    await openWith(EVENT, { t1: 2 }, { promo: FREEBIE });
+    await show();
+    await typeName();
+    await press("Get free tickets");
+    await waitFor(() => expect(screen.getByText(PROMO_TEXT.removed)).toBeTruthy());
+    expect(checkoutPromos.get(EVENT.id)).toBeNull();
+    expect(screen.queryByTestId("order-promo")).toBeNull();
+    // Now a paid checkout, with Stripe's card field, at the full price.
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(stripe.confirmPayment).toHaveBeenCalled());
+    const again = start.mock.calls[1]?.[2];
+    expect(again).not.toHaveProperty("promoCode");
+    expect(again).not.toHaveProperty("free");
   });
 });

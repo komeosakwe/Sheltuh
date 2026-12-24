@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
-import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, View, type HostInstance } from "react-native";
+import { AccessibilityInfo, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, type HostInstance } from "react-native";
 import { focusOn } from "./announce";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFanLook } from "~/theme/fan-look";
@@ -70,6 +70,8 @@ interface Props {
    * right under it and no close button (E6). Default: the title, its line and the close button (E3).
    */
   head?: "display" | "plain";
+  /** There's a field in it (E3's promo code): the sheet rises above the keyboard. */
+  keyboard?: boolean;
   /** The content's end is near: a list in the sheet reads its next page. */
   onEndReached?: () => void;
   /** The control that opened it: screen-reader focus goes back to it on close. */
@@ -97,6 +99,7 @@ export function Sheet({
   menu = false,
   footer,
   head,
+  keyboard = false,
   onEndReached,
   returnFocusTo,
   children,
@@ -135,7 +138,7 @@ export function Sheet({
       onDismiss={onClosed}
     >
       <PaletteScope palette={palette}>
-        <View style={styles.scrim}>
+        <KeyboardAvoidingView enabled={keyboard} behavior="padding" style={styles.scrim}>
           <Pressable style={styles.dismiss} accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} />
           <View
             testID="sheet-panel"
@@ -234,7 +237,7 @@ export function Sheet({
               </View>
             ) : null}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </PaletteScope>
     </Modal>
   );

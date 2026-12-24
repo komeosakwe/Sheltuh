@@ -29,9 +29,9 @@ import {
   PAYMENT_STILL_BUSY,
   VIEW_TICKETS,
 } from "./checkout-copy";
-import { checkoutDraft, checkoutOpened, draftFigures, draftLines, draftSeats, isEmptyDraft, type CheckoutDraft, type DraftEvent } from "./checkout-draft";
+import { checkoutDraft, checkoutOpened, draftFigures, draftLines, draftPromoCode, draftSeats, isEmptyDraft, type CheckoutDraft, type DraftEvent } from "./checkout-draft";
 import { canClose, checkoutReducer, classifyFailure, closeCancels, initialCheckout, isFree, type CheckoutEvent, type CheckoutState, type Failure } from "./checkout-machine";
-import { checkoutSelections } from "./checkout-store";
+import { checkoutPromos, checkoutReleases, checkoutSelections } from "./checkout-store";
 import { bookFree } from "./free-booking";
 import { holdTime } from "./CheckoutCountdown";
 import { CheckoutView, peopleIn } from "./CheckoutView";
@@ -317,14 +317,14 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
 
   // A paid checkout with the app's own publishable key: Stripe is set up at once, so the card field and the wallet are
   // there before Pay. Without one (EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY unset), they come with the order's key, at Pay.
-  const [freeAtStart] = useState(() => isFree(state));
+  const free = isFree(state);
   useEffect(() => {
     const key = stripePublishableKey(stripeEnv.publishableKey);
-    if (!key || freeAtStart) return;
+    if (!key || free) return;
     ensureStripe()
       .then((sdk) => (sdk ? prepareStripe(sdk, key, true) : false))
       .catch(() => undefined);
-  }, [freeAtStart, ensureStripe, prepareStripe]);
+  }, [free, ensureStripe, prepareStripe]);
 
   /** Runs a card payment, showing App v8 C3 ("Check with your bank") while Stripe has the bank's check up. */
   const withBankCheck = useCallback(async (sdk: StripeModule, clientSecret: string, run: () => Promise<PayResult>): Promise<PayResult> => {
@@ -350,16 +350,22 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     }
   }, []);
 
+  // The promo code, until the server says it can't be used any more (fail).
+  const promo = useRef(draft.promo);
   const input = useCallback(
-    (buyerName: string): CheckoutInput => ({
-      lineItems: draftLines(draft),
-      ...(draft.seats ? { seats: draftSeats(draft) } : {}),
-      buyerEmail: email ?? "",
-      buyerName,
-      ...(draft.trackingCode ? { trackingCode: draft.trackingCode } : {}),
-      ...(freeAtStart ? { free: true } : {}),
-    }),
-    [draft, email, freeAtStart],
+    (buyerName: string): CheckoutInput => {
+      const promoCode = draftPromoCode({ ...draft, promo: promo.current });
+      return {
+        lineItems: draftLines(draft),
+        ...(draft.seats ? { seats: draftSeats(draft) } : {}),
+        buyerEmail: email ?? "",
+        buyerName,
+        ...(draft.trackingCode ? { trackingCode: draft.trackingCode } : {}),
+        ...(promoCode ? { promoCode } : {}),
+        ...(isFree(latest.current) ? { free: true } : {}),
+      };
+    },
+    [draft, email],
   );
 
   const clearBusyRetry = useCallback(() => {
@@ -395,6 +401,14 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         leave();
         return;
       }
+      // The code can't be used any more (ended, or its last use went): taken off here and in the Tickets sheet, and the
+      // full total shown before the next press.
+      if (promo.current && latest.current.orderId === null && checkoutErrorCode(err) === "promo_code_invalid") {
+        promo.current = undefined;
+        checkoutPromos.set(eventId, null);
+        dispatch({ type: "promo_removed", figures: draftFigures({ ...draft, promo: undefined }) });
+        return;
+      }
       const classified = classifyFailure(err, { hasOrder: latest.current.orderId !== null });
       // Still busy after the screen's own tries: said, and left to the buyer's next press.
       const failure: Failure =
@@ -407,13 +421,15 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       if (failure.kind === "signed_out") router.push(FAN_SIGN_IN);
       if (failure.kind === "unverified") member.askToConfirmEmail(CONFIRM_EMAIL_TO_BUY);
     },
-    [dispatch, router, member, leave, seated, handBack, armBusyRetry],
+    [dispatch, router, member, leave, seated, handBack, armBusyRetry, draft, eventId],
   );
 
   /** POST …/checkout, once more with a new key when the server ended the attempt (409 other client or expired). */
   const start = useCallback(
     async (buyerName: string): Promise<CheckoutResult> => {
       if (!api) throw new ApiError(0, "No API.");
+      // A checkout of this buyer's for the event that's still being cancelled holds its tickets and its promo code.
+      await checkoutReleases.settled(eventId);
       try {
         return await startCheckout(api, eventId, input(buyerName));
       } catch (err) {
@@ -656,6 +672,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       const { orderId } = now;
       void keepPending(orderId, true);
       const cancel = cancelPatiently(api, orderId);
+      checkoutReleases.add(eventId, cancel);
       cancel
         .then((result) => {
           // Still processing (or no answer): kept, and asked about at the next launch.
@@ -677,7 +694,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       }
     }
     leave();
-  }, [api, router, leave, seated, handBack, setLeaving, clearBusyRetry, keepPending, forgetPending]);
+  }, [api, router, leave, seated, handBack, setLeaving, clearBusyRetry, keepPending, forgetPending, eventId]);
 
   const viewTickets = useCallback(() => {
     const now = latest.current;
