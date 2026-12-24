@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import DemoTicket from "@/components/tickets/DemoTicket";
 import MyTicketView from "@/components/tickets/MyTicketView";
 import type { CustomerOrder } from "@/lib/api/types";
+import { formatDateShortYear } from "@/lib/format";
 import { REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
 import { sampleTicketOrder } from "@/lib/sample-order";
 import type { SheltuhEvent } from "@/lib/types";
@@ -198,6 +199,35 @@ describe("MyTicketView (Latte's 1201 My ticket frames)", () => {
     expect(total()).toBe("Free");
     rerender(<MyTicketView order={{ ...ORDER, buyerFeeCents: 0, totalCents: 2300 }} sessionId="ord_1" />);
     expect(total()).toBe("A$23.00");
+  });
+
+  it("the receipt: Ordered under the reference, the order's date in Melbourne with its year, paid or free; no row without a date", () => {
+    // 11 Nov, 10:41 pm in UTC: already the 12th in Melbourne. A Perth event's receipt says the same.
+    const dated: CustomerOrder = { ...ORDER, createdAt: "2026-11-11T22:41:00.000Z" };
+    const receipt = (order: CustomerOrder) => {
+      render(<MyTicketView order={order} sessionId="ord_1" />);
+      fireEvent.click(screen.getByRole("button", { name: "Manage order" }));
+      fireEvent.click(screen.getByRole("button", { name: /^View receipt/ }));
+      const dialog = screen.getByRole("dialog", { name: "Receipt" });
+      const rows = Array.from(dialog.querySelectorAll("dt")).map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
+      cleanup();
+      return rows;
+    };
+    expect(receipt(dated)).toEqual([
+      ["Order reference", "#A90133C9"],
+      ["Ordered", "Thu 12 Nov 2026"],
+      ["1 × Second release", "A$23.00"],
+      ["Booking fee", "A$1.88"],
+      ["Total paid", "A$24.88"],
+    ]);
+    expect(receipt({ ...dated, eventTimeZone: "Australia/Perth", eventState: "WA" })[1]).toEqual(["Ordered", "Thu 12 Nov 2026"]);
+    expect(receipt({ ...dated, subtotalCents: 0, buyerFeeCents: 0, totalCents: 0 })).toEqual([
+      ["Order reference", "#A90133C9"],
+      ["Ordered", "Thu 12 Nov 2026"],
+      ["1 × Second release", "Free"],
+      ["Total", "Free"],
+    ]);
+    expect(receipt(ORDER).map(([label]) => label)).not.toContain("Ordered");
   });
 
   it("the help line: support's address and the refund policy, as the frame words it", () => {
@@ -712,5 +742,12 @@ describe("the demo's sample ticket (no API)", () => {
     const { order } = sample;
     expect(order.totalCents).toBe(order.subtotalCents + order.buyerFeeCents);
     expect(order.buyerFeeCents).toBe(Math.round(order.subtotalCents * 0.06) + 50);
+    // The receipt's Ordered: a week before the sample event, so already past.
+    const placed = order.createdAt ?? "";
+    expect(Date.parse(placed)).toBeLessThan(Date.now());
+    fireEvent.click(screen.getByRole("button", { name: "Manage order" }));
+    fireEvent.click(screen.getByRole("button", { name: /^View receipt/ }));
+    const ordered = within(screen.getByRole("dialog", { name: "Receipt" })).getByText("Ordered");
+    expect(ordered.nextElementSibling).toHaveTextContent(formatDateShortYear(placed));
   });
 });
