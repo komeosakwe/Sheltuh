@@ -3,6 +3,7 @@ import { requireCronSecret } from "../cron-auth";
 import { pgErrorCode } from "../db";
 import type { Deps } from "../deps";
 import { drainEmailOutbox, sendTicketEmailSoon } from "../email-outbox";
+import { HOST_SALE_EVENTS_PER_RUN, QUEUE_HOST_SALES_SQL, queueHostSalesParams } from "../host-sales";
 import { HttpError, okPrivate, tooManyRequests, windowSeconds } from "../http";
 import { CRON_MONITORS, reportEmailQueueOverdue, withCronMonitor, type EmailQueueOverdue } from "../monitoring";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
@@ -39,6 +40,7 @@ let warnedNoWelcomeQueue = false;
 /** Logged once per process while the database lacks private.queue_event_reminders. */
 let warnedNoReminderQueue = false;
 let warnedNoTicketTransferExpiry = false;
+let warnedNoHostSaleQueue = false;
 
 /**
  * Reminders queued per cron run (private.queue_event_reminders; what is sent
@@ -162,6 +164,25 @@ async function queueTicketTransferExpiries(deps: Deps): Promise<void> {
 }
 
 /**
+ * Queues a sale email for each event with sales its host hasn't been told
+ * about (runQueueing; 20261227000000_host_sale_emails.sql): the ones grouped
+ * since the event's last email, and any the after-response step missed.
+ */
+async function queueHostSaleEmails(deps: Deps): Promise<void> {
+  warnedNoHostSaleQueue = await runQueueing(
+    deps,
+    {
+      call: QUEUE_HOST_SALES_SQL,
+      params: queueHostSalesParams(HOST_SALE_EVENTS_PER_RUN, null),
+      signature: "private.queue_host_sale_emails(integer,interval,integer,text)",
+      label: "host sale emails",
+      migration: "20261227000000_host_sale_emails.sql",
+    },
+    warnedNoHostSaleQueue,
+  );
+}
+
+/**
  * GET /api/cron/email-outbox — sends every due job (retries, and anything
  * the after-response attempt didn't finish), then records the run for
  * GET /api/admin/emails/health, reports to error tracking if jobs are still
@@ -176,7 +197,7 @@ async function queueTicketTransferExpiries(deps: Deps): Promise<void> {
  * route's 120-second maxDuration), and the queueing steps each hold an
  * advisory lock (a second run at the same moment queues nothing). With
  * nothing due it's one welcome queueing call, one reminder queueing call, one
- * ticket transfer expiry call, one indexed "anything due?" probe
+ * ticket transfer expiry call, one sale email queueing call, one indexed "anything due?" probe
  * (anyEmailJobDue), one upsert and the trending refresh.
  */
 export const runEmailOutboxCron: Handler = async (req, _params, deps) => {
@@ -185,6 +206,7 @@ export const runEmailOutboxCron: Handler = async (req, _params, deps) => {
     await queueMemberWelcomes(deps);
     await queueEventReminders(deps);
     await queueTicketTransferExpiries(deps);
+    await queueHostSaleEmails(deps);
     const summary = await drainEmailOutbox(deps);
     await deps.db.query(
       `insert into private.cron_runs (name, finished_at, claimed, sent, retrying, failed)
@@ -203,8 +225,11 @@ export const runEmailOutboxCron: Handler = async (req, _params, deps) => {
   });
 };
 
-/** The kinds sent in bulk, at most BULK_SHARE_OF_DRAIN of a run: a big event's reminders take several runs by design. */
-const BULK_EMAIL_KINDS = ["event_reminder", "holder_message"] as const;
+/**
+ * The kinds a busy day takes several runs over by design: a big event's reminders and messages (at most
+ * BULK_SHARE_OF_DRAIN of a run), and hosts' sale emails (at most HOST_SALE_DRAIN_MAX_JOBS of one).
+ */
+const BULK_EMAIL_KINDS = ["event_reminder", "holder_message", "host_sale"] as const;
 /**
  * A bulk job is overdue only after this long: 1,000 messages at 60 a run
  * every 5 minutes take about 85 minutes, so a normal burst never alerts.

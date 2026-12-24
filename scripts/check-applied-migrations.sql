@@ -356,6 +356,18 @@ select version, file, coalesce(applied, false) as applied
       and to_regclass('public.event_moderation_log_edited_idx') is not null),
     ('20261219000400', 'live_edit_log_digest',
       exists (select 1 from fn where proname = 'live_edit_log_value')
-      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%'))
+      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%')),
+    ('20261227000000', 'host_sale_emails',
+      to_regclass('private.host_sales') is not null
+      and to_regclass('private.host_sale_email_opt_outs') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.email_outbox') and attname = 'host_sale_event_id')
+      and exists (select 1 from pg_constraint where conname = 'email_outbox_kind_check'
+                   and pg_get_constraintdef(oid) like '%host_sale%')
+      and exists (select 1 from pg_trigger where tgname = 'orders_host_sale' and not tgisinternal)
+      and exists (select 1 from fn where proname = 'queue_host_sale_emails')
+      and exists (select 1 from fn where proname = 'claim_host_sales')
+      and exists (select 1 from fn where proname = 'start_host_sale_email')
+      and exists (select 1 from fn where proname = 'release_host_sale_email')
+      and exists (select 1 from fn where proname = 'set_host_sale_emails'))
   ) as m(version, file, applied)
  order by version;

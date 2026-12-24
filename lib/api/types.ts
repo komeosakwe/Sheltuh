@@ -502,6 +502,14 @@ export interface WhosGoingSetting {
   updatedAt: string;
 }
 
+/** GET and PUT /organisers/me/sale-emails: whether the organiser is emailed when tickets to their events sell. */
+export interface SaleEmailsSetting {
+  /** False while the server can't send them yet: don't offer the switch. */
+  available: boolean;
+  /** On until the organiser turns it off. */
+  enabled: boolean;
+}
+
 export interface ModerationLogEntry {
   /**
    * `ticketing_changed`: an admin changed the event's ticketing (PATCH
@@ -1806,7 +1814,8 @@ export type EmailOutboxKind =
   | "transfer_accepted"
   | "transfer_declined"
   | "transfer_expired"
-  | "transfer_ticket";
+  | "transfer_ticket"
+  | "host_sale";
 
 export const EMAIL_OUTBOX_KINDS: readonly EmailOutboxKind[] = [
   "ticket_email",
@@ -1825,6 +1834,7 @@ export const EMAIL_OUTBOX_KINDS: readonly EmailOutboxKind[] = [
   "transfer_declined",
   "transfer_expired",
   "transfer_ticket",
+  "host_sale",
 ];
 
 // ---------------------------------------------------------------------------
