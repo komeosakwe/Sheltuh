@@ -6,8 +6,7 @@ import { weekendWindow } from "@/lib/home-sections";
 /**
  * In a real browser (live mode, every /api/* answered here): the home's This weekend (redesign PR 3:
  * the one EventCard, a sideways row on phones and a grid from 640px, the going count from trending)
- * and the event page's Who's going row (redesign PR 4: the count, up to five faces, View attendees to
- * the panel). Events are re-timed into this weekend's window whatever day the suite runs.
+ * and the event page's Who's going row (redesign PR 4: the count, up to five faces, no link). Events are re-timed into this weekend's window whatever day the suite runs.
  */
 
 const HOUR = 3600_000;
@@ -129,7 +128,7 @@ async function signedIn(page: Page) {
 }
 
 /** `whosGoingOff`: the events whose host switched Who's Going off (the payload's `whosGoingShown: false`). */
-async function mockApi(page: Page, { going = 42, whosGoingOff = [] }: { going?: number; whosGoingOff?: string[] } = {}) {
+async function mockApi(page: Page, { going = 42, whosGoingOff = [], eligible = false }: { going?: number; whosGoingOff?: string[]; eligible?: boolean } = {}) {
   const events = fixtures(Date.now()).map((event) =>
     whosGoingOff.includes(event.eventId) ? { ...event, whosGoingShown: false } : { ...event, whosGoingShown: true },
   );
@@ -158,7 +157,7 @@ async function mockApi(page: Page, { going = 42, whosGoingOff = [] }: { going?: 
       return event ? route.fulfill({ json: event }) : route.fulfill({ status: 404, json: { error: "Event not found." } });
     }
     if (/\/going$/.test(path)) return route.fulfill({ json: { count: going, countHidden: going < 3, closed: false } });
-    if (/\/going\/me$/.test(path)) return route.fulfill({ json: { going: false, eligible: false, hasProfile: true } });
+    if (/\/going\/me$/.test(path)) return route.fulfill({ json: { going: false, eligible, hasProfile: true } });
     if (/\/going\/attendees$/.test(path)) return route.fulfill({ json: { items: ATTENDEES } });
     if (path === "/api/profiles/me") {
       return route.fulfill({
@@ -272,13 +271,28 @@ for (const [width, cardWidth] of [
       await expect(page.locator("[data-whos-going-card]")).toBeVisible({ timeout: 30_000 });
       expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
     });
+
+    test("a ticket holder's I'm going never covers the count", async ({ page }) => {
+      await signedIn(page);
+      await mockApi(page, { eligible: true });
+      await page.goto("/events/here-and-now");
+      const card = page.locator("[data-whos-going-card]");
+      const button = card.getByRole("link", { name: "I’m going" });
+      await expect(button).toBeVisible({ timeout: 30_000 });
+      await expect(card.locator("[data-going-face]")).toHaveCount(4);
+      const label = await card.locator("[data-going-count] > span").first().boundingBox();
+      const action = await button.boundingBox();
+      if (!label || !action) throw new Error("not laid out");
+      expect(label.x + label.width <= action.x || label.y + label.height <= action.y).toBe(true);
+      expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
+    });
   });
 }
 
 test.describe("Who's going? on the event page at 390×844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("signed in: the count and the faces after the facts (before the tickets); View attendees goes to the panel", async ({ page }) => {
+  test("signed in: the count and the faces after the facts (before the tickets), with no View attendees link", async ({ page }) => {
     await signedIn(page);
     await mockApi(page);
     await page.goto("/events/here-and-now");
@@ -289,7 +303,6 @@ test.describe("Who's going? on the event page at 390×844", () => {
     await expect(card).not.toHaveAttribute("aria-label");
     await expect(card.getByRole("heading")).toHaveCount(0);
     await expect(card).toContainText("42 going");
-    await expect(card).toContainText("Ticket holders opt in");
     // All four names this member was sent (up to five are drawn), and no "+N".
     await expect(card.locator("[data-going-face]")).toHaveCount(4);
     await expect(card.locator("[data-going-rest]")).toHaveCount(0);
@@ -310,15 +323,9 @@ test.describe("Who's going? on the event page at 390×844", () => {
     expect(Math.round(box.x)).toBe(16);
     expect(Math.round(box.width)).toBe(358);
 
-    const view = card.getByRole("link", { name: "View attendees for Here & Now" });
-    const target = await view.boundingBox();
-    expect(target?.height ?? 0).toBeGreaterThanOrEqual(48);
-    await view.focus();
-    expect(await view.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
-    await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/#whos-going$/);
-    const panel = page.getByRole("region", { name: "Who's going" });
-    await expect(panel).toBeInViewport();
+    // Just the faces and the words (owner, 24 Dec 2026): the names are in the panel further down.
+    await expect(card.getByText("View attendees")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Who's going", exact: true })).toHaveCount(1);
     expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
   });
 
