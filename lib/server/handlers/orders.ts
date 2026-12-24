@@ -3,7 +3,7 @@ import { calculateBookingFeeCents, calculateOrderSummary } from "@/lib/fees";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import { PG_CHECK_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
 import type { Deps } from "../deps";
-import { queueNotReservedEmail, sendOpsAlertsSoon, sendTicketEmailSoon, sendWaitlistEmailsSoon } from "../email-outbox";
+import { queueNotReservedEmail, sendOpsAlertsSoon, sendOrderEmailsSoon, sendWaitlistEmailsSoon } from "../email-outbox";
 import { MAX_SEATS_PER_ORDER } from "@/lib/seating/template";
 import { remainingShownAtMost } from "@/lib/api/public-events";
 import { CHECKOUT_PAY_MINUTES, SEAT_HOLD } from "@/lib/api/types";
@@ -1703,8 +1703,8 @@ async function settlePayment(
   // A partial refund recorded before the payment opened a payment exception and queued its alert.
   if (alertQueued) sendOpsAlertsSoon(deps);
   if (status === "paid") {
-    // Queued by fulfil_order in the same transaction; this is just the first try.
-    sendTicketEmailSoon(deps, order.orderId);
+    // Queued (and the sale recorded for the host's email) in the same transaction; this is just the first try.
+    sendOrderEmailsSoon(deps, order.orderId);
   } else if (status === "oversold_refund_required") {
     // Charged, but the last tickets went to someone else first.
     await refundOversoldOrder(deps, order.orderId, paymentIntentId, eventId, options.request);

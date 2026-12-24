@@ -10,6 +10,7 @@ import OrganiserCoverField from "@/components/dashboard/OrganiserCoverField";
 import OrganiserLogoField from "@/components/dashboard/OrganiserLogoField";
 import OrganiserTagsField from "@/components/dashboard/OrganiserTagsField";
 import PublicProfileForm from "@/components/dashboard/PublicProfileForm";
+import SaleEmailsCard, { SALE_EMAILS_HASH } from "@/components/dashboard/SaleEmailsCard";
 import type { OrganiserRecord } from "@/lib/api/types";
 import { accountKey } from "@/lib/auth/account";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -64,7 +65,11 @@ export default function PublicProfilePanel() {
     return (
       <div className="rounded-card border border-foreground bg-card p-4">
         <p className="mb-3 text-foreground">Sign in to edit your organiser profile.</p>
-        <Link href={withNext("/login", RETURN_TO)} className="btn btn-solid min-h-11">
+        {/* From a sale email's "Turn off sale emails" link: back to the switch after signing in. (Only in the browser: the server renders "Loading".) */}
+        <Link
+          href={withNext("/login", window.location.hash === SALE_EMAILS_HASH ? `${RETURN_TO}${SALE_EMAILS_HASH}` : RETURN_TO)}
+          className="btn btn-solid min-h-11"
+        >
           Sign in
         </Link>
       </div>
@@ -107,11 +112,12 @@ const LINK_CLASS = "underline underline-offset-4 hover:decoration-2";
 /**
  * One component wherever it's shown from, so the forms are never remounted (losing edits). Latte's organiser Settings
  * (434:7610 at 1440, 492:17553 at 768, 492:17865 at 390): two columns of cards from 768px, stacked on phones. Left:
- * Organiser profile (Name, About, Save changes) and Team; right: Sign-in and how to close the account.
+ * Organiser profile (Name, About, Save changes) and Team; right: Notifications, Sign-in and how to close the account.
  *
  * Built from what exists: Name is shown but can't be changed here (the API refuses a new name: support changes it),
  * and Team lists the one account an organiser has today, its owner. The frames' Handle field, the other team members
- * with Invite someone, and the Notifications card have nothing behind them yet, so they aren't shown. The cover,
+ * with Invite someone, have nothing behind them yet, so they aren't shown; Notifications has the one switch that does
+ * (SaleEmailsCard). The cover,
  * logo, categories, website, social links and featured video (no Settings frame draws them) keep working in a
  * Public profile card under both columns (last on phones), in the same card style.
  */
@@ -159,6 +165,7 @@ function ProfileEditor({ organiser }: { organiser: OrganiserRecord }) {
       </div>
 
       <div className="flex min-w-0 flex-col gap-6">
+        <SaleEmailsCard className={CARD_CLASS} />
         <SignInCard />
         <p className="dash-tag text-muted">
           To close your organiser account, contact{" "}

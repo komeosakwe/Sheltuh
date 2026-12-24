@@ -14,7 +14,7 @@ import {
   buildOrganiserWelcomeEmail,
 } from "@/lib/server/onboarding-email";
 import { CRON_SECRET, SITE_URL, TestApi } from "./helpers/api";
-import { application, approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { application, approvedOrganiser, draftEvent, giveOrganiserLogo, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 // Onboarding emails: docs/architecture.md, "Onboarding emails";
@@ -359,7 +359,10 @@ describe("organiser emails", () => {
     const admin = await signUpAdmin(api);
     const publisher = await signUp();
     const drafter = await signUp();
-    for (const user of [publisher, drafter]) await approve(admin.token, await apply(user));
+    const publisherId = await apply(publisher);
+    for (const id of [publisherId, await apply(drafter)]) await approve(admin.token, id);
+    // Publishing needs a profile picture.
+    await giveOrganiserLogo(api, publisherId);
     expect((await publishedEvent(api, publisher, admin)).status).toBe("published");
     await draftEvent(api, drafter);
     await api.runDeferred();

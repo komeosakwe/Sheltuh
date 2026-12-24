@@ -39,19 +39,23 @@ export async function signUpAdmin(api: TestApi) {
 /**
  * A signed-up user with an admin-approved organiser application. It has a
  * profile picture (giveOrganiserLogo), which publishing and submitting events
- * need (lib/server/logo-refusal.ts), unless `options.logo` is false.
+ * need (lib/server/logo-refusal.ts), unless `options.logo` is false. Sale
+ * emails are off for them unless `saleEmails: true`, so the paid orders of
+ * tests that aren't about those don't email the host too (as TestApi.signUp
+ * does for the onboarding emails); host-sale-emails.test.ts turns them on.
  */
 export async function approvedOrganiser(
   api: TestApi,
   admin: { token: string },
   overrides: Record<string, unknown> = {},
-  options: { logo?: boolean } = {},
+  options: { logo?: boolean; saleEmails?: boolean } = {},
 ) {
   const user = await api.signUp();
   const applied = await api.call(applyAsOrganiser, { token: user.token, body: { ...application, ...overrides } });
   const organiserId = applied.body.organiserId as string;
   await api.call(adminApproveOrganiser, { token: admin.token, params: { organiserId }, method: "POST" });
   if (options.logo !== false) await giveOrganiserLogo(api, organiserId);
+  if (!options.saleEmails) await api.db.query(`insert into private.host_sale_email_opt_outs (organiser_id) values ($1)`, [organiserId]);
   return { ...user, organiserId };
 }
 

@@ -25,6 +25,7 @@ import { buildEventReminderEmail } from "../lib/server/event-reminder-email";
 import { buildFollowerNewEventsEmail } from "../lib/server/follower-email";
 import { buildFreeConfirmationEmail } from "../lib/server/free-confirmation-email";
 import { buildHolderMessageEmail } from "../lib/server/holder-message-email";
+import { buildHostSaleEmail, type HostSaleEmailInput } from "../lib/server/host-sale-email";
 import { buildInviteEmail } from "../lib/server/invite-email";
 import {
   buildMemberWelcomeEmail,
@@ -187,6 +188,20 @@ const MUKISA_LONG = [
   "Mukisa",
 ].join("\n");
 
+/** A host's sale email (one order, buyers paying the fee) with `change`. */
+const hostSale = (change: Partial<HostSaleEmailInput> = {}) => () =>
+  buildHostSaleEmail({
+    to: "host@example.com",
+    event: hereAndNow,
+    siteUrl,
+    orders: 1,
+    lines: [{ ticketTypeName: "Second release", quantity: 2, admits: 1, amountCents: 4600 }],
+    netCents: 4600,
+    sold: 14,
+    capacity: 120,
+    ...change,
+  });
+
 interface Preview {
   email: () => EmailMessage;
   /** The Figma frames: desktop (648) and phone (375), when drawn. */
@@ -223,6 +238,43 @@ const previews: Record<string, Preview> = {
         `${siteUrl}/checkout/confirm#token=preview`,
         24,
       ),
+  },
+  "s1-first-sale": { figma: {}, email: hostSale({ lines: [{ ticketTypeName: "First release", quantity: 1, admits: 1, amountCents: 2300 }], netCents: 2300, sold: 1 }) },
+  "s2-grouped-sales": {
+    figma: {},
+    email: hostSale({
+      orders: 9,
+      lines: [
+        { ticketTypeName: "Second release", quantity: 11, admits: 1, amountCents: 25300 },
+        { ticketTypeName: "Table", quantity: 2, admits: 4, amountCents: 16000 },
+        { ticketTypeName: "Door list", quantity: 1, admits: 1, amountCents: 0 },
+      ],
+      netCents: 40240,
+      sold: 34,
+      dailyLimitReached: 10,
+    }),
+  },
+  "s3-free-only": {
+    figma: {},
+    email: hostSale({ event: openStudio, lines: [{ ticketTypeName: "Free entry", quantity: 2, admits: 1, amountCents: 0 }], netCents: 0, sold: 9, capacity: 60 }),
+  },
+  "s4-long-names": {
+    figma: {},
+    email: hostSale({
+      event: {
+        ...tellAFriend,
+        title: "Tell a Friend to Tell a Friend, We’re Throwing a Neighbourhood Block Party and Everyone on Vale Street Is Invited This Summer",
+        venueName: "The Artful Yoga Gallery and Community Performance Space",
+      },
+      orders: 3,
+      lines: [
+        { ticketTypeName: "Second release general admission with a drink on arrival and early entry to the mural wall", quantity: 1250, admits: 1, amountCents: 3125000 },
+        { ticketTypeName: "Neighbourhoodcommunitysupporterssupersaverconcessionticket", quantity: 2, admits: 10, amountCents: 50000 },
+      ],
+      netCents: 2985000,
+      sold: 1270,
+      capacity: 12000,
+    }),
   },
   "c3-waitlist-confirm": {
     figma: { desktop: "578:12363", mobile: "578:12413" },
