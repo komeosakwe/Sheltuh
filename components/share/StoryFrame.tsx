@@ -7,8 +7,8 @@ import type { StoryCardTemplate } from "@/lib/story-card";
  * The story card as it'll look once it's posted: a plain story screen drawn round it (progress bars, "Your story", a
  * message box and a heart), no app's own marks or name. Decoration on our page only: the file that's shared is the
  * card alone. Drawn at the card's own 360 × 640 and scaled with it, inside the top 96 and bottom 112 the card keeps
- * clear (components/share/StoryArt.tsx), so it doesn't cover the card's words (a title of four lines or more runs the
- * card's own last line into that space, here as in a real story).
+ * clear (components/share/StoryArt.tsx), so it doesn't cover the card's words: a long title is set smaller
+ * (storyTemplateTitleSize), as its lines push the card's own last line down into that space.
  */
 export default function StoryFrame({
   event,

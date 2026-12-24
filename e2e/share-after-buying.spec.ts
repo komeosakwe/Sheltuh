@@ -482,9 +482,15 @@ test.describe("You’re in.", () => {
     expect(await page.evaluate(() => document.querySelector("[data-booked-share]")?.getAnimations({ subtree: true }).length)).toBe(0);
   });
 
-  for (const [kind, imageUrl] of [["with a photo", "/events/street-market.jpg"], ["without one", undefined]] as const) {
+  const LONG = "An Extremely Long Night of Neon Static and Friends, With Every Label in Town";
+  const LONG_WORDS = "Internationally Acclaimed Contemporary Choreographers Perform Extraordinary Works";
+  for (const [kind, title, imageUrl] of [
+    ["with a photo", LONG, "/events/street-market.jpg"],
+    ["with a photo and long words", LONG_WORDS, "/events/street-market.jpg"],
+    ["without one", LONG, undefined],
+  ] as const) {
     test(`the story round the card covers none of its words, ${kind}`, async ({ page }) => {
-      await mockApi(page, { ...publicEvent("neon-static"), title: "An Extremely Long Night of Neon Static and Friends, With Every Label in Town", imageUrl });
+      await mockApi(page, { ...publicEvent("neon-static"), title, imageUrl });
       await page.goto(`/checkout/pay?order=${ORDER_ID}`);
       await stripeReturns(page);
       await expect(prompt(page).locator("[data-story-frame]")).toBeVisible({ timeout: 30_000 });
