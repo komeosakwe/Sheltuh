@@ -11,7 +11,7 @@ import { downloadPayoutStatement, getMyPayouts } from "@/lib/api/organisers";
 import type { OrganiserPayoutEvent, OrganiserPayouts } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { formatEventDateShort } from "@/lib/format";
-import { DELAYED_PAYOUTS_COPY } from "@/lib/payouts-copy";
+import { DELAYED_PAYOUTS_COPY, PARTIAL_REFUNDS_COPY } from "@/lib/payouts-copy";
 
 const PAGE_SIZE = 20;
 
@@ -268,7 +268,7 @@ export default function PayoutsEarnings({ account, payoutsEnabled }: { account?:
       {ready && ready.items.length > 0 && (
         <p data-payouts-note="" className="dash-body-s text-muted">
           {ready.delayedPayouts ? `${DELAYED_PAYOUTS_COPY} ` : ""}Buyers paid the booking fee unless you chose to absorb it. Refunds
-          are tickets refunded in full.
+          are tickets refunded in full. {PARTIAL_REFUNDS_COPY}
         </p>
       )}
       {ready && ready.items.length === 0 && ready.delayedPayouts && <p className="dash-body-s text-muted">{DELAYED_PAYOUTS_COPY}</p>}

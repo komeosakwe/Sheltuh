@@ -1243,7 +1243,7 @@ Organisers are paid about 2 days after their event ends, not when each ticket is
 **API.**
 - `GET /api/organisers/me/payouts?limit&cursor`: `OrganiserPayouts` (`lib/api/types.ts`): per event with orders ever paid by card (paid, or refunded in full after it was paid: it has tickets), newest end first, `paidOutCents` (destination orders: paid with the payment), `pendingCents` (waiting for the transfer: not due yet, waiting, held or failed) and `sentCents` (transferred), all three over orders still paid; `beforeRefundsCents` (the share of every order ever paid), `refundedCents` (the share of those refunded in full: a partial refund isn't subtracted anywhere), `absorbedFeesCents` (application fee less the buyer's fee, over paid orders) and `paidAt` (the last transfer sent); the organiser's share only, plus `dueAt` while something is pending. Per row, `beforeRefunds - refunded = paidOut + pending + sent`, except a transfer an admin cancelled to pay by hand (in none of the three). Totals over all events; `year` (this calendar year in Melbourne, over the events whose end, in their own zone, falls in it: paid out with the payment or transferred, fees absorbed, refunded; no migration, `EVENT_YEAR`) and `statementYears` (years with such an event, newest first); `delayedPayouts` (the switch) and `payoutDelayHours` (48). 401; 404 without an organiser application; 429 over 60 a minute per account (`organiser_payouts`). `private, no-store`.
 - `GET /api/organisers/me/payout-account` (`lib/server/handlers/payout-account.ts`, client `getPayoutAccount`): the bank name and last 4 digits of the AUD bank account Stripe pays the organiser into, for the payouts page. Asked of Stripe on each read and never stored or logged; `{ account: null }` whenever there is nothing to show (including Stripe errors, which log the error type only), so the page just leaves the bank out.
-- `GET /api/organisers/me/payouts/statement.csv?year=YYYY` (`getMyPayoutStatement`, client `downloadPayoutStatement`): one year's statement (events by `EVENT_YEAR`), oldest end first, one row per event with orders ever paid, then a Total row. Columns: Event, Ended (local date), Status (`Due` while anything waits for its transfer, with the due date; `Refunded` when every order was refunded in full; otherwise `Paid`, dated by the last transfer: shares paid with the payment, or paid by hand, have no date), Gross, Refunds, Fees absorbed, Amount (paid out + sent + pending), Paid/Due date. Partial refunds aren't subtracted (as the report). Money and dates only, never buyer data; organiser titles go through `csvCell` (formulas defused). 400 `fieldErrors.year` (four digits, 2000 to 2100); 401; 404 without an organiser application; 429 over 20 an hour per account (`payout_statements`). A `private, no-store` attachment, `sheltuh-statement_YYYY.csv`.
+- `GET /api/organisers/me/payouts/statement.csv?year=YYYY` (`getMyPayoutStatement`, client `downloadPayoutStatement`): one year's statement (events by `EVENT_YEAR`), oldest end first, one row per event with orders ever paid, then a Total row. Columns: Event, Ended (local date), Status (`Due` while anything waits for its transfer, with the due date; `Refunded` when every order was refunded in full; otherwise `Paid`, dated by the last transfer: shares paid with the payment, or paid by hand, have no date), Gross, Refunds, Fees absorbed, Amount (paid out + sent + pending), Paid/Due date. Partial refunds aren't subtracted (unlike the event reports), and a last line says so. Money and dates only, never buyer data; organiser titles go through `csvCell` (formulas defused). 400 `fieldErrors.year` (four digits, 2000 to 2100); 401; 404 without an organiser application; 429 over 20 an hour per account (`payout_statements`). A `private, no-store` attachment, `sheltuh-statement_YYYY.csv`.
 - `GET /api/admin/transfers?status&limit&cursor`: `AdminTransfersPage`: `counts` per status, `owedToOrganisersCents` (what the platform holds for organisers: shares of paid `transfer` orders not yet sent or cancelled), `lastRun` (the payouts cron's last finished run, from `private.cron_runs`), and `items` (`AdminTransfer`, order by short reference only). `status` is a transfer status or `open` (default: failed, held, retry and sending, oldest first). 401/403; 400 for another status or cursor.
 - `POST /api/admin/transfers/{transferId}/action` `{action}`: `retry` (a failed or waiting transfer: due now, with a fresh set of attempts), `release` (a held one: the same) or `cancel` (a held, waiting or failed one: never sent; the organiser is paid by hand). A cancel first asks Stripe for a transfer in the order's group to the organiser (`lookupOrderTransfer`, always, whatever the row's status or last error: any claimed row may have reached Stripe): a whole transfer for the share is recorded as `sent` and returned instead of cancelling; any other transfer is a 409 `transfer_exists_in_stripe`; Stripe unreachable is a 503 `transfer_stripe_unavailable`, and nothing changes. The expected status is part of the update. 400 `fieldErrors.action`; 404 unknown or malformed id; 409 `code: "transfer_in_progress"` (a worker has it), `"transfer_state_conflict"` (not in a status this action applies to: sent and cancelled are final) or `"transfer_not_payable"` (the order was refunded since: retry and release are refused, cancel is not). Returns the `AdminTransfer`.
 - `GET /api/cron/payouts`: the job; returns `{claimed, sent, retrying, held, failed, leaseLost}`; 401 without the secret.
@@ -3466,7 +3466,9 @@ external events happen elsewhere: their sales figures are zero.
 `/events/{slug}?ref={code}`. A view or checkout carrying the code is counted
 under it. Deleting a link keeps its numbers (shown without a label); the URL
 still opens the event, but nothing more is counted under it. An event's QR code
-uses one of the 20, labelled "QR code" (see "Event QR codes").
+uses one of the 20, labelled "QR code" (see "Event QR codes"). They're at the
+end of the event's Insights page; the event's More menu links straight there
+(`…/analytics#links`), for a draft too, whose Insights tab is off.
 
 **Sales** come from `paid` orders only (free orders are A$0 paid orders;
 pending, failed, refunded and refund-pending ones are left out), counted on
@@ -3474,8 +3476,19 @@ the Melbourne day the order was placed. Money is integer cents from the
 orders' own snapshots: gross is `total_cents` less `support_cents` (what
 buyers paid for the event: Support Sheltüh is the platform's), fees is
 `application_fee_cents` (the platform's booking fee, whoever paid it), net
-is gross − fees (what Stripe pays the organiser; Stripe's processing fee is
-the platform's). Only the per-ticket-type split is re-derived, with
+is gross − fees (the organiser's share; Stripe's processing fee is the
+platform's). A partly refunded order stays `paid`, so it and its tickets
+still count, and the refund comes off its own day: each of its amounts is
+kept in proportion, `× (total_cents − amount_refunded_cents) ÷ total_cents`
+(`ORGANISER_GROSS`, `BOOKING_FEES`), so without support gross falls by
+exactly the amount refunded. Only the amount refunded is known, not what it
+was for or how it was split in Stripe, so fees and net are estimates: right
+when the refund reversed the transfer and refunded the application fee too,
+too low after a refund of Support Sheltüh only (Sheltüh pays it), and too
+high after one of the tickets only. `partialRefunds` (`{orders,
+refundedCents}`, for the range) is said under the headline numbers and in the
+CSV whenever there is one. The Payouts page and its statement still show
+shares before partial refunds, and say so. Only the per-ticket-type split is re-derived, with
 `lib/fees.ts`, and then reconciled to the snapshots so the rows always add
 up to the totals, even if the fee rules change. Conversion is orders ÷ views
 (null with no views, or when part of the range is before views were counted).
@@ -3496,6 +3509,18 @@ dollars; the file starts with a UTF-8 BOM for Excel.
 
 **Followers**: the overview's `followerCount` is the exact number of members
 following the organiser now (the public profile only shows it from 10).
+
+**What the report says about the door** (`lib/door-scans.ts`, `Attendance.tsx`):
+tickets that weren't scanned are never called no-shows. Nothing scanned reads
+"Not scanned" ("Not scanned yet" before the end, "No record" from two years
+after it, when check-ins may have been deleted), and under 10% scanned is the
+plain count ("2 of 140 scanned") with no percentage. From 10% it's the count
+and its share, with a line that anyone let in without a scan isn't counted.
+With several ticket types and any scan there's a table by type. Beside it,
+`waitlistCount` ("No record" 30 days after the end, when waitlists are
+deleted). The CSV has both, in the same words, as do the Attendees page and
+the after-event email for an event nobody scanned. External events show
+neither.
 
 **Attendance**: the event report's `attendance` compares tickets checked in
 at the door with tickets sold (tickets of `paid` orders, all-time rather than
@@ -3523,8 +3548,8 @@ reads 0). Orders (and so their `tracking_code`) are kept as financial records.
 
 **Later stages (not built):**
 
-- Attendee registrations with geography: needs a privacy review; at most a
-  suburb or postcode, from Stripe Checkout.
+- Where attendees come from: not collected, and the pages don't promise it.
+  It would need a privacy review first.
 - Unique visitors: deliberately impossible under the no-cookie, no-IP model.
 - Orders by referrer source: orders only carry a tracking code, not the
   view's source bucket.
@@ -3829,13 +3854,12 @@ in the address opens a filter.
   `grossCents` is the analytics gross over the event's whole life: every
   `paid` order's `total_cents − support_cents` (refunded, refund-pending,
   pending and failed orders left out), and `netCents` that less the orders'
-  `application_fee_cents` (the organiser's expected share before refunds and
-  disputes, as analytics' net), in one
+  `application_fee_cents` (the organiser's expected share before disputes, as
+  analytics' net), both less any partial refund, in one
   grouped read for the page's events (`orders_event_paid_created_idx`). Which
   of the two the cards show is owner question 39 (built: gross, as drawn and
-  as the analytics pages label it). Like analytics, neither subtracts a
-  partial refund (`amount_refunded_cents` on a still-`paid` order) or flags a
-  disputed payment: owner question 45. `free`: Sheltüh-ticketed with ticket
+  as the analytics pages label it). Like analytics, neither flags a disputed
+  payment: owner question 45. `free`: Sheltüh-ticketed with ticket
   types all priced 0, or external with `externalFree`. External events have
   no Sheltüh sales: 0 tickets, capacity and gross.
 - **Attendance** (Events tab only, Sheltüh-ticketed events only:
@@ -5379,8 +5403,8 @@ approval). Each is sent at most once per account, ever.
   retried, not logged as an error). An organiser's welcome is skipped if the
   organiser was rejected meanwhile, and picks its variant from the status then
   (approved before the welcome went out: the approved wording only); the next
-  steps are skipped unless the organiser is still approved. The recipient is
-  always the account's own address from Supabase Auth, never the organiser's
+  steps ("Before you publish") are skipped unless the organiser is still
+  approved, and once they've published an event. The recipient is always the account's own address from Supabase Auth, never the organiser's
   public `contact_email`. Logs carry the job id only. After a response that
   queued one (apply, invite accept, admin approval, organiser link join) the
   app drains due `onboarding` jobs (`sendOnboardingEmailsSoon`); the next steps
@@ -6892,7 +6916,14 @@ or as tested elsewhere.
 - **Database connection.** `DATABASE_URL` is Supabase's transaction pooler
   (port 6543): `prepare: false`, 5 connections per instance (one pool per
   process, shared by every route and page), fail-fast connect
-  (`lib/server/db.ts`). **TLS:** for any host that isn't this machine, TLS
+  (`lib/server/db.ts`). A query still running after 20 seconds, or whose
+  caller gives up, is cancelled and its connection retired: a cancel request
+  can arrive after its query has finished, and would otherwise cancel the
+  next request's (`tests/server/db-cancel-race.test.ts`). It is closed as
+  soon as its query settles, 5 seconds after the cancel at the latest, and a
+  new one takes its place. That covers a request that gives up while its
+  connection is still opening, which used to strand the connection: its slot
+  in the pool was not given back. **TLS:** for any host that isn't this machine, TLS
   is always required. postgres.js connects in plain text unless told
   otherwise, so `connectPostgres` (used by the app and by
   `scripts/seed-dev-data.ts`) reads how postgres.js itself resolved the
