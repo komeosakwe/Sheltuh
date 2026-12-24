@@ -80,6 +80,10 @@ const HEADLINES: ReadonlyArray<[string, string, string, keyof typeof SIZES]> = [
   ["thats-a-wrap", "THAT’S A WRAP.", "That’s a wrap.", "short"],
   ["great-to-meet-you", "GREAT TO|MEET YOU.", "Great to meet you.", "two"],
   ["not-reserved", "TICKETS|NOT RESERVED.", "Tickets not reserved.", "two"],
+  ["ticket-sold", "TICKET SOLD.", "Ticket sold.", "short"],
+  ["tickets-sold", "TICKETS SOLD.", "Tickets sold.", "short"],
+  ["ticket-booked", "TICKET|BOOKED.", "Ticket booked.", "two"],
+  ["tickets-booked", "TICKETS|BOOKED.", "Tickets booked.", "two"],
 ];
 
 /** Bands: the name, the phrase (repeated on three offset rows, cropped to 600 wide), its alt text, the size. */

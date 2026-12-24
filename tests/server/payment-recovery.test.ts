@@ -591,6 +591,20 @@ describe("a paid order whose webhook never arrived", () => {
     expect(logged()).toContain("wasn't emailed");
   });
 
+  it("a payment the check settles is a sale the host is emailed about, after the buyer's tickets", async () => {
+    await api.db.query(`delete from private.host_sale_email_opt_outs`);
+    await api.runDeferred();
+    await api.db.query(`delete from private.email_outbox`);
+    api.sendEmail.mockClear();
+    const orderId = await unreported("40 minutes");
+    await cron();
+    expect(await statusOf(orderId)).toBe("paid");
+    const [{ email }] = await api.db.query<{ email: string }>(`select email from auth.users where id = $1`, [organiser.userId]);
+    const sent = api.sendEmail.mock.calls.map(([m]) => m).filter((m) => m.to !== OPS_ALERT_EMAIL);
+    expect(sent.map((m) => m.to)).toEqual(["buyer@example.com", email]);
+    expect(sent[1].subject).toBe(`1 ticket sold: ${event.title}`);
+  });
+
   it("a payment refunded or disputed between the check and the settling isn't issued", async () => {
     const orderId = await unreported("40 minutes");
     await api.db.query(`insert into private.checkout_expiry_checks (order_id, last_outcome, next_check_at) values ($1, 'complete', null)`, [orderId]);

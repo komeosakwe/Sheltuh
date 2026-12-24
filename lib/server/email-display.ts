@@ -38,6 +38,10 @@ export const EMAIL_DISPLAY = {
   thatsAWrap: { path: "/email/headline/thats-a-wrap.png", width: 437, height: 47, alt: "That’s a wrap." },
   greatToMeetYou: { path: "/email/headline/great-to-meet-you.png", width: 232, height: 95, alt: "Great to meet you." },
   notReserved: { path: "/email/headline/not-reserved.png", width: 352, height: 94, alt: "Tickets not reserved." },
+  ticketSold: { path: "/email/headline/ticket-sold.png", width: 356, height: 48, alt: "Ticket sold." },
+  ticketsSold: { path: "/email/headline/tickets-sold.png", width: 391, height: 48, alt: "Tickets sold." },
+  ticketBooked: { path: "/email/headline/ticket-booked.png", width: 196, height: 94, alt: "Ticket booked." },
+  ticketsBooked: { path: "/email/headline/tickets-booked.png", width: 196, height: 94, alt: "Tickets booked." },
   bandTellAFriend: { path: "/email/display/band-tell-a-friend.png", width: 600, height: 188, alt: "Tell a friend." },
   bandComeAsUAre: { path: "/email/display/band-come-as-u-are.png", width: 600, height: 197, alt: "Come as you are." },
 } as const satisfies Record<string, EmailDisplay>;

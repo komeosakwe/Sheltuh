@@ -13,7 +13,7 @@ import {
 } from "./admin-review-email";
 import { PG_UNDEFINED_FUNCTION, pgErrorCode } from "./db";
 import type { Deps } from "./deps";
-import type { EmailMessage } from "./email";
+import { messageNeverSent, type EmailMessage } from "./email";
 import { isPlainEmailAddress, maskEmail, redactForLog } from "./email-address";
 import { buildEventReminderEmail, reminderDaysAway } from "./event-reminder-email";
 import { buildFollowerNewEventsEmail, FOLLOWER_EMAIL_MAX_ALSO_FOLLOWING, FOLLOWER_EMAIL_MAX_EVENTS, followerUnsubscribeLink } from "./follower-email";
@@ -22,10 +22,19 @@ import { buildHolderMessageEmail } from "./holder-message-email";
 import { CHECKOUT_LIMITS } from "./checkout-attempts";
 import { buildMemberWelcomeEmail, buildOrganiserNextStepsEmail, buildOrganiserWelcomeEmail } from "./onboarding-email";
 import { buildCheckoutSurgeAlertEmail, buildOpsAlertEmail } from "./ops-alert-email";
+import { buildHostSaleEmail } from "./host-sale-email";
+import {
+  HOST_SALE_EMAILS_DAILY,
+  HOST_SALE_LIMITS,
+  mergeSaleLines,
+  QUEUE_HOST_SALES_SQL,
+  queueHostSalesParams,
+} from "./host-sales";
 import { changeLogMissing } from "./order-email-view";
 import { orderReference } from "./order-reference";
 import { buildOrderNotReservedEmail } from "./order-refund-email";
 import { EVENT_SELECT, ORDER_SELECT, paymentExceptionDetails, paymentExceptionUrgent, toEvent, toOrder } from "./records";
+import { raiseOpsNotice } from "./ops-notice";
 import { buildTicketEmail } from "./ticket-email";
 import {
   buildTransferAcceptedEmail,
@@ -34,7 +43,7 @@ import {
   buildTransferTicketEmail,
 } from "./ticket-transfer-email";
 import { hashTransferToken, newTransferToken } from "./transfer-token";
-import type { OrderRecord, TicketSeat } from "./types";
+import type { OrderLineItem, OrderRecord, TicketSeat } from "./types";
 import { buildWaitlistAvailableEmail, waitlistEventLink, waitlistLeaveLink } from "./waitlist-email";
 
 /**
@@ -43,8 +52,10 @@ import { buildWaitlistAvailableEmail, waitlistEventLink, waitlistLeaveLink } fro
  * 20261107000000_admin_review_emails.sql, 20261109000200_payment_reconciliation.sql,
  * 20261109000400_checkout_attempts.sql, 20261111000000_event_publish_now.sql,
  * 20261111000500_organiser_invite_links.sql, 20261111000700_onboarding_emails.sql,
- * 20261118000000_event_reminders.sql, 20261118000100_ticket_holder_messages.sql).
- * Eleven kinds of job:
+ * 20261118000000_event_reminders.sql, 20261118000100_ticket_holder_messages.sql,
+ * 20261203000000_ticket_transfers.sql, 20261227000000_host_sale_emails.sql,
+ * 20261227000100_host_sales.sql).
+ * The kinds of job:
  * - `ticket_email`: private.fulfil_order queues one when an order becomes paid.
  *   For a paid order that couldn't be fulfilled, queueNotReservedEmail queues
  *   it instead, and it says so (./order-refund-email.ts).
@@ -80,6 +91,10 @@ import { buildWaitlistAvailableEmail, waitlistEventLink, waitlistLeaveLink } fro
  *   when an organiser messages their event's ticket holders; one email each,
  *   sent by Sheltüh with no Reply-To. Leased by kind only, like the reminder
  *   (docs/architecture.md, "Messages to ticket holders").
+ * - `host_sale`: private.queue_host_sale_emails queues one per event whose
+ *   sales the host hasn't been told about; one email to the host, covering
+ *   every sale by then, sent after the buyers' emails. Leased by kind
+ *   only (docs/architecture.md, "Sale emails").
  * - `ops_alert`: private.raise_payment_exception queues one when a payment
  *   exception is opened or reopened (at most 20 a day), and
  *   private.queue_checkout_surge_alert one when an event's paid checkouts
@@ -1481,7 +1496,170 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
   return { sent: true };
 }
 
+/** Said (and logged) when an earlier attempt at a sale email called the provider and never recorded the answer. */
+export const HOST_SALE_UNCERTAIN = "an earlier attempt may have been delivered; not sent again";
+/** How long a sale email waits when an order was refunded, or the setting changed, while it was built. */
+const HOST_SALE_CHANGED_RETRY_SECONDS = 60;
+
+/**
+ * Whether a failed send may still have been delivered: the connection to the
+ * mail server died part-way (a timeout or a drop with no answer) and it isn't
+ * known that the message was never handed over (messageNeverSent, ./email.ts).
+ * An answer from the server (a response code) is a plain refusal.
+ */
+export function mayHaveBeenDelivered(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const { code, responseCode, syscall } = err as Error & { code?: unknown; responseCode?: unknown; syscall?: unknown };
+  if (code !== "ETIMEDOUT" && code !== "ECONNECTION" && code !== "ESOCKET") return false;
+  if (typeof responseCode === "number" || syscall === "connect" || messageNeverSent(err)) return false;
+  return !/^(Connection timeout|Greeting never received)/.test(err.message);
+}
+
+/** The platform's daily allowance for sale emails has run out: told to the admins once a day. The job waits either way. */
+async function raiseSaleEmailAllowance(deps: Deps): Promise<void> {
+  await raiseOpsNotice(deps, "host-sale-emails-daily", "1 day", {
+    title: "Hosts' sale emails are on hold",
+    lead: `The site has sent its ${HOST_SALE_EMAILS_DAILY.all} sale emails for the day. The rest wait, and sales made meanwhile are grouped into them.`,
+    facts: ["Affects: the emails telling hosts their tickets sold", "Not affected: orders, tickets and every email to buyers"],
+    todo: [
+      "It clears by itself within 24 hours. Hosts can see every sale on their event's Orders tab.",
+      "If busy days keep reaching it, the limit can be raised (HOST_SALE_EMAILS_DAILY in the code), within what the email provider allows a day.",
+    ],
+    raisedAt: new Date(),
+  });
+}
+
+/**
+ * Builds and sends one event's sale email to its host: every sale waiting
+ * now, at the organiser's own account address from Supabase Auth (as
+ * deliverOnboardingEmail, never the public contact email). Orders no longer
+ * paid are left out, and with none left it's skipped; skipped too if the
+ * organiser isn't approved any more or turned these emails off, or the
+ * account is gone, unconfirmed, banned or has no plain address. A skipped
+ * job keeps its sales, so they're never reported later.
+ *
+ * A sale is reported at most once: private.start_host_sale_email marks the
+ * job's sales straight before the provider is called, and only a send known
+ * to have delivered nothing clears the mark. An attempt that died in between
+ * isn't repeated (the Orders tab has the sale either way). When the last
+ * attempt delivered nothing, its sales go in the event's next email. Over the
+ * host's daily allowance, or the platform's, the job waits an hour without
+ * using an attempt. No buyer data is read.
+ * Never throws, and never puts an address or a title in an error.
+ */
+async function deliverHostSaleEmail(deps: Deps, job: ClaimedJob): Promise<Outcome> {
+  const lease = [String(job.job_id), job.job_lease_token];
+  let started = false;
+  try {
+    const [{ claim }] = await deps.db.query<{ claim: "claimed" | "lease_lost" | "uncertain" }>(
+      `select private.claim_host_sales($1::bigint, $2::uuid, $3::interval) as claim`,
+      [...lease, HOST_SALE_LIMITS.maxAge],
+    );
+    if (claim === "uncertain") return skip(HOST_SALE_UNCERTAIN);
+    if (claim !== "claimed") return { sent: false, error: "the lease ran out before sending", permanent: false };
+
+    const [row] = await deps.db.query<{
+      event_id: string;
+      owner_user_id: string;
+      approved: boolean;
+      opted_out: boolean;
+      email: string | null;
+      confirmed: boolean;
+      unavailable: boolean;
+      sold: number;
+      capacity: number;
+      sent_today: number;
+    }>(
+      `select e.id::text as event_id, g.owner_user_id::text as owner_user_id, g.status = 'approved' as approved,
+              exists (select 1 from private.host_sale_email_opt_outs x where x.organiser_id = g.id) as opted_out,
+              u.email, u.email_confirmed_at is not null as confirmed,
+              (u.id is null or u.deleted_at is not null or coalesce(u.banned_until > now(), false)) as unavailable,
+              -- float8: a sum of these can be past an int, and a bigint arrives as text.
+              (select coalesce(sum(t.quantity_sold), 0)::float8 from public.ticket_types t where t.event_id = e.id) as sold,
+              (select coalesce(sum(t.quantity_available), 0)::float8 from public.ticket_types t where t.event_id = e.id) as capacity,
+              (select count(*)::int from private.email_outbox s
+                where s.host_sale_event_id = e.id and s.status = 'sent' and s.sent_at > now() - interval '24 hours') as sent_today
+         from private.email_outbox j
+         join public.events e on e.id = j.host_sale_event_id
+         join public.organisers g on g.id = e.organiser_id
+         left join auth.users u on u.id = g.owner_user_id
+        where j.id = $1::bigint`,
+      [String(job.job_id)],
+    );
+    if (!row) return skip("the event no longer exists");
+    if (!row.approved) return skip("the organiser isn't approved any more");
+    if (row.opted_out) return skip("the host turned these emails off");
+    if (row.unavailable) return skip("the host's account is gone or banned");
+    if (!row.email || !isPlainEmailAddress(row.email)) return skip("the host's account has no usable email address");
+    if (!row.confirmed) return skip("the host's email address isn't confirmed");
+
+    // Money and tickets only: never who bought them, nor an order's id (the buyer's credential).
+    const orders = await deps.db.query<{ line_items: OrderLineItem[]; net_cents: number }>(
+      `select o.line_items, o.total_cents - o.support_cents - o.application_fee_cents as net_cents
+         from private.host_sales s join public.orders o on o.id = s.order_id
+        where s.job_id = $1::bigint and o.status = 'paid'
+        order by s.sold_at, s.order_id`,
+      [String(job.job_id)],
+    );
+    if (orders.length === 0) return skip("no sale left to report: refunded, or too old");
+    const event = await findEventById(deps.db, row.event_id, { log: false });
+    if (!event) return skip("the event no longer exists");
+
+    // Last, so a skipped job never uses an allowance. Over one, the job waits (it isn't dropped, nor does it use an attempt).
+    const lines = mergeSaleLines(orders.map((o) => o.line_items));
+    const [{ allowance }] = await deps.db.query<{ allowance: "ok" | "host" | "free" | "platform" }>(
+      `select private.take_host_sale_allowance($1::uuid, $2, $3, $4, $5) as allowance`,
+      [
+        row.owner_user_id,
+        HOST_SALE_LIMITS.dailyPerHost,
+        lines.every((l) => l.amountCents === 0),
+        HOST_SALE_EMAILS_DAILY.free,
+        HOST_SALE_EMAILS_DAILY.all,
+      ],
+    );
+    if (allowance !== "ok") {
+      if (allowance === "platform") await raiseSaleEmailAllowance(deps);
+      const whose = allowance === "host" ? "the host's daily allowance" : "the daily allowance";
+      return { sent: false, error: `over ${whose} for sale emails`, permanent: false, deferSeconds: SEND_CAP_DEFER_SECONDS };
+    }
+    const message = buildHostSaleEmail({
+      to: row.email,
+      event,
+      siteUrl: deps.siteUrl(),
+      orders: orders.length,
+      lines,
+      netCents: orders.reduce((sum, o) => sum + o.net_cents, 0),
+      sold: row.sold,
+      capacity: row.capacity,
+      ...(row.sent_today + 1 >= HOST_SALE_LIMITS.dailyPerEvent ? { dailyLimitReached: HOST_SALE_LIMITS.dailyPerEvent } : {}),
+    });
+    const [{ ok }] = await deps.db.query<{ ok: boolean }>(
+      `select private.start_host_sale_email($1::bigint, $2::uuid, $3) as ok`,
+      [...lease, orders.length],
+    );
+    if (!ok) {
+      return { sent: false, error: "a sale or setting changed before sending", permanent: false, deferSeconds: HOST_SALE_CHANGED_RETRY_SECONDS };
+    }
+    started = true;
+    await deps.sendEmail(message);
+    return { sent: true };
+  } catch (err) {
+    if (started && mayHaveBeenDelivered(err)) return skip(HOST_SALE_UNCERTAIN);
+    // Nothing was delivered. On the last attempt the event's next email takes over these sales.
+    const final = job.job_attempts >= MAX_EMAIL_ATTEMPTS;
+    if (started || final) {
+      try {
+        await deps.db.query(`select private.release_host_sale_email($1::bigint, $2::uuid, $3)`, [...lease, final]);
+      } catch {
+        // Still marked as started: the next attempt sends nothing, rather than the same sale twice.
+      }
+    }
+    return { sent: false, error: redactForLog(err instanceof Error ? err.message : "unknown error"), permanent: false };
+  }
+}
+
 function deliver(deps: Deps, job: ClaimedJob, leaseEndsAt: number): Promise<Outcome> {
+  if (job.job_kind === "host_sale") return deliverHostSaleEmail(deps, job);
   if (job.job_kind === "ops_alert") return deliverOpsAlert(deps, String(job.job_id));
   if (job.job_kind === "onboarding") return deliverOnboardingEmail(deps, String(job.job_id));
   if (job.job_kind === "event_reminder") return deliverEventReminder(deps, String(job.job_id));
@@ -1517,6 +1695,8 @@ function jobLabel(kind: EmailJobKind): string {
     case "transfer_expired":
     case "transfer_ticket":
       return "Ticket transfer";
+    case "host_sale":
+      return "Host sale";
     case "ticket_email":
       return "Ticket";
     default:
@@ -1579,6 +1759,7 @@ async function runJob(deps: Deps, job: ClaimedJob, leaseEndsAt: number, summary:
     job.job_kind === "onboarding" ||
     job.job_kind === "event_reminder" ||
     job.job_kind === "holder_message" ||
+    job.job_kind === "host_sale" ||
     isTransferKind(job.job_kind)
   ) {
     // The job id only: never the address, the entry, the follow, the account, the exception, the order or the message.
@@ -1637,6 +1818,11 @@ export const DRAIN_DEFAULT_MAX_JOBS = 100;
  * behind them.
  */
 export const BULK_SHARE_OF_DRAIN = 0.6;
+/**
+ * Hosts' sale emails sent per full drain (a run every 5 minutes). They run
+ * last, after every email to a buyer, and only this many.
+ */
+export const HOST_SALE_DRAIN_MAX_JOBS = 20;
 
 /**
  * Whether any job is waiting to be leased now: a pending job that is due, or
@@ -1659,9 +1845,10 @@ export async function anyEmailJobDue(deps: Pick<Deps, "db">): Promise<boolean> {
  * attempt straight after payment); with `kind`, only jobs of that kind.
  * With neither: ops alerts first, then the original kinds (tickets, waitlist,
  * followers, reviews), then the organiser-published and organiser-joined
- * emails, the onboarding emails, and last the bulk kinds, event reminders and
+ * emails, the onboarding emails, the bulk kinds, event reminders and
  * organiser messages to ticket holders, which share a sub-budget of
- * BULK_SHARE_OF_DRAIN of `maxJobs`. So tickets and everything that was
+ * BULK_SHARE_OF_DRAIN of `maxJobs`, and last the hosts' sale emails (at most
+ * HOST_SALE_DRAIN_MAX_JOBS). So tickets and everything that was
  * already there come first and can never be starved by a burst of reminders,
  * and reminders always get their share when the others have little to send
  * (private.lease_outbox_jobs without a kind leases only an allowlist of the
@@ -1682,15 +1869,20 @@ export async function drainEmailOutbox(
     ? [kind]
     : orderId
       ? [null]
-      : ["ops_alert", null, "event_published", "organiser_joined", ...TICKET_TRANSFER_EMAIL_KINDS, "onboarding", "event_reminder", "holder_message"];
+      : ["ops_alert", null, "event_published", "organiser_joined", ...TICKET_TRANSFER_EMAIL_KINDS, "onboarding", "event_reminder", "holder_message", "host_sale"];
   const phases = order.map((phase) => ({ phase, bulk: phase === "event_reminder" || phase === "holder_message" }));
   const bulkBudget = Math.floor(maxJobs * BULK_SHARE_OF_DRAIN);
   let bulkClaimed = 0;
+  let salesClaimed = 0;
   for (const { phase, bulk } of phases) {
     // A drain for one kind (a message's own send) is the whole budget; in the full drain the bulk kinds get their share.
     const limited = bulk && !kind;
+    const sales = phase === "host_sale" && !kind;
     while (summary.claimed < maxJobs && Date.now() < deadline) {
-      const room = limited ? Math.min(maxJobs - summary.claimed, bulkBudget - bulkClaimed) : maxJobs - summary.claimed;
+      const room = Math.min(
+        maxJobs - summary.claimed,
+        limited ? bulkBudget - bulkClaimed : sales ? HOST_SALE_DRAIN_MAX_JOBS - salesClaimed : Infinity,
+      );
       if (room <= 0) break;
       // Taken before the lease starts, so the lease ends no sooner than this says.
       const leaseEndsAt = Date.now() + EMAIL_LEASE_MS;
@@ -1698,6 +1890,7 @@ export async function drainEmailOutbox(
       if (jobs.length === 0) break;
       summary.claimed += jobs.length;
       if (limited) bulkClaimed += jobs.length;
+      if (sales) salesClaimed += jobs.length;
       for (const job of jobs) await runJob(deps, job, leaseEndsAt, summary, random);
     }
   }
@@ -1707,6 +1900,37 @@ export async function drainEmailOutbox(
 export function sendTicketEmailSoon(deps: Deps, orderId: string): void {
   deps.defer(async () => {
     await drainEmailOutbox(deps, { orderId, maxJobs: 1 });
+  });
+}
+
+/**
+ * After an order is paid or a free booking confirmed: the buyer's ticket
+ * email, then, only once that has gone, that event's sale email to its host
+ * if it's due (docs/architecture.md, "Sale emails"). All after the response,
+ * sharing one DRAIN_BUDGET_MS. A failure on the host's side is logged with
+ * its SQLSTATE only and left to the cron route; before the migrations are
+ * applied there's nothing to do, silently (the cron route warns once).
+ */
+export function sendOrderEmailsSoon(deps: Deps, orderId: string): void {
+  deps.defer(async () => {
+    const deadline = Date.now() + DRAIN_BUDGET_MS;
+    const ticket = await drainEmailOutbox(deps, { orderId, maxJobs: 1 });
+    const left = deadline - Date.now();
+    // The mail server is struggling, or time is up: the cron route sends the ticket first, then this.
+    if (ticket.claimed > ticket.sent || left <= 0) return;
+    try {
+      await deps.db.query(QUEUE_HOST_SALES_SQL, queueHostSalesParams(1, orderId));
+      const leaseEndsAt = Date.now() + EMAIL_LEASE_MS;
+      const jobs = await deps.db.query<ClaimedJob>(`select * from private.lease_host_sale_job($1, $2::interval, $3)`, [
+        orderId,
+        EMAIL_LEASE,
+        MAX_EMAIL_ATTEMPTS,
+      ]);
+      for (const job of jobs) await runJob(deps, job, leaseEndsAt, { claimed: 1, sent: 0, retrying: 0, failed: 0 }, Math.random);
+    } catch (err) {
+      const code = pgErrorCode(err);
+      if (code !== PG_UNDEFINED_FUNCTION) console.error(`Host sale emails: sending after an order failed (SQLSTATE ${code ?? "unknown"}).`);
+    }
   });
 }
 

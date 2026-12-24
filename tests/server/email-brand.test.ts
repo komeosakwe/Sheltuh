@@ -15,6 +15,7 @@ import { buildFollowerNewEventsEmail } from "@/lib/server/follower-email";
 import { DETAILS_NOTICE } from "@/lib/buyer-details";
 import { buildFreeConfirmationEmail } from "@/lib/server/free-confirmation-email";
 import { buildHolderMessageEmail } from "@/lib/server/holder-message-email";
+import { buildHostSaleEmail } from "@/lib/server/host-sale-email";
 import { buildInviteEmail } from "@/lib/server/invite-email";
 import { buildCheckoutSurgeAlertEmail, buildOpsAlertEmail } from "@/lib/server/ops-alert-email";
 import { buildTicketEmail } from "@/lib/server/ticket-email";
@@ -182,6 +183,20 @@ const emails: Record<string, () => EmailMessage> = {
       siteUrl: site,
       stopToken: "t".repeat(43),
     }),
+  hostSale: () =>
+    buildHostSaleEmail({
+      to: "host@example.com",
+      event,
+      siteUrl: site,
+      orders: 2,
+      lines: [
+        { ticketTypeName: "GA <early>", quantity: 3, admits: 1, amountCents: 9000 },
+        { ticketTypeName: "Table", quantity: 1, admits: 4, amountCents: 20000 },
+      ],
+      netCents: 29000,
+      sold: 7,
+      capacity: 1200,
+    }),
 };
 
 /** Every colour value in the markup: style properties and bgcolor attributes. */
@@ -200,6 +215,7 @@ const KIT_EMAILS: Record<string, "customer" | "organiser"> = {
   ticketSeated: "customer",
   eventReminder: "customer",
   holderMessage: "customer",
+  hostSale: "organiser",
   freeConfirmation: "customer",
   freeConfirmationSeated: "customer",
   waitlistConfirmation: "customer",
@@ -301,6 +317,14 @@ describe("every transactional email uses the shared brand layout", () => {
     expect(html).not.toMatch(/font-family:Bootzy/);
   });
 
+  it("an event's photo is the one stored (a JPEG or PNG wherever it fits), never a sized WebP copy (&w=), which Outlook on Windows can't show", () => {
+    const withPhoto = { ...event, imageUrl: "/api/events/00000000-0000-4000-8000-000000000001/image?v=1730000000" } as EventRecord;
+    const { html } = buildHostSaleEmail({ to: "h@example.com", event: withPhoto, siteUrl: site, orders: 1, lines: [], netCents: 0, sold: 0, capacity: 1 });
+    const photos = [html, ...Object.values(emails).map((build) => build().html)].flatMap((h) => h.match(/src="[^"]*\/api\/events\/[^"]*"/g) ?? []);
+    expect(photos).toContain(`src="${site}${withPhoto.imageUrl}"`);
+    for (const src of photos) expect(src).not.toContain("w=");
+  });
+
   it.each(TICKET_EMAILS)("%s: the ticket is the owner's design: white, a 1.5px black edge, radius 28, Admit one, the title, the dashed line, the QR and its code", (name) => {
     const { html } = emails[name]();
     expect(html).toMatch(/class="ticket" style="[^"]*background-color:#ffffff;border:1.5px solid #000000;border-radius:28px/);
@@ -369,6 +393,20 @@ describe("every transactional email uses the shared brand layout", () => {
     }
     // The ticket's title is black too.
     expect(emails.ticketPaid().html).toMatch(new RegExp(`font-weight:700;[^"]*color:${INK};[^"]*">(<a [^>]*>)?${escapeHtml(event.title).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(</a>)?</h2>`));
+  });
+
+  it("the host's sale email: escaped, plain facts, the Orders tab as its one action, and the off switch in the footer", () => {
+    const { subject, html, text, headers } = emails.hostSale();
+    expect(subject).toBe("7 tickets sold: Neon & <Static>");
+    expect(html).toContain(">3 × GA &#60;early&#62;<");
+    expect(html).not.toContain("<Static>");
+    expect(html).toContain(">1 × Table (4 tickets)<");
+    expect(text).toContain("Your share, after fees: A$290.00");
+    expect(text).toContain("Tickets sold so far: 7 of 1,200");
+    expect(html.match(/<a class="kbp"/g)).toHaveLength(1);
+    expect(html).toContain(`href="${site}/dashboard/events/${event.eventId}/orders"`);
+    expect(html).toContain(`href="${site}/dashboard/profile#sale-emails"`);
+    expect(headers).toEqual({ "Auto-Submitted": "auto-generated" });
   });
 
   it("the reminder and the holder message: escaped text, an automatic message, why it came; only the message names its sender and has a stop link", () => {
