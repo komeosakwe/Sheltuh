@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SheltuhEvent } from "@/lib/types";
 
 /*
@@ -11,13 +11,25 @@ import type { SheltuhEvent } from "@/lib/types";
  * SceneMap (demo path), as tests/SceneMap.test.tsx does for the markers.
  */
 
+/** Each address the map writes (history.replaceState). */
 const replace = vi.fn();
+/** Navigating with the router: the map never does for its own address. */
+const navigate = vi.fn();
 let params = new URLSearchParams();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace, push: vi.fn() }),
+  useRouter: () => ({ replace: navigate, push: navigate }),
   usePathname: () => "/map",
   useSearchParams: () => params,
 }));
+
+const replaceState = window.history.replaceState.bind(window.history);
+beforeEach(() => {
+  replaceState(null, "", "/map");
+  vi.spyOn(window.history, "replaceState").mockImplementation((state, title, url) => {
+    replace(String(url));
+    replaceState(state, title, url);
+  });
+});
 
 let mockEvents: SheltuhEvent[] = [];
 // The demo map lists upcoming events only: getEvents (everything) also has one that has ended.
@@ -84,6 +96,7 @@ afterAll(() => {
 afterEach(() => {
   cleanup();
   replace.mockClear();
+  navigate.mockClear();
   params = new URLSearchParams();
 });
 
@@ -118,11 +131,11 @@ describe("/map around the map", () => {
     fireEvent.click(second);
     expect(second).toHaveAttribute("aria-pressed", "true");
     // The map is written to the URL so it can be shared; the list, the default, isn't.
-    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map?view=map", { scroll: false }));
+    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map?view=map"));
     // The map view keeps a visible way back to the list below the map.
     fireEvent.click(screen.getByRole("button", { name: "Show the list of 2 events" }));
     expect(first).toHaveAttribute("aria-pressed", "true");
-    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map", { scroll: false }));
+    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map"));
   });
 
   it("opens the map for a shared ?view=map", async () => {
@@ -322,6 +335,11 @@ describe("/map results and controls", () => {
     await renderMap();
     const search = screen.getByRole("searchbox", { name: "Search events, venues or suburbs" });
     expect(search).toHaveAttribute("placeholder", "Search events, venues or suburbs");
+    // Each letter updates the address, never a navigation (a request to the server each time).
+    for (const value of ["p", "pa", "paid"]) fireEvent.change(search, { target: { value } });
+    await waitFor(() => expect(window.location.search).toBe("?q=paid"));
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.change(search, { target: { value: "" } });
     expect(document.querySelector('label[for="scene-search"]')).toHaveClass("sr-only");
   });
 
@@ -347,5 +365,56 @@ describe("/map results and controls", () => {
     await renderMap();
     expect(screen.queryByRole("link", { name: "Ended Night" })).toBeNull();
     expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  describe("an event with several dates", () => {
+    const group = { id: "g", moreDates: 2, title: "Fest" };
+    const dates: SheltuhEvent[] = [
+      { ...event("fest-first", "Fest Melbourne", 2000), group },
+      { ...event("fest-second", "Fest Melbourne", 2000), startsAt: "2099-11-21T09:00:00.000Z", group },
+      {
+        ...event("fest-brisbane", "Fest Brisbane", 2000),
+        startsAt: "2099-11-22T09:00:00.000Z",
+        venueName: "The Triffid",
+        suburb: "Newstead",
+        state: "QLD",
+        coordinates: { lat: -27.4537, lng: 153.0426 },
+        group,
+      },
+      event("other", "Other", 0),
+    ];
+    async function rowsAt(query: string) {
+      params = new URLSearchParams(query);
+      mockEvents = dates;
+      render(<SceneMap />);
+      const list = await screen.findByRole("region", { name: "Events list" }, { timeout: 30_000 });
+      return [...list.querySelectorAll<HTMLElement>("[data-scene-row]")];
+    }
+
+    it("is one row, with a pin for each of its places", async () => {
+      const rows = await rowsAt("within=all");
+      expect(rows.map((row) => row.querySelector("h3")?.textContent)).toEqual(["Fest", "Other"]);
+      expect(rows[0]).toHaveTextContent("3 dates");
+      expect(rows[0].querySelector("a")).toHaveAttribute("href", "/events/fest-first");
+      expect(document.querySelector("[data-map-count]")).toHaveTextContent("2 upcoming events");
+      await waitFor(() => {
+        const pins = [...document.querySelectorAll("[data-event-id], [data-event-ids]")].flatMap((el) =>
+          (el.getAttribute("data-event-id") ?? el.getAttribute("data-event-ids") ?? "").split(" "),
+        );
+        expect([...new Set(pins)].sort()).toEqual(["fest-brisbane", "fest-first", "other"]);
+      });
+    });
+
+    it("opens an address that names a date now folded away at the one shown for it", async () => {
+      const rows = await rowsAt("within=all&sel=fest-second");
+      expect(rows[0]).toHaveTextContent("Selected");
+    });
+
+    it("marks the shared row when another of its places is the one picked", async () => {
+      const rows = await rowsAt("within=all&sel=fest-brisbane");
+      expect(rows[0].querySelector("a")).toHaveAttribute("href", "/events/fest-first");
+      expect(rows[0]).toHaveTextContent("Selected");
+      expect(rows[1]).not.toHaveTextContent("Selected");
+    });
   });
 });

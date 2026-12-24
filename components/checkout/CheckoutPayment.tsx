@@ -30,6 +30,7 @@ import {
   type CheckoutLinkTarget,
   type CheckoutOrderContext,
 } from "@/lib/checkout-pay";
+import { rememberSharePrompt } from "@/lib/share-prompt";
 import { preloadStripe } from "@/lib/stripe/browser";
 import { isStripeConfigured } from "@/lib/stripe/config";
 import CheckoutCountdown from "./CheckoutCountdown";
@@ -62,6 +63,8 @@ type State =
   | { kind: "not-ready" }
   // 429: asked too often in the last minute (by this connection, or for this order).
   | { kind: "rate-limited" }
+  // 503 payment_provider_unavailable: Stripe couldn't be asked, so nothing is known about the payment.
+  | { kind: "provider-down" }
   | { kind: "error" };
 
 const PAY_TITLE = "Pay for your tickets";
@@ -172,6 +175,8 @@ function PaymentFlow({ orderId }: { orderId: string }) {
           }
           const deadline = localDeadline(result.expiresAt, clockOffsetMs(result.serverTime, Date.now()));
           if (deadline > Date.now()) {
+            // Paying in this tab: the order's page then opens on the share prompt.
+            rememberSharePrompt({ orderId });
             setState({ kind: "open", payment: result, deadline });
           } else {
             // Open, but already past its deadline (an answer that took a while), or with none that can be
@@ -206,6 +211,7 @@ function PaymentFlow({ orderId }: { orderId: string }) {
         if (err instanceof ApiError && err.status === 404) setState({ kind: "not-found" });
         else if (err instanceof ApiError && err.status === 409) setState({ kind: "not-ready" });
         else if (err instanceof ApiError && err.status === 429) setState({ kind: "rate-limited" });
+        else if (err instanceof ApiError && err.body?.code === "payment_provider_unavailable") setState({ kind: "provider-down" });
         else setState({ kind: "error" });
       }
     },
@@ -351,6 +357,7 @@ function PaymentFlow({ orderId }: { orderId: string }) {
       }
       case "not-ready":
       case "rate-limited":
+      case "provider-down":
       case "error":
         return (
           <div className="pt-6 pb-16 sm:pt-8 lg:pt-12">
@@ -361,7 +368,9 @@ function PaymentFlow({ orderId }: { orderId: string }) {
                   ? "This checkout is still being set up."
                   : state.kind === "rate-limited"
                     ? "Too many tries — wait a minute, then try again. You haven’t been charged."
-                    : "Couldn’t load checkout right now. You haven’t been charged."}
+                    : state.kind === "provider-down"
+                      ? "We can’t reach our payment provider right now. Try again in a moment. If you’ve already paid, don’t pay again: we’ll email your tickets."
+                      : "Couldn’t load checkout right now. You haven’t been charged."}
               </Notice>
               <Button variant="outline" className="min-h-11" onClick={retry}>
                 Try again

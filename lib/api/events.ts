@@ -63,7 +63,9 @@ export function isRefundPolicyTightenedError(err: unknown): err is ApiError {
  * rejected, or (`code: "payouts_required"`, isPayoutsRequiredError) when it
  * has a paid Sheltüh ticket type and the organiser's payouts aren't set up,
  * or (`code: "location_required"`, publishConflictCode) when it has no
- * confirmed venue location (`location.pin`); 404 unknown event.
+ * confirmed venue location (`location.pin`); 400 `code: "logo_required"`
+ * (lib/api/logo-required.ts isLogoRequiredError) when the organiser has no profile picture; 404
+ * unknown event.
  */
 export async function submitEventForReview(eventId: string, getToken: GetToken) {
   const token = await getToken();
@@ -84,7 +86,9 @@ export async function submitEventForReview(eventId: string, getToken: GetToken) 
  * (publishConflictCode): `payouts_required` (isPayoutsRequiredError),
  * `event_ended`, `in_review` (already waiting for review), `event_changed`
  * (its ticket link changed meanwhile: reload and try again),
- * `location_required` (no confirmed venue location yet: `location.pin`).
+ * `location_required` (no confirmed venue location yet: `location.pin`);
+ * 400 `code: "logo_required"` (lib/api/logo-required.ts isLogoRequiredError): the organiser has no
+ * profile picture (logo) yet.
  */
 export async function publishEvent(eventId: string, getToken: GetToken) {
   const token = await getToken();

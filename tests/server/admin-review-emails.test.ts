@@ -141,9 +141,15 @@ describe("an event submitted for review", () => {
       expect(part).not.toContain("Four bands"); // the description
       expect(part).not.toContain("71 Johnston St"); // the venue address
     }
-    // No tracking pixel, no remote image: the only image is the inline (cid) wordmark, in the header and the
-    // footer (the admin buttons have no arrow).
-    expect([...message.html.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1])).toEqual([`cid:${WORDMARK_CID}`, `cid:${WORDMARK_CID}`]);
+    // No tracking pixel: the wordmark is inline (cid) in the header and the footer, and the dots and the headline
+    // are the site's own static files, the same address in every copy.
+    const images = [...message.html.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1]);
+    expect(images).toEqual([
+      `cid:${WORDMARK_CID}`,
+      `${SITE_URL}/email/headline/dots.png`,
+      expect.stringMatching(/\/email\/headline\/admin-[a-z-]+\.png$/),
+      `cid:${WORDMARK_CID}`,
+    ]);
     // No address in the text (not even the recipient's); support's, if any, is the only one allowed.
     expect(message.text.replaceAll(SUPPORT_EMAIL, "")).not.toMatch(/@/);
     const rows = await api.db.query<{ job: string }>(
@@ -455,7 +461,7 @@ describe("an organiser application", () => {
     expect(recipients()).toEqual([admin.email]);
     const [message] = sent();
     expect(message.subject).toBe("Organiser application to review");
-    expect(message.text).toContain("As submitted by the organiser:\nName: Fresh Faces");
+    expect(message.text).toContain("As submitted by the organiser:\nOrganiser name: Fresh Faces");
     expect(message.text).toContain(`${SITE_URL}/admin/organisers`);
     expect(message.html).toContain(`href="${SITE_URL}/admin/organisers"`);
     for (const part of [message.subject, message.text, message.html]) {
@@ -491,7 +497,7 @@ describe("an organiser application", () => {
     await api.runDeferred();
     expect(api.sendEmail).toHaveBeenCalledTimes(2);
     expect(sent()[1].subject).toBe("Organiser application to review");
-    expect(sent()[1].text).toContain("Name: Fresh Faces Collective");
+    expect(sent()[1].text).toContain("Organiser name: Fresh Faces Collective");
   });
 
   it("is dropped when an admin approves the application before it's sent", async () => {

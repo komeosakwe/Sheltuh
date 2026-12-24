@@ -210,7 +210,14 @@ describe("HomeSectionHead", () => {
     expect(link.querySelector(".hidden.sm\\:inline")).toHaveTextContent(/^See all this weekend$/);
     // The head is one row: the title (and note) on the left, the link on the right, never wrapping under.
     expect(h2.closest(".flex.items-start.justify-between")?.lastElementChild).toBe(link);
-    expect(h2.closest(".flex.items-start.justify-between")).toHaveClass("lg:mb-12");
+    // 16px above the content at every width (the owner's spacing fix, 21 Dec 2026).
+    const head = h2.closest(".flex.items-start.justify-between");
+    expect(head).toHaveClass("mb-4");
+    expect(head?.className).not.toMatch(/(?:^|\s)(?:md|lg):mb-/);
+    // The note sits on the title's baseline: the title's own box is baseline-aligned, so the h2's
+    // baseline is the text's, not the decorative dots' bottom edge.
+    expect(screen.getByText("This weekend", { selector: "span" })).toHaveClass("self-baseline");
+    expect(note.parentElement).toHaveClass("items-baseline");
   });
 
   it("has no note or link without them", () => {

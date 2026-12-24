@@ -58,7 +58,8 @@ headline, event rows, order summary, Going with friends?) for the buyer's page a
 - **Before you go** (`TicketBeforeYouGo`), when the event has rows. Not in the frames; kept (the event's own rows).
 - **Ticket details** (`TicketDetailsCard`): TICKET, ORDER and TOTAL PAID ("A$24.88 incl. fees", or "Free"), then View
   event page and Manage order; once sent, View receipt. Manage order adds a View receipt row (not in the frames) so
-  the order's lines, fee and Support Sheltüh line stay one tap away.
+  the order's lines, fee and Support Sheltüh line stay one tap away. The receipt has the order's date under its
+  reference: "Ordered", "Thu 12 Nov 2026", in Melbourne time (Dec 2026).
 - **Help line:** "Need a hand? support@sheltuh.com.au · {refund policy} — you’re still covered by Australian
   Consumer Law."
 - Left out until their data exists: PURCHASED, the sent time on the received page, Copy accept link, Send to someone

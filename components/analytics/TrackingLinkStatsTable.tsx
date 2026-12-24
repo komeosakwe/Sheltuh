@@ -1,5 +1,5 @@
 import { Panel } from "@/components/ui/Section";
-import { formatAudExact, formatConversion, formatCount } from "@/lib/analytics-format";
+import { compareSales, formatAudExact, formatConversion, formatCount } from "@/lib/analytics-format";
 import type { TrackingLinkStats } from "@/lib/api/types";
 import DataTable from "./DataTable";
 import { ValueOrNoData } from "./NoData";
@@ -7,7 +7,7 @@ import { ValueOrNoData } from "./NoData";
 /**
  * Views and sales per tracking link in the chosen period: the only way
  * sales can be split by where people came from. A deleted link's numbers
- * are kept, shown by its code.
+ * are kept, shown by its code. Best seller first.
  */
 export default function TrackingLinkStatsTable({ links }: { links: TrackingLinkStats[] }) {
   if (links.length === 0) return null;
@@ -23,7 +23,7 @@ export default function TrackingLinkStatsTable({ links }: { links: TrackingLinkS
           { key: "gross", label: "Gross", numeric: true },
           { key: "conversion", label: "Conversion", numeric: true },
         ]}
-        rows={links.map((link) => ({
+        rows={[...links].sort(compareSales).map((link) => ({
           key: link.code,
           header: link.label ?? (
             <span>

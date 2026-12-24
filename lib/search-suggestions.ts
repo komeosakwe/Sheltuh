@@ -1,5 +1,7 @@
 import { cardMetaParts } from "./event-card";
-import type { EventCategory, SheltuhEvent } from "./types";
+import { cardTitle, onePerGroup, stateArea } from "./event-group";
+import type { SuggestedEvents } from "./suggested-events";
+import type { EventCategory } from "./types";
 
 /** A category's listing: /events filtered to it (the search suggestions' and the home's scene cards' one URL). */
 export function categoryHref(category: EventCategory): string {
@@ -25,13 +27,13 @@ export interface SearchSuggestionGroup {
  * "Categories", each opening /events filtered to it (the words alone wouldn't find them: a search
  * reads titles, venues and places, not categories), then "Coming up", the first few of `events`
  * (already upcoming and in the order the page lists them; the home puts the saved suburb's state
- * first), each opening its page. No events (the page passes none, or none are left) leaves
+ * first; an event with several dates once), each opening its page. No events (the page passes none, or none are left) leaves
  * "Coming up" out.
  */
 export function searchSuggestionGroups(
   categories: readonly { label: string; category: EventCategory }[],
   /** The page's loaded events and the time they were loaded at (their date lines are relative to it). */
-  loaded?: { events: readonly SheltuhEvent[]; now: Date },
+  loaded?: SuggestedEvents,
 ): SearchSuggestionGroup[] {
   const groups: SearchSuggestionGroup[] = [
     {
@@ -46,7 +48,8 @@ export function searchSuggestionGroups(
       })),
     },
   ];
-  const upcoming = loaded?.events.slice(0, SUGGESTED_EVENTS_MAX) ?? [];
+  const area = stateArea(loaded?.preferredState);
+  const upcoming = loaded ? onePerGroup(loaded.events, loaded.now, (event) => event, area).slice(0, SUGGESTED_EVENTS_MAX) : [];
   if (loaded && upcoming.length > 0) {
     const { now } = loaded;
     groups.push({
@@ -55,7 +58,7 @@ export function searchSuggestionGroups(
       options: upcoming.map((event) => ({
         kind: "event",
         key: `event-${event.id}`,
-        label: event.title,
+        label: cardTitle(event),
         detail: cardMetaParts(event, now).join(" · "),
         href: `/events/${encodeURIComponent(event.slug)}`,
       })),

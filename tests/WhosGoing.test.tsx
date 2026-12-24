@@ -135,8 +135,9 @@ function liveRegion(region: HTMLElement) {
  * The Who's going? card under Save and Share (owner's mockup, 8 Nov 2026; it replaced the "14 going"
  * link there): "14 people are going", or in the demo "20 people are going (sample)".
  */
+/** The Who's going row (a region named by its visible first line: the count, "Who’s going?" or "You’re going"). */
 function summaryCard() {
-  return screen.queryByRole("region", { name: "Who’s going?" });
+  return document.querySelector<HTMLElement>("[data-whos-going-card]");
 }
 
 /**
@@ -206,8 +207,8 @@ describe("Who's Going — demo", () => {
     expect(within(region).getByRole("note")).toHaveTextContent("Sample names.");
     const card = summaryCard();
     if (!card) throw new Error("no Who's going? card");
-    // View attendees jumps to this panel, as the summary link did.
-    expect(within(card).getByRole("link", { name: `View attendees for ${DEMO_EVENT.title}` })).toHaveAttribute("href", "#whos-going");
+    // The row is just the faces and the count (owner, 24 Dec 2026).
+    expect(within(card).queryByRole("link")).toBeNull();
     // A demo count is labelled as a sample (docs/design/mobile-redesign.md, Refinement 22 Oct 2026).
     expect(card).toHaveTextContent(`${sampleData.count} going (sample)`);
     // The first five sample names' faces (the owner's event mock), and no "+N".
@@ -313,7 +314,9 @@ describe("Who's Going — signed out", () => {
     renderEvent(LIVE_EVENT, signedOut());
     const region = await panel();
     expect(region).not.toHaveTextContent(/\d/);
-    expect(summaryCard()).toBeNull();
+    // The row by the facts is still there (owner, 21 Dec 2026): never empty, never a number.
+    expect(summaryCard()).not.toHaveTextContent(/\d/);
+    expect(summaryCard()?.querySelector("[data-going-empty]")).toHaveTextContent(/^Who’s going\?$/);
     expect(within(region).queryByText("Be one of the first to add yourself.")).toBeNull();
     expect(within(region).getByRole("link", { name: "Sign in to see who’s going" })).toBeInTheDocument();
   });
@@ -350,7 +353,9 @@ describe("Who's Going — signed in", () => {
     openList(region);
     expect(names(region)).toHaveLength(2);
     expect(within(region).queryByText("2")).toBeNull();
-    expect(summaryCard()).toBeNull();
+    // The row by the facts is still there (owner, 21 Dec 2026): never empty, never a number.
+    expect(summaryCard()).not.toHaveTextContent(/\d/);
+    expect(summaryCard()?.querySelector("[data-going-empty]")).toHaveTextContent(/^Who’s going\?/);
     cleanup();
 
     member({ count: 0, attendees: [] });
@@ -413,15 +418,14 @@ describe("Who's Going — signed in", () => {
       renderEvent(LIVE_EVENT);
       const region = await panel();
       const add = within(region).getByRole("button", { name: "Add yourself" });
-      expect(add).toHaveAttribute("aria-expanded", "false");
       // The rules' Secondary M (48px, the button label at every width; Round 2: no 12px label from lg).
       expect(add).toHaveClass("btn", "btn-outline");
       expect(add.className).not.toMatch(/btn-(sm|lg)|text-xs/);
       fireEvent.click(add);
-      expect(add).toHaveAttribute("aria-expanded", "true");
-      expect(add).toHaveAttribute("aria-controls", "wg-form");
       const form = within(region).getByRole("form", { name: "Add yourself to who’s going" });
-      return { region, add, form };
+      // The form takes the button's place: it isn't left above it with nothing to do (Kome, 24 Dec 2026).
+      expect(within(region).queryByRole("button", { name: "Add yourself" })).toBeNull();
+      return { region, form };
     }
 
     it("opens a labelled form, focuses the name, and keeps every control keyboard-reachable", async () => {
@@ -447,6 +451,22 @@ describe("Who's Going — signed in", () => {
 
       fireEvent.change(nameInput, { target: { value: "Mia" } });
       expect(within(form).getByText("3/40")).toBeInTheDocument();
+    });
+
+    it("starts from the name on their ticket, and then leaves the phone's keyboard closed", async () => {
+      member({ count: 3, attendees: people(3), me: status({ eligible: true, ticketName: "Mia Tran" }) });
+      const { form } = await openForm();
+      expect(within(form).getByLabelText("Display name")).toHaveValue("Mia Tran");
+      expect(within(form).getByText("Add yourself to who’s going")).toHaveFocus();
+      // Never ticked for anyone.
+      expect(within(form).getByRole("checkbox", { name: "I’m 18 or older" })).not.toBeChecked();
+    });
+
+    it("leaves the name empty when the ticket's is too long to be a display name", async () => {
+      member({ count: 3, attendees: people(3), me: status({ eligible: true, ticketName: "a".repeat(41) }) });
+      const { form } = await openForm();
+      expect(within(form).getByLabelText("Display name")).toHaveValue("");
+      expect(within(form).getByLabelText("Display name")).toHaveFocus();
     });
 
     it("says honestly what's shown: removal here or everywhere, one-tap reuse, the same name on every event", async () => {
@@ -596,11 +616,10 @@ describe("Who's Going — signed in", () => {
     });
 
     it("Cancel closes the form and returns focus to Add yourself", async () => {
-      const { region, add, form } = await openForm();
+      const { region, form } = await openForm();
       fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
       expect(within(region).queryByRole("form")).toBeNull();
-      expect(add).toHaveFocus();
-      expect(add).toHaveAttribute("aria-expanded", "false");
+      expect(within(region).getByRole("button", { name: "Add yourself" })).toHaveFocus();
     });
 
     it("marks the panel expanded while the form is open, outside the sticky ticket column", async () => {

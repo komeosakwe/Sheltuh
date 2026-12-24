@@ -3,6 +3,7 @@ import EventArt from "@/components/EventArt";
 import QuickBuyLink from "@/components/QuickBuyLink";
 import PlaceLines from "@/components/ui/PlaceLines";
 import { categoryLabel, startLabel } from "@/lib/event-card";
+import { cardTitle, datesLabel } from "@/lib/event-group";
 import { formatCardPriceLabel, isSoldOut, NO_TICKETS_LABEL, SOLD_OUT_LABEL } from "@/lib/pricing";
 import type { SheltuhEvent } from "@/lib/types";
 
@@ -25,7 +26,7 @@ function rowPrice(event: SheltuhEvent): string {
 
 /**
  * A Nearby list row (the proposal's Nearby; the owner's 390 and 768 mocks): the photo, the date in
- * mono, the title (the row's one link, stretched over it, so hover, press and keyboard focus show
+ * mono, the title (an event with several dates: the name they share; the row's one link, stretched over it, so hover, press and keyboard focus show
  * on the row; an h3), the venue and "Suburb, STATE" (a line each), "Category · 8.3 km", the
  * all-inclusive "From A$5" (on the right of that line below lg), then, from lg, the orange "Buy
  * tickets" (48px) and Locate top right (56px), selecting the event on the map. The phone and
@@ -37,6 +38,8 @@ function rowPrice(event: SheltuhEvent): string {
  */
 export default function SceneEventRow({ event, selected, onLocate, hasLocation, distance, detailsHref }: SceneEventRowProps) {
   const start = startLabel(event);
+  // One row for an event with several dates: the others are on its page.
+  const dates = datesLabel(event, new Date());
   return (
     <div
       data-scene-row=""
@@ -77,7 +80,7 @@ export default function SceneEventRow({ event, selected, onLocate, hasLocation, 
             data-card-link=""
             className="block text-foreground underline-offset-4 group-hover/row:underline focus-visible:underline after:absolute after:inset-0 after:z-0 after:content-['']"
           >
-            {event.title}
+            {cardTitle(event)}
           </Link>
         </h3>
         <PlaceLines event={event} className="body-s mt-1 text-muted lg:body-m" />
@@ -85,6 +88,11 @@ export default function SceneEventRow({ event, selected, onLocate, hasLocation, 
         <div className="mt-1 flex items-baseline gap-x-4 lg:block">
           <p className="body-s min-w-0 flex-1 text-muted lg:body-m">
             {categoryLabel(event)}
+            {dates && (
+              <>
+                {" "}&middot; <span className="whitespace-nowrap">{dates}</span>
+              </>
+            )}
             {distance && (
               <span className="whitespace-nowrap">
                 {" "}&middot; {distance}

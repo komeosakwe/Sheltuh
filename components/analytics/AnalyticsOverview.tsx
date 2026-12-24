@@ -18,7 +18,7 @@ import DataTable from "./DataTable";
 import ExportCsvButton from "./ExportCsvButton";
 import { ValueOrNoData } from "./NoData";
 import OutboundClicks from "./OutboundClicks";
-import { AnalyticsPrivacyNote, LaterStagesNote, ViewsFootnote } from "./Notes";
+import { AnalyticsPrivacyNote, ViewsFootnote } from "./Notes";
 import AnalyticsTopBar from "./AnalyticsTopBar";
 import RangeControls from "./RangeControls";
 import { STATUS_LABEL, buildStats, failureKind, rangeErrorMessage, rowConversion, useKeyedLoad } from "./shared";
@@ -285,7 +285,6 @@ function OverviewBody({ data, busy, search }: { data: Overview; busy: boolean; s
         )}
       </Panel>
       <AnalyticsPrivacyNote />
-      <LaterStagesNote />
     </div>
   );
 }

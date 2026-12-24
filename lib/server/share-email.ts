@@ -19,7 +19,7 @@ export function eventPublicLink(siteUrl: string, slug: string): string {
 export { inviteText, tellAFriendLinks, type TellAFriendLink } from "@/lib/tell-a-friend";
 
 /**
- * The HTML block: Latte's 1120 "Going with friends?" box (kitTellAFriend in
+ * The HTML block: the owner's "tell a friend to tell a friend." line with a link each under it (kitTellAFriend in
  * ./email-kit: a cream box with the links as outlined chips). The ticket email
  * builds its own (with a "Share page" chip); nothing else uses this yet.
  */

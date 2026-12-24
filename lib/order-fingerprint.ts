@@ -82,3 +82,13 @@ export function sha256Hex(text: string): string {
   }
   return Array.from(h, (word) => word.toString(16).padStart(8, "0")).join("");
 }
+
+/** The order id in a checkout address (`/checkout/pay?order=…`, `/checkout/success?session_id=…`), or null. */
+export function orderIdInUrl(url: string): string | null {
+  try {
+    const params = new URL(url, "https://sheltuh.invalid").searchParams;
+    return params.get("session_id") ?? params.get("order");
+  } catch {
+    return null;
+  }
+}

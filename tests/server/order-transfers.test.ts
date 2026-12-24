@@ -2205,6 +2205,7 @@ describe("GET /api/organisers/me/payouts/statement.csv", () => {
       // Organiser text that looks like a formula is defused, and quotes are escaped.
       `"'=Waiting, ""quoted""","${waitingEnded}","Due",${money(pending.share)},"0.00","0.00",${money(pending.share)},"${due_on}"`,
       `"Total","","",${money(gross + gone.share + pending.share)},${money(refunded.share + gone.share)},${money(fee)},${money(kept + pending.share)},""`,
+      `"Partial refunds aren’t taken off these amounts."`,
     ]);
     expect(res.text).not.toMatch(/@example\.com|pi_t|cs_test|acct_|Rival|Last year/);
 
@@ -2213,6 +2214,7 @@ describe("GET /api/organisers/me/payouts/statement.csv", () => {
     expect(empty.text.slice(1).split("\r\n").filter(Boolean)).toEqual([
       `"Event","Ended","Status","Gross","Refunds","Fees absorbed","Amount","Paid/Due date"`,
       `"Total","","","0.00","0.00","0.00","0.00",""`,
+      `"Partial refunds aren’t taken off these amounts."`,
     ]);
   });
 

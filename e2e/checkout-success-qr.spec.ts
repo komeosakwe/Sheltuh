@@ -18,6 +18,7 @@ import { expect, test, type Page } from "@playwright/test";
 const ORDER = {
   status: "paid",
   reference: "#7C1F2E0A",
+  createdAt: "2027-02-14T22:41:00.000Z", // Mon 15 Feb, 9:41 am AEDT
   eventTitle: "Neon Static",
   eventSlug: "neon-static",
   eventStartsAt: "2027-03-06T09:00:00.000Z", // 8:00 pm AEDT
@@ -271,6 +272,8 @@ for (const vp of [
     await open.click();
     await sheet.getByRole("button", { name: /View receipt/ }).click();
     const receipt = page.getByRole("dialog", { name: "Receipt" });
+    await expect(receipt.getByText("Ordered")).toBeVisible();
+    await expect(receipt.getByText("Mon 15 Feb 2027")).toBeVisible();
     await expect(receipt.getByText("2 × General admission")).toBeVisible();
     await expect(receipt.getByText("A$64.60", { exact: true })).toBeVisible();
     await page.keyboard.press("Escape");

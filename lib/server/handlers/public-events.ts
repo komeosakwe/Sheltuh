@@ -1,4 +1,7 @@
-import { HttpError, okPrivate, okPublic } from "../http";
+import { rateLimitSecret, takeClientLimit, type KeyedLimit } from "../client-limits";
+import { queryWithExtraPhotos } from "../event-extra-photos";
+import { withEventGroupDates, withEventGroups } from "../event-groups";
+import { HttpError, okPrivate, okPublic, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
 import { EVENT_DETAIL_SELECT, eventSelectWith, toPublicEventDetailFromRow, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
@@ -64,6 +67,14 @@ function feedItemOf(row: Record<string, unknown>): PublicEvent {
   return typeof count === "number" && count >= GOING_COUNT_THRESHOLD ? { ...event, goingCount: count } : event;
 }
 
+/**
+ * Searches (`q`) per visitor (their keyed IP address, ../client-limits.ts).
+ * A search is never shared at the CDN and reads every published event's text,
+ * so each one reaches the database. Far above what a person, or a venue's
+ * Wi-Fi full of them, types: one search is one to a few requests (its pages).
+ */
+export const SEARCH_RATE_LIMIT: KeyedLimit = { bucket: "event_search", hits: 120, window: "1 minute" };
+
 /** "YYYY-MM-DD" (already pattern-checked) is a real calendar date: not 2026-02-30. */
 function isCalendarDate(text: string): boolean {
   const [year, month, day] = text.split("-").map(Number);
@@ -76,9 +87,11 @@ function isCalendarDate(text: string): boolean {
  * status = 'published'; nothing else is reachable through these routes.
  * Nothing reads the caller: 200s are shared at the CDN
  * (PUBLIC_EVENTS_CACHE_CONTROL), except a search (`q`), which is
- * `private, no-store`; errors are `private, no-store`.
+ * `private, no-store` and limited per visitor (SEARCH_RATE_LIMIT: 429);
+ * errors are `private, no-store`.
  */
-export const listPublicEvents: Handler = async (req, _params, { db }) => {
+export const listPublicEvents: Handler = async (req, _params, deps) => {
+  const { db } = deps;
   const qs = new URL(req.url).searchParams;
   const where = [`e.status = 'published'`];
   const params: unknown[] = [];
@@ -166,6 +179,14 @@ export const listPublicEvents: Handler = async (req, _params, { db }) => {
   const offset = decodeCursor(qs.get("cursor"));
   params.push(limit + 1, offset);
 
+  // Last, so a request refused for its parameters doesn't count.
+  if (q) {
+    const secret = rateLimitSecret(deps, "the event search's rate limit was skipped");
+    if (!(await takeClientLimit(req, deps, secret, SEARCH_RATE_LIMIT, null))) {
+      throw tooManyRequests("That's a lot of searches. Wait a minute, then try again.", windowSeconds(SEARCH_RATE_LIMIT.window));
+    }
+  }
+
   const limitParam = `$${params.length - 1}`;
   const offsetParam = `$${params.length}`;
   const rows = await db.query(
@@ -175,8 +196,9 @@ export const listPublicEvents: Handler = async (req, _params, { db }) => {
          order by e.starts_at, e.id limit ${limitParam} offset ${offsetParam}`,
     params,
   );
-  // One statement for the page, its going counts included (FEED_GOING_COUNT).
-  const page = toPage(rows.map(feedItemOf), offset, limit);
+  // One statement for the page, its going counts included (FEED_GOING_COUNT), and one for its events' other dates.
+  const feed = toPage(rows.map(feedItemOf), offset, limit);
+  const page = { ...feed, items: await withEventGroups(feed.items, req, deps) };
   // A search is never shared: a CDN copy under `?q=…` would tell anyone who
   // asks for the same URL (Age, x-vercel-cache) that someone searched for
   // that term a moment ago. Any non-empty `q` counts, blank-after-trim too.
@@ -189,11 +211,11 @@ export const listPublicEvents: Handler = async (req, _params, { db }) => {
  * 404 (never cached, so a newly published event shows at once). A 200 is
  * shared at the CDN (PUBLIC_EVENT_CACHE_CONTROL).
  */
-export const getPublicEventBySlug: Handler<{ slug: string }> = async (_req, { slug }, { db }) => {
+export const getPublicEventBySlug: Handler<{ slug: string }> = async (req, { slug }, deps) => {
   // The one public read that also carries the Organiser card's extras (the
   // organiser's website, social links and a bio excerpt, for an approved
-  // organiser only); lists don't.
-  const [row] = await db.query(`${EVENT_DETAIL_SELECT} where e.slug = $1 and e.status = 'published'`, [slug]);
+  // organiser only) and the extra photos; lists don't.
+  const [row] = await queryWithExtraPhotos(deps.db, `${EVENT_DETAIL_SELECT} where e.slug = $1 and e.status = 'published'`, [slug]);
   if (!row) throw new HttpError(404, "Event not found.");
-  return okPublic(toPublicEventDetailFromRow(row), PUBLIC_EVENT_CACHE_CONTROL);
+  return okPublic(await withEventGroupDates(toPublicEventDetailFromRow(row), req, deps), PUBLIC_EVENT_CACHE_CONTROL);
 };

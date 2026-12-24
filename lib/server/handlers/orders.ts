@@ -3,21 +3,23 @@ import { calculateBookingFeeCents, calculateOrderSummary } from "@/lib/fees";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import { PG_CHECK_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
 import type { Deps } from "../deps";
-import { sendOpsAlertsSoon, sendTicketEmailSoon, sendWaitlistEmailsSoon } from "../email-outbox";
+import { queueNotReservedEmail, sendOpsAlertsSoon, sendOrderEmailsSoon, sendWaitlistEmailsSoon } from "../email-outbox";
 import { MAX_SEATS_PER_ORDER } from "@/lib/seating/template";
 import { remainingShownAtMost } from "@/lib/api/public-events";
 import { CHECKOUT_PAY_MINUTES, SEAT_HOLD } from "@/lib/api/types";
 import {
   CHECKOUT_LIMITS,
   checkoutFingerprint,
+  hasIdempotencyKey,
   idempotencyKey,
   isPaymentIntentId,
+  paymentProviderUnavailable,
   peekCheckoutAttempt,
-  replayAccessSecret,
   requestClientKey,
   runPaidCheckout,
-  settledAttemptResponse,
   stripeErrorLabel,
+  stripeOutcomeUnknown,
+  stripeUnavailable,
 } from "../checkout-attempts";
 import { orderKey } from "../client-key";
 import { rateLimitSecret, takeClientLimit, takeKeyedLimit } from "../client-limits";
@@ -33,11 +35,25 @@ import {
   refuseSupportOnFreeOrder,
   requirePaymentSheetDetails,
 } from "../order-input";
+import {
+  applyPromoCode,
+  clientHoldsItsShare,
+  countWrongCode,
+  findPromoCode,
+  parseCheckoutPromoCode,
+  promoCodeBusy,
+  promoCodeInvalid,
+  promoCodeOf,
+  refuseFreeBesidePaid,
+  takePromoCodeTry,
+} from "../promo-codes";
 import { parseCheckoutSeats } from "../seat-map-input";
+import { raiseOpsNotice } from "../ops-notice";
 import { ORDER_ID_PATTERN, orderReference } from "../order-reference";
 import { payoutsSchemaMissing } from "../payout-schema";
 import { CUSTOMER_ORDER_SELECT, eventPlaceOf, ORDER_SELECT, toCustomerOrder, toOrder } from "../records";
 import type { Handler } from "../route";
+import { webhookModeAction } from "../stripe-keys";
 import { parseTrackingCode } from "../tracking-codes";
 import type {
   CancelOrderResult,
@@ -55,9 +71,11 @@ import type {
   TicketSeat,
 } from "../types";
 import { fail, requireEmail } from "../validation";
+import { handleDispute, isDisputeEvent } from "./disputes";
 import { EVENT_ENDED, findEventById, refuseEndedEvent } from "./event-queries";
-import { assertFreeTicketsPerOrder, createFreeOrder, withTicketCodes } from "./free-orders";
+import { answerFromAttempt, assertFreeTicketsPerOrder, createFreeOrder, orTwinsAnswer, withTicketCodes } from "./free-orders";
 import { findOrganiserById } from "./organiser-guard";
+import { syncConnectedAccount } from "./organisers";
 
 /**
  * The platform's cut is the booking fee whoever nominally pays it: a
@@ -194,6 +212,8 @@ interface RefundStatusSource {
    * only if the refund object doesn't name one (Stripe's always does).
    */
   paymentIntentId?: string;
+  /** Bounds the status check's Stripe call, for a caller with a time limit of its own. */
+  request?: Stripe.RequestOptions;
 }
 
 /** A refund status that needs a person: the refund didn't (or hasn't yet) gone through. */
@@ -218,9 +238,10 @@ function refundAmountOf(value: unknown): number | null {
  * refund (private.refund_status_marks), and otherwise a person checks.
  * Logged by Stripe's error type and code only.
  */
-async function confirmRefundStatus(deps: Deps, refundId: string, reported: string, label: string) {
+async function confirmRefundStatus(deps: Deps, refundId: string, reported: string, label: string, request?: Stripe.RequestOptions) {
   try {
-    const current = await deps.stripe().refunds.retrieve(refundId);
+    const { refunds } = deps.stripe();
+    const current = await (request ? refunds.retrieve(refundId, {}, request) : refunds.retrieve(refundId));
     if (current && current.id === refundId && typeof current.status === "string") {
       return { status: refundStatusOf(current.status), amount: refundAmountOf(current.amount) };
     }
@@ -255,7 +276,7 @@ async function recordRefundStatus(deps: Deps, refund: Stripe.Refund, source: Ref
   let status = refundStatusOf(refund.status);
   let amount = refundAmountOf(refund.amount);
   if (REFUND_NEEDS_PERSON.has(status)) {
-    const confirmed = await confirmRefundStatus(deps, refundId, status, label);
+    const confirmed = await confirmRefundStatus(deps, refundId, status, label, source.request);
     if (confirmed) {
       status = confirmed.status;
       amount = confirmed.amount ?? amount;
@@ -316,14 +337,36 @@ async function recordRefundStatus(deps: Deps, refund: Stripe.Refund, source: Ref
  * - `unrecorded_payment_intent`: the app's payment intent succeeded, naming
  *   one of our orders in its metadata, but isn't the one recorded on that
  *   order (handlePaymentIntentEvent): nothing is fulfilled or refunded
- *   automatically for it.
+ *   automatically for it;
+ * - `refund_refused`: Stripe refused our automatic refund (refundRefused);
+ * - `refund_unconfirmed`: our automatic refund still hasn't gone through a day
+ *   after the order (retryStuckRefunds, ./payment-recovery.ts);
+ * - `refund_not_repeated`: an automatic refund we didn't ask for, because a
+ *   person had already resolved another exception about this payment
+ *   (settledByPerson).
+ * And a payment found with no event (findUnreportedPayment) that isn't
+ * settled until a person has looked:
+ * - `event_ended`: its event is over, so tickets would be no use;
+ * - `payment_disputed`: the buyer's bank is already asking for it back;
+ * - `payment_unchecked`: whether it was refunded couldn't be read, or it
+ *   still couldn't be checked or settled a day after the order.
  */
-type ManualRefundReason = "no_payment_intent" | "unrecorded_payment_intent";
+type ManualRefundReason =
+  | "no_payment_intent"
+  | "unrecorded_payment_intent"
+  | "refund_refused"
+  | "refund_unconfirmed"
+  | "refund_not_repeated"
+  | UnsettledReason;
+
+export type UnsettledReason = "event_ended" | "payment_disputed" | "payment_unchecked";
 
 /**
  * A payment that must be refunded by hand: a `manual_refund_required` payment
  * exception (one open per order; `paymentIntentId`, when known, is stored on
- * it for the person refunding) and an ops alert. Logged by short reference.
+ * it for the person refunding) and an ops alert. One already open takes the
+ * new reason, and is alerted about again when that's a different one (what to
+ * do has changed), within the same daily cap. Logged by short reference.
  */
 async function raiseManualRefund(
   deps: Deps,
@@ -333,15 +376,157 @@ async function raiseManualRefund(
   options: { reason?: ManualRefundReason; paymentIntentId?: string } = {},
 ) {
   console.error(message);
-  const [row] = await deps.db.query<{ alert_queued: boolean }>(
-    `select alert_queued from private.raise_payment_exception('manual_refund_required', $1, $3, null, $2, null,
-       jsonb_strip_nulls(jsonb_build_object('reason', $4::text,
-         'orderStatus', (select o.status::text from public.orders o where o.id = $1),
-         'totalCents', (select o.total_cents from public.orders o where o.id = $1),
-         'supportCents', (select o.support_cents from public.orders o where o.id = $1))))`,
+  // `before` locks the open one, so of two raised at once only the one that changes the reason is alerted about.
+  const [row] = await deps.db.query<{ alert_queued: boolean; alerted_again: string | null }>(
+    `with before as materialized (
+       select e.details ->> 'reason' as reason from private.payment_exceptions e
+        where e.kind = 'manual_refund_required' and e.order_id = $1 and e.status = 'open' for update
+     ), raised as materialized (
+       select r.exception_id, r.outcome, r.alert_queued, b.reason as reason_before
+         from (select max(reason) as reason from before) b
+        cross join lateral private.raise_payment_exception('manual_refund_required', $1, $3, null, $2, null,
+          jsonb_strip_nulls(jsonb_build_object('reason', $4::text,
+            'orderStatus', (select o.status::text from public.orders o where o.id = $1),
+            'totalCents', (select o.total_cents from public.orders o where o.id = $1),
+            'supportCents', (select o.support_cents from public.orders o where o.id = $1)))) r
+     ), again as (
+       insert into private.email_outbox (kind, payment_exception_id)
+       select 'ops_alert', r.exception_id from raised r
+        where case when r.outcome = 'updated' and r.reason_before <> $4::text
+                   then private.take_platform_rate_limit('ops_alerts', 20, interval '24 hours') end
+       on conflict do nothing
+       returning payment_exception_id
+     )
+     select r.alert_queued, (select a.payment_exception_id from again a) as alerted_again from raised r`,
     [orderId, eventId ?? null, options.paymentIntentId ?? null, options.reason ?? "no_payment_intent"],
   );
-  if (row.alert_queued) sendOpsAlertsSoon(deps);
+  if (row.alerted_again) {
+    await deps.db.query(`update private.payment_exceptions set alerted_at = now() where id = $1`, [row.alerted_again]);
+  }
+  if (row.alert_queued || row.alerted_again) sendOpsAlertsSoon(deps);
+}
+
+/**
+ * An automatic refund that a person now has to make: flagged and alerted
+ * once per order. While Stripe keeps redelivering the event each try fails
+ * the same way, so a flag already raised for the order, resolved or not,
+ * isn't raised again.
+ */
+export async function flagRefundForPerson(
+  deps: Deps,
+  orderId: string,
+  eventId: string | undefined,
+  paymentIntentId: string,
+  reason: "refund_refused" | "refund_unconfirmed" | "refund_not_repeated",
+) {
+  const [flagged] = await deps.db.query(
+    `select 1 from private.payment_exceptions e
+      where e.order_id = $1 and e.kind = 'manual_refund_required'
+        and e.details ->> 'reason' in ('refund_refused', 'refund_unconfirmed', 'refund_not_repeated')
+      limit 1`,
+    [orderId],
+  );
+  if (flagged) return;
+  const why = {
+    refund_refused: "was refused by Stripe",
+    refund_unconfirmed: "hasn't gone through after a day",
+    refund_not_repeated: "wasn't asked for, because a person had already dealt with this payment",
+  }[reason];
+  await raiseManualRefund(
+    deps,
+    orderId,
+    eventId,
+    `The automatic refund of order ${orderReference(orderId)} ${why}: refund it manually. See GET /api/admin/payment-exceptions.`,
+    { reason, paymentIntentId },
+  );
+}
+
+/**
+ * Whether an admin has already resolved a `manual_refund_required` exception
+ * for this payment (one that closed by itself, closeUncheckedPayments, doesn't count): they've decided what happens to the money, and may have
+ * returned it, so no automatic refund is asked for again, however often its
+ * event is delivered. (One about another payment of the same order, by its
+ * payment intent, doesn't count.) The order is flagged once if this is news
+ * to whoever resolved it (flagRefundForPerson).
+ */
+async function settledByPerson(deps: Deps, orderId: string, paymentIntentId: string, eventId: string | undefined): Promise<boolean> {
+  const [resolved] = await deps.db.query(
+    `select 1 from private.payment_exceptions e
+      where e.order_id = $1 and e.kind = 'manual_refund_required' and e.resolution = 'admin'
+        and (e.payment_intent_id is null or e.payment_intent_id = $2)
+      limit 1`,
+    [orderId, paymentIntentId],
+  );
+  if (!resolved) return false;
+  console.warn(`Order ${orderReference(orderId)}: a person has already dealt with its refund; Stripe isn't asked again.`);
+  await flagRefundForPerson(deps, orderId, eventId, paymentIntentId, "refund_not_repeated");
+  return true;
+}
+
+/**
+ * A payment Stripe has for a pending order that isn't settled until a person
+ * has looked (UnsettledReason): flagged and alerted once per order and
+ * reason. Not once the order has settled (its own paths flag what's wrong
+ * then), and `payment_unchecked` says nothing new about an order already
+ * flagged for a more telling reason, nor takes over an open exception about
+ * another payment (`unrecorded_payment_intent`). An exception and its outbox job, so
+ * nothing is lost if the run that found it is cut off.
+ */
+export async function flagUnsettledPayment(deps: Deps, orderId: string, paymentIntentId: string | undefined, reason: UnsettledReason) {
+  const [toFlag] = await deps.db.query(
+    `select 1 from public.orders o
+      where o.id = $1 and o.status = 'pending'
+        and not exists (select 1 from private.payment_exceptions e
+                         where e.order_id = o.id and e.kind = 'manual_refund_required'
+                           and (e.details ->> 'reason' = $2
+                                or ($2 = 'payment_unchecked'
+                                    and (e.details ->> 'reason' in ('event_ended', 'payment_disputed')
+                                         or (e.details ->> 'reason' = 'unrecorded_payment_intent' and e.status = 'open')))))`,
+    [orderId, reason],
+  );
+  if (!toFlag) return;
+  await raiseManualRefund(
+    deps,
+    orderId,
+    undefined,
+    `Order ${orderReference(orderId)} was paid but its event never arrived, and it needs a person (${reason}): ` +
+      "nothing issued or refunded. See GET /api/admin/payment-exceptions.",
+    { reason, paymentIntentId },
+  );
+}
+
+/**
+ * Closes the `payment_unchecked` exception of an order that has settled since
+ * (every such order, without `orderId`): what it advises, sending the event
+ * again or refunding, is no longer wanted. Only once its tickets are issued or
+ * its refund is made (a failed order stays `failed`, with the refund on it):
+ * until then it's what tells a person. And only when it's about the order's
+ * own payment.
+ */
+export async function closeUncheckedPayments(deps: Deps, orderId?: string): Promise<void> {
+  await deps.db.query(
+    `update private.payment_exceptions e
+        set status = 'resolved', resolution = 'auto', resolved_at = now(), resolution_note = 'The order was settled.'
+       from public.orders o
+      where e.kind = 'manual_refund_required' and e.status = 'open' and e.details ->> 'reason' = 'payment_unchecked'
+        and o.id = e.order_id and ($1::text is null or o.id = $1)
+        and (e.payment_intent_id is null or e.payment_intent_id = o.stripe_payment_intent_id)
+        and (o.status in ('paid', 'refunded')
+             or (o.status = 'failed' and (o.stripe_refund_id is not null or o.amount_refunded_cents >= o.total_cents)))`,
+    [orderId ?? null],
+  );
+}
+
+/**
+ * Whether Stripe refused the refund itself (a 4xx: not refundable, disputed,
+ * a key without the permission), so asking again won't help until someone
+ * acts. Not when Stripe couldn't be reached, was rate limiting or failed
+ * itself (stripeOutcomeUnknown, 5xx): the next try settles those.
+ */
+function refundRefused(err: unknown): boolean {
+  if (stripeOutcomeUnknown(err) || typeof err !== "object" || err === null) return false;
+  const { type, statusCode } = err as { type?: unknown; statusCode?: unknown };
+  return typeof type === "string" && type.startsWith("Stripe") && typeof statusCode === "number" && statusCode >= 400 && statusCode < 500;
 }
 
 /** Why a payment's money isn't its order's, or null when it is (moneyMismatch). */
@@ -388,7 +573,7 @@ async function failMismatchedOrder(
   order: OrderRecord,
   money: ChargedMoney,
   paymentIntentId: string | undefined,
-  eventId: string,
+  eventId: string | undefined,
   reason: MoneyMismatch,
 ): Promise<OrderStatus | null> {
   const charged = money.amount;
@@ -402,7 +587,7 @@ async function failMismatchedOrder(
     `select f.order_status::text as order_status, f.alert_queued
        from private.fail_mismatched_order($1, $2, $3,
               jsonb_strip_nulls(jsonb_build_object('reason', $4::text, 'amountChargedCents', $5::integer, 'currency', $6::text))) f`,
-    [order.orderId, paymentIntentId ?? null, eventId, reason, amountCharged, currency],
+    [order.orderId, paymentIntentId ?? null, eventId ?? null, reason, amountCharged, currency],
   );
   if (row?.alert_queued) sendOpsAlertsSoon(deps);
   return row?.order_status ?? null;
@@ -436,9 +621,19 @@ async function refundReversalFlags(db: Db, orderId: string): Promise<{ reverse_t
  * Stripe redelivering the webhook after an earlier attempt failed) refund at
  * most once. A charge already refunded in full (e.g. in the dashboard) is
  * done: the order is marked refunded. Throws on any other failure so the
- * webhook returns 500 and Stripe tries again later.
+ * webhook returns 500 and Stripe tries again later; one Stripe refuses is
+ * flagged for a person first (flagRefundForPerson), and one a person has
+ * dealt with is never asked for again (settledByPerson). `request` bounds
+ * the Stripe calls for a caller with a time limit of its own.
  */
-async function refundOversoldOrder(deps: Deps, orderId: string, paymentIntentId: string | undefined, eventId?: string) {
+export async function refundOversoldOrder(
+  deps: Deps,
+  orderId: string,
+  paymentIntentId: string | undefined,
+  eventId?: string,
+  request: Stripe.RequestOptions = {},
+) {
+  await queueNotReservedEmail(deps, orderId);
   if (!paymentIntentId) {
     await raiseManualRefund(
       deps,
@@ -448,6 +643,7 @@ async function refundOversoldOrder(deps: Deps, orderId: string, paymentIntentId:
     );
     return;
   }
+  if (await settledByPerson(deps, orderId, paymentIntentId, eventId)) return;
   let refund: Stripe.Refund;
   try {
     refund = await deps.stripe().refunds.create(
@@ -456,9 +652,12 @@ async function refundOversoldOrder(deps: Deps, orderId: string, paymentIntentId:
         ...(await refundReversalFlags(deps.db, orderId)),
         metadata: { orderId, reason: "could_not_fulfil_after_payment" },
       },
-      { idempotencyKey: `oversold-refund-${orderId}` },
+      { ...request, idempotencyKey: `oversold-refund-${orderId}` },
     );
   } catch (err) {
+    if (refundRefused(err) && !isChargeAlreadyRefunded(err)) {
+      await flagRefundForPerson(deps, orderId, eventId, paymentIntentId, "refund_refused");
+    }
     if (!isChargeAlreadyRefunded(err)) throw err;
     await deps.db.query(`update public.orders set status = 'refunded' where id = $1 and status = 'oversold_refund_required'`, [
       orderId,
@@ -467,7 +666,7 @@ async function refundOversoldOrder(deps: Deps, orderId: string, paymentIntentId:
     return;
   }
   // Our own call's answer, not an event: no Stripe event id or time (the webhook's event is the checkout's, not this refund's).
-  await recordRefundStatus(deps, refund, { orderId, paymentIntentId });
+  await recordRefundStatus(deps, refund, { orderId, paymentIntentId, request: cappedOnly(request) });
 }
 
 /**
@@ -487,14 +686,19 @@ async function refundOversoldOrder(deps: Deps, orderId: string, paymentIntentId:
  * before Stripe is asked, so the refund's charge.refunded finds the order
  * (and changes nothing: it isn't paid) instead of being held as a refund
  * "before its payment was recorded". The order stays `failed`. Logged by the
- * order's short reference only. Throws on any other Stripe error so the
- * webhook returns 500 and Stripe redelivers.
+ * order's short reference only. A refund Stripe refuses is flagged for a
+ * person (flagRefundForPerson); one a person has dealt with isn't asked for
+ * again (settledByPerson); one already made in full is recorded on the order
+ * (amount_refunded_cents), so the hourly retry leaves it alone. Throws on any
+ * other Stripe error so the webhook returns 500 and Stripe redelivers.
+ * `request`: as refundOversoldOrder.
  */
-async function refundPaymentForFailedOrder(
+export async function refundPaymentForFailedOrder(
   deps: Deps,
   orderId: string,
   paymentIntentId: string | undefined,
   eventId?: string,
+  request: Stripe.RequestOptions = {},
 ) {
   const reference = orderReference(orderId);
   if (!paymentIntentId) {
@@ -521,6 +725,7 @@ async function refundPaymentForFailedOrder(
       where id = $1 and status = 'failed' and stripe_payment_intent_id is null`,
     [orderId, paymentIntentId],
   );
+  if (await settledByPerson(deps, orderId, paymentIntentId, eventId)) return;
   const reason = row.mismatched ? "amount_mismatch" : "paid_after_order_failed";
   console.warn(
     row.mismatched
@@ -535,19 +740,29 @@ async function refundPaymentForFailedOrder(
         ...(await refundReversalFlags(deps.db, orderId)),
         metadata: { orderId, reason },
       },
-      { idempotencyKey: `failed-order-refund-${orderId}` },
+      { ...request, idempotencyKey: `failed-order-refund-${orderId}` },
     );
   } catch (err) {
+    if (refundRefused(err) && !isChargeAlreadyRefunded(err)) {
+      await flagRefundForPerson(deps, orderId, eventId, paymentIntentId, "refund_refused");
+    }
     if (!isChargeAlreadyRefunded(err)) throw err;
-    // Refunded in full already (e.g. in the dashboard): nothing more to ask for.
+    // Refunded in full already (e.g. in the dashboard): nothing more to ask for, now or by the hourly retry.
+    await deps.db.query(
+      `update public.orders set amount_refunded_cents = greatest(amount_refunded_cents, total_cents) where id = $1 and status = 'failed'`,
+      [orderId],
+    );
     console.info(`Order ${reference}'s payment was already refunded in full in Stripe.`);
     return;
   }
   // Recorded so a redelivery doesn't ask again.
   await deps.db.query(`update public.orders set stripe_refund_id = $2 where id = $1 and status = 'failed'`, [orderId, refund.id]);
   // Our own call's answer, not an event: no Stripe event id or time.
-  await recordRefundStatus(deps, refund, { orderId, paymentIntentId });
+  await recordRefundStatus(deps, refund, { orderId, paymentIntentId, request: cappedOnly(request) });
 }
+
+/** `request` when it says anything: the webhook's own calls keep Stripe's defaults. */
+const cappedOnly = (request: Stripe.RequestOptions) => (Object.keys(request).length > 0 ? request : undefined);
 
 /** Stripe answered that the object doesn't exist (HTTP 404, code resource_missing): the only failure that proves a payment isn't ours. */
 export function isStripeNotFound(err: unknown): boolean {
@@ -565,13 +780,19 @@ type PaymentRefundResult = "refunded" | "partial" | "unchanged" | "deferred" | "
  * of those, or Stripe says it has no such payment intent (logged by error type and code; the refund is then
  * dropped as not ours). Any other Stripe failure is thrown, so the webhook is answered 500 and retried.
  */
-async function organiserAccountOfCharge(deps: Deps, charge: Stripe.Charge, paymentIntentId: string): Promise<string | undefined> {
+async function organiserAccountOfCharge(
+  deps: Deps,
+  charge: Stripe.Charge,
+  paymentIntentId: string,
+  request?: Stripe.RequestOptions,
+): Promise<string | undefined> {
   const [recorded] = await deps.db.query(`select 1 from public.orders where stripe_payment_intent_id = $1 limit 1`, [paymentIntentId]);
   if (recorded) return undefined;
   let orderId = charge.metadata?.orderId;
   if (!orderId || !ORDER_ID_PATTERN.test(orderId)) {
     try {
-      const paymentIntent = await deps.stripe().paymentIntents.retrieve(paymentIntentId);
+      const { paymentIntents } = deps.stripe();
+      const paymentIntent = await (request ? paymentIntents.retrieve(paymentIntentId, {}, request) : paymentIntents.retrieve(paymentIntentId));
       orderId = paymentIntent.metadata?.orderId;
     } catch (err) {
       // Only Stripe saying there is no such payment means it isn't ours. Anything else (a timeout, a 5xx, rate
@@ -614,9 +835,17 @@ async function organiserAccountOfCharge(deps: Deps, charge: Stripe.Charge, payme
  * (Stripe would retry it for days), but does for a failure to find that out
  * (Stripe unreachable: organiserAccountOfCharge), so the webhook answers 500
  * and the refund is delivered again. Returns the result (undefined when the
- * charge was unusable).
+ * charge was unusable). `eventId` is undefined for a charge read from Stripe
+ * rather than delivered (findUnreportedPayment), whose `request` bounds any
+ * further call.
  */
-async function recordPaymentRefund(deps: Deps, eventId: string, charge: Stripe.Charge): Promise<PaymentRefundResult | undefined> {
+async function recordPaymentRefund(
+  deps: Deps,
+  eventId: string | undefined,
+  charge: Stripe.Charge,
+  request?: Stripe.RequestOptions,
+): Promise<PaymentRefundResult | undefined> {
+  const source = eventId ? `Stripe ${eventId}` : "A payment read from Stripe";
   const paymentIntentId = expandableId(charge.payment_intent);
   const amount = charge.amount_refunded;
   if (
@@ -626,7 +855,7 @@ async function recordPaymentRefund(deps: Deps, eventId: string, charge: Stripe.C
     amount < 0 ||
     amount > MAX_INT4
   ) {
-    console.warn(`Stripe ${eventId}: charge.refunded without a usable payment intent or amount; ignored.`);
+    console.warn(`${source}: charge.refunded without a usable payment intent or amount; ignored.`);
     return undefined;
   }
   // Only a charge paying out to one of our organisers can be held as an early refund. A destination charge
@@ -634,7 +863,7 @@ async function recordPaymentRefund(deps: Deps, eventId: string, charge: Stripe.C
   // account itself. A charge made for separate charges and transfers (DELAYED_PAYOUTS) has no transfer_data:
   // its organiser is the one of the order its metadata names (organiserAccountOfCharge).
   const destination =
-    expandableId(charge.transfer_data?.destination) ?? (await organiserAccountOfCharge(deps, charge, paymentIntentId));
+    expandableId(charge.transfer_data?.destination) ?? (await organiserAccountOfCharge(deps, charge, paymentIntentId, request));
   const [row] = await deps.db.query<{ result: PaymentRefundResult; order_id: string | null }>(
     `select result, order_id from private.record_payment_refund($1, $2, $3, $4, $5, $6)`,
     [paymentIntentId, amount, charge.refunded, stripeId(charge.id) ?? null, destination ?? null, stripeId(eventId) ?? null],
@@ -666,7 +895,9 @@ async function recordPaymentRefund(deps: Deps, eventId: string, charge: Stripe.C
   }
   // Logs name the order by its short reference only: never its id (the confirmation page's credential) or the buyer.
   const reference = row.order_id ? orderReference(row.order_id) : undefined;
-  if (row.result === "refunded") {
+  if (row.result === "unchanged" && (await settleRefundByPerson(deps.db, paymentIntentId, amount, charge.refunded))) {
+    console.info(`Order ${reference} couldn't be fulfilled and was refunded in full by hand in Stripe: marked refunded.`);
+  } else if (row.result === "refunded") {
     console.info(`Order ${reference} was refunded in full in Stripe: marked refunded, tickets void, inventory released.`);
   } else if (row.result === "partial") {
     // Needs a person: a payment exception (and an ops alert) as well as the log line.
@@ -674,12 +905,31 @@ async function recordPaymentRefund(deps: Deps, eventId: string, charge: Stripe.C
     sendOpsAlertsSoon(deps);
   } else if (row.result === "deferred") {
     console.warn(
-      `Stripe ${eventId}: charge.refunded arrived before its payment was recorded; held for the payment (a full refund voids the order, a partial one is flagged).`,
+      `${source}: charge.refunded arrived before its payment was recorded; held for the payment (a full refund voids the order, a partial one is flagged).`,
     );
   } else if (row.result === "not_found") {
-    console.warn(`Stripe ${eventId}: charge.refunded for a payment with no order on record; ignored.`);
+    console.warn(`${source}: charge.refunded for a payment with no order on record; ignored.`);
   }
   return row.result;
+}
+
+/**
+ * An order that couldn't be fulfilled and whose refund was left to a person
+ * (a `manual_refund_required` exception, no refund of ours): refunded in full
+ * in Stripe since, so it ends `refunded`, as its automatic refund would have
+ * left it. private.record_payment_refund only settles paid orders. No tickets
+ * or inventory to undo: none were issued or taken. Whether it was that.
+ */
+async function settleRefundByPerson(db: Db, paymentIntentId: string, amountRefunded: number, refunded: boolean): Promise<boolean> {
+  const settled = await db.query(
+    `update public.orders o set status = 'refunded', amount_refunded_cents = greatest(o.amount_refunded_cents, $2)
+      where o.stripe_payment_intent_id = $1 and o.status = 'oversold_refund_required' and o.stripe_refund_id is null
+        and ($3 or $2 >= o.total_cents)
+        and exists (select 1 from private.payment_exceptions e where e.order_id = o.id and e.kind = 'manual_refund_required')
+      returning 1`,
+    [paymentIntentId, amountRefunded, refunded],
+  );
+  return settled.length > 0;
 }
 
 /**
@@ -716,9 +966,13 @@ export const EXTERNAL_CHECKOUT_REFUSED = "Tickets for this event are sold on ano
  * A database trigger refused a new order: orders_sheltuh_only because the
  * event became external since it was read (an admin's change racing the
  * checkout), orders_not_ended because the event has ended (the end passed,
- * or its time was changed, since it was read), or orders_tiers_open because a
- * ticket type was locked since (409 `code: "ticket_locked"`). The same 409s as
- * the early checks. Anything else is rethrown.
+ * or its time was changed, since it was read), orders_tiers_open because a
+ * ticket type was locked since (409 `code: "ticket_locked"`), or
+ * orders_promo_code because the promo code was turned off, or its last use
+ * taken, since (409 `code: "promo_code_invalid"`). The same 409s as
+ * the early checks. orders_promo_code_client has no early check: this
+ * client's unpaid checkouts hold their share of the code's uses (409
+ * `code: "promo_code_busy"`). Anything else is rethrown.
  */
 async function refuseIfClosed<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -732,6 +986,8 @@ async function refuseIfClosed<T>(work: () => Promise<T>): Promise<T> {
       if (constraint === "orders_tiers_open") {
         throw new HttpError(409, TICKET_NOT_ON_SALE, undefined, { code: TICKET_LOCKED_CODE });
       }
+      if (constraint === "orders_promo_code") throw promoCodeInvalid();
+      if (constraint === "orders_promo_code_client") throw promoCodeBusy();
     }
     throw err;
   }
@@ -831,7 +1087,8 @@ const PAYMENT_BUSY = "This checkout has been loaded a lot in the last minute. Wa
  * about it is given out); 422 `idempotency_key_reused`; 400
  * `invalid_idempotency_key` (not a random v4 UUID); 503
  * `payment_provider_unavailable` (Stripe didn't answer: retry with the same
- * key).
+ * key). So is a free one (./free-orders.ts answerFromAttempt): the same key
+ * and basket again is the first answer again, with no second order or email.
  *
  * 503 when card payments aren't configured (refuseWithoutCardPayments),
  * before anything is written; then 429 (`code: "client_rate_limited"`) over
@@ -857,6 +1114,19 @@ const PAYMENT_BUSY = "This checkout has been loaded a lot in the last minute. Wa
  * a 422), a line of its own in Stripe's session, and all of it goes to
  * Sheltüh (application_fee_amount): ../checkout-attempts.ts.
  *
+ * Optional `promoCode` (CheckoutPromoInput; general admission only, a seated
+ * checkout with one is refused): the server prices the lines with it
+ * (../promo-codes.ts), and everything after works from those prices, so a
+ * code that makes the order free takes the free path, and one that makes only
+ * some of its tickets free is refused (400 `promo_code_free_tickets_alone`).
+ * Looked at only once a
+ * repeat of the request has been answered, so a replay never depends on the
+ * code still working. 409 `promo_code_invalid`, one answer for every code
+ * that can't be used; 409 `promo_code_busy` while this client's unpaid
+ * checkouts hold their share of a limited code; 429 over PROMO_CODE_LIMIT.
+ * The orders_promo_code trigger makes the binding checks, when the order is
+ * made.
+ *
  * Optional `buyerName` (CheckoutBuyerDetails in lib/api/types.ts; paid, free,
  * general admission and seated alike): cleaned by parseBuyerName (400
  * `fieldErrors.buyerName`), stored on the order (the database stamps
@@ -879,13 +1149,14 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
   refuseEndedEvent(event);
 
   const body = await readJson(req);
-  // Paid checkouts only (free ones ignore it); a malformed one is a 400 on any checkout.
+  // A malformed one is a 400 on any checkout.
   const key = idempotencyKey(req);
   // Reserved seating: seats chosen on the map (and any general admission lines with them).
   if (body.seats !== undefined && body.seats !== null) return createSeatedCheckout(req, deps, event, body, key);
-  const lineItems = parseCheckoutLineItems(body, event.ticketTypes);
+  // Full prices until the promo code, if any, is applied below.
+  let lineItems = parseCheckoutLineItems(body, event.ticketTypes);
   refuseSeatedLines(event, lineItems);
-  const totals = orderTotals(lineItems);
+  let totals = orderTotals(lineItems);
   // Support Sheltüh: validated here, and only on an order with a paid ticket (400 otherwise).
   const supportCents = parseSupportCents(body.supportCents);
   refuseSupportOnFreeOrder(supportCents, totals.subtotalCents);
@@ -893,27 +1164,11 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
   const buyerName = parseBuyerName(body.buyerName);
   // The native app's payment sheet (a payment intent) or the web's form: checked on every checkout, used by paid ones.
   const paymentUi = parsePaymentUi(body.paymentUi);
-  const isFree = totals.totalCents === 0;
-  // Free: tickets straight away for a member's own verified email, an emailed confirmation link for anyone else.
-  if (isFree) {
-    const buyerEmail = parseBuyerEmail(body, true);
-    await checkBuyerEmail(req, deps, buyerEmail);
-    await assertFreeTicketsPerOrder(deps, lineItems);
-    await assertAvailable(db, eventId, lineItems);
-    return refuseIfClosed(() =>
-      createFreeOrder(req, deps, {
-        event,
-        lineItems,
-        buyerEmail,
-        buyerName,
-        trackingCode: parseTrackingCode(body.trackingCode),
-      }),
-    );
-  }
-
-  const buyerEmail = parseBuyerEmail(body, false);
+  const promoCode = parseCheckoutPromoCode(body.promoCode);
+  let isFree = totals.totalCents === 0;
+  const buyerEmail = isFree ? parseBuyerEmail(body, true) : parseBuyerEmail(body, false);
   // The app has no Stripe form to take an email in, and always asks for the name: both required there.
-  if (paymentUi) requirePaymentSheetDetails(buyerEmail, buyerName);
+  if (paymentUi && !isFree) requirePaymentSheetDetails(buyerEmail, buyerName);
   // Attribution only (never affects price or status): kept if it's one of the event's tracking codes, else null.
   const trackingCode = parseTrackingCode(body.trackingCode);
   // The same key and basket again: the same order and session, before any other check (./checkout-attempts.ts).
@@ -926,12 +1181,57 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
     supportCents,
     buyerName,
     paymentUi,
+    promoCode,
   });
   // The attempt is bound to this client: a replay or retry from another client key is refused.
   const client = requestClientKey(req, deps);
   const peeked = await peekCheckoutAttempt(db, key, fingerprint, client.key);
-  const settled = peeked && settledAttemptResponse(peeked, replayAccessSecret(deps, client));
+  const settled = peeked && (await answerFromAttempt(req, deps, event, peeked, { key, fingerprint, client }));
   if (settled) return settled;
+
+  if (promoCode) {
+    const giveBackTry = await takePromoCodeTry(req, deps);
+    // A retry's own earlier order may hold the code's last use: not counted against it.
+    const promo = await findPromoCode(db, event.eventId, promoCode, peeked?.order_id ?? null);
+    const discounted = promo && applyPromoCode(event, lineItems, promo);
+    // A duplicate of a request that took the use since our first look (a double click): its answer.
+    const twinsAnswer = async () => {
+      const now = await peekCheckoutAttempt(db, key, fingerprint, client.key);
+      return now && (await answerFromAttempt(req, deps, event, now, { key, fingerprint, client }));
+    };
+    if (!discounted) {
+      const answer = await twinsAnswer();
+      if (answer) return answer;
+      countWrongCode(deps, event);
+      throw promoCodeInvalid();
+    }
+    await giveBackTry();
+    lineItems = discounted;
+    totals = orderTotals(lineItems);
+    refuseFreeBesidePaid(lineItems, totals.totalCents);
+    isFree = totals.totalCents === 0;
+    refuseSupportOnFreeOrder(supportCents, totals.subtotalCents);
+    // Before the checkout limits, so waiting for a code doesn't use up the connection's checkouts.
+    if (!isFree && (await clientHoldsItsShare(db, promo.codeId, client.key, peeked?.order_id ?? null))) {
+      const answer = await twinsAnswer();
+      if (answer) return answer;
+      throw promoCodeBusy();
+    }
+  }
+
+  // Free: tickets straight away for a member's own verified email, an emailed confirmation link for anyone else.
+  if (isFree) {
+    const attempt = hasIdempotencyKey(req) ? { key, fingerprint, client } : null;
+    return orTwinsAnswer(req, deps, event, attempt, async () => {
+      const freeEmail = parseBuyerEmail(body, true);
+      await checkBuyerEmail(req, deps, freeEmail);
+      await assertFreeTicketsPerOrder(deps, lineItems);
+      await assertAvailable(db, eventId, lineItems);
+      return refuseIfClosed(() =>
+        createFreeOrder(req, deps, { event, lineItems, buyerEmail: freeEmail, buyerName, trackingCode, attempt }),
+      );
+    });
+  }
   await checkBuyerEmail(req, deps, buyerEmail);
 
   // Free lines in a paid order: the same per-order cap. The Stripe payment identifies the buyer, so there's
@@ -1135,6 +1435,86 @@ export async function ticketPageOrder(
 }
 
 /**
+ * A signed event of the other Stripe mode (webhookModeAction, ../stripe-keys.ts):
+ * nothing is read or changed for it, and the admins are told (at most one
+ * email an hour, or a day for test events). A live event is thrown back as a
+ * 500 so Stripe keeps delivering it; a test one is acknowledged.
+ */
+async function refuseOtherMode(deps: Deps, event: Stripe.Event, action: "retry" | "ignore", received: Response): Promise<Response> {
+  if (action === "retry") {
+    await raiseOpsNotice(deps, "stripe-live-event-test-key", "1 hour", {
+      title: "Live payment events can't be processed",
+      lead: "Stripe sent a live event, but this deployment has a test secret key. Tickets aren't issued until that's fixed.",
+      facts: [`Event type: ${event.type}`],
+      todo: [
+        "Set STRIPE_SECRET_KEY, NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY and STRIPE_WEBHOOK_SECRET to the live ones and redeploy.",
+        "Nothing is lost: Stripe sends each event again for up to 3 days. After the redeploy, resend any that are still failing from Stripe, Developers, Webhooks.",
+      ],
+      stripeEventId: event.id,
+      raisedAt: new Date(),
+    });
+    throw new HttpError(500, "This event can't be processed yet.");
+  }
+  console.warn(`Stripe ${event.id}: a test-mode ${event.type} event was ignored: only live payments count here.`);
+  // A live Connect endpoint is sent its accounts' test events too: expected, so no alert.
+  if (!event.account) {
+    await raiseOpsNotice(deps, "stripe-test-event-ignored", "1 day", {
+      title: "Test payment events are being ignored",
+      lead: "A Stripe test-mode event reached a deployment that only takes live payments. No tickets were issued for it.",
+      facts: [`Event type: ${event.type}`],
+      todo: [
+        "Check that STRIPE_WEBHOOK_SECRET is the live endpoint's signing secret and STRIPE_SECRET_KEY the live key: with a test one here, live payments fail their checks.",
+        "Delete the test-mode webhook endpoint, or point it only at a site with its own database (previews usually share the live one).",
+      ],
+      stripeEventId: event.id,
+      raisedAt: new Date(),
+    });
+  }
+  return received;
+}
+
+/**
+ * An event of our own account signed with the connected accounts' secret:
+ * nothing is read or changed for it, the admins are told (at most one email
+ * an hour), and it's answered with an error so Stripe keeps delivering it
+ * until the endpoints are put right.
+ */
+async function refuseMisrouted(deps: Deps, event: Stripe.Event): Promise<never> {
+  await raiseOpsNotice(deps, "stripe-endpoint-mixed-up", "1 hour", {
+    title: "Stripe's webhook endpoints are mixed up",
+    lead: "An event about our own payments arrived signed for the connected accounts' endpoint. It isn't processed until that's fixed.",
+    facts: [`Event type: ${event.type}`],
+    todo: [
+      "In Stripe, Developers, Webhooks: the endpoint for connected accounts should listen to connected accounts only, the other to your account.",
+      "In Vercel, STRIPE_WEBHOOK_SECRET is your account's endpoint's signing secret and STRIPE_CONNECT_WEBHOOK_SECRET the connected accounts' one. Correct them and redeploy.",
+      "Stripe sends each event again for up to 3 days. Resend any still failing after that from Developers, Webhooks.",
+    ],
+    stripeEventId: event.id,
+    raisedAt: new Date(),
+  });
+  throw new HttpError(500, "This event can't be processed yet.");
+}
+
+/**
+ * The event, when it's signed by our endpoint, or by the one for connected
+ * accounts (its own signing secret, when there is one); else undefined.
+ */
+function verifiedEvent(deps: Deps, rawBody: string, signature: string): (Stripe.Event & { fromConnectEndpoint: boolean }) | undefined {
+  const { webhooks } = deps.stripe();
+  const connectSecret = deps.stripeConnectWebhookSecret();
+  try {
+    return { ...webhooks.constructEvent(rawBody, signature, deps.stripeWebhookSecret()), fromConnectEndpoint: false };
+  } catch {
+    if (!connectSecret) return undefined;
+  }
+  try {
+    return { ...webhooks.constructEvent(rawBody, signature, connectSecret), fromConnectEndpoint: true };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * POST /api/stripe/webhook — Stripe calls this directly; the signature is
  * the only trust boundary. Payment confirmation is the only point an order
  * becomes paid and inventory is taken, so an abandoned checkout never holds
@@ -1142,21 +1522,30 @@ export async function ticketPageOrder(
  * fulfilled only when it charged exactly the order's stored total in AUD
  * (moneyMismatch); otherwise nothing is issued, the order fails, an
  * `amount_mismatch` payment exception is opened and the payment is refunded
- * in full.
+ * in full. An event of the other Stripe mode (test or live) settles nothing
+ * (refuseOtherMode). A connected account's own events settle nothing either:
+ * its `account.updated` refreshes that host's payout status
+ * (syncConnectedAccount, ./organisers.ts).
  */
 export const stripeWebhook: Handler = async (req, _params, deps) => {
   const signature = req.headers.get("stripe-signature");
   if (!signature) throw new HttpError(400, "Missing Stripe-Signature header.");
   const rawBody = await req.text();
 
-  let event: Stripe.Event;
-  try {
-    event = deps.stripe().webhooks.constructEvent(rawBody, signature, deps.stripeWebhookSecret());
-  } catch {
-    throw new HttpError(400, "Invalid webhook signature.");
-  }
-
+  const event = verifiedEvent(deps, rawBody, signature);
+  if (!event) throw new HttpError(400, "Invalid webhook signature.");
   const received = ok({ received: true });
+
+  const action = webhookModeAction(event, deps.stripeKeyMode(), deps.testPaymentsAllowed());
+  if (action !== "ok") return refuseOtherMode(deps, event, action, received);
+
+  // A connected account's own event: only ever about that host's account, never one of our orders.
+  if (event.account) {
+    if (event.type === "account.updated") await syncConnectedAccount(deps, event.account);
+    return received;
+  }
+  // One of ours, signed for the endpoint that only gets theirs: the endpoints or their secrets are set up wrongly.
+  if (event.fromConnectEndpoint) return refuseMisrouted(deps, event);
 
   // A refund's status changed: ours (metadata.orderId) or one made in the Stripe dashboard.
   if (event.type === "refund.updated" || event.type === "refund.failed" || event.type === "charge.refund.updated") {
@@ -1177,6 +1566,12 @@ export const stripeWebhook: Handler = async (req, _params, deps) => {
     return received;
   }
 
+  // A buyer's bank disputes a payment: the admins are told (./disputes.ts); the order isn't changed.
+  if (isDisputeEvent(event.type)) {
+    await handleDispute(deps, event);
+    return received;
+  }
+
   // The native app's payment sheet: its payment intent's own events (handlePaymentIntentEvent).
   if (event.type === "payment_intent.succeeded" || event.type === "payment_intent.canceled") {
     await handlePaymentIntentEvent(deps, event, event.type, event.data.object as Stripe.PaymentIntent);
@@ -1193,40 +1588,147 @@ export const stripeWebhook: Handler = async (req, _params, deps) => {
   const orderId = session.client_reference_id;
   const order = orderId ? await findOrder(deps.db, orderId) : undefined;
   if (!order) return received;
-  // A redelivery after a refund attempt failed: try the refund again.
-  if (order.status === "oversold_refund_required" && isPaymentEvent) {
-    await refundOversoldOrder(deps, order.orderId, order.stripePaymentIntentId, event.id);
-    return received;
-  }
-  // Paid for an order that had already failed (cancelled, expired or a checkout error): refund it.
-  if (order.status === "failed" && isPaymentEvent) {
-    if (session.payment_status === "paid") {
-      const paymentIntentId =
-        typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
-      await refundPaymentForFailedOrder(deps, order.orderId, paymentIntentId, event.id);
-    }
-    return received;
-  }
-  // Already handled (Stripe redelivers) — nothing left to do.
-  if (order.status !== "pending") return received;
+  if (isPaymentEvent) await handleCompleteSession(deps, order, session, event.id);
+  else if (order.status === "pending") await failPendingOrder(deps, order);
+  return received;
+};
 
-  if (isFailureEvent) {
-    await failPendingOrder(deps, order);
-    return received;
+/** A Checkout Session Stripe reports complete, for its order as it is now (the webhook, and findUnreportedPayment). */
+async function handleCompleteSession(
+  deps: Deps,
+  order: OrderRecord,
+  session: Stripe.Checkout.Session,
+  eventId: string | undefined,
+  request?: Stripe.RequestOptions,
+) {
+  // A redelivery after a refund attempt failed: try the refund again.
+  if (order.status === "oversold_refund_required") {
+    await refundOversoldOrder(deps, order.orderId, order.stripePaymentIntentId, eventId, request);
+    return;
   }
   // A completed session can still be awaiting a delayed payment method.
-  if (session.payment_status !== "paid") return received;
-
+  if (session.payment_status !== "paid") return;
   const paymentIntentId =
     typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
-  await settlePayment(deps, order, event.id, paymentIntentId, { amount: session.amount_total, currency: session.currency }, {
+  // Paid for an order that had already failed (cancelled, expired or a checkout error): refund it.
+  if (order.status === "failed") {
+    await refundPaymentForFailedOrder(deps, order.orderId, paymentIntentId, eventId, request);
+    return;
+  }
+  // Already handled (Stripe redelivers) — nothing left to do.
+  if (order.status !== "pending") return;
+  await settlePayment(deps, order, eventId, paymentIntentId, { amount: session.amount_total, currency: session.currency }, {
     // Our address wins: the one the buyer typed on our page was checked (format, typo list, DNS) and is what
     // Stripe's form was prefilled with (customer_email). Stripe's is used only when the order has none (an
     // older client that left the email to Stripe).
     buyerEmail: order.buyerEmail ? null : session.customer_details?.email,
+    request,
   });
-  return received;
-};
+}
+
+/** A payment found with no event: settled by `settle`, or left for a person (`review`: flagUnsettledPayment). */
+export type UnreportedPayment =
+  | { review: UnsettledReason; paymentIntentId: string | undefined }
+  | { review?: undefined; settle: () => Promise<boolean> };
+
+/**
+ * A pending order's payment as Stripe has it, for one whose webhook never
+ * settled it (./payment-recovery.ts): undefined unless Stripe reports it paid.
+ * `settle` does what the webhook would have (the same functions, amount check
+ * and idempotency keys), for the order as it is by then, so a webhook
+ * arriving meanwhile changes nothing twice. But this is long after the
+ * payment, and a session stays `paid`, a payment intent `succeeded`, whatever
+ * happened to the money since. So its charge is read too, now and again
+ * inside `settle` (an email may have been waited for in between):
+ * - refunded, in part or in full: recorded first, as its lost charge.refunded
+ *   would have been (recordPaymentRefund), so in full nothing is issued and
+ *   in part the tickets are issued and flagged;
+ * - otherwise, disputed, or for an event that has ended: `review`, for a
+ *   person (flagUnsettledPayment), as is a charge that can't be read, a
+ *   refund that couldn't be recorded or a session that doesn't name the order
+ *   it's recorded on. Nothing is issued or refunded.
+ * `settle` flags those itself, and says whether it settled the order.
+ * `request` bounds each Stripe call.
+ */
+export async function findUnreportedPayment(
+  deps: Deps,
+  orderId: string,
+  request: Stripe.RequestOptions,
+): Promise<UnreportedPayment | undefined> {
+  const found = await readPayment(deps, orderId, request);
+  if (!found) return undefined;
+  const reason = await reviewReason(deps, found);
+  if (reason) return { review: reason, paymentIntentId: found.paymentIntentId };
+  return {
+    settle: async () => {
+      const now = await readPayment(deps, orderId, request);
+      if (!now) return false;
+      let review = await reviewReason(deps, now);
+      if (!review && now.charge && (now.charge.refunded || now.charge.amount_refunded > 0)) {
+        const recorded = await recordPaymentRefund(deps, undefined, now.charge, request);
+        // Held for the settlement below, or already on the order (its event got here first): nothing else is safe to settle.
+        if (recorded === undefined || recorded === "not_found") review = "payment_unchecked";
+      }
+      if (review) {
+        await flagUnsettledPayment(deps, orderId, now.paymentIntentId, review);
+        return false;
+      }
+      await now.settle();
+      return true;
+    },
+  };
+}
+
+/** A pending order's paid payment, read from Stripe: its charge, and how its event would settle it. */
+interface ReadPayment {
+  order: OrderRecord;
+  paymentIntentId: string | undefined;
+  /** Null when it can't be read, or can't be taken as this order's. */
+  charge: Stripe.Charge | null;
+  settle: () => Promise<void>;
+}
+
+async function readPayment(deps: Deps, orderId: string, request: Stripe.RequestOptions): Promise<ReadPayment | undefined> {
+  const order = await findOrder(deps.db, orderId);
+  const recorded = order?.stripeCheckoutSessionId;
+  if (!order || order.status !== "pending" || !recorded) return undefined;
+  const counts = (object: { livemode?: boolean }) =>
+    webhookModeAction({ data: { object } }, deps.stripeKeyMode(), deps.testPaymentsAllowed()) === "ok";
+
+  if (isPaymentIntentId(recorded)) {
+    const intent = await deps.stripe().paymentIntents.retrieve(recorded, { expand: ["latest_charge"] }, request);
+    if (intent.status !== "succeeded" || !counts(intent)) return undefined;
+    const charge = typeof intent.latest_charge === "object" ? intent.latest_charge : null;
+    // When it was paid, as the event would have said: a payment after the checkout closed is refunded, not fulfilled.
+    const paidAt = charge?.created ?? intent.created;
+    const settle = () => handlePaymentIntentEvent(deps, { created: paidAt }, "payment_intent.succeeded", intent, request);
+    return { order, paymentIntentId: intent.id, charge, settle };
+  }
+  const session = await deps.stripe().checkout.sessions.retrieve(recorded, { expand: ["payment_intent.latest_charge"] }, request);
+  if (session.status !== "complete" || session.payment_status !== "paid" || !counts(session)) return undefined;
+  // Its event would settle the order it names, not this one, so its charge isn't taken as this order's: a person looks.
+  const named = session.client_reference_id === order.orderId;
+  const intent = named && typeof session.payment_intent === "object" ? session.payment_intent : null;
+  return {
+    order,
+    paymentIntentId: expandableId(session.payment_intent),
+    charge: typeof intent?.latest_charge === "object" ? intent.latest_charge : null,
+    settle: async () => {
+      const now = await findOrder(deps.db, orderId);
+      if (now) await handleCompleteSession(deps, now, session, undefined, request);
+    },
+  };
+}
+
+/** Why a found payment needs a person before anything is done, by what its charge and event say now; undefined when it doesn't. */
+async function reviewReason(deps: Deps, { order, charge }: ReadPayment): Promise<UnsettledReason | undefined> {
+  if (!charge || typeof charge.refunded !== "boolean" || !Number.isSafeInteger(charge.amount_refunded)) return "payment_unchecked";
+  // Refunded in full: only to be recorded, whatever else is true of it.
+  if (charge.refunded || charge.amount_refunded >= order.totalCents) return undefined;
+  if (charge.disputed) return "payment_disputed";
+  const [event] = await deps.db.query<{ ended: boolean }>(`select ends_at <= now() as ended from public.events where id = $1`, [order.eventId]);
+  return event?.ended ? "event_ended" : undefined;
+}
 
 /**
  * A pending order whose payment can no longer happen (its session expired, its async payment failed, or the
@@ -1250,30 +1752,31 @@ async function failPendingOrder(deps: Deps, order: OrderRecord) {
 async function settlePayment(
   deps: Deps,
   order: OrderRecord,
-  eventId: string,
+  eventId: string | undefined,
   paymentIntentId: string | undefined,
   charged: ChargedMoney,
-  options: { buyerEmail: string | null | undefined },
+  options: { buyerEmail: string | null | undefined; request?: Stripe.RequestOptions },
 ) {
   const mismatch = moneyMismatch(charged, order);
   if (mismatch) {
     const status = await failMismatchedOrder(deps, order, charged, paymentIntentId, eventId, mismatch);
-    if (status === "failed") await refundPaymentForFailedOrder(deps, order.orderId, paymentIntentId, eventId);
+    if (status === "failed") await refundPaymentForFailedOrder(deps, order.orderId, paymentIntentId, eventId, options.request);
     return;
   }
   const { status, alertQueued } = await fulfilOrder(deps.db, order, { buyerEmail: options.buyerEmail, paymentIntentId });
   // A partial refund recorded before the payment opened a payment exception and queued its alert.
   if (alertQueued) sendOpsAlertsSoon(deps);
   if (status === "paid") {
-    // Queued by fulfil_order in the same transaction; this is just the first try.
-    sendTicketEmailSoon(deps, order.orderId);
+    // Queued (and the sale recorded for the host's email) in the same transaction; this is just the first try.
+    sendOrderEmailsSoon(deps, order.orderId);
   } else if (status === "oversold_refund_required") {
     // Charged, but the last tickets went to someone else first.
-    await refundOversoldOrder(deps, order.orderId, paymentIntentId, eventId);
+    await refundOversoldOrder(deps, order.orderId, paymentIntentId, eventId, options.request);
   } else if (status === "refunded") {
     // Refunded in full in Stripe before this payment was recorded (or, for a redelivery, since): nothing to issue or refund.
     console.info(`Order ${orderReference(order.orderId)} is refunded in Stripe: nothing issued for this payment.`);
   }
+  await closeUncheckedPayments(deps, order.orderId);
 }
 
 /**
@@ -1308,9 +1811,10 @@ async function settlePayment(
  */
 async function handlePaymentIntentEvent(
   deps: Deps,
-  event: Pick<Stripe.Event, "id" | "created">,
+  event: { id?: string; created: number },
   type: "payment_intent.succeeded" | "payment_intent.canceled",
   intent: Stripe.PaymentIntent,
+  request?: Stripe.RequestOptions,
 ) {
   const eventId = event.id;
   const intentId = stripeId(intent.id);
@@ -1345,12 +1849,12 @@ async function handlePaymentIntentEvent(
   }
   // A redelivery after a refund attempt failed: try the refund again.
   if (order.status === "oversold_refund_required") {
-    await refundOversoldOrder(deps, order.orderId, order.stripePaymentIntentId ?? intentId, eventId);
+    await refundOversoldOrder(deps, order.orderId, order.stripePaymentIntentId ?? intentId, eventId, request);
     return;
   }
   // Paid for an order that had already failed (cancelled, closed at its deadline, or a money mismatch): refund it.
   if (order.status === "failed") {
-    await refundPaymentForFailedOrder(deps, order.orderId, intentId, eventId);
+    await refundPaymentForFailedOrder(deps, order.orderId, intentId, eventId, request);
     return;
   }
   // Already handled (Stripe redelivers): nothing left to do.
@@ -1362,12 +1866,13 @@ async function handlePaymentIntentEvent(
   if (paidAtMs > Date.parse(order.createdAt) + appPaymentLatestMinutes(order) * 60_000) {
     console.warn(`Order ${orderReference(order.orderId)} was paid in the app after its checkout closed: failing the order.`);
     await failPendingOrder(deps, order);
-    await refundPaymentForFailedOrder(deps, order.orderId, intentId, eventId);
+    await refundPaymentForFailedOrder(deps, order.orderId, intentId, eventId, request);
     return;
   }
   // The order always has the buyer's email (the app must send it): nothing of Stripe's is used.
   await settlePayment(deps, order, eventId, intentId, { amount: intent.amount_received, currency: intent.currency }, {
     buyerEmail: null,
+    request,
   });
 }
 
@@ -1492,6 +1997,8 @@ async function createSeatedCheckout(
 ): Promise<Response> {
   const { db } = deps;
   if (!event.seating) fail({ seats: "This event doesn't have reserved seating." });
+  // Promo codes don't work with reserved seating.
+  if (parseCheckoutPromoCode(body.promoCode)) throw promoCodeInvalid();
   const { mapVersion, seatIds } = parseCheckoutSeats(body.seats);
   if (seatIds.length > MAX_SEATS_PER_ORDER) fail({ seats: `You can choose up to ${MAX_SEATS_PER_ORDER} seats.` });
 
@@ -1525,7 +2032,7 @@ async function createSeatedCheckout(
   });
   const client = requestClientKey(req, deps);
   const peeked = await peekCheckoutAttempt(db, key, fingerprint, client.key);
-  const settled = peeked && settledAttemptResponse(peeked, replayAccessSecret(deps, client));
+  const settled = peeked && (await answerFromAttempt(req, deps, event, peeked, { key, fingerprint, client }));
   if (settled) return settled;
 
   // A retry's own earlier order may still hold these seats: not "taken" (begin_checkout_attempt reuses or releases it).
@@ -1545,7 +2052,7 @@ async function createSeatedCheckout(
   if (gone.length > 0) {
     // A duplicate of a request that held these seats since our first look (a double click): its answer, not "taken".
     const now = await peekCheckoutAttempt(db, key, fingerprint, client.key);
-    const answer = now && settledAttemptResponse(now, replayAccessSecret(deps, client));
+    const answer = now && (await answerFromAttempt(req, deps, event, now, { key, fingerprint, client }));
     if (answer) return answer;
     throw seatError(409, SEATS_TAKEN, "seats", { code: "seats_unavailable", seatIds: gone });
   }
@@ -1557,12 +2064,15 @@ async function createSeatedCheckout(
 
   if (totals.totalCents === 0) {
     const buyerEmail = parseBuyerEmail(body, true);
-    await checkBuyerEmail(req, deps, buyerEmail);
-    await assertFreeTicketsPerOrder(deps, lineItems);
-    await assertAvailable(db, event.eventId, lineItems);
-    return refuseIfClosed(() =>
-      createFreeOrder(req, deps, { event, lineItems, buyerEmail, buyerName, trackingCode, seats: { seatIds, labels } }),
-    );
+    const attempt = hasIdempotencyKey(req) ? { key, fingerprint, client } : null;
+    return orTwinsAnswer(req, deps, event, attempt, async () => {
+      await checkBuyerEmail(req, deps, buyerEmail);
+      await assertFreeTicketsPerOrder(deps, lineItems);
+      await assertAvailable(db, event.eventId, lineItems);
+      return refuseIfClosed(() =>
+        createFreeOrder(req, deps, { event, lineItems, buyerEmail, buyerName, trackingCode, seats: { seatIds, labels }, attempt }),
+      );
+    });
   }
 
   const buyerEmail = parseBuyerEmail(body, false);
@@ -1852,6 +2362,17 @@ function paymentLines(lineItems: OrderLineItem[], seats: (TicketSeat & { ticketT
   });
 }
 
+/** One read of Stripe for the payment page: a 503 with a code when Stripe can't answer, logged without an id. */
+async function readStripe<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    if (!stripeUnavailable(err)) throw err;
+    console.warn(`Payment page: Stripe couldn't be asked about a checkout (${stripeErrorLabel(err)}).`);
+    throw paymentProviderUnavailable();
+  }
+}
+
 /**
  * GET /api/orders/by-session/[sessionId]/payment — public, the order id is
  * the credential (as for GET /orders/by-session/{id}). What the payment page
@@ -1903,7 +2424,8 @@ function paymentLines(lineItems: OrderLineItem[], seats: (TicketSeat & { ticketT
  *   or seats have gone to someone else since (`sold_out`, not binding:
  *   openOrderState).
  * Before the deadline it writes nothing but its rate-limit counters (the
- * webhook alone settles orders); it never logs anything about the order or
+ * webhook alone settles orders); 503 `payment_provider_unavailable` when
+ * Stripe can't be asked. It never logs anything about the order or
  * the secret. `private, no-store`: the client secret is in it.
  */
 export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { sessionId }, deps) => {
@@ -2011,7 +2533,8 @@ export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { ses
   let paymentSheet: OrderPaymentSheet | undefined;
   if (isPaymentIntentId(row.stripe_checkout_session_id)) {
     // The native app's payment sheet (paymentUi "payment_sheet", ../checkout-attempts.ts).
-    const intent = await deps.stripe().paymentIntents.retrieve(row.stripe_checkout_session_id, {}, BUYER_STRIPE_REQUEST);
+    const intentId = row.stripe_checkout_session_id;
+    const intent = await readStripe(() => deps.stripe().paymentIntents.retrieve(intentId, {}, BUYER_STRIPE_REQUEST));
     if (intent.status === "succeeded") return answer({ status: "processing", delayed: false });
     if (intent.status === "processing") return answer({ status: "processing", delayed: true });
     if (intent.status === "canceled") return closed("ended");
@@ -2025,7 +2548,8 @@ export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { ses
     stripeExpiresAtMs = null;
     paymentSheet = { publishableKey };
   } else {
-    const session = await deps.stripe().checkout.sessions.retrieve(row.stripe_checkout_session_id, {}, BUYER_STRIPE_REQUEST);
+    const recorded = row.stripe_checkout_session_id;
+    const session = await readStripe(() => deps.stripe().checkout.sessions.retrieve(recorded, {}, BUYER_STRIPE_REQUEST));
     if (session.status === "complete") return answer({ status: "processing", delayed: session.payment_status !== "paid" });
     // Past its expiry, it can't be paid even if Stripe hasn't closed it yet.
     if (session.status !== "open" || session.expires_at * 1000 <= Date.now()) return closed("ended");
@@ -2039,6 +2563,7 @@ export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { ses
   if (state.soldOut) return answer({ status: "sold_out", ...context });
   // The pay deadline, or Stripe's own expiry if that were ever sooner: the form can't be paid past either.
   const payDeadlineMs = new Date(row.pay_deadline).getTime();
+  const promoCode = promoCodeOf(row.line_items);
   const expiresAtMs = stripeExpiresAtMs === null ? payDeadlineMs : Math.min(payDeadlineMs, stripeExpiresAtMs);
   // The event is published (checked above), so its date and venue are public.
   return answer({
@@ -2067,6 +2592,7 @@ export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { ses
     buyerFeeCents: row.buyer_fee_cents,
     // Support Sheltüh, only when there is some; totalCents includes it (what Stripe's form charges).
     ...(row.support_cents > 0 ? { supportCents: row.support_cents } : {}),
+    ...(promoCode ? { promoCode } : {}),
     totalCents: row.total_cents,
     ...(paymentSheet ? { paymentSheet } : {}),
   });

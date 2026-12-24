@@ -1,4 +1,5 @@
 import { requireAdmin, requireCaller } from "../auth";
+import { PARTIAL_REFUNDS_COPY } from "@/lib/payouts-copy";
 import type { Deps } from "../deps";
 import { requireCronSecret } from "../cron-auth";
 import { CRON_MONITORS, withCronMonitor } from "../monitoring";
@@ -217,7 +218,8 @@ export const STATEMENT_HEADER = ["Event", "Ended", "Status", "Gross", "Refunds",
  * GET /api/organisers/me/payouts/statement.csv?year=YYYY — the caller's
  * statement for one calendar year (events by their end date in their own
  * zone, EVENT_YEAR), oldest end first, one row per event with orders ever
- * paid by card, then a Total row: the event's title, the local date it ended,
+ * paid by card, then a Total row and a line saying partial refunds aren't
+ * taken off: the event's title, the local date it ended,
  * Status (`Due` while a share is waiting for its transfer, with its due date;
  * `Refunded` when every order was refunded in full; otherwise `Paid`, dated by
  * the last transfer if there was one: shares paid with the payment, and ones
@@ -282,6 +284,7 @@ export const getMyPayoutStatement: Handler = async (req, _params, deps) => {
     STATEMENT_HEADER,
     ...lines,
     ["Total", null, null, { cents: total.gross }, { cents: total.refunded }, { cents: total.absorbed }, { cents: total.amount }, null],
+    [PARTIAL_REFUNDS_COPY],
   ]);
 };
 

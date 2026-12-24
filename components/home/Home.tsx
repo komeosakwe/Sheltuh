@@ -4,8 +4,8 @@ import HomeEventSections from "./HomeEventSections";
 import { HomeEventsProvider } from "./HomeEventsProvider";
 import HomeSearchSuggestions from "./HomeSearchSuggestions";
 
-/** The space above the home's last two sections (Round 2 §1.4: 64 / 48 / 40, as the event sections). */
-const SECTION_GAP = "mt-10 md:mt-12 lg:mt-16";
+/** The space above the home's last two sections (40 / 32 / 24, as the event sections: HomeEventSections.tsx's SECTION). */
+const SECTION_GAP = "mt-6 md:mt-8 lg:mt-10";
 
 /**
  * The home page (the proposal, redesign PR 3; Latte's final 1203 frames for the first screen), top to bottom: the

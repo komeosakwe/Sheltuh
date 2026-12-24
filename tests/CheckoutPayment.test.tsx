@@ -6,6 +6,7 @@ import StripePreconnect from "@/components/checkout/StripePreconnect";
 import { ApiError } from "@/lib/api/client";
 import type { OrderPaymentLookup } from "@/lib/api/types";
 import { REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
+import { takeSharePrompt } from "@/lib/share-prompt";
 
 /**
  * /checkout/pay (docs/design/checkout-pay.md): every state, with Stripe.js
@@ -237,6 +238,8 @@ describe("CheckoutPayment: open", () => {
     expect(form.querySelector("[data-payment-slot]")).not.toHaveClass("min-h-144");
     // Reads only.
     noWrites();
+    // Paid for in this tab: the order's page opens on the share prompt.
+    expect(takeSharePrompt(ORDER_ID)).toBe(true);
   });
 
   it("says what's being bought, and the all-inclusive total is the loudest number", async () => {
@@ -877,6 +880,19 @@ describe("CheckoutPayment: other answers", () => {
     await formMounted();
     expect(getOrderPayment).toHaveBeenCalledTimes(2);
     expect(heading()).toHaveFocus();
+  });
+
+  it("a 503 from the payment provider: says so, never that nothing was charged, and Try again loads it", async () => {
+    getOrderPayment
+      .mockRejectedValueOnce(new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }))
+      .mockResolvedValue(OPEN_GA);
+    render(<CheckoutPayment />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We can’t reach our payment provider right now. Try again in a moment.");
+    expect(alert).not.toHaveTextContent("You haven’t been charged");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await formMounted();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("a 429 (asked too often): wait a minute, nothing charged, and Try again loads it", async () => {
