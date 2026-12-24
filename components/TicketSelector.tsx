@@ -12,7 +12,7 @@ import BuyerEmailField from "@/components/checkout/BuyerEmailField";
 import BuyerNameField from "@/components/checkout/BuyerNameField";
 import PromoCodeField from "@/components/checkout/PromoCodeField";
 import SupportSheltuh, { SupportSummaryLine } from "@/components/checkout/SupportSheltuh";
-import { PROMO_TEXT, promoCodeMessage, promoNotCovered, usePromoCode } from "@/components/checkout/usePromoCode";
+import { PROMO_TEXT, promoCodeMessage, promoNote, usePromoCode } from "@/components/checkout/usePromoCode";
 import WaitlistBlock from "@/components/waitlist/WaitlistBlock";
 import { checkoutErrorCode } from "@/lib/api/checkout-attempt";
 import { ApiError, isApiConfigured } from "@/lib/api/client";
@@ -248,11 +248,13 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
         : chosenReleases === 0
           ? `${ticket.name}: 0. No tickets chosen.`
           : `${ticket.name}: ${quantityWords(ticket, clamped)}. ${total}`;
-    const uncovered = promo !== null && chosenReleases > 0 && promoDiscountCents(fullPriceTypes, ticketTypes, next) <= 0;
+    const note = promo && promoNote(promo.code, fullPriceTypes, ticketTypes, next);
+    // What the checkout said about the code in use was about the tickets before.
+    if (promo) promoBox.basketChanged();
     announce(
       what +
         (reachedLimit ? ` ${limitFor(ticket, next).reason}` : "") +
-        (uncovered ? ` ${promoNotCovered(promo.code)}` : ""),
+        (note ? ` ${note}` : ""),
     );
   }
 
@@ -342,7 +344,8 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
     setError(null);
     const said = ["Promo code applied."];
     if (hasAnyTickets) {
-      if (promoDiscountCents(fullPriceTypes, priced, kept) <= 0) said.push(promoNotCovered(lookup.code));
+      const note = promoNote(lookup.code, fullPriceTypes, priced, kept);
+      if (note) said.push(note);
       if (kept !== quantities) said.push(FREE_TICKETS_LIMIT_TEXT);
       said.push(settledTotal(priced, kept));
     }
@@ -829,7 +832,7 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
         <PromoCodeField
           applied={promo?.code ?? null}
           box={promoBox}
-          covers={!hasAnyTickets || promoCode !== undefined}
+          note={promo && promoNote(promo.code, fullPriceTypes, ticketTypes, quantities)}
           busy={loading}
           onApply={() => void applyPromo()}
           onRemove={removePromo}

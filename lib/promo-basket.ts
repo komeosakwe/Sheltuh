@@ -27,6 +27,17 @@ export function promoDiscountCents(fullPrice: TicketType[], withPromo: TicketTyp
 }
 
 /**
+ * Whether the code makes some of the tickets chosen free while others still
+ * cost money: the server refuses those together (a free booking is confirmed
+ * by email, a paid one by paying). Tickets that are free anyway don't count.
+ */
+export function promoFreesOnlySome(fullPrice: TicketType[], withPromo: TicketType[], quantities: Quantities): boolean {
+  const chosen = withPromo.filter((t) => (quantities[t.id] ?? 0) > 0);
+  const madeFree = chosen.some((t) => t.priceCents === 0 && (fullPrice.find((full) => full.id === t.id)?.priceCents ?? 0) > 0);
+  return madeFree && chosen.some((t) => t.priceCents > 0);
+}
+
+/**
  * `quantities` with at most MAX_FREE_TICKETS_PER_ORDER free tickets in all (a
  * code can make paid ones free): the ones past it come off from the last
  * ticket type up. The same object when nothing has to change.

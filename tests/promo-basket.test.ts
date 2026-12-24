@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampFreeTickets, promoDiscountCents, withPromoPrices } from "@/lib/promo-basket";
+import { clampFreeTickets, promoDiscountCents, promoFreesOnlySome, withPromoPrices } from "@/lib/promo-basket";
 import type { TicketType } from "@/lib/types";
 
 const ticket = (id: string, priceCents: number): TicketType => ({
@@ -34,6 +34,19 @@ describe("promoDiscountCents", () => {
     expect(promoDiscountCents([GA, VIP], priced, { ga: 2, vip: 1 })).toBe(960);
     expect(promoDiscountCents([GA, VIP], priced, { vip: 1 })).toBe(0);
     expect(promoDiscountCents([GA, VIP], priced, {})).toBe(0);
+  });
+});
+
+describe("promoFreesOnlySome", () => {
+  const full = [GA, VIP, FREE];
+  const priced = withPromoPrices(full, { code: "GUESTLIST", prices: [{ ticketTypeId: "ga", priceCents: 0 }] });
+
+  it("is only for tickets the code made free, beside ones that still cost money", () => {
+    expect(promoFreesOnlySome(full, priced, { ga: 1, vip: 1 })).toBe(true);
+    expect(promoFreesOnlySome(full, priced, { ga: 1 })).toBe(false);
+    expect(promoFreesOnlySome(full, priced, { ga: 1, free: 1 })).toBe(false);
+    // Free anyway, with a paid one: that has always been fine.
+    expect(promoFreesOnlySome(full, priced, { free: 1, vip: 1 })).toBe(false);
   });
 });
 

@@ -12,6 +12,7 @@ import { isGroupTicket } from "@/lib/ticket-groups";
 import PromoField, { PromoFieldError } from "./PromoField";
 import {
   EMPTY_PROMO_DRAFT,
+  isFreeDraft,
   PROMO_FIELDS,
   promoErrorsFrom,
   readPromoDraft,
@@ -172,6 +173,10 @@ export default function PromoCodeForm({
             A paid ticket never goes below A$1.00.{" "}
             {percent ? "Only 100% off makes it free, up to 4 per booking." : "Only a 100% code makes tickets free."}
             {percent && tickets.some(isGroupTicket) && " A group ticket can’t be made free."}
+          </p>
+          {/* Always there, so it's read out when 100 is typed. */}
+          <p role="status" className="text-sm text-foreground empty:-mt-2">
+            {isFreeDraft(draft) && "Use a longer code and set a limit. Anyone who has this code gets in free."}
           </p>
         </div>
       </fieldset>

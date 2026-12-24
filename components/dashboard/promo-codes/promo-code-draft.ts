@@ -55,6 +55,9 @@ function wholeNumber(text: string, min: number, max: number): number | null {
   return value >= min && value <= max ? value : null;
 }
 
+/** "20" or "20%", from 1 to 100, or null. */
+const percentOf = (text: string) => wholeNumber(text.replace(/\s*%\s*$/, ""), 1, 100);
+
 /** "5", "7.5", "7.50", "$5", "A$5" in cents, or null: digits only, so no floating-point rounding. */
 export function dollarsToCents(text: string): number | null {
   const match = /^(?:a?\$\s*)?(\d{1,7})(?:\.(\d{1,2}))?$/i.exec(text.trim());
@@ -81,6 +84,9 @@ export function readLastDay(text: string, incomplete: boolean, today: string): {
   return text < today ? { error: "Choose today or later." } : { value: text };
 }
 
+/** 100% off: the code makes tickets free. */
+export const isFreeDraft = (draft: PromoDraft) => draft.kind === "percent" && percentOf(draft.amount) === 100;
+
 /** The draft as the API takes it, or what's wrong with it. */
 export function readPromoDraft(
   draft: PromoDraft,
@@ -90,7 +96,7 @@ export function readPromoDraft(
   const code = normalisePromoCode(draft.code);
   if (code === null) errors.code = `Use ${PROMO_CODE_MIN_LENGTH} to ${PROMO_CODE_MAX_LENGTH} letters and numbers.`;
 
-  const percentOff = draft.kind === "percent" ? wholeNumber(draft.amount.replace(/\s*%\s*$/, ""), 1, 100) : null;
+  const percentOff = draft.kind === "percent" ? percentOf(draft.amount) : null;
   const cents = draft.kind === "dollars" ? dollarsToCents(draft.amount) : null;
   const amountOffCents = cents !== null && cents >= 1 && cents <= MAX_PROMO_AMOUNT_OFF_CENTS ? cents : null;
   if (draft.kind === "percent" && percentOff === null) errors.amount = "Enter a whole number from 1 to 100.";

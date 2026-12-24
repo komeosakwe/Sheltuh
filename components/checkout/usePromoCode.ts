@@ -5,7 +5,10 @@ import { checkoutErrorCode } from "@/lib/api/checkout-attempt";
 import { ApiError } from "@/lib/api/client";
 import { lookUpPromoCode } from "@/lib/api/promo-codes";
 import type { PromoCodeLookup } from "@/lib/api/types";
+import { promoDiscountCents, promoFreesOnlySome } from "@/lib/promo-basket";
 import { peekPendingCheckout, releasePendingCheckout } from "@/lib/seating/pending-checkout";
+import type { Quantities } from "@/lib/ticket-limits";
+import type { TicketType } from "@/lib/types";
 
 /** What the box says when a code can't be used, or couldn't be checked. */
 export const PROMO_TEXT = {
@@ -15,12 +18,20 @@ export const PROMO_TEXT = {
   failed: "Couldn’t check the code. Try again.",
   notApplied: "Press Apply to use this code, or clear it.",
   removed: "This code can’t be used any more, so it’s been removed. Check the new total, then try again.",
+  freeOnTheirOwn: "This code makes some of these tickets free. Book the free tickets on their own.",
   /** After the server's own words, when the checkout can't take the code just now. */
   goWithout: "Or remove the code to book at full price.",
 } as const;
 
 /** "EARLY20 doesn’t cover the tickets you’ve chosen.": the code is fine, but takes nothing off this basket. */
 export const promoNotCovered = (code: string) => `${code} doesn’t cover the tickets you’ve chosen.`;
+
+/** What the code in use can't do for this selection, in words; null when nothing's wrong or nothing's chosen. */
+export function promoNote(code: string, fullPrice: TicketType[], withPromo: TicketType[], quantities: Quantities): string | null {
+  if (!withPromo.some((ticket) => (quantities[ticket.id] ?? 0) > 0)) return null;
+  if (promoDiscountCents(fullPrice, withPromo, quantities) <= 0) return promoNotCovered(code);
+  return promoFreesOnlySome(fullPrice, withPromo, quantities) ? PROMO_TEXT.freeOnTheirOwn : null;
+}
 
 /** What a checkout's refusal says about the code itself (`fieldErrors.promoCode`, or a `promo_code_…` error), if anything. */
 export function promoCodeMessage(err: unknown): string | null {
@@ -56,6 +67,8 @@ export interface PromoCodeBox {
    * words by it and the focus on Remove, the way to go on without it.
    */
   heldUp: (words: string) => void;
+  /** The tickets changed: what `heldUp` said was about the ones before. */
+  basketChanged: () => void;
   /**
    * Checkout was pressed: true if it must stop, as a code is typed but not
    * applied (said by the field, which gets the focus), or is still being
@@ -171,6 +184,10 @@ export function usePromoCode(event: { id: string; slug: string }): PromoCodeBox 
     pendingFocus.current = "remove";
   }
 
+  function basketChanged() {
+    setProblem(null);
+  }
+
   function stopsCheckout(): boolean {
     if (inFlight.current) {
       inputRef.current?.focus();
@@ -184,5 +201,5 @@ export function usePromoCode(event: { id: string; slug: string }): PromoCodeBox 
     return false;
   }
 
-  return { text, problem, checking, inputRef, removeRef, change, apply, removed, refused, heldUp, stopsCheckout };
+  return { text, problem, checking, inputRef, removeRef, change, apply, removed, refused, heldUp, basketChanged, stopsCheckout };
 }

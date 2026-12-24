@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef } from "react";
 import { Button } from "@/components/ui/Button";
 import { CheckIcon } from "./icons";
-import { promoNotCovered, type PromoCodeBox } from "./usePromoCode";
+import type { PromoCodeBox } from "./usePromoCode";
 
 /**
  * The ticket panel's promo code box, between the tickets and the order
@@ -12,13 +12,13 @@ import { promoNotCovered, type PromoCodeBox } from "./usePromoCode";
  * place (and why, if the checkout can't take the code just now). Its errors describe the field and are alerts; that a code was applied
  * or removed is said by the panel's own status, with the new total.
  *
- * `covers`: the code takes something off the tickets chosen (or none are
- * chosen yet). `busy`: a checkout is on its way, so the code can't change.
+ * `note`: what the code in use can't do for the tickets chosen (promoNote), or
+ * null. `busy`: a checkout is on its way, so the code can't change.
  */
 export default function PromoCodeField({
   applied,
   box,
-  covers,
+  note,
   busy,
   onApply,
   onRemove,
@@ -26,7 +26,7 @@ export default function PromoCodeField({
   /** The code in use, as the server writes it; null for none. */
   applied: string | null;
   box: PromoCodeBox;
-  covers: boolean;
+  note: string | null;
   busy: boolean;
   onApply: () => void;
   onRemove: () => void;
@@ -64,20 +64,21 @@ export default function PromoCodeField({
             aria-disabled={busy ? true : undefined}
             // The visible word starts the name (WCAG 2.5.3).
             aria-label={`Remove promo code ${applied}`}
-            aria-describedby={[problem ? problemId : null, covers ? null : noteId].filter(Boolean).join(" ") || undefined}
+            aria-describedby={problem ? problemId : note ? noteId : undefined}
             className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-end text-sm font-semibold text-foreground underline underline-offset-4 aria-disabled:cursor-not-allowed aria-disabled:text-muted"
           >
             Remove
           </button>
         </div>
+        {/* What the checkout said about the code comes before what's worked out here. */}
         {problem && (
           <p key={problem.n} ref={problemRef} id={problemId} role="alert" className="text-sm text-danger wrap-anywhere">
             {problem.text}
           </p>
         )}
-        {!covers && (
+        {!problem && note && (
           <p id={noteId} className="text-sm text-foreground wrap-anywhere">
-            {promoNotCovered(applied)}
+            {note}
           </p>
         )}
       </div>

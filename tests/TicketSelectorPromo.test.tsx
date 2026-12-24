@@ -220,6 +220,48 @@ describe("TicketSelector: a code that makes tickets free", () => {
   });
 });
 
+describe("TicketSelector: a code that makes only some of the tickets free", () => {
+  const GUESTLIST: PromoCodeLookup = { code: "GUESTLIST", prices: [{ ticketTypeId: "ga", priceCents: 0 }] };
+  const NOTE = "This code makes some of these tickets free. Book the free tickets on their own.";
+  const statusText = () => screen.getAllByRole("status").map((s) => s.textContent).join(" ");
+
+  it("says so as soon as the basket is like that, and stops once it isn't", async () => {
+    lookUpPromoCode.mockResolvedValue(GUESTLIST);
+    render(<TicketSelector event={eventWith(GA, VIP)} />);
+    addTicket("General admission");
+    addTicket("VIP");
+    await applyCode("guestlist");
+    const remove = screen.getByRole("button", { name: "Remove promo code GUESTLIST" });
+    expect(remove).toHaveAccessibleDescription(NOTE);
+    expect(statusText()).toContain(NOTE);
+    // The basket is kept: both tickets are still in it.
+    expect(checkout()).toHaveAccessibleDescription("Total A$64.10");
+    fireEvent.click(screen.getByRole("button", { name: "Decrease quantity for VIP" }));
+    expect(screen.queryByText(NOTE)).toBeNull();
+    addTicket("VIP");
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(statusText()).toContain(NOTE);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+  });
+
+  it("refused at checkout: the server's own words take its place until the tickets change", async () => {
+    const words = "Book the free tickets on their own.";
+    lookUpPromoCode.mockResolvedValue(GUESTLIST);
+    createCheckoutSession.mockRejectedValue(new ApiError(409, words, { promoCode: words }));
+    render(<TicketSelector event={eventWith(GA, VIP)} />);
+    addTicket("General admission");
+    addTicket("VIP");
+    await applyCode("guestlist");
+    typeName();
+    fireEvent.click(checkout());
+    expect(await screen.findByRole("alert")).toHaveTextContent(`${words} Or remove the code to book at full price.`);
+    expect(screen.queryByText(NOTE)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Decrease quantity for VIP" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove promo code GUESTLIST" })).toBeInTheDocument();
+  });
+});
+
 describe("TicketSelector: checkout with and without a code", () => {
   it("without one, calls the API exactly as before the box was there", async () => {
     createCheckoutSession.mockRejectedValue(new ApiError(409, "Those tickets just ran out."));

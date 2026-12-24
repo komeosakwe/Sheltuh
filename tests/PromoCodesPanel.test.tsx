@@ -272,6 +272,18 @@ describe("PromoCodesPanel: a new code", () => {
     );
   });
 
+  it("100% off: says to use a longer code and set a limit", async () => {
+    await open();
+    const hint = "Use a longer code and set a limit. Anyone who has this code gets in free.";
+    type("Percent off each ticket", "10");
+    expect(screen.queryByText(hint)).toBeNull();
+    type("Percent off each ticket", "100");
+    expect(said()).toContain(hint);
+    fireEvent.click(screen.getByRole("radio", { name: "Dollar amount" }));
+    type("Dollars off each ticket", "100");
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+
   it("only mentions group tickets when there are some, and offers no choice of one paid ticket", async () => {
     await open([], { ticketTypes: [paid("ga", "General admission", 2400)] });
     expect(screen.queryByText(/A group ticket can’t be made free/)).toBeNull();
