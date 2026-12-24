@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { adminListEvents, adminListOrganisers, adminSummary } from "@/lib/server/handlers/admin";
+import { adminGetTicketHolds, adminListEvents, adminListOrganisers, adminSummary } from "@/lib/server/handlers/admin";
 import { adminListEmailTemplates } from "@/lib/server/handlers/admin-email-templates";
 import { adminGetEvent } from "@/lib/server/handlers/admin-authoring";
 import {
@@ -100,6 +100,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "adminListEvents", handler: h(adminListEvents), as: asAdmin },
   { name: "adminGetEvent", handler: h(adminGetEvent), as: asAdmin, params: event },
   { name: "adminGetEventCuration", handler: h(adminGetEventCuration), as: asAdmin, params: event },
+  { name: "adminGetTicketHolds", handler: h(adminGetTicketHolds), as: asAdmin, params: event },
   { name: "adminListInvites", handler: h(adminListInvites), as: asAdmin },
   { name: "adminListOrganiserLinks", handler: h(adminListOrganiserLinks), as: asAdmin },
   { name: "adminListOrganisers", handler: h(adminListOrganisers), as: asAdmin },
