@@ -165,6 +165,8 @@ describe("Data API lock-out", () => {
       { table_name: "holder_message_stop_tokens", rls: true },
       { table_name: "holder_message_suppressions", rls: true },
       { table_name: "holder_messages", rls: true },
+      { table_name: "host_sale_email_opt_outs", rls: true },
+      { table_name: "host_sales", rls: true },
       { table_name: "member_username_changes", rls: true },
       { table_name: "member_usernames", rls: true },
       { table_name: "onboarding_emails", rls: true },
@@ -761,6 +763,29 @@ describe("Data API lock-out", () => {
   it("the dispute record and unpaid order clearing functions pin search_path and aren't client-executable", async () => {
     const names = ["clear_unpaid_order_details", "record_payment_dispute"];
     expect(await privateFunctions(names)).toEqual(locked(names));
+  });
+
+  it("the sale email functions pin search_path, aren't security definer or client-executable; their tables have no policies", async () => {
+    const names = [
+      "claim_host_sales",
+      "lease_host_sale_job",
+      "queue_host_sale_emails",
+      "record_host_sale",
+      "release_host_sale_email",
+      "set_host_sale_emails",
+      "start_host_sale_email",
+      "take_host_sale_allowance",
+    ];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const [policies] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_policy p where p.polrelid in ('private.host_sales'::regclass, 'private.host_sale_email_opt_outs'::regclass)`,
+    );
+    expect(policies.n).toBe(0);
   });
 
   it("the email outbox health function exists, pins search_path and isn't client-executable; cron_runs has no policies", async () => {

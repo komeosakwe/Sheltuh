@@ -376,6 +376,22 @@ select version, file, coalesce(applied, false) as applied
                    and pg_get_constraintdef(oid) like '%payment_dispute%')),
     ('20261226000100', 'unpaid_order_details',
       exists (select 1 from fn where proname = 'clear_unpaid_order_details')
-      and to_regclass('public.orders_unpaid_details_idx') is not null)
+      and to_regclass('public.orders_unpaid_details_idx') is not null),
+    ('20261227000000', 'host_sale_emails',
+      exists (select 1 from col where attrelid = to_regclass('private.email_outbox') and attname = 'host_sale_event_id')
+      and exists (select 1 from pg_constraint where conname = 'email_outbox_kind_check'
+                   and pg_get_constraintdef(oid) like '%host_sale%')
+      and to_regclass('private.email_outbox_host_sale_event_idx') is not null),
+    ('20261227000100', 'host_sales',
+      to_regclass('private.host_sales') is not null
+      and to_regclass('private.host_sale_email_opt_outs') is not null
+      and exists (select 1 from pg_trigger where tgname = 'orders_host_sale' and not tgisinternal)
+      and exists (select 1 from fn where proname = 'queue_host_sale_emails')
+      and exists (select 1 from fn where proname = 'lease_host_sale_job')
+      and exists (select 1 from fn where proname = 'claim_host_sales')
+      and exists (select 1 from fn where proname = 'take_host_sale_allowance')
+      and exists (select 1 from fn where proname = 'start_host_sale_email')
+      and exists (select 1 from fn where proname = 'release_host_sale_email')
+      and exists (select 1 from fn where proname = 'set_host_sale_emails'))
   ) as m(version, file, applied)
  order by version;
