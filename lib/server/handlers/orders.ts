@@ -3,7 +3,7 @@ import { calculateBookingFeeCents, calculateOrderSummary } from "@/lib/fees";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import { PG_CHECK_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
 import type { Deps } from "../deps";
-import { queueNotReservedEmail, sendOpsAlertsSoon, sendOrderEmailsSoon, sendTicketEmailSoon, sendWaitlistEmailsSoon } from "../email-outbox";
+import { queueNotReservedEmail, sendOpsAlertsSoon, sendOrderEmailsSoon, sendWaitlistEmailsSoon } from "../email-outbox";
 import { MAX_SEATS_PER_ORDER } from "@/lib/seating/template";
 import { remainingShownAtMost } from "@/lib/api/public-events";
 import { CHECKOUT_PAY_MINUTES, SEAT_HOLD } from "@/lib/api/types";
