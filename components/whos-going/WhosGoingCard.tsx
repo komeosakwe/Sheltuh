@@ -21,12 +21,10 @@ function canOptIn(data: GoingData): boolean {
 }
 
 /**
- * The Who's going row under the organiser (the owner's event mock): a cream panel with up to five rounded
- * square faces (as the app draws them, owner 21 Dec 2026), "{N} going", "Ticket holders opt in", and one
- * secondary button to the Who's Going panel further
- * down (#whos-going), where the existing opt-in is. "I'm going" for a signed-in ticket holder who can add
- * themselves and hasn't (`me.eligible`, not going), which focuses the opt-in control itself; "See who's
- * going" signed out (the panel's sign-in), "View attendees" for everyone else.
+ * The Who's going row under the facts: up to five rounded square faces (as the app draws them, owner 21 Dec
+ * 2026) and "{N} going", nothing else: a plain row on the page, no panel, fill or link (owner, 24 Dec 2026). The
+ * names are in the Who's Going panel further down (#whos-going). The one action is "I'm going", for a signed-in
+ * ticket holder who can add themselves and hasn't (`me.eligible`, not going): it focuses the panel's opt-in control.
  *
  * Only what WhosGoingProvider already holds, so nothing is invented: the count is the API's thresholded
  * one (none under three), and the faces are the names this viewer was already sent (signed-in members;
@@ -49,7 +47,7 @@ export default function WhosGoingCard({
   filler?: GoingFiller;
   className?: string;
 }) {
-  const { mode, event, state, getToken } = useWhosGoing();
+  const { mode, state, getToken } = useWhosGoing();
   const labelId = useId();
   const kindId = useId();
   if (state.status !== "ready") return null;
@@ -65,18 +63,13 @@ export default function WhosGoingCard({
   // The faces are hidden from screen readers; with no count beside them, say who they are: after "You’re going",
   // the others ("Also going: …"); otherwise everyone ("Going: …"). Nothing with only the viewer's own square.
   const facesLine = you ? othersGoingSummary(attendees) : facesSummary(attendees);
-  // The rules' Secondary button M (48px at every width, Round 2). Content-wide beside the words; the whole width
-  // once it wraps under them (the words take the row's free space first).
-  const action = buttonClass("outline", "md", "grow");
-  // Signed out, the panel's way in is signing in to see the names; signed in (or the demo's samples), the list itself.
-  const viewLabel = data.viewer.kind === "signed-out" && mode === "live" ? "See who’s going" : "View attendees";
 
   return (
     <section
       // What it is, then its visible first line ("Who’s going: 42 going"); "Who’s going?" alone says both.
       aria-labelledby={countShown || youName !== undefined ? `${kindId} ${labelId}` : labelId}
       data-whos-going-card=""
-      className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card bg-hover p-4 ${className}`.trim()}
+      className={`flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 ${className}`.trim()}
     >
       <span id={kindId} className="sr-only">
         Who&rsquo;s going:
@@ -87,20 +80,19 @@ export default function WhosGoingCard({
           youName={youName}
           getToken={mode === "live" ? getToken : undefined}
           max={FACES_MAX}
-          look="row"
         />
         <GoingFillerTiles
           filler={filler}
           source={source}
           from={faces}
           size="row"
-          ring="ring-2 ring-hover"
+          ring="ring-2 ring-background"
           // The viewer's orange square is the last face (they're first, with nobody after them): the filler starts
           // on another colour.
           afterYou={you && faces === 1}
         />
       </span>
-      <div className="min-w-0 grow-999 basis-40">
+      <div className="grow-999">
         {countShown ? (
           <p data-going-count="" className="body-m font-semibold tabular-nums">
             <span id={labelId}>
@@ -115,16 +107,12 @@ export default function WhosGoingCard({
             {facesLine && <span className="sr-only"> {facesLine}</span>}
           </p>
         )}
-        <p className="body-s text-muted">Ticket holders opt in</p>
       </div>
-      {optIn ? (
+      {optIn && (
         // Straight to the opt-in itself (Show me as going, or Add yourself) in the panel further down.
-        <a href="#whos-going" onClick={focusOptIn} className={action}>
+        // Beside the words; on the narrowest phones with a full row of faces, under them at the whole width.
+        <a href="#whos-going" onClick={focusOptIn} className={buttonClass("outline", "md", "grow")}>
           I&rsquo;m going
-        </a>
-      ) : (
-        <a href="#whos-going" aria-label={`${viewLabel} for ${event.title}`} className={action}>
-          {viewLabel}
         </a>
       )}
     </section>
