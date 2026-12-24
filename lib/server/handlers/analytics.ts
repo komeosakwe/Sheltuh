@@ -35,6 +35,7 @@ import { csvResponse } from "../csv";
 import type { Db } from "../db";
 import type { Deps } from "../deps";
 import { okPrivate } from "../http";
+import { takeReportTurn } from "../report-limit";
 import type { Handler } from "../route";
 import type { EventRecord, TicketingMode } from "../types";
 import { eventAttendance } from "./check-ins";
@@ -125,7 +126,8 @@ export async function viewsTrackedSince(db: Db): Promise<string | null> {
 
 async function requireOrganiserCaller(req: Request, deps: Deps) {
   const caller = await requireCaller(req, deps.verifyAccessToken);
-  return requireApprovedOrganiser(deps.db, caller);
+  const { organiserId } = await requireApprovedOrganiser(deps.db, caller);
+  return { organiserId, userId: caller.userId };
 }
 
 // ---------------------------------------------------------------------------
@@ -354,6 +356,7 @@ async function buildEventAnalytics(db: Db, event: EventRecord, qs: URLSearchPara
 async function eventAnalyticsFor(req: Request, eventId: string, deps: Deps) {
   const organiser = await requireOrganiserCaller(req, deps);
   const event = await requireOwnEvent(deps.db, organiser.organiserId, eventId);
+  await takeReportTurn(deps, organiser.userId, "analytics");
   return buildEventAnalytics(deps.db, event, new URL(req.url).searchParams);
 }
 
@@ -596,6 +599,7 @@ async function buildOverview(db: Db, organiserId: string, qs: URLSearchParams): 
 
 async function overviewFor(req: Request, deps: Deps) {
   const organiser = await requireOrganiserCaller(req, deps);
+  await takeReportTurn(deps, organiser.userId, "analytics");
   return buildOverview(deps.db, organiser.organiserId, new URL(req.url).searchParams);
 }
 

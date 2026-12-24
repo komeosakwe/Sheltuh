@@ -2,12 +2,18 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { EventComparison, EventInsights } from "@/lib/api/types";
 import { calculateBookingFeeCents } from "@/lib/fees";
 import { getEventAnalytics } from "@/lib/server/handlers/analytics";
+import { adminUpdateEvent } from "@/lib/server/handlers/admin-authoring";
+import { checkInTicket, undoCheckIn } from "@/lib/server/handlers/check-ins";
 import { adminGiveFreePro } from "@/lib/server/handlers/host-plan";
 import { compareEvents, getEventInsights } from "@/lib/server/handlers/insights";
+import { createCheckout, stripeWebhook } from "@/lib/server/handlers/orders";
+import { setTicketLock } from "@/lib/server/handlers/ticket-lock";
+import { REPORT_LIMITS } from "@/lib/server/report-limit";
 import { generateTicketCode } from "@/lib/server/ticket-issuance";
 import type { EventRecord } from "@/lib/server/types";
-import { TestApi } from "./helpers/api";
-import { approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { embeddedSession, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
+import { approvedOrganiser, draftEvent, eventInput, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
 /**
@@ -53,19 +59,17 @@ async function givePro(to: Host) {
   expect(res.status).toBe(200);
 }
 
-/** A published event moved to start at `startsAt` for 4 hours, first live at `publishedAt`. */
+/** A published event moved to start at `startsAt` for 4 hours, first live at `publishedAt` (60 days before it, unless given). */
 async function eventAt(startsAt: number, options: { publishedAt?: number; title?: string; timeZone?: string; tickets?: unknown[]; owner?: Host } = {}) {
   const event = await publishedEvent(api, options.owner ?? host, admin, { title: options.title ?? "Test event", ticketTypes: options.tickets ?? TICKETS });
   await api.db.query(
     `update public.events set starts_at = to_timestamp($2::float8), ends_at = to_timestamp($3::float8), state = $4, time_zone = $5 where id = $1`,
     [event.eventId, startsAt / 1000, (startsAt + 4 * HOUR) / 1000, options.timeZone ? "WA" : "VIC", options.timeZone ?? "Australia/Melbourne"],
   );
-  if (options.publishedAt) {
-    await api.db.query(`update public.event_moderation_log set created_at = to_timestamp($2::float8) where event_id = $1 and action = 'approved'`, [
-      event.eventId,
-      options.publishedAt / 1000,
-    ]);
-  }
+  await api.db.query(`update public.event_moderation_log set created_at = to_timestamp($2::float8) where event_id = $1 and action = 'approved'`, [
+    event.eventId,
+    (options.publishedAt ?? startsAt - 60 * DAY) / 1000,
+  ]);
   return event;
 }
 
@@ -221,6 +225,55 @@ describe("sales pace", () => {
     expect(live.earlierEvents[0].atThisPoint).toBe(8);
   });
 
+  it("has no number for one that wasn't live yet that far ahead, and leaves it out of what's usual", async () => {
+    const event = await eventAt(Date.now() + 30 * DAY);
+    const add = async (i: number, soFar: number, publishedDaysBefore?: number) => {
+      const start = Date.now() - (i + 2) * 10 * DAY;
+      const e = await eventAt(start, { title: `Past ${i}`, publishedAt: publishedDaysBefore && start - publishedDaysBefore * DAY });
+      if (soFar) await sell(e, { at: start - 40 * DAY, quantity: soFar });
+      await sell(e, { at: start - 5 * DAY, quantity: 40 });
+    };
+    await add(0, 0, 14);
+    await add(1, 10);
+    // Live then, and really had sold none.
+    await add(2, 0);
+    const two = (await insights(event)).salesPace;
+    expect(two.earlierEvents.map((e) => [e.title, e.ticketsSold, e.atThisPoint])).toEqual([["Past 0", 40, null], ["Past 1", 50, 10], ["Past 2", 40, 0]]);
+    expect(two.usual).toBeNull();
+    await add(3, 20);
+    expect((await insights(event)).salesPace.usual).toEqual({ events: 3, lowest: 0, median: 10, highest: 20 });
+
+    // Once this one has started it's about final numbers, which every one of them has.
+    await api.db.query(`update public.events set starts_at = now() - interval '1 minute' where id = $1`, [event.eventId]);
+    expect((await insights(event)).salesPace.usual).toEqual({ events: 4, lowest: 40, median: 45, highest: 60 });
+  }, 60_000);
+
+  it("goes by the time that passes, also when the clocks changed on the way", async () => {
+    // 8 pm on 6 October 2026 in Melbourne, two days after daylight saving began: 5 days before is 7 pm by the clock.
+    const start = Date.parse("2026-10-06T09:00:00Z");
+    const past = await eventAt(start);
+    await sell(past, { at: start - 5 * DAY - 60_000, quantity: 2 });
+    await sell(past, { at: start - 5 * DAY + 60_000, quantity: 3 });
+    const { salesPace } = await insights(await eventAt(Date.now() + 5 * DAY));
+    expect(salesPace.earlierEvents[0]).toMatchObject({ atThisPoint: 2, points: [{ daysBefore: 5, tickets: 5, total: 5 }] });
+  });
+
+  it("takes each date of the same show as its own event", async () => {
+    const show = "Night Market";
+    const first = await eventAt(Date.now() - 7 * DAY, { title: show });
+    const second = await eventAt(Date.now() + DAY, { title: show });
+    const third = await eventAt(Date.now() + 8 * DAY, { title: show });
+    await sell(first, { at: Date.now() - 20 * DAY, quantity: 3 });
+    await sell(second, { at: Date.now() - DAY, quantity: 5 });
+    await sell(third, { at: Date.now() - DAY, quantity: 7 });
+    const { salesPace, salesTimes } = await insights(third);
+    expect([salesPace.ticketsSold, salesPace.capacity, salesTimes.ticketsSold]).toEqual([7, 140, 7]);
+    // The date before it isn't over yet.
+    expect(salesPace.earlierEvents.map((e) => [e.eventId, e.ticketsSold])).toEqual([[first.eventId, 3]]);
+    const { events } = (await compare([first.eventId, second.eventId, third.eventId])).body as EventComparison;
+    expect(events.map((e) => [e.event.eventId, e.totals.ticketsSold])).toEqual([[first.eventId, 3], [second.eventId, 5], [third.eventId, 7]]);
+  });
+
   it("leaves out other hosts' events, ones not over, taken down, without sales or later", async () => {
     const start = Date.now() + 10 * DAY;
     const event = await eventAt(start);
@@ -289,7 +342,32 @@ describe("when tickets sell", () => {
 describe("arrivals", () => {
   const start = Date.parse("2026-11-14T08:00:00Z");
 
-  it("counts people by quarter hour, without undone check-ins or refunded orders", async () => {
+  it("counts a ticket once, when it was last let in: scanned, undone and scanned again at the door", async () => {
+    const event = await eventAt(Date.now() + HOUR);
+    const orders = [await sell(event, { at: Date.now() - DAY }), await sell(event, { at: Date.now() - DAY })];
+    const tickets = await api.db.query<{ code: string }>(`select code from public.tickets where order_id = any($1::text[])`, [orders]);
+    const params = { eventId: event.eventId };
+    const scan = async (code: string) => {
+      const res = await api.call(checkInTicket, { token: host.token, params, body: { code, requestId: crypto.randomUUID() } });
+      expect([res.status, res.body]).toEqual([200, expect.objectContaining({ checkInId: expect.any(String) })]);
+      return res.body.checkInId as string;
+    };
+    const undo = async (checkInId: string) =>
+      expect((await api.call(undoCheckIn, { token: host.token, params: { ...params, checkInId }, body: { reason: "Wrong ticket" } })).status).toBe(200);
+    const people = (a: EventInsights["arrivals"]) => [a.checkedIn, a.buckets.reduce((sum, b) => sum + b.people, 0)];
+
+    const first = await scan(tickets[0].code);
+    await scan(tickets[1].code);
+    expect(people((await insights(event)).arrivals)).toEqual([2, 2]);
+    await undo(first);
+    expect(people((await insights(event)).arrivals)).toEqual([1, 1]);
+    await scan(tickets[0].code);
+    const { arrivals } = await insights(event);
+    expect(people(arrivals)).toEqual([2, 2]);
+    for (const { at } of arrivals.buckets) expect(Date.parse(at) % (15 * 60_000)).toBe(0);
+  });
+
+  it("counts people by quarter hour, without refunded orders", async () => {
     const event = await eventAt(start);
     await sell(event, { at: start - DAY, quantity: 4, scannedAt: [start, start + 14 * 60_000, start + 15 * 60_000] });
     const refunded = await sell(event, { at: start - DAY, scannedAt: [start] });
@@ -402,6 +480,129 @@ describe("ticket releases", () => {
     expect(ga).toMatchObject({ onSale: "unknown", onSaleFrom: null });
   });
 
+  const lock = async (event: EventRecord, opensAfterPrevious: boolean, when: number) => {
+    const params = { eventId: event.eventId, ticketTypeId: "ga" };
+    expect((await api.call(setTicketLock, { token: host.token, params, body: { opensAfterPrevious }, method: "PUT" })).status).toBe(200);
+    await logged(event, when);
+  };
+  /** The newest edit, as made at `when`. */
+  const logged = (event: EventRecord, when: number) =>
+    api.db.query(
+      `update public.event_moderation_log set created_at = to_timestamp($2::float8)
+        where id = (select max(id) from public.event_moderation_log where event_id = $1 and action = 'edited')`,
+      [event.eventId, when / 1000],
+    );
+  const adminEdit = async (event: EventRecord, ticketTypes: unknown[]) => {
+    const [{ updated_at, starts_at, ends_at }] = await api.db.query<{ updated_at: Date; starts_at: Date; ends_at: Date }>(
+      `select updated_at, starts_at, ends_at from public.events where id = $1`,
+      [event.eventId],
+    );
+    const res = await api.call(adminUpdateEvent, {
+      token: admin.token,
+      params: { eventId: event.eventId },
+      method: "PATCH",
+      body: {
+        ...eventInput({ title: "Test event", ticketTypes }),
+        startsAt: event.startsAt,
+        endsAt: event.endsAt,
+        ticketingMode: "sheltuh",
+        expectedUpdatedAt: new Date(updated_at).toISOString(),
+      },
+    });
+    expect([res.status, res.body.fieldErrors]).toEqual([200, undefined]);
+    await api.db.query(`update public.events set starts_at = $2, ends_at = $3 where id = $1`, [event.eventId, starts_at, ends_at]);
+  };
+  const WAITING = [TICKETS[0], { ...TICKETS[1], opensAfterPrevious: true }];
+  const general = async (event: EventRecord) => {
+    const { onSale, onSaleFrom, waitingFor } = (await insights(event)).releases.find((r) => r.ticketTypeId === "ga")!;
+    return [onSale, onSaleFrom, waitingFor];
+  };
+
+  it("one its host opened early is on sale from then, unless the one above had sold out first", async () => {
+    const event = await eventAt(Date.now() + 10 * DAY, { publishedAt: published, tickets: WAITING });
+    const opened = published + 5 * DAY;
+    await lock(event, false, opened);
+    expect(await general(event)).toEqual(["opened_by_host", iso(opened), null]);
+    // Made to wait again, it's shut; opened again, it first went on sale when it did.
+    await lock(event, true, opened + DAY);
+    expect(await general(event)).toEqual(["waiting", null, "Early bird"]);
+    await lock(event, false, opened + 2 * DAY);
+    expect(await general(event)).toEqual(["opened_by_host", iso(opened), null]);
+
+    const out = published + 3 * DAY;
+    await sell(event, { type: "early", at: out - 60_000, quantity: 40 });
+    await soldOut(event, "early", out);
+    expect(await general(event)).toEqual(["after_previous", iso(out), null]);
+    // Sold out at a time nobody recorded: maybe before, maybe after.
+    await soldOut(event, "early", published + 9 * DAY);
+    expect(await general(event)).toEqual(["unknown", null, null]);
+  });
+
+  it("one opened early in an admin's edit is on sale from then", async () => {
+    const event = await eventAt(Date.now() + 10 * DAY, { publishedAt: published, tickets: WAITING });
+    await adminEdit(event, TICKETS.map((t) => ({ ...t, opensAfterPrevious: false })));
+    await logged(event, published + 2 * DAY);
+    expect(await general(event)).toEqual(["opened_by_host", iso(published + 2 * DAY), null]);
+  });
+
+  it("one made to wait after it was on sale was on sale from the start", async () => {
+    const event = await eventAt(Date.now() + 10 * DAY, { publishedAt: published });
+    await sell(event, { at: published + HOUR });
+    await lock(event, true, published + DAY);
+    expect(await general(event)).toEqual(["waiting", null, "Early bird"]);
+    await sell(event, { type: "early", at: published + 3 * DAY, quantity: 40 });
+    await soldOut(event, "early", published + 3 * DAY + 60_000);
+    expect(await general(event)).toEqual(["from_publish", iso(published), null]);
+  });
+
+  it("doesn't guess when the order of tickets changed, or a change wasn't logged", async () => {
+    const third = { id: "last", name: "Last", priceCents: 4000, feePolicy: "buyer-pays", quantityAvailable: 5 };
+    const event = await eventAt(Date.now() + 10 * DAY, { publishedAt: published, tickets: [TICKETS[0], third, WAITING[1]] });
+    // It waited for "Last" at first; now for "Early bird", which sold out.
+    await adminEdit(event, [TICKETS[0], WAITING[1], third]);
+    await logged(event, published + 5 * DAY);
+    await sell(event, { type: "early", at: published + 3 * DAY, quantity: 40 });
+    await soldOut(event, "early", published + 3 * DAY + 60_000);
+    expect(await general(event)).toEqual(["unknown", null, null]);
+
+    const other = await eventAt(Date.now() + 10 * DAY, { publishedAt: published, tickets: WAITING });
+    await lock(other, false, published + 5 * DAY);
+    await api.db.query(`update public.ticket_types set opens_after_previous = true where event_id = $1 and id = 'ga'`, [other.eventId]);
+    await soldOut(other, "early", published + 6 * DAY);
+    expect(await general(other)).toEqual(["unknown", null, null]);
+  });
+
+  it("after an event was taken down and published again, only a sale before that shows it was on sale", async () => {
+    const event = await eventAt(Date.now() + 10 * DAY, { publishedAt: published });
+    await sell(event, { type: "early", at: published + HOUR });
+    await api.db.query(
+      `insert into public.event_moderation_log (event_id, action, actor_id, created_at)
+       values ($1, 'unpublished', $2, to_timestamp($3::float8)), ($1, 'approved', $2, to_timestamp($4::float8))`,
+      [event.eventId, admin.userId, (published + 2 * DAY) / 1000, (published + 3 * DAY) / 1000],
+    );
+    expect((await insights(event)).releases.map((r) => [r.onSale, r.onSaleFrom])).toEqual([
+      ["from_publish", iso(published)],
+      ["unknown", null],
+    ]);
+  });
+
+  it("one an admin cut to what had sold, sold out then, long after its last order", async () => {
+    const event = await eventAt(Date.now() + 10 * DAY, { publishedAt: published, tickets: WAITING });
+    await sell(event, { type: "early", at: published + HOUR, quantity: 10 });
+    await api.db.query(`update public.ticket_types set quantity_sold = 10 where event_id = $1 and id = 'early'`, [event.eventId]);
+    const before = Date.now() - 60_000;
+    await adminEdit(event, [{ ...TICKETS[0], quantityAvailable: 10 }, WAITING[1]]);
+    const [early, ga] = (await insights(event)).releases;
+    expect(early).toMatchObject({ soldOut: true, everSoldOut: true, soldOutAt: expect.any(String) });
+    expect(Date.parse(early.soldOutAt!)).toBeGreaterThan(before);
+    expect(ga).toMatchObject({ onSale: "after_previous", onSaleFrom: early.soldOutAt });
+  });
+
+  it("a draft's waiting ticket isn't published, rather than waiting", async () => {
+    const draft = await draftEvent(api, host, { ticketTypes: WAITING });
+    expect((await insights(draft)).releases.map((r) => [r.onSale, r.waitingFor])).toEqual([["not_published", null], ["not_published", null]]);
+  });
+
   it("one added to a live event is on sale from then, and a draft's not at all", async () => {
     const event = await eventAt(Date.now() + 10 * DAY, { publishedAt: published });
     const added = published + 6 * DAY;
@@ -413,6 +614,89 @@ describe("ticket releases", () => {
     expect((await insights(event)).releases.map((r) => r.onSaleFrom)).toEqual([iso(published), iso(added)]);
     const draft = await draftEvent(api, host);
     expect((await insights(draft)).releases[0]).toMatchObject({ onSale: "not_published", onSaleFrom: null, ticketsSold: 0, firstSaleAt: null });
+  });
+});
+
+describe("a seated event", () => {
+  it("is reported on like any other: people, seats on the map as capacity, and arrivals", async () => {
+    const { event, map } = await seatedEvent(api, host, admin);
+    api.stripe.checkout.sessions.create.mockResolvedValueOnce(embeddedSession("cs_seated"));
+    const res = await api.call(createCheckout, {
+      params: { eventId: event.eventId },
+      body: { seats: { mapVersion: map.version, seatIds: ["A1", "A2", "B1"] } },
+    });
+    expect(res.status).toBe(201);
+    const orderId = api.stripe.checkout.sessions.create.mock.lastCall![0].client_reference_id as string;
+    const session = {
+      id: "cs_seated",
+      object: "checkout.session",
+      client_reference_id: orderId,
+      ...(await sessionAmount(api.db, orderId)),
+      payment_status: "paid",
+      payment_intent: "pi_seated",
+      customer_details: { email: "buyer@example.com" },
+    };
+    expect((await api.send(stripeWebhook, stripeWebhookRequest({ type: "checkout.session.completed", data: { object: session } }))).status).toBe(200);
+    await api.db.query(`update public.tickets set checked_in_at = now() where order_id = $1 and ticket_type_id = 'prem'`, [orderId]);
+
+    const report = await insights(event);
+    // 4 premium and 5 standard seats (one is blocked), and 10 standing.
+    expect(report.salesPace).toMatchObject({ ticketsSold: 3, capacity: 19 });
+    expect(report.salesTimes).toMatchObject({ orders: 1, ticketsSold: 3 });
+    expect(report.arrivals).toMatchObject({ checkedIn: 2, ticketsSold: 3 });
+    expect(report.releases.map((r) => [r.ticketTypeId, r.quantityAvailable, r.ticketsSold, r.onSale, r.soldOut])).toEqual([
+      ["prem", 4, 2, "from_publish", false],
+      ["std", 5, 1, "from_publish", false],
+      ["ga", 10, 0, "from_publish", false],
+    ]);
+  });
+});
+
+describe("how often", () => {
+  it("one account's reports share a limit, taken after every other refusal; another account has its own", async () => {
+    const other = await approvedOrganiser(api, admin);
+    await givePro(other);
+    const events = [await publishedEvent(api, host, admin), await publishedEvent(api, host, admin)];
+    const theirs = await publishedEvent(api, other, admin);
+    for (let i = 0; i < 3; i += 1) await read(theirs);
+    await compare([]);
+    const hits = () => api.db.query<{ user_id: string; hits: number }>(`select user_id, hits from private.rate_limits where bucket = 'insights'`);
+    expect(await hits()).toEqual([]);
+    expect((await read(events[0])).status).toBe(200);
+    expect((await compare(events.map((e) => e.eventId))).status).toBe(200);
+    expect(await hits()).toEqual([{ user_id: host.userId, hits: 2 }]);
+
+    await api.db.query(`update private.rate_limits set hits = $1 where bucket = 'insights'`, [REPORT_LIMITS.insights.hits]);
+    for (const res of [await read(events[0]), await compare(events.map((e) => e.eventId))]) {
+      expect([res.status, res.body.code, res.headers.get("retry-after")]).toEqual([429, "rate_limited", "60"]);
+    }
+    expect((await read(theirs, other.token)).status).toBe(200);
+    // The free analytics have their own, wider one.
+    const analytics = () => api.call(getEventAnalytics, { token: host.token, params: { eventId: events[0].eventId } });
+    expect((await analytics()).status).toBe(200);
+    await api.db.query(`update private.rate_limits set hits = $1 where bucket = 'analytics'`, [REPORT_LIMITS.analytics.hits]);
+    const refused = await analytics();
+    expect([refused.status, refused.headers.get("retry-after")]).toEqual([429, "60"]);
+  });
+
+  it("a report runs two queries at a time at most, so it never holds every connection", async () => {
+    const events = [await publishedEvent(api, host, admin), await publishedEvent(api, host, admin)];
+    const { db } = api;
+    let [running, most] = [0, 0];
+    const counting = new TestApi({
+      query: async (text, params, options) => {
+        most = Math.max(most, (running += 1));
+        try {
+          return await db.query(text, params, options);
+        } finally {
+          running -= 1;
+        }
+      },
+    });
+    const token = counting.tokenFor({ userId: host.userId, email: "host@example.com", emailVerified: true, isAdmin: false });
+    expect((await counting.call(getEventInsights, { token, params: { eventId: events[0].eventId } })).status).toBe(200);
+    expect((await counting.call(compareEvents, { token, query: { events: events.map((e) => e.eventId).join(",") } })).status).toBe(200);
+    expect(most).toBe(2);
   });
 });
 

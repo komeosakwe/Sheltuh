@@ -16,7 +16,9 @@ export async function getMyPlan(getToken: GetToken) {
 /**
  * Pro's reports on one of the caller's own events. ApiError 402
  * `pro_required` (body.code) without Pro; 403 not an approved organiser; 404
- * not their event; 409 `external_ticketing` when its tickets are sold elsewhere.
+ * not their event; 409 `external_ticketing` when its tickets are sold
+ * elsewhere; 429 `rate_limited` with Retry-After (60 reports a minute per
+ * account, both kinds together).
  */
 export async function getEventInsights(eventId: string, getToken: GetToken) {
   const token = await getToken();

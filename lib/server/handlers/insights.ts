@@ -15,11 +15,12 @@ import { wallClockParts, PLATFORM_TIME_ZONE, type AustralianTimeZone } from "@/l
 import { melbourneDateOf, rangeLength } from "../analytics-range";
 import { totals, viewsComplete, type OrderSums, NO_ORDERS } from "../analytics-report";
 import { requireCaller } from "../auth";
-import type { Db } from "../db";
+import { concurrencyLimit, type Db } from "../db";
 import type { Deps } from "../deps";
 import { requirePro } from "../host-plan";
 import { HttpError, okPrivate } from "../http";
 import { isUuid } from "../pagination";
+import { takeReportTurn } from "../report-limit";
 import type { Handler } from "../route";
 import type { EventRecord } from "../types";
 import { fail } from "../validation";
@@ -62,13 +63,31 @@ const CAPACITY = `(select coalesce(sum(tt.quantity_available), 0) from public.ti
 
 const EVENT_NOT_FOUND = "Event not found.";
 
-/** The caller's own events, in the order asked (`askedFor`), for a caller with Pro. Theirs or not is settled before Pro is. */
-async function proEvents(req: Request, deps: Deps, askedFor: () => string[]): Promise<{ events: EventRecord[]; organiserId: string }> {
+/** The database for one report: two of its queries at a time, so a report never holds every connection there is (POOL_MAX, ../db.ts). */
+function oneReport(db: Db): Db {
+  const limit = concurrencyLimit(2);
+  return { query: (text, params, options) => limit(() => db.query(text, params, options)) };
+}
+
+interface ProReport {
+  events: EventRecord[];
+  organiserId: string;
+  /** For the report's own queries (oneReport). */
+  db: Db;
+}
+
+/**
+ * The caller's own events, in the order asked (`askedFor`), for a caller with
+ * Pro. Theirs or not is settled before Pro is. Takes one report from their
+ * allowance last, so a refusal costs nothing.
+ */
+async function proReport(req: Request, deps: Deps, askedFor: () => string[]): Promise<ProReport> {
+  const db = oneReport(deps.db);
   const caller = await requireCaller(req, deps.verifyAccessToken);
   const { organiserId } = await requireApprovedOrganiser(deps.db, caller);
   const events = await Promise.all(
     askedFor().map(async (eventId) => {
-      const event = await findEventById(deps.db, eventId, { log: false });
+      const event = await findEventById(db, eventId, { log: false });
       if (!event || event.organiserId !== organiserId) throw new HttpError(404, EVENT_NOT_FOUND);
       return event;
     }),
@@ -80,7 +99,8 @@ async function proEvents(req: Request, deps: Deps, askedFor: () => string[]): Pr
       code: "external_ticketing",
     });
   }
-  return { events, organiserId };
+  await takeReportTurn(deps, caller.userId, "insights");
+  return { events, organiserId, db };
 }
 
 // ---------------------------------------------------------------------------
@@ -104,7 +124,7 @@ function median(sorted: number[]): number {
 function usualPace(earlier: PaceEvent[]): SalesPace["usual"] {
   const counted = earlier
     .filter((e) => e.ticketsSold >= INSIGHT_MINIMUMS.earlierTickets)
-    .map((e) => e.atThisPoint)
+    .flatMap((e) => (e.atThisPoint === null ? [] : [e.atThisPoint]))
     .sort((a, b) => a - b);
   if (counted.length < INSIGHT_MINIMUMS.earlierEvents) return null;
   return { events: counted.length, lowest: counted[0], median: median(counted), highest: counted[counted.length - 1] };
@@ -112,8 +132,15 @@ function usualPace(earlier: PaceEvent[]): SalesPace["usual"] {
 
 async function salesPace(db: Db, event: EventRecord, organiserId: string, now: Date): Promise<SalesPace> {
   // This one, and the organiser's own before it that had a sale.
-  const chosen = await db.query<{ id: string; title: string; starts_at: Date | string; time_zone: AustralianTimeZone; capacity: unknown }>(
-    `select e.id, e.title, e.starts_at, e.time_zone, ${CAPACITY} as capacity
+  const chosen = await db.query<{
+    id: string;
+    title: string;
+    starts_at: Date | string;
+    time_zone: AustralianTimeZone;
+    capacity: unknown;
+    published_at: Date | string | null;
+  }>(
+    `select e.id, e.title, e.starts_at, e.time_zone, ${CAPACITY} as capacity, ${FIRST_PUBLISHED} as published_at
        from public.events e
       where e.id = any(array_append(array(
                      select p.id from public.events p
@@ -125,6 +152,7 @@ async function salesPace(db: Db, event: EventRecord, organiserId: string, now: D
     [organiserId, event.eventId, event.startsAt],
   );
   const started = Date.parse(event.startsAt) <= now.getTime();
+  // Time that passes, not days on the calendar: a clock change on the way doesn't move the point.
   const secondsToGo = Math.max(0, (Date.parse(event.startsAt) - now.getTime()) / 1000);
   const days = await db.query<{ event_id: string; days_before: number; tickets: unknown; at_point: unknown }>(
     `select o.event_id,
@@ -141,13 +169,16 @@ async function salesPace(db: Db, event: EventRecord, organiserId: string, now: D
   const paces = chosen.map((e): PaceEvent => {
     const rows = days.filter((day) => day.event_id === e.id);
     const ticketsSold = rows.reduce((sum, day) => sum + n(day.tickets), 0);
+    const thisPoint = new Date(e.starts_at).getTime() - secondsToGo * 1000;
+    // Not live yet that far ahead: it hadn't sold none, it couldn't sell.
+    const live = e.published_at !== null && new Date(e.published_at).getTime() <= thisPoint;
     return {
       eventId: e.id,
       title: e.title,
       startsAt: new Date(e.starts_at).toISOString(),
       timeZone: e.time_zone,
       ticketsSold,
-      atThisPoint: started ? ticketsSold : rows.reduce((sum, day) => sum + n(day.at_point), 0),
+      atThisPoint: started ? ticketsSold : live ? rows.reduce((sum, day) => sum + n(day.at_point), 0) : null,
       capacity: n(e.capacity),
       points: pacePoints(rows.map((day) => ({ daysBefore: day.days_before, tickets: n(day.tickets) }))),
     };
@@ -251,93 +282,192 @@ interface ReleaseRow {
   price_cents: number;
   quantity_available: number;
   sold_out: boolean;
-  ever_sold_out: boolean;
-  /** Null when it never sold out, or the recorded time can't be when it did. */
   sold_out_at: Date | string | null;
+  /** That time fits the ticket's last order (SOLD_OUT_AFTER_LAST_ORDER). */
+  sold_out_by_order: boolean | null;
   follows: boolean;
   waiting_for: string | null;
   published_at: Date | string | null;
-  added_at: Date | string | null;
+  /** When it last went live again after being taken down; null if it never was. */
+  republished_at: Date | string | null;
   tickets: unknown;
   first_sale: Date | string | null;
   last_sale: Date | string | null;
 }
 
-/** When a ticket type went on sale, from what's recorded: nothing is guessed. `above` is the one before it in the event's order. */
-function onSale(row: ReleaseRow, above: ReleaseRow | undefined): Pick<TicketReleaseTiming, "onSale" | "onSaleFrom" | "waitingFor"> {
-  if (row.waiting_for !== null) return { onSale: "waiting", onSaleFrom: null, waitingFor: row.waiting_for };
-  if (row.published_at === null) return { onSale: "not_published", onSaleFrom: null, waitingFor: null };
-  const unknown = { onSale: "unknown", onSaleFrom: null, waitingFor: null } as const;
-  const after = row.follows && above !== undefined;
-  if (after && above.sold_out_at === null) return unknown;
-  const from = Math.max(
-    ...[row.published_at, row.added_at, after ? above.sold_out_at : null].map((at) => (at === null ? 0 : new Date(at).getTime())),
-  );
-  // Sold before that: the setting, or the ticket, was changed since.
-  if (row.first_sale !== null && new Date(row.first_sale).getTime() < from) return unknown;
-  return { onSale: after ? "after_previous" : "from_publish", onSaleFrom: new Date(from).toISOString(), waitingFor: null };
+/** What a logged edit says of a ticket type. `waits`: it opens after the one above. */
+interface LoggedTicket {
+  id: string;
+  waits: boolean;
+  quantity: number | null;
 }
 
+/**
+ * One logged change to the event's ticket types. An admin's edit lists them
+ * all, in order; a release or a lock change only its own, and a release leaves
+ * `waits` out: only a difference between `old` and `new` means anything.
+ */
+interface TicketEdit {
+  at: number;
+  old: LoggedTicket[];
+  new: LoggedTicket[];
+}
+
+const at = (value: Date | string) => new Date(value).getTime();
+const find = (tickets: LoggedTicket[], id: string) => tickets.find((t) => t.id === id);
+
+/** When it first sold out, if what's recorded is when it did; null when it isn't, or it never has. */
+function soldOutTime(row: ReleaseRow, edits: TicketEdit[]): number | null {
+  if (row.sold_out_at === null) return null;
+  const time = at(row.sold_out_at);
+  if (row.sold_out_by_order) return time;
+  // An admin cut it to what had sold: the edit and the time are saved together.
+  const cut = edits.some((edit) => {
+    const [before, after] = [find(edit.old, row.id)?.quantity, find(edit.new, row.id)?.quantity];
+    return edit.at === time && before != null && after != null && after < before;
+  });
+  return cut ? time : null;
+}
+
+const UNKNOWN = { onSale: "unknown", onSaleFrom: null, waitingFor: null } as const;
+
+/**
+ * When a ticket type first went on sale, from what's recorded: nothing is
+ * guessed. `above` is the one before it in the event's order now. It opened
+ * with the event (or when it was added), unless it was waiting then: in that
+ * case when the one above sold out or somebody stopped it waiting, whichever
+ * was first. Being made to wait later doesn't change when it first opened.
+ */
+function onSale(
+  row: ReleaseRow,
+  above: ReleaseRow | undefined,
+  edits: TicketEdit[],
+): Pick<TicketReleaseTiming, "onSale" | "onSaleFrom" | "waitingFor"> {
+  if (row.published_at === null) return { onSale: "not_published", onSaleFrom: null, waitingFor: null };
+  if (row.waiting_for !== null) return { onSale: "waiting", onSaleFrom: null, waitingFor: row.waiting_for };
+
+  const added = edits.findLast((edit) => find(edit.new, row.id) && !find(edit.old, row.id));
+  const start = Math.max(at(row.published_at), added?.at ?? 0);
+
+  // Each time its waiting was turned on or off, oldest first. They must lead to how it is now, or some weren't logged.
+  const changes = edits.flatMap((edit) => {
+    const [before, after] = [find(edit.old, row.id), find(edit.new, row.id)];
+    return before && after && before.waits !== after.waits && edit.at >= (added?.at ?? 0) ? [{ at: edit.at, waits: after.waits }] : [];
+  });
+  if (changes.some((change, i) => i > 0 && change.waits === changes[i - 1].waits)) return UNKNOWN;
+  if (changes.length > 0 && changes[changes.length - 1].waits !== row.follows) return UNKNOWN;
+  const waitedAtFirst = changes.length > 0 ? !changes[0].waits : row.follows;
+  const waitedAtStart = changes.findLast((change) => change.at <= start)?.waits ?? waitedAtFirst;
+
+  let from = start;
+  let how: "from_publish" | "after_previous" | "opened_by_host" = "from_publish";
+  if (waitedAtStart) {
+    // The one above it must have been the same all along: its place in the order can change too.
+    const moved = edits.some(
+      (edit) =>
+        edit.at > start &&
+        [edit.old, edit.new].some((tickets) => {
+          const i = tickets.findIndex((t) => t.id === row.id);
+          return tickets.length > 1 && i >= 0 && tickets[i].waits && tickets[i - 1]?.id !== above?.id;
+        }),
+    );
+    if (!above || moved) return UNKNOWN;
+    const soldOut = soldOutTime(above, edits);
+    if (above.sold_out_at !== null && soldOut === null) return UNKNOWN;
+    const opened = changes.find((change) => change.at > start && !change.waits)?.at ?? Infinity;
+    from = Math.max(start, Math.min(soldOut ?? Infinity, opened));
+    if (from === Infinity) return UNKNOWN;
+    if (from > start) how = opened < (soldOut ?? Infinity) ? "opened_by_host" : "after_previous";
+  }
+
+  const firstSale = row.first_sale === null ? null : at(row.first_sale);
+  // Sold before that: something wasn't logged.
+  if (firstSale !== null && firstSale < from) return UNKNOWN;
+  // While an event is down its host can change the tickets, and that isn't logged: only a sale before shows it was on sale.
+  if (row.republished_at !== null && from < at(row.republished_at) && (firstSale === null || firstSale >= at(row.republished_at))) {
+    return UNKNOWN;
+  }
+  return { onSale: how, onSaleFrom: new Date(from).toISOString(), waitingFor: null };
+}
+
+/** SQL: one side of a logged ticket type change as LoggedTicket[], in the event's order. */
+const loggedTickets = (side: "old" | "new") => `coalesce((
+  select jsonb_agg(jsonb_build_object('id', x.t ->> 'id', 'waits', coalesce((x.t ->> 'opensAfterPrevious')::boolean, false),
+                                      'quantity', (x.t ->> 'quantityAvailable')::int) order by x.ord)
+    from jsonb_array_elements(case when jsonb_typeof(l.details #> '{ticketTypes,${side}}') = 'array'
+                                   then l.details #> '{ticketTypes,${side}}' else '[]'::jsonb end) with ordinality as x (t, ord)), '[]'::jsonb)`;
+
 async function releases(db: Db, event: EventRecord): Promise<TicketReleaseTiming[]> {
-  const rows = await db.query<ReleaseRow>(
-    `with sales as (
-       select tt.id, sum((li ->> 'quantity')::int * coalesce((li ->> 'admits')::int, 1)) filter (where o.status = 'paid') as tickets,
-              min(o.created_at) filter (where o.status = 'paid') as first_sale,
-              max(o.created_at) filter (where o.status = 'paid') as last_sale,
-              -- A refunded order counted when the tickets ran out.
-              max(o.created_at) filter (where o.created_at <= tt.sold_out_at) as last_before_sold_out
-         from public.orders o
-        cross join lateral jsonb_array_elements(o.line_items) li
-         join public.ticket_types tt on tt.event_id = o.event_id and tt.id = li ->> 'ticketTypeId'
-        where o.event_id = $1 and o.status in ('paid', 'refunded')
-        group by tt.id
-     )
-     select tt.id, tt.name, tt.price_cents, tt.quantity_available, tt.quantity_sold >= tt.quantity_available as sold_out,
-            tt.sold_out_at is not null as ever_sold_out,
-            case when tt.sold_out_at <= s.last_before_sold_out + interval '${SOLD_OUT_AFTER_LAST_ORDER}' then tt.sold_out_at end as sold_out_at,
-            tt.opens_after_previous as follows, k.blocker_name as waiting_for, ${FIRST_PUBLISHED} as published_at,
-            -- Added to the event after it was made: the first logged edit that has it and didn't before.
-            (select min(l.created_at) from public.event_moderation_log l
-              where l.event_id = e.id and l.details #> '{ticketTypes,new}' @> jsonb_build_array(jsonb_build_object('id', tt.id))
-                and not l.details #> '{ticketTypes,old}' @> jsonb_build_array(jsonb_build_object('id', tt.id))) as added_at,
-            s.tickets, s.first_sale, s.last_sale
-       from public.ticket_types tt
-       join public.events e on e.id = tt.event_id
-       left join sales s on s.id = tt.id
-       left join private.ticket_type_locks($1) k on k.ticket_type_id = tt.id
-      where tt.event_id = $1
-      order by tt.position, tt.id`,
-    [event.eventId],
-  );
-  return rows.map((row, i) => ({
-    ticketTypeId: row.id,
-    name: row.name,
-    priceCents: row.price_cents,
-    quantityAvailable: row.quantity_available,
-    ticketsSold: n(row.tickets),
-    ...onSale(row, rows[i - 1]),
-    firstSaleAt: iso(row.first_sale),
-    lastSaleAt: iso(row.last_sale),
-    soldOut: row.sold_out,
-    everSoldOut: row.ever_sold_out,
-    soldOutAt: iso(row.sold_out_at),
-  }));
+  const [rows, log] = await Promise.all([
+    db.query<ReleaseRow>(
+      `with sales as (
+         select tt.id, sum((li ->> 'quantity')::int * coalesce((li ->> 'admits')::int, 1)) filter (where o.status = 'paid') as tickets,
+                min(o.created_at) filter (where o.status = 'paid') as first_sale,
+                max(o.created_at) filter (where o.status = 'paid') as last_sale,
+                -- A refunded order counted when the tickets ran out.
+                max(o.created_at) filter (where o.created_at <= tt.sold_out_at) as last_before_sold_out
+           from public.orders o
+          cross join lateral jsonb_array_elements(o.line_items) li
+           join public.ticket_types tt on tt.event_id = o.event_id and tt.id = li ->> 'ticketTypeId'
+          where o.event_id = $1 and o.status in ('paid', 'refunded')
+          group by tt.id
+       ), live as (
+         select min(l.created_at) as published_at, case when count(*) > 1 then max(l.created_at) end as republished_at
+           from public.event_moderation_log l where l.event_id = $1 and l.action = 'approved'
+       )
+       select tt.id, tt.name, tt.price_cents, tt.quantity_available, tt.quantity_sold >= tt.quantity_available as sold_out, tt.sold_out_at,
+              tt.sold_out_at <= s.last_before_sold_out + interval '${SOLD_OUT_AFTER_LAST_ORDER}' as sold_out_by_order,
+              tt.opens_after_previous as follows, k.blocker_name as waiting_for, live.published_at, live.republished_at,
+              s.tickets, s.first_sale, s.last_sale
+         from public.ticket_types tt
+        cross join live
+         left join sales s on s.id = tt.id
+         left join private.ticket_type_locks($1) k on k.ticket_type_id = tt.id
+        where tt.event_id = $1
+        order by tt.position, tt.id`,
+      [event.eventId],
+    ),
+    db.query<{ at: Date | string; old: LoggedTicket[]; new: LoggedTicket[] }>(
+      `select l.created_at as at, ${loggedTickets("old")} as old, ${loggedTickets("new")} as new
+         from public.event_moderation_log l
+        where l.event_id = $1 and l.action = 'edited' and l.details ? 'ticketTypes'
+        order by l.id`,
+      [event.eventId],
+    ),
+  ]);
+  const edits: TicketEdit[] = log.map((entry) => ({ at: at(entry.at), old: entry.old, new: entry.new }));
+  return rows.map((row, i) => {
+    const soldOutAt = soldOutTime(row, edits);
+    return {
+      ticketTypeId: row.id,
+      name: row.name,
+      priceCents: row.price_cents,
+      quantityAvailable: row.quantity_available,
+      ticketsSold: n(row.tickets),
+      ...onSale(row, rows[i - 1], edits),
+      firstSaleAt: iso(row.first_sale),
+      lastSaleAt: iso(row.last_sale),
+      soldOut: row.sold_out,
+      everSoldOut: row.sold_out_at !== null,
+      soldOutAt: soldOutAt === null ? null : new Date(soldOutAt).toISOString(),
+    };
+  });
 }
 
 /**
  * GET /api/organisers/me/events/[eventId]/insights: 200 EventInsights. 401;
  * 403 not an approved organiser; 404 not their event; 402 `pro_required`; 409
- * `external_ticketing`. `private, no-store`.
+ * `external_ticketing`; 429 (REPORT_LIMITS). `private, no-store`.
  */
 export const getEventInsights: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
-  const { events, organiserId } = await proEvents(req, deps, () => [eventId]);
+  const { events, organiserId, db } = await proReport(req, deps, () => [eventId]);
   const [event] = events;
   const now = new Date();
   const [pace, times, door, timing] = await Promise.all([
-    salesPace(deps.db, event, organiserId, now),
-    salesTimes(deps.db, event),
-    arrivals(deps.db, event, now),
-    releases(deps.db, event),
+    salesPace(db, event, organiserId, now),
+    salesTimes(db, event),
+    arrivals(db, event, now),
+    releases(db, event),
   ]);
   const insights: EventInsights = {
     event: eventSummary(event),
@@ -369,9 +499,8 @@ function parseCompared(raw: string | null): string[] {
  * them when one isn't the caller's; otherwise as getEventInsights.
  */
 export const compareEvents: Handler = async (req, _params, deps) => {
-  const { events } = await proEvents(req, deps, () => parseCompared(new URL(req.url).searchParams.get("events")));
+  const { events, db } = await proReport(req, deps, () => parseCompared(new URL(req.url).searchParams.get("events")));
   const ids = events.map((event) => event.eventId);
-  const { db } = deps;
   const now = Date.now();
   const [since, facts, sales, views, door] = await Promise.all([
     viewsTrackedSince(db),

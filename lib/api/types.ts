@@ -4348,7 +4348,11 @@ export interface HostPlan {
   /** The newest or best subscription, over or not; null for a host who has never had one. */
   subscription: HostSubscription | null;
   billing: {
-    /** They can subscribe now: billing is on, they're approved, have no subscription and no free access running. */
+    /**
+     * Offer Pro: billing is on, they're approved and don't have Pro. With a
+     * payment that failed for good, checkout may still answer 409
+     * `already_subscribed`: Stripe is asked then.
+     */
     available: boolean;
     /** They have a subscription to manage on Stripe's page, suspended hosts included. */
     canManage: boolean;
@@ -4433,8 +4437,12 @@ export interface PaceEvent {
   startsAt: string;
   timeZone: AustralianTimeZone;
   ticketsSold: number;
-  /** Sold when it was exactly as far off as this event is now; its final number once this event has started. */
-  atThisPoint: number;
+  /**
+   * Sold when it was exactly as far off as this event is now; its final number
+   * once this event has started. Null when it wasn't live yet that far ahead:
+   * not 0, and not counted in `usual`.
+   */
+  atThisPoint: number | null;
   /** People its ticket types admit in all, as they are now. */
   capacity: number;
   /** Furthest from the event first. */
@@ -4449,7 +4457,7 @@ export interface SalesPace {
   points: PacePoint[];
   /** The organiser's newest earlier events that are over, still published, and sold tickets here: at most 5. */
   earlierEvents: PaceEvent[];
-  /** `atThisPoint` across the earlier events; null unless enough of them sold enough (INSIGHT_MINIMUMS). */
+  /** `atThisPoint` across the earlier events that have one; null unless enough of them sold enough (INSIGHT_MINIMUMS). */
   usual: { events: number; lowest: number; median: number; highest: number } | null;
 }
 
@@ -4486,12 +4494,14 @@ export interface TicketReleaseTiming {
   ticketsSold: number;
   /**
    * `from_publish`: when the event first went live, or the ticket was added
-   * to it. `after_previous`: when the ticket above sold out. `waiting`: not
-   * open yet. `not_published`: the event never went live. `unknown`: what's
-   * recorded doesn't say.
+   * to it. `after_previous`: when the ticket above sold out.
+   * `opened_by_host`: when it was stopped waiting for that. `waiting`: closed
+   * now until the ticket above sells out (with sales, it was open before).
+   * `not_published`: the event never went live. `unknown`: what's recorded
+   * doesn't say.
    */
-  onSale: "from_publish" | "after_previous" | "waiting" | "not_published" | "unknown";
-  /** For `from_publish` and `after_previous`; otherwise null. */
+  onSale: "from_publish" | "after_previous" | "opened_by_host" | "waiting" | "not_published" | "unknown";
+  /** When it first went on sale. For `from_publish`, `after_previous` and `opened_by_host`; otherwise null. */
   onSaleFrom: string | null;
   /** The ticket above's name, for `waiting`. */
   waitingFor: string | null;
