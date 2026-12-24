@@ -178,6 +178,15 @@ export interface PublicEvent {
   /** The age restriction (EventRecord.ageRestriction, a code: ageRestrictionLabel shows it). Absent when there is none. */
   ageRestriction?: AgeRestriction;
   /**
+   * Whether the event shows Who's Going (EventRecord.whosGoingShown: the
+   * organiser's switch, false too while Sheltüh has switched it off; never
+   * why). False: leave the going row ("Who’s going?", a count) off its
+   * cards. Always sent by the API, on every event list and the single event;
+   * optional so older fixtures and clients stay valid (absent means shown).
+   * An external event has no Who's Going whatever this says.
+   */
+  whosGoingShown?: boolean;
+  /**
    * The event's sections, in order (EventRecord.sections): only on the single
    * event (GET /events/slug/{slug}), never in the feed or other lists. Plain
    * text, show it escaped; links open in a new tab with rel="noopener

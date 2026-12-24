@@ -5,9 +5,10 @@ import SaveButton from "@/components/favourites/SaveButton";
 import CardPrice from "@/components/ui/CardPrice";
 import CategoryTag from "@/components/ui/CategoryTag";
 import GoingRow from "@/components/ui/GoingRow";
+import { goingFillerSource } from "@/lib/going-display";
 import SoonTag from "@/components/ui/SoonTag";
 import { isApiConfigured } from "@/lib/api/client";
-import { cardGoing, cardGoingFaces, cardState, cardWhenParts, cardWhereLabel, categoryLabel, signalLabel } from "@/lib/event-card";
+import { cardGoing, cardGoingFaces, cardHasGoingRow, cardState, cardWhenParts, cardWhereLabel, categoryLabel, signalLabel } from "@/lib/event-card";
 import { cardTitle, datesLabel } from "@/lib/event-group";
 import { soonFields } from "@/lib/soon";
 import type { TrendingSignal } from "@/lib/home-sections";
@@ -229,7 +230,9 @@ export default function EventCard({
         data-card-foot=""
         className={`mt-auto flex min-h-14 flex-col justify-end gap-2 pt-4 @3xs:flex-row @3xs:items-center @3xs:justify-between ${look.foot}`.trim()}
       >
-        {going && <GoingRow going={going} faces={faces} />}
+        {/* Who's going, always (never empty: the filler squares and "Who’s going?"), but no question once it's
+            over, for an event ticketed elsewhere, or when the host switched Who's Going off (cardHasGoingRow). */}
+        {cardHasGoingRow(event, state, going) && <GoingRow going={going} faces={faces} source={goingFillerSource(event)} />}
         <CardPrice event={event} now={now} variant="tag" className="shrink-0 self-end @3xs:ml-auto @3xs:self-auto" />
       </div>
     </div>

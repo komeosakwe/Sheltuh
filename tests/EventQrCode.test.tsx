@@ -188,6 +188,26 @@ describe("EventQrCode", () => {
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Event not found" })).toHaveFocus());
   });
 
+  it("Try again pressed the moment it appears, before React has run the error's own effects, still moves focus to the new h1", async () => {
+    api.getMyEvent.mockRejectedValueOnce(new ApiError(500, "Server error.")).mockRejectedValueOnce(new ApiError(404, "Event not found."));
+    // Pressed as the button enters the page: the DOM is in place, and the error's effects are still to run.
+    let pressed = false;
+    const observer = new MutationObserver(() => {
+      const button = [...document.querySelectorAll("button")].find((el) => el.textContent === "Try again");
+      if (!button || pressed) return;
+      pressed = true;
+      button.click();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      renderWith(<EventQrCode eventId="evt-1" />);
+      await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Event not found" })).toHaveFocus());
+      expect(pressed).toBe(true);
+    } finally {
+      observer.disconnect();
+    }
+  });
+
   it("focus isn't moved on the first load: only after Try again", async () => {
     api.getMyEvent.mockResolvedValue(event());
     api.ensureQrTrackingLink.mockResolvedValue(LINK);

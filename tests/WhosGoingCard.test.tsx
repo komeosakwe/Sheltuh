@@ -11,8 +11,8 @@ import type { SheltuhEvent } from "@/lib/types";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
 /**
- * The event page's Who's going row (the owner's event mock): the count, up to five faces, "Ticket
- * holders opt in", and I'm going or View attendees, all from WhosGoingProvider's one load (nothing invented).
+ * The event page's Who's going row (the owner's event mock): the count, up to five faces, "{N}
+ * going", and I'm going for a ticket holder, all from WhosGoingProvider's one load (nothing invented).
  */
 
 vi.mock("@/lib/api/client", async (importOriginal) => ({
@@ -97,29 +97,34 @@ function renderEvent(event: SheltuhEvent, auth: AuthContextValue = fakeAuthValue
 
 const signedOut = () => fakeAuthValue({ status: "signed-out", email: undefined, accessToken: undefined });
 
+/** The row: a region named by its own first line (the count, "Who’s going?" or "You’re going"). */
 async function card() {
-  return screen.findByRole("region", { name: "Who’s going?" });
+  return waitFor(() => {
+    const region = document.querySelector<HTMLElement>("[data-whos-going-card]");
+    if (!region) throw new Error("no Who's going row yet");
+    return region;
+  });
 }
+const noCard = () => expect(document.querySelector("[data-whos-going-card]")).toBeNull();
 
 describe("Who's going? card", () => {
-  it("is a labelled section after Save and Share (on the photo) and the organiser (before the tickets), with View attendees to the panel", async () => {
+  it("is a labelled section after Save and Share (on the photo) and the organiser (before the tickets): a plain row with no link", async () => {
     member({ count: 42, attendees: people(5) });
     renderEvent(LIVE_EVENT);
     const region = await card();
-    // Named for screen readers by an aria-label (no extra heading); the row itself leads with the count (the owner's event mock).
-    expect(region).toHaveAttribute("aria-label", "Who’s going?");
+    // A region named "Who’s going:" (sr-only) and its visible first line (aria-labelledby: what it is, never said
+    // twice; no extra heading); the row
+    // itself leads with the count (the owner's event mock).
+    expect(screen.getByRole("region", { name: "Who’s going: 42 going" })).toBe(region);
+    expect(region).not.toHaveAttribute("aria-label");
     expect(within(region).queryByRole("heading")).toBeNull();
     expect(region).toHaveTextContent("42 going");
-    expect(region).toHaveTextContent("Ticket holders opt in");
     // Live: no "(sample)".
     expect(region).not.toHaveTextContent("sample");
-    const view = within(region).getByRole("link", { name: `View attendees for ${LIVE_EVENT.title}` });
-    expect(view).toHaveAttribute("href", "#whos-going");
-    // The rules' Secondary button M: 48px at every width (Round 2).
-    expect(view).toHaveClass("btn", "btn-outline");
-    expect(view.className).not.toMatch(/btn-(sm|lg)/);
-    // A cream panel, no photo.
-    expect(region).toHaveClass("bg-hover");
+    // Just the faces and the words: no link of its own (owner, 24 Dec 2026).
+    expect(within(region).queryByRole("link")).toBeNull();
+    // A plain row, no panel (owner, 24 Dec 2026), and no photo.
+    expect(region.className).not.toMatch(/\bbg-|\bborder/);
     expect(region.querySelector("img")).toBeNull();
 
     // Reading order: Save and Share on the photo (owner, 27 Nov 2026: Option A), Hosted by as the title's byline (owner,
@@ -151,9 +156,8 @@ describe("Who's going? card", () => {
     // "You" (initials, orange) plus the four others: five in all.
     expect(faces?.children).toHaveLength(5);
     expect(faces?.children[0]).toHaveTextContent("MT");
-    // Already going: View attendees, not I'm going.
+    // Already going: nothing to press.
     expect(within(region).queryByRole("link", { name: "I’m going" })).toBeNull();
-    expect(within(region).getByRole("link", { name: `View attendees for ${LIVE_EVENT.title}` })).toBeInTheDocument();
   });
 
   it("says I'm going to a ticket holder who can add themselves and hasn't, even under three going", async () => {
@@ -161,11 +165,13 @@ describe("Who's going? card", () => {
     renderEvent(LIVE_EVENT);
     const region = await card();
     const going = await within(region).findByRole("link", { name: "I’m going" });
+    // The one action, so it's the rules' Secondary button M.
+    expect(going).toHaveClass("btn", "btn-outline");
     // To the panel, where the existing opt-in is.
     expect(going).toHaveAttribute("href", "#whos-going");
-    // No number under three.
+    // No number under three: the question instead.
     expect(region.querySelector("[data-going-count]")).toBeNull();
-    expect(region).toHaveTextContent("Ticket holders opt in");
+    expect(region.querySelector("[data-going-empty]")).toHaveTextContent(/^Who’s going\?/);
   });
 
   it("I'm going moves focus to the panel's opt-in control itself", async () => {
@@ -178,11 +184,11 @@ describe("Who's going? card", () => {
     expect(optIn).toHaveFocus();
   });
 
-  it("isn't I'm going for someone without a ticket (View attendees), or for a suspended member", async () => {
+  it("isn't I'm going for someone without a ticket, or for a suspended member", async () => {
     member({ count: 9, attendees: people(3), me: { going: false, eligible: false, hasProfile: true } });
     renderEvent(LIVE_EVENT);
     let region = await card();
-    await waitFor(() => expect(within(region).getByRole("link", { name: `View attendees for ${LIVE_EVENT.title}` })).toBeInTheDocument());
+    await waitFor(() => expect(region.querySelectorAll("[data-going-face]")).toHaveLength(3));
     expect(within(region).queryByRole("link", { name: "I’m going" })).toBeNull();
     cleanup();
 
@@ -204,7 +210,7 @@ describe("Who's going? card", () => {
     const profile = await within(region).findByRole("link", { name: "Ana K.’s profile" });
     expect(profile).toHaveAttribute("href", "/members/prof-ana");
     // The others are decorative.
-    expect(within(region).getAllByRole("link")).toHaveLength(2);
+    expect(within(region).getAllByRole("link")).toHaveLength(1);
   });
 
   it("signed out: the count only, no faces and no +N (the API sends no names)", async () => {
@@ -214,34 +220,122 @@ describe("Who's going? card", () => {
     expect(region).toHaveTextContent("14 going");
     expect(region.querySelector("[data-going-faces]")).toBeNull();
     expect(region.querySelector("[data-going-rest]")).toBeNull();
-    // Signed out, the panel's way in is signing in to see the names.
-    expect(within(region).getByRole("link", { name: `See who’s going for ${LIVE_EVENT.title}` })).toHaveAttribute("href", "#whos-going");
-    expect(within(region).queryByRole("link", { name: /View attendees/ })).toBeNull();
+    expect(within(region).queryByRole("link")).toBeNull();
   });
 
-  it("is hidden under three going, while loading, on a load error and once closed (as the panel keeps its own states)", async () => {
-    member({ count: 2, attendees: people(2) });
+  it("faces are rounded squares (the app's Avatar stack), ringed in the page’s colour and 4px over each other (two-letter initials stay whole)", async () => {
+    member({ count: 42, attendees: people(5) });
     renderEvent(LIVE_EVENT);
-    await waitFor(() => expect(api.listGoingAttendees).toHaveBeenCalled());
-    expect(screen.queryByRole("region", { name: "Who’s going?" })).toBeNull();
-    cleanup();
+    const region = await card();
+    await waitFor(() => expect(region.querySelectorAll("[data-going-face]")).toHaveLength(5));
+    const faces = Array.from(region.querySelectorAll<HTMLElement>("[data-going-face]"));
+    for (const [i, face] of faces.entries()) {
+      expect(face).toHaveClass("rounded-dot", "ring-2", "ring-background");
+      expect(face).not.toHaveClass("rounded-full");
+      if (i > 0) expect(face).toHaveClass("-ml-1");
+      // The initials inside are the same square, never a circle.
+      expect(face.querySelector(".rounded-full")).toBeNull();
+      expect(face.querySelector(".rounded-dot")).not.toBeNull();
+    }
+    // Five faces: no filler.
+    expect(region.querySelector("[data-going-filler]")).toBeNull();
+  });
 
+  it("nobody going (signed out): never '0 going', but three brand squares, and 'Who’s going?'", async () => {
+    api.getGoingSummary.mockResolvedValue({ count: 0, countHidden: true, closed: false });
+    renderEvent(LIVE_EVENT, signedOut());
+    const region = await card();
+    expect(region.querySelector("[data-going-count]")).toBeNull();
+    expect(region.querySelector("[data-going-empty]")).toHaveTextContent(/^Who’s going\?$/);
+    expect(region).not.toHaveTextContent(/\d+ going/);
+    const tiles = Array.from(region.querySelectorAll("[data-going-filler='brand']"));
+    expect(tiles).toHaveLength(3);
+    for (const [i, tile] of tiles.entries()) {
+      expect(tile).toHaveClass("size-8", "rounded-dot", "ring-background");
+      expect(tile).toHaveAttribute("aria-hidden", "true");
+      if (i > 0) expect(tile).toHaveClass("-ml-1");
+    }
+    expect(within(region).queryByRole("link")).toBeNull();
+    // Named by that line alone (it says what it is), once.
+    expect(screen.getByRole("region", { name: "Who’s going?" })).toBe(region);
+  });
+
+  it.each([1, 2])("%i going (signed in, no number): their faces, filled out to three squares, and who they are for screen readers", async (n) => {
+    member({ count: n, attendees: people(n) });
+    renderEvent(LIVE_EVENT);
+    const region = await card();
+    await waitFor(() => expect(region.querySelectorAll("[data-going-face]")).toHaveLength(n));
+    expect(region.querySelectorAll("[data-going-filler]")).toHaveLength(3 - n);
+    // The first filler square follows on from the faces (4px over the last).
+    expect(region.querySelector("[data-going-filler]")).toHaveClass("-ml-1");
+    expect(region.querySelector("[data-going-count]")).toBeNull();
+    const empty = region.querySelector("[data-going-empty]");
+    expect(empty).toHaveTextContent(n === 1 ? "Who’s going? Going: Person A." : "Who’s going? Going: Person A. and Person B.");
+    expect(empty?.querySelector(".sr-only")).not.toBeNull();
+    expect(region).not.toHaveTextContent(/\d+ going/);
+  });
+
+  it("the viewer going, with no number to show: their own square first, then the filler, and 'You’re going'", async () => {
+    member({ count: 1, attendees: [], me: { going: true, eligible: true, hasProfile: true } });
+    renderEvent(LIVE_EVENT);
+    const region = await card();
+    await waitFor(() => expect(region.querySelector("[data-going-empty]")).toHaveTextContent(/^You’re going/));
+    const stack = region.querySelector("[data-going-stack]") as HTMLElement;
+    expect(stack.querySelector("[data-going-faces]")).toHaveTextContent("MT");
+    expect(stack.querySelectorAll("[data-going-filler]")).toHaveLength(2);
+    expect(region).not.toHaveTextContent(/\d+ going/);
+    expect(screen.getByRole("region", { name: "Who’s going: You’re going" })).toBe(region);
+    // Only their own square, so nothing more to say for screen readers.
+    expect(region.querySelector("[data-going-empty] .sr-only")).toBeNull();
+    // Their orange square is followed by the black, then the cream square: no second orange beside it.
+    const tiles = Array.from(stack.querySelectorAll("[data-going-filler='brand']"));
+    expect(tiles[0]).toHaveClass("bg-foreground");
+    expect(tiles[1]).toHaveClass("bg-brand-cream");
+    for (const tile of tiles) expect(tile).not.toHaveClass("bg-signal");
+  });
+
+  it("the viewer going with others, and no number: 'You’re going', then the others for screen readers ('Also going')", async () => {
+    member({ count: 2, attendees: people(1), me: { going: true, eligible: true, hasProfile: true } });
+    renderEvent(LIVE_EVENT);
+    const region = await card();
+    const empty = await waitFor(() => {
+      const line = region.querySelector("[data-going-empty]");
+      if (!line?.querySelector(".sr-only")) throw new Error("no summary yet");
+      return line;
+    });
+    expect(empty).toHaveTextContent("You’re going Also going: Person A.");
+    expect(empty).not.toHaveTextContent(/Going: you/);
+    // Person A's square is last before the filler: the brand squares start as usual (cream first).
+    expect(region.querySelector("[data-going-filler='brand']")).toHaveClass("bg-brand-cream");
+  });
+
+  it("the viewer going, with a count: 'N going' and, for screen readers, 'including you'", async () => {
+    member({ count: 5, attendees: people(4), me: { going: true, eligible: true, hasProfile: true } });
+    renderEvent(LIVE_EVENT);
+    const region = await card();
+    await waitFor(() => expect(region.querySelector("[data-going-count]")).toHaveTextContent("5 going, including you"));
+    expect(region.querySelector("[data-going-count] .sr-only")).toHaveTextContent(", including you");
+    // The region's name: what it is, then the visible count (not "including you", which is said after it).
+    expect(screen.getByRole("region", { name: "Who’s going: 5 going" })).toBe(region);
+  });
+
+  it("is hidden while loading, on a load error and once closed (as the panel keeps its own states)", async () => {
     renderEvent(LIVE_EVENT, fakeAuthValue({ status: "loading", email: undefined }));
-    expect(screen.queryByRole("region", { name: "Who’s going?" })).toBeNull();
+    noCard();
     cleanup();
 
     api.getGoingSummary.mockReset();
     api.getGoingSummary.mockRejectedValue(new ApiError(500, "boom"));
     renderEvent(LIVE_EVENT, signedOut());
     await screen.findByText("Couldn't load who's going.", { selector: "div" });
-    expect(screen.queryByRole("region", { name: "Who’s going?" })).toBeNull();
+    noCard();
     cleanup();
 
     api.getGoingSummary.mockReset();
     api.getGoingSummary.mockResolvedValue({ count: 0, countHidden: false, closed: true });
     renderEvent(LIVE_EVENT, signedOut());
     await waitFor(() => expect(document.getElementById("whos-going")).toBeNull());
-    expect(screen.queryByRole("region", { name: "Who’s going?" })).toBeNull();
+    noCard();
   });
 
   it("demo: the sample count, labelled, with the sample names' faces and no API call", async () => {
@@ -258,6 +352,6 @@ describe("Who's going? card", () => {
     if (!external) throw new Error("no external sample");
     renderEvent(external, signedOut());
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument());
-    expect(screen.queryByRole("region", { name: "Who’s going?" })).toBeNull();
+    noCard();
   });
 });

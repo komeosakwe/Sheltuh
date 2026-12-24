@@ -355,6 +355,9 @@ test.describe("Save and Share on the first screen with a going count, at 390×84
     const row = page.getByRole("region", { name: "Who's going" });
     await expect(row).toBeVisible({ timeout: 30_000 });
     await expect(row).toContainText("42 going");
+    // Signed out, no names are sent: the event's own three squares, never invented people.
+    await expect(row.locator("[data-going-filler] > *").first()).toBeVisible();
+    await expect(row.locator("[data-going-face]")).toHaveCount(0);
     // The same count once, not twice: the row by the ticket panel is for wide screens.
     await expect(page.locator("[data-whos-going-card]")).toBeHidden();
     const bar = await page.locator("[data-buy-bar]").boundingBox();

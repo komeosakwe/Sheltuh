@@ -34,6 +34,7 @@ import WhosGoing from "@/components/WhosGoing";
 import { WhosGoingProvider } from "@/components/whos-going/WhosGoingProvider";
 import type { PreviewMissing } from "@/components/dashboard/editor/preview-event";
 import WhosGoingCard from "@/components/whos-going/WhosGoingCard";
+import { goingFillerSource } from "@/lib/going-display";
 import { ageTagLabel } from "@/lib/age-tag";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { isSafeTicketUrl, reportEventHref } from "@/lib/event-url";
@@ -570,14 +571,15 @@ export default function EventDetailsView({
                 {panelBuy}
               </div>
             )}
-            {/* Who's going (the owner's event mock): the count, a few faces and I'm going (or See who's going, View
-                attendees), to the panel further down. Nothing while there's no count to show and nothing to do. */}
-            {!preview && <WhosGoingCard className="max-lg:hidden" />}
+            {/* Who's going (the owner's event mock): the count, a few faces, and I'm going for a ticket
+                holder who can add themselves, to the panel further down. Never empty: with no count, the filler squares and "Who’s going?".
+                From lg only: below it the panel itself comes next, with the same squares and count. */}
+            {!preview && <WhosGoingCard source={goingFillerSource(event)} className="max-lg:hidden" />}
           </div>
 
           <div className="flex min-w-0 flex-col gap-10 max-lg:pt-4 lg:col-span-7 lg:row-start-2 lg:gap-12 xl:col-span-8">
             {/* Owner's order (24 Dec 2026): Who's Going, before the tickets; then About, Location, Refunds and Good to know. */}
-            {!external && !preview && <WhosGoing />}
+            {!external && !preview && <WhosGoing source={goingFillerSource(event)} />}
             {external && !preview && <ExternalGoing event={event} />}
 
             {/* The buy bar's and the panel's target: focusable, so jumping here moves keyboard and

@@ -7,6 +7,7 @@ import DemoNotice from "@/components/DemoNotice";
 import { AttendeeMessageAction } from "@/components/messages/ComposeRequest";
 import { PROFILE_HREF } from "@/components/nav/useNavAccount";
 import { Button, ButtonLink } from "@/components/ui/Button";
+import GoingFillerTiles from "@/components/ui/GoingTiles";
 import { Notice, Panel } from "@/components/ui/Section";
 import { ApiError } from "@/lib/api/client";
 import { listGoingAttendees, setGoing, unsetGoing } from "@/lib/api/going";
@@ -15,11 +16,12 @@ import { saveMyProfile } from "@/lib/api/profiles";
 import type { MyGoingStatus } from "@/lib/api/types";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { endSentence } from "@/lib/display-name";
+import { GOING_FILLER, type GoingFillerSource } from "@/lib/going-display";
 import { withNext } from "@/lib/safe-next-path";
 import ActionErrorNotice from "./whos-going/ActionErrorNotice";
 import ConsentCopy from "./whos-going/ConsentCopy";
 import HowItWorks from "./whos-going/HowItWorks";
-import GoingFaces, { facesSummary } from "./whos-going/GoingFaces";
+import GoingFaces, { facesShown, facesSummary } from "./whos-going/GoingFaces";
 import NameList from "./whos-going/NameList";
 import OptInForm, { type OptInResult } from "./whos-going/OptInForm";
 import { COUNT_THRESHOLD, splitSelf, useWhosGoing, type GoingData } from "./whos-going/WhosGoingProvider";
@@ -100,7 +102,7 @@ function landOnFragment(section: HTMLDivElement | null) {
  * nothing beyond what the data holds: only people who opted in, no
  * "interested" and no mutuals.
  */
-export default function WhosGoing() {
+export default function WhosGoing({ source }: { /** The event's own photo and host, for the filler squares below lg. */ source?: GoingFillerSource } = {}) {
   const { mode, event, state, retry, update, getToken } = useWhosGoing();
   const [visible, setVisible] = useState(FIRST_PAGE_SIZE);
   const [newFrom, setNewFrom] = useState<number | undefined>(undefined);
@@ -304,7 +306,7 @@ export default function WhosGoing() {
       ref={landOnFragment}
       id="whos-going"
       tabIndex={-1}
-      // A ring when a link lands here (View attendees, a #whos-going link), whatever the pointer did before.
+      // A ring when a link lands here (I'm going, a #whos-going link), whatever the pointer did before.
       className="rounded-card focus:outline-2 focus:outline-offset-4 focus:outline-foreground"
       data-wg-expanded={expanded ? "" : undefined}
       aria-busy={state.status === "loading" ? true : undefined}
@@ -360,14 +362,31 @@ export default function WhosGoing() {
     // checks it too: 403 otherwise). Suspended members aren't on it.
     const canMessage = mode === "live" && going && getToken !== undefined;
     const returnTo = `/events/${event.slug}#whos-going`;
+    const faces = listShown && others ? facesShown(others, youName) : 0;
 
     return (
       <>
-        {(countShown || (listShown && others)) && (
-          <div className="flex flex-wrap items-center gap-3">
-            {listShown && others && (
-              <GoingFaces attendees={others} youName={youName} getToken={mode === "live" ? getToken : undefined} />
-            )}
+        {(countShown || (listShown && others) || source) && (
+          <div className={`flex flex-wrap items-center gap-3 ${countShown || (listShown && others) ? "" : "mb-4 lg:hidden"}`.trim()}>
+            <span className={`flex shrink-0 empty:hidden ${faces === 0 ? "lg:hidden" : ""}`.trim()}>
+              {listShown && others && (
+                <GoingFaces attendees={others} youName={youName} getToken={mode === "live" ? getToken : undefined} />
+              )}
+              {/* Below lg this is the page's one Who's going row, so it's filled out to three squares as the row by
+                  the ticket panel is from lg (WhosGoingCard): the event's own squares, never invented people. */}
+              {source && (
+                <span data-going-filler="" className="flex lg:hidden">
+                  <GoingFillerTiles
+                    filler={GOING_FILLER}
+                    source={source}
+                    from={faces}
+                    size="row"
+                    ring="ring-2 ring-background"
+                    afterYou={youName !== undefined && faces === 1}
+                  />
+                </span>
+              )}
+            </span>
             {/* The faces are hidden from screen readers; with no count beside them, say who they are. */}
             {listShown && others && !countShown && <p className="sr-only">{facesSummary(others, youName)}</p>}
             {countShown && (

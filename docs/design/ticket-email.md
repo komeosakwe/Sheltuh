@@ -1,37 +1,38 @@
-# Ticket email: "You're in. Here's your ticket." (implementation spec)
+# Ticket email (implementation spec)
 
-> **Current design (Dec 2026): Figma "Ticket email v3", FINAL 1201.** The orange-framed card in §5.1 (stripes,
-> "ADMIT ONE", DATE / TIME / TICKET stub, QR with the centre ü) is replaced by the **poster ticket**, the same design
-> as the site's ticket (`components/tickets/FullTicket.tsx`), built in email-safe tables by `ticketCard` in
-> `lib/server/ticket-email.ts`. The rest of this spec is the history of the 18 Nov build; where it disagrees with
-> the list below, the list wins.
+> **Current design: the owner's Dec 2026 emails.** Everything below the line under this note is the history of the
+> November builds; where it disagrees with this note, the note wins. Built in `lib/server/ticket-email.ts` on the
+> shared kit (`lib/server/email-kit.ts`), which every other email uses too.
 >
-> - **The ticket:** cream paper (`#FFFAE7`, 448px wide, centred; the full column on a phone), radius 16 at the top
->   and 8 at the foot. Two 24px orange tabs on its top edge, then the event's square image (radius 16), then
->   "Sat 14 Nov · 5–9 pm · Last entry 8 pm" and the venue's full address in IBM Plex Mono 14/20. A dotted 4px
->   perforation with a 14 x 28 V-notch each side (CSS borders; Outlook leaves the notches out). The QR, then one
->   centred Mono 12 line: "{name} · {ticket type}   Backup code {code}" ("Backup code" in `#D03E00`), and the
->   seat. A 2px dashed rule, then the event's title in orange, centred, 52px for a short title and stepped down
->   for a long one (`ticketTitleSizes`, with its own phone size). Bootzy is named but never embedded (its licence
->   is the site's only), so most readers see bold Instrument Sans or Arial. Then the event's line on the ticket
->   (`ticketNote`), "Find your place, find your people." (Mono 12, `#D03E00`, right) and the teeth along the foot.
-> - **The QR:** `ticketPosterQrPng` in `lib/server/qr-image.ts`. It's the plain symbol (no centre ü, as on the
->   site) on its own white square with a 24px (4-module quiet zone) margin, 198px shown and drawn at 3x. Mail
->   clients never recolour an image in dark mode, so it scans in light and dark.
-> - **Several tickets:** each ticket is a full poster with its own QR, up to `TICKET_EMAIL_MAX_FULL_TICKETS` (8)
->   and the 90KB HTML budget; any more are cream rows, then one line. Above each ticket goes "Ticket n of N",
->   with "· {name} (you)" on the buyer's first and the holder's name on a ticket they've sent on. Under the tickets:
->   "Not arriving together? Send a friend their ticket →" (the ticket page's `&send=n`; only while sending is
->   open: the flag on and before the cut-off), the one-scan-per-person note (two or more live tickets) and, with
->   more than one QR shown, "Each QR gets one person in, once. Don't post screenshots of your tickets." The
->   wallet badges (the first live ticket's) are captioned "Adds ticket n of N" when there are several. On a
->   phone the event image's box is capped at 360px tall.
-> - **Around it:** the info rows' date and venue are in Mono 14/24 (black title, muted lines; `KitDetailRow.mono`),
->   with their links in Instrument Sans. Each icon is its own grey-tile PNG (`*-tile.png`), so client dark mode
->   can't lose it. "Before you go" sits under the rows. The summary's amounts are in Mono. The transfer offer
->   (locked) and the recipient's ticket email use the same ticket.
-> - **Not in the email (no data or no feature):** the payment card, GST, ABN, the company line, "Release your
->   ticket" and "Copy link".
+> - **Exactly the design, body text in Regular.** Paragraphs, notes, "Need help?" and "Show this at the door" are
+>   Instrument Sans 400. Headings, event names, values and button labels are 700. Labels and codes are IBM Plex Mono.
+> - **The email:** the wordmark (152 wide) and a hairline; the two dots and "Order #… · Confirmed"; SEE Ü THERE. (an
+>   image, alt "See you there."); "Your tickets are confirmed."; the ticket; the wallet buttons and Apple's note;
+>   "tell a friend to tell a friend."; "Need help?"; the footer.
+> - **The ticket** (`ticketCard`): white, 520 wide, a 1.5px black edge, radius 28. The dots and "Admit one · Sheltüh";
+>   the photo (478 x 232, radius 18); the title (28 capitals, smaller only for a long word: `ticketTitleSizes`);
+>   "Venue · Suburb"; a dashed rule; Date, Time and Ticket in three columns; the QR; its code; "Show this at the door ·
+>   ticket n of N".
+> - **The QR:** `ticketPosterQrPng`. 176px of code, as designed, with its white margins in the image (28 at the sides,
+>   24 above, 17 below), so it scans when a client darkens the ticket. The plain symbol, no centre ü.
+> - **Nothing is lost:** the order line, the photo and the title link to the order's page, looking the same. The
+>   plain-text part has every detail the design leaves out (docs/architecture.md, the ticket email).
+> - **Cases the design doesn't draw:** several tickets repeat the ticket, up to `TICKET_EMAIL_MAX_FULL_TICKETS` (8) and
+>   the 90KB budget, then a row each, then one line; the wallet buttons say which ticket they add. A seat is a field
+>   under the others. A ticket sent on says who has it in place of its QR. No photo, venue or type: that part is left
+>   out. An event no longer listed says so. The ticket a friend is offered or receives
+>   (`lib/server/ticket-transfer-email.ts`) uses the same ticket, with the last entry and the event's line on it.
+> - **Wallet buttons:** the official "Add to Apple Wallet" and "Add to Google Wallet" badges, unaltered (owner, 24 Dec
+>   2026), in place of the design's text buttons: hosted PNGs of the vendors' SVGs, each shown only when that wallet is
+>   configured. Both drawn 48 tall (46 on a phone) at their own proportions, level with the ticket's left edge, 12px apart;
+>   on a phone narrower than 375 Google's goes under Apple's.
+> - **Email clients:** tables and inline styles. `object-fit` is in a style block of its own, last, so a client that
+>   doesn't know it keeps everything else and shows the photo uncropped, cut at the same height. No `calc`. The orange
+>   button's glow is decoration. With images off, every word but the headline is still text, and the headline's alt
+>   text shows.
+> - **Render it:** `node --import tsx scripts/preview-all-emails.ts --out=<dir>`.
+
+---
 
 **Sources:** the owner's design images (18 Nov 2026):
 - `153.png`: desktop and mobile side by side.

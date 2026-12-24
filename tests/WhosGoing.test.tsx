@@ -135,8 +135,9 @@ function liveRegion(region: HTMLElement) {
  * The Who's going? card under Save and Share (owner's mockup, 8 Nov 2026; it replaced the "14 going"
  * link there): "14 people are going", or in the demo "20 people are going (sample)".
  */
+/** The Who's going row (a region named by its visible first line: the count, "Who’s going?" or "You’re going"). */
 function summaryCard() {
-  return screen.queryByRole("region", { name: "Who’s going?" });
+  return document.querySelector<HTMLElement>("[data-whos-going-card]");
 }
 
 /**
@@ -206,8 +207,8 @@ describe("Who's Going — demo", () => {
     expect(within(region).getByRole("note")).toHaveTextContent("Sample names.");
     const card = summaryCard();
     if (!card) throw new Error("no Who's going? card");
-    // View attendees jumps to this panel, as the summary link did.
-    expect(within(card).getByRole("link", { name: `View attendees for ${DEMO_EVENT.title}` })).toHaveAttribute("href", "#whos-going");
+    // The row is just the faces and the count (owner, 24 Dec 2026).
+    expect(within(card).queryByRole("link")).toBeNull();
     // A demo count is labelled as a sample (docs/design/mobile-redesign.md, Refinement 22 Oct 2026).
     expect(card).toHaveTextContent(`${sampleData.count} going (sample)`);
     // The first five sample names' faces (the owner's event mock), and no "+N".
@@ -313,7 +314,9 @@ describe("Who's Going — signed out", () => {
     renderEvent(LIVE_EVENT, signedOut());
     const region = await panel();
     expect(region).not.toHaveTextContent(/\d/);
-    expect(summaryCard()).toBeNull();
+    // The row by the facts is still there (owner, 21 Dec 2026): never empty, never a number.
+    expect(summaryCard()).not.toHaveTextContent(/\d/);
+    expect(summaryCard()?.querySelector("[data-going-empty]")).toHaveTextContent(/^Who’s going\?$/);
     expect(within(region).queryByText("Be one of the first to add yourself.")).toBeNull();
     expect(within(region).getByRole("link", { name: "Sign in to see who’s going" })).toBeInTheDocument();
   });
@@ -350,7 +353,9 @@ describe("Who's Going — signed in", () => {
     openList(region);
     expect(names(region)).toHaveLength(2);
     expect(within(region).queryByText("2")).toBeNull();
-    expect(summaryCard()).toBeNull();
+    // The row by the facts is still there (owner, 21 Dec 2026): never empty, never a number.
+    expect(summaryCard()).not.toHaveTextContent(/\d/);
+    expect(summaryCard()?.querySelector("[data-going-empty]")).toHaveTextContent(/^Who’s going\?/);
     cleanup();
 
     member({ count: 0, attendees: [] });

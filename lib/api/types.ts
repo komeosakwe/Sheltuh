@@ -1064,7 +1064,7 @@ export interface LeaveWaitlistResult {
  * GET /api/orders/by-session/{orderId}: what the buyer's confirmation page
  * needs, and nothing more. The order id in the URL is the only credential, so
  * this never carries the order, event or organiser ids, the fee split, Stripe
- * ids, line items, the order's own timestamps, the venue's street address or
+ * ids, line items, any of the order's timestamps but `createdAt`, the venue's street address or
  * the full email address (except `email`, for the paying browser only: see
  * there) or the buyer's name (except `buyerName`, with control of the order
  * only: see there). A pending order is `{ status: "pending" }` only.
@@ -1083,6 +1083,11 @@ export interface CustomerOrder {
   refundReason?: "oversold" | "refunded";
   /** Short reference for support, e.g. "#7C1F2E0A" (the same one as in the ticket email). */
   reference: string;
+  /**
+   * When the order was placed (an ISO instant), for the receipt's "Ordered". Only for a `paid` order (free ones
+   * too); unset otherwise (and from an older API: then the receipt has no such row).
+   */
+  createdAt?: string;
   /** The event's title when the order was placed. */
   eventTitle: string;
   /** The event's current slug, for linking back to /events/{eventSlug}. Unset if the event is gone. */

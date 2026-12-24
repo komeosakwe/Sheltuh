@@ -60,7 +60,7 @@ export default function NameList({
             youIsNew ? "fade-in" : ""
           }`.trim()}
         >
-          <InitialsAvatar name={youName} you />
+          <InitialsAvatar name={youName} you shape="square" />
           <span className="flex min-w-0 flex-col">
             <span className="text-sm leading-5 font-semibold">You</span>
             <span className="truncate text-xs text-muted" title={youName}>
@@ -83,6 +83,7 @@ export default function NameList({
             index={index}
             url={attendee.profileId && attendee.hasAvatar ? attendee.avatarThumbUrl : undefined}
             getToken={getToken}
+            shape="rounded"
             lazy
           />
           {attendee.profileId ? (

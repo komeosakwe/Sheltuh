@@ -227,35 +227,58 @@ describe("LiveEventDetails — an event with several dates", () => {
   const withDates = (event: PublicEvent, list = dates): PublicEvent => ({ ...event, group: { id: "g", moreDates: list.length - 1, dates: list } });
   const picker = () => screen.getByRole("navigation", { name: "Choose a date" });
 
-  it("lists every date right after the facts, each a link to its own page, the one on screen marked and a sold-out one tagged", async () => {
+  const disclosure = () => picker().querySelector("details") as HTMLDetailsElement;
+  const summary = () => picker().querySelector("summary") as HTMLElement;
+  /** What a link or the summary says, as one line. */
+  const words = (element: HTMLElement) => (element.textContent ?? "").replace(/\s+/g, " ").trim();
+
+  it("shows the date on screen right after the facts, closed, with the others under it, each a link to its own page", async () => {
     getPublicEventBySlug.mockResolvedValue(withDates(first));
     render(<LiveEventDetails slug="neon-static" />);
     await screen.findByRole("heading", { level: 1 });
     expect(document.querySelector("[data-event-facts]")?.nextElementSibling).toBe(picker());
-    const links = within(picker()).getAllByRole("link");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      "/events/neon-static",
-      "/events/neon-static-sydney",
-      "/events/neon-static-perth",
-    ]);
-    expect(links.map((link) => link.getAttribute("aria-current"))).toEqual(["page", null, null]);
-    expect(links[0]).toHaveTextContent("This date");
-    // When first, then the venue and its place, in the date's own zone.
-    expect(links[1]).toHaveTextContent(/^Fri 16 Jan 2099, 8:00 pm Oxford Art Factory, Darlinghurst, NSW/);
-    expect(links[1]).not.toHaveTextContent("Sold out");
-    expect(links[2]).toHaveTextContent(/^Fri 23 Jan 2099, 5:00 pm Perth time The Bird, Northbridge, WA/);
-    expect(links[2]).toHaveTextContent("Sold out");
+    expect(disclosure()).not.toHaveAttribute("open");
+    // The date on screen: marked, in words too, with how many there are, and not repeated in the list.
+    expect(summary()).toHaveAttribute("aria-current", "page");
+    expect(words(summary())).toMatch(/^Fri 9 Jan 2099 .+, 8:00 pm This date 3 dates$/);
+    const links = within(picker()).getAllByRole("link", { hidden: true });
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/events/neon-static-sydney", "/events/neon-static-perth"]);
+    expect(links.map((link) => link.getAttribute("aria-current"))).toEqual([null, null]);
+    // The full date first, then the venue, its place and the time, in the date's own zone.
+    expect(words(links[0])).toBe("Fri 16 Jan 2099 Oxford Art Factory Darlinghurst, NSW, 8:00 pm");
+    expect(words(links[1])).toBe("Fri 23 Jan 2099 The Bird Northbridge, WA, 5:00 pm Perth time Sold out");
   });
 
-  it("says an ended date has ended on its own page, not that it's sold out", async () => {
+  it("opens and closes from the summary, and Escape closes it with focus back there", async () => {
+    getPublicEventBySlug.mockResolvedValue(withDates(first));
+    render(<LiveEventDetails slug="neon-static" />);
+    await screen.findByRole("heading", { level: 1 });
+    fireEvent.click(summary());
+    expect(disclosure()).toHaveAttribute("open");
+    const link = within(picker()).getByRole("link", { name: /Oxford Art Factory/ });
+    link.focus();
+    fireEvent.keyDown(link, { key: "Escape" });
+    expect(disclosure()).not.toHaveAttribute("open");
+    expect(summary()).toHaveFocus();
+  });
+
+  it("starts open when the date on screen is sold out", async () => {
+    getPublicEventBySlug.mockResolvedValue(withDates(first, [{ ...dates[0], soldOut: true }, ...dates.slice(1)]));
+    render(<LiveEventDetails slug="neon-static" />);
+    await screen.findByRole("heading", { level: 1 });
+    expect(disclosure()).toHaveAttribute("open");
+    expect(summary()).toHaveTextContent("Sold out");
+  });
+
+  it("says an ended date has ended on its own page, not that it's sold out, and starts open", async () => {
     const past = { startsAt: "2026-01-09T09:00:00.000Z", endsAt: "2026-01-09T12:00:00.000Z" };
     getPublicEventBySlug.mockResolvedValue(withDates({ ...first, ...past }, [dateOf(first, past.startsAt, { ...past, soldOut: true }), ...dates.slice(1)]));
     render(<LiveEventDetails slug="neon-static" />);
     await screen.findByRole("heading", { level: 1 });
-    const links = within(picker()).getAllByRole("link");
-    expect(links[0]).toHaveTextContent(/This date\s*Ended$/);
-    expect(links[0]).not.toHaveTextContent("Sold out");
-    expect(links[1]).not.toHaveTextContent("Ended");
+    expect(disclosure()).toHaveAttribute("open");
+    expect(summary()).toHaveTextContent(/This date\s*Ended/);
+    expect(summary()).not.toHaveTextContent("Sold out");
+    expect(within(picker()).getAllByRole("link")[0]).not.toHaveTextContent("Ended");
   });
 
   it("has no picker for an event with one date", async () => {
@@ -265,20 +288,16 @@ describe("LiveEventDetails — an event with several dates", () => {
     expect(screen.queryByRole("navigation", { name: "Choose a date" })).toBeNull();
   });
 
-  it("puts a long run's later dates behind a control, open when the date on screen is one of them", async () => {
+  it("lists every other date of a long run, in order, wherever the date on screen falls in it", async () => {
     const run = Array.from({ length: 8 }, (_, i) =>
-      dateOf(first, `2099-02-0${i + 1}T09:00:00.000Z`, { eventId: i === 7 ? first.eventId : `evt-${i}`, slug: `d-${i}` }),
+      dateOf(first, `2099-02-0${i + 1}T09:00:00.000Z`, { eventId: i === 6 ? first.eventId : `evt-${i}`, slug: `d-${i}` }),
     );
     getPublicEventBySlug.mockResolvedValue(withDates(first, run));
-    const { unmount } = render(<LiveEventDetails slug="neon-static" />);
+    render(<LiveEventDetails slug="neon-static" />);
     await screen.findByRole("heading", { level: 1 });
-    const summary = within(picker()).getByText("3 more dates");
-    expect(summary.closest("details")).toHaveAttribute("open");
-    unmount();
-    getPublicEventBySlug.mockResolvedValue(withDates({ ...first, eventId: "evt-0" }, run));
-    render(<LiveEventDetails slug="d-0" />);
-    await screen.findByRole("heading", { level: 1 });
-    expect(within(picker()).getByText("3 more dates").closest("details")).not.toHaveAttribute("open");
+    expect(words(summary())).toMatch(/^Sat 7 Feb 2099.* 8 dates$/);
+    const links = within(picker()).getAllByRole("link", { hidden: true });
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([0, 1, 2, 3, 4, 5, 7].map((i) => `/events/d-${i}`));
   });
 
   it("carries no ticket choice from one date to another", async () => {
@@ -289,10 +308,13 @@ describe("LiveEventDetails — an event with several dates", () => {
     const none = chosen();
     fireEvent.click(screen.getAllByRole("button", { name: /^Increase quantity for / })[0]);
     expect(chosen()).not.toBe(none);
+    fireEvent.click(summary());
     getPublicEventBySlug.mockResolvedValue(withDates(second));
     // Even without the page's own key on the slug.
     rerender(<LiveEventDetails slug="neon-static-sydney" />);
-    await waitFor(() => expect(within(picker()).getAllByRole("link")[1]).toHaveAttribute("aria-current", "page"));
+    await waitFor(() => expect(summary()).toHaveTextContent("Oxford Art Factory"));
     expect(chosen()).toBe(none);
+    // Nor an open list.
+    expect(disclosure()).not.toHaveAttribute("open");
   });
 });

@@ -8,7 +8,6 @@ import {
   adminBox,
   adminButtons,
   adminFooter,
-  adminHeader,
   adminIntro,
   adminPage,
   adminPath,
@@ -28,15 +27,11 @@ import { emailWeekdayTime } from "./ticket-email";
  * address, the order id (the confirmation page's credential) or the payment
  * intent: the admin API (GET /api/admin/payment-exceptions) has the rest.
  *
- * Both alerts are Figma's admin template ("Payment problem", "Checkout
- * surge"; lib/server/email-admin-kit.ts), like the admin review emails: the
- * banner, a status line, the heading (the kind and the order's reference, or
- * the event), the urgent line as the lead, the details as rows, what to do in
- * the cream box, then the buttons and where it is in Admin. The plain text
- * says the same, in the same order. Our alerts are about one payment
- * exception, not a run of failed checkouts: the frame's counts ("3 payments
- * failed in the last 15 minutes", errors, buyers affected) aren't data we
- * have, so the rows are the exception's own.
+ * Both alerts use the admin emails' layout (lib/server/email-admin-kit.ts):
+ * the banner, a status line, the heading (the kind and the order's reference,
+ * or the event), the urgent line as the lead, the details as rows, what to do,
+ * then the buttons and where it is in Admin. The plain text says the same, in
+ * the same order.
  */
 export interface OpsAlert {
   kind: PaymentExceptionKind;
@@ -190,7 +185,7 @@ interface OpsEmail {
   siteUrl: string;
 }
 
-/** The admin template (Figma "Payment problem" 579:12404 / 579:12547 and "Checkout surge" 579:12453). */
+/** The admin emails' layout (lib/server/email-admin-kit.ts), with a banner. The headings name an order or an event, so they are live type. */
 function renderOpsEmail(e: OpsEmail): { text: string; html: string } {
   const text = [
     e.title,
@@ -216,14 +211,13 @@ function renderOpsEmail(e: OpsEmail): { text: string; html: string } {
     preheader: e.preheader,
     siteUrl: e.siteUrl,
     blocks: [
-      adminHeader(),
       adminBanner(e.banner.text, e.banner.tone),
-      adminIntro({ dot: e.dot, status: e.status, heading: e.heading, ...(e.lead ? { lead: e.lead } : {}) }),
-      adminRows(e.rows),
-      adminBox(e.box.title, e.box.lines),
+      { before: 32, html: adminIntro({ dot: e.dot, status: e.status, heading: e.heading, ...(e.lead ? { lead: e.lead } : {}) }) },
+      { before: 32, html: adminRows(e.rows) },
+      { before: 32, html: adminBox(e.box.title, e.box.lines) },
       adminButtons(e.buttons),
-      adminPath(e.path),
-      adminFooter(REASON),
+      { before: 14, html: adminPath(e.path) },
+      { before: 48, html: adminFooter(REASON) },
     ],
   });
   return { text, html };

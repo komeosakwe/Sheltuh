@@ -303,3 +303,11 @@ describe("adaptPublicEvent: group tickets", () => {
   });
 });
 
+
+describe("adaptPublicEvent: Who's Going's switch", () => {
+  it("carries it only when it's off (absent or true: shown, the card's going row as before)", () => {
+    expect(adaptPublicEvent({ ...base, whosGoingShown: false }).whosGoingShown).toBe(false);
+    expect(adaptPublicEvent({ ...base, whosGoingShown: true })).not.toHaveProperty("whosGoingShown");
+    expect(adaptPublicEvent(base)).not.toHaveProperty("whosGoingShown");
+  });
+});
