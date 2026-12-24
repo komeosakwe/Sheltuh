@@ -193,8 +193,8 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
   return (
     <Panel title="Tracking links" titleId="links">
       <p className="mb-6 max-w-xl text-sm leading-relaxed">
-        One link per place you share this event. We count the views and sales through each. Sales count when someone
-        buys in the same visit. The best seller is first. Nothing identifies who clicks.
+        One link per place you share this event. We count the views and sales through each, best seller first. Sales
+        count when someone buys in the same visit. Nothing identifies who clicks.
       </p>
 
       {state.status === "loading" && <LoadingState text="Loading links…" />}
@@ -374,7 +374,7 @@ function LinkCell({
           </span>
         </>
       ) : (
-        <span className="max-w-64 truncate text-sm text-muted" title={link.url}>
+        <span className="max-w-full truncate text-sm text-muted sm:max-w-64" title={link.url}>
           {link.url}
         </span>
       )}
