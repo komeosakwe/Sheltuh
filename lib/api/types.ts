@@ -891,6 +891,13 @@ export interface OrderLineItem {
    * in the line = `quantity` x `admits`; one ticket code is issued per person.
    */
   admits?: number;
+  /**
+   * Only on a line a promo code made cheaper (docs/architecture.md, "Promo
+   * codes"): `unitPriceCents` is then the discounted price, and this is the
+   * server's snapshot of the code and the price without it. Server only:
+   * `codeId` is never in an answer.
+   */
+  promo?: { codeId: string; code: string; fullPriceCents: number };
 }
 
 export interface IssuedTicket {
@@ -1597,6 +1604,8 @@ export interface OrderPaymentSummary {
    * unset otherwise (and from an older API).
    */
   supportCents?: number;
+  /** The promo code the amounts above already allow for; unset without one. */
+  promoCode?: string;
   /** What the buyer pays, all-inclusive (Support Sheltüh included): the same amount as Stripe's form. */
   totalCents: number;
 }
@@ -2948,6 +2957,112 @@ export interface CheckoutBuyerDetails {
   buyerName?: string;
 }
 
+// ---------------------------------------------------------------------------
+// Promo codes (docs/architecture.md, "Promo codes"; the prices: lib/promo-codes.ts)
+// ---------------------------------------------------------------------------
+
+/**
+ * The optional `promoCode` of POST /api/events/{eventId}/checkout (general
+ * admission): the code as typed (any case, spaces around it ignored). The
+ * server works out the discount itself. Leave it out for a basket the code
+ * doesn't make cheaper. 400 `fieldErrors.promoCode` if it isn't a string; 409
+ * `promo_code_invalid` with `fieldErrors.promoCode` if it can't be used for
+ * this basket, always the same answer (PROMO_CODE_INVALID, lib/promo-codes.ts);
+ * 429 `client_rate_limited` after too many tries. It is part of the basket for
+ * Idempotency-Key purposes: a replay with another code is a 422
+ * `idempotency_key_reused`.
+ */
+export interface CheckoutPromoInput {
+  promoCode?: string;
+}
+
+/** POST /api/events/{eventId}/promo-code. */
+export interface PromoCodeLookupInput {
+  code: string;
+}
+
+/**
+ * POST /api/events/{eventId}/promo-code (public; `private, no-store`): what
+ * the event's tickets cost with the code. It reserves nothing: the checkout
+ * checks the code again. 400 `fieldErrors.promoCode` without a code; 404 the
+ * event isn't on sale; 409 it has ended or sells elsewhere; 409
+ * `promo_code_invalid` with `fieldErrors.promoCode`, the same answer for every
+ * code that can't be used; 429 `client_rate_limited` with Retry-After.
+ */
+export interface PromoCodeLookup {
+  /** As stored: upper case. */
+  code: string;
+  /** Before the booking fee. Only the ticket types the code makes cheaper; never empty. */
+  prices: { ticketTypeId: string; priceCents: number }[];
+}
+
+/**
+ * Whether a code can be used now, in this order: `off` (the host turned it
+ * off), `ended` (its last day is over), `used_up` (its limit is reached,
+ * counting checkouts in progress), else `active`.
+ */
+export type PromoCodeStatus = "active" | "off" | "ended" | "used_up";
+
+/** One of an event's promo codes, as its host sees it. */
+export interface PromoCode {
+  promoCodeId: string;
+  /** 3 to 20 letters and digits, upper case, unique per event. */
+  code: string;
+  /** Exactly one of these is set. Off each ticket (each group, for a group ticket). */
+  percentOff: number | null;
+  amountOffCents: number | null;
+  /** The ticket types it's for; null for every paid ticket. */
+  ticketTypeIds: string[] | null;
+  /** Most orders that can use it; null for no limit. */
+  maxUses: number | null;
+  /** The last day it works, "YYYY-MM-DD" in the event's time zone; null for no end. */
+  endsOn: string | null;
+  status: PromoCodeStatus;
+  /** Orders counted against `maxUses`: paid (or free and confirmed), plus card checkouts in progress. */
+  uses: number;
+  /** Paid (or free and confirmed) orders, not refunded in full. */
+  orders: number;
+  /** Those orders' takings, as TrackingLink.grossCents. */
+  grossCents: number;
+  createdAt: string;
+}
+
+/**
+ * POST /api/organisers/me/events/{eventId}/promo-codes: 201 PromoCode. (GET
+ * there: 200 `{items: PromoCode[]}`, newest first.) Exactly one of
+ * `percentOff` (1 to 100) and `amountOffCents`. The code, its discount and
+ * its tickets can't be changed afterwards. 400 with `fieldErrors` on `code`,
+ * `percentOff`, `amountOffCents`, `ticketTypeIds`, `maxUses` or `endsOn`; 409
+ * with `fieldErrors.code` for a code the event already has; 409 at
+ * MAX_PROMO_CODES_PER_EVENT, or for an event with external ticketing or
+ * reserved seating. All these routes: 401, 403 and 404 as tracking links, and
+ * 503 `promo_codes_unavailable` while the server isn't ready for promo codes.
+ */
+export interface CreatePromoCodeInput {
+  code: string;
+  percentOff?: number;
+  amountOffCents?: number;
+  /** Left out or null: every paid ticket. */
+  ticketTypeIds?: string[] | null;
+  maxUses?: number | null;
+  endsOn?: string | null;
+}
+
+/**
+ * PATCH /api/organisers/me/events/{eventId}/promo-codes/{promoCodeId}: 200
+ * PromoCode. A field left out is unchanged; null clears it. Checkouts already
+ * open keep their price. DELETE there: 204 (also if it was already gone), or
+ * 409 `promo_code_used` for a code any order has used: turn it off instead.
+ */
+export interface UpdatePromoCodeInput {
+  active?: boolean;
+  maxUses?: number | null;
+  endsOn?: string | null;
+}
+
+/** Most promo codes per event. */
+export const MAX_PROMO_CODES_PER_EVENT = 20;
+
 /** One line of an order: how many of a ticket type. */
 export interface EventOrderTicket {
   ticketTypeName: string;
@@ -2975,6 +3090,8 @@ export interface EventOrderRow {
   paidCents: number;
   /** Refunded so far, in cents (a refund of the tickets' price; 0 for none). */
   refundedCents: number;
+  /** The promo code used, or null. Always sent by the API; optional so older fixtures stay valid. */
+  promoCode?: string | null;
   /**
    * The order's tickets that were sent on and accepted (docs/architecture.md,
    * "Organiser orders"): one entry per such ticket, naming its current
@@ -3655,6 +3772,8 @@ export interface CheckoutSeatsInput {
  *   refusal: past its threshold the server only alerts.
  * - `payment_provider_unavailable` (503): Stripe didn't answer; retry with the same key.
  * - `auth_unavailable` (503, free only): the sign-in sent couldn't be checked; retry with the same key.
+ * - `promo_code_invalid` (409, with `fieldErrors.promoCode`): the promo code can't be used for this basket
+ *   (CheckoutPromoInput). Nothing was created: take the code off, show the new total and start a new checkout.
  */
 export type CheckoutErrorCode =
   | "checkout_in_progress"
@@ -3666,7 +3785,8 @@ export type CheckoutErrorCode =
   | "client_rate_limited"
   | "rate_limited"
   | "payment_provider_unavailable"
-  | "auth_unavailable";
+  | "auth_unavailable"
+  | "promo_code_invalid";
 
 export interface SeatErrorDetails {
   /** A seat code, or (seated paid checkout) one of the attempt's own CheckoutErrorCode values. */
