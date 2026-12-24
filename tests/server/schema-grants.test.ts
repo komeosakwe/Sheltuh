@@ -153,6 +153,7 @@ describe("Data API lock-out", () => {
       { table_name: "event_clip_uploads", rls: true },
       { table_name: "event_clips", rls: true },
       { table_name: "event_curation", rls: true },
+      { table_name: "event_extra_photos", rls: true },
       { table_name: "event_rate_limits", rls: true },
       { table_name: "event_reminders", rls: true },
       { table_name: "event_view_cap_days", rls: true },
@@ -216,10 +217,12 @@ describe("Data API lock-out", () => {
 
   it("the admin authoring functions and platform-managed and review-hardening guards exist, pin search_path and aren't client-executable", async () => {
     const names = [
+      "admin_add_event_photo",
       "admin_create_event",
       "admin_delete_event_image",
       "admin_edit_event",
       "admin_put_event_image",
+      "admin_remove_event_photo",
       "admin_set_event_image_display",
       "admin_set_event_image_focus",
       "event_images_touch_event",

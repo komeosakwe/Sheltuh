@@ -1,5 +1,6 @@
 import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventExtraPhoto } from "@/lib/event-extra-photos";
 import type { EventSection } from "@/lib/event-sections";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import type { TicketingMode } from "@/lib/ticketing";
@@ -111,6 +112,8 @@ export interface PublicEvent {
    * ORGANISER_BIO_EXCERPT_LENGTH characters, ending in "…" when cut. The whole bio is on their profile.
    */
   organiserBio?: string;
+  /** The extra photos an admin added (lib/event-extra-photos.ts), in order: only on the single-event route, absent with none. */
+  extraPhotos?: EventExtraPhoto[];
   /** Always empty for an external event. */
   ticketTypes: PublicTicketType[];
   /**

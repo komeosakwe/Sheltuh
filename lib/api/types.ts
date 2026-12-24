@@ -1,5 +1,6 @@
 import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventExtraPhoto } from "@/lib/event-extra-photos";
 import type { EventSection, EventSectionInput } from "@/lib/event-sections";
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import type { RefundPolicy } from "@/lib/refund-policy";
@@ -379,6 +380,8 @@ export interface EventEditChanges {
   imageFocus?: TicketingFieldChange<ImageFocus>;
   /** An admin changed how the home banner shows the photo (`crop` or `whole`). */
   bannerFit?: TicketingFieldChange<BannerFit>;
+  /** An admin added or removed an extra photo (lib/event-extra-photos.ts): how many there were and are. */
+  extraPhotos?: TicketingFieldChange<number>;
   /** An admin replaced or removed the seat map (or switched the event to external ticketing, removing it). */
   seatMap?: TicketingFieldChange<EventSeating>;
   /** An admin added, replaced or removed the clip (its versions). */
@@ -809,6 +812,11 @@ export interface AdminEventRecord extends EventRecord {
    * tickets or external ticketing, and only admins check its events in.
    */
   organiserPlatformManaged: boolean;
+  /**
+   * The extra photos admins added (lib/event-extra-photos.ts), in order. Only
+   * on single-event reads and writes, never in lists; absent with none.
+   */
+  extraPhotos?: EventExtraPhoto[];
   /**
    * The event's trending curation (set through PUT
    * /admin/events/{eventId}/curation, whose GET also has the log). An event

@@ -163,6 +163,7 @@ const PUBLIC_GETS = new Set([
   "getPublicOrganiserProfile",
   "getTrendingEvents",
   "getEventImage",
+  "getEventExtraPhoto", // event-extra-photos.test.ts pins its headers, live and not
   "getOrganiserLogo",
   "getOrganiserCover",
   "getSeatMap",
