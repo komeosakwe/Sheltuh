@@ -1056,9 +1056,13 @@ admission only, one code per order.
   the lines are priced. A refusal looks at the attempt once more, so a double
   click that loses the last use to its twin gets the twin's answer. A code that
   makes the whole order free takes the free path (see "Free tickets"), with
-  every limit there; Support Sheltüh is then refused. A seated checkout with a
+  every limit there; Support Sheltüh is then refused. One that makes some of
+  the tickets free while others still have to be paid for is refused (400
+  `promo_code_free_tickets_alone`, `refuseFreeBesidePaid`; the database too):
+  the free tickets a person can have are counted on wholly free orders. A seated checkout with a
   code is refused. A checkout without one never reads the codes.
-- **The limit.** Uses are counted, never stored (`promo_code_uses`): `paid`
+- **The limit.** Uses are counted, never stored (`promo_code_uses`), and only
+  for a code with a limit: `paid`
   orders with the code, and `pending` ones with something to pay. The pending
   order is the reservation, so an order that expires, fails, is cancelled or is
   refunded in full gives its use back with nothing to undo; a part refund
@@ -1072,8 +1076,8 @@ admission only, one code per order.
   then ticket types and seats. The app's look before it is only for a friendly
   answer; the trigger's refusal is the same 409.
 - **One client's share.** A client's unpaid card orders can hold at most half
-  of a limited code's uses, rounded down, and at least one: past that its
-  next checkout is a 409 `promo_code_busy` ("try again in a few minutes"),
+  of a limited code's uses, rounded down, at least one and never more than
+  five: past that its next checkout is a 409 `promo_code_busy` ("try again in a few minutes"),
   so unpaid checkouts from one place can't keep a code from everyone else.
   The same trigger decides it (`orders_promo_code_client`), under the code's
   lock, so checkouts at once can't pass it together. The client is the
@@ -1088,8 +1092,8 @@ admission only, one code per order.
   the ticket must still cost what it did (or have become free). The last day is
   judged at the time of booking, not of confirming. Otherwise 409, and nothing
   is issued. With no use left (409 `promo_code_busy`) the booking stays as it
-  is and the link still works, since a use may come back; any other refusal
-  ends the booking. Any later migration that redefines `confirm_free_order` must keep
+  is and the link still works, since a use may come back (a refund, or a
+  higher limit); any other refusal ends the booking. Any later migration that redefines `confirm_free_order` must keep
   both checks.
 - **Guessing.** Every code that can't be used gets one identical answer (409
   `promo_code_invalid`, `PROMO_CODE_INVALID`): no such code, off, ended, used
@@ -1099,8 +1103,12 @@ admission only, one code per order.
   takes its hit before the code is looked at, so tries at once can't get past
   the limit, and a code that can be used for the basket gives that one hit back
   (`giveBackOneHit`; a counter never goes below 1), so buyers sharing one
-  address don't use the limit up. It fails open, logged, without a client IP or
-  the secret, as the checkout's other limits.
+  address don't use the limit up. Lookups of any code also have a far looser
+  limit, 600 per client per 10 minutes (`PROMO_LOOKUP_LIMIT`). Both fail open,
+  logged, without a client IP or the secret, as the checkout's other limits.
+  Wrong codes are counted per event as well, across every client: more than
+  300 in 10 minutes (`WRONG_CODE_ALERT`) emails the admins, at most once an
+  hour per event, without the codes. That count never refuses anyone.
 - **The host's side.** At most 20 codes an event (`MAX_PROMO_CODES_PER_EVENT`),
   3 to 20 letters and digits, stored in upper case. On/off, the limit and the
   last day can change; the code, its discount and its tickets can't. The last
@@ -1120,8 +1128,11 @@ admission only, one code per order.
   payment but it hasn't cleared ("Checkout pay deadline").
 - The try limit and the share of a limited code are per connection, so buyers
   sharing one address share them: a small code can be busy for one of them
-  while another pays, and wrong codes from one count for all. Many connections
-  together can still hold every use of a limited code for as long as above.
+  while another pays, and wrong codes from one count for all.
+- A code with only a few uses can still be held for a short time: each
+  connection can hold at least one, so a few unpaid checkouts from different
+  connections can hold them all until they're paid or closed, as above. A
+  host can raise the code's limit meanwhile.
 - If the app is rolled back after the migration, a guest confirming a free
   booking whose code has ended gets a generic error; nothing is issued.
 
@@ -1935,8 +1946,10 @@ refused for the tickets or seats its own first try had taken).
 - **The header is optional.** Until it's required, a client that sends no
   key (an old cached page, a script) still makes a new order per request;
   the per-client limits bound it.
-- **A distributed attacker can create unpaid sessions, but can't block
-  buyers.** The only event-wide bound on general admission checkouts is the
+- **Unpaid checkouts from many addresses don't hold general admission
+  tickets, but they can hold a limited promo code's uses** for as long as
+  they're open ("Promo codes", accepted limits: buyers can still book at full
+  price). The only event-wide bound on general admission checkouts is the
   alert-only circuit breaker, so many addresses (each within its 20 per
   event) can make many pending orders and unpaid Checkout Sessions. They
   hold no general admission tickets (inventory is only taken at payment)
@@ -7086,8 +7099,8 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `POST /events/{eventId}/waitlist` `{email?}` · `DELETE /events/{eventId}/waitlist` | POST: public (a member's token is read, optionally). 201/200 `{status: "joined", maskedEmail, alreadyJoined}` for a member's own verified email; 202 `{status: "confirmation_sent", expiresInHours}` for anyone else, whatever the address's history; 400 email; 404 not published; 409 external, ended or not sold out; 503 busy (the platform caps; the link is emailed after the response, so a failed send isn't reported). DELETE: signed in, leaves (204, idempotent) |
 | `GET /events/{eventId}/waitlist/status` | signed in: `{joined, maskedEmail?}`; 404 not published |
 | `POST /waitlist/confirm` `{token}` · `POST /waitlist/leave` `{token}` | public (the emailed token is the credential). Confirm: 200 `{status: "joined", eventTitle, eventSlug, ticketsAvailable}` (also when already on the list); 400; 404; 410 expired or used; 409 closed. Leave: 200 `{status: "left", eventTitle?}` (the title only while the event is published; idempotent); 400; 404 |
-| `POST /events/{eventId}/promo-code` `{code}` | public, `private, no-store`: 200 `{code, prices: [{ticketTypeId, priceCents}]}`, the prices before the booking fee of the ticket types the code makes cheaper; reserves nothing. 400 `fieldErrors.promoCode` without a code; 404 not on sale; 409 external or ended; 409 `code: "promo_code_invalid"`, one answer for every code that can't be used; 429 `client_rate_limited` over 60 of those per client per 10 minutes, checkouts included. See "Promo codes" |
-| `POST /events/{eventId}/checkout` | public (a member's token is read, optionally, for free orders). Optional `promoCode` (see "Promo codes"): 400 if it isn't a string, 409 `promo_code_invalid` or `promo_code_busy`, 429 as the lookup; part of the basket for the key. Optional `buyerName` (here and for seated checkouts; see "Organiser orders"): 400 `fieldErrors.buyerName` if invalid; part of the basket for the key (a replay with another name is 422). Optional `Idempotency-Key` header (a random v4 UUID; see "Checkout idempotency"). 409 for an external event, before anything else is read; 409 for a paid order from a platform-managed organiser. 201 `{url}` (a paid order: `{url, orderId, orderAccess?}`, `private, no-store`, `url` being the payment page `/checkout/pay?order={orderId}`, `orderAccess` the order access token, left out without a signing secret or in a replay bound to no client; see "Payment flow", "Buyer email checks" and "Reserved seating", "Back from the payment page"); a paid order's key again: 200 the same `{url, orderId, orderAccess?}` while its session is open, 409 `checkout_in_progress` (Retry-After) / `checkout_expired` / `checkout_completed` (worded for a paid, refunded or being-refunded order) / `checkout_other_client` (the key is another client's: no URL or order id), 422 `idempotency_key_reused`; 400 `invalid_idempotency_key`; 503 `payment_provider_unavailable` (Stripe didn't answer: retry with the same key); a free order's key again: the first 201 or 202 again, `Idempotent-Replayed: true` ("Checkout idempotency", "Free orders"); 202 free order waiting on its emailed link; 400 (incl. over 4 free tickets in any order, paid or free; `buyerEmail` refused by the typo list or DNS: `code: "email_typo"` / `"email_no_mail"`, `suggestion`, see "Buyer email checks"); 404; 409 sold out or the person's free allowance for the event; 429 member's daily free allowance, or this client's paid checkouts used up (10 a minute, and 20 per event and 60 in all per 10 minutes; `code: "client_rate_limited"`, nothing written; past 600 per event per 10 minutes only an ops alert is queued, nobody is refused); 503 free bookings busy (the guest's link is emailed after the response), or card payments not configured (a paid order, before anything is written: the publishable key is missing or isn't the secret key's mode). Optional `supportCents` (see "Support Sheltüh"): 400 `fieldErrors.supportCents` while it's paused (the default) for anything but none. 409 for too many of a ticket type names the number left only when it's 10 or fewer. Optional `paymentUi: "payment_sheet"` (the native app; see "App checkout"): 400 `fieldErrors.paymentUi` if invalid, 503 "Paying in the app isn't available yet." while `APP_PAYMENT_SHEET` isn't `1` (before anything is written) |
+| `POST /events/{eventId}/promo-code` `{code}` | public, `private, no-store`: 200 `{code, prices: [{ticketTypeId, priceCents}]}`, the prices before the booking fee of the ticket types the code makes cheaper; reserves nothing. 400 `fieldErrors.promoCode` without a code; 404 not on sale; 409 external or ended; 409 `code: "promo_code_invalid"`, one answer for every code that can't be used; 429 `client_rate_limited` over 60 of those per client per 10 minutes, checkouts included, or 600 lookups of any code. See "Promo codes" |
+| `POST /events/{eventId}/checkout` | public (a member's token is read, optionally, for free orders). Optional `promoCode` (see "Promo codes"): 400 if it isn't a string, or `promo_code_free_tickets_alone` (free tickets beside ones to pay for), 409 `promo_code_invalid` or `promo_code_busy`, 429 as the lookup; part of the basket for the key. Optional `buyerName` (here and for seated checkouts; see "Organiser orders"): 400 `fieldErrors.buyerName` if invalid; part of the basket for the key (a replay with another name is 422). Optional `Idempotency-Key` header (a random v4 UUID; see "Checkout idempotency"). 409 for an external event, before anything else is read; 409 for a paid order from a platform-managed organiser. 201 `{url}` (a paid order: `{url, orderId, orderAccess?}`, `private, no-store`, `url` being the payment page `/checkout/pay?order={orderId}`, `orderAccess` the order access token, left out without a signing secret or in a replay bound to no client; see "Payment flow", "Buyer email checks" and "Reserved seating", "Back from the payment page"); a paid order's key again: 200 the same `{url, orderId, orderAccess?}` while its session is open, 409 `checkout_in_progress` (Retry-After) / `checkout_expired` / `checkout_completed` (worded for a paid, refunded or being-refunded order) / `checkout_other_client` (the key is another client's: no URL or order id), 422 `idempotency_key_reused`; 400 `invalid_idempotency_key`; 503 `payment_provider_unavailable` (Stripe didn't answer: retry with the same key); a free order's key again: the first 201 or 202 again, `Idempotent-Replayed: true` ("Checkout idempotency", "Free orders"); 202 free order waiting on its emailed link; 400 (incl. over 4 free tickets in any order, paid or free; `buyerEmail` refused by the typo list or DNS: `code: "email_typo"` / `"email_no_mail"`, `suggestion`, see "Buyer email checks"); 404; 409 sold out or the person's free allowance for the event; 429 member's daily free allowance, or this client's paid checkouts used up (10 a minute, and 20 per event and 60 in all per 10 minutes; `code: "client_rate_limited"`, nothing written; past 600 per event per 10 minutes only an ops alert is queued, nobody is refused); 503 free bookings busy (the guest's link is emailed after the response), or card payments not configured (a paid order, before anything is written: the publishable key is missing or isn't the secret key's mode). Optional `supportCents` (see "Support Sheltüh"): 400 `fieldErrors.supportCents` while it's paused (the default) for anything but none. 409 for too many of a ticket type names the number left only when it's 10 or fewer. Optional `paymentUi: "payment_sheet"` (the native app; see "App checkout"): 400 `fieldErrors.paymentUi` if invalid, 503 "Paying in the app isn't available yet." while `APP_PAYMENT_SHEET` isn't `1` (before anything is written) |
 | `POST /events/{eventId}/checkout` with `seats: {mapVersion, seatIds}` | public: a seated checkout (see "Reserved seating"). Paid: 201 `{url, holdExpiresAt, orderId, orderAccess?}` (private, no-store; `url` and `orderAccess` as above), or 503 when card payments aren't configured (before any hold or hold attempt). Free: as above (201 member, 202 guest). 400 (bad seats, over 10, a seated tier in `lineItems`, no map); 404; 409 `seats` taken (body `code`, `seatIds`) or `seatMapVersion` changed; 429 too many seats held or hold attempts for the event, or this client's hold attempts used up (`code: "client_rate_limited"`; body `seatIds`); the `Idempotency-Key` answers as above (200 replay with `holdExpiresAt`) |
 | `GET /events/{eventId}/seat-map?v=` | public once published (`public, max-age=31536000, s-maxage=3600, immutable`, only at the current `v`; any other `v` or none is a `307` to `?v={current}`, `no-store`, no body); before that the owning organiser or an admin (bearer), private. `SeatMapRecord`. 404 no map or not visible |
 | `GET /events/{eventId}/seat-availability` | as above: `SeatAvailability` (the bitmap), `public, max-age=0, s-maxage=5` once published |
