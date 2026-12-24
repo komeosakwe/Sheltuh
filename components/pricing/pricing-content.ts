@@ -35,6 +35,7 @@ export const FREE_GROUPS: readonly { title: string; features: readonly string[] 
     features: [
       "Paid and free tickets",
       "Releases that open when the last one sells out",
+      "Promo codes",
       "Waitlist for sold-out events",
       "Listings for events ticketed elsewhere",
       "Your own page, with followers",

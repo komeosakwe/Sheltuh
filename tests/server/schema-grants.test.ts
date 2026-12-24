@@ -154,6 +154,7 @@ describe("Data API lock-out", () => {
       { table_name: "event_clips", rls: true },
       { table_name: "event_curation", rls: true },
       { table_name: "event_extra_photos", rls: true },
+      { table_name: "event_promo_codes", rls: true },
       { table_name: "event_rate_limits", rls: true },
       { table_name: "event_reminders", rls: true },
       { table_name: "event_view_cap_days", rls: true },
@@ -784,6 +785,20 @@ describe("Data API lock-out", () => {
     expect(definers).toEqual([]);
     const [policies] = await db.query<{ n: number }>(
       `select count(*)::int as n from pg_policy p where p.polrelid in ('private.host_sales'::regclass, 'private.host_sale_email_opt_outs'::regclass)`,
+    );
+    expect(policies.n).toBe(0);
+  });
+
+  it("the promo code functions pin search_path, aren't security definer or client-executable; event_promo_codes has no policies", async () => {
+    const names = ["confirm_free_order", "create_promo_code", "lock_promo_code", "orders_promo_code", "promo_code_state", "promo_code_uses"];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const [policies] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_policy p where p.polrelid = 'private.event_promo_codes'::regclass`,
     );
     expect(policies.n).toBe(0);
   });

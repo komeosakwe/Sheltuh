@@ -199,17 +199,19 @@ export interface CheckoutBasket {
   buyerName?: string | null;
   /** How it's paid (parsePaymentUi): null or absent for the web's embedded form. */
   paymentUi?: CheckoutPaymentUi | null;
+  /** The promo code (parseCheckoutPromoCode): null or absent for none. */
+  promoCode?: string | null;
 }
 
 /**
  * SHA-256 (hex) over the event, the kind, the canonical basket (lines sorted
  * by ticket type, seats sorted, the map version), the normalised buyer email,
  * the tracking code and, only when there is one, the Support Sheltüh amount,
- * then the buyer's name, then the payment UI (so a basket without them hashes
+ * then the buyer's name, then the payment UI, then the promo code (so a basket without them hashes
  * exactly as before they existed, and an attempt begun before a deploy still
  * replays). Stored instead of the basket, so the attempts table holds neither
- * email nor name. A replay with another support amount, name or payment UI
- * (the app's payment sheet against the web's form) is a mismatch (422), like
+ * email nor name. A replay with another support amount, name, payment UI
+ * (the app's payment sheet against the web's form) or promo code is a mismatch (422), like
  * any other change: an attempt's Stripe object is only ever of one kind.
  */
 export function checkoutFingerprint(basket: CheckoutBasket): string {
@@ -229,6 +231,7 @@ export function checkoutFingerprint(basket: CheckoutBasket): string {
     // Tagged, so a name can never be read as a support amount.
     ...(basket.buyerName ? [{ buyerName: basket.buyerName }] : []),
     ...(basket.paymentUi ? [{ paymentUi: basket.paymentUi }] : []),
+    ...(basket.promoCode ? [{ promoCode: basket.promoCode }] : []),
   ]);
   return createHash("sha256").update(canonical, "utf8").digest("hex");
 }

@@ -39,7 +39,7 @@ function dayNumber(date: string): number | null {
 }
 
 /** A date the API accepts: valid, and between 2000 and 2100. */
-function acceptable(date: string): boolean {
+export function isCalendarDate(date: string): boolean {
   return dayNumber(date) !== null && date >= "2000-01-01" && date <= "2100-12-31";
 }
 
@@ -86,10 +86,10 @@ export function parseAnalyticsQuery(
   const rawTo = qs.get("to");
 
   const to = rawTo ?? defaults.today;
-  if (!acceptable(to)) errors.to = "Enter a valid date (YYYY-MM-DD).";
+  if (!isCalendarDate(to)) errors.to = "Enter a valid date (YYYY-MM-DD).";
 
   let from = rawFrom ?? defaults.from;
-  if (!acceptable(from)) {
+  if (!isCalendarDate(from)) {
     errors.from = "Enter a valid date (YYYY-MM-DD).";
   } else if (rawFrom === null && !errors.to) {
     // A default start never makes an invalid range on its own.

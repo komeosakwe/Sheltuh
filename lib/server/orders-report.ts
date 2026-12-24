@@ -15,7 +15,8 @@ import { defuseFormula, type CsvCell } from "./csv";
  * <sam@example.com> · GA", with "(hidden)" and "hidden" for details that
  * aren't shown. Each holder's name is defused on its own (defuseFormula), not
  * only the cell's start, so a later "=..." stays plain text if the cell is
- * split; the cell then goes through toCsv like the rest.
+ * split; the cell then goes through toCsv like the rest. "Promo code" is the
+ * code the order used, blank for none.
  */
 
 const HEADER: CsvCell[] = [
@@ -28,6 +29,7 @@ const HEADER: CsvCell[] = [
   "Refunded (A$)",
   "Status",
   "Transferred to",
+  "Promo code",
 ];
 
 /** "2026-12-05 19:30" in the event's own zone (what the organiser sees on the page). */
@@ -72,6 +74,7 @@ export function eventOrdersCsv(rows: EventOrderRow[], timeZone: string): CsvCell
       { cents: row.refundedCents },
       orderStatusLabel(row),
       transferredToText(row),
+      row.promoCode ?? null,
     ]),
   ];
 }

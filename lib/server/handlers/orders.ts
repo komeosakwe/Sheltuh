@@ -35,6 +35,18 @@ import {
   refuseSupportOnFreeOrder,
   requirePaymentSheetDetails,
 } from "../order-input";
+import {
+  applyPromoCode,
+  clientHoldsItsShare,
+  countWrongCode,
+  findPromoCode,
+  parseCheckoutPromoCode,
+  promoCodeBusy,
+  promoCodeInvalid,
+  promoCodeOf,
+  refuseFreeBesidePaid,
+  takePromoCodeTry,
+} from "../promo-codes";
 import { parseCheckoutSeats } from "../seat-map-input";
 import { raiseOpsNotice } from "../ops-notice";
 import { ORDER_ID_PATTERN, orderReference } from "../order-reference";
@@ -954,9 +966,13 @@ export const EXTERNAL_CHECKOUT_REFUSED = "Tickets for this event are sold on ano
  * A database trigger refused a new order: orders_sheltuh_only because the
  * event became external since it was read (an admin's change racing the
  * checkout), orders_not_ended because the event has ended (the end passed,
- * or its time was changed, since it was read), or orders_tiers_open because a
- * ticket type was locked since (409 `code: "ticket_locked"`). The same 409s as
- * the early checks. Anything else is rethrown.
+ * or its time was changed, since it was read), orders_tiers_open because a
+ * ticket type was locked since (409 `code: "ticket_locked"`), or
+ * orders_promo_code because the promo code was turned off, or its last use
+ * taken, since (409 `code: "promo_code_invalid"`). The same 409s as
+ * the early checks. orders_promo_code_client has no early check: this
+ * client's unpaid checkouts hold their share of the code's uses (409
+ * `code: "promo_code_busy"`). Anything else is rethrown.
  */
 async function refuseIfClosed<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -970,6 +986,8 @@ async function refuseIfClosed<T>(work: () => Promise<T>): Promise<T> {
       if (constraint === "orders_tiers_open") {
         throw new HttpError(409, TICKET_NOT_ON_SALE, undefined, { code: TICKET_LOCKED_CODE });
       }
+      if (constraint === "orders_promo_code") throw promoCodeInvalid();
+      if (constraint === "orders_promo_code_client") throw promoCodeBusy();
     }
     throw err;
   }
@@ -1096,6 +1114,19 @@ const PAYMENT_BUSY = "This checkout has been loaded a lot in the last minute. Wa
  * a 422), a line of its own in Stripe's session, and all of it goes to
  * Sheltüh (application_fee_amount): ../checkout-attempts.ts.
  *
+ * Optional `promoCode` (CheckoutPromoInput; general admission only, a seated
+ * checkout with one is refused): the server prices the lines with it
+ * (../promo-codes.ts), and everything after works from those prices, so a
+ * code that makes the order free takes the free path, and one that makes only
+ * some of its tickets free is refused (400 `promo_code_free_tickets_alone`).
+ * Looked at only once a
+ * repeat of the request has been answered, so a replay never depends on the
+ * code still working. 409 `promo_code_invalid`, one answer for every code
+ * that can't be used; 409 `promo_code_busy` while this client's unpaid
+ * checkouts hold their share of a limited code; 429 over PROMO_CODE_LIMIT.
+ * The orders_promo_code trigger makes the binding checks, when the order is
+ * made.
+ *
  * Optional `buyerName` (CheckoutBuyerDetails in lib/api/types.ts; paid, free,
  * general admission and seated alike): cleaned by parseBuyerName (400
  * `fieldErrors.buyerName`), stored on the order (the database stamps
@@ -1122,9 +1153,10 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
   const key = idempotencyKey(req);
   // Reserved seating: seats chosen on the map (and any general admission lines with them).
   if (body.seats !== undefined && body.seats !== null) return createSeatedCheckout(req, deps, event, body, key);
-  const lineItems = parseCheckoutLineItems(body, event.ticketTypes);
+  // Full prices until the promo code, if any, is applied below.
+  let lineItems = parseCheckoutLineItems(body, event.ticketTypes);
   refuseSeatedLines(event, lineItems);
-  const totals = orderTotals(lineItems);
+  let totals = orderTotals(lineItems);
   // Support Sheltüh: validated here, and only on an order with a paid ticket (400 otherwise).
   const supportCents = parseSupportCents(body.supportCents);
   refuseSupportOnFreeOrder(supportCents, totals.subtotalCents);
@@ -1132,7 +1164,8 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
   const buyerName = parseBuyerName(body.buyerName);
   // The native app's payment sheet (a payment intent) or the web's form: checked on every checkout, used by paid ones.
   const paymentUi = parsePaymentUi(body.paymentUi);
-  const isFree = totals.totalCents === 0;
+  const promoCode = parseCheckoutPromoCode(body.promoCode);
+  let isFree = totals.totalCents === 0;
   const buyerEmail = isFree ? parseBuyerEmail(body, true) : parseBuyerEmail(body, false);
   // The app has no Stripe form to take an email in, and always asks for the name: both required there.
   if (paymentUi && !isFree) requirePaymentSheetDetails(buyerEmail, buyerName);
@@ -1148,12 +1181,43 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
     supportCents,
     buyerName,
     paymentUi,
+    promoCode,
   });
   // The attempt is bound to this client: a replay or retry from another client key is refused.
   const client = requestClientKey(req, deps);
   const peeked = await peekCheckoutAttempt(db, key, fingerprint, client.key);
   const settled = peeked && (await answerFromAttempt(req, deps, event, peeked, { key, fingerprint, client }));
   if (settled) return settled;
+
+  if (promoCode) {
+    const giveBackTry = await takePromoCodeTry(req, deps);
+    // A retry's own earlier order may hold the code's last use: not counted against it.
+    const promo = await findPromoCode(db, event.eventId, promoCode, peeked?.order_id ?? null);
+    const discounted = promo && applyPromoCode(event, lineItems, promo);
+    // A duplicate of a request that took the use since our first look (a double click): its answer.
+    const twinsAnswer = async () => {
+      const now = await peekCheckoutAttempt(db, key, fingerprint, client.key);
+      return now && (await answerFromAttempt(req, deps, event, now, { key, fingerprint, client }));
+    };
+    if (!discounted) {
+      const answer = await twinsAnswer();
+      if (answer) return answer;
+      countWrongCode(deps, event);
+      throw promoCodeInvalid();
+    }
+    await giveBackTry();
+    lineItems = discounted;
+    totals = orderTotals(lineItems);
+    refuseFreeBesidePaid(lineItems, totals.totalCents);
+    isFree = totals.totalCents === 0;
+    refuseSupportOnFreeOrder(supportCents, totals.subtotalCents);
+    // Before the checkout limits, so waiting for a code doesn't use up the connection's checkouts.
+    if (!isFree && (await clientHoldsItsShare(db, promo.codeId, client.key, peeked?.order_id ?? null))) {
+      const answer = await twinsAnswer();
+      if (answer) return answer;
+      throw promoCodeBusy();
+    }
+  }
 
   // Free: tickets straight away for a member's own verified email, an emailed confirmation link for anyone else.
   if (isFree) {
@@ -1933,6 +1997,8 @@ async function createSeatedCheckout(
 ): Promise<Response> {
   const { db } = deps;
   if (!event.seating) fail({ seats: "This event doesn't have reserved seating." });
+  // Promo codes don't work with reserved seating.
+  if (parseCheckoutPromoCode(body.promoCode)) throw promoCodeInvalid();
   const { mapVersion, seatIds } = parseCheckoutSeats(body.seats);
   if (seatIds.length > MAX_SEATS_PER_ORDER) fail({ seats: `You can choose up to ${MAX_SEATS_PER_ORDER} seats.` });
 
@@ -2497,6 +2563,7 @@ export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { ses
   if (state.soldOut) return answer({ status: "sold_out", ...context });
   // The pay deadline, or Stripe's own expiry if that were ever sooner: the form can't be paid past either.
   const payDeadlineMs = new Date(row.pay_deadline).getTime();
+  const promoCode = promoCodeOf(row.line_items);
   const expiresAtMs = stripeExpiresAtMs === null ? payDeadlineMs : Math.min(payDeadlineMs, stripeExpiresAtMs);
   // The event is published (checked above), so its date and venue are public.
   return answer({
@@ -2525,6 +2592,7 @@ export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { ses
     buyerFeeCents: row.buyer_fee_cents,
     // Support Sheltüh, only when there is some; totalCents includes it (what Stripe's form charges).
     ...(row.support_cents > 0 ? { supportCents: row.support_cents } : {}),
+    ...(promoCode ? { promoCode } : {}),
     totalCents: row.total_cents,
     ...(paymentSheet ? { paymentSheet } : {}),
   });
