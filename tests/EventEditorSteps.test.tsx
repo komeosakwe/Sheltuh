@@ -241,7 +241,7 @@ describe("Before you publish (Check it)", () => {
     expect(row("details")).toHaveTextContent("Neon Static · Live music");
     expect(row("tickets")).toHaveTextContent("1 ticket type · from A$30");
     expect(within(row("details")).queryByRole("button")).toBeNull();
-    expect(screen.getByRole("heading", { level: 3, name: "Who can find this event?" })).toBeInTheDocument();
+    expect(screen.queryByText("Who can find this event?")).toBeNull();
     expect(screen.getByText("What happens next")).toBeInTheDocument();
   });
 

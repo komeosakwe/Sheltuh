@@ -1478,7 +1478,7 @@ for (const vp of [
   { width: 390, height: 844 },
   { width: 1280, height: 900 },
 ]) {
-  test(`/dashboard/new at ${vp.width}px: Booking fee and Who can find this event? show the chosen option`, async ({ page }) => {
+  test(`/dashboard/new at ${vp.width}px: Booking fee shows the chosen option`, async ({ page }) => {
     await page.setViewportSize(vp);
     await signedInAsOrganiser(page);
     await page.goto("/dashboard/new");
@@ -1523,15 +1523,8 @@ for (const vp of [
     await expect(page.getByText("Buyers see one all-inclusive price: A$16.40 for Early bird.")).toBeVisible();
 
     await showStep(page, "Publish");
-    const findable = page.getByRole("group", { name: "Who can find this event?" });
-    await expect(findable.getByRole("radio", { name: "Public" })).toBeChecked();
-    await expect(findable.getByRole("radio", { name: "Link only" })).toBeDisabled();
-    const findFill = (name: string) =>
-      findable.locator("label").filter({ hasText: name }).locator("span").first().evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(await findFill("Public")).toBe(BLACK);
-    expect(await findFill("Link only")).not.toBe(BLACK);
-    expect(await findable.locator("label").filter({ hasText: "Link only" }).evaluate((el) => getComputedStyle(el).cursor)).toBe("not-allowed");
-    await expect(page.getByText("Link only is coming soon.")).toBeVisible();
+    await expect(page.getByText("What happens next")).toBeVisible();
+    await expect(page.getByText("Who can find this event?")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 }

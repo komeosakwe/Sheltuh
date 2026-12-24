@@ -19,6 +19,8 @@ export function sampleTicketOrder(): { order: CustomerOrder; event: SheltuhEvent
     order: {
       status: "paid",
       reference: "#DEMO0001",
+      // A week before the event, which is in the current week (lib/sample-schedule.ts): always in the past.
+      createdAt: new Date(Date.parse(event.startsAt) - 7 * DAY_MS).toISOString(),
       eventTitle: event.title,
       eventSlug: event.slug,
       eventListed: true,

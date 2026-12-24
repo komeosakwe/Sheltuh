@@ -63,7 +63,7 @@ const EVENT: EventRecord = {
   updatedAt: "2026-10-20T01:02:03.456Z",
 };
 
-function renderNew(props: { followerCount?: number | null; payoutsEnabled?: boolean } = {}) {
+function renderNew(props: { payoutsEnabled?: boolean } = {}) {
   render(
     <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
       <EventEditor getToken={vi.fn().mockResolvedValue("token")} onSaved={vi.fn()} organiserName="Static Collective" {...props} />
@@ -161,15 +161,5 @@ describe("Tickets and Publish", () => {
     const row = document.querySelector<HTMLElement>("[data-check='payouts']");
     expect(row).toHaveAttribute("data-state", "done");
     expect(row).toHaveTextContent("Stripe account · Connected");
-  });
-
-  it("says how many followers hear about it when that's known, and just 'your followers' when not", () => {
-    renderNew({ followerCount: 214 });
-    showStep(3);
-    expect(screen.getByText(/we email your 214 followers when it goes live\./)).toBeInTheDocument();
-    cleanup();
-    renderNew({ followerCount: null });
-    showStep(3);
-    expect(screen.getByText(/we email your followers when it goes live\./)).toBeInTheDocument();
   });
 });

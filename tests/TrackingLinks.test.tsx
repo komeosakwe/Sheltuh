@@ -40,6 +40,27 @@ describe("TrackingLinks", () => {
     expect(api.listTrackingLinks).toHaveBeenCalledWith("evt-1", getToken);
   });
 
+  it("scrolls to itself when opened at #links, and not otherwise", async () => {
+    api.listTrackingLinks.mockResolvedValue({ items: [] });
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const { unmount } = renderLinks();
+      await screen.findByRole("textbox", { name: "Label" });
+      expect(scroll).not.toHaveBeenCalled();
+      unmount();
+      window.location.hash = "#links";
+      renderLinks();
+      await screen.findByRole("textbox", { name: "Label" });
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll.mock.contexts[0]).toBe(screen.getByRole("heading", { name: "Tracking links" }));
+    } finally {
+      window.location.hash = "";
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("empty: says there are no links", async () => {
     api.listTrackingLinks.mockResolvedValue({ items: [] });
     renderLinks();

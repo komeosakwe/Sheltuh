@@ -12,7 +12,7 @@ import { CARD_TITLE, FORM_HINT, FORM_LABEL, TEXT_LINK } from "./form-styles";
  * The New event steps' own parts, as the FINAL frames draw them (807:11955 Step 1, 807:12112 Step 2, 807:12226
  * Step 3, 807:12351 the 390 phone and 807:12529 the admin's): the panel's top ("← Your events", the title, the
  * Draft pill and when it was saved), the event's mini card in the left column, the "Preview" column with its
- * phone card, the cream "What happens next" box, and the segmented control (Booking fee, Who can find this event?).
+ * phone card, the cream "What happens next" box, and the segmented control (Booking fee).
  */
 
 /** "Fri 5 Dec · 8–11 pm": the phone card's and the Check it row's date, in the event's zone. */
@@ -206,7 +206,7 @@ export function WhatHappensNext({ lines }: { lines: string[] }) {
  * black with white text, radius 4): a radio group, so arrow keys move between its options.
  *
  * The chosen look comes from `value`, not from CSS `:has(:checked)`: a browser without `:has()` (Firefox before 121,
- * so ESR 115) drew no option as chosen and a disabled one as clickable. The focus ring is the radio's `peer`.
+ * so ESR 115) drew no option as chosen. The focus ring is the radio's `peer`.
  */
 export function Segmented<V extends string>({
   name,
@@ -220,8 +220,7 @@ export function Segmented<V extends string>({
   legend: string;
   /** The chosen option; null shows none chosen (the caller says why, as Booking fee does when tickets differ). */
   value: V | null;
-  /** A `disabled` option is drawn dimmed but can't be chosen (no setting behind it yet: the caller says when it's coming). */
-  options: { value: V; label: string; disabled?: boolean }[];
+  options: { value: V; label: string }[];
   onChange: (value: V) => void;
   describedBy?: string;
 }) {
@@ -236,20 +235,19 @@ export function Segmented<V extends string>({
               key={option.value}
               data-segment={option.value}
               data-chosen={chosen ? "" : undefined}
-              className={`inline-flex ${option.disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+              className="inline-flex cursor-pointer"
             >
               <input
                 type="radio"
                 name={name}
                 value={option.value}
                 checked={chosen}
-                disabled={option.disabled}
                 onChange={() => onChange(option.value)}
                 className="peer sr-only"
               />
               <span
                 className={`inline-flex items-center rounded-[4px] px-6 py-2 text-sm leading-[1.3] font-medium tracking-[-0.0075em] pointer-coarse:min-h-11 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-foreground ${
-                  chosen ? "bg-foreground text-background" : option.disabled ? "text-muted" : "text-foreground hover:bg-hover"
+                  chosen ? "bg-foreground text-background" : "text-foreground hover:bg-hover"
                 }`}
               >
                 {option.label}

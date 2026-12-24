@@ -301,7 +301,7 @@ describe("POST /api/events/{eventId}/holder-messages", () => {
     expect((await post(validBody({ expectedRecipients: 1 }))).status).toBe(201);
     await api.runDeferred();
     const [mail] = holderMails();
-    const thumbs = mail.html.match(new RegExp(`<img src="[^"]*/api/events/${event.eventId}/image[^"]*" width="72" height="72" alt=""`, "g")) ?? [];
+    const thumbs = mail.html.match(new RegExp(`<img class="ki" src="[^"]*/api/events/${event.eventId}/image[^"]*" width="88"[^>]* alt=""`, "g")) ?? [];
     expect(thumbs).toHaveLength(1);
     expect(mail.html).not.toContain("Event image for");
     expect((mail.inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);

@@ -117,7 +117,6 @@ import {
   CalendarIcon,
   ChevronDownIcon,
   FeeIcon,
-  GlobeIcon,
   HostIcon,
   LinkIcon,
   MusicIcon,
@@ -284,8 +283,6 @@ interface OrganiserProps {
   eventReviewRequired?: boolean;
   /** The organiser's name, for the preview of a new event (a saved event's own is used otherwise). */
   organiserName?: string;
-  /** How many people follow the organiser, when known (step 3: "we email your 214 followers"). */
-  followerCount?: number | null;
   /**
    * How a saved event is laid out: `steps` (the default) is the three-step editor a new event is
    * made in; `manage` is the Manage event page (/dashboard/[eventId], Latte's FINAL frame
@@ -315,7 +312,6 @@ interface AdminProps {
   organiserHasLogo?: never;
   eventReviewRequired?: never;
   organiserName?: never;
-  followerCount?: never;
   layout?: never;
   /** Fetch the latest version after a save conflict (remount the editor with it). */
   onReload?: () => void;
@@ -2126,6 +2122,16 @@ export default function EventEditor(props: Props) {
       disabled: !publicPath,
       onSelect: () => publicPath && copyEventLink(publicPath),
     },
+    // A link per place the event is shared, at the end of its Insights page. A draft's too: links can be made before launch.
+    ...(current
+      ? [
+          {
+            key: "tracking-links",
+            label: "Tracking links",
+            href: `/dashboard/events/${eventPath}/analytics#links`,
+          },
+        ]
+      : []),
     {
       key: "duplicate",
       label: "Duplicate event",
@@ -2274,7 +2280,7 @@ export default function EventEditor(props: Props) {
 
   /** The cover and the settings beside the rows (frame: "Options"), then the insights box. */
   /**
-   * A setting's value where it can't be chosen here (Public; and, while the event is in review or live, the rest), drawn
+   * A setting's value where it can't be chosen here (while the event is in review or live), drawn
    * as the frames draw every value: the select's box with its chevron. It opens what can be done instead: the live
    * event's Tickets panel, or the Settings panel saying why it can't change and who can change it.
    */
@@ -2298,10 +2304,6 @@ export default function EventEditor(props: Props) {
   const settingsPanel = (
     <EditorPanel name="settings" open={panel === "settings"} onClose={closePanel("settings")} title="Settings" note={null}>
       <dl className="flex flex-col gap-4 text-foreground">
-        <div className="flex flex-col gap-2">
-          <dt className={BODY_S_STRONG}>Who can find this event?</dt>
-          <dd className="text-sm">Public: once it&rsquo;s live it shows on Discover and Nearby. There&rsquo;s no other choice yet.</dd>
-        </div>
         <div className="flex flex-col gap-2">
           <dt className={BODY_S_STRONG}>Age</dt>
           <dd className="text-sm">{ageWord}</dd>
@@ -2349,10 +2351,6 @@ export default function EventEditor(props: Props) {
           onEdit={editable ? () => setPanel("cover") : undefined}
           empty={editable && !hasPhoto}
         />
-        {/* Every event on Sheltüh is public once it's live: there's nothing to choose (yet). */}
-        <OptionRow icon={<GlobeIcon />} label="Who can find this event?" labelId="option-visibility">
-          {settingButton("visibility", "Public", "settings")}
-        </OptionRow>
         <OptionRow icon={<TicketIcon />} label="Tickets" labelId="option-tickets">
           {editable ? (
             <button
@@ -4633,29 +4631,6 @@ export default function EventEditor(props: Props) {
       </ul>
     </EditorCard>
   );
-  const findableCard = (
-    <EditorCard title="Who can find this event?">
-      <Segmented
-        name="visibility"
-        legend="Who can find this event?"
-        value="public"
-        options={[
-          { value: "public", label: "Public" },
-          { value: "link", label: "Link only", disabled: true },
-        ]}
-        onChange={() => undefined}
-        describedBy="findable-soon findable-hint-text"
-      />
-      {/* Link only has no setting behind it yet: said beside it, so the dimmed option doesn't read as broken. */}
-      <p id="findable-soon" className={FORM_HINT}>
-        Link only is coming soon.
-      </p>
-      <p id="findable-hint-text" className={FORM_HINT}>
-        Public events show on Discover and Nearby, and we email your{" "}
-        {typeof props.followerCount === "number" ? `${props.followerCount.toLocaleString("en-AU")} ` : ""}followers when it goes live.
-      </p>
-    </EditorCard>
-  );
   const stepsTitle =
     !isAdmin && step === 3 ? title.trim() || "Untitled event" : isAdmin && initial ? title.trim() || "Untitled event" : "New event";
 
@@ -4759,7 +4734,6 @@ export default function EventEditor(props: Props) {
 
               <StepPanel n={3} step={step} title={stepIntro[3].title} intro={stepIntro[3].intro} titleRef={stepTitleRef}>
                 {checkItCard}
-                {!isAdmin && findableCard}
                 {/* A draft already saved (the admin's steps never; an organiser's only in an editor opened on one): its own
                   publishing, the question first. A new one sends itself from the bar (Submit for review): only a
                   refusal, and the picture field, here then. */}

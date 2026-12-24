@@ -572,8 +572,8 @@ export default function EventDetailsView({
                 {panelBuy}
               </div>
             )}
-            {/* Who's going (the owner's event mock): the count, a few faces and I'm going (or See who's going, View
-                attendees), to the panel further down. Never empty: with no count, the filler squares and "Who’s going?". */}
+            {/* Who's going (the owner's event mock): the count, a few faces, and I'm going for a ticket
+                holder who can add themselves, to the panel further down. Never empty: with no count, the filler squares and "Who’s going?". */}
             {!preview && <WhosGoingCard source={goingFillerSource(event)} />}
           </div>
 
