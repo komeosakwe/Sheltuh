@@ -187,9 +187,9 @@ describe("POST /events/{id}/publish: live now", () => {
     const [mail] = adminMail;
     expect(mail.subject).toBe("Event published by an organiser");
     expect(mail.text).toContain("As submitted by the organiser:");
-    expect(mail.text).toContain(`Event: ${draft.title}`);
+    expect(mail.text).toContain(`Title: ${draft.title}`);
     expect(mail.text).toContain(`Organiser: ${application.displayName}`);
-    expect(mail.text).toContain("Tickets: On Sheltüh");
+    expect(mail.text).toContain("Tickets: on Sheltüh");
     expect(mail.text).toContain(`${SITE_URL}/admin/events?status=published&view=recent`);
     // No venue, description or buyer data.
     expect(mail.text).not.toContain(draft.venueAddress);
