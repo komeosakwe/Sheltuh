@@ -1400,6 +1400,54 @@ describe("TicketSelector: Back from the payment page releases the held tickets",
     quiet.mockRestore();
   });
 
+  const BASKETS = "The rest are in other people's baskets. Try again in a few minutes.";
+  /** The event with its first ticket type all held (`remaining` 0, not sold out), or with `remaining` left. */
+  const withLeft = (remaining: number) => {
+    const event = live("neon-static");
+    return { ...event, ticketTypes: event.ticketTypes.map((t, i) => (i === 0 ? { ...t, remaining, soldOut: false } : t)) };
+  };
+
+  it("what's left is read again before it says the tickets were released, so it never says both", async () => {
+    storeOrder();
+    cancelPendingOrder.mockResolvedValue({ status: "released" });
+    let refreshed: (ok: boolean) => void = () => {};
+    const onTicketsReleased = vi.fn(() => new Promise<boolean>((resolve) => (refreshed = resolve)));
+    const { rerender } = render(<TicketSelector event={withLeft(0)} onTicketsReleased={onTicketsReleased} />);
+    await waitFor(() => expect(onTicketsReleased).toHaveBeenCalledTimes(1));
+    expect(screen.getAllByText(BASKETS, { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.queryByText(RELEASED)).toBeNull();
+
+    rerender(<TicketSelector event={withLeft(2)} onTicketsReleased={onTicketsReleased} />);
+    await act(async () => refreshed(true));
+    expect(screen.getAllByText(RELEASED)).toHaveLength(2);
+    expect(screen.queryByText(BASKETS, { exact: false })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
+    expect(screen.getByRole("button", { name: "Checkout" })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("what's left couldn't be read again: still not both", async () => {
+    storeOrder();
+    cancelPendingOrder.mockResolvedValue({ status: "released" });
+    const onTicketsReleased = vi.fn(async () => false);
+    render(<TicketSelector event={withLeft(0)} onTicketsReleased={onTicketsReleased} />);
+    await waitFor(() => expect(onTicketsReleased).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(screen.queryByText(RELEASED)).toBeNull();
+    expect(screen.getAllByText(BASKETS, { exact: false }).length).toBeGreaterThan(0);
+  });
+
+  it("an older message goes when a later release works", async () => {
+    storeOrder();
+    cancelPendingOrder.mockRejectedValueOnce(new ApiError(503, "Stripe is busy")).mockResolvedValueOnce({ status: "released" });
+    render(<TicketSelector event={live("neon-static")} />);
+    await screen.findByRole("alert");
+    await act(async () => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    expect(await screen.findAllByText(RELEASED)).toHaveLength(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("tickets really in other people's baskets: the server's own words", async () => {
     createCheckoutSession.mockRejectedValueOnce(
       new ApiError(409, "The rest are in other people's baskets right now.", undefined, { code: "tickets_held" }),

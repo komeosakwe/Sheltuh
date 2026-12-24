@@ -86,8 +86,16 @@ function orderTotalCents(ticketTypes: TicketType[], quantities: Quantities): num
  * The general admission ticket selector. Never sells a seated tier (reserved
  * seating): those are only bought by choosing seats on the seat page, so
  * they're left out here even if an event with a seat map reaches it.
+ * `onTicketsReleased`: this buyer's own held tickets were just released, so
+ * what's left should be read again; false when it couldn't be.
  */
-export default function TicketSelector({ event }: { event: SheltuhEvent }) {
+export default function TicketSelector({
+  event,
+  onTicketsReleased,
+}: {
+  event: SheltuhEvent;
+  onTicketsReleased?: () => Promise<boolean>;
+}) {
   // Without a promo code: only the code's box, the Tickets lines and the discount line are about these prices.
   const fullPriceTypes = useMemo(() => event.ticketTypes.filter((ticket) => !ticket.seated), [event.ticketTypes]);
   // The promo code in use, with the server's prices for it, so every figure below follows (components/checkout/usePromoCode.ts).
@@ -178,6 +186,10 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
     return () => window.removeEventListener("pageshow", onPageShow);
   }, []);
 
+  const latest = useRef({ onTicketsReleased, ticketTypes: fullPriceTypes });
+  useEffect(() => {
+    latest.current = { onTicketsReleased, ticketTypes: fullPriceTypes };
+  });
   // Back from the payment page (its "Back to the event" link, or the browser's Back: a page restored from
   // the back/forward cache, or loaded afresh): release the tickets the checkout this tab started holds, rather
   // than leave them held for the full SEAT_HOLD.holdMinutes, as the seat page does for seats. A release that
@@ -186,11 +198,20 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
     if (!peekPendingCheckout()?.held) return;
     const outcome = await releasePendingCheckout();
     if (outcome.kind === "failed") {
+      setReleasedNote(null);
       setError(TICKETS_RELEASE_FAILED);
       return;
     }
     // Paid or being confirmed meanwhile: nothing was held for nothing, so nothing to say.
     if (outcome.kind !== "done" || outcome.status !== "released") return;
+    // What's left may count those tickets as held: read again first, so the note never stands beside "the rest are in
+    // other people's baskets" about the buyer's own.
+    const refreshed = (await latest.current.onTicketsReleased?.()) ?? false;
+    // They pressed Checkout meanwhile: that speaks for itself now.
+    if (submitting.current) return;
+    // An earlier message here (a release that failed, a refused checkout) is out of date.
+    setError(null);
+    if (!refreshed && latest.current.ticketTypes.some((t) => t.remaining === 0 && t.soldOut !== true)) return;
     setReleasedNote(TICKETS_RELEASED);
     setAnnouncement(TICKETS_RELEASED);
   }, []);

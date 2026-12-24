@@ -18,6 +18,7 @@ import type {
   EventStatus,
   OrganiserStatus,
   SuspendOrganiserResult,
+  TicketHoldsState,
 } from "../types";
 import { upcomingPageQuery } from "../upcoming-page";
 import { fail, requireString } from "../validation";
@@ -749,23 +750,64 @@ export const adminUnpublishEvent: Handler<{ eventId: string }> = async (req, { e
   return okPrivate(await requireEventForAdmin(deps.db, eventId));
 };
 
-/** The API's limit for the optional note on a release of an event's ticket holds (logged, never shown to the organiser). */
+/** The API's limit for the note on a release of an event's ticket holds (logged, never shown to the organiser). */
 export const MAX_RELEASE_HOLDS_REASON_LENGTH = 500;
+/** How long new holds are stopped when the request doesn't say, and the most it can say. */
+export const STOP_HOLDS_MINUTES = { default: 60, max: 24 * 60 } as const;
+
+type TicketHoldsRow = { orders: number | null; people: number | null; stopped_until: string | Date | null };
+
+const ticketHoldsJson = (row: TicketHoldsRow): TicketHoldsState => ({
+  orders: row.orders ?? 0,
+  people: row.people ?? 0,
+  stoppedUntil: row.stopped_until ? new Date(row.stopped_until).toISOString() : null,
+});
 
 /**
- * POST /api/admin/events/[eventId]/release-holds — body {reason?} (optional,
- * 1–500 characters, cleaned like a message). Releases every general admission
- * ticket hold of the event (docs/architecture.md, "General admission holds",
- * "Anti-hoarding"): the remedy for tickets kept in baskets by many addresses
- * ("OPS: ticket holds high" in the logs). The held orders stay pending and
- * compete first to pay, as an unheld order does: nothing is cancelled, failed
- * or refunded, and a buyer mid-payment is still fulfilled if the tickets are
- * there. Logged in the event's moderation log as `holds_released` (the admin,
- * the reason, the orders and people released), in the same transaction
- * (private.admin_release_ticket_holds); that entry isn't in the event's
- * `moderationLog`. 200 `{orders, people}` (the live holds released; 0 and 0
- * when there were none); 400 `fieldErrors.reason`; 401; 403 not an admin;
+ * GET /api/admin/events/[eventId]/release-holds — the event's general
+ * admission ticket holds now: 200 `{orders, people, stoppedUntil}` (live ones;
+ * `stoppedUntil` null unless new holds are stopped); 401; 403 not an admin;
  * 404 unknown event.
+ */
+export const adminGetTicketHolds: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
+  await requireAdmin(req, deps.verifyAccessToken);
+  if (!isUuid(eventId)) throw new HttpError(404, "Event not found.");
+  const [row] = await orBeforeTicketHolds(
+    deps.db,
+    () =>
+      deps.db.query<TicketHoldsRow>(
+        `select h.orders, h.people,
+                (select s.stopped_until from private.ticket_hold_stops s where s.event_id = e.id and s.stopped_until > now()) as stopped_until
+           from public.events e
+          cross join lateral (select count(distinct x.order_id)::int as orders, coalesce(sum(x.people), 0)::int as people
+                                from private.ticket_holds x where x.event_id = e.id and x.expires_at > now()) h
+          where e.id = $1`,
+        [eventId],
+      ),
+    // Before the migration: nothing is ever held.
+    () =>
+      deps.db.query<TicketHoldsRow>(`select 0 as orders, 0 as people, null as stopped_until from public.events e where e.id = $1`, [
+        eventId,
+      ]),
+  );
+  if (!row) throw new HttpError(404, "Event not found.");
+  return okPrivate(ticketHoldsJson(row));
+};
+
+/**
+ * POST /api/admin/events/[eventId]/release-holds — body {reason?, release?,
+ * stopMinutes?} (docs/architecture.md, "General admission holds"). In one
+ * step (private.admin_release_ticket_holds):
+ * - `release` (default true): every general admission hold of the event ends.
+ *   The orders stay pending and go to whoever pays first: nothing is
+ *   cancelled, failed or refunded, and a buyer mid-payment still gets the
+ *   tickets if they're there. False keeps them.
+ * - `stopMinutes` (default STOP_HOLDS_MINUTES.default, at most `max`): for that
+ *   long, new checkouts hold nothing. 0 lets them hold again.
+ * `reason`: 1–500 characters, cleaned like a message. Logged in the event's
+ * moderation log as `holds_released`, which isn't in its `moderationLog`. 200
+ * `{orders, people, stoppedUntil}` (the live holds released); 400
+ * `fieldErrors`; 401; 403 not an admin; 404 unknown event.
  */
 export const adminReleaseTicketHolds: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   const admin = await requireAdmin(req, deps.verifyAccessToken);
@@ -780,28 +822,38 @@ export const adminReleaseTicketHolds: Handler<{ eventId: string }> = async (req,
       maxLength: MAX_RELEASE_HOLDS_REASON_LENGTH,
     });
   }
+  const release = body.release ?? true;
+  if (typeof release !== "boolean") errors.release = "Say whether to release the tickets held now.";
+  const stopMinutes = body.stopMinutes ?? STOP_HOLDS_MINUTES.default;
+  if (typeof stopMinutes !== "number" || !Number.isInteger(stopMinutes) || stopMinutes < 0 || stopMinutes > STOP_HOLDS_MINUTES.max) {
+    errors.stopMinutes = `Choose 0 to ${STOP_HOLDS_MINUTES.max} minutes.`;
+  }
   if (Object.keys(errors).length > 0) fail(errors);
-  type Released = { result: "released" | "not_found"; orders: number | null; people: number | null };
+  type Released = TicketHoldsRow & { result: "done" | "not_found" };
   const [row] = await orBeforeTicketHolds(
     deps.db,
     () =>
-      deps.db.query<Released>(`select result, orders, people from private.admin_release_ticket_holds($1, $2, $3)`, [
-        eventId,
-        admin.userId,
-        reason,
-      ]),
+      deps.db.query<Released>(
+        `select result, orders, people, stopped_until
+           from private.admin_release_ticket_holds($1, $2, $3, $4::boolean, make_interval(mins => $5::integer))`,
+        [eventId, admin.userId, reason, release, stopMinutes],
+      ),
     // Before the migration: nothing is ever held.
     () =>
       deps.db.query<Released>(
-        `select case when exists (select 1 from public.events e where e.id = $1) then 'released' else 'not_found' end as result,
-                0 as orders, 0 as people`,
+        `select case when exists (select 1 from public.events e where e.id = $1) then 'done' else 'not_found' end as result,
+                0 as orders, 0 as people, null as stopped_until`,
         [eventId],
       ),
   );
   if (row.result === "not_found") throw new HttpError(404, "Event not found.");
+  const state = ticketHoldsJson(row);
   // Counts only: no order or buyer.
-  console.info(`Admin released the ticket holds of event ${eventId}: ${row.orders ?? 0} orders, ${row.people ?? 0} people.`);
-  return okPrivate({ orders: row.orders ?? 0, people: row.people ?? 0 });
+  console.info(
+    `Admin changed the ticket holds of event ${eventId}: released ${state.orders} orders, ${state.people} people; ` +
+      `new holds ${state.stoppedUntil ? `stopped until ${state.stoppedUntil}` : "on"}.`,
+  );
+  return okPrivate(state);
 };
 
 /**

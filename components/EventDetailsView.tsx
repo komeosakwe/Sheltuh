@@ -232,9 +232,12 @@ export default function EventDetailsView({
   event,
   demo,
   preview,
+  onTicketsReleased,
 }: {
   event: SheltuhEvent;
   demo: boolean;
+  /** Reads what's left again, once the buyer's own held tickets are released (TicketSelector). */
+  onTicketsReleased?: () => Promise<boolean>;
   /** The editor's live preview (see EventPreview): the page without its live behaviour. */
   preview?: EventPreview;
 }) {
@@ -625,7 +628,7 @@ export default function EventDetailsView({
                       </div>
                     ) : (
                       <div className={ended ? "mt-4" : undefined}>
-                        <TicketSelector event={event} />
+                        <TicketSelector event={event} onTicketsReleased={onTicketsReleased} />
                       </div>
                     )}
                   </>

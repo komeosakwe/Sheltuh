@@ -6,6 +6,7 @@ import { calculateBookingFeeCents } from "@/lib/fees";
 import { formatSeatLine } from "@/lib/seating/format";
 import { SUPPORT_LABEL } from "@/lib/support";
 import { clientIp, clientKey } from "./client-key";
+import { giveBackOneHit } from "./client-limits";
 import type { Db } from "./db";
 import type { Deps } from "./deps";
 import { sendOpsAlertsSoon } from "./email-outbox";
@@ -13,7 +14,7 @@ import { HttpError, PRIVATE_NO_STORE, createdPrivate } from "./http";
 import { orderAccessSecret, orderAccessToken } from "./order-access";
 import { orderReference } from "./order-reference";
 import { payoutsSchemaMissing } from "./payout-schema";
-import { orBeforeTicketHolds } from "./ticket-holds";
+import { orBeforeTicketHolds, TICKETS_HELD_CODE } from "./ticket-holds";
 import type { CheckoutResult, EventRecord, OrderLineItem, TicketSeat } from "./types";
 
 /**
@@ -323,6 +324,25 @@ async function hasLiveTicketHold(db: Db, orderId: string): Promise<boolean> {
     },
     async () => false,
   );
+}
+
+/**
+ * Gives back the hit each of the client's checkout limits took for this attempt (private.take_checkout_attempt and
+ * take_seat_hold_attempt: the same buckets), leaving the event's own surge count. Best effort: the caller's refusal
+ * matters more.
+ */
+async function giveBackCheckoutLimits(db: Db, checkout: PaidCheckout): Promise<void> {
+  if (!checkout.client.key) return;
+  const { eventId } = checkout.event;
+  const buckets =
+    checkout.kind === "seated"
+      ? [`seat_holds:${eventId}`, "seat_holds"]
+      : [...(checkout.limits.minute ? ["paid_checkouts"] : []), `checkouts:${eventId}`, "checkouts"];
+  try {
+    for (const bucket of buckets) await giveBackOneHit(db, checkout.client.key, { bucket });
+  } catch (err) {
+    console.error(`Checkout: couldn't give back a refused checkout's limits (${err instanceof Error ? err.name : "unknown error"}).`);
+  }
 }
 
 function inProgress(retryAfterSeconds: number | null): HttpError {
@@ -937,6 +957,9 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
       }
     } catch (err) {
       await failAttempt(db, checkout, lease, false);
+      // Refused because the tickets are in other people's checkouts: nothing was made, and trying again in a few
+      // minutes is what the buyer is told to do, so it doesn't use up their connection's checkouts.
+      if (err instanceof HttpError && err.details?.code === TICKETS_HELD_CODE) await giveBackCheckoutLimits(db, checkout);
       throw err;
     }
   }
@@ -1021,6 +1044,8 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
     throw CHECKOUT_EXPIRED();
   }
   if (finished.result !== "open") throw inProgress(null);
+  // Recording the session gave the tickets their full hold; read back, so the answer never promises one that had ended.
+  if (ticketsHeld) ticketsHeld = await hasLiveTicketHold(db, orderId);
   // The order id goes back only to the client that made the order (it's in the payment page's URL and Stripe's
   // return URL anyway), so the page can cancel it if the buyer goes Back: never cached.
   // With the order access token: only this answer (and a replay to this client) ever carries it. A reused order

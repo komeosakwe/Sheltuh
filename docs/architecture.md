@@ -102,8 +102,10 @@ iframe served by Stripe), with the publishable key
 | `ticket_check_ins` | `id` (identity) | The check-in log (see "Check-in"): one row per scan or undo, with a random `public_id` (uuid, unique: the only id the API shows, as `checkInId`; the sequential `id` stays internal, so ids don't reveal platform-wide scan volume), the event scanned for, the ticket `code` (null for an `invalid` scan: what was scanned is never stored), the acting account (the organiser's, or the admin's for a platform-managed organiser's event), the client's `request_id` (unique per event: the idempotency key), the `result` and, for an undo only, its `reason` (3–200 characters). Check constraints tie `invalid` to a null code and `undone` to a reason. Deleted with the event or the ticket, and by `purge_analytics` 25 months after the event ends. No buyer data. |
 | `private.platform_rate_limits` | `bucket` | Platform-wide fixed-window counters (`take_platform_rate_limit`): the hourly and 24-hour confirmation-email caps, the self-publish cap, and the Google Places caps per Google day (`places_*_day:<date>`, see "Venue location"). Idle rows purged daily. |
 | `private.free_order_refusals` | `(day, reason)` | Counts of refused free bookings per Melbourne day and reason. No personal data. Deleted after 13 months. |
-| `private.ticket_holds` | `(order_id, ticket_type_id)` | A pending paid order's general admission tickets, held (see "General admission holds"; `20261230000000_ga_ticket_holds.sql`): the event, the ticket type, `people` (quantity x admits, as stock is counted), `expires_at` (20 minutes from the order's creation) and the requester's keyed IP hash (`client_key`, null without one; the per-client cap). Live while `expires_at > now()`; deleted when the order leaves `pending` (trigger `orders_release_ticket_holds`), lapsed ones by the next hold on the tier, and any lapsed more than a day by `purge_operational_data`. Capped (anti-hoarding): at most 40 people per client per event, none for an order of more than 40 people (which holds no row at all); an admin can delete an event's rows (`admin_release_ticket_holds`). Cascades with its order and ticket type. No buyer data. RLS on, no policies, no grants. |
-| `private.ticket_hold_watch` | `event_id` | Ops state for "OPS: ticket holds high" (see "General admission holds", "Anti-hoarding"; `20261230000000_ga_ticket_holds.sql`): an event whose holds have been high (a ticket type more than half held) at every sweep since `high_since`, and when it was last reported (`alerted_at`). A row only while it's high; cascades with the event. No buyer data. RLS on, no policies, no grants. |
+| `private.ticket_holds` | `(order_id, ticket_type_id)` | A pending paid order's general admission tickets, held (see "General admission holds"; `20261230000000_ga_ticket_holds.sql`): the event, the ticket type, `people` (quantity x admits, as stock is counted), `expires_at`, `extends_to` (what it becomes once the order can be paid; null when it already has its full length) and the requester's keyed IP hash (`client_key`, null without one or once the order is known to be paid). Live while `expires_at > now()`; deleted when the order leaves `pending` (trigger `orders_release_ticket_holds`), lapsed ones by the next hold on the tier, and any lapsed more than a day by `purge_operational_data`. An order over its client's limits has no row. Cascades with its order and ticket type. No buyer data. RLS on, no policies, no grants. |
+| `private.ticket_hold_log` | `(order_id, ticket_type_id)` | What each client key held recently, for the holds' limits ("General admission holds", "Limits"; same migration): event, `client_key`, `people`, `held_at`. An order's rows go when it's paid or was never payable, the rest after a day (`purge_operational_data`). No buyer data. RLS on, no policies, no grants. |
+| `private.ticket_hold_stops` | `event_id` | Until when an event's new checkouts hold nothing (`stopped_until`), set by an admin (`admin_release_ticket_holds`; same migration). RLS on, no policies, no grants. |
+| `private.ticket_hold_watch` | `event_id` | When an event's holds were recently high (`high_at`), for the ops notice (`watch_ticket_holds`; same migration). Cascades with the event. No buyer data. RLS on, no policies, no grants. |
 | `private.order_transfers` | `id` (`order_id` unique) | One row per order whose organiser share is sent as a Stripe transfer (see "Delayed payouts"): `amount_cents` (the share, fixed when the row is made; a trigger checks it is `total_cents - support_cents - application_fee_cents` of a paid `transfer` order and forbids changing it), `destination_account_id`, `status` (`sending`, `retry`, `sent`, `held`, `failed`, `cancelled`), `attempts`, `key_version` (part of the Stripe idempotency key), `next_attempt_at`, the lease (`lease_token`, `lease_expires_at`), `stripe_transfer_id` (unique), `last_error` (a short code, never a Stripe message), `create_started` (a create request may have reached Stripe: set by `begin_transfer_create` just before the worker calls Stripe, never cleared; `attempts` can't stand in for it because an admin's retry or release resets `attempts` to 0), `sent_at`, the last admin action, who and when. A transfer id is only ever on a `sent` row, or on a `cancelled` one when a transfer reached Stripe after an admin cancelled it ("cancelled but paid", `order_transfers_sent_state`). Deleting the order is restricted. Written only by the `private.*` functions below. |
 | `private.early_charge_refunds` | `payment_intent_id` | A `charge.refunded` that arrived before its order's payment was recorded, for a payment to one of our organisers' Stripe accounts (any other payment writes nothing): charge, destination, cumulative amount (the greatest seen), full flag (OR-ed), last Stripe event, and `applied_at` / `applied_order_id` once `fulfil_order` acted on it. No buyer data. Deleted 35 days after its last update (`purge_operational_data`). See "Refunds made in Stripe". |
 | `private.refund_status_marks` | `refund_id` | The newest Stripe refund event applied per refund (its status, the event's `created` time and id), written by `record_refund_status` for events only (never for our own refund call's answer, which has no event time). An event older than the mark, delivered later, is `stale` and changes nothing: a `succeeded` that arrives before an older `requires_action` or `failed` leaves a resolved tombstone, so the late one opens no exception. Statuses only, no buyer data. Deleted 35 days after its last update (`purge_operational_data`). |
@@ -211,7 +213,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `purge_analytics` | Retention: deletes view and outbound-click counters for days over 25 months ago and per-event rate-limit rows idle for a day, and, for events that ended over 25 months ago, the check-in log and the tickets' `checked_in_at`. Idempotent. Scheduled daily with Supabase Cron (`docs/supabase-setup.md`). |
 | `release_tickets` | The organiser's "Release more tickets" (`POST /events/{id}/ticket-types/{id}/release`; `20261113000000_release_tickets.sql`; see "Releasing more tickets"). Share-locks the organiser (owned by the caller, else `not_found`; not approved, `not_approved`), locks the event (for no key update, so it also excludes `fulfil_order` and seat holds, which share-lock it) and the ticket type (for update), and rechecks under them: the event is theirs and published (`not_published`), not ended (`ended`), Sheltüh-ticketed (`external`), the tier isn't seated (`seated`), the new total is above the current one (`not_increase`) and at most the cap the API passes (`too_many`), then the event's `ticket_releases` allowance (`take_event_rate_limit`, 10 per 24 hours) and the organiser's (`take_rate_limit`, 30 an hour), both `rate_limited`, taken last so refusals cost nothing; a null actor is `not_found`, a null quantity or limit raises. It raises `quantity_available` only, bumps the event's `updated_at` (an admin's older edit is stale) and logs an `edited` entry with `ticketTypes {old, new}` (only the changed tier, `[{id, name, quantityAvailable}]`) by the organiser's account. Returns `result`, and the tier's `total` and `sold`. Not security definer; search_path pinned. |
 | `set_ticket_lock` | The organiser's "Opens when the ticket above sells out" toggle (`PUT /events/{id}/ticket-types/{id}/lock`; `20261117000000_ticket_release_lock.sql`; see "Sequential ticket releases"). Locks as `release_tickets` (organiser share, event no key update, ticket type for update) and rechecks under them: the event is theirs (`not_found`), the organiser approved (`not_approved`), the event published (`not_published`), not ended (`ended`), Sheltüh-ticketed (`external`). Asking for what the tier already has is `unchanged` (nothing written, no allowance used). Turning it on for a seated tier is `seated`, for the tier with none above it `first_tier`. Then the organiser's `ticket_locks` allowance (30 an hour) and the event's (10 per 24 hours), `rate_limited`, taken last and in that order, so retries refused by the organiser's limit never spend the event's. Sets the flag, bumps the event's `updated_at` and logs an `edited` entry with `ticketTypes {old, new}` (only the changed tier). Allowed on a tier with sales. Returns `result`, and `locked`, `blocker_id`, `blocker_name` (whether the tier is waiting now, and for which tier). Not security definer; search_path pinned. |
-| `ticket_type_locks` | The one definition of which tiers of an event are waiting: `opens_after_previous` is set, there is a tier above (by `position`) and that tier has no `sold_out_at` and isn't sold out now. Returns `(ticket_type_id, blocker_id, blocker_name)`. Used by `orders_tiers_open`, the event reads (`opensAfter`), the checkout's early check and `set_ticket_lock`. Stable; search_path pinned. |
+| `ticket_type_locks` | The one definition of which tiers of an event are waiting: `opens_after_previous` is set, there is a tier above (by `position`) that tier has no `sold_out_at`, and something in it is still free to buy: unsold and not held by a live checkout (general admission holds since `20261230000000_ga_ticket_holds.sql`; seats for a seated tier). Returns `(ticket_type_id, blocker_id, blocker_name)`. Used by `orders_tiers_open`, the event reads (`opensAfter`), the checkout's early check and `set_ticket_lock`. Stable; search_path pinned. |
 | `check_in_ticket` | One scan, in one step (see "Check-in"): the event must be the organiser's (`not_found`; for an admin, the API passes the platform-managed organiser's id); a hit on the account's `check_in` allowance (`rate_limited`, nothing logged); then, under an advisory lock on (event, request id), a request id already logged returns its original result unchanged, or `conflict` (nothing logged; the API's 409) if the submitted code doesn't resolve to the logged one. Otherwise: a code that isn't one of the organiser's tickets is `invalid`; another of their events' tickets is `other_event`; else it share-locks the order, then locks the ticket (`for update`), and decides `not_admissible` (order not `paid`), `already_checked_in` (with the first time, and `admission_id`: the ticket's current admission, for undo) or `admitted` (sets `checked_in_at`; `admission_id` is the new row). Every result but `not_found`, `rate_limited` and `conflict` logs exactly one row. Ids returned are public ids. Also returns the ticket's seat (section, row, seat, kind) when it has one. |
 | `undo_check_in` | Reverses an admission (an `admitted` log row of the event, by its `public_id`) with a reason: same ownership check, allowance and locks as `check_in_ticket`. Returns `undone` (clears `checked_in_at`, logs an `undone` row with the reason), `not_found`, `not_checked_in` (already undone), `superseded` (admitted again since: undo the newer one) or `rate_limited`. Only `undone` logs a row. |
 | `take_order_detail_budget` | Adds the rows a page of the Orders view is about to serve to the account's `private.order_detail_views` row for the event and UTC day, in one upsert, unless that passes the daily limit (25,000, passed in by the API): then nothing is written and it returns false and the API serves nothing (429 `daily_limit`). Nothing is written for 0 rows (`20261122000000_order_buyer_details.sql`). |
@@ -221,7 +223,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `place_free_order_once`, `request_free_order_once` | `place_free_order` / `request_free_order` (or their seated forms, when seats are passed) once per `Idempotency-Key` (`20261225000000_free_order_keys.sql`; see "Checkout idempotency", "Free orders"): an advisory lock on the key, `existing` if it has an attempt already (nothing written), otherwise the booking and, last, its attempt row in the same transaction. A refusal records no attempt. Return what they call returns, or `existing`; the second also `client_address_limited` (one visitor's limit for one address, taken with the booking), nothing written. |
 | `renew_free_order_link`, `claim_free_order_link` | A guest's link under an `Idempotency-Key`, sent once (same migration). Renew: for a repeat whose booking's link was never sent, a new token (24 hours from now) on the pending order, returning what the email needs; one row of nulls otherwise. Claim: just before the email goes out, true for the order's current token only, and marks the link sent, after which it can't be renewed; the same token can claim again, for when the answer was lost. Both lock the attempt, then read or update the order. |
 | `confirm_free_order` | Confirms by token hash: locks the order, then (event, person), then the event (share) to check every ticket type is still free (or made free by the order's promo code at the full price it still has), then that code, then `fulfil_order`'s locks. Idempotent within the link's 24 hours. Returns `confirmed`, `already_confirmed`, `expired_confirmed`, `not_found`, `expired`, `unavailable`, `ended` (the event ended before the link was confirmed: read before the allowance, and again under the event's share lock), `person_event_limit`, `no_longer_free`, `promo_code_used_up` (its promo code has no use left right now: the order is left as it was; `20261228000000_promo_codes.sql`), `tickets_held` (enough are unsold, but in other people's checkouts, "General admission holds": the order is left as it was; `20261230000000_ga_ticket_holds.sql`), `promo_code_unavailable` (its promo code was turned off), `seats_taken` (a seated order's seats went to someone else since the link was sent) or `sold_out` (the last six mark the order `failed`). A seated order takes the seat lock before the order row. |
-| `purge_operational_data` | Retention for free-ticket and outbox data (see "Free tickets" and "Payment flow"); sent outbox jobs after 90 days, failed ones after a year; per-client counters (`client_rate_limits`) idle for a day; account invites 90 days after they were accepted, revoked or expired (`account_invites_deleted`, `20261108000000_account_invites.sql`); early refund rows and refund status marks 35 days after their last update; resolved payment exceptions 2 years after resolution (open ones never); checkout attempts 2 days after creation, first failing any order a failed attempt kept pending with no session recorded (no Checkout Session lives that long); organiser links 90 days after they were used or cancelled, or expired (`organiser_invite_links_deleted`, `20261111000500_organiser_invite_links.sql`); general admission holds that lapsed more than a day ago (`ticket_holds_deleted`, `20261230000000_ga_ticket_holds.sql`, which drops and recreates the function for the new column). Idempotent; Supabase Cron daily. |
+| `purge_operational_data` | Retention for free-ticket and outbox data (see "Free tickets" and "Payment flow"); sent outbox jobs after 90 days, failed ones after a year; per-client counters (`client_rate_limits`) idle for a day; account invites 90 days after they were accepted, revoked or expired (`account_invites_deleted`, `20261108000000_account_invites.sql`); early refund rows and refund status marks 35 days after their last update; resolved payment exceptions 2 years after resolution (open ones never); checkout attempts 2 days after creation, first failing any order a failed attempt kept pending with no session recorded (no Checkout Session lives that long); organiser links 90 days after they were used or cancelled, or expired (`organiser_invite_links_deleted`, `20261111000500_organiser_invite_links.sql`); general admission holds that lapsed more than a day ago (`ticket_holds_deleted`, and the limits' log `ticket_hold_log_deleted`: `20261230000000_ga_ticket_holds.sql`, which drops and recreates the function for the new columns). Idempotent; Supabase Cron daily. |
 | `begin_checkout_attempt` | Claims an `Idempotency-Key` for one request from one client key (see "Checkout idempotency"): insert-or-lock the attempt row, then `mismatch`, `other_client` (the attempt's client key differs; nothing given out or changed), `in_progress` (live lease; seconds left), `replay` (order, URL, hold expiry), `expired`, `completed` (with the order's status), or `create` under a 90-second lease (a new key, or a retry of a failed one). A new key's row and its limits are one subtransaction, so a limit refusal (`client_event_limit`, `client_all_limit`) writes nothing; `alert_queued` says the event's checkout circuit breaker queued an ops alert. A retry reuses a still-pending order with no session that's young enough (`reused`), else takes the limits again and releases the old pending order (seats freed). Lock order: the attempt row, the limit counters, then the seat lock and the order when releasing. |
 | `finish_checkout_attempt` / `fail_checkout_attempt` | Lease-checked (`lost` otherwise, changing nothing). Finish locks the attempt, then the order: records the session on the still-pending order and opens the attempt (`open`), or fails the attempt if the order stopped being pending (`order_closed`). Fail releases the lease and, when asked, the order (`release_checkout_order`: a seated order through `release_seat_holds`, a general admission one directly). |
 | `take_checkout_attempt` | General admission paid checkout limits: per client (skipped for a null key) 'checkouts:<event id>' then 'checkouts' (refusals: `event`, `all`; a refusal keeps no hit), then the event's alert-only circuit breaker, its 'checkouts' bucket (`take_event_rate_limit`): crossing it refuses nobody but queues an ops alert (`queue_checkout_surge_alert`), at most one per event per window (bucket 'checkout_surge_alert') and 10 a day platform-wide (bucket 'ops_alerts_checkout_surge', apart from the payment exceptions' 20). Returns `ok`, `surge` (ok, alert queued), `event` or `all`. `take_checkout_limits` picks it or (seated) `take_seat_hold_attempt`. |
@@ -292,14 +294,15 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `replace_seat_map`, `delete_seat_map` | The organiser's map (see "Reserved seating"): the seat lock, then the event row (owned by the organiser, else `not_found`); only while draft or rejected (`not_editable`) and never approved (`frozen`), not external (`external`), and the event has no orders of any status (`has_orders`); then `write_seat_map` / `clear_seat_map`. |
 | `admin_replace_seat_map` | An admin's replacement (layout) or removal (null), any status, only while the event has no orders of any status (`has_orders`); a reason is required; logged `edited` with `changes.seatMap` (old and new `{version, seatCount}`). Nothing changing is `unchanged`, nothing logged. |
 | `write_seat_map`, `clear_seat_map` | Internal: store a layout (the seats derived from it in SQL, so the two can't disagree; at most 5 tiers, `event_seat_maps_max_tiers`; then every tier's `seated` and capacity recomputed) or remove it. An identical layout is `unchanged` (version kept). Either refuses (check_violation, `event_seat_maps_no_orders`, the API's 409) when the event has any order, whatever the caller checked: defence in depth, so no caller can rewrite seats a pending order holds or a paid one has sold. |
-| `hold_seats` | A paid seated checkout's pending order (with its Support Sheltüh amount, `p_support_cents`, default 0: `20261110000100_order_support.sql`) and its holds, all or nothing (see "Reserved seating"): the seat lock; a used-up hold window refused with a plain read (`rate_limited`, nothing written); then the order, the event (published, Sheltüh-ticketed), the map version, every seat free (else `seats_unavailable` with the ids), lines matching the seats' tiers, and the held-seat cap; only then, with every refusal decided, one hit on the event's hold counter (`take_event_rate_limit`, bucket `seat_holds`, its row locked last) and the holds. A refusal writes nothing at all, so refused attempts (the cap above all) never use up the allowance (`20261102000000_seating_hardening.sql`). Returns `held` (with `hold_expires_at`), `rate_limited`, `not_on_sale`, `version`, `seats_unavailable`, `tier_mismatch` or `hold_cap`. `20261122000000_order_buyer_details.sql` added a trailing `p_buyer_name text default null` (stored as `orders.buyer_name`; the old argument lists still work, and `request_free_order` keeps its 13-argument delegating form). `20261230000000_ga_ticket_holds.sql` added trailing `p_hold_tickets boolean default false, p_client_key, p_client_cap`: with `true` (today's app) the order's general admission lines are held too (`hold_order_tickets`, after the map version check and before the seats), refusing with `tickets_sold_out`, `tickets_held` (with `ticket_type_id`) or `client_cap`; over the per-order cap (`unheld`) the seats are held and the general admission lines aren't, and the result is still `held`; the previous app's 20-argument call holds none. |
+| `hold_seats` | A paid seated checkout's pending order (with its Support Sheltüh amount, `p_support_cents`, default 0: `20261110000100_order_support.sql`) and its holds, all or nothing (see "Reserved seating"): the seat lock; a used-up hold window refused with a plain read (`rate_limited`, nothing written); then the order, the event (published, Sheltüh-ticketed), the map version, every seat free (else `seats_unavailable` with the ids), lines matching the seats' tiers, and the held-seat cap; only then, with every refusal decided, one hit on the event's hold counter (`take_event_rate_limit`, bucket `seat_holds`, its row locked last) and the holds. A refusal writes nothing at all, so refused attempts (the cap above all) never use up the allowance (`20261102000000_seating_hardening.sql`). Returns `held` (with `hold_expires_at`), `rate_limited`, `not_on_sale`, `version`, `seats_unavailable`, `tier_mismatch` or `hold_cap`. `20261122000000_order_buyer_details.sql` added a trailing `p_buyer_name text default null` (stored as `orders.buyer_name`; the old argument lists still work, and `request_free_order` keeps its 13-argument delegating form). `20261230000000_ga_ticket_holds.sql` added trailing `p_hold_tickets boolean default false, p_client_key, p_limits`: with `true` (today's app) the order's general admission lines are held too (`hold_order_tickets`, after the map version check and before the seats), refusing with `tickets_sold_out` or `tickets_held` (with `ticket_type_id`); when those lines are `unheld` the seats are held all the same, the result is still `held`, and `tickets_held` (a boolean column) is false; the previous app's 20-argument call holds none. |
 | `release_seat_holds` | A pending order marked `failed` and its holds cleared, under the seat lock; anything not pending is returned unchanged (its status). |
 | `take_client_rate_limit`, `take_seat_hold_attempt` | `take_rate_limit`'s fixed-window counter keyed on a client key (or, for `order_payment:order`, an order key). `take_seat_hold_attempt` takes one hit on the client's `seat_holds:<event id>` bucket, then one on its `seat_holds` (all events) bucket, in that order (nothing else writes them), and returns `ok`, `event` or `all`; a refusal keeps neither hit (`20261103000000_seat_hold_client_limits.sql`). |
 | `place_free_seated_order`, `request_free_seated_order` | `place_free_order` / `request_free_order` for a seated free order (the seat lock first; the order records its seats). A guest's order holds nothing until confirmed. `seats_unavailable` when a member's seat is gone. `20261122000000_order_buyer_details.sql` added a trailing `p_buyer_name text default null` (stored as `orders.buyer_name`; the old argument lists still work, and `request_free_order` keeps its 13-argument delegating form). |
-| `create_ga_order` | A paid general admission checkout's pending order and its ticket holds in one step (`20261230000000_ga_ticket_holds.sql`; see "General admission holds"): the order insert the app made before, then `hold_order_tickets`. Any refusal rolls the order back, so nothing is written. Returns `held` (with `hold_expires_at`), `unheld` (the order is made, holding nothing: more than 40 people), `sold_out` or `held_by_others` (with the ticket type), or `client_cap`. Not security definer; search_path pinned. |
-| `hold_order_tickets` | Holds an order's non-seated lines (`create_ga_order`, `hold_seats`), all or nothing: an order of more people than the cap is `unheld` (key or no key); otherwise, with a client key and cap, a transaction advisory lock on (event, client) and the cap (the client's live holds plus this order, its first included; `client_cap` past it); then the ticket types `for no key update` in id order, each needing `quantity_available - quantity_sold` people unsold (`sold_out`) and that many beside other orders' live holds (`held_by_others`); expired holds on those tiers deleted; then the holds (upsert). No cap per ticket type (see "Anti-hoarding"). `unheld` writes no hold (and deletes any of the order's own). Not security definer; search_path pinned. |
-| `watch_ticket_holds` | The ops signal for hoarding (`20261230000000_ga_ticket_holds.sql`; see "General admission holds", "Anti-hoarding"), run by the pay deadline's sweep: records in `ticket_hold_watch` which events have a ticket type more than `p_share` held, deletes the rest, and returns (once per `p_alert_every`, marking it) each event high since at least `p_for` ago, with its most-held ticket type's held people, unsold and distinct client keys. One scan of the live holds (a small table). Not security definer; search_path pinned. |
-| `admin_release_ticket_holds` | An admin's release of every ticket hold of an event (`POST /admin/events/{id}/release-holds`): deletes its `ticket_holds` rows and logs `holds_released` (actor, reason, `{orders, people}` released) in `event_moderation_log`, in one transaction; `not_found` for an unknown event. The orders stay pending. Not security definer; search_path pinned. |
+| `create_ga_order` | A paid general admission checkout's pending order and its ticket holds in one step (`20261230000000_ga_ticket_holds.sql`; see "General admission holds"): the order insert the app made before, then `hold_order_tickets`. A refusal rolls the order back, so nothing is written. Returns `held` (with `hold_expires_at`), `unheld` (the order is made, holding nothing), `sold_out` or `held_by_others` (with the ticket type). Not security definer; search_path pinned. |
+| `hold_order_tickets` | Holds an order's non-seated lines (`create_ga_order`, `hold_seats`), all or nothing. Decides first whether the order is held at all: not while the event's holds are stopped (`ticket_hold_stops`), nor past the client's limits (`p_limits`, counted under a transaction advisory lock on (event, client)). The ticket types are locked `for no key update` in id order either way, each needing `quantity_available - quantity_sold` people unsold (`sold_out`) and that many beside other orders' live holds (`held_by_others`); lapsed holds on those tiers deleted; then the holds (upsert) and their log. `unheld` writes no hold (and deletes any of the order's own). Not security definer; search_path pinned. |
+| `extend_order_hold` | The one way a pending order's hold gets longer (same migration): its live holds, or lapsed ones if the tickets are still free, to `p_until`; `p_paid` for an order Stripe already has the payment for (seats too, and it stops counting towards its client's limits). False when nothing could be held. Used by the `orders_extend_ticket_holds` trigger (the order's Stripe session or intent recorded) and the pay deadline's sweeper. Not security definer; search_path pinned. |
+| `watch_ticket_holds` | Run by the pay deadline's sweep: which events have much of a ticket type held, noted in `ticket_hold_watch`; returns those noted often enough lately, with counts (see "General admission holds", "Limits"). Not security definer; search_path pinned. |
+| `admin_release_ticket_holds` | An admin's say over an event's ticket holds (`POST /admin/events/{id}/release-holds`): releases them (`p_release`), stops new ones for a while (`p_stop`; zero lets them start again), or both, and logs `holds_released` (actor, reason, `{orders, people, stoppedUntil}`) in `event_moderation_log`, in one transaction that waits for checkouts being made; `not_found` for an unknown event. The orders stay pending. Not security definer; search_path pinned. |
 | `ticket_type_held` | People held on a ticket type by live holds, except one order's (its own). `stable`, one `ticket_holds_tier_idx` range. Used by the public counts, the early checks, the payment page and `fulfil_order`. |
 | `fulfil_order` | Queues the ticket email in the same step (see "Payment flow"). Takes inventory for every line item, issues the tickets and marks the order paid. If any ticket type has sold out, or the event is no longer published, it takes nothing and marks the order `oversold_refund_required`. Rows are locked in a fixed order, so concurrent orders can't deadlock. It's idempotent, so Stripe's webhook redeliveries are harmless. A seated order takes the event's seat lock first, needs every seat (free, its own hold, or an expired hold) and lines that match its seats exactly (no order buys a seated tier without seats), and gives each ticket one of its tier's seats; otherwise the oversold path, which also clears its holds. A paid order takes the payment intent's lock first and, after the pending check, applies an early refund recorded for its payment (once), by `record_payment_refund`'s rule (`20261111000300_refund_no_inference.sql`): in full (Stripe's `refunded`, or at least `total_cents`), the order becomes `refunded` with nothing taken, issued or emailed (holds cleared; returns `refunded`); in part (anything less), it's fulfilled as normal, then the amount is recorded and a `partial_refund` exception opened. A general admission line the order has no live hold for needs its people beside other orders' live ticket holds (`ticket_type_held`, read after the tier's row lock), so a held ticket is never sold to anyone else (`20261230000000_ga_ticket_holds.sql`); the order's own hold is deleted as it leaves pending. The body is `fulfil_order_detailed`, which also returns `alert_queued` (that exception queued an ops alert), so the webhook drains the alert outbox only then; `fulfil_order` (same signature, the free paths') returns its status. |
 | `member_held_tickets` | Stable: the one definition of "holds a ticket" (see "Ticket transfers"): each ticket of a `paid` order whose `buyer_email` is the given verified address (ignoring case) that hasn't been sent to someone who accepted it, plus each ticket the given account accepted and still holds (not superseded, its order paid). Read by `set_going`, `GET /me`, `GET /me/tickets`, `GET /events/{id}/going/me` and the accept's Who's Going cleanup. |
@@ -633,10 +636,9 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
    - Any other event type is acknowledged (200) and ignored.
    - Inventory (`quantity_sold`) is only taken here. Until then a paid
      checkout's general admission tickets are held (`private.ticket_holds`,
-     at most 20 minutes, released as the order leaves pending), so nobody
-     else is sold them, unless the order holds nothing (more than 40
-     people, or an admin released the event's holds: it's then fulfilled
-     first-to-pay, or refunded): see "General admission holds".
+     released as the order leaves pending), so nobody else is sold them,
+     unless the order holds nothing (it's then fulfilled first-to-pay, or
+     refunded): see "General admission holds".
    - Seated orders: see "Reserved seating" (holds, `expires_at`, Back from
      the payment page, and releasing seats on expiry or failure).
 4. Once an order is paid (free orders included), the buyer is emailed their
@@ -2009,36 +2011,24 @@ refused for the tickets or seats its own first try had taken).
 - **The header is optional.** Until it's required, a client that sends no
   key (an old cached page, a script) still makes a new order per request;
   the per-client limits bound it.
-- **Unpaid checkouts from many addresses can hold general admission tickets,
-  and a limited promo code's uses,** for as long as they're open ("General
-  admission holds"; "Promo codes", accepted limits: buyers can still book at
-  full price). The only event-wide bound on general admission checkouts is the
-  alert-only circuit breaker, so many addresses (each within its 20 per
-  event) can make many pending orders and unpaid Checkout Sessions. Each
-  holds its general admission tickets for up to 20 minutes (40 people per
-  address, none for an order of more than 40: "General admission holds"),
-  so enough addresses can keep an event's tickets in baskets, renewing
-  every 20 minutes, and keep it from selling out (its waitlist and the
-  ticket types that open after it aren't reached). It's reported in the
-  logs ("OPS: ticket holds high", after 10 minutes) and an admin can
-  release the holds at once. The checkouts are closed at their
-  15-minute pay deadline (the sweeper, every 2 minutes: "Checkout pay
-  deadline"; Stripe's `checkout.session.expired` at 33 minutes is the
-  backstop); the cost is Stripe API calls and rows, and the ops alert says
-  it is happening. Blocking it is a firewall or bot-check job (Turnstile, "Not
-  built yet"). Shared addresses share the per-client 20 (as for seat holds)
-  and the per-client 40 people held, and an IPv6 /56 shared by a few
-  customers of one ISP counts as one client: one of them holding 40 makes
-  the others' checkouts a 429 until those holds end.
+- **An unpaid checkout holds its general admission tickets, and a limited
+  promo code's use,** for as long as it's open ("General admission holds";
+  "Promo codes", accepted limits: buyers can still book at full price).
+  Checkouts are closed at their 15-minute pay deadline (the sweeper, every 2
+  minutes: "Checkout pay deadline"; Stripe's `checkout.session.expired` at
+  33 minutes is the backstop). The event-wide limit on new checkouts only
+  alerts. Shared addresses share the per-client 20 (as for seat holds), and
+  an IPv6 /56 shared by a few customers of one ISP counts as one client.
 - **No IP header, no binding.** Off Vercel (or with
   `STRIPE_WEBHOOK_SECRET` unset), requests have no client key: the
   per-client limits are skipped and attempts aren't bound to a requester
   (null matches null), each logged. On Vercel the header is always set.
 - **A kept order can sit pending.** After a 503, if the buyer never retries,
-  a general admission order stays `pending` (holding nothing, with no
-  session, so it doesn't block a refund-policy edit: "Refund policy") until
-  the sweeper fails it at its pay deadline (or the payment page does, if
-  it's read). A seated one is released at once.
+  a general admission order stays `pending` until the sweeper fails it at its
+  pay deadline (or the payment page does, if it's read). It has no session,
+  so it doesn't block a refund-policy edit ("Refund policy"), and its
+  tickets are held only for the short first hold ("General admission
+  holds"). A seated one is released at once.
 - **A reload loses the key.** Keys live in page memory, so a reload starts a
   new attempt; a seated buyer may then see their own earlier hold as
   "taken" until it's released (Back from the payment page) or lapses.
@@ -2201,9 +2191,7 @@ expired (see "App checkout").
 `supabase/migrations/20261230000000_ga_ticket_holds.sql`. A paid checkout
 holds its general admission tickets from the moment its order is made, as
 seats are held, so in a sell-out rush late payers are refused before they
-pay instead of being charged and refunded. Holding costs nothing (no
-account, email or payment), so holds are capped per client and per order,
-watched, and can be released by an admin (see "Anti-hoarding").
+pay instead of being charged and refunded.
 
 - **Holding.** `create_ga_order` makes the pending order and its holds in
   one transaction (`hold_order_tickets`); a seated order's general admission
@@ -2217,10 +2205,28 @@ watched, and can be released by an admin (see "Anti-hoarding").
   but not beside other orders' live holds is `held_by_others`. Either rolls
   the order back. The API answers 409 with the early check's wording, the
   second with `code: "tickets_held"` ("in other people's baskets ... try
-  again in a few minutes"). An order of more than 40 people is `unheld`:
-  kept with no hold row (all or nothing); the API carries on as for a held
-  one, and it competes first to pay. A seated order's seats are held either
-  way.
+  again in a few minutes"), and gives back what the refused try took from
+  the client's checkout limits.
+- **Held or unheld.** An order can also be made `unheld`: kept with no hold
+  row (all or nothing). The API carries on as for a held one, and it goes to
+  whoever pays first, as every order did before holds: fulfilled if the
+  tickets are there, otherwise refunded in full. That's an order past its
+  client's limits, one made while the event's holds are stopped, or any while
+  `TICKET_HOLDS_OFF=1` (every event; "Limits"). A seated order's seats are
+  held either way.
+- **Short first, then full.** A general admission order's hold lasts
+  `GA_HOLD_LIMITS.firstHold` (3 minutes) until the order's Stripe session or
+  payment intent is recorded; the `orders_extend_ticket_holds` trigger then
+  gives it the full window in the same transaction. So a checkout Stripe
+  never answered, which nobody can pay for, doesn't keep tickets. The first
+  length covers the slowest checkout that can still succeed (a retry within
+  `CHECKOUT_ATTEMPT.gaReuseWithin`, then Stripe's timeouts): change them
+  together. If a hold did lapse first, it's made again when the tickets are
+  still free, and otherwise the answer doesn't say `ticketsHeld`.
+- **Paid, webhook late.** When the sweeper learns that Stripe already has an
+  order's payment (session complete, or the app's intent processing), it
+  keeps the order's tickets and seats until the order settles, at most
+  `PAID_HOLD_FOR` (2 hours) from when it was made (`extend_order_hold`).
 - **Releasing.** A trigger on `orders` deletes the holds when an order
   leaves `pending` for any reason: paid (the hold becomes the sale), Back
   (the cancel route), the pay deadline (the payment page's read, the
@@ -2229,9 +2235,8 @@ watched, and can be released by an admin (see "Anti-hoarding").
   purge of abandoned attempts. A hold also lapses at `expires_at` without
   anything running (every reader checks `expires_at > now()`); the next
   hold on the tier deletes lapsed rows under its lock. A checkout kept for a
-  same-key retry after Stripe didn't answer keeps its hold (the retry reuses
-  the order within 2 minutes, and the early check excludes the request's own
-  order).
+  same-key retry after Stripe didn't answer keeps its first hold, and the
+  early check excludes the request's own order.
 - **Selling.** `fulfil_order` locks the tier, then takes a line the order
   holds (live) if it's unsold, as ever: nobody else can take held tickets.
   Any other line has to fit beside other orders' live holds:
@@ -2266,72 +2271,62 @@ watched, and can be released by an admin (see "Anti-hoarding").
   (`pageshow`), a reload, or the next Checkout, which tries first if an
   earlier try failed. A failed release never stops the new checkout; if that
   one is then refused for want of tickets, it says the buyer's own last
-  checkout is still holding them.
+  checkout is still holding them. After a release the event is read again
+  past the shared cache (`GET /events/{slug}?fresh=<uuid>`), so the tickets
+  can be picked at once, before the page says they were released.
 - **What buyers see.** Public `remaining` subtracts live holds, but is an
   exact number only when the UNSOLD stock is at most the usual threshold
   (`REMAINING_SHOWN_AT_MOST`, 10; a group ticket's `MAX_PEOPLE_PER_TYPE`
   people), as before holds; above it, `remaining` is sent only as 0, when
   every unsold ticket (or all but less than one group) is held, and
-  otherwise not at all. So a large stock, and through it sales, is never
-  given away by what's free beside the holds (anyone who knows how many they
-  hold could work it out). The `tickets_held` 409 says "Only N ... left
+  otherwise not at all, so the page doesn't show how large a stock is by
+  what's free beside the holds. The `tickets_held` 409 says "Only N ... left
   right now" on the same rule, otherwise "There aren't that many ... left
-  right now". `soldOut`, `ticketsSold`, the waitlist and sequential releases
-  stay sold-based (a tier whose rest are all held isn't sold out: they may
-  come back, at the latest when the holds end or an admin releases them).
+  right now". These are what's shown, not a secret: whether an order of a
+  given size goes through always says something about what's left. `soldOut`,
+  `sold_out_at`, `ticketsSold` and the waitlist stay sold-based (a tier whose
+  rest are all held isn't sold out: they may come back). The one thing holds
+  do decide is whether the next tier opens ("Sequential ticket releases").
   The ticket selector says "The rest are in other
   people's baskets" for such a tier (`lib/ticket-limits.ts`). The payment
   page's `sold_out` counts other orders' holds, not the order's own. It says
   "Your tickets are held until h:mm. Going back releases them." when
   `ticketsHeld` is true, and "These tickets aren't held for you: they go to
   whoever pays first" when it's false: an order with a general admission line
-  and no live hold for it (more than 40 people, an admin's release, a lapsed
-  hold, or made before holds). A seated one says so of its other tickets.
+  and no live hold for it (made unheld, an admin's release, a lapsed hold, or
+  made before holds). A seated one says so of its other tickets.
   Absent (seats only, or no holds on this database yet): nothing is said.
-- **Anti-hoarding.** Holding costs nothing, so:
-  - **Per client**: one client (its keyed IP hash) can hold at most
-    `GA_HOLD_LIMITS.perClientPeople` (40, two of the largest single-type
-    orders) people's tickets per event at once, its first order included,
-    checked under a per-(event, client) advisory lock in
-    `hold_order_tickets`. Over it: 429 `client_rate_limited`. Fails open
-    without a client IP, as the other per-client limits do.
-  - **Per order**: an order of more than 40 people (up to 20 ticket types
-    of 20) is never held, with or without a client IP: `unheld`, so a large
-    group booking still goes through, first to pay.
-  - **No cap per ticket type, on purpose.** A cap of half (or nine tenths)
-    of what's unsold was tried: an order over it had to be made unheld (a
-    refusal would let the holders block it), and in a sell-out rush the
-    unheld orders raced for the rest and the losers were charged and
-    refunded as before holds (a load test at 1,000 buyers with live-like
-    Stripe limits: 365 of 498 payments refunded at half, 259 at nine
-    tenths, none without a cap). Rush refunds matter more than hoarding, so
-    hoarding is watched and cleared instead.
-  - **The ops signal.** Each run of the pay deadline's sweeper (every 2
-    minutes, `GET /api/cron/checkout-expiry`) calls
-    `private.watch_ticket_holds` (`TICKET_HOLDS_WATCH` in
-    `lib/server/handlers/checkout-expiry.ts`): an event with a ticket type
-    more than half of whose unsold tickets are in live holds, at every run
-    for 10 minutes, gets one warning in the function logs, at most one per
-    event per hour: `OPS: ticket holds high: event <id>, ticket type "<id>":
-    <held> of <unsold> unsold held in checkouts by <n> client(s), over 50%
-    for <m> minutes. …` (counts and ids only). Find it in Vercel's logs
-    (Logs, search `OPS: ticket holds high`; a log drain or alert on that
-    text if one is set up). Few clients for many people held (each holds at
-    most 40) suggests one party; a genuine rush looks the same for a while,
-    so look before acting. The run's response also counts them
-    (`holdsHigh`).
-  - **The admin release.** In Admin, the published event's Details,
-    "Release ticket holds…" (`components/admin/ReleaseTicketHolds.tsx`;
-    `POST /api/admin/events/{id}/release-holds`, admin only: 401, 403, 404;
-    optional `reason`) deletes every hold of the event
-    (`private.admin_release_ticket_holds`) and answers `{orders, people}`.
-    Nothing is cancelled, failed or refunded: the orders stay pending and
-    compete first to pay (an unheld order's payment is refunded if the
-    tickets went meanwhile), and their payment page stops saying they're
-    held. Logged in `event_moderation_log` as `holds_released` (the admin,
-    the reason, the counts), kept out of the event's `moderationLog` (as
-    `curated` is); and one info log line with the counts. Checkouts started
-    afterwards hold again, so it's repeated if the hoarding goes on.
+- **Limits.** What one client (its keyed IP hash) can hold at once and over
+  time is limited, per ticket type and per event (`GA_HOLD_LIMITS.client`,
+  passed to the database as `p_limits`; its lock is per (event, client)).
+  Past a limit an order is made unheld, never refused, so a buyer on a
+  shared connection can always buy what's unsold. What's been paid for stops
+  counting. Without a client IP only the order itself is measured, as the
+  other per-client limits fail open. Each unheld order logs one info line
+  (the event id and a count).
+- **When much of an event is held.** The pay deadline's sweeper
+  (`GET /api/cron/checkout-expiry`) reads the holds on each run
+  (`private.watch_ticket_holds`; `TICKET_HOLDS_WATCH` in
+  `lib/server/handlers/checkout-expiry.ts`) and sends an ops notice
+  ("Payment checks and alerts", `raiseOpsNotice`) with the event id and counts. A
+  busy on-sale looks the same for a while, so look before acting. In Admin,
+  the published event's Details, "Ticket holds…"
+  (`components/admin/ReleaseTicketHolds.tsx`) shows what's held
+  (`GET /api/admin/events/{id}/release-holds`) and changes it (`POST`, body
+  `{reason?, release?, stopMinutes?}`; admin only: 401, 403, 404; bad fields
+  400):
+  - by default it releases every hold of the event and stops new ones for an
+    hour (`STOP_HOLDS_MINUTES`; up to a day);
+  - `release: false` only stops new ones, sparing the buyers paying now;
+  - `stopMinutes: 0` lets new checkouts hold again (with `release: false`,
+    nothing else changes).
+
+  It answers `{orders, people, stoppedUntil}`. Nothing is cancelled, failed
+  or refunded: the orders stay pending, go to whoever pays first, and their
+  payment page stops saying they're held. Logged in `event_moderation_log`
+  as `holds_released` (the admin, the reason, the counts), kept out of the
+  event's `moderationLog` (as `curated` is). Seats aren't affected. The
+  server-only env var `TICKET_HOLDS_OFF=1` stops new holds on every event.
 - **Per-buyer caps** (free tickets per order and per person) are unchanged
   and checked before the hold.
 - **Deploying: either order.** On a database without the migration
@@ -2343,29 +2338,28 @@ watched, and can be released by an admin (see "Anti-hoarding").
   The other way round, the previous app inserts its orders itself and calls
   the 20-argument `hold_seats`, so nothing is held and nothing changes.
   While both versions run, a payment for an unheld order can't take tickets
-  a new checkout holds: it's refunded if there's no room beside them.
+  a new checkout holds: it's refunded if there's no room beside them. A
+  guest's free booking confirmed by the previous app while its tickets are
+  held shows "Something went wrong" with "Try again"; the booking isn't
+  changed, and trying again works once they're free.
 
 ### Accepted risks (general admission holds)
 
 - **Capacity lowered below what's held.** An admin edit that sets
-  `quantity_available` below sold plus held gives what's left to the held
-  checkouts that pay first; the others are refunded at payment. (An
-  organiser's own release of tickets only ever adds.)
-- **Hoarding from many addresses.** The per-client cap bounds one address
-  (40 people). Enough addresses (or an IPv6 range) can hold all of a
-  ticket type for 20-minute windows, renewing, which keeps it from selling
-  out (and its waitlist and "opens after" types from being reached) until
-  someone acts: it's detected after about 10 minutes ("OPS: ticket holds
-  high") and cleared by an admin's release, by hand, as often as needed.
-  Holds can't be told apart from real checkouts. Future options: a bot check
-  (Turnstile, "Not built yet") or a verified email before a hold.
+  `quantity_available` below sold plus held is saved, and gives what's left
+  to the held checkouts that pay first; the others are refunded at payment.
+  The answer says so (`belowHeld`: the ticket types this edit cut, with sold
+  and held) and the editor shows it. (An organiser's own release of tickets
+  only ever adds.)
 - **Shared addresses.** Buyers behind one NAT, or customers of one ISP
-  sharing an IPv6 /56, are one client: 40 people held between them, and a
-  429 for the rest until those holds end.
-- **Unheld orders can be refunded.** An order of more than 40 people, or
-  one whose hold an admin released, is fulfilled only if its tickets are
-  still there when it pays; otherwise it's refunded in full, as before
+  sharing an IPv6 /56, are one client: past its limits their orders are
+  unheld.
+- **Unheld orders can be refunded.** One is fulfilled only if its tickets
+  are still there when it pays; otherwise it's refunded in full, as before
   holds.
+- **A hold released early.** An admin's release also ends the hold of an
+  order whose payment is on its way: it's fulfilled if the tickets are still
+  there, refunded otherwise.
 - **Leaving without Back.** A buyer who closes the tab, or opens the event
   in another tab, leaves the hold until the pay deadline's sweep (at most
   about 17 minutes): the stored order is this tab's only.
@@ -6742,16 +6736,21 @@ dependent tier (`opens_after_previous`, never the first, never a seated one:
 `private.set_ticket_lock`).
 
 - **Waiting.** A tier is waiting while `opens_after_previous` is set, there is
-  a tier above it and that tier has no `sold_out_at` and isn't sold out now
-  (`quantity_sold >= quantity_available`, the public `soldOut`).
+  a tier above it, and something in that tier is free to buy: it has no
+  `sold_out_at`, and its unsold tickets less those held by live checkouts
+  ("General admission holds"; seats for a seated tier) are more than 0.
   `private.ticket_type_locks(event)` is the only definition; everything below
   calls it. `sold_out_at` is sticky (trigger `ticket_types_sold_out_at`, never
   cleared), so releasing more of the first tier, or a refund giving a ticket
   back, doesn't shut the next tier again. A chain waits link by link: the
   third tier opens when the second sells out, and the second is waiting for
-  the first. General admission reserves nothing, so a pending or abandoned
-  checkout never opens the next tier; whoever loses the race for the last
-  ticket gets the existing `oversold_refund_required` refund.
+  the first.
+- **Held isn't sold.** While everything left above is in people's checkouts,
+  the next tier opens, so one abandoned checkout can't stop an event's
+  sales. If a hold ends unpaid, the first tier can be bought again and the
+  next waits again (`sold_out_at` is set only by real sales). An order
+  already made keeps going: a retry of it isn't checked again. On a database
+  without the holds migration only sold tickets count, as before.
 - **Enforcement.** The `orders_tiers_open` trigger (before insert on
   `orders`, after `orders_sheltuh_only`; it share-locks the event itself too,
   so it never depends on trigger order) refuses

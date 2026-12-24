@@ -3,6 +3,7 @@ import { isPaymentIntentId, stripeErrorLabel } from "../checkout-attempts";
 import { requireCronSecret } from "../cron-auth";
 import { CRON_MONITORS, withCronMonitor } from "../monitoring";
 import type { Deps } from "../deps";
+import { raiseOpsNotice } from "../ops-notice";
 import { okPrivate } from "../http";
 import type { Handler } from "../route";
 import { orBeforeTicketHolds } from "../ticket-holds";
@@ -25,7 +26,8 @@ import { runPaymentRecovery } from "./payment-recovery";
  *
  * - Only `pending` card checkouts (never a guest's free booking) are claimed,
  *   and Stripe is asked first: a session Stripe reports complete (it has the
- *   payment) is left to the webhook and never looked at again; one Stripe
+ *   payment) is left to the webhook, its tickets held for it meanwhile
+ *   (PAID_HOLD_FOR), and never looked at again; one Stripe
  *   can't be asked about, or won't expire, is retried later (backing off
  *   from 2 minutes to an hour) and nothing is released meanwhile. One Stripe
  *   says doesn't exist (404 resource_missing: say, the wrong Stripe account
@@ -62,14 +64,20 @@ export const CHECKOUT_EXPIRY_MAX_MISSING = 24;
 export const CHECKOUT_EXPIRY_STALE_COMPLETE = "60 minutes";
 
 /**
- * The ops signal for general admission tickets hoarded from many addresses
- * (docs/architecture.md, "General admission holds", "Anti-hoarding";
- * private.watch_ticket_holds): an event with a ticket type more than `share`
- * of whose unsold tickets are in live holds, at every sweep for `for`, gets
- * one "OPS: ticket holds high" warning per `alertEvery`. An admin can then
- * release them (POST /admin/events/{id}/release-holds).
+ * An order Stripe already has the payment for (complete, or the app's intent
+ * still processing) whose webhook is late: its tickets and seats are held
+ * until it's settled, at most this long after it was made
+ * (private.extend_order_hold). Long enough for the payment checks after this
+ * sweep (./payment-recovery.ts, from 30 minutes) to settle it.
  */
-export const TICKET_HOLDS_WATCH = { share: 0.5, for: "10 minutes", alertEvery: "1 hour" } as const;
+export const PAID_HOLD_FOR = "2 hours";
+
+/**
+ * When an event's ticket holds are worth an ops notice (docs/architecture.md,
+ * "General admission holds"; the arguments of private.watch_ticket_holds, and
+ * at most one notice per event per `alertEvery`).
+ */
+export const TICKET_HOLDS_WATCH = { share: 0.5, minPeople: 8, readings: 5, within: "30 minutes", alertEvery: "1 hour" } as const;
 
 /** What one run did, counts only. */
 export interface CheckoutExpirySummary {
@@ -89,7 +97,7 @@ export interface CheckoutExpirySummary {
   gaveUp: number;
   /** Sessions Stripe reported complete whose order is still pending after CHECKOUT_EXPIRY_STALE_COMPLETE (all runs). */
   staleComplete: number;
-  /** Events this run warned about: ticket holds high for TICKET_HOLDS_WATCH.for (at most one warning per event per alertEvery). */
+  /** Events whose ticket holds are high (TICKET_HOLDS_WATCH): an ops notice each. */
   holdsHigh: number;
 }
 
@@ -112,6 +120,19 @@ async function finish(deps: Deps, job: ClaimedCheckout, outcome: Outcome): Promi
 /** What happened to one claimed order: the summary count it adds to (`gaveUp` also counts as failed). */
 type Counted = "released" | "complete" | "settled" | "failed" | "leaseLost" | "gaveUp";
 
+/** Keeps a paid order's tickets for it until its payment is recorded (PAID_HOLD_FOR). A failure leaves the order for a later run. */
+async function holdUntilSettled(deps: Deps, orderId: string): Promise<void> {
+  await orBeforeTicketHolds(
+    deps.db,
+    () =>
+      deps.db.query(
+        `select private.extend_order_hold(o.id, o.created_at + $2::interval, true) from public.orders o where o.id = $1`,
+        [orderId, PAID_HOLD_FOR],
+      ),
+    async () => [],
+  );
+}
+
 async function closeOne(deps: Deps, job: ClaimedCheckout): Promise<Counted> {
   let closed: StripeSessionClose = { state: "expired" };
   if (job.claimed_session_id) {
@@ -126,6 +147,7 @@ async function closeOne(deps: Deps, job: ClaimedCheckout): Promise<Counted> {
     }
   }
   if (closed.state === "complete") {
+    await holdUntilSettled(deps, job.claimed_order_id);
     // The app's payment intent still processing: not settled either way, so looked at again (backing off as for an
     // error) until it succeeds (complete, left to the webhook) or fails (cancelled then, and released).
     if (!closed.paid && job.claimed_session_id && isPaymentIntentId(job.claimed_session_id)) {
@@ -230,7 +252,7 @@ export async function runCheckoutExpiry(
         `${CHECKOUT_EXPIRY_STALE_COMPLETE} after their checkout started: a webhook may have been lost (Stripe dashboard, Webhooks).`,
     );
   }
-  summary.holdsHigh = await warnTicketHoldsHigh(deps);
+  summary.holdsHigh = await noticeTicketHoldsHigh(deps);
   if (summary.claimed > 0) {
     console.info(
       `Checkout expiry: ${summary.claimed} overdue, ${summary.released} released, ${summary.complete} complete, ` +
@@ -242,23 +264,20 @@ export async function runCheckoutExpiry(
 
 /**
  * TICKET_HOLDS_WATCH's check: one statement (private.watch_ticket_holds, a
- * scan of the live holds, which stay few), then one warning per event it
- * returns, starting "OPS: ticket holds high" so it can be searched for and
- * alerted on in the logs. Counts and ids only: the event and ticket type,
- * never an order, email or client key. A failure is logged and doesn't stop
- * the sweep (it's an ops signal, not a release).
+ * scan of the live holds, which stay few), then an ops notice per event it
+ * returns (raiseOpsNotice: log, Sentry, email). Counts and ids only: the event
+ * and ticket type, never an order, email or client key. A failure is logged
+ * and doesn't stop the sweep (it's a notice, not a release).
  */
-async function warnTicketHoldsHigh(deps: Deps): Promise<number> {
-  let rows: { event_id: string; ticket_type_id: string; held: number; unsold: number; clients: number; minutes: number }[];
+async function noticeTicketHoldsHigh(deps: Deps): Promise<number> {
+  let rows: { event_id: string; ticket_type_id: string; held: number; unsold: number; clients: number }[];
   try {
     rows = await orBeforeTicketHolds(
       deps.db,
       () =>
         deps.db.query(
-          `select w.event_id, w.ticket_type_id, w.held, w.unsold, w.clients,
-                  floor(extract(epoch from now() - w.high_since) / 60)::integer as minutes
-             from private.watch_ticket_holds($1, $2::interval, $3::interval) w`,
-          [TICKET_HOLDS_WATCH.share, TICKET_HOLDS_WATCH.for, TICKET_HOLDS_WATCH.alertEvery],
+          `select event_id, ticket_type_id, held, unsold, clients from private.watch_ticket_holds($1, $2, $3, $4::interval)`,
+          [TICKET_HOLDS_WATCH.share, TICKET_HOLDS_WATCH.minPeople, TICKET_HOLDS_WATCH.readings, TICKET_HOLDS_WATCH.within],
         ),
       async () => [],
     );
@@ -267,12 +286,21 @@ async function warnTicketHoldsHigh(deps: Deps): Promise<number> {
     return 0;
   }
   for (const r of rows) {
-    console.warn(
-      `OPS: ticket holds high: event ${r.event_id}, ticket type "${r.ticket_type_id}": ${r.held} of ${r.unsold} unsold ` +
-        `held in checkouts by ${r.clients} client(s), over ${Math.round(TICKET_HOLDS_WATCH.share * 100)}% for ${r.minutes} minutes. ` +
-        `If they look hoarded, an admin can release them (Admin, the event's Details, "Release ticket holds"; ` +
-        `POST /api/admin/events/{id}/release-holds). At most one warning per event per ${TICKET_HOLDS_WATCH.alertEvery}.`,
-    );
+    await raiseOpsNotice(deps, `ticket-holds-${r.event_id}`, TICKET_HOLDS_WATCH.alertEvery, {
+      title: "Many tickets are held in checkouts",
+      lead: "Much of what's left of a ticket type has been in unpaid checkouts for a while.",
+      facts: [
+        `Event: ${r.event_id}`,
+        `Ticket type: ${r.ticket_type_id}`,
+        `Held now: ${r.held} of ${r.unsold} unsold`,
+        `Connections holding them: ${r.clients}`,
+      ],
+      todo: [
+        "A busy sale looks like this too, and settles by itself: held tickets come back when a checkout isn't paid for.",
+        "If they don't look like real buyers: Admin, the event's Details, Ticket holds. You can stop new holds for a while, and release the ones there are.",
+      ],
+      raisedAt: new Date(),
+    });
   }
   return rows.length;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import EventDetailsView from "@/components/EventDetailsView";
 import EventPageLoading from "@/components/events/EventPageLoading";
 import NotFoundMessage from "@/components/NotFoundMessage";
@@ -70,6 +70,18 @@ export default function LiveEventDetails({ slug }: { slug: string }) {
     };
   }, [slug, attempt]);
 
+  // The buyer's own held tickets were just released: what's left is read again, past the CDN's copy from before,
+  // in place (the page and their choice stay). If that fails (false) the page stays as it was.
+  const refresh = useCallback(async (): Promise<boolean> => {
+    try {
+      const event = adaptPublicEvent(await getPublicEventBySlug(slug, { fresh: crypto.randomUUID() }));
+      setState((prev) => (prev.status === "loaded" && prev.event.id === event.id ? { status: "loaded", event } : prev));
+      return true;
+    } catch {
+      return false;
+    }
+  }, [slug]);
+
   const title = documentTitle(state);
   useEffect(() => {
     if (!title) return;
@@ -126,7 +138,7 @@ export default function LiveEventDetails({ slug }: { slug: string }) {
         </div>
       ) : (
         // A page of its own per event: another date of the same event never keeps this one's ticket choice.
-        <EventDetailsView key={state.event.id} event={state.event} demo={false} />
+        <EventDetailsView key={state.event.id} event={state.event} demo={false} onTicketsReleased={refresh} />
       )}
     </div>
   );

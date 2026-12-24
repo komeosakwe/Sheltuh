@@ -1,12 +1,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { adminGetEvent } from "@/lib/server/handlers/admin-authoring";
-import { adminReleaseTicketHolds } from "@/lib/server/handlers/admin";
+import { adminGetTicketHolds, adminReleaseTicketHolds } from "@/lib/server/handlers/admin";
 import { runCheckoutExpiry } from "@/lib/server/handlers/checkout-expiry";
 import { getMyEvent } from "@/lib/server/handlers/events";
 import { listFavourites, putFavourite } from "@/lib/server/handlers/favourites";
 import { followOrganiser, listFollowingEvents } from "@/lib/server/handlers/follows";
 import { confirmFreeOrder } from "@/lib/server/handlers/free-orders";
-import { cancelPendingOrder, createCheckout, getOrderPayment, stripeWebhook } from "@/lib/server/handlers/orders";
+import { cancelPendingOrder, createCheckout, getOrderPayment, stripeWebhook, TICKET_LOCKED_CODE } from "@/lib/server/handlers/orders";
 import { createPromoCode } from "@/lib/server/handlers/promo-codes";
 import { getPublicEventBySlug, listPublicEvents } from "@/lib/server/handlers/public-events";
 import { getPublicOrganiserProfile } from "@/lib/server/handlers/public-organisers";
@@ -210,8 +210,35 @@ describe("before the migration is applied", () => {
     expect(await api.db.query(`select * from private.purge_operational_data()`)).toHaveLength(1);
     const release = (eventId: string) =>
       api.call(adminReleaseTicketHolds, { token: admin.token, params: { eventId }, method: "POST" });
-    expect(await release(event.eventId)).toMatchObject({ status: 200, body: { orders: 0, people: 0 } });
-    expect((await release("00000000-0000-4000-8000-000000000000")).status).toBe(404);
+    const state = (eventId: string) => api.call(adminGetTicketHolds, { token: admin.token, params: { eventId } });
+    for (const ask of [release, state]) {
+      const res = await ask(event.eventId);
+      expect([res.status, res.body]).toEqual([200, { orders: 0, people: 0, stoppedUntil: null }]);
+      expect((await ask("00000000-0000-4000-8000-000000000000")).status).toBe(404);
+    }
+  });
+
+  it("an overdue order Stripe already has the payment for is left to the webhook, as before", async () => {
+    const paid = await checkout(ga(1));
+    await api.db.query(`update public.orders set created_at = now() - interval '16 minutes' where id = $1`, [paid.body.orderId]);
+    api.stripe.checkout.sessions.expire.mockRejectedValueOnce(new Error("Only open sessions can be expired"));
+    api.stripe.checkout.sessions.retrieve.mockResolvedValueOnce({ status: "complete", payment_status: "paid" } as never);
+    expect(await runCheckoutExpiry(api.deps)).toMatchObject({ complete: 1, failed: 0 });
+    expect(await statusOf(paid.body.orderId)).toBe("pending");
+    expect((await cancel(paid.body.orderId)).status).toBe(200);
+  });
+
+  it("a ticket type that opens after another still waits until that one is really sold", async () => {
+    const staged = await publishedEvent(api, organiser, admin, {
+      title: "Staged",
+      ticketTypes: [{ ...TICKETS[0], id: "early", quantityAvailable: 1 }, { ...TICKETS[0], id: "second", opensAfterPrevious: true }],
+    });
+    const buy = (ticketTypeId: string) => checkout({ lineItems: [{ ticketTypeId, quantity: 1 }] }, { eventId: staged.eventId });
+    const early = await buy("early");
+    expect(early.status).toBe(201);
+    expect((await buy("second")).body.code).toBe(TICKET_LOCKED_CODE);
+    expect((await pay(early.body.orderId)).status).toBe(200);
+    expect((await buy("second")).status).toBe(201);
   });
 });
 

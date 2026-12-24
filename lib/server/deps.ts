@@ -70,6 +70,13 @@ export interface Deps {
    */
   delayedPayouts(): boolean;
   /**
+   * TICKET_HOLDS_OFF=1 (server-only): new paid checkouts hold no general
+   * admission tickets, on any event; they go to whoever pays first, as before
+   * holds. Holds already made run out as usual. An admin can do the same for
+   * one event, for a while (adminReleaseTicketHolds, ./handlers/admin.ts).
+   */
+  ticketHoldsOff(): boolean;
+  /**
    * Event clips' Supabase Storage (lib/server/clip-storage.ts), created on
    * first use; undefined when SUPABASE_CLIP_STORAGE_KEY (or the Supabase URL)
    * is unset, and the clip routes then answer 503.
@@ -244,6 +251,7 @@ export function getDeps(): Deps {
     },
     cronSecret: () => process.env.CRON_SECRET || undefined,
     delayedPayouts: () => process.env.DELAYED_PAYOUTS?.trim() === "1",
+    ticketHoldsOff: () => process.env.TICKET_HOLDS_OFF?.trim() === "1",
     clipStorage() {
       if (clipStorage === undefined) clipStorage = createClipStorage() ?? null;
       return clipStorage ?? undefined;

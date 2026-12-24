@@ -536,9 +536,8 @@ describe("looking a code up", () => {
     const ip = "203.0.113.7";
     for (let i = 0; i < PROMO_CODE_LIMIT.hits + 5; i++) {
       expect((await lookUp("EARLY20", { ip })).status).toBe(200);
-      // The address's other limits (20 card checkouts an event, 40 tickets held at once) are not this one's business.
+      // The address's other limits (20 card checkouts an event) are not this one's business.
       await api.db.query(`delete from private.client_rate_limits where bucket <> $1`, [PROMO_CODE_LIMIT.bucket]);
-      await api.db.query(`delete from private.ticket_holds`);
       expect((await checkout(basket("EARLY20"), { ip, key: uuid() })).status).toBe(201);
     }
     // At once too (a counter never goes below 1, so that's one fewer than the limit).

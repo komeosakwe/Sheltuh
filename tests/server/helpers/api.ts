@@ -593,6 +593,8 @@ export class TestApi {
   testPaymentsAllowed = true;
   /** DELAYED_PAYOUTS as Deps reports it: false (today's destination charges) unless a test turns it on. */
   delayedPayouts = false;
+  /** TICKET_HOLDS_OFF: new checkouts hold no general admission tickets. */
+  ticketHoldsOff = false;
   /** Event clips' Storage; undefined to simulate SUPABASE_CLIP_STORAGE_KEY being unset. */
   clipStorage: FakeClipStorage | undefined = new FakeClipStorage();
   /** Supabase Auth's admin API for invites; undefined to simulate SUPABASE_ADMIN_INVITE_KEY being unset. */
@@ -653,6 +655,7 @@ export class TestApi {
       },
       cronSecret: () => this.cronSecret,
       delayedPayouts: () => this.delayedPayouts,
+      ticketHoldsOff: () => this.ticketHoldsOff,
       clipStorage: () => this.clipStorage,
       authAdmin: () => this.authAdmin,
       adminNotifyEmails: () => this.adminNotifyEmails,

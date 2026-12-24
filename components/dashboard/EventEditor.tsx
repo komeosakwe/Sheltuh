@@ -213,6 +213,7 @@ import type {
   LogoRequiredCode,
   OrganiserRecord,
   PublishEventConflictCode,
+  TicketTypeBelowHeld,
   TicketTypeInput,
 } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/AuthContext";
@@ -751,6 +752,8 @@ export default function EventEditor(props: Props) {
     setVersionState((prev) => (!prev || Date.parse(next) > Date.parse(prev) ? next : prev));
   }
   const [conflict, setConflict] = useState(false);
+  // Admin: ticket types the last save cut to fewer than are sold and held in checkouts (AdminEventRecord.belowHeld).
+  const [belowHeld, setBelowHeld] = useState<TicketTypeBelowHeld[]>([]);
 
   const [imageFile, setImageFile] = useState<Blob | null>(null);
   const [imageRemoved, setImageRemoved] = useState(false);
@@ -1538,6 +1541,7 @@ export default function EventEditor(props: Props) {
         saveToken,
       );
       setVersion(record.updatedAt);
+      setBelowHeld(record.belowHeld ?? []);
       return record;
     }
     const record = await adminCreateEvent({ ...input, organiserId: organiser?.organiserId ?? "", publish }, saveToken);
@@ -1575,6 +1579,7 @@ export default function EventEditor(props: Props) {
     }
 
     setConflict(false);
+    setBelowHeld([]);
     /** Admin: the event itself, saved; what's left are its photos and clip. */
     let detailsSaved: AdminEventRecord | undefined;
     try {
@@ -3172,6 +3177,21 @@ export default function EventEditor(props: Props) {
         </div>
       )}
 
+      {belowHeld.length > 0 && (
+        <div role="alert" className="border-l-2 border-danger px-4 py-3 text-sm text-foreground">
+          <p className="font-medium">Saved, but some buyers paying now may miss out.</p>
+          <ul className="mt-1 text-muted">
+            {belowHeld.map((t) => (
+              <li key={t.ticketTypeId}>
+                {t.name}: {t.quantityAvailable} available, with {t.sold} sold and {t.held} held in checkouts.
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-muted">
+            Whoever pays first gets what&rsquo;s left; the others are refunded in full. To avoid that, raise the quantity again.
+          </p>
+        </div>
+      )}
       {!reauthInPublishPanel && reauthNotice}
       {submitError && !sessionExpired && (
         <p role="alert" className="text-sm text-danger">

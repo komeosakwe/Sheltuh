@@ -12,6 +12,9 @@ import { TICKET_LEFT_COLUMN } from "./records";
  * own transaction, so a failed one can't spoil the fallback.
  */
 
+/** The error code of a 409 for tickets that are left but all in other people's baskets (general admission holds). */
+export const TICKETS_HELD_CODE = "tickets_held";
+
 /**
  * How long a database is remembered to lack the migration, so the public
  * pages don't try (and fail) first on every read. Once it's applied, holds

@@ -256,9 +256,14 @@ export function listPublicEvents(params: ListPublicEventsParams = {}) {
  * version) adds `?seatMapVersion=` to the URL: the server ignores it, but it
  * makes a different cache key, so the CDN's copy from before the map changed
  * isn't served and the tiers and prices match the new map. Everyone who
- * reloads for the same version still shares one copy.
+ * reloads for the same version still shares one copy. `fresh` (the ticket
+ * selector, once this buyer's own held tickets are released) does the same
+ * with a value used once, so what's left includes the tickets just released.
  */
-export function getPublicEventBySlug(slug: string, options: { seatMapVersion?: number } = {}) {
-  const suffix = options.seatMapVersion === undefined ? "" : `?seatMapVersion=${encodeURIComponent(String(options.seatMapVersion))}`;
+export function getPublicEventBySlug(slug: string, options: { seatMapVersion?: number; fresh?: string } = {}) {
+  const qs = new URLSearchParams();
+  if (options.seatMapVersion !== undefined) qs.set("seatMapVersion", String(options.seatMapVersion));
+  if (options.fresh !== undefined) qs.set("fresh", options.fresh);
+  const suffix = qs.size > 0 ? `?${qs.toString()}` : "";
   return apiFetch<PublicEvent>(`/events/slug/${encodeURIComponent(slug)}${suffix}`);
 }

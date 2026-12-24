@@ -854,6 +854,41 @@ export interface AdminEventRecord extends EventRecord {
    * Going change; the event's log says what).
    */
   organiserEditedAt?: string;
+  /**
+   * PATCH /admin/events/{eventId} only: ticket types this edit cut to fewer
+   * than are sold plus held in checkouts right now. The first of those buyers
+   * to pay get what's left; the others are refunded in full. Absent when none.
+   */
+  belowHeld?: TicketTypeBelowHeld[];
+}
+
+/** A ticket type with fewer tickets than are sold and held (AdminEventRecord.belowHeld), in people. */
+export interface TicketTypeBelowHeld {
+  ticketTypeId: string;
+  name: string;
+  quantityAvailable: number;
+  sold: number;
+  held: number;
+}
+
+/** An event's general admission ticket holds (docs/architecture.md, "General admission holds"). */
+export interface TicketHoldsState {
+  /** Unpaid checkouts holding tickets (for a release: those it released). */
+  orders: number;
+  /** The people those tickets let in. */
+  people: number;
+  /** New checkouts hold nothing until then; null when they hold as usual. */
+  stoppedUntil: string | null;
+}
+
+/** POST /admin/events/{eventId}/release-holds. */
+export interface ReleaseTicketHoldsInput {
+  /** Kept on the event's log. */
+  reason?: string;
+  /** End the holds there are now (default true). */
+  release?: boolean;
+  /** New checkouts hold nothing for this many minutes: default 60, at most 1440; 0 lets them hold again. */
+  stopMinutes?: number;
 }
 
 /** An event's trending curation as AdminEventRecord carries it. */
@@ -1625,8 +1660,8 @@ export interface OrderPaymentSummary {
    * Whether the order's general admission tickets are held for it, as a
    * seated order's seats are, until it's paid for or `expiresAt`
    * (docs/architecture.md, "General admission holds"). false: they go to
-   * whoever pays first (an order of more than 40 people, or an admin released
-   * the event's holds). Absent: it has none (seats only), or nothing is held
+   * whoever pays first (made without a hold, or an admin released the
+   * event's holds). Absent: it has none (seats only), or nothing is held
    * on this deploy yet: say nothing about it.
    */
   ticketsHeld?: boolean;

@@ -415,7 +415,12 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from pg_trigger where tgname = 'orders_release_ticket_holds')
       and exists (select 1 from fn where proname = 'hold_order_tickets' and prosrc like '%unheld%')
       and exists (select 1 from fn where proname = 'purge_operational_data' and prosrc like '%private.ticket_holds%')
+      and to_regclass('private.ticket_hold_log') is not null
+      and to_regclass('private.ticket_hold_stops') is not null
       and to_regclass('private.ticket_hold_watch') is not null
+      and exists (select 1 from fn where proname = 'extend_order_hold')
+      and exists (select 1 from pg_trigger where tgname = 'orders_extend_ticket_holds')
+      and exists (select 1 from fn where proname = 'ticket_type_locks' and prosrc like '%ticket_type_held%')
       and exists (select 1 from fn where proname = 'watch_ticket_holds')
       and exists (select 1 from fn where proname = 'admin_release_ticket_holds')
       and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released'))
