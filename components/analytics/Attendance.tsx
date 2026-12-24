@@ -3,7 +3,6 @@ import { Panel } from "@/components/ui/Section";
 import { useMinuteNow } from "@/components/ui/useMinuteNow";
 import { formatCount } from "@/lib/analytics-format";
 import type { AnalyticsEventSummary, EventAttendance } from "@/lib/api/types";
-import { fewScannedOverall } from "@/lib/check-in/low-scans";
 import { backLinkClass } from "./shared";
 import DataTable from "./DataTable";
 import { doorScans, type DoorScans } from "@/lib/door-scans";
@@ -28,7 +27,6 @@ export default function Attendance({
   if (attendance === undefined) return null;
   const sold = attendance?.ticketsSold ?? 0;
   const checkedIn = attendance?.checkedIn ?? 0;
-  const mostUnscanned = now !== null && fewScannedOverall({ checkedIn, ticketsSold: sold }, event, now);
   const percent = sold > 0 ? Math.round((checkedIn / sold) * 100) : null;
   const scans = doorScans({ checkedIn, ticketsSold: sold }, event.endsAt, now);
   const types = attendance?.byTicketType ?? [];
@@ -48,7 +46,6 @@ export default function Attendance({
           <dd className="text-sm text-muted">
             of {formatCount(sold)} tickets sold{percent !== null && ` (${percent}%)`}. All time, whatever the dates above.
           </dd>
-          {mostUnscanned && <dd className="text-sm">Most tickets weren&rsquo;t scanned, so this isn&rsquo;t the turnout.</dd>}
         </dl>
       )}
       {checkedIn > 0 && checkedIn < sold && scans !== "few" && (

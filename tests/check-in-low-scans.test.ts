@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { fewScannedAtDoor, fewScannedNotice, fewScannedOverall } from "@/lib/check-in/low-scans";
+import { fewScannedAtDoor, fewScannedNotice } from "@/lib/check-in/low-scans";
 
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
 const event = { startsAt: "2026-10-17T08:00:00.000Z", endsAt: "2026-10-17T12:00:00.000Z" };
 const start = Date.parse(event.startsAt);
 const end = Date.parse(event.endsAt);
@@ -38,21 +37,5 @@ describe("fewScannedNotice", () => {
     expect(fewScannedNotice({ checkedIn, ticketsSold })).toBe(
       `${words} If people are already inside, their tickets weren’t scanned.`,
     );
-  });
-});
-
-describe("fewScannedOverall", () => {
-  const after = (checkedIn: number, ticketsSold: number, now: number) => fewScannedOverall({ checkedIn, ticketsSold }, event, now);
-
-  it("once the event has ended, under 10% checked in", () => {
-    expect(after(2, 140, end - 1)).toBe(false);
-    expect(after(2, 140, end)).toBe(true);
-    expect(after(14, 140, end)).toBe(false);
-    expect(after(0, 0, end)).toBe(false);
-  });
-
-  it("not once check-in times may have been cleared (the count then reads 0)", () => {
-    expect(after(0, 140, end + 729 * DAY)).toBe(true);
-    expect(after(0, 140, end + 730 * DAY)).toBe(false);
   });
 });

@@ -3922,9 +3922,6 @@ following the organiser now (the public profile only shows it from 10).
 at the door with tickets sold (tickets of `paid` orders, all-time rather than
 for the range, per ticket type). It's null until a ticket is sold. A ticket
 whose order is refunded after it was checked in drops out of both counts.
-Once the event has ended with under 10% checked in, the report says most
-tickets weren't scanned, so it isn't the turnout (not after two years, as
-check-in times are later cleared).
 
 **Retention**: view counters and cap markers are deleted after 25 months (`purge_analytics`),
 and reports never claim views from before then were counted. Check-in times

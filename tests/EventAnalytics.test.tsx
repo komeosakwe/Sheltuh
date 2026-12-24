@@ -232,7 +232,7 @@ describe("EventAnalytics — report", () => {
     api.getEventAnalytics.mockResolvedValue({ ...report, event: { ...report.event, endsAt } });
     renderEvent();
     const panel = await screen.findByRole("region", { name: "At the door" });
-    const line = within(panel).queryByText("Most tickets weren’t scanned, so this isn’t the turnout.");
+    const line = within(panel).queryByText("Most tickets weren’t scanned, so this may not be the turnout.");
     if (shown) expect(line).toBeInTheDocument();
     else expect(line).toBeNull();
   });
