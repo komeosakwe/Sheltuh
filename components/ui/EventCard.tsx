@@ -28,8 +28,9 @@ const META = "mono-s truncate text-muted @3xs:mono-m";
  * cream cards on /community included), so a narrow card never scrolls sideways.
  */
 function MetaLines({ when, where }: { when: string[]; where: string }) {
+  // One block, the two lines touching (the owner's spacing fix, 21 Dec 2026).
   return (
-    <>
+    <div className="min-w-0">
       <p data-card-meta="" className={META}>
         {when.join(" · ")}
       </p>
@@ -38,7 +39,7 @@ function MetaLines({ when, where }: { when: string[]; where: string }) {
           {where}
         </p>
       )}
-    </>
+    </div>
   );
 }
 
@@ -180,7 +181,8 @@ export default function EventCard({
           className={`${MEDIA} w-full ${state === "ended" ? "grayscale" : state === "sold-out" ? "opacity-60" : ""}`.trim()}
         />
       </div>
-      <div className={`flex min-w-0 flex-col gap-2 pt-4 ${look.pad}`.trim()}>
+      {/* The tags, the title and the meta lines close together: 4px apart (the owner's spacing fix, 21 Dec 2026). */}
+      <div className={`flex min-w-0 flex-col gap-1 pt-4 ${look.pad}`.trim()}>
         <p data-card-tags="" className="flex min-w-0 flex-wrap gap-2">
           <CategoryTag tone={event.category}>{categoryLabel(event)}</CategoryTag>
           {/* "🔥 Tomorrow" when it's close (lib/soon.ts), from the browser's clock once it has hydrated. */}
@@ -241,7 +243,7 @@ export function EventCardPlaceholder({ className = "" }: { className?: string })
   return (
     <div aria-hidden="true" className={`flex w-full flex-col ${className}`.trim()}>
       <div className={`${MEDIA} rounded-card bg-surface`} />
-      <div className="flex flex-col gap-2 pt-4">
+      <div className="flex flex-col gap-1 pt-4">
         <div className="h-6 w-20 max-w-full rounded-badge bg-surface" />
         <div className="h-4 w-full rounded-badge bg-surface" />
         <div className="h-4 w-32 max-w-full rounded-badge bg-surface" />
