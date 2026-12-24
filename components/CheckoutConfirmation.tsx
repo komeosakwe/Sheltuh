@@ -12,7 +12,7 @@ import MyTicketView from "@/components/tickets/MyTicketView";
 import MyTicketsBackLink from "@/components/tickets/MyTicketsBackLink";
 import SendTicketDialog, { type SendTicketFields } from "@/components/tickets/SendTicketDialog";
 import { useTicketEventStatus } from "@/components/tickets/useTicketEvent";
-import BookedGoing from "@/components/whos-going/BookedGoing";
+import BookedGoing, { RETURN_TO as GOING_RETURN_TO } from "@/components/whos-going/BookedGoing";
 import { useBookedGoing } from "@/components/whos-going/useBookedGoing";
 import { ButtonLink, buttonClass } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
@@ -36,6 +36,7 @@ import {
   formatHoldDeadline,
   type CheckoutOrderContext,
 } from "@/lib/checkout-pay";
+import { boughtWithAnotherEmail } from "@/lib/order-account";
 import { forgetOrderAccessIfFinal, orderAccessFor } from "@/lib/order-access";
 import { firstName } from "@/lib/person-name";
 import { withNext } from "@/lib/safe-next-path";
@@ -142,8 +143,8 @@ export default function CheckoutConfirmation() {
   const [sendFor, setSendFor] = useState<number | null>(null);
   const [cancelling, setCancelling] = useState<number | null>(null);
   const [transferError, setTransferError] = useState<{ ticketNumber: number; message: string } | null>(null);
-  /** Back from signing in to show they're going: the order whose page goes to that offer, once it's in. */
-  const [landOnGoingFor, setLandOnGoingFor] = useState<string | null>(null);
+  /** Back from signing in to show they're going: the order, and whether its page has gone to that offer yet. */
+  const [signedInForGoing, setSignedInForGoing] = useState<{ order: string; landed: boolean } | null>(null);
   /** Back from signing in to send, or to show they're going: the order id this tab kept (read once: it's forgotten as it's read). */
   const returnOrder = useRef<string | null | undefined>(undefined);
   /**
@@ -211,7 +212,7 @@ export default function CheckoutConfirmation() {
         const params = new URLSearchParams({ session_id: kept });
         if (sendAsked) params.set("send", String(sendAsked));
         // Not kept in the address: a reload (maybe at the door) starts at the ticket.
-        if (goingAsked) queueMicrotask(() => setLandOnGoingFor(kept));
+        if (goingAsked) queueMicrotask(() => setSignedInForGoing({ order: kept, landed: false }));
         router.replace(`/checkout/success?${params}`);
         return () => {
           cancelled = true;
@@ -582,15 +583,24 @@ export default function CheckoutConfirmation() {
   }
 
   /**
-   * Sign in with the buying email to send ticket `ticketNumber`: back here after, with Send open for it. Signed
-   * in with another email, this signs out on this device first (Switch account).
+   * To sign in and back to this order at `returnTo`, which never carries its id: this tab keeps it. Signed in already
+   * (with another email), this signs out on this device first (Switch account).
    */
-  function signInToSend(ticketNumber: number) {
+  function signInFor(returnTo: string) {
     if (!sessionId) return;
     rememberReturnOrder(sessionId);
     if (signedIn) void auth?.signOut("local");
-    router.push(withNext("/login", `/checkout/success?send=${ticketNumber}`));
+    router.push(withNext("/login", returnTo));
   }
+
+  /**
+   * Sign in with the buying email to send ticket `ticketNumber`: back here after, with Send open for it.
+   */
+  function signInToSend(ticketNumber: number) {
+    signInFor(`/checkout/success?send=${ticketNumber}`);
+  }
+
+  const cameForGoing = signedInForGoing !== null && signedInForGoing.order === sessionId;
 
   const offered = order.tickets.some((ticket) => ticket.transfer);
   // Signed in, but the order wants its buyer's account (Manage order's "Switch account").
@@ -633,8 +643,10 @@ export default function CheckoutConfirmation() {
               if (sessionId) rememberReturnOrder(sessionId);
             }}
             showListed={justBought !== null && justBought === sessionId}
-            landing={landOnGoingFor !== null && landOnGoingFor === sessionId}
-            onLanded={() => setLandOnGoingFor(null)}
+            landing={cameForGoing && !signedInForGoing.landed}
+            onLanded={() => setSignedInForGoing((was) => was && { ...was, landed: true })}
+            wrongAccount={cameForGoing && signedIn && boughtWithAnotherEmail(order, auth?.email)}
+            onSwitchAccount={() => signInFor(GOING_RETURN_TO)}
           />
         }
         onCancelTransfer={sessionId ? (ticketNumber, transferId) => void cancel(ticketNumber, transferId) : undefined}

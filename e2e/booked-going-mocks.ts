@@ -11,6 +11,8 @@ export const ORDER_ID = `ord_${"5a4e".repeat(8)}`;
 export const SUCCESS = `/checkout/success?session_id=${ORDER_ID}`;
 export const TICKET_CODE = "7KQM-2HXD";
 
+/** The account the order was bought with. */
+const BUYER = "alex@example.com";
 const HOUR = 3_600_000;
 const JPEG = Buffer.from("ffd8ffe000104a46494600010100000100010000ffd9", "hex");
 
@@ -28,7 +30,7 @@ export interface GoingWorld {
   changes: string[];
 }
 
-function session() {
+function session(email: string) {
   const at = Math.floor(Date.now() / 1000);
   return {
     access_token: "e2e.token.x",
@@ -37,10 +39,10 @@ function session() {
     expires_at: at + 31_536_000,
     refresh_token: "r",
     user: {
-      id: "u1",
+      id: `u-${email}`,
       aud: "authenticated",
       role: "authenticated",
-      email: "alex@example.com",
+      email,
       email_confirmed_at: new Date((at - 86_400) * 1000).toISOString(),
       app_metadata: { provider: "email", providers: ["email"] },
       user_metadata: {},
@@ -109,7 +111,7 @@ export async function mockBookedGoing(
   };
 
   await page.route(/arcgisonline/, (route) => route.abort());
-  await page.route("**/supabase-mock/**", (route) => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith("/auth/v1/token") ? session() : {} }));
+  await page.route("**/supabase-mock/**", (route) => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith("/auth/v1/token") ? session((route.request().postDataJSON() as { email?: string } | null)?.email ?? BUYER) : {} }));
   await page.route("**/story-card?**", (route) => route.fulfill({ contentType: "image/jpeg", body: JPEG }));
   await page.route("**/api/**", (route) => {
     const request = route.request();
@@ -140,7 +142,7 @@ export async function mockBookedGoing(
     }
     return route.fulfill({ status: 404, json: { error: "not mocked in e2e" } });
   });
-  if (signedIn) await page.addInitScript((s) => localStorage.setItem("sb-127-auth-token", JSON.stringify(s)), session());
+  if (signedIn) await page.addInitScript((s) => localStorage.setItem("sb-127-auth-token", JSON.stringify(s)), session(BUYER));
   if (justBought) {
     // The note the checkout leaves in this tab (lib/share-prompt.ts), once.
     await page.addInitScript((f) => {

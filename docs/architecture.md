@@ -2938,7 +2938,10 @@ the list is told so just after buying, and sees nothing on later visits.
 - **Signing in** comes back with `/checkout/success?going=1`; the order id
   stays in the tab (`lib/ticket-transfer-return.ts`, as for sending a ticket),
   never in `next`. The page then drops `going` from the address, so a reload
-  starts at the ticket.
+  starts at the ticket. If they came back with another email than the order's
+  (`lib/order-account.ts`, by what the page already shows) and that account
+  isn't eligible, it says which email it needs, with Switch account. Only
+  then: an ordinary visit, a suspended member or a failed lookup shows nothing.
 - **A guest needs an account** with the buying email: a profile and an opt-in
   belong to a member, so there's no way to add an order without one.
 

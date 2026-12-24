@@ -19,6 +19,12 @@ async function openPrompt(page: Page) {
   await expect(prompt(page)).toBeVisible({ timeout: 60_000 });
 }
 
+async function signIn(page: Page, email: string) {
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill("correct horse battery");
+  await page.getByRole("main").getByRole("button", { name: "Continue", exact: true }).click();
+}
+
 /** Past the prompt, as a buyer in a hurry goes. */
 async function openTicket(page: Page) {
   await openPrompt(page);
@@ -87,9 +93,7 @@ test.describe("on a 390 phone", () => {
     await expect(offers(page)).toContainText("Use an account with a***@example.com");
     await offers(page).getByRole("link", { name: "Sign in to show you’re going" }).tap();
     await expect(page).toHaveURL(/\/login\?next=%2Fcheckout%2Fsuccess%3Fgoing%3D1$/, { timeout: 30_000 });
-    await page.getByRole("textbox", { name: "Email" }).fill("alex@example.com");
-    await page.getByLabel("Password", { exact: true }).fill("correct horse battery");
-    await page.getByRole("main").getByRole("button", { name: "Continue", exact: true }).tap();
+    await signIn(page, "alex@example.com");
     await expect(page).toHaveURL(new RegExp(`session_id=${ORDER_ID}$`), { timeout: 30_000 });
     await expect(offers(page)).toBeFocused({ timeout: 30_000 });
     await expect(show(page)).toBeInViewport({ ratio: 1 });
@@ -98,6 +102,40 @@ test.describe("on a 390 phone", () => {
     expect(world.changes).toEqual([]);
     await show(page).tap();
     await expect(offers(page).getByRole("heading", { name: LISTED })).toBeVisible();
+  });
+
+  test("signed in with the wrong account: says which it needs, switches, and comes back to add them", async ({ page }) => {
+    const world = await mockBookedGoing(page, { signedIn: false, eligible: false });
+    await openTicket(page);
+    await offers(page).getByRole("link", { name: "Sign in to show you’re going" }).tap();
+    await signIn(page, "sam@work.example");
+    const wrong = page.getByRole("region", { name: "You’re signed in with another email" });
+    await expect(wrong).toBeFocused({ timeout: 30_000 });
+    await expect(wrong).toContainText("Who’s going needs the account with a***@example.com, where your ticket was sent.");
+    const change = wrong.getByRole("button", { name: "Switch account" });
+    await expect(change).toBeInViewport({ ratio: 1 });
+    expect((await change.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    world.eligible = true;
+    await change.tap();
+    await expect(page).toHaveURL(/\/login\?next=%2Fcheckout%2Fsuccess%3Fgoing%3D1$/, { timeout: 30_000 });
+    await signIn(page, "alex@example.com");
+    await expect(page).toHaveURL(new RegExp(`session_id=${ORDER_ID}$`), { timeout: 30_000 });
+    await expect(show(page)).toBeInViewport({ ratio: 1, timeout: 30_000 });
+    expect(world.changes).toEqual([]);
+  });
+
+  test("with the wrong account, a reload is an ordinary visit: nothing is said", async ({ page }) => {
+    const world = await mockBookedGoing(page, { signedIn: false, eligible: false });
+    await openTicket(page);
+    await offers(page).getByRole("link", { name: "Sign in to show you’re going" }).tap();
+    await signIn(page, "sam@work.example");
+    await expect(page.locator('[data-booked-going="wrong-account"]')).toBeFocused({ timeout: 30_000 });
+    const asked = page.waitForResponse(/\/going\/me/);
+    await page.reload();
+    await asked;
+    await expect(code(page)).toBeVisible({ timeout: 30_000 });
+    await expect(offers(page)).toHaveCount(0);
+    expect(world.changes).toEqual([]);
   });
 
   test("a failed tap says so and can be tried again", async ({ page }) => {

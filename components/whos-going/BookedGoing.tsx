@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ticketCardTitleClass } from "@/components/tickets/TicketCalendarCard";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { endSentence, validateDisplayName } from "@/lib/display-name";
@@ -15,7 +15,7 @@ import { useOptInFields } from "./useOptInFields";
 import { COUNT_THRESHOLD } from "./WhosGoingProvider";
 
 /** Back here from signing in. The order's id is kept in this tab (rememberReturnOrder), never put in `next`. */
-const RETURN_TO = "/checkout/success?going=1";
+export const RETURN_TO = "/checkout/success?going=1";
 
 interface BookedGoingProps {
   going: Going;
@@ -34,6 +34,13 @@ interface BookedGoingProps {
   landing?: boolean;
   /** It has been gone to: once is enough. */
   onLanded?: () => void;
+  /**
+   * They signed in for this, with an email that isn't the one the order was bought with: said if that account can't be
+   * shown, rather than leaving them with nothing. Never on any other visit.
+   */
+  wrongAccount?: boolean;
+  /** Signs out on this device and goes to sign in, coming back here. */
+  onSwitchAccount?: () => void;
 }
 
 /**
@@ -45,6 +52,7 @@ interface BookedGoingProps {
 export default function BookedGoing(props: BookedGoingProps) {
   const { going } = props;
   if (going.state.status === "hidden") return null;
+  if (going.state.status === "not-eligible") return props.wrongAccount ? <WrongAccount key={going.key} {...props} /> : null;
   // Holds the one-tap state's height, so what's under it doesn't move as the answer arrives, under someone's finger.
   if (going.state.status === "loading") return <div aria-hidden="true" data-booked-going="loading" className={`${boxClass} min-h-73`} />;
   return <Offer key={going.key} {...props} />;
@@ -65,12 +73,7 @@ function Offer({ going, sentTo, buyerName, onSignIn, showListed, landing = false
   const view: View = !ready ? "signed-out" : listed ? "listed" : profile ? "tap" : "form";
   const sectionRef = useRef<HTMLElement>(null);
 
-  useEffect(() => {
-    if (!landing) return;
-    sectionRef.current?.scrollIntoView({ block: "center" });
-    sectionRef.current?.focus({ preventScroll: true });
-    onLanded?.();
-  }, [landing, onLanded]);
+  useLanding(sectionRef, landing, onLanded);
 
   // The control that was pressed goes when the view changes (added, undone, or a profile made or gone): focus moves to
   // what took its place. Never as it first shows.
@@ -145,6 +148,44 @@ function Offer({ going, sentTo, buyerName, onSignIn, showListed, landing = false
       <p role="status" className="sr-only">
         {going.said}
       </p>
+    </section>
+  );
+}
+
+/** Back from signing in for this: goes to it, once. */
+function useLanding(ref: RefObject<HTMLElement | null>, landing: boolean, onLanded?: () => void) {
+  useEffect(() => {
+    if (!landing) return;
+    ref.current?.scrollIntoView({ block: "center" });
+    ref.current?.focus({ preventScroll: true });
+    onLanded?.();
+  }, [ref, landing, onLanded]);
+}
+
+/** Signed in for this with another email than the order's: which one it needs, as the page already shows it. */
+function WrongAccount({ sentTo, landing = false, onLanded, onSwitchAccount }: BookedGoingProps) {
+  const id = useId();
+  const sectionRef = useRef<HTMLElement>(null);
+  useLanding(sectionRef, landing, onLanded);
+  return (
+    <section
+      ref={sectionRef}
+      tabIndex={-1}
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-why`}
+      data-booked-going="wrong-account"
+      className={`${boxClass} flex flex-col gap-3 outline-offset-2`}
+    >
+      <h2 id={`${id}-title`} className={ticketCardTitleClass}>
+        You’re signed in with another email
+      </h2>
+      <p id={`${id}-why`} className="body-s text-muted">
+        Who’s going needs the account with <span className="wrap-anywhere">{sentTo ?? "the email your ticket was sent to"}</span>
+        {sentTo ? ", where your ticket was sent." : "."}
+      </p>
+      <Button variant="solid" size="md" onClick={onSwitchAccount} className="w-full">
+        Switch account
+      </Button>
     </section>
   );
 }

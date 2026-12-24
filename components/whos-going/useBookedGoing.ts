@@ -18,6 +18,8 @@ export type BookedGoingState =
   | { status: "loading" }
   /** Nothing to offer: it can't work for this event or this account, or that couldn't be found out. */
   | { status: "hidden" }
+  /** Signed in, and Who's Going is open, but this account can't be shown. Hidden too, but for someone who just signed in for it. */
+  | { status: "not-eligible" }
   | { status: "signed-out"; count: number | null }
   | {
       status: "ready";
@@ -64,17 +66,17 @@ async function load(eventId: string, getToken: GetToken | undefined): Promise<Bo
     // Refused without a profile, and rate-limited: the offer works without the faces.
     listGoingAttendees(eventId, getToken).catch(() => null),
   ]);
-  // Not eligible: the email isn't verified, or isn't one a ticket was bought with. A suspended member is never shown.
-  if (summary.closed || profile?.suspended || (!me.going && !me.eligible)) return HIDDEN;
+  if (summary.closed || profile?.suspended) return HIDDEN;
+  // The email isn't one a ticket was bought with, or isn't verified.
+  if (!me.going && !me.eligible) return { status: "not-eligible" };
   return { status: "ready", going: me.going, profile, count: countOf(summary), others: faces ? splitSelf(faces.items).others : [] };
 }
 
 /**
  * Who's Going for someone who has just bought (components/whos-going/BookedGoing.tsx), loaded once for the order's
- * page. The server decides who may be
- * shown (`eligible`; private.set_going checks again on the way in); any failure to find out hides the offer, as the
- * ticket and the share mustn't wait on it. Nobody is added except by `join` or `createProfileAndJoin`, which only
- * the button calls.
+ * page. The server decides who may be shown (`eligible`; private.set_going checks again on the way in); any failure to
+ * find out hides the offer, as the ticket and the share mustn't wait on it. Nobody is added except by `join` or
+ * `createProfileAndJoin`, which only the button calls.
  */
 export function useBookedGoing({
   event,

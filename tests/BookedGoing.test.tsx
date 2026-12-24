@@ -290,26 +290,86 @@ describe("signed out", () => {
   });
 
   it("back from signing in (?going=1): the same order, its id from this tab, and the offer in focus; nobody is added", async () => {
-    delete params.session_id;
-    params.going = "1";
-    sessionStorage.setItem("sheltuh:return-order", ORD);
-    router.replace.mockImplementation((to: string) => {
-      for (const key of Object.keys(params)) delete params[key];
-      Object.assign(params, Object.fromEntries(new URL(to, "https://x.test").searchParams));
-    });
-    const auth = fakeAuthValue({ userId: "u1", email: "alex@example.com" });
-    const page = () => (
-      <FakeAuthProvider value={auth}>
-        <CheckoutConfirmation />
-      </FakeAuthProvider>
-    );
-    const view = render(page());
-    await act(async () => {});
+    await backFromSignIn();
     expect(router.replace).toHaveBeenCalledWith(`/checkout/success?session_id=${ORD}`);
-    view.rerender(page());
     await waitFor(async () => expect(await offer()).toHaveFocus(), SLOW);
     expect(api.setGoing).not.toHaveBeenCalled();
     expect(sessionStorage.getItem("sheltuh:return-order")).toBeNull();
+  });
+});
+
+/** The way back from signing in for this, as `email`: ?going=1 with the order's id kept in the tab. */
+async function backFromSignIn(email = "alex@example.com") {
+  delete params.session_id;
+  params.going = "1";
+  sessionStorage.setItem("sheltuh:return-order", ORD);
+  router.replace.mockImplementation((to: string) => {
+    for (const key of Object.keys(params)) delete params[key];
+    Object.assign(params, Object.fromEntries(new URL(to, "https://x.test").searchParams));
+  });
+  const auth = fakeAuthValue({ userId: "u1", email });
+  const page = () => (
+    <FakeAuthProvider value={auth}>
+      <CheckoutConfirmation />
+    </FakeAuthProvider>
+  );
+  const view = render(page());
+  await act(async () => {});
+  view.rerender(page());
+  await screen.findByRole("img", { name: /^QR code for ticket/ }, SLOW);
+  return auth;
+}
+
+describe("signed in for this with another account", () => {
+  const WRONG = { name: "You’re signed in with another email" };
+  beforeEach(() => api.getMyGoingStatus.mockResolvedValue(me({ eligible: false })));
+
+  it("says which email it needs, in focus, and switches account back to here", async () => {
+    const auth = await backFromSignIn("sam@work.example");
+    const box = await screen.findByRole("region", WRONG, SLOW);
+    expect(box).toHaveFocus();
+    expect(box).toHaveAccessibleDescription("Who’s going needs the account with a***@example.com, where your ticket was sent.");
+    // Not whose account it is, nor who's going.
+    expect(box).not.toHaveTextContent("sam@work.example");
+    fireEvent.click(within(box).getByRole("button", { name: "Switch account" }));
+    expect(auth.signOut).toHaveBeenCalledWith("local");
+    expect(router.push).toHaveBeenCalledWith("/login?next=%2Fcheckout%2Fsuccess%3Fgoing%3D1");
+    expect(sessionStorage.getItem("sheltuh:return-order")).toBe(ORD);
+    expect(api.setGoing).not.toHaveBeenCalled();
+  });
+
+  it("an email that masks the same, when the API says the account isn't the buyer's", async () => {
+    getOrderBySession.mockResolvedValue({ ...ORDER, transfers: { canSend: false, reason: "sign_in" } });
+    await backFromSignIn("anna@example.com");
+    expect(await screen.findByRole("region", WRONG, SLOW)).toHaveFocus();
+  });
+
+  it("no address on the page: none is named", async () => {
+    getOrderBySession.mockResolvedValue({ ...ORDER, maskedEmail: undefined, transfers: { canSend: false, reason: "sign_in" } });
+    await backFromSignIn("sam@work.example");
+    expect(await screen.findByRole("region", WRONG, SLOW)).toHaveAccessibleDescription("Who’s going needs the account with the email your ticket was sent to.");
+  });
+
+  it("another account with a ticket of its own is offered it as usual", async () => {
+    api.getMyGoingStatus.mockResolvedValue(me());
+    await backFromSignIn("sam@work.example");
+    expect(await offer()).toHaveFocus();
+  });
+
+  it.each<[string, () => void, string]>([
+    ["the buying account itself, not eligible for another reason", () => {}, "alex@example.com"],
+    ["a suspended member", () => profiles.getMyProfile.mockResolvedValue(profile("Sam", { suspended: true })), "sam@work.example"],
+    ["Who's Going closed", () => api.getGoingSummary.mockResolvedValue({ count: 0, closed: true, countHidden: false }), "sam@work.example"],
+    ["a failed lookup", () => api.getMyGoingStatus.mockRejectedValue(new ApiError(500, "boom")), "sam@work.example"],
+  ])("still nothing for %s", async (_, arrange, email) => {
+    arrange();
+    await backFromSignIn(email);
+    await nothingOffered();
+  });
+
+  it("nor on an ordinary visit with another account", async () => {
+    await openPage({ auth: fakeAuthValue({ userId: "u2", email: "sam@work.example" }) });
+    await nothingOffered();
   });
 });
 

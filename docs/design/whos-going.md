@@ -98,6 +98,8 @@ Where this section and the rest of the document disagree, this section is what s
     the same line, the same button.
   - *Signed out:* "Signed-in members can see who’s going. Use an account with a\*\*\*@example.com."
     and **Sign in to show you’re going**, which comes back here with the card in focus.
+  - *Back from signing in with another email:* "You’re signed in with another email", "Who’s going
+    needs the account with a\*\*\*@example.com, where your ticket was sent." and **Switch account**.
   - *Added:* "You’re on the list.", the name shown, and **Undo**. Someone already on the list
     sees that just after buying, and nothing on later visits.
   - "What people see", under the button, opens the full consent copy (§5.2).
