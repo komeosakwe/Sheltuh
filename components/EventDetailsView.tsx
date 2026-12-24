@@ -572,10 +572,14 @@ export default function EventDetailsView({
             )}
             {/* Who's going (the owner's event mock): the count, a few faces and I'm going (or See who's going, View
                 attendees), to the panel further down. Nothing while there's no count to show and nothing to do. */}
-            {!preview && <WhosGoingCard />}
+            {!preview && <WhosGoingCard className="max-lg:hidden" />}
           </div>
 
           <div className="flex min-w-0 flex-col gap-10 max-lg:pt-4 lg:col-span-7 lg:row-start-2 lg:gap-12 xl:col-span-8">
+            {/* Owner's order (24 Dec 2026): Who's Going, before the tickets; then About, Location, Refunds and Good to know. */}
+            {!external && !preview && <WhosGoing />}
+            {external && !preview && <ExternalGoing event={event} />}
+
             {/* The buy bar's and the panel's target: focusable, so jumping here moves keyboard and
                 screen-reader focus to the tickets too, with the global focus-visible ring around the
                 section to show where you've landed. None for an external event on sale (owner, 15 Nov 2026): its
@@ -635,10 +639,6 @@ export default function EventDetailsView({
 
             {/* The organiser's own sections (links, lineup, playlist, their own), in their order, under the description. */}
             <EventSections sections={event.sections} />
-
-            {/* Owner's order (30 Oct 2026): About, Who's Going, Location, Refunds, then Good to know. */}
-            {!external && !preview && <WhosGoing />}
-            {external && !preview && <ExternalGoing event={event} />}
 
             {/* The organiser's "Before you go" rows (doors, age limit, what to bring), when there are any: "The essentials.",
                 just before Location, so what to know before setting out sits with where to go. Not in the key facts by the
