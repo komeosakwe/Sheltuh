@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import PlanPointer from "@/components/pro/PlanPointer";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { PageHeader } from "@/components/ui/Section";
 import type { OrganiserRecord } from "@/lib/api/types";
@@ -80,6 +81,7 @@ export default function OrganiserGate({
         <Link href="/organisers/apply" className="btn btn-solid">
           {organiser ? "View application" : "Apply as an organiser"}
         </Link>
+        {organiser && <PlanPointer className="mt-4" />}
       </div>
     );
   }
