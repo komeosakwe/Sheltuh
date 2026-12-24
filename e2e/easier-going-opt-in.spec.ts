@@ -1,0 +1,168 @@
+import { expect, test, type Page } from "@playwright/test";
+import { mockBookedGoing, ORDER_ID, SUCCESS, TICKET_CODE } from "./booked-going-mocks";
+
+/**
+ * Who's Going straight after buying (components/whos-going/BookedGoing.tsx), in a real browser with /api and Supabase
+ * Auth answered by ./booked-going-mocks: on the ticket page the share prompt leaves, for each kind of buyer.
+ */
+
+test.describe.configure({ timeout: 90_000 });
+
+const prompt = (page: Page) => page.getByRole("dialog", { name: "Share that you’re going." });
+const LISTED = "You’re on the list.";
+const offers = (page: Page) => page.locator("[data-booked-going]");
+const show = (page: Page) => offers(page).getByRole("button", { name: "Show me as going" });
+const code = (page: Page) => page.getByRole("img", { name: `QR code for ticket ${TICKET_CODE}` });
+
+async function openPrompt(page: Page) {
+  await page.goto(SUCCESS);
+  await expect(prompt(page)).toBeVisible({ timeout: 60_000 });
+}
+
+/** Past the prompt, as a buyer in a hurry goes. */
+async function openTicket(page: Page) {
+  await openPrompt(page);
+  await prompt(page).getByRole("button", { name: "View your ticket" }).click();
+  await expect(prompt(page)).toHaveCount(0);
+}
+
+test.describe("on a 390 phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("with a profile: in view under the QR code as the prompt closes; one tap, then Undo", async ({ page }) => {
+    const world = await mockBookedGoing(page);
+    await openPrompt(page);
+    await expect(prompt(page).locator("[data-booked-going]")).toHaveCount(0);
+    await expect(show(page)).toBeAttached();
+    await prompt(page).getByRole("button", { name: "View your ticket" }).tap();
+    await expect(page.getByRole("region", { name: "Your tickets" })).toBeFocused();
+    await expect(code(page)).toBeInViewport({ ratio: 1 });
+    await expect(show(page)).toBeInViewport({ ratio: 1 });
+    // Closing the prompt added nobody.
+    expect(world.changes).toEqual([]);
+
+    const offer = offers(page);
+    await expect(offer).toHaveCount(1);
+    await expect(offer).toContainText("3 going");
+    await expect(offer).toContainText("Signed-in members will see Alex D on the event page.");
+    expect((await show(page).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await show(page).tap();
+    await expect(offer.getByRole("heading", { name: LISTED })).toBeFocused();
+    await expect(offer).toContainText("4 going");
+    await expect(offer.getByRole("status")).toHaveText("You're now shown as going as Alex D.");
+    await offer.getByRole("button", { name: "Undo" }).tap();
+    await expect(show(page)).toBeFocused();
+    await expect(offer.getByRole("status")).toHaveText("You're no longer shown as going.");
+    expect(world.changes).toEqual(["PUT going", "DELETE going"]);
+
+    await show(page).tap();
+    await expect(offer.getByRole("heading", { name: LISTED })).toBeVisible();
+    // On a later visit there's nothing left to offer.
+    await page.reload();
+    await expect(code(page)).toBeVisible({ timeout: 30_000 });
+    await expect(offer).toHaveCount(0);
+  });
+
+  test("without a profile: the order's name, 18+ never ticked, then the one button", async ({ page }) => {
+    const world = await mockBookedGoing(page, { profile: null });
+    await openTicket(page);
+    const offer = offers(page);
+    await expect(offer.getByLabel("Display name")).toHaveValue("Alex Doe");
+    const adult = offer.getByRole("checkbox", { name: "I’m 18 or older" });
+    await expect(adult).not.toBeChecked();
+    await show(page).tap();
+    await expect(adult).toBeFocused();
+    await expect(adult).toHaveAccessibleDescription("Confirm you're 18 or older to be shown.");
+    expect(world.changes).toEqual([]);
+    await offer.getByLabel("Display name").fill("Lex");
+    await adult.check();
+    await show(page).tap();
+    await expect(offer.getByText("Signed-in members see you as Lex.")).toBeVisible();
+    expect(world.changes).toEqual(['PUT profile {"displayName":"Lex","adultConfirmed":true}', "PUT going"]);
+  });
+
+  test("signed out: sign in and back to the same order, the order never in the address on the way", async ({ page }) => {
+    const world = await mockBookedGoing(page, { signedIn: false });
+    await openTicket(page);
+    await expect(offers(page)).toContainText("Use an account with a***@example.com");
+    await offers(page).getByRole("link", { name: "Sign in to show you’re going" }).tap();
+    await expect(page).toHaveURL(/\/login\?next=%2Fcheckout%2Fsuccess%3Fgoing%3D1$/, { timeout: 30_000 });
+    await page.getByRole("textbox", { name: "Email" }).fill("alex@example.com");
+    await page.getByLabel("Password", { exact: true }).fill("correct horse battery");
+    await page.getByRole("main").getByRole("button", { name: "Continue", exact: true }).tap();
+    await expect(page).toHaveURL(new RegExp(`session_id=${ORDER_ID}$`), { timeout: 30_000 });
+    await expect(offers(page)).toBeFocused({ timeout: 30_000 });
+    await expect(show(page)).toBeInViewport({ ratio: 1 });
+    await expect(prompt(page)).toHaveCount(0);
+    // Signing in added nobody.
+    expect(world.changes).toEqual([]);
+    await show(page).tap();
+    await expect(offers(page).getByRole("heading", { name: LISTED })).toBeVisible();
+  });
+
+  test("a failed tap says so and can be tried again", async ({ page }) => {
+    const world = await mockBookedGoing(page, { failChange: 500 });
+    await openTicket(page);
+    await show(page).tap();
+    await expect(offers(page).getByRole("alert")).toHaveText("Couldn't update that. Try again.");
+    world.failChange = null;
+    await show(page).tap();
+    await expect(offers(page).getByRole("heading", { name: LISTED })).toBeVisible();
+    await expect(offers(page).getByRole("alert")).toHaveCount(0);
+    world.failChange = 500;
+    await offers(page).getByRole("button", { name: "Undo" }).tap();
+    await expect(offers(page).getByRole("alert")).toBeVisible();
+    await expect(offers(page).getByRole("heading", { name: LISTED })).toBeVisible();
+  });
+
+  for (const [why, options] of [
+    ["this account has no ticket (another email, or not verified)", { eligible: false }],
+    ["it's off for the event", { closed: true }],
+    ["the lookup fails", { failLookup: 500 }],
+  ] as const) {
+    test(`nothing offered when ${why}`, async ({ page }) => {
+      await mockBookedGoing(page, options);
+      await openPrompt(page);
+      await prompt(page).getByRole("button", { name: "View your ticket" }).tap();
+      await expect(code(page)).toBeInViewport();
+      await expect(page.locator("[data-booked-going]")).toHaveCount(0);
+    });
+  }
+});
+
+for (const size of [
+  { width: 320, height: 568 },
+  { width: 667, height: 375 },
+]) {
+  test.describe(`a short phone, ${size.width}×${size.height}`, () => {
+    test.use({ viewport: size, hasTouch: true, isMobile: true });
+    test("View your ticket can be reached, the QR code stays in view, and the longest form fits", async ({ page }) => {
+      await mockBookedGoing(page, { profile: null });
+      await openPrompt(page);
+      expect(await prompt(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      const view = prompt(page).getByRole("button", { name: "View your ticket" });
+      await view.scrollIntoViewIfNeeded();
+      await expect(view).toBeInViewport({ ratio: 0.99 });
+      await expect(show(page)).toBeAttached();
+      await view.tap();
+      if (size.height > 500) await expect(code(page)).toBeInViewport({ ratio: 1 });
+      await offers(page).getByRole("button", { name: "What people see" }).tap();
+      await expect(offers(page)).toContainText("We never show your email or ticket details.");
+      expect((await show(page).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    });
+  });
+}
+
+test("1280 desktop, by keyboard: beside the ticket, in view, added with Enter", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockBookedGoing(page);
+  await openTicket(page);
+  await expect(show(page)).toBeInViewport({ ratio: 1 });
+  await show(page).focus();
+  await page.keyboard.press("Tab");
+  await expect(offers(page).getByRole("button", { name: "What people see" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(offers(page).getByRole("heading", { name: LISTED })).toBeFocused();
+});

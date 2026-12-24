@@ -2919,6 +2919,31 @@ Who sees what:
 An external-ticket event has a smaller, separate signal: see "Going on
 external events" under "External ticketing". It shares only the threshold.
 
+### Straight after buying
+
+The order's page offers it too (`components/whos-going/BookedGoing.tsx`,
+state in `useBookedGoing.ts`): "Let people know you’ll be there", straight
+after the ticket (beside it from 768), so it's what the share prompt closes
+on. The same endpoints and rules as the event page, no others. With a profile
+it's one tap; without one, a display name (starting from the order's buyer
+name), the 18+ box (never ticked) and the button; signed out, "Sign in to show
+you’re going". Nobody is added without pressing the button. Someone already on
+the list is told so just after buying, and sees nothing on later visits.
+
+- **Hidden** when it can't work: `going` is `closed`, `/going/me` says neither
+  `going` nor `eligible` (another email, not verified, suspended), the event is
+  external, ended or unlisted, or any of those lookups fails. The share and the
+  ticket never wait for it. The faces are extra: refused or rate-limited, it
+  goes without them.
+- **Signing in** comes back with `/checkout/success?going=1`; the order id
+  stays in the tab (`lib/ticket-transfer-return.ts`, as for sending a ticket),
+  never in `next`. The page then drops `going` from the address, so a reload
+  starts at the ticket.
+- **A guest needs an account** with the buying email: a profile and an opt-in
+  belong to a member, so there's no way to add an order without one.
+
+Tests: `tests/BookedGoing.test.tsx`, `e2e/easier-going-opt-in.spec.ts`.
+
 ### The organiser's setting
 
 `events.whos_going_enabled` is no longer admin-only (Dec 2026,
@@ -4693,13 +4718,22 @@ template on the square). The share screens in `components/share/` use it
 ### The share prompt after buying
 
 As soon as an order is confirmed, its page (`/checkout/success`) opens on
-"You’re going." (`components/share/BookedSharePrompt.tsx`): that they're
-booked, the event's story card, Share to story, and "View your ticket",
-which leaves the ticket focused (✕ and Escape too). On a phone or tablet the
-card is downloaded as the prompt opens, so the tap opens the share sheet at
-once (iOS Safari refuses one asked for after a slow download); where a file
-can't be shared, the image is saved and the event link copied. With a mouse:
-Download image, Copy event link and the QR of `/events/{slug}/share`.
+the share prompt (`components/share/BookedSharePrompt.tsx`), in two moments:
+
+1. **"You’re in."**: the event, its date and "Ticket sent to {email}". It
+   moves on by itself after about 1.8 seconds (`YOURE_IN_MS`), or at once with
+   a tap, Enter or Escape. With reduced motion it doesn't animate.
+2. **"Share that you’re going."**: the event's story card inside a plain story
+   screen (`StoryFrame`: progress bars, "Your story", a message box; no app's
+   name or logo), Share to story, the email line again, and "View your
+   ticket", which leaves the ticket focused (✕ and Escape too). The frame is
+   drawn on our page only: the file shared is the card alone.
+
+On a phone or tablet the card is downloaded from the first moment on, so the
+tap opens the share sheet at once (iOS Safari refuses one asked for after a
+slow download); where a file can't be shared, the image is saved and the event
+link copied. With a mouse: Download image, Copy event link and the QR of
+`/events/{slug}/share`.
 
 - **Who sees it.** Only the tab that checked the order out, once per order.
   `lib/share-prompt.ts` notes the order (a short fingerprint in
@@ -4715,6 +4749,8 @@ Download image, Copy event link and the QR of `/events/{slug}/share`.
   rule too), or a `?send=` link. The demo has no orders, so no prompt.
 - **What's shared** is the public card and the event's public link, as
   everywhere else: no ticket code, order, name or email.
+- **Sharing only.** Who's Going is on the ticket page the prompt leaves: see
+  "Straight after buying" under "Who's Going".
 
 Tests: `tests/share-prompt.test.ts`, `tests/BookedSharePrompt.test.tsx`,
 `e2e/share-after-buying.spec.ts`.
@@ -8891,7 +8927,7 @@ public event slugs or internal uuids; never an order id.
 | `order_completed` | `CheckoutConfirmation` (paid order shown, **for the visit that checked out**) | `event_slug`, `value_aud` (dollars, all-inclusive, 0 if free), `ticket_count`, `has_support`, `free` |
 | `favourite_added` | `FavouritesProvider` (save confirmed) | `event_slug` |
 | `organiser_followed` | `FollowButton` | `organiser_id` |
-| `whos_going_opted_in` | `WhosGoing` | `event_slug` |
+| `whos_going_opted_in` | `WhosGoing`, `useBookedGoing` | `event_slug` |
 | `map_near_me_used` | `useMapLocate` (the visitor's own press that found them) | none |
 | `search_performed` | `SearchPerformedTracker` (`/search` with words or a place) | `has_query`, `has_location` |
 | `organiser_event_created` | `EventEditor` (first save of a draft) | none |

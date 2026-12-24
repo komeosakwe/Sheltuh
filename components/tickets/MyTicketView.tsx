@@ -16,6 +16,7 @@ import { ManageOrderSheet, type ManageOrderRow } from "@/components/tickets/Tick
 import WalletButtons from "@/components/tickets/WalletButtons";
 import { Button } from "@/components/ui/Button";
 import Sheet from "@/components/ui/Sheet";
+import { useMediaQuery } from "@/components/ui/useMediaQuery";
 import { useMinuteNow } from "@/components/ui/useMinuteNow";
 import type { ToastPlacement } from "@/components/ui/Toast";
 import type { CustomerOrder, CustomerTicket, TicketSeat, TransferredTicket } from "@/lib/api/types";
@@ -101,6 +102,8 @@ interface MyTicketViewProps {
   transferError?: { ticketNumber: number; message: string } | null;
   /** The tickets' region, for the caller to move focus to (the share prompt closing). */
   regionRef?: RefObject<HTMLElement | null>;
+  /** The Who's Going offer (components/whos-going/BookedGoing.tsx), while the shown ticket is one they hold: straight after the ticket on phones, above the share box from 768. */
+  goingSlot?: ReactNode;
   /** The page's toast (components/ui/Toast.tsx), for where it's shown: the page, and over the full-screen ticket while that's open. */
   toast?: (placement: ToastPlacement) => ReactNode;
 }
@@ -143,6 +146,7 @@ export default function MyTicketView({
   cancelling = null,
   transferError = null,
   regionRef,
+  goingSlot,
   toast,
 }: MyTicketViewProps) {
   const [sheet, setSheet] = useState<"manage" | "receipt" | null>(null);
@@ -310,6 +314,9 @@ export default function MyTicketView({
   const beforeYouGo = !unlisted && holdsAny && !sentShown ? (order.beforeYouGo ?? []) : [];
   const shownTicket = shown ? (shown.kind === "live" ? shown.ticket : shown.sent) : null;
   const shareEvent = showable ? orderShareEvent(order, listedEvent, now) : null;
+  // Moved in the page, not just on the screen, so it's read and tabbed to where it's seen.
+  const wide = useMediaQuery("(min-width: 48rem)");
+  const offerGoing = shareEvent ? goingSlot : null;
   const totalPaid = paid ? `${formatAudExact(order.totalCents)}${order.buyerFeeCents > 0 ? " incl. fees" : ""}` : "Free";
 
   return (
@@ -404,6 +411,7 @@ export default function MyTicketView({
         </section>
 
         <div data-ticket-details="" className="flex min-w-0 flex-1 flex-col gap-6">
+          {!wide && offerGoing}
           {/* The reference is a machine code: mono, so 0 and O read apart. */}
           <TicketTitleBlock
             eyebrow={orderLine}
@@ -413,6 +421,8 @@ export default function MyTicketView({
           >
             {emailSlot && <div className="body-s pt-1 text-muted">{emailSlot}</div>}
           </TicketTitleBlock>
+
+          {wide && offerGoing}
 
           {shareEvent && order.eventSlug && (
             <ShareStoryBox

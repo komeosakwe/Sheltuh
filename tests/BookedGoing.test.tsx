@@ -1,0 +1,426 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import CheckoutConfirmation from "@/components/CheckoutConfirmation";
+import { ApiError } from "@/lib/api/client";
+import type { PublicEvent } from "@/lib/api/public-events";
+import type { CustomerOrder, MyGoingStatus, ProfileRecord } from "@/lib/api/types";
+import { SessionExpiredError, type AuthContextValue } from "@/lib/auth/AuthContext";
+import { rememberSharePrompt } from "@/lib/share-prompt";
+import { FakeAuthProvider, fakeAuthValue } from "./test-utils/fakeAuth";
+
+/** Who's Going straight after buying (components/whos-going/BookedGoing.tsx), on the ticket page. */
+
+let orders = 0;
+let ORD = "";
+const params: Record<string, string> = {};
+const router = { push: vi.fn(), replace: vi.fn() };
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(params), useRouter: () => router }));
+vi.mock("@/lib/api/client", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api/client")>()), isApiConfigured: true }));
+const getOrderBySession = vi.fn();
+vi.mock("@/lib/api/orders", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/orders")>()),
+  getOrderBySession: (...args: unknown[]) => getOrderBySession(...args),
+}));
+const getPublicEventBySlug = vi.fn();
+vi.mock("@/lib/api/public-events", () => ({ getPublicEventBySlug: (...args: unknown[]) => getPublicEventBySlug(...args) }));
+const api = { getGoingSummary: vi.fn(), getMyGoingStatus: vi.fn(), listGoingAttendees: vi.fn(), setGoing: vi.fn(), unsetGoing: vi.fn() };
+vi.mock("@/lib/api/going", () => ({
+  getGoingSummary: (...args: unknown[]) => api.getGoingSummary(...args),
+  getMyGoingStatus: (...args: unknown[]) => api.getMyGoingStatus(...args),
+  listGoingAttendees: (...args: unknown[]) => api.listGoingAttendees(...args),
+  setGoing: (...args: unknown[]) => api.setGoing(...args),
+  unsetGoing: (...args: unknown[]) => api.unsetGoing(...args),
+}));
+const profiles = { getMyProfile: vi.fn(), saveMyProfile: vi.fn() };
+vi.mock("@/lib/api/profiles", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/profiles")>()),
+  getMyProfile: (...args: unknown[]) => profiles.getMyProfile(...args),
+  saveMyProfile: (...args: unknown[]) => profiles.saveMyProfile(...args),
+}));
+
+const HOUR = 3_600_000;
+const start = Math.ceil(Date.now() / HOUR) * HOUR + 7 * 24 * HOUR;
+const startsAt = new Date(start).toISOString();
+const endsAt = new Date(start + 4 * HOUR).toISOString();
+const ORDER: CustomerOrder = {
+  status: "paid",
+  reference: "#7C1F2E0A",
+  eventTitle: "Neon Static",
+  eventSlug: "neon-static",
+  eventListed: true,
+  eventStartsAt: startsAt,
+  eventEndsAt: endsAt,
+  venueName: "The Tote",
+  suburb: "Collingwood",
+  maskedEmail: "a***@example.com",
+  buyerName: "Alex Doe",
+  subtotalCents: 0,
+  buyerFeeCents: 0,
+  totalCents: 0,
+  tickets: [{ ticketCode: "7KQM-2HXD", ticketTypeName: "General admission", checkedInAt: null }],
+};
+const EVENT: PublicEvent = {
+  organiserId: "org-1",
+  eventId: "evt-1",
+  slug: "neon-static",
+  title: "Neon Static",
+  description: "Live electronics.",
+  category: "live-music",
+  venueName: "The Tote",
+  venueAddress: "67 Johnston Street",
+  suburb: "Collingwood",
+  startsAt,
+  endsAt,
+  organiserName: "Neon",
+  imageUrl: "/events/street-market.jpg",
+  ticketTypes: [],
+  ticketingMode: "sheltuh",
+  externalFree: false,
+  externalProvider: null,
+};
+const profile = (displayName: string, fields: Partial<ProfileRecord> = {}): ProfileRecord => ({ displayName, suspended: false, createdAt: startsAt, updatedAt: startsAt, ...fields });
+const me = (fields: Partial<MyGoingStatus> = {}): MyGoingStatus => ({ going: false, eligible: true, hasProfile: true, ...fields });
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  };
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+beforeEach(() => {
+  orders += 1;
+  ORD = `ord_${String(orders).padStart(32, "0")}`;
+  params.session_id = ORD;
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, blob: async () => new Blob(["jpeg"], { type: "image/jpeg" }) })));
+  getOrderBySession.mockResolvedValue(ORDER);
+  getPublicEventBySlug.mockResolvedValue(EVENT);
+  api.getGoingSummary.mockResolvedValue({ count: 0, closed: false, countHidden: true });
+  api.getMyGoingStatus.mockResolvedValue(me());
+  api.listGoingAttendees.mockResolvedValue({ items: [] });
+  api.setGoing.mockResolvedValue(me({ going: true }));
+  api.unsetGoing.mockResolvedValue(me());
+  profiles.getMyProfile.mockResolvedValue(profile("Mia T."));
+  profiles.saveMyProfile.mockImplementation(async ({ displayName }: { displayName: string }) => profile(displayName));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  for (const fn of [getOrderBySession, getPublicEventBySlug, router.push, router.replace, ...Object.values(api), ...Object.values(profiles)]) fn.mockReset();
+  for (const key of Object.keys(params)) delete params[key];
+  sessionStorage.clear();
+});
+
+const SLOW = { timeout: 5_000 };
+const noProfile = () => {
+  api.getMyGoingStatus.mockResolvedValue(me({ hasProfile: false }));
+  profiles.getMyProfile.mockRejectedValue(new ApiError(404, "No profile."));
+};
+
+/** The order's page: opened later (the ticket), or in the tab that bought it, past its prompt unless `prompt`. */
+async function openPage({ bought = false, prompt = false, auth = fakeAuthValue({ userId: "u1", email: "alex@example.com" }) }: { bought?: boolean; prompt?: boolean; auth?: AuthContextValue } = {}) {
+  if (bought) rememberSharePrompt({ orderId: ORD });
+  render(
+    <FakeAuthProvider value={auth}>
+      <CheckoutConfirmation />
+    </FakeAuthProvider>,
+  );
+  if (!bought) return screen.findByRole("img", { name: /^QR code for ticket/ }, SLOW);
+  fireEvent.click(await screen.findByRole("dialog", { name: "You’re in." }, SLOW));
+  const dialog = screen.getByRole("dialog", { name: "Share that you’re going." });
+  if (!prompt) fireEvent.click(within(dialog).getByRole("button", { name: "View your ticket" }));
+  return dialog;
+}
+const signedOut = () => fakeAuthValue({ status: "signed-out", email: undefined, userId: undefined });
+const OFFER = { name: "Let people know you’ll be there" };
+const LISTED = "You’re on the list.";
+const offer = () => screen.findByRole("region", OFFER, SLOW);
+const showMe = () => screen.getByRole("button", { name: "Show me as going" });
+/** Once everything asked has been answered, there's no offer, nor room kept for one. */
+async function nothingOffered() {
+  await waitFor(() => expect(document.querySelector("[data-booked-going]")).toBeNull(), SLOW);
+  await act(async () => {});
+  expect(document.querySelector("[data-booked-going]")).toBeNull();
+}
+
+describe("with a profile", () => {
+  it("one tap adds them, says so once, moves focus to it, and Undo takes it back", async () => {
+    await openPage();
+    const box = await offer();
+    expect(box).toHaveTextContent("Signed-in members will see Mia T. on the event page. Others going can ask to message you. Remove it any time.");
+    expect(showMe()).toHaveAccessibleDescription(/^Signed-in members will see Mia T\. on the event page/);
+    expect(api.setGoing).not.toHaveBeenCalled();
+    fireEvent.click(showMe());
+    // A second tap while it's going does nothing.
+    fireEvent.click(screen.getByRole("button", { name: "Adding you…" }));
+    const confirmed = await within(box).findByText(LISTED);
+    expect(api.setGoing).toHaveBeenCalledTimes(1);
+    expect(api.setGoing).toHaveBeenCalledWith("evt-1", expect.any(Function));
+    expect(box).toHaveTextContent("Signed-in members see you as Mia T.");
+    expect(confirmed).toHaveFocus();
+    expect(within(box).getByRole("status")).toHaveTextContent("You're now shown as going as Mia T.");
+    fireEvent.click(within(box).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(showMe()).toHaveFocus());
+    expect(api.unsetGoing).toHaveBeenCalledTimes(1);
+    expect(within(box).getByRole("status")).toHaveTextContent("You're no longer shown as going.");
+  });
+
+  it("What people see opens the full wording", async () => {
+    await openPage();
+    await offer();
+    const more = screen.getByRole("button", { name: "What people see" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(/We never show your email or ticket details/)).toHaveTextContent("remove yourself from this event at any time here or on the event’s page");
+    expect(screen.getByRole("link", { name: "How we handle your information" })).toHaveAttribute("href", "/privacy#whos-going");
+  });
+
+  it("a failure is said and can be tried again", async () => {
+    api.setGoing.mockRejectedValueOnce(new ApiError(500, "boom"));
+    await openPage();
+    const box = await offer();
+    fireEvent.click(showMe());
+    expect(await within(box).findByRole("alert")).toHaveTextContent("Couldn't update that. Try again.");
+    fireEvent.click(showMe());
+    await within(box).findByText(LISTED);
+    expect(within(box).queryByRole("alert")).toBeNull();
+    api.unsetGoing.mockRejectedValueOnce(new ApiError(500, "boom"));
+    fireEvent.click(within(box).getByRole("button", { name: "Undo" }));
+    expect(await within(box).findByRole("alert")).toBeInTheDocument();
+    expect(within(box).getByText(LISTED)).toBeInTheDocument();
+  });
+
+  it("an expired session: signing in comes back to this order, whose id isn't in the link", async () => {
+    api.setGoing.mockRejectedValueOnce(new SessionExpiredError());
+    await openPage();
+    await offer();
+    fireEvent.click(showMe());
+    const link = await screen.findByRole("link", { name: "Sign in" });
+    expect(link).toHaveAttribute("href", "/login?next=%2Fcheckout%2Fsuccess%3Fgoing%3D1");
+    fireEvent.click(link);
+    expect(sessionStorage.getItem("sheltuh:return-order")).toBe(ORD);
+  });
+
+  it("a profile deleted in another tab: back to the name and 18+", async () => {
+    api.setGoing.mockRejectedValueOnce(new ApiError(409, "Create a profile before you show that you're going."));
+    await openPage();
+    await offer();
+    fireEvent.click(showMe());
+    expect(await screen.findByLabelText("Display name")).toHaveFocus();
+    expect(screen.getByRole("alert")).toHaveTextContent("Create a profile before you show that you're going.");
+  });
+});
+
+describe("without a profile", () => {
+  it("starts from the order's name; 18+ is never ticked and is asked for; then profile and opt-in together", async () => {
+    noProfile();
+    await openPage();
+    await offer();
+    const name = screen.getByLabelText("Display name");
+    const adult = screen.getByRole("checkbox", { name: "I’m 18 or older" });
+    expect(name).toHaveValue("Alex Doe");
+    expect(adult).not.toBeChecked();
+    // Opening the prompt doesn't take focus to the form.
+    expect(name).not.toHaveFocus();
+    expect(showMe()).toHaveAccessibleDescription("Signed-in members will see this name on the event page. Others going can ask to message you. Remove it any time.");
+    fireEvent.click(showMe());
+    expect(adult).toHaveFocus();
+    expect(adult).toHaveAccessibleDescription("Confirm you're 18 or older to be shown.");
+    expect(profiles.saveMyProfile).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: "Lex" } });
+    fireEvent.click(adult);
+    fireEvent.click(showMe());
+    await screen.findByText(LISTED);
+    expect(profiles.saveMyProfile).toHaveBeenCalledWith({ displayName: "Lex", adultConfirmed: true }, expect.any(Function));
+    expect(api.setGoing).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Signed-in members see you as Lex.")).toBeInTheDocument();
+  });
+
+  it("shows the API's own reason for refusing a name", async () => {
+    noProfile();
+    profiles.saveMyProfile.mockRejectedValueOnce(new ApiError(400, "Check the form.", { displayName: "Choose another name." }));
+    await openPage();
+    await offer();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(showMe());
+    await waitFor(() => expect(screen.getByLabelText("Display name")).toHaveAccessibleDescription(/Choose another name\./));
+    expect(api.setGoing).not.toHaveBeenCalled();
+  });
+
+  it("profile made but the opt-in failed: one tap is all that's left", async () => {
+    noProfile();
+    api.setGoing.mockRejectedValueOnce(new ApiError(500, "boom"));
+    await openPage();
+    await offer();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(showMe());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't update that. Try again.");
+    expect(screen.queryByLabelText("Display name")).toBeNull();
+    expect(showMe()).toHaveFocus();
+  });
+
+  it("leaves the name empty when the order's is too long for one", async () => {
+    noProfile();
+    getOrderBySession.mockResolvedValue({ ...ORDER, buyerName: "A".repeat(41) });
+    await openPage();
+    await offer();
+    expect(screen.getByLabelText("Display name")).toHaveValue("");
+  });
+});
+
+describe("signed out", () => {
+  it("signs in and back; nothing of the member's is asked for", async () => {
+    await openPage({ auth: signedOut() });
+    const box = await offer();
+    expect(box).toHaveTextContent("Signed-in members can see who’s going. Use an account with a***@example.com.");
+    const link = within(box).getByRole("link", { name: "Sign in to show you’re going" });
+    expect(link).toHaveAttribute("href", "/login?next=%2Fcheckout%2Fsuccess%3Fgoing%3D1");
+    fireEvent.click(link);
+    expect(sessionStorage.getItem("sheltuh:return-order")).toBe(ORD);
+    expect(api.getMyGoingStatus).not.toHaveBeenCalled();
+    expect(profiles.getMyProfile).not.toHaveBeenCalled();
+  });
+
+  it("back from signing in (?going=1): the same order, its id from this tab, and the offer in focus; nobody is added", async () => {
+    delete params.session_id;
+    params.going = "1";
+    sessionStorage.setItem("sheltuh:return-order", ORD);
+    router.replace.mockImplementation((to: string) => {
+      for (const key of Object.keys(params)) delete params[key];
+      Object.assign(params, Object.fromEntries(new URL(to, "https://x.test").searchParams));
+    });
+    const auth = fakeAuthValue({ userId: "u1", email: "alex@example.com" });
+    const page = () => (
+      <FakeAuthProvider value={auth}>
+        <CheckoutConfirmation />
+      </FakeAuthProvider>
+    );
+    const view = render(page());
+    await act(async () => {});
+    expect(router.replace).toHaveBeenCalledWith(`/checkout/success?session_id=${ORD}`);
+    view.rerender(page());
+    await waitFor(async () => expect(await offer()).toHaveFocus(), SLOW);
+    expect(api.setGoing).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("sheltuh:return-order")).toBeNull();
+  });
+});
+
+describe("already on the list", () => {
+  beforeEach(() => api.getMyGoingStatus.mockResolvedValue(me({ going: true })));
+
+  it("just after buying: says so, with Undo", async () => {
+    await openPage({ bought: true });
+    const box = await screen.findByRole("region", { name: LISTED }, SLOW);
+    expect(within(box).getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  it("on any other visit to the ticket: nothing to offer", async () => {
+    await openPage();
+    await nothingOffered();
+  });
+});
+
+describe("who's going so far", () => {
+  const people = ["Kai", "Ana", "Jo"].map((displayName, i) => ({ attendeeId: `a${i}`, displayName, isYou: false }));
+
+  it("the count from three, and faces for a member who may see names; both move with them", async () => {
+    api.getGoingSummary.mockResolvedValue({ count: 42, closed: false, countHidden: false });
+    api.listGoingAttendees.mockResolvedValue({ items: people });
+    await openPage();
+    const box = await offer();
+    expect(within(box).getByText("42 going")).toBeInTheDocument();
+    expect(box.querySelectorAll("[data-going-face]")).toHaveLength(3);
+    fireEvent.click(showMe());
+    expect(await within(box).findByText("43 going")).toBeInTheDocument();
+    fireEvent.click(within(box).getByRole("button", { name: "Undo" }));
+    expect(await within(box).findByText("42 going")).toBeInTheDocument();
+  });
+
+  it("no number while the API withholds it, before or after", async () => {
+    await openPage();
+    const box = await offer();
+    expect(box).not.toHaveTextContent(/\d+ going/);
+    fireEvent.click(showMe());
+    await within(box).findByText(LISTED);
+    expect(box).not.toHaveTextContent(/\d+ going/);
+  });
+
+  it("names refused (no profile) or rate-limited: the offer without faces", async () => {
+    api.listGoingAttendees.mockRejectedValue(new ApiError(429, "Too many requests."));
+    await openPage();
+    expect((await offer()).querySelector("[data-going-faces]")).toBeNull();
+    expect(showMe()).toBeInTheDocument();
+  });
+});
+
+describe("where it is", () => {
+  it("never in the share prompt; straight after the ticket on a phone, and closing the prompt adds nobody", async () => {
+    const dialog = await openPage({ bought: true, prompt: true });
+    await screen.findByText("Let people know you’ll be there", undefined, SLOW);
+    expect(dialog.querySelector("[data-booked-going]")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "View your ticket" }));
+    const box = await offer();
+    expect(document.querySelectorAll("[data-booked-going]")).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Your tickets" }).nextElementSibling?.firstElementChild).toBe(box);
+    expect(api.setGoing).not.toHaveBeenCalled();
+    expect(api.getMyGoingStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("from 768 beside the ticket, under the event's name", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(min-width: 48rem)", addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    await openPage();
+    const box = await offer();
+    expect(box.previousElementSibling).toContainElement(screen.getByRole("heading", { level: 1, name: "Neon Static" }));
+  });
+});
+
+describe("nothing offered, and the ticket and share as ever", () => {
+  const cases: [string, () => void][] = [
+    ["an external event", () => getPublicEventBySlug.mockResolvedValue({ ...EVENT, ticketingMode: "external" })],
+    ["Who's Going off or closed", () => api.getGoingSummary.mockResolvedValue({ count: 0, closed: true, countHidden: false })],
+    ["another email, or one not verified (not eligible)", () => api.getMyGoingStatus.mockResolvedValue(me({ eligible: false }))],
+    ["a suspended member, even one who had added themselves", () => {
+      api.getMyGoingStatus.mockResolvedValue(me({ going: true, eligible: false }));
+      profiles.getMyProfile.mockResolvedValue(profile("Mia", { suspended: true }));
+    }],
+    ["a failed count", () => api.getGoingSummary.mockRejectedValue(new Error("offline"))],
+    ["a failed status", () => api.getMyGoingStatus.mockRejectedValue(new ApiError(500, "boom"))],
+    ["a failed profile", () => profiles.getMyProfile.mockRejectedValue(new ApiError(500, "boom"))],
+    ["an event page that can't be loaded", () => getPublicEventBySlug.mockRejectedValue(new Error("offline"))],
+  ];
+  it.each(cases)("%s", async (_, arrange) => {
+    arrange();
+    const dialog = await openPage({ bought: true, prompt: true });
+    await nothingOffered();
+    expect(within(dialog).getByRole("button", { name: "Copy event link" })).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "View your ticket" }));
+    await nothingOffered();
+  });
+
+  it.each([
+    ["an event that has ended", { eventStartsAt: "2026-01-10T09:00:00.000Z", eventEndsAt: "2026-01-10T12:00:00.000Z" }],
+    ["an event no longer listed", { eventListed: false, eventStartsAt: undefined, eventEndsAt: undefined }],
+  ])("%s: not even asked", async (_, fields) => {
+    getOrderBySession.mockResolvedValue({ ...ORDER, ...fields });
+    await openPage();
+    await nothingOffered();
+    expect(api.getGoingSummary).not.toHaveBeenCalled();
+  });
+
+  it("while the answer is on its way, the share and the ticket don't wait", async () => {
+    api.getMyGoingStatus.mockReturnValue(new Promise(() => {}));
+    const dialog = await openPage({ bought: true, prompt: true });
+    expect(within(dialog).getByRole("button", { name: "Share to story" })).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "View your ticket" }));
+    expect(screen.getByRole("img", { name: /^QR code for ticket/ })).toBeInTheDocument();
+    expect(screen.queryByRole("region", OFFER)).toBeNull();
+  });
+});
