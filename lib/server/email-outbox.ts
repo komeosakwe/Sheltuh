@@ -1132,7 +1132,8 @@ async function deliverOpsAlert(deps: Deps, jobId: string): Promise<Outcome> {
  * was queued: skipped, not retried, if the account is gone, unconfirmed,
  * banned or deleted, or has no plain address; an organiser's welcome also if
  * the organiser was rejected since (its pending or approved wording follows
- * the status now), and the next steps if it isn't approved. Never throws,
+ * the status now), and the next steps ("Before you publish") if it isn't
+ * approved or has already published an event. Never throws,
  * and never puts an address or a name in an error.
  */
 async function deliverOnboardingEmail(deps: Deps, jobId: string): Promise<Outcome> {
@@ -1165,14 +1166,19 @@ async function deliverOnboardingEmail(deps: Deps, jobId: string): Promise<Outcom
       await deps.sendEmail(buildMemberWelcomeEmail({ to: row.email, firstName, siteUrl }));
       return { sent: true };
     }
-    const [organiser] = await deps.db.query<{ status: "pending" | "approved" | "rejected" }>(
-      `select o.status::text as status from public.organisers o where o.owner_user_id = $1`,
+    const [organiser] = await deps.db.query<{ status: "pending" | "approved" | "rejected"; has_published: boolean }>(
+      `select o.status::text as status,
+              exists (select 1 from public.events e where e.organiser_id = o.id and e.status = 'published') as has_published
+         from public.organisers o where o.owner_user_id = $1`,
       [row.user_id],
     );
     if (!organiser) return skip("the account has no organiser");
     if (row.kind === "organiser_welcome" && organiser.status === "rejected") return skip("the application was rejected");
     if (row.kind === "organiser_next_steps" && organiser.status !== "approved") {
       return skip("the organiser isn't approved any more");
+    }
+    if (row.kind === "organiser_next_steps" && organiser.has_published) {
+      return skip("the organiser has already published an event");
     }
     // Last, so a skipped job never uses the allowance. Over it, the job waits (it isn't dropped, nor does it use an attempt).
     const [{ allowed }] = await deps.db.query<{ allowed: boolean }>(
