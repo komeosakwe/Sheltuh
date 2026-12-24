@@ -64,38 +64,30 @@ export const TICKET_EMAIL_ASSETS = {
   qrLockedLock: "/email/ticket/qr-locked-lock.png",
 } as const;
 
-/** The badges' shown height (Figma "Email / Wallet buttons", 769:12112: both 48 tall, at their own proportions). */
-const WALLET_BADGE_EMAIL_HEIGHT = 48;
+/**
+ * The badge images' shown heights: both badges are drawn 48 tall. Apple's artwork leaves the last 3% of its artboard
+ * empty, at the bottom and on the right, so its image is 49.
+ */
+const WALLET_BADGE_EMAIL_HEIGHT = { apple: 49, google: 48 } as const;
 
-/** A badge's width at WALLET_BADGE_EMAIL_HEIGHT, from its artwork's proportions (walletBadgeHeight at a wide reference). */
-function walletBadgeWidthAt48(provider: "apple" | "google"): number {
+/** A badge image as shown: its height, and its width from the artwork's proportions (walletBadgeHeight at a wide reference). */
+function walletBadgeSize(provider: "apple" | "google"): { width: number; height: number } {
   const reference = 10000;
-  return Math.round((reference * WALLET_BADGE_EMAIL_HEIGHT) / walletBadgeHeight(provider, reference));
+  const height = WALLET_BADGE_EMAIL_HEIGHT[provider];
+  return { width: Math.round((reference * height) / walletBadgeHeight(provider, reference)), height };
 }
 
 /**
- * No longer shown (the owner's Dec 2026 ticket has its own buttons); kept, with the files, for emails already sent.
  * The vendors' official wallet badges as PNGs (email clients can't be relied
  * on for SVG), rasterised unmodified from the committed SVGs
  * (lib/wallet-badges.ts) by scripts/render-ticket-email-assets.ts at 2x and
- * 3x, transparent outside the badge. Both are 48 tall, each at its own
- * proportions (Figma 769:12112): Apple's 152 x 48 (110.739 x 35.016 scaled),
- * Google's 174 x 48 (199 x 55 scaled). The same on a phone: 152 + 12 + 174
- * fits the 342px column.
+ * 3x, transparent outside the badge. Each is at its own proportions: Apple's
+ * 155 x 49 (110.739 x 35.016 scaled), Google's 174 x 48 (199 x 55 scaled).
+ * Smaller on a phone (./ticket-email, WALLET_PHONE_RULES).
  */
 export const TICKET_EMAIL_WALLET_BADGES = {
-  apple: {
-    x2: "/email/ticket/apple-wallet-badge@2x.png",
-    x3: "/email/ticket/apple-wallet-badge@3x.png",
-    width: walletBadgeWidthAt48("apple"),
-    height: WALLET_BADGE_EMAIL_HEIGHT,
-  },
-  google: {
-    x2: "/email/ticket/google-wallet-badge@2x.png",
-    x3: "/email/ticket/google-wallet-badge@3x.png",
-    width: walletBadgeWidthAt48("google"),
-    height: WALLET_BADGE_EMAIL_HEIGHT,
-  },
+  apple: { x2: "/email/ticket/apple-wallet-badge@2x.png", x3: "/email/ticket/apple-wallet-badge@3x.png", ...walletBadgeSize("apple") },
+  google: { x2: "/email/ticket/google-wallet-badge@2x.png", x3: "/email/ticket/google-wallet-badge@3x.png", ...walletBadgeSize("google") },
 } as const;
 
 /** The site's https origin, or null (a local http dev server gets no web fonts). */

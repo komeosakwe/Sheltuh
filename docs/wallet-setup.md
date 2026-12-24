@@ -321,7 +321,7 @@ SHA-256 (`tests/WalletButtons.test.tsx`).
   smaller one's outline showing inside it as a second edge. Never stretch,
   crop or cover the outline to get there.
 - **Clear space.** Apple asks for 0.1 × the badge's height around it (5.1px
-  on the site, 5.5 in the email, 5.2 on a phone), which the gaps cover.
+  on the site, 4.8 in the email), which the gaps cover.
   Google's own minimum-size and clear-space numbers weren't readable from
   the build environment. Check them on Google's guidelines page.
 - **No changes.** No colour behind them (their corners are transparent), no

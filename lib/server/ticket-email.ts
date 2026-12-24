@@ -50,7 +50,7 @@ import {
 import { EMAIL_DISPLAY } from "./email-display";
 import {
   TICKET_EMAIL_ASSETS,
-  SANS,
+  TICKET_EMAIL_WALLET_BADGES,
   ticketAssetUrl,
   ticketWordmarkImage,
 } from "./email-ticket-layout";
@@ -715,36 +715,42 @@ export function walletCaption(index: number, total: number): string {
 }
 
 /**
- * A ticket's wallet buttons, under the tickets, as the owner's design draws them (Apple's then Google's: black,
- * radius 16, "Add to" over the wallet's name, half the column each, 12px apart). Their links are
- * ticketWalletLinks'. With Apple's on, Apple's note follows, 16px under: how to add the pass from a device without
- * Wallet. With several tickets a caption over them says which ticket they add (walletCaption).
- *
- * Both vendors ask for their own badge artwork on such a button (docs/design/ticket-email.md, "Wallet buttons");
- * the site's ticket page uses it (components/tickets/WalletButtons.tsx).
+ * A ticket's wallet buttons, under the tickets, where the owner's design has them: the vendors' official badges,
+ * unaltered (TICKET_EMAIL_WALLET_BADGES, hosted PNGs of their SVGs; the owner's call, 24 Dec 2026, in place of the
+ * design's text buttons), Apple's then Google's. Both drawn 48 tall (46 on a phone: WALLET_PHONE_RULES), each at its own
+ * proportions, level with the ticket's left edge and 12px apart, which covers the clear space Apple asks for (a tenth
+ * of the height); where the pair doesn't fit, Google's goes under Apple's. The alt text is the vendor's wording, in
+ * black with images off. Their links are ticketWalletLinks'. With Apple's on, Apple's note follows, 16px under: how
+ * to add the pass from a device without Wallet. With several tickets a caption over them says which ticket they add
+ * (walletCaption).
  */
-function walletButtons(links: WalletLink[], index: number, total: number): string {
+function walletButtons(siteUrl: string, links: WalletLink[], index: number, total: number): string {
   if (links.length === 0) return "";
-  const words = (text: string, size: number, line: number) =>
-    `<span style="display:block;font-family:${SANS};font-size:${size}px;line-height:${line}px;font-weight:700;color:${KIT.white}">${escapeHtml(text)}</span>`;
-  const cell = (l: WalletLink | undefined, i: number) => {
-    const side = `width="50%" valign="top" style="width:50%;padding:${i === 0 ? "0 6px 0 0" : "0 0 0 6px"}"`;
-    if (!l) return `<td ${side}>&nbsp;</td>`;
-    const name = `${l.label}: ticket ${index + 1} of ${total}`;
+  const pair = links.length > 1;
+  // 8px beside Apple's, whose image has 4px of its own empty on the right.
+  const badge = (l: WalletLink, i: number) => {
+    const { x2, x3, width, height } = TICKET_EMAIL_WALLET_BADGES[l.provider];
+    const name = escapeHtml(`${l.label}: ticket ${index + 1} of ${total}`);
+    const space = `padding:0 ${pair && i === 0 ? "8px" : "0"} ${pair ? "12px" : "0"} 0`;
     return (
-      `<td ${side}><table ${FULL} style="border-collapse:separate"><tr><td bgcolor="${KIT.black}" style="background-color:${KIT.black};border-radius:16px;mso-padding-alt:12px 18px">` +
-      `<a href="${escapeHtml(l.href)}"${total > 1 ? ` aria-label="${escapeHtml(name)}" title="${escapeHtml(name)}"` : ""} style="display:block;padding:12px 18px;color:${KIT.white};text-decoration:none">` +
-      `${words("Add to", 11, 14)} ${words(l.label.replace(/^Add to /, ""), 17, 22)}</a></td></tr></table></td>`
+      `<!--[if mso]><td style="${space}"><![endif]-->` +
+      `<a href="${escapeHtml(l.href)}"${total > 1 ? ` aria-label="${name}" title="${name}"` : ""} style="display:inline-block;vertical-align:top;${space};color:${KIT.black};text-decoration:none">` +
+      `<img class="wb-${l.provider}" src="${escapeHtml(ticketAssetUrl(siteUrl, x2))}" srcset="${escapeHtml(ticketAssetUrl(siteUrl, x3))} 3x" width="${width}" height="${height}" alt="${escapeHtml(l.label)}" style="display:block;border:0;width:${width}px;height:${height}px;${kitSans(14, 1.4)}"></a>` +
+      `<!--[if mso]></td><![endif]-->`
     );
   };
   const caption = total > 1 ? walletNote(escapeHtml(walletCaption(index, total))) : "";
   const note = links.some((l) => l.provider === "apple") ? walletNote(escapeHtml(appleWalletDeviceNote("email", 1))) : "";
   return kitStack([
     { before: 0, html: caption },
-    { before: 12, html: `<table ${FULL} style="table-layout:fixed"><tr>${cell(links[0], 0)}${cell(links[1], 1)}</tr></table>` },
-    { before: 16, html: note },
+    { before: 12, html: `<div style="font-size:0;line-height:0"><!--[if mso]><table ${TABLE}><tr><![endif]-->${links.map(badge).join("")}<!--[if mso]></tr></table><![endif]--></div>` },
+    // A pair has 12px under it already.
+    { before: pair ? 4 : 16, html: note },
   ]);
 }
+
+/** On a phone the badges are drawn 46 tall, so the pair fits beside each other from 375 wide. */
+const WALLET_PHONE_RULES = ".wb-apple{width:auto!important;height:47px!important}\n.wb-google{width:auto!important;height:46px!important}";
 
 /** The lines round the wallet buttons: 14.5, grey. `html` is trusted markup. */
 const walletNote = (html: string) => kitP(html, kitCopy(14.5, 1.55, KIT.muted));
@@ -1231,11 +1237,11 @@ export function buildTicketEmail(
       ...split(full)[0].map(card),
       { before: 24, html: otherRows(split(full)[1], rows) },
       { before: 24, html: unlisted },
-      { before: 24, html: firstLive ? walletButtons(walletLinks, firstIndex, total) : "" },
+      { before: 24, html: firstLive ? walletButtons(siteUrl, walletLinks, firstIndex, total) : "" },
       { before: 28, html: when ? kitTellAFriend() : "" },
       { before: 16, html: kitFooter(footerInput) },
     ]);
-    return kitPage({ title: "Your Sheltüh tickets", preheader: headline, siteUrl, body, tone: "customer", phoneCss: ticketPhoneRules(event.title) });
+    return kitPage({ title: "Your Sheltüh tickets", preheader: headline, siteUrl, body, tone: "customer", phoneCss: `${ticketPhoneRules(event.title)}\n${WALLET_PHONE_RULES}` });
   };
 
   // Every ticket in full up to the cap, a row for each of the rest; past the size budget, fewer rows (the rest one
