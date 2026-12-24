@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Button, buttonClass } from "@/components/ui/Button";
 import { fieldClass } from "@/components/ui/Field";
 import { Notice, Panel } from "@/components/ui/Section";
-import { formatAudExact, formatCount } from "@/lib/analytics-format";
+import { compareSales, formatAudExact, formatCount } from "@/lib/analytics-format";
 import { createTrackingLink, deleteTrackingLink, listTrackingLinks } from "@/lib/api/analytics";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import { MAX_TRACKING_LINKS_PER_EVENT, type TrackingLink } from "@/lib/api/types";
@@ -111,7 +111,8 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
     return () => window.clearTimeout(timer);
   }, [copied]);
 
-  const links = state.status === "ready" ? state.links : [];
+  // Best seller first, but the link just made stays on top, ready to copy.
+  const links = state.status === "ready" ? [...state.links].sort((a, b) => Number(b.linkId === fresh) - Number(a.linkId === fresh) || compareSales(a, b)) : [];
   const atCap = links.length >= MAX_TRACKING_LINKS_PER_EVENT;
 
   async function create(event: FormEvent) {
@@ -192,8 +193,8 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
   return (
     <Panel title="Tracking links" titleId="links">
       <p className="mb-6 max-w-xl text-sm leading-relaxed">
-        One link per place you share this event. We count the views and sales through each. Sales count when someone
-        buys in the same visit. Nothing identifies who clicks.
+        One link per place you share this event. We count the views and sales through each, best seller first. Sales
+        count when someone buys in the same visit. Nothing identifies who clicks.
       </p>
 
       {state.status === "loading" && <LoadingState text="Loading links…" />}
@@ -275,6 +276,7 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
                   { key: "link", label: "Link" },
                   { key: "views", label: "Views", numeric: true },
                   { key: "orders", label: "Orders", numeric: true },
+                  { key: "tickets", label: "Tickets", numeric: true },
                   { key: "gross", label: "Revenue (gross)", numeric: true },
                   { key: "manage", label: "Manage", numeric: true },
                 ]}
@@ -291,6 +293,7 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
                     />,
                     formatCount(link.views),
                     formatCount(link.orders),
+                    formatCount(link.ticketsSold),
                     formatAudExact(link.grossCents),
                     <Button
                       key="d"
@@ -371,7 +374,7 @@ function LinkCell({
           </span>
         </>
       ) : (
-        <span className="max-w-64 truncate text-sm text-muted" title={link.url}>
+        <span className="max-w-full truncate text-sm text-muted sm:max-w-64" title={link.url}>
           {link.url}
         </span>
       )}

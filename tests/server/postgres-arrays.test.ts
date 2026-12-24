@@ -71,8 +71,13 @@ describe("the same as postgres.js's own array code", () => {
 });
 
 describe("every array type the schema uses is one the client knows", () => {
+  let db: Awaited<ReturnType<typeof createTestDb>>["db"];
+  // Every migration runs here: a hook's time limit, not a test's.
+  beforeAll(async () => {
+    ({ db } = await createTestDb());
+  });
+
   it("columns, and functions' arguments and results", async () => {
-    const { db } = await createTestDb();
     const used = await db.query<{ oid: number; type: string; used_by: string }>(
       `with recursive used(type_oid, used_by) as (
          select a.atttypid, a.attrelid::regclass::text || '.' || a.attname

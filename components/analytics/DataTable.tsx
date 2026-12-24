@@ -170,7 +170,7 @@ function PhoneRow({
   return (
     <li className={`border-t py-4 ${total ? "border-foreground" : "border-surface-border"} ${indent ? "pl-4" : ""}`.trim()}>
       <div className="text-base font-semibold">{header}</div>
-      <dl className={`mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm ${bold || total ? "font-semibold" : ""}`.trim()}>
+      <dl className={`mt-2 grid grid-cols-[fit-content(60%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm ${bold || total ? "font-semibold" : ""}`.trim()}>
         {columns.map((column, i) => (
           <Fragment key={column.key}>
             <dt className="text-muted">{column.label}</dt>
