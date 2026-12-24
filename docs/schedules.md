@@ -40,9 +40,10 @@ becomes a Sentry issue after two in a row (docs/DEPLOYMENT.md, "Error tracking
 
 ### The email queue every 5 minutes: what it costs and why it's safe
 
-- **Cheap when idle.** A run with nothing to send is four small queueing
+- **Cheap when idle.** A run with nothing to send is five small queueing
   statements (welcomes, reminders and ticket transfer expiries, which skip at
-  once if another run holds their advisory lock, and hosts' sale emails), one "anything due?" probe
+  once if another run holds their advisory lock, and two for hosts' sale
+  emails), one "anything due?" probe
   (`anyEmailJobDue`: two `exists` checks on the outbox's partial indexes
   `email_outbox_due_idx` and `email_outbox_leased_idx`), one upsert of the
   run record and the Trending refresh. It no longer tries a lease for each of

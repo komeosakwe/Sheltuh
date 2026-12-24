@@ -27,8 +27,10 @@ import {
   HOST_SALE_EMAILS_DAILY,
   HOST_SALE_LIMITS,
   mergeSaleLines,
-  QUEUE_HOST_SALES_SQL,
-  queueHostSalesParams,
+  queueOrderSale,
+  returnSaleAllowance,
+  type SaleAllowance,
+  takeSaleAllowance,
 } from "./host-sales";
 import { changeLogMissing } from "./order-email-view";
 import { orderReference } from "./order-reference";
@@ -1544,12 +1546,15 @@ async function raiseSaleEmailAllowance(deps: Deps): Promise<void> {
  * isn't repeated (the Orders tab has the sale either way). When the last
  * attempt delivered nothing, its sales go in the event's next email. Over the
  * host's daily allowance, or the platform's, the job waits an hour without
- * using an attempt. No buyer data is read.
+ * using an attempt; an email that wasn't delivered gives its place back. No
+ * buyer data is read.
  * Never throws, and never puts an address or a title in an error.
  */
 async function deliverHostSaleEmail(deps: Deps, job: ClaimedJob): Promise<Outcome> {
   const lease = [String(job.job_id), job.job_lease_token];
+  let claimed = false;
   let started = false;
+  let taken: SaleAllowance | null = null;
   try {
     const [{ claim }] = await deps.db.query<{ claim: "claimed" | "lease_lost" | "uncertain" }>(
       `select private.claim_host_sales($1::bigint, $2::uuid, $3::interval) as claim`,
@@ -1557,6 +1562,7 @@ async function deliverHostSaleEmail(deps: Deps, job: ClaimedJob): Promise<Outcom
     );
     if (claim === "uncertain") return skip(HOST_SALE_UNCERTAIN);
     if (claim !== "claimed") return { sent: false, error: "the lease ran out before sending", permanent: false };
+    claimed = true;
 
     const [row] = await deps.db.query<{
       event_id: string;
@@ -1607,21 +1613,13 @@ async function deliverHostSaleEmail(deps: Deps, job: ClaimedJob): Promise<Outcom
 
     // Last, so a skipped job never uses an allowance. Over one, the job waits (it isn't dropped, nor does it use an attempt).
     const lines = mergeSaleLines(orders.map((o) => o.line_items));
-    const [{ allowance }] = await deps.db.query<{ allowance: "ok" | "host" | "free" | "platform" }>(
-      `select private.take_host_sale_allowance($1::uuid, $2, $3, $4, $5) as allowance`,
-      [
-        row.owner_user_id,
-        HOST_SALE_LIMITS.dailyPerHost,
-        lines.every((l) => l.amountCents === 0),
-        HOST_SALE_EMAILS_DAILY.free,
-        HOST_SALE_EMAILS_DAILY.all,
-      ],
-    );
-    if (allowance !== "ok") {
-      if (allowance === "platform") await raiseSaleEmailAllowance(deps);
-      const whose = allowance === "host" ? "the host's daily allowance" : "the daily allowance";
+    const allowance = await takeSaleAllowance(deps.db, row.owner_user_id, lines.every((l) => l.amountCents === 0));
+    if (!allowance.taken) {
+      if (allowance.short === "platform") await raiseSaleEmailAllowance(deps);
+      const whose = allowance.short === "host" ? "the host's daily allowance" : "the daily allowance";
       return { sent: false, error: `over ${whose} for sale emails`, permanent: false, deferSeconds: SEND_CAP_DEFER_SECONDS };
     }
+    taken = allowance.taken;
     const message = buildHostSaleEmail({
       to: row.email,
       event,
@@ -1638,6 +1636,7 @@ async function deliverHostSaleEmail(deps: Deps, job: ClaimedJob): Promise<Outcom
       [...lease, orders.length],
     );
     if (!ok) {
+      await returnSaleAllowance(deps.db, taken);
       return { sent: false, error: "a sale or setting changed before sending", permanent: false, deferSeconds: HOST_SALE_CHANGED_RETRY_SECONDS };
     }
     started = true;
@@ -1645,9 +1644,12 @@ async function deliverHostSaleEmail(deps: Deps, job: ClaimedJob): Promise<Outcom
     return { sent: true };
   } catch (err) {
     if (started && mayHaveBeenDelivered(err)) return skip(HOST_SALE_UNCERTAIN);
-    // Nothing was delivered. On the last attempt the event's next email takes over these sales.
+    // This attempt delivered nothing: its place in the allowances is free again.
+    if (taken) await returnSaleAllowance(deps.db, taken);
+    // On the last attempt the event's next email takes over these sales, but only once claimed: until then an earlier
+    // attempt's mark may be on them, and those may have been delivered.
     const final = job.job_attempts >= MAX_EMAIL_ATTEMPTS;
-    if (started || final) {
+    if (started || (final && claimed)) {
       try {
         await deps.db.query(`select private.release_host_sale_email($1::bigint, $2::uuid, $3)`, [...lease, final]);
       } catch {
@@ -1919,7 +1921,8 @@ export function sendOrderEmailsSoon(deps: Deps, orderId: string): void {
     // The mail server is struggling, or time is up: the cron route sends the ticket first, then this.
     if (ticket.claimed > ticket.sent || left <= 0) return;
     try {
-      await deps.db.query(QUEUE_HOST_SALES_SQL, queueHostSalesParams(1, orderId));
+      const queue = queueOrderSale(orderId);
+      await deps.db.query(queue.call, queue.params);
       const leaseEndsAt = Date.now() + EMAIL_LEASE_MS;
       const jobs = await deps.db.query<ClaimedJob>(`select * from private.lease_host_sale_job($1, $2::interval, $3)`, [
         orderId,
