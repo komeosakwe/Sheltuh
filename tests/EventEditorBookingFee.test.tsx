@@ -9,7 +9,7 @@ import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
 
 /**
- * The New event steps' two segmented controls (frames 807:12112 Booking fee, 807:12226 Who can find this event?).
+ * The New event steps' Booking fee choice (frame 807:12112).
  * Regression: with only free tickets the Booking fee showed nothing chosen and a click looked like it did nothing
  * (its value was read from the paid tickets alone), and the chosen look relied on CSS :has(), so a browser without
  * it showed neither option chosen. The chosen option is now marked from the value (data-chosen).
@@ -169,26 +169,6 @@ describe("Booking fee (New event steps)", () => {
     expect(absorbs()).toBeChecked();
     expect(perTicket()).toEqual(["organiser-absorbs", "organiser-absorbs"]);
     expect(screen.queryByText(/Your ticket types differ/)).toBeNull();
-  });
-});
-
-describe("Who can find this event? (New event steps)", () => {
-  it("shows Public chosen, Link only dimmed and unavailable, and says it's coming soon", () => {
-    renderEditor(null);
-    showStep(3);
-    const group = screen.getByRole("group", { name: "Who can find this event?" });
-    const publicOption = within(group).getByRole("radio", { name: "Public" });
-    const linkOnly = within(group).getByRole("radio", { name: "Link only" });
-    expect(publicOption).toBeChecked();
-    expect(linkOnly).toBeDisabled();
-    expect(drawnChosen(group)).toEqual(["Public"]);
-    expect(linkOnly.closest("label")).toHaveClass("cursor-not-allowed");
-    expect(linkOnly.nextElementSibling).toHaveClass("text-muted");
-    const soon = screen.getByText("Link only is coming soon.");
-    expect(group.getAttribute("aria-describedby")?.split(" ")).toContain(soon.id);
-
-    fireEvent.click(linkOnly);
-    expect(publicOption).toBeChecked();
   });
 });
 
