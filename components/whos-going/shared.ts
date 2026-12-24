@@ -1,4 +1,6 @@
-import { ApiError } from "@/lib/api/client";
+import { ApiError, type GetToken } from "@/lib/api/client";
+import { saveMyProfile } from "@/lib/api/profiles";
+import type { ProfileRecord } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/session-token";
 
 /**
@@ -21,4 +23,19 @@ export function mutationErrorMessage(err: unknown): string {
   if (err instanceof SessionExpiredError) return SESSION_EXPIRED_MESSAGE;
   if (err instanceof ApiError && [403, 404, 409].includes(err.status)) return err.message;
   return GENERIC_MUTATION_ERROR;
+}
+
+/** Creates the member's profile for a first opt-in, or what the form should say about why it couldn't. */
+export async function createOptInProfile(
+  displayName: string,
+  getToken: GetToken,
+): Promise<{ profile: ProfileRecord } | { failed: { fieldErrors?: Record<string, string>; message?: string } }> {
+  try {
+    return { profile: await saveMyProfile({ displayName, adultConfirmed: true }, getToken) };
+  } catch (err) {
+    if (err instanceof ApiError && (err.fieldErrors?.displayName || err.fieldErrors?.adultConfirmed)) {
+      return { failed: { fieldErrors: err.fieldErrors } };
+    }
+    return { failed: { message: mutationErrorMessage(err) } };
+  }
 }
