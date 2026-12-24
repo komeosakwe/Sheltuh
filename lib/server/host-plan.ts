@@ -4,6 +4,7 @@ import { PRO_GRACE_DAYS } from "@/lib/plans";
 import { PG_UNDEFINED_FUNCTION, PG_UNDEFINED_TABLE, pgErrorCode, type Db } from "./db";
 import type { Deps } from "./deps";
 import { HttpError } from "./http";
+import { raiseOpsNotice } from "./ops-notice";
 
 /**
  * Whether an organiser has Pro (docs/architecture.md, "Pro plan"): by a
@@ -22,6 +23,8 @@ export interface HostPlanState {
   subscription: HostSubscription | null;
   /** Their customer in Stripe, on the platform's own account. */
   customerId: string | null;
+  /** The copy says it renews, but the renewal was never heard of (LATE_RENEWAL_MS): the host may be paying without Pro. */
+  renewalMissing: boolean;
   /** The free access running now. */
   comp: { until: string; endsAt: Date; reason: string; createdAt: Date } | null;
 }
@@ -101,7 +104,7 @@ function subscriptionAccess(subscription: HostSubscription | null, now: number):
   }
 }
 
-const FREE: HostPlanState = { access: null, subscription: null, customerId: null, comp: null };
+const FREE: HostPlanState = { access: null, subscription: null, customerId: null, renewalMissing: false, comp: null };
 
 /** The organiser's plan now. Everyone is on Free before the migration is applied. */
 export async function getHostPlan(db: Db, organiserId: string, livemode: boolean, now = Date.now()): Promise<HostPlanState> {
@@ -140,13 +143,38 @@ export async function getHostPlan(db: Db, organiserId: string, livemode: boolean
     access: lasts(free) > lasts(paid) ? free : paid,
     subscription,
     customerId: row.customer_id,
+    renewalMissing: (row.status === "active" || row.status === "trialing") && row.ends_at === null && subscription?.state === "ended",
     comp,
   };
 }
 
+/**
+ * getHostPlan for the host's own request. When a renewal was never heard of
+ * the admins are told, once a day at most however many hosts it's about,
+ * after the response: Stripe's events may not be arriving.
+ */
+export async function hostPlanNow(deps: Deps, organiserId: string): Promise<HostPlanState> {
+  const state = await getHostPlan(deps.db, organiserId, planLivemode(deps));
+  if (state.renewalMissing) {
+    deps.defer(() =>
+      raiseOpsNotice(deps, "pro-renewal-missing", "1 day", {
+        title: "A Pro renewal wasn't heard about",
+        lead: "A host's Pro subscription was due to renew over 3 days ago and Stripe hasn't told us what happened, so they've lost Pro and may still be paying. Other hosts may be affected too.",
+        facts: [`Organiser id: ${organiserId}`],
+        todo: [
+          "In Stripe (Developers, Webhooks), check that the customer.subscription events are switched on and being delivered.",
+          "In Stripe (Customers), find the customer with this organiser id and resend their subscription's newest event: that puts their plan right.",
+        ],
+        raisedAt: new Date(),
+      }),
+    );
+  }
+  return state;
+}
+
 /** 402 `pro_required` unless the organiser has Pro. For a caller already known to be that organiser. */
 export async function requirePro(deps: Deps, organiserId: string): Promise<void> {
-  const { access } = await getHostPlan(deps.db, organiserId, planLivemode(deps));
+  const { access } = await hostPlanNow(deps, organiserId);
   if (!access) throw new HttpError(402, "This is part of Pro.", undefined, { code: PRO_REQUIRED });
 }
 

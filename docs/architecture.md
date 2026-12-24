@@ -4081,7 +4081,9 @@ Turning billing on: `docs/DEPLOYMENT.md`, "Selling Pro".
   its events stop arriving, a host whose subscription ended early (refunded
   and cancelled at once, say) keeps Pro until 3 days past the renewal they
   had paid to, and one whose subscription renewed loses it then, until they
-  open checkout or the billing page or the next event comes.
+  open checkout or the billing page or the next event comes. The admins are
+  emailed (once a day at most) when that host next opens the plan page or a
+  report.
 - Suspending a host doesn't cancel their subscription.
 - A renewal's receipt and failed payment emails are Stripe's own (Dashboard
   settings). The app sends none.

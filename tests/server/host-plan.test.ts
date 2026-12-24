@@ -604,6 +604,33 @@ describe("Stripe's events", () => {
       expect(await plan()).toMatchObject({ plan: "pro", subscription: { state: "active" }, billing: { available: false } });
     });
 
+    it("a renewal nobody heard of is told to the admins once a day, without holding up the host", async () => {
+      const customer = await customerOf();
+      await send("updated", subscribe(customer));
+      await age("current_period_end = now() - interval '71 hours'");
+      await plan();
+      // A cancelled one running out is no surprise.
+      await age("current_period_end = now() - interval '5 days', ends_at = now() - interval '5 days'");
+      await plan();
+      await api.runDeferred();
+      expect(api.sendEmail).not.toHaveBeenCalled();
+
+      await age("ends_at = null");
+      expect((await plan()).plan).toBe("free");
+      expect(api.sendEmail).not.toHaveBeenCalled();
+      await insights();
+      await plan();
+      await api.runDeferred();
+      expect(api.sendEmail.mock.calls.map(([m]) => [m.to, m.subject])).toEqual([[OPS_ALERT_EMAIL, expect.stringContaining("Pro renewal")]]);
+      expect(api.sendEmail.mock.calls[0][0].text).toContain(host.organiserId);
+
+      // An alert that can't be sent changes nothing for the host.
+      await api.db.query(`delete from private.platform_rate_limits`);
+      api.sendEmail.mockRejectedValueOnce(new Error("SMTP is down"));
+      expect((await plan()).plan).toBe("free");
+      await api.runDeferred();
+    });
+
     it("whatever the copy says, one that's over in Stripe doesn't stop a new one", async () => {
       const customer = await customerOf();
       const subscription = subscribe(customer);

@@ -3,7 +3,7 @@ import { PRO_PRICE_CENTS } from "@/lib/plans";
 import { addDays, isCalendarDate, melbourneDateOf } from "../analytics-range";
 import { requireAdmin, requireCaller } from "../auth";
 import type { Deps } from "../deps";
-import { getHostPlan, hostPlansMissing, planLivemode, type HostPlanState } from "../host-plan";
+import { getHostPlan, hostPlanNow, hostPlansMissing, planLivemode, type HostPlanState } from "../host-plan";
 import { HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { parseMessageText } from "../message-input";
 import { isUuid } from "../pagination";
@@ -49,7 +49,7 @@ export const getMyPlan: Handler = async (req, _params, deps) => {
   const caller = await requireCaller(req, deps.verifyAccessToken);
   const organiser = await findOrganiserByOwner(deps.db, caller.userId);
   if (!organiser) throw new HttpError(404, "No organiser application found.");
-  return okPrivate(toHostPlan(deps, organiser, await getHostPlan(deps.db, organiser.organiserId, planLivemode(deps))));
+  return okPrivate(toHostPlan(deps, organiser, await hostPlanNow(deps, organiser.organiserId)));
 };
 
 async function takeBillingTurn(deps: Deps, userId: string): Promise<void> {

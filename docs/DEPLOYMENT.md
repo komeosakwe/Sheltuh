@@ -874,6 +874,16 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
          Stripe's page there; give that host free access as an admin; the
          page must then say it has expired and take no payment. Do it once
          more, suspending the host instead.
+      11. Check a renewal with a Stripe test clock (test mode and a test
+         database only). A clock can only be chosen when a customer is made,
+         and the app's aren't on one, so: press Get Pro as a test host, which
+         makes their `private.host_plans` row; in Stripe, make a customer on
+         a new test clock with a test card, and put its id in that row's
+         `stripe_customer_id`; then start a subscription to the Pro price for
+         it in the Dashboard. The host has Pro. Advance the clock a month and
+         a day: they must still have it, with the renewal date a month later.
+         Change the card to one that fails (4000 0000 0000 0341), advance
+         another month: the plan must say the payment failed.
       To stop selling, remove `PRO_BILLING` and redeploy: hosts who have Pro
       keep it and can still cancel.
 - [ ] **Before go-live: Stripe test-mode check of the pay deadline**
