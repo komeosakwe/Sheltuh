@@ -2948,6 +2948,10 @@ the list is told so just after buying, and sees nothing on later visits.
   (`lib/order-account.ts`, by what the page already shows) and that account
   isn't eligible, it says which email it needs, with Switch account. Only
   then: an ordinary visit, a suspended member or a failed lookup shows nothing.
+  In a tab that kept no order (the link opened in a new one), it says to open
+  the ticket from its email or My tickets.
+- **Its token** is the account's the page shows (`useAccountToken`), and it's
+  "on the list" only once the `PUT`'s answer says `going`.
 - **A guest needs an account** with the buying email: a profile and an opt-in
   belong to a member, so there's no way to add an order without one.
 
@@ -4731,7 +4735,9 @@ the share prompt (`components/share/BookedSharePrompt.tsx`), in two moments:
 
 1. **"You’re in."**: the event, its date and "Ticket sent to {email}". It
    moves on by itself after about 1.8 seconds (`YOURE_IN_MS`), or at once with
-   a tap, Enter or Escape. With reduced motion it doesn't animate.
+   a tap, Enter or Escape. With reduced motion it doesn't animate. The rest of
+   a double tap, or a finger held across the change, presses nothing on what
+   follows (`SETTLE_MS`).
 2. **"Share that you’re going."**: the event's story card inside a plain story
    screen (`StoryFrame`: progress bars, "Your story", a message box; no app's
    name or logo), Share to story, the email line again, and "View your

@@ -5,11 +5,13 @@ import { track } from "@/lib/analytics";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import { getGoingSummary, getMyGoingStatus, listGoingAttendees, setGoing, unsetGoing } from "@/lib/api/going";
 import type { GoingAttendee, GoingSummary, ProfileRecord } from "@/lib/api/types";
+import { SessionExpiredError, type AuthContextValue } from "@/lib/auth/AuthContext";
+import { useAccountToken } from "@/lib/auth/useAccountToken";
 import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
 import { fetchMyProfile } from "@/lib/auth/useProfile";
 import { endSentence } from "@/lib/display-name";
 import type { SheltuhEvent } from "@/lib/types";
-import { createOptInProfile, mutationErrorMessage } from "./shared";
+import { createOptInProfile, GENERIC_MUTATION_ERROR, mutationErrorMessage } from "./shared";
 import type { OptInResult } from "./useOptInFields";
 import { splitSelf } from "./WhosGoingProvider";
 
@@ -38,6 +40,8 @@ interface Held {
   error: string | null;
   /** For the one polite live region. */
   said: string;
+  /** They added themselves on this page, so it ends on Undo, however the page is turned or paged since. */
+  added: boolean;
 }
 
 export interface BookedGoing extends Omit<Held, "key"> {
@@ -52,6 +56,14 @@ export interface BookedGoing extends Omit<Held, "key"> {
 
 const HIDDEN: BookedGoingState = { status: "hidden" };
 const LOADING: BookedGoingState = { status: "loading" };
+
+/** Outside an AuthProvider: no account, so no token. */
+const NO_ACCOUNT: Pick<AuthContextValue, "status" | "userId" | "email" | "getAccessTokenFor"> = {
+  status: "signed-out",
+  userId: undefined,
+  email: undefined,
+  getAccessTokenFor: () => Promise.reject(new SessionExpiredError()),
+};
 
 async function load(eventId: string, getToken: GetToken | undefined): Promise<BookedGoingState> {
   const countOf = (summary: GoingSummary) => (summary.countHidden ? null : summary.count);
@@ -92,7 +104,9 @@ export function useBookedGoing({
 }): BookedGoing {
   const auth = useOptionalAuth();
   const authStatus = auth?.configured ? auth.status : "signed-out";
-  const getToken = authStatus === "signed-in" ? auth?.getAccessToken : undefined;
+  // This account's token only: signed in as someone else in another tab, nothing is asked or changed as them.
+  const accountToken = useAccountToken(auth ?? NO_ACCOUNT);
+  const getToken = authStatus === "signed-in" ? accountToken : undefined;
   const eventId = open && event && event.ticketingMode !== "external" ? event.id : null;
   const key = `${eventId ?? ""}|${authStatus}|${auth?.userId ?? auth?.email ?? ""}`;
   const [held, setHeld] = useState<Held | null>(null);
@@ -101,7 +115,7 @@ export function useBookedGoing({
     if (!eventId || authStatus === "loading") return;
     let cancelled = false;
     const settle = (state: BookedGoingState) => {
-      if (!cancelled) setHeld({ key, state, busy: null, error: null, said: "" });
+      if (!cancelled) setHeld({ key, state, busy: null, error: null, said: "", added: false });
     };
     load(eventId, getToken).then(settle, () => settle(HIDDEN));
     return () => {
@@ -123,6 +137,7 @@ export function useBookedGoing({
       state: { ...state, going: true, profile, count: state.count === null ? null : state.count + 1 },
       busy: null,
       error: null,
+      added: true,
       said: profile ? `You're now shown as going as ${endSentence(profile.displayName)}` : "You're now shown as going.",
     });
   }
@@ -131,8 +146,9 @@ export function useBookedGoing({
     if (!eventId || !getToken || busy || state.status !== "ready") return;
     change({ busy: "join", error: null });
     try {
-      await setGoing(eventId, getToken);
-      listed(state.profile);
+      const answer = await setGoing(eventId, getToken);
+      if (answer.going) listed(state.profile);
+      else change({ busy: null, error: GENERIC_MUTATION_ERROR });
     } catch (err) {
       change({
         busy: null,
@@ -155,19 +171,24 @@ export function useBookedGoing({
   }
 
   async function createProfileAndJoin(displayName: string): Promise<OptInResult> {
-    if (!eventId || !getToken || state.status !== "ready") return { message: mutationErrorMessage(null) };
-    change({ error: null });
+    if (!eventId || !getToken || state.status !== "ready") return { message: GENERIC_MUTATION_ERROR };
+    change({ busy: "join", error: null });
     const saved = await createOptInProfile(displayName, getToken);
-    if ("failed" in saved) return saved.failed;
+    if ("failed" in saved) {
+      change({ busy: null });
+      return saved.failed;
+    }
+    // The profile exists now, so trying again is one tap.
+    const notAdded = (error: string) => change({ state: { ...state, profile: saved.profile }, busy: null, error });
     try {
-      await setGoing(eventId, getToken);
-      listed(saved.profile);
+      const answer = await setGoing(eventId, getToken);
+      if (answer.going) listed(saved.profile);
+      else notAdded(GENERIC_MUTATION_ERROR);
     } catch (err) {
-      // The profile exists now, so trying again is one tap.
-      change({ state: { ...state, profile: saved.profile }, error: mutationErrorMessage(err) });
+      notAdded(mutationErrorMessage(err));
     }
     return null;
   }
 
-  return { key, state, busy, error: current?.error ?? null, said: current?.said ?? "", join, leave, createProfileAndJoin, getToken };
+  return { key, state, busy, error: current?.error ?? null, said: current?.said ?? "", added: current?.added ?? false, join, leave, createProfileAndJoin, getToken };
 }

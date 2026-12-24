@@ -181,6 +181,8 @@ async function signIn(page: Page) {
 
 const youreIn = (page: Page) => page.getByRole("dialog", { name: "You’re in." });
 const prompt = (page: Page) => page.getByRole("dialog", { name: "Share that you’re going." });
+/** The share takes no taps as it replaces "You’re in." (SETTLE_MS). */
+const settled = (page: Page) => page.waitForTimeout(450);
 /** Neither moment of it. */
 async function noPrompt(page: Page) {
   await expect(page.locator("[data-booked-share]")).toHaveCount(0);
@@ -235,6 +237,7 @@ test.describe("on a 390 phone", () => {
 
     // The card is here before the tap, so the tap still counts when the share sheet is asked for.
     await expect.poll(() => seen.cards).toEqual(["/events/neon-static/story-card?format=story&template=photo"]);
+    await settled(page);
     await dialog.getByRole("button", { name: "Share to story" }).tap();
     await expect.poll(shared).toEqual([{ names: ["sheltuh-neon-static-story.jpg"], keys: ["files"], active: true }]);
     expect(seen.cards).toHaveLength(1);
@@ -336,6 +339,7 @@ test.describe("on a 390 phone", () => {
     await page.goto(`/checkout/pay?order=${ORDER_ID}`);
     await stripeReturns(page);
     await expect(prompt(page)).toBeVisible({ timeout: 30_000 });
+    await settled(page);
     const download = page.waitForEvent("download");
     await prompt(page).getByRole("button", { name: "Share to story" }).tap();
     expect((await download).suggestedFilename()).toBe("sheltuh-neon-static-story.jpg");
@@ -426,6 +430,48 @@ test.describe("You’re in.", () => {
       await expect(tickets(page)).toBeFocused();
     });
   }
+
+  test("a double tap, or a finger held across the change, presses nothing on the share; a tap after does", async ({ page }) => {
+    await mockApi(page, publicEvent("neon-static"));
+    const shared = await stubShareSheet(page);
+    await page.goto(`/checkout/pay?order=${ORDER_ID}`);
+    await stripeReturns(page);
+    const button = prompt(page).getByRole("button", { name: "Share to story" });
+    await expect(button).toBeVisible({ timeout: 30_000 });
+    const box = await button.boundingBox();
+    if (!box) throw new Error("no Share to story");
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    const again = async () => {
+      // As if just bought again: this tab's note says the order hasn't asked yet.
+      await page.evaluate(() => {
+        const key = "sheltuh:share-prompt:v1";
+        sessionStorage.setItem(key, (sessionStorage.getItem(key) ?? "").replace('"asked":true', '"asked":false'));
+      });
+      await page.reload();
+      await expect(youreIn(page)).toBeVisible({ timeout: 30_000 });
+    };
+
+    await again();
+    await page.touchscreen.tap(x, y);
+    await page.waitForTimeout(80);
+    await page.touchscreen.tap(x, y);
+    await expect(prompt(page)).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(await shared()).toEqual([]);
+
+    await again();
+    const cdp = await page.context().newCDPSession(page);
+    await page.waitForTimeout(1_300);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await expect(prompt(page)).toBeVisible();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(500);
+    expect(await shared()).toEqual([]);
+    await expect(prompt(page)).toBeVisible();
+
+    await page.touchscreen.tap(x, y);
+    await expect.poll(async () => (await shared()).length).toBe(1);
+  });
 
   test("with reduced motion nothing moves, and it still goes on by itself", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });

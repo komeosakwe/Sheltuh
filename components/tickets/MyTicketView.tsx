@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import EventArt from "@/components/EventArt";
 import ShareStoryBox from "@/components/share/ShareStoryBox";
 import { orderShareEvent } from "@/components/share/StoryShare";
@@ -314,9 +314,22 @@ export default function MyTicketView({
   const beforeYouGo = !unlisted && holdsAny && !sentShown ? (order.beforeYouGo ?? []) : [];
   const shownTicket = shown ? (shown.kind === "live" ? shown.ticket : shown.sent) : null;
   const shareEvent = showable ? orderShareEvent(order, listedEvent, now) : null;
-  // Moved in the page, not just on the screen, so it's read and tabbed to where it's seen.
+  // Moved in the page, not just on the screen, so it's read and tabbed to where it's seen. Keyed, so turning the phone
+  // moves the same one: a half-filled form, or Undo, is still there.
   const wide = useMediaQuery("(min-width: 48rem)");
-  const offerGoing = shareEvent ? goingSlot : null;
+  const offerGoing = shareEvent && goingSlot ? <Fragment key="going">{goingSlot}</Fragment> : null;
+  const titleBlock = (
+    <TicketTitleBlock
+      key="title"
+      // The reference is a machine code: mono, so 0 and O read apart.
+      eyebrow={orderLine}
+      title={order.eventTitle}
+      when={startsAt ? ticketWhenLine(startsAt, order.eventEndsAt, order.eventTimeZone, order.eventState) : undefined}
+      where={venueLine || undefined}
+    >
+      {emailSlot && <div className="body-s pt-1 text-muted">{emailSlot}</div>}
+    </TicketTitleBlock>
+  );
   const totalPaid = paid ? `${formatAudExact(order.totalCents)}${order.buyerFeeCents > 0 ? " incl. fees" : ""}` : "Free";
 
   return (
@@ -411,18 +424,7 @@ export default function MyTicketView({
         </section>
 
         <div data-ticket-details="" className="flex min-w-0 flex-1 flex-col gap-6">
-          {!wide && offerGoing}
-          {/* The reference is a machine code: mono, so 0 and O read apart. */}
-          <TicketTitleBlock
-            eyebrow={orderLine}
-            title={order.eventTitle}
-            when={startsAt ? ticketWhenLine(startsAt, order.eventEndsAt, order.eventTimeZone, order.eventState) : undefined}
-            where={venueLine || undefined}
-          >
-            {emailSlot && <div className="body-s pt-1 text-muted">{emailSlot}</div>}
-          </TicketTitleBlock>
-
-          {wide && offerGoing}
+          {wide ? [titleBlock, offerGoing] : [offerGoing, titleBlock]}
 
           {shareEvent && order.eventSlug && (
             <ShareStoryBox

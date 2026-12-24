@@ -6,8 +6,9 @@ import { ApiError } from "@/lib/api/client";
 import type { PublicEvent } from "@/lib/api/public-events";
 import type { CustomerOrder, MyGoingStatus, ProfileRecord } from "@/lib/api/types";
 import { SessionExpiredError, type AuthContextValue } from "@/lib/auth/AuthContext";
+import { MY_TICKETS_HREF } from "@/lib/my-tickets-href";
 import { rememberSharePrompt } from "@/lib/share-prompt";
-import { FakeAuthProvider, fakeAuthValue } from "./test-utils/fakeAuth";
+import { callsTokenFirst, FakeAuthProvider, fakeAuthValue, switchableSession } from "./test-utils/fakeAuth";
 
 /** Who's Going straight after buying (components/whos-going/BookedGoing.tsx), on the ticket page. */
 
@@ -167,7 +168,8 @@ describe("with a profile", () => {
     expect(confirmed).toHaveFocus();
     expect(within(box).getByRole("status")).toHaveTextContent("You're now shown as going as Mia T.");
     fireEvent.click(within(box).getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(showMe()).toHaveFocus());
+    // Not the button that's back: Enter held on Undo would press it.
+    await waitFor(() => expect(within(box).getByRole("heading", OFFER)).toHaveFocus());
     expect(api.unsetGoing).toHaveBeenCalledTimes(1);
     expect(within(box).getByRole("status")).toHaveTextContent("You're no longer shown as going.");
   });
@@ -179,7 +181,7 @@ describe("with a profile", () => {
     expect(more).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(more);
     expect(more).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/We never show your email or ticket details/)).toHaveTextContent("remove yourself from this event at any time here or on the event’s page");
+    expect(screen.getByText(/We never show your email or ticket details/)).toHaveTextContent("remove yourself from this event at any time on the event’s page");
     expect(screen.getByRole("link", { name: "How we handle your information" })).toHaveAttribute("href", "/privacy#whos-going");
   });
 
@@ -214,7 +216,8 @@ describe("with a profile", () => {
     await openPage();
     await offer();
     fireEvent.click(showMe());
-    expect(await screen.findByLabelText("Display name")).toHaveFocus();
+    expect(await screen.findByLabelText("Display name")).toBeInTheDocument();
+    expect(screen.getByRole("heading", OFFER)).toHaveFocus();
     expect(screen.getByRole("alert")).toHaveTextContent("Create a profile before you show that you're going.");
   });
 });
@@ -228,9 +231,12 @@ describe("without a profile", () => {
     const adult = screen.getByRole("checkbox", { name: "I’m 18 or older" });
     expect(name).toHaveValue("Alex Doe");
     expect(adult).not.toBeChecked();
-    // Opening the prompt doesn't take focus to the form.
+    // Opening the page doesn't take focus to the form.
     expect(name).not.toHaveFocus();
-    expect(showMe()).toHaveAccessibleDescription("Signed-in members will see this name on the event page. Others going can ask to message you. Remove it any time.");
+    // The whole wording is there before the button, not behind another.
+    expect(showMe()).toHaveAccessibleDescription(/^People signed in to Sheltüh will see your display name and initials.*You can remove yourself from this event at any time on the event’s page/);
+    expect(screen.getByRole("link", { name: "How we handle your information" })).toHaveAttribute("href", "/privacy#whos-going");
+    expect(screen.queryByRole("button", { name: "What people see" })).toBeNull();
     fireEvent.click(showMe());
     expect(adult).toHaveFocus();
     expect(adult).toHaveAccessibleDescription("Confirm you're 18 or older to be shown.");
@@ -264,7 +270,8 @@ describe("without a profile", () => {
     fireEvent.click(showMe());
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't update that. Try again.");
     expect(screen.queryByLabelText("Display name")).toBeNull();
-    expect(showMe()).toHaveFocus();
+    expect(showMe()).toBeInTheDocument();
+    expect(screen.getByRole("heading", OFFER)).toHaveFocus();
   });
 
   it("leaves the name empty when the order's is too long for one", async () => {
@@ -319,6 +326,31 @@ async function backFromSignIn(email = "alex@example.com") {
   await screen.findByRole("img", { name: /^QR code for ticket/ }, SLOW);
   return auth;
 }
+
+describe("back from signing in, in a tab that didn't keep the order (the link opened in a new one)", () => {
+  const arrive = () => {
+    delete params.session_id;
+    render(
+      <FakeAuthProvider value={fakeAuthValue({ userId: "u1", email: "alex@example.com" })}>
+        <CheckoutConfirmation />
+      </FakeAuthProvider>,
+    );
+  };
+
+  it("says where to open the ticket", async () => {
+    params.going = "1";
+    arrive();
+    expect(await screen.findByRole("heading", { name: "Open your ticket to show you’re going" })).toHaveFocus();
+    expect(screen.getByText("You’ll find it in your ticket email or in My tickets.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "My tickets" })).toHaveAttribute("href", MY_TICKETS_HREF);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a page with no order at all still says so", async () => {
+    arrive();
+    expect(await screen.findByRole("alert")).toHaveTextContent("No order reference was given.");
+  });
+});
 
 describe("signed in for this with another account", () => {
   const WRONG = { name: "You’re signed in with another email" };
@@ -385,6 +417,173 @@ describe("already on the list", () => {
   it("on any other visit to the ticket: nothing to offer", async () => {
     await openPage();
     await nothingOffered();
+  });
+});
+
+describe("the answer comes back late", () => {
+  /** A join still on its way: `answer()` lets it through. */
+  async function slowJoin() {
+    let answer: (status: MyGoingStatus) => void = () => {};
+    api.setGoing.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await openPage();
+    await offer();
+    fireEvent.click(showMe());
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    return (status = me({ going: true })) => act(async () => answer(status));
+  }
+
+  it("focus that has gone elsewhere on the page stays there", async () => {
+    const answer = await slowJoin();
+    const elsewhere = screen.getByRole("button", { name: "Manage order" });
+    elsewhere.focus();
+    await answer();
+    expect(screen.getByText(LISTED)).toBeInTheDocument();
+    expect(elsewhere).toHaveFocus();
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("scrolled away (to the QR code) since: the heading takes focus without the page moving", async () => {
+    const answer = await slowJoin();
+    vi.stubGlobal("scrollY", 300);
+    fireEvent.scroll(window);
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    await answer();
+    expect(screen.getByText(LISTED)).toHaveFocus();
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    focus.mockRestore();
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("still there: what replaced the button is kept in view", async () => {
+    const answer = await slowJoin();
+    // A scroll event for where the page already was.
+    fireEvent.scroll(window);
+    await answer();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+  });
+
+  it("the server says they're not going after all: that isn't called being on the list", async () => {
+    const answer = await slowJoin();
+    await answer(me({ eligible: false }));
+    expect(screen.queryByText(LISTED)).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't update that. Try again.");
+    expect(showMe()).toBeInTheDocument();
+  });
+
+  it("nor with a profile just made", async () => {
+    noProfile();
+    api.setGoing.mockResolvedValue(me({ eligible: false }));
+    await openPage();
+    await offer();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(showMe());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't update that. Try again.");
+    expect(screen.queryByText(LISTED)).toBeNull();
+  });
+});
+
+describe("signed in as someone else in another tab", () => {
+  it("nobody is added as them", async () => {
+    const session = switchableSession({ userId: "u1", email: "alex@example.com" });
+    const sent = vi.fn();
+    api.setGoing.mockImplementation(async (...args: unknown[]) => {
+      sent(await callsTokenFirst(me({ going: true }))(...args));
+      return me({ going: true });
+    });
+    await openPage({ auth: fakeAuthValue({ userId: "u1", email: "alex@example.com", ...session.auth }) });
+    await offer();
+    session.become({ userId: "u2", email: "sam@work.example" });
+    fireEvent.click(showMe());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
+    expect(sent).not.toHaveBeenCalled();
+    expect(screen.queryByText(LISTED)).toBeNull();
+  });
+});
+
+describe("the page changing round it", () => {
+  /** A phone that can be turned: `turn(true)` is 768 wide or more. */
+  function turnable() {
+    let wide = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return wide && query === "(min-width: 48rem)";
+      },
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    }));
+    return (to: boolean) =>
+      act(() => {
+        wide = to;
+        listeners.forEach((listener) => listener());
+      });
+  }
+
+  it("turning the phone keeps a half-filled form, and puts it where that width has it", async () => {
+    noProfile();
+    const turn = turnable();
+    await openPage();
+    const box = await offer();
+    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "Lex" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    const title = () => screen.getByRole("heading", { level: 1, name: "Neon Static" });
+    for (const wide of [true, false]) {
+      turn(wide);
+      // The same box, not another like it.
+      expect(await offer()).toBe(box);
+      expect(screen.getByLabelText("Display name")).toHaveValue("Lex");
+      expect(screen.getByRole("checkbox")).toBeChecked();
+      expect(box[wide ? "previousElementSibling" : "nextElementSibling"]).toContainElement(title());
+    }
+  });
+
+  it("and a join on its way, then Undo", async () => {
+    const turn = turnable();
+    let answer: (status: MyGoingStatus) => void = () => {};
+    api.setGoing.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await openPage();
+    await offer();
+    fireEvent.click(showMe());
+    turn(true);
+    expect(screen.getByRole("button", { name: "Adding you…" })).toHaveAttribute("aria-disabled", "true");
+    await act(async () => answer(me({ going: true })));
+    turn(false);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  it("paging to a sent ticket and back keeps Undo", async () => {
+    getOrderBySession.mockResolvedValue({
+      ...ORDER,
+      tickets: [{ ...ORDER.tickets[0], ticketNumber: 1 }],
+      transferredTickets: [{ ticketNumber: 2, ticketTypeName: "General admission", holderName: "Sam", acceptedAt: new Date().toISOString() }],
+    });
+    await openPage();
+    await offer();
+    fireEvent.click(showMe());
+    await screen.findByText(LISTED);
+    fireEvent.click(screen.getByRole("button", { name: /next ticket/i }));
+    expect(document.querySelector("[data-booked-going]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /previous ticket/i }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+});
+
+describe("room kept while it loads", () => {
+  beforeEach(() => api.getMyGoingStatus.mockReturnValue(new Promise(() => {})));
+  const room = () => document.querySelector('[data-booked-going="loading"]');
+
+  it("just after buying", async () => {
+    await openPage({ bought: true });
+    expect(room()).not.toBeNull();
+  });
+  it("back from signing in for it", async () => {
+    await backFromSignIn();
+    expect(room()).not.toBeNull();
+  });
+  it("not on any other visit, where it may come to nothing", async () => {
+    await openPage();
+    await waitFor(() => expect(api.getMyGoingStatus).toHaveBeenCalled(), SLOW);
+    expect(document.querySelector("[data-booked-going]")).toBeNull();
   });
 });
 

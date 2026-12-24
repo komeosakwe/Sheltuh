@@ -95,17 +95,19 @@ Where this section and the rest of the document disagree, this section is what s
   - *With a profile:* "Signed-in members will see **Mia T.** on the event page. Others going can
     ask to message you. Remove it any time." and **Show me as going**.
   - *Without:* Display name (the order's name to start from), "I’m 18 or older" (never ticked),
-    the same line, the same button.
+    the consent copy (§5.2) in full, open, with its privacy link (principle 3), then the same button.
   - *Signed out:* "Signed-in members can see who’s going. Use an account with a\*\*\*@example.com."
     and **Sign in to show you’re going**, which comes back here with the card in focus.
   - *Back from signing in with another email:* "You’re signed in with another email", "Who’s going
     needs the account with a\*\*\*@example.com, where your ticket was sent." and **Switch account**.
   - *Added:* "You’re on the list.", the name shown, and **Undo**. Someone already on the list
     sees that just after buying, and nothing on later visits.
-  - "What people see", under the button, opens the full consent copy (§5.2).
-  - While it loads, an empty card holds its height, so nothing moves under a finger. If it can't
-    work, it isn't there. Focus goes to "You’re on the list." after adding and to the button after
-    Undo; each is said in the card's one polite live region.
+  - "What people see", under the one-tap button, opens the full consent copy (§5.2).
+  - Just after buying, or back from signing in for it, an empty card holds its height while it loads;
+    on other visits no room is kept, as there may be nothing to offer. If it can't work, it isn't there.
+    Focus goes to the card's title after adding and after Undo, unless it's elsewhere on the page by
+    then, and a page scrolled since the tap stays where it is. Each is said in the card's one polite
+    live region. Turning the phone moves the same card, with whatever was typed.
 - **Deferred:** keyset (not offset) pagination of the attendee list, and collapsing the
   panel's first load (summary, status, attendees, profile) into one GET.
 

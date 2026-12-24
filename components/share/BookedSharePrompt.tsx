@@ -15,6 +15,8 @@ import type { SheltuhEvent } from "@/lib/types";
 
 /** How long "You’re in." stays before it moves on by itself. */
 export const YOURE_IN_MS = 1_800;
+/** How long the share takes no taps as it replaces "You’re in.", so the second of a double tap presses nothing. */
+export const SETTLE_MS = 400;
 
 /**
  * What a buyer sees the moment their order is confirmed, over their ticket page, on black (docs/architecture.md, "The
@@ -88,6 +90,9 @@ function PromptDialog({
   const id = useId();
   const [moment, setMoment] = useState<"in" | "share">("in");
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const sharedAt = useRef<number | null>(null);
+  /** The moment the press now under way began on: one held across the change isn't a press on what took its place. */
+  const pressedOn = useRef<"in" | "share" | null>(null);
   const origin = usePageOrigin();
   const wide = useMediaQuery("(min-width: 48rem)", true);
   const touch = useMediaQuery("(pointer: coarse)");
@@ -107,6 +112,7 @@ function PromptDialog({
   useEffect(() => {
     if (ref.current && !ref.current.open) ref.current.showModal();
     headingRef.current?.focus();
+    if (moment === "share") sharedAt.current = performance.now();
   }, [moment, ref]);
 
   const several = ticketCount > 1;
@@ -145,6 +151,19 @@ function PromptDialog({
       aria-describedby={[moment === "in" ? `${id}-event` : phone ? "" : `${id}-how`, sentTo ? `${id}-sent` : ""].filter(Boolean).join(" ") || undefined}
       onClose={moment === "in" ? () => setMoment("share") : onClose}
       {...(moment === "in" ? { onClick: () => setMoment("share") } : scrimProps)}
+      onPointerDownCapture={() => {
+        pressedOn.current = moment;
+      }}
+      onClickCapture={(e) => {
+        const from = pressedOn.current;
+        pressedOn.current = null;
+        // No detail: from the keyboard or assistive tech, so on this control and no other.
+        if (moment === "in" || e.detail === 0) return;
+        const settled = sharedAt.current !== null && performance.now() - sharedAt.current >= SETTLE_MS;
+        if (settled && from !== "in") return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
       onCancel={keyProps.onCancel}
       onKeyDown={(e) => {
         if (moment === "in" && (e.key === "Enter" || e.key === "Escape")) {

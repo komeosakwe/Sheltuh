@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import CheckoutConfirmation from "@/components/CheckoutConfirmation";
-import { YOURE_IN_MS } from "@/components/share/BookedSharePrompt";
+import { SETTLE_MS, YOURE_IN_MS } from "@/components/share/BookedSharePrompt";
 import type { PublicEvent } from "@/lib/api/public-events";
 import type { CustomerOrder } from "@/lib/api/types";
 import { rememberSharePrompt } from "@/lib/share-prompt";
@@ -120,6 +120,9 @@ const prompt = async () => {
   fireEvent.keyDown(await youreIn(), { key: "Enter" });
   return screen.getByRole("dialog", SHARE);
 };
+/** A tap or a mouse click, as browsers send them: the keyboard's have no `detail`. */
+const TAP = { detail: 1 };
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, SETTLE_MS + 20)));
 const ticketShown = () => screen.findByRole("img", { name: `QR code for ticket ${CODE}` }, SLOW);
 
 describe("You’re in.", () => {
@@ -163,6 +166,55 @@ describe("You’re in.", () => {
     expect(dialog).toHaveAttribute("open");
     expect(within(dialog).getByRole("heading", SHARE)).toHaveFocus();
     expect(within(dialog).getByText("Ticket sent to a***@example.com.")).toBeInTheDocument();
+  });
+
+  it("the second tap of a double tap presses nothing on the share", async () => {
+    rememberSharePrompt({ orderId: ORD });
+    render(<CheckoutConfirmation />);
+    const first = await youreIn();
+    await waitFor(() => expect(fetchCard).toHaveBeenCalledTimes(1));
+    fireEvent.click(first, TAP);
+    const dialog = screen.getByRole("dialog", SHARE);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Share to story" }), TAP);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }), TAP);
+    await act(async () => {});
+    expect(share).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", SHARE)).toHaveAttribute("open");
+    // Once it has settled, the same button works.
+    await settle();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Share to story" }), TAP);
+    expect(share).toHaveBeenCalledTimes(1);
+  });
+
+  it("nor does a double click download the image", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.startsWith("(min-"), addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    rememberSharePrompt({ orderId: ORD });
+    render(<CheckoutConfirmation />);
+    fireEvent.click(await youreIn(), TAP);
+    // False: the link's own download was prevented.
+    expect(fireEvent.click(screen.getByRole("link", { name: "Download image" }), TAP)).toBe(false);
+  });
+
+  it("the keyboard doesn't wait", async () => {
+    rememberSharePrompt({ orderId: ORD });
+    render(<CheckoutConfirmation />);
+    fireEvent.click(within(await prompt()).getByRole("button", { name: "View your ticket" }), { detail: 0 });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a press that began on “You’re in.” and ends well into the share presses nothing; the next one does", async () => {
+    rememberSharePrompt({ orderId: ORD });
+    render(<CheckoutConfirmation />);
+    fireEvent.pointerDown(within(await youreIn()).getByRole("button", { name: "Continue" }));
+    const dialog = await screen.findByRole("dialog", SHARE, { timeout: YOURE_IN_MS + 2_000 });
+    await settle();
+    const button = within(dialog).getByRole("button", { name: "Share to story" });
+    fireEvent.click(button, TAP);
+    expect(share).not.toHaveBeenCalled();
+    fireEvent.pointerDown(button);
+    fireEvent.click(button, TAP);
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
   });
 
   it("Escape on the share leaves the ticket", async () => {

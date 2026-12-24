@@ -36,6 +36,7 @@ import {
   formatHoldDeadline,
   type CheckoutOrderContext,
 } from "@/lib/checkout-pay";
+import { MY_TICKETS_HREF } from "@/lib/my-tickets-href";
 import { boughtWithAnotherEmail } from "@/lib/order-account";
 import { forgetOrderAccessIfFinal, orderAccessFor } from "@/lib/order-access";
 import { firstName } from "@/lib/person-name";
@@ -54,6 +55,8 @@ export type LoadState =
   | { status: "ready"; order: CustomerOrder; access?: string }
   | { status: "oversold"; order: CustomerOrder }
   | { status: "not-found" }
+  // Back from signing in to show they're going, in a tab that didn't keep the order (the link opened in a new one).
+  | { status: "open-ticket" }
   | { status: "error"; message: string }
   // Back from Stripe without paying (a redirect-based method cancelled or failed): the checkout is still open.
   | {
@@ -91,6 +94,8 @@ export function confirmationTitle(state: LoadState): string | null {
       return state.order.refundReason === "refunded" ? "Order refunded — Sheltüh" : "Tickets not reserved — Sheltüh";
     case "not-found":
       return "Order not found — Sheltüh";
+    case "open-ticket":
+      return "Open your ticket — Sheltüh";
     case "error":
       return "Something went wrong — Sheltüh";
     case "payment-open":
@@ -221,7 +226,7 @@ export default function CheckoutConfirmation() {
       // Deferred via queueMicrotask so the effect body itself never calls
       // setState directly — matches the pattern used elsewhere in this app.
       queueMicrotask(() => {
-        if (!cancelled) setState({ status: "error", message: "No order reference was given." });
+        if (!cancelled) setState(goingAsked ? { status: "open-ticket" } : { status: "error", message: "No order reference was given." });
       });
       return () => {
         cancelled = true;
@@ -420,6 +425,22 @@ export default function CheckoutConfirmation() {
         <p className="max-w-md text-sm text-muted">
           If you were charged, check your email for a Stripe receipt.
         </p>
+      </StateMessage>
+    );
+  }
+
+  if (state.status === "open-ticket") {
+    return (
+      <StateMessage
+        headingRef={headingRef}
+        title="Open your ticket to show you’re going"
+        actions={
+          <Link href={MY_TICKETS_HREF} className={`${linkClass} text-sm`}>
+            My tickets
+          </Link>
+        }
+      >
+        <p className="max-w-md text-sm text-muted">You’ll find it in your ticket email or in My tickets.</p>
       </StateMessage>
     );
   }
@@ -642,7 +663,7 @@ export default function CheckoutConfirmation() {
             onSignIn={() => {
               if (sessionId) rememberReturnOrder(sessionId);
             }}
-            showListed={justBought !== null && justBought === sessionId}
+            asked={cameForGoing || (justBought !== null && justBought === sessionId)}
             landing={cameForGoing && !signedInForGoing.landed}
             onLanded={() => setSignedInForGoing((was) => was && { ...was, landed: true })}
             wrongAccount={cameForGoing && signedIn && boughtWithAnotherEmail(order, auth?.email)}
