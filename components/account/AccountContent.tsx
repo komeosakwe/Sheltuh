@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import DemoNotice from "@/components/DemoNotice";
@@ -13,7 +14,7 @@ import { useSignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { useProfile } from "@/lib/auth/useProfile";
 import { withNext } from "@/lib/safe-next-path";
 import { LoadingState } from "@/components/ui/ProgressLoader";
-import { SUPPORT_EMAIL } from "@/lib/contact";
+import { DELETE_ACCOUNT_PATH } from "@/lib/contact";
 import AccountLinks, { EVENTS_ROWS, type AccountEventsRow } from "./AccountLinks";
 import DeleteProfile from "./DeleteProfile";
 import ProfileCard, { cardHeadingClass, DemoProfileCard, linkClass, settingsCardClass } from "./ProfileCard";
@@ -26,7 +27,7 @@ const RETURN_TO = "/account";
  * visibility switch: one Save) and Privacy (Blocked members, how we handle your information,
  * Delete your profile behind a disclosure). Right: Sign-in (the email and how it signs in, Sign
  * out: the only log-out on tablet and mobile), Events (Your events for organisers, else Organise
- * events; Organisers you follow), and how to delete the whole account. The frames' Notifications
+ * events; Organisers you follow), and the link to delete the whole account (/account/delete). The frames' Notifications
  * card and Personalised picks have nothing behind them yet, so they aren't shown.
  */
 export default function AccountContent() {
@@ -141,10 +142,10 @@ export default function AccountContent() {
         )}
 
         <p className="label-tag text-muted">
-          To delete your account, contact{" "}
-          <a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>
-            {SUPPORT_EMAIL}
-          </a>
+          To delete your account, go to{" "}
+          <Link href={DELETE_ACCOUNT_PATH} className={linkClass}>
+            Delete your account
+          </Link>
           . Tickets for upcoming events stay in your email.
         </p>
       </div>
