@@ -13,6 +13,7 @@ import {
   refundOversoldOrder,
   refundPaymentForFailedOrder,
 } from "./orders";
+import { clearUnpaidOrderDetails } from "./unpaid-details";
 
 /**
  * Payments nobody comes back to by themselves (docs/architecture.md, "Payment
@@ -213,6 +214,7 @@ export async function runPaymentRecovery(deps: Deps): Promise<void> {
   for (const [name, check] of [
     ["unreported payments", settleUnreportedPayments],
     ["stuck refunds", retryStuckRefunds],
+    ["unpaid orders' names and emails cleared:", clearUnpaidOrderDetails],
   ] as const) {
     try {
       const count = await check(deps, deadline);

@@ -365,6 +365,13 @@ select version, file, coalesce(applied, false) as applied
       and to_regprocedure('private.place_free_order_once(uuid, text, text, uuid, uuid, text, jsonb, text, text, uuid, jsonb, integer, integer, interval, text[], text)') is not null
       and to_regprocedure('private.request_free_order_once(uuid, text, text, uuid, uuid, text, jsonb, text, text, text, interval, integer, interval, integer, interval, integer, interval, text[], text, text, integer, interval)') is not null
       and to_regprocedure('private.renew_free_order_link(uuid, text, interval)') is not null
-      and to_regprocedure('private.claim_free_order_link(uuid, text)') is not null)
+      and to_regprocedure('private.claim_free_order_link(uuid, text)') is not null),
+    ('20261226000000', 'payment_disputes',
+      exists (select 1 from fn where proname = 'record_payment_dispute')
+      and exists (select 1 from pg_constraint where conname = 'payment_exceptions_kind_check'
+                   and pg_get_constraintdef(oid) like '%payment_dispute%')),
+    ('20261226000100', 'unpaid_order_details',
+      exists (select 1 from fn where proname = 'clear_unpaid_order_details')
+      and to_regclass('public.orders_unpaid_details_idx') is not null)
   ) as m(version, file, applied)
  order by version;

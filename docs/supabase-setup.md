@@ -1273,6 +1273,33 @@ resolution; open ones are never deleted), by
 select cron.schedule('purge-operational-data', '37 3 * * *', $$select private.purge_operational_data()$$);
 ```
 
+Card checkouts nobody paid are kept, but their name and email are cleared
+after 30 days, by the app's checkout sweep (nothing to schedule; needs
+`20261226000100_unpaid_order_details.sql`). An order still pending because
+Stripe couldn't find its live checkout keeps them until a person has looked:
+
+```sql
+select o.id, o.created_at, o.stripe_checkout_session_id
+from private.checkout_expiry_checks c join public.orders o on o.id = c.order_id
+where c.last_outcome = 'missing' and c.next_check_at is null and o.status = 'pending'
+  and o.buyer_email is not null and not starts_with(o.stripe_checkout_session_id, 'cs_test_')
+order by o.created_at;
+```
+
+Search each `cs_…` or `pi_…` in Stripe, in the account the site uses now and
+any it used before. Only if none of them has a payment for it, clear that one
+order's details, by its id:
+
+```sql
+update public.orders set buyer_email = null, buyer_email_key = null, buyer_name = null, details_notice_at = null
+where id = '<order id>' and status = 'pending' and stripe_payment_intent_id is null;
+```
+
+> **Draft wording for the privacy page, not published.** Once the migration
+> is applied, "How long we keep it" could say: "If you start buying a ticket
+> and don't pay, we remove your name and email from that order after about
+> 30 days." The period is the owner's to confirm (`UNPAID_DETAILS`).
+
 It's safe to run by hand and returns how many rows it deleted. Paid orders
 are financial records and are never purged. To see how often free bookings
 are refused (no personal data is kept):
@@ -1544,7 +1571,8 @@ recorded in `private.payment_exceptions` and listed by
 ones): a refund Stripe reports `failed`, `canceled` or `requires_action`
 (`urgent` when its order was already voided: the buyer has neither tickets
 nor their money), a partial refund, an automatic refund the app couldn't
-request, or a payment whose amount or currency wasn't the order's
+request, a card dispute (`payment_dispute`: always `urgent`; it resolves
+itself if it's won), or a payment whose amount or currency wasn't the order's
 (`amount_mismatch`, below: always `urgent`; its payment is refunded
 automatically as it opens). Details include the order's total and its
 Support Sheltüh amount (`supportCents`), for splitting a refund. Each new one emails an ops alert to `OPS_ALERT_EMAIL` (at most 20 a

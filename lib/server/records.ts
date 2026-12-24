@@ -1401,7 +1401,7 @@ export const ADMIN_PAYMENT_EXCEPTION_SELECT = `
     from private.payment_exceptions e
     left join public.orders o on o.id = e.order_id`;
 
-const DETAIL_STRINGS = ["refundStatus", "orderStatus", "source", "reason", "currency"] as const;
+const DETAIL_STRINGS = ["refundStatus", "orderStatus", "source", "reason", "currency", "disputeStatus", "disputeReason"] as const;
 const DETAIL_NUMBERS = [
   "refundAmountCents",
   "amountRefundedCents",
@@ -1410,6 +1410,7 @@ const DETAIL_NUMBERS = [
   "amountChargedCents",
   "supportKeptCents",
   "transferAmountCents",
+  "disputeAmountCents",
 ] as const;
 
 /**
@@ -1418,13 +1419,15 @@ const DETAIL_NUMBERS = [
  * payment whose amount or currency wasn't its order's (the money went
  * somewhere it shouldn't have: the automatic refund needs checking), or an
  * order refunded after its organiser's transfer was sent (the money is
- * with the organiser until the transfer is reversed). Shared
+ * with the organiser until the transfer is reversed), or a dispute (it has a
+ * date to answer by). Shared
  * by the admin list and the ops alert email.
  */
 export function paymentExceptionUrgent(kind: string, orderStatus: string | null | undefined): boolean {
   return (
     kind === "amount_mismatch" ||
     kind === "transfer_reversal_required" ||
+    kind === "payment_dispute" ||
     (kind === "refund_not_completed" && orderStatus === "refunded")
   );
 }
