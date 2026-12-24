@@ -31,7 +31,8 @@ import type { SheltuhEvent } from "@/lib/types";
  *   Link sticker guide.
  * - Share to Instagram (phones) hands that JPEG to the phone's share sheet (Web Share with a file), where Instagram
  *   is one of the choices, after copying the event's link for the Link sticker (the tip under it says so). Where
- *   the browser can't share a file, the image is saved instead and the screen says so.
+ *   the browser can't share a file, the image is saved instead and the screen says so. Where it can, a line under the
+ *   button says what to pick there (ShareMenuHint).
  * - Copy event link copies the event's public page.
  * - From 768, "Open on your phone": a QR code for this share screen on the event's page (/events/{slug}/share), for
  *   posting from the phone.
@@ -116,11 +117,11 @@ function TemplatePicker({
       <legend id={`${id}-legend`} className="mb-2 w-full text-center text-sm leading-[1.3] font-medium text-foreground">
         Choose a template
       </legend>
-      <div className="flex justify-center gap-4">
+      <div className="flex flex-wrap justify-center gap-4">
         {templates.map((template) => {
           const chosen = template === value;
           return (
-            <label key={template} className="group flex cursor-pointer flex-col items-center gap-2">
+            <label key={template} className="group flex cursor-pointer flex-col items-center gap-2 max-[359px]:max-w-24">
               <input
                 type="radio"
                 name={`${id}-template`}
@@ -137,7 +138,7 @@ function TemplatePicker({
                   className={`absolute inset-x-0 bottom-0 h-0.75 ${chosen ? "bg-signal" : "bg-transparent group-hover:bg-surface-border"}`}
                 />
               </span>
-              <span className={`text-sm leading-[1.3] whitespace-nowrap ${chosen ? "font-medium text-foreground" : "text-muted"}`}>
+              <span className={`text-center text-sm leading-[1.3] ${chosen ? "font-medium text-foreground" : "text-muted"}`}>
                 {STORY_CARD_TEMPLATE_LABELS[template]}
               </span>
             </label>
@@ -162,6 +163,14 @@ async function fetchCard(image: string, fileName: string): Promise<File> {
   return new File([await response.blob()], fileName, { type: "image/jpeg" });
 }
 
+/** Whether this browser's share menu takes the file. */
+function canShareFile(file: File): boolean {
+  return typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
+}
+/** The same, known before the card is here: browsers go by a file's type and name, not what's in it. */
+const sharesCards = () => canShareFile(new File(["jpeg"], "story.jpg", { type: "image/jpeg" }));
+const neverChanges = () => () => {};
+
 /**
  * The share's working parts: the chosen template, the link, and what the buttons do. `prepare`: download the chosen
  * card now, so the tap opens the share sheet at once (iOS Safari only opens it while the tap still counts, which a
@@ -177,6 +186,9 @@ export function useStoryShare(event: StoryShareEvent, { prepare = false }: { pre
   const image = storyCardPath(event.slug, "story", chosen);
   const fileName = storyCardFileName(event.slug, "story", chosen);
   const [status, setStatus] = useState("");
+  // It said it could share the card, then wouldn't: from then on the tap saves the image.
+  const [refused, setRefused] = useState(false);
+  const opensShareMenu = useSyncExternalStore(neverChanges, sharesCards, () => false) && !refused;
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -249,7 +261,7 @@ export function useStoryShare(event: StoryShareEvent, { prepare = false }: { pre
     if (!ready) say("Getting your image ready…");
     try {
       const file = ready ?? (await (loading ?? fetchCard(image, fileName)));
-      if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+      if (canShareFile(file)) {
         await navigator.share({ files: [file] });
         say((await copying) ? "Event link copied for the Link sticker" : "Couldn’t copy the event link. Tap Copy event link to try again.");
         return;
@@ -264,6 +276,7 @@ export function useStoryShare(event: StoryShareEvent, { prepare = false }: { pre
         // The download outlived the tap: the card is here now, so the next tap opens the share sheet. If it was here
         // all along, this browser won't share it: save it instead.
         if (!ready) return say("Your image is ready. Tap again to share it.");
+        setRefused(true);
         save();
         return say("Image saved. Post it from Instagram.");
       }
@@ -273,7 +286,19 @@ export function useStoryShare(event: StoryShareEvent, { prepare = false }: { pre
     }
   }
 
-  return { template: chosen, setTemplate, image, fileName, status, copyLink, save, shareToInstagram };
+  return { template: chosen, setTemplate, image, fileName, status, copyLink, save, shareToInstagram, opensShareMenu };
+}
+
+/**
+ * Under the button that opens the phone's share menu with the card, and only there (useStoryShare's opensShareMenu):
+ * a website can't open Instagram with a picture, so it says what to pick. The button's description (`id`).
+ */
+export function ShareMenuHint({ id }: { id: string }) {
+  return (
+    <p id={id} className="body-s text-center text-muted">
+      Choose Instagram, then Story.
+    </p>
+  );
 }
 
 export function Status({ children }: { children: ReactNode }) {
@@ -286,10 +311,11 @@ export function Status({ children }: { children: ReactNode }) {
 
 /**
  * The phone share screen (805:8938): ✕, "Share", the preview (216 × 384), Choose a template (79.2 × 140.8 thumbnails),
- * Share to Instagram, Save image beside Copy event link, and the tip. `onClose` is the ✕.
+ * Share to Instagram and what to pick in the share menu, Save image beside Copy event link, and the tip. `onClose` is the ✕.
  */
 export function StoryShareScreen({ event, onClose, titleId }: { event: StoryShareEvent; onClose: () => void; titleId: string }) {
   const share = useStoryShare(event);
+  const hintId = useId();
   return (
     <div data-story-share="screen" className="flex min-h-full flex-col gap-6 bg-card p-4 text-foreground">
       <div className="flex items-center justify-between">
@@ -306,9 +332,17 @@ export function StoryShareScreen({ event, onClose, titleId }: { event: StoryShar
       </div>
       <TemplatePicker event={event} value={share.template} onChange={share.setTemplate} thumbWidth={79.2} />
       <div className="flex flex-col gap-4">
-        <button type="button" onClick={() => void share.shareToInstagram()} className={buttonClass("signal", "md", "w-full")}>
-          Share to Instagram
-        </button>
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            aria-describedby={share.opensShareMenu ? hintId : undefined}
+            onClick={() => void share.shareToInstagram()}
+            className={buttonClass("signal", "md", "w-full")}
+          >
+            Share to Instagram
+          </button>
+          {share.opensShareMenu && <ShareMenuHint id={hintId} />}
+        </div>
         <div className="flex gap-2">
           <button type="button" onClick={share.save} className={buttonClass("outline", "md", "min-w-0 flex-1 px-2")}>
             Save image

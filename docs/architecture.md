@@ -5248,8 +5248,9 @@ the share prompt (`components/share/BookedSharePrompt.tsx`), in two moments:
 
 On a phone or tablet the card is downloaded from the first moment on, so the
 tap opens the share sheet at once (iOS Safari refuses one asked for after a
-slow download); where a file can't be shared, the image is saved and the event
-link copied. With a mouse: Download image, Copy event link and the QR of
+slow download), with "Choose Instagram, then Story." under the button, since a
+website can't open Instagram with a picture; where a file can't be shared, the
+image is saved and the event link copied, without that line. With a mouse: Download image, Copy event link and the QR of
 `/events/{slug}/share`.
 
 - **Who sees it.** Only the tab that checked the order out, once per order.

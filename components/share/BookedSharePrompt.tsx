@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import StoryFrame from "@/components/share/StoryFrame";
-import { LinkQr, orderShareEvent, Status, useStoryShare, type StoryShareEvent } from "@/components/share/StoryShare";
+import { LinkQr, orderShareEvent, ShareMenuHint, Status, useStoryShare, type StoryShareEvent } from "@/components/share/StoryShare";
 import { usePageOrigin } from "@/components/tickets/TicketCalendarCard";
 import { buttonClass } from "@/components/ui/Button";
 import { CloseIcon } from "@/components/ui/Sheet";
@@ -33,7 +33,7 @@ export const SETTLE_MS = 400;
  * noticed. What it shares is the event's public card and link: nothing of the order.
  *
  * - On a phone or tablet, Share to story opens the share sheet with the card, downloaded ahead of the tap (from the
- *   first moment on). Where the browser can't share a file, it saves the image and copies the link instead.
+ *   first moment on), and a line under it says what to pick there. Where the browser can't share a file, it saves the image and copies the link instead.
  * - With a mouse, stories can't be posted: Download image, Copy event link, and a QR of the event's share screen.
  */
 export default function BookedSharePrompt({
@@ -128,8 +128,9 @@ function PromptDialog({
     </h2>
   );
 
-  // On phones the card gives way to the words and buttons on a short screen.
-  const cardWidth = wide ? 270 : tall ? 232 : medium ? 160 : 128;
+  // On phones the card gives way to the words and buttons on a short screen: at 320 × 568, and as each size starts, it
+  // all fits without scrolling.
+  const cardWidth = wide ? 270 : tall ? 228 : medium ? 156 : 116;
   const words = (
     <>
       {heading("Share that you’re going.", "display-m text-2xl md:text-3xl")}
@@ -210,9 +211,17 @@ function PromptDialog({
             {wide && <div className="flex flex-col gap-2 pr-14">{words}</div>}
             <div className="flex flex-col gap-2">
               {phone ? (
-                <button type="button" onClick={() => void share.shareToInstagram()} className={buttonClass("signal", "md", "w-full")}>
-                  Share to story
-                </button>
+                <>
+                  <button
+                    type="button"
+                    aria-describedby={share.opensShareMenu ? `${id}-menu` : undefined}
+                    onClick={() => void share.shareToInstagram()}
+                    className={buttonClass("signal", "md", "w-full")}
+                  >
+                    Share to story
+                  </button>
+                  {share.opensShareMenu && <ShareMenuHint id={`${id}-menu`} />}
+                </>
               ) : (
                 <a href={share.image} download={share.fileName} className={buttonClass("signal", "md", "w-full")}>
                   Download image

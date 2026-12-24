@@ -181,6 +181,8 @@ async function signIn(page: Page) {
 
 const youreIn = (page: Page) => page.getByRole("dialog", { name: "You’re in." });
 const prompt = (page: Page) => page.getByRole("dialog", { name: "Share that you’re going." });
+/** What to pick in the share menu, under the button that opens it. */
+const menuHint = (page: Page) => prompt(page).getByText("Choose Instagram, then Story.", { exact: true });
 /** The share takes no taps as it replaces "You’re in." (SETTLE_MS). */
 const settled = (page: Page) => page.waitForTimeout(450);
 /** Neither moment of it. */
@@ -233,6 +235,8 @@ test.describe("on a 390 phone", () => {
       await expect(button).toBeInViewport({ ratio: 1 });
       expect((await button.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     }
+    await expect(menuHint(page)).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "Share to story" })).toHaveAccessibleDescription("Choose Instagram, then Story.");
     await noSidewaysScroll(page);
 
     // The card is here before the tap, so the tap still counts when the share sheet is asked for.
@@ -339,6 +343,8 @@ test.describe("on a 390 phone", () => {
     await page.goto(`/checkout/pay?order=${ORDER_ID}`);
     await stripeReturns(page);
     await expect(prompt(page)).toBeVisible({ timeout: 30_000 });
+    // No share menu to pick anything in.
+    await expect(menuHint(page)).toHaveCount(0);
     await settled(page);
     const download = page.waitForEvent("download");
     await prompt(page).getByRole("button", { name: "Share to story" }).tap();
@@ -351,9 +357,31 @@ test.describe("on a 390 phone", () => {
 test.describe("small and enlarged", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 568 } });
 
+  // 640 and 768 tall: where the card's next size starts, the tightest fits.
+  test("with the share menu's line, everything is on the screen without scrolling", async ({ page }) => {
+    await mockApi(page, publicEvent("neon-static"));
+    await stubShareSheet(page);
+    await page.goto(`/checkout/pay?order=${ORDER_ID}`);
+    await stripeReturns(page);
+    await expect(prompt(page)).toBeVisible({ timeout: 30_000 });
+    for (const [width, height] of [
+      [320, 568],
+      [320, 640],
+      [390, 640],
+      [390, 664],
+      [390, 768],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect(menuHint(page)).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => prompt(page).evaluate((el) => el.scrollHeight - el.clientHeight), `${width} × ${height}`).toBe(0);
+      await noSidewaysScroll(page);
+    }
+  });
+
   for (const scale of ["100%", "200%"]) {
     test(`320 wide at ${scale} text: no sideways scroll, and every button can be reached`, async ({ page }) => {
       await mockApi(page, publicEvent("neon-static"));
+      await stubShareSheet(page);
       await page.goto(`/checkout/pay?order=${ORDER_ID}`);
       await stripeReturns(page);
       await expect(prompt(page)).toBeVisible({ timeout: 30_000 });
@@ -365,6 +393,8 @@ test.describe("small and enlarged", () => {
         // All of it, but for the fraction of a pixel a scroll position is rounded by.
         await expect(button).toBeInViewport({ ratio: 0.99 });
       }
+      await menuHint(page).scrollIntoViewIfNeeded();
+      await expect(menuHint(page)).toBeInViewport({ ratio: 0.99 });
     });
   }
 });
@@ -372,6 +402,8 @@ test.describe("small and enlarged", () => {
 test("1280 desktop, by keyboard: Download image, Copy event link, the phone's QR, and Tab stays inside", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const seen = await mockApi(page, publicEvent("neon-static"));
+  // Some computers can share files too: Download image still isn't the share menu.
+  await stubShareSheet(page);
   await page.goto(`/checkout/pay?order=${ORDER_ID}`);
   await stripeReturns(page);
   const dialog = prompt(page);
@@ -379,6 +411,7 @@ test("1280 desktop, by keyboard: Download image, Copy event link, the phone's QR
   await expect(dialog.getByRole("link", { name: "Download image" })).toHaveAttribute("href", "/events/neon-static/story-card?format=story&template=photo");
   await expect(dialog.getByRole("img", { name: "QR code to open this on your phone" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Share to story" })).toHaveCount(0);
+  await expect(menuHint(page)).toHaveCount(0);
   await noSidewaysScroll(page);
   // Nothing to share from here, so no card is drawn ahead of being asked for.
   expect(seen.cards).toEqual([]);
