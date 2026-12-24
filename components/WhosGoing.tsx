@@ -238,9 +238,9 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
     return null;
   }
 
-  function toggleForm() {
+  function openForm() {
     setMutationError(null);
-    setFormOpen((open) => !open);
+    setFormOpen(true);
   }
 
   function cancelForm() {
@@ -570,26 +570,19 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
         <>
           {namesNeedProfile && <p className="text-sm">Add yourself to see who else is going.</p>}
           {errorNotice}
-          <Button
-            id="wg-add"
-            variant="outline"
-            size="md"
-            aria-expanded={formOpen}
-            aria-controls={formOpen ? "wg-form" : undefined}
-            onClick={toggleForm}
-            className={pillClass}
-            data-opt-in=""
-          >
-            Add yourself
-          </Button>
-          {formOpen && (
+          {formOpen ? (
             <div className="w-full">
               <OptInForm
                 onSubmit={createProfileAndJoin}
                 onCancel={cancelForm}
                 returnTo={`/events/${event.slug}#whos-going`}
+                startName={me.ticketName}
               />
             </div>
+          ) : (
+            <Button id="wg-add" variant="outline" size="md" onClick={openForm} className={pillClass} data-opt-in="">
+              Add yourself
+            </Button>
           )}
           {report}
         </>

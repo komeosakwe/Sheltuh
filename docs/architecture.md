@@ -7390,7 +7390,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /events/{id}/photos/{photoId}` | as the photo above: public once published (`public, max-age=3600, s-maxage=3600`), before that the owning organiser or an admin (`private, no-store`). An extra photo (see "Extra event photos"); its bytes never change, so its id is its ETag (a match is a 304). 404 |
 | `GET /events/{id}/going` | public (published only): `{count, closed, countHidden}`. No cache header (not CDN-cached, so the count keeps up with the names list) |
 | `GET /events/{id}/going/attendees?cursor` | verified email with a profile that isn't suspended (403 otherwise); published only; 429 when rate-limited |
-| `GET /events/{id}/going/me` · `DELETE /events/{id}/going/me` | signed in (own opt-in) |
+| `GET /events/{id}/going/me` · `DELETE /events/{id}/going/me` | signed in (own opt-in). `ticketName` (the name on the caller's own paid order here, to start a display name from) only while they are eligible with no profile; never the buyer's name of a ticket passed on to them |
 | `PUT /events/{id}/going/me` | verified email, eligible ticket holder with a profile. 404 if Who's Going isn't open, 409 without a profile, 403 if not eligible or suspended |
 | `GET /events/{id}/external-going` | public (published only): `{count, closed, countHidden}` for an external event ("Going on external events"). `public, max-age=0, s-maxage=15, stale-while-revalidate=45` |
 | `GET /events/{id}/external-going/me` · `DELETE …/me` | signed in; `{going, open}`, `private, no-store`. DELETE idempotent, 429 over 30 an hour (shared with PUT) |

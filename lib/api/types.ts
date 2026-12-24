@@ -2560,6 +2560,11 @@ export interface MyGoingStatus {
    */
   eligible: boolean;
   hasProfile: boolean;
+  /**
+   * The name the caller gave when they bought their own ticket here, to start their display name from. Only when
+   * they're eligible and have no profile yet, and never the buyer's name of a ticket somebody passed on to them.
+   */
+  ticketName?: string;
 }
 
 // ---------------------------------------------------------------------------
