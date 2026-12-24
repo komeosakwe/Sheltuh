@@ -85,7 +85,7 @@ const GOOGLE_MAPS = /^Google Maps: directions to /;
 const APPLE_MAPS = /^Apple Maps: /;
 
 describe("EventLocation", () => {
-  it("sits after About and Who's Going, before Good to know, on the event page (owner's order, 30 Oct 2026)", () => {
+  it("sits after About and before Good to know, with Who's Going above them all, on the event page (owner's order, 30 Oct and 24 Dec 2026)", () => {
     render(<EventDetailsView event={sample("neon-static")} demo />);
     const headings = screen
       .getAllByRole("heading", { level: 2 })
@@ -94,7 +94,10 @@ describe("EventLocation", () => {
     expect(about).toBeGreaterThanOrEqual(0);
     // Refunds sit between Location and Good to know, but as a labelled list, not a heading. The sample's
     // "Before you go" rows ("The essentials.") sit just before Location.
-    expect(headings.slice(about, about + 5)).toEqual(["About this event", "Who's going", "The essentials.", "Location", "Good to know"]);
+    expect(headings.slice(about, about + 4)).toEqual(["About this event", "The essentials.", "Location", "Good to know"]);
+    const going = headings.indexOf("Who's going");
+    expect(going).toBeGreaterThanOrEqual(0);
+    expect(going).toBeLessThan(about);
   });
 
   it("names the venue and address, and links them to Google Maps and Apple Maps, the named controls", () => {
