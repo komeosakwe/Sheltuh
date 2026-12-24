@@ -21,7 +21,8 @@ export const FACES_MAX = 5;
  * profile (owner request), named "{name}'s profile"; every other face is
  * decorative (aria-hidden): the count and the list carry the meaning (and,
  * when there's no count, the panel's screen-reader line: `facesSummary`).
- * They overlap by 4px, so two-letter initials stay readable.
+ * Rounded squares, as the app draws them (owner, 21 Dec 2026). They overlap by 4px (in the panel and
+ * the row alike), so two-letter initials stay readable.
  */
 export default function GoingFaces({
   attendees,
@@ -38,25 +39,25 @@ export default function GoingFaces({
   /** At most this many faces, the viewer's own included (facesShown). */
   max?: number;
   /**
-   * `panel`: the panel's 32px circles on the page. `row`: the event page's Who's going row (the owner's event
-   * mock), the panel's 32px circles ringed in the row's cream, overlapping by 12px.
+   * `panel`: the panel's 32px squares on the page. `row`: the event page's Who's going row (the owner's event
+   * mock), the panel's 32px squares ringed in the row's cream, overlapping by 4px.
    */
   look?: "panel" | "row";
 }) {
   const others = attendees.slice(0, Math.max(0, youName !== undefined ? max - 1 : max));
   if (others.length === 0 && youName === undefined) return null;
   const row = look === "row";
-  const ring = row ? "rounded-full ring-2 ring-hover" : "rounded-full ring-2 ring-background";
+  const ring = row ? "rounded-dot ring-2 ring-hover" : "rounded-dot ring-2 ring-background";
   const focusRing = "focus-visible:outline-foreground";
   return (
     <span data-going-faces="" className="flex shrink-0">
       {youName !== undefined && (
         <span aria-hidden="true" className={`flex ${ring}`}>
-          <InitialsAvatar name={youName} you size="md" />
+          <InitialsAvatar name={youName} you size="md" shape="square" />
         </span>
       )}
       {others.map((attendee, index) => {
-        const overlap = index > 0 || youName !== undefined ? (row ? "-ml-3" : "-ml-1") : "";
+        const overlap = index > 0 || youName !== undefined ? "-ml-1" : "";
         const className = `relative flex ${ring} ${overlap}`.trim();
         const avatar = (
           <MemberAvatar
@@ -65,6 +66,7 @@ export default function GoingFaces({
             url={attendee.profileId && attendee.hasAvatar ? attendee.avatarThumbUrl : undefined}
             getToken={getToken}
             size="md"
+            shape="rounded"
           />
         );
         return attendee.profileId ? (
@@ -97,6 +99,7 @@ export function facesShown(attendees: GoingAttendee[], youName: string | undefin
  * What the faces show, for screen readers, where no count is shown (fewer
  * than three going, so the faces are all a sighted viewer gets): the same
  * names, in the same order, that this viewer was already sent. Never a number.
+ * (The event page's Who's going row says "You’re going" first, then othersGoingSummary.)
  */
 export function facesSummary(attendees: GoingAttendee[], youName?: string): string {
   const names = [
@@ -107,4 +110,15 @@ export function facesSummary(attendees: GoingAttendee[], youName?: string): stri
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   // Names like "Mia T." already end the sentence.
   return `Going: ${list}${list.endsWith(".") ? "" : "."}`;
+}
+
+/**
+ * The other faces beside the viewer's own, for screen readers, after "You’re going" (the event page's Who's
+ * going row, where no count is shown): "Also going: Mia T. and Sam." Empty with nobody else to name.
+ */
+export function othersGoingSummary(attendees: GoingAttendee[]): string {
+  const names = attendees.slice(0, FACES_MAX - 1).map((a) => a.displayName);
+  if (names.length === 0) return "";
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `Also going: ${list}${list.endsWith(".") ? "" : "."}`;
 }

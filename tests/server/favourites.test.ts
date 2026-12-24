@@ -273,6 +273,8 @@ describe("listing", () => {
         "timeZone",
         // Venue location: only when the event has one (the fixture's events do: a manual pin).
         "location",
+        // Who's Going's switch: always sent (cards leave their going row out when it's off).
+        "whosGoingShown",
         "favouritedAt",
       ].sort(),
     );

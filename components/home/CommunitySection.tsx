@@ -39,7 +39,8 @@ function pickExample(mode: "demo" | "live", candidates: { event: SheltuhEvent; s
 }
 
 /**
- * The band's overlapping round portraits (an owner exception, 23 Oct 2026): the illustrative,
+ * The band's overlapping portraits, in the app's rounded squares like every going row (owner, 21 Dec 2026;
+ * round until then, an exception of 23 Oct 2026): the illustrative,
  * licensed stock photos in `COMMUNITY_SAMPLE_FACES` (people from behind; public/home/README.md),
  * the same in demo and live. Decorative and never anyone's attendance: hidden from assistive
  * tech, and kept apart from the example's count.
@@ -50,7 +51,7 @@ function Faces() {
       {COMMUNITY_SAMPLE_FACES.map((photo, i) => (
         <span
           key={photo}
-          className={`relative size-10 shrink-0 overflow-hidden rounded-full border-2 border-paper bg-surface md:size-12 ${i > 0 ? "-ml-3" : ""}`.trim()}
+          className={`relative size-10 shrink-0 overflow-hidden rounded-control border-2 border-paper bg-surface md:size-12 ${i > 0 ? "-ml-3" : ""}`.trim()}
         >
           <Image src={photo} alt="" width={48} height={48} loading="lazy" decoding="async" className="size-full object-cover" />
         </span>

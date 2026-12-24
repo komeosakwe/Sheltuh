@@ -128,8 +128,11 @@ async function signedIn(page: Page) {
   await page.addInitScript((s) => localStorage.setItem("sb-127-auth-token", JSON.stringify(s)), session);
 }
 
-async function mockApi(page: Page, { going = 42 }: { going?: number } = {}) {
-  const events = fixtures(Date.now());
+/** `whosGoingOff`: the events whose host switched Who's Going off (the payload's `whosGoingShown: false`). */
+async function mockApi(page: Page, { going = 42, whosGoingOff = [] }: { going?: number; whosGoingOff?: string[] } = {}) {
+  const events = fixtures(Date.now()).map((event) =>
+    whosGoingOff.includes(event.eventId) ? { ...event, whosGoingShown: false } : { ...event, whosGoingShown: true },
+  );
   await page.route("**/supabase-mock/**", (route) => route.fulfill({ status: 200, json: {} }));
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
@@ -201,6 +204,10 @@ test.describe("This weekend at 390×844", () => {
     await expect(first.getByRole("heading", { level: 3 })).toHaveText("Here & Now");
     await expect(first.locator("[data-card-going]")).toHaveText("42 going");
     await expect(cards.nth(1).locator("[data-card-going]")).toHaveText("118 going");
+    // The app's Avatar stack: three 24px rounded squares (radius 6), never circles.
+    const squares = first.locator("[data-card-faces] > *");
+    await expect(squares).toHaveCount(3);
+    expect(await squares.first().evaluate((el) => [el.getBoundingClientRect().width, getComputedStyle(el).borderTopLeftRadius])).toEqual([24, "6px"]);
     // The all-inclusive price labels.
     await expect(first.locator("[data-price-tag]")).toHaveText("A$25.94");
     await expect(cards.nth(1).locator("[data-price-tag]")).toHaveText("From A$67");
@@ -226,6 +233,24 @@ test.describe("This weekend at 390×844", () => {
   });
 });
 
+test.describe("This weekend: a host's Who's Going switched off", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("its card has no going row (no count, no squares, no 'Who’s going?'); the other card keeps its own", async ({ page }) => {
+    await mockApi(page, { whosGoingOff: ["evt-high-note"] });
+    await page.goto("/");
+    const cards = page.getByRole("region", { name: "This weekend" }).locator("[data-event-card]");
+    await expect(cards).toHaveCount(2, { timeout: 30_000 });
+    await expect(cards.nth(0).locator("[data-card-going]")).toHaveText("42 going");
+    const off = cards.nth(1);
+    await expect(off.getByRole("heading", { level: 3 })).toHaveText("High Note Turns 3");
+    await expect(off.locator("[data-card-going], [data-card-going-empty], [data-going-filler]")).toHaveCount(0);
+    // The price still sits in the foot.
+    await expect(off.locator("[data-price-tag]")).toHaveText("From A$67");
+    expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
+  });
+});
+
 // The card's width at each (the rules' Layout board): a 288px row card on phones, the grid's column above.
 for (const [width, cardWidth] of [
   [320, 288],
@@ -244,7 +269,7 @@ for (const [width, cardWidth] of [
       expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
       expect(Math.round((await card.boundingBox())?.width ?? 0)).toBe(cardWidth);
       await page.goto("/events/here-and-now");
-      await expect(page.getByRole("region", { name: "Who’s going?" })).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator("[data-whos-going-card]")).toBeVisible({ timeout: 30_000 });
       expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
     });
   });
@@ -257,10 +282,11 @@ test.describe("Who's going? on the event page at 390×844", () => {
     await signedIn(page);
     await mockApi(page);
     await page.goto("/events/here-and-now");
-    const card = page.getByRole("region", { name: "Who’s going?" });
+    // Named for screen readers "Who’s going:" and its visible first line, the count (aria-labelledby; no extra
+    // heading); the row leads with the count (the redesign's event mock).
+    const card = page.getByRole("region", { name: "Who’s going: 42 going" });
     await expect(card).toBeVisible({ timeout: 30_000 });
-    // Named for screen readers by an aria-label (no extra heading); the row leads with the count (the redesign's event mock).
-    await expect(card).toHaveAttribute("aria-label", "Who’s going?");
+    await expect(card).not.toHaveAttribute("aria-label");
     await expect(card.getByRole("heading")).toHaveCount(0);
     await expect(card).toContainText("42 going");
     await expect(card).toContainText("Ticket holders opt in");
@@ -308,10 +334,10 @@ test.describe("Who's going? on the event page at 390×844", () => {
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   });
 
-  test("signed out: the count alone, no faces or +N; hidden when fewer than three are going", async ({ page }) => {
+  test("signed out: the count alone, no faces or +N; under three, the filler squares and 'Who’s going?', never a number", async ({ page }) => {
     await mockApi(page);
     await page.goto("/events/here-and-now");
-    const card = page.getByRole("region", { name: "Who’s going?" });
+    const card = page.getByRole("region", { name: "Who’s going: 42 going" });
     await expect(card).toBeVisible({ timeout: 30_000 });
     await expect(card).toContainText("42 going");
     await expect(card.locator("[data-going-faces]")).toHaveCount(0);
@@ -321,6 +347,11 @@ test.describe("Who's going? on the event page at 390×844", () => {
     await mockApi(page, { going: 2 });
     await page.reload();
     await expect(page.getByRole("region", { name: "Who's going" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("region", { name: "Who’s going?" })).toHaveCount(0);
+    const empty = page.getByRole("region", { name: "Who’s going?" });
+    await expect(empty.locator("[data-going-empty]")).toHaveText("Who’s going?");
+    await expect(empty).not.toContainText(/\d+ going/);
+    await expect(empty.locator("[data-going-filler]")).toHaveCount(3);
+    // Square, never round.
+    expect(await empty.locator("[data-going-filler]").first().evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("8px");
   });
 });

@@ -577,7 +577,7 @@ describe("EventCard ticket states, from real data only", () => {
 });
 
 describe("EventCard attendance and qualifiers", () => {
-  it("demo: the sample's count beside three small colour dots (no initials); the demo banner, not the card, says it's a sample", () => {
+  it("demo: the sample's count beside three small colour squares (the app's Avatar stack; no initials); the demo banner, not the card, says it's a sample", () => {
     const { container } = render(<EventCard event={event} mode="demo" />);
     const going = container.querySelector("[data-card-going]") as HTMLElement;
     expect(going).toHaveTextContent(new RegExp(`^${getSampleGoing(event.id).count} going$`));
@@ -585,34 +585,77 @@ describe("EventCard attendance and qualifiers", () => {
     expect(faces).toHaveAttribute("aria-hidden", "true");
     expect(faces.children).toHaveLength(3);
     for (const face of faces.children) {
-      expect(face).toHaveClass("size-5", "rounded-full");
+      expect(face).toHaveClass("size-6", "rounded-md");
+      expect(face).not.toHaveClass("rounded-full");
       expect(face.textContent).toBe("");
     }
     // Never a real profile photo on a card.
     expect(container.querySelector("img[alt]:not([alt=''])")).toBeNull();
   });
 
-  it("live: no count, no faces and no going line without a server count", () => {
+  it("live, without a server count: no number or faces, but never an empty foot (the filler squares and 'Who’s going?')", () => {
     const { container } = render(<EventCard event={event} mode="live" />);
-    expect(screen.queryByText(/going/)).toBeNull();
+    expect(screen.queryByText(/\d+ going/)).toBeNull();
     expect(container.querySelector("[data-card-going]")).toBeNull();
+    const empty = container.querySelector("[data-card-going-empty]") as HTMLElement;
+    expect(empty).toHaveTextContent(/^Who’s going\?$/);
+    // Decorative: nothing for a screen reader to say (the card's link is the title).
+    expect(empty).toHaveAttribute("aria-hidden", "true");
+    expect(empty.querySelectorAll("[data-going-filler]")).toHaveLength(3);
+    expect(container.querySelector("[data-card-face]")).toBeNull();
+  });
+
+  it("ended: no 'Who’s going?' once it's over", () => {
+    vi.setSystemTime(new Date("2026-10-18T11:00:00.000Z"));
+    const { container } = render(<EventCard event={event} mode="live" />);
+    expect(container.querySelector("[data-card-going-empty]")).toBeNull();
+    expect(container.querySelector("[data-card-going]")).toBeNull();
+  });
+
+  it("external: no going row at all, not even 'Who’s going?' (an event ticketed elsewhere has no Who's Going)", () => {
+    for (const mode of ["live", "demo"] as const) {
+      const { container } = render(<EventCard event={external} mode={mode} />);
+      expect(container.querySelector("[data-card-going-empty]")).toBeNull();
+      expect(container.querySelector("[data-card-going]")).toBeNull();
+      expect(container.querySelector("[data-going-filler]")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("Who's Going switched off by the host (whosGoingShown: false): no going row at all, demo or live, count or not", () => {
+    const off: SheltuhEvent = { ...event, whosGoingShown: false };
+    for (const props of [{ mode: "live" as const }, { mode: "demo" as const }, { mode: "live" as const, signal: { kind: "going" as const, count: 14 } }]) {
+      const { container } = render(<EventCard event={off} {...props} />);
+      expect(container.querySelector("[data-card-going-empty]")).toBeNull();
+      expect(container.querySelector("[data-card-going]")).toBeNull();
+      expect(container.querySelector("[data-going-filler]")).toBeNull();
+      expect(screen.queryByText(/going/)).toBeNull();
+      cleanup();
+    }
+    // Shown (or not said, as in older payloads and the demo): the row as usual.
+    const { container } = render(<EventCard event={{ ...event, whosGoingShown: true }} mode="live" />);
+    expect(container.querySelector("[data-card-going-empty]")).not.toBeNull();
   });
 
   it("live, trending by going: the server's count, with no faces (list payloads carry no names)", () => {
     const { container } = render(<EventCard event={event} mode="live" signal={{ kind: "going", count: 14 }} />);
     expect(container.querySelector("[data-card-going]")).toHaveTextContent(/^14 going$/);
-    expect(container.querySelector("[data-card-faces]")).toBeNull();
+    expect(container.querySelector("[data-card-face]")).toBeNull();
+    // Still three squares: the filler.
+    expect(container.querySelectorAll("[data-card-going] [data-going-filler]")).toHaveLength(3);
     expect(cardLink(event)).toHaveAccessibleName("Glasshouse Sessions");
   });
 
-  it("respects the privacy threshold: below three going, no number at all", () => {
-    render(<EventCard event={event} mode="live" signal={{ kind: "going", count: 2 }} />);
-    expect(screen.queryByText(/going/)).toBeNull();
+  it("respects the privacy threshold: below three going, no number at all (never '2 going' or '0 going')", () => {
+    const { container } = render(<EventCard event={event} mode="live" signal={{ kind: "going", count: 2 }} />);
+    expect(screen.queryByText(/\d+ going/)).toBeNull();
+    expect(container.querySelector("[data-card-going-empty]")).toHaveTextContent(/^Who’s going\?$/);
   });
 
   it("external: never a count, demo included; a going signal reads 'Popular'", () => {
     const { container } = render(<EventCard event={external} mode="demo" signal={{ kind: "going", count: 14 }} />);
-    expect(screen.queryByText(/going/)).toBeNull();
+    expect(screen.queryByText(/\d+ going/)).toBeNull();
+    expect(container.querySelector("[data-card-going]")).toBeNull();
     expect(tags(container)).toEqual(["Live music", "Popular"]);
   });
 
