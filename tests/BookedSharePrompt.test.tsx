@@ -2,11 +2,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import CheckoutConfirmation from "@/components/CheckoutConfirmation";
+import { YOURE_IN_MS } from "@/components/share/BookedSharePrompt";
 import type { PublicEvent } from "@/lib/api/public-events";
 import type { CustomerOrder } from "@/lib/api/types";
 import { rememberSharePrompt } from "@/lib/share-prompt";
 
-/** "You’re going." straight after buying (components/share/BookedSharePrompt.tsx), on the order's page. */
+/** "You’re in.", then "Share that you’re going.", straight after buying (components/share/BookedSharePrompt.tsx), on the order's page. */
 
 // A new order for each test: one is only ever asked about once.
 let orders = 0;
@@ -112,24 +113,107 @@ afterEach(() => {
 
 // The whole ticket page renders behind it: slow on a busy machine.
 const SLOW = { timeout: 5_000 };
-const prompt = () => screen.findByRole("dialog", { name: "You’re going." }, SLOW);
+const youreIn = () => screen.findByRole("dialog", { name: "You’re in." }, SLOW);
+const SHARE = { name: "Share that you’re going." };
+/** The share moment: past "You’re in." with Enter. */
+const prompt = async () => {
+  fireEvent.keyDown(await youreIn(), { key: "Enter" });
+  return screen.getByRole("dialog", SHARE);
+};
 const ticketShown = () => screen.findByRole("img", { name: `QR code for ticket ${CODE}` }, SLOW);
+
+describe("You’re in.", () => {
+  const date = new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "Australia/Melbourne" }).format(start).replace(",", "");
+
+  it("names the event, its date and where the ticket went, with focus on it, and nothing to share yet", async () => {
+    rememberSharePrompt({ orderId: ORD });
+    render(<CheckoutConfirmation />);
+    const dialog = await youreIn();
+    expect(within(dialog).getByRole("heading", { name: "You’re in." })).toHaveFocus();
+    expect(dialog).toHaveAccessibleDescription(`Neon Static, ${date} Ticket sent to a***@example.com.`);
+    expect(within(dialog).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Continue"]);
+    // The card is on its way already, for the share that's next.
+    await waitFor(() => expect(fetchCard).toHaveBeenCalledTimes(1));
+  });
+
+  it("moves on by itself, to the share's heading, and only once", async () => {
+    rememberSharePrompt({ orderId: ORD });
+    render(<CheckoutConfirmation />);
+    const dialog = await youreIn();
+    const from = Date.now();
+    await screen.findByRole("dialog", SHARE, { timeout: YOURE_IN_MS + 2_000 });
+    expect(Date.now() - from).toBeGreaterThan(YOURE_IN_MS - 700);
+    // The same dialog all along: focus never left it.
+    expect(screen.getByRole("dialog", SHARE)).toBe(dialog);
+    expect(within(dialog).getByRole("heading", SHARE)).toHaveFocus();
+  });
+
+  it.each([
+    ["a tap anywhere", (dialog: HTMLElement) => fireEvent.click(dialog)],
+    ["Continue", (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }))],
+    ["Enter", (dialog: HTMLElement) => fireEvent.keyDown(dialog, { key: "Enter" })],
+    ["Escape", (dialog: HTMLElement) => fireEvent.keyDown(dialog, { key: "Escape" })],
+    // A phone's Back closes a dialog without asking: it opens again on the share.
+    ["the browser closing it", (dialog: HTMLElement) => act(() => (dialog as HTMLDialogElement).close())],
+  ])("%s moves on at once, still open and focused", async (_, press) => {
+    rememberSharePrompt({ orderId: ORD });
+    render(<CheckoutConfirmation />);
+    press(await youreIn());
+    const dialog = screen.getByRole("dialog", SHARE);
+    expect(dialog).toHaveAttribute("open");
+    expect(within(dialog).getByRole("heading", SHARE)).toHaveFocus();
+    expect(within(dialog).getByText("Ticket sent to a***@example.com.")).toBeInTheDocument();
+  });
+
+  it("Escape on the share leaves the ticket", async () => {
+    rememberSharePrompt({ orderId: ORD });
+    render(<CheckoutConfirmation />);
+    const dialog = await prompt();
+    // What the browser does with Escape.
+    act(() => (dialog as HTMLDialogElement).close());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("region", { name: "Your tickets" })).toHaveFocus();
+  });
+});
+
+describe("the story preview", () => {
+  it("is decoration, with the buyer's initials, and what's shared is the card alone", async () => {
+    rememberSharePrompt({ orderId: ORD });
+    render(<CheckoutConfirmation />);
+    const dialog = await prompt();
+    await waitFor(() => expect(dialog.querySelector("[data-story-frame]")).not.toBeNull());
+    const shown = dialog.querySelector<HTMLElement>("[data-story-frame]") as HTMLElement;
+    expect(shown).toHaveAttribute("aria-hidden", "true");
+    for (const text of ["AD", "Your story", "now", "Send message"]) expect(within(shown).getByText(text)).toBeInTheDocument();
+    expect(shown.innerHTML).not.toMatch(/instagram/i);
+    await waitFor(() => expect(fetchCard.mock.calls).toEqual([[card("photo")]]));
+  });
+
+  it("holds the card's place until the event's photo is known", async () => {
+    rememberSharePrompt({ orderId: ORD });
+    getPublicEventBySlug.mockReturnValue(new Promise(() => {}));
+    render(<CheckoutConfirmation />);
+    const dialog = await prompt();
+    expect(dialog.querySelector("[data-story-frame]")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Share to story" })).toBeEnabled();
+  });
+});
 
 describe("the prompt after buying", () => {
   it("says they're booked, then leaves the ticket focused, and doesn't come back on the next visit", async () => {
     rememberSharePrompt({ orderId: ORD });
     const { unmount } = render(<CheckoutConfirmation />);
     const dialog = await prompt();
-    expect(dialog).toHaveAccessibleDescription("Your ticket to Neon Static is booked. Post the card to your story. Ticket sent to a***@example.com.");
-    expect(within(dialog).getByRole("heading", { name: "You’re going." })).toHaveFocus();
+    expect(dialog).toHaveAccessibleDescription("Ticket sent to a***@example.com.");
+    expect(within(dialog).getByRole("heading", SHARE)).toHaveFocus();
     fireEvent.click(within(dialog).getByRole("button", { name: "View your ticket" }));
-    expect(screen.queryByRole("dialog", { name: "You’re going." })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("region", { name: "Your tickets" })).toHaveFocus();
 
     unmount();
     render(<CheckoutConfirmation />);
     await ticketShown();
-    expect(screen.queryByRole("dialog", { name: "You’re going." })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("downloads the card with the event's photo ahead of the tap, so the share sheet opens within it", async () => {
@@ -231,7 +315,7 @@ describe("no prompt", () => {
     render(<CheckoutConfirmation />);
     await seen();
     await act(async () => {});
-    expect(screen.queryByRole("dialog", { name: "You’re going." })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(fetchCard).not.toHaveBeenCalled();
   };
 

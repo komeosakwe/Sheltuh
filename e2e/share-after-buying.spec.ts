@@ -6,7 +6,7 @@ import { encodeAvailability } from "@/lib/seating/availability";
 import { stubStripeJs } from "./stripe-stub";
 
 /**
- * "You’re going.", the share prompt straight after buying (components/share/BookedSharePrompt.tsx), in a real browser
+ * "You’re in.", then "Share that you’re going.": the share prompt straight after buying (components/share/BookedSharePrompt.tsx), in a real browser
  * on `next dev` with /api intercepted: every way an order is confirmed ends on it, once; and the ticket opened any
  * other way (the email's link, maybe at the door) doesn't. The share sheet is a stand-in that records what it's given
  * and whether the tap still counted: it does NOT prove iOS Safari's or Android's own sheet, or Stripe's redirect.
@@ -179,7 +179,12 @@ async function signIn(page: Page) {
   });
 }
 
-const prompt = (page: Page) => page.getByRole("dialog", { name: "You’re going." });
+const youreIn = (page: Page) => page.getByRole("dialog", { name: "You’re in." });
+const prompt = (page: Page) => page.getByRole("dialog", { name: "Share that you’re going." });
+/** Neither moment of it. */
+async function noPrompt(page: Page) {
+  await expect(page.locator("[data-booked-share]")).toHaveCount(0);
+}
 const tickets = (page: Page) => page.getByRole("region", { name: "Your tickets" });
 
 async function noSidewaysScroll(page: Page) {
@@ -203,7 +208,7 @@ async function stripeReturns(page: Page) {
 test.describe("on a 390 phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("paid, back from Stripe: You’re going, one tap opens the share sheet with the card; then the ticket, and a reload doesn't ask again", async ({ page }) => {
+  test("paid, back from Stripe: You’re in, then the share, where one tap opens the share sheet with the card; then the ticket, and a reload doesn't ask again", async ({ page }) => {
     const event = publicEvent("neon-static");
     // The webhook is a moment behind: nothing is asked while the order is still pending.
     const seen = await mockApi(page, event, { orders: [{ status: "pending" }, order(event)] });
@@ -211,12 +216,15 @@ test.describe("on a 390 phone", () => {
     await page.goto(`/checkout/pay?order=${ORDER_ID}`);
     await stripeReturns(page);
     await expect(page.getByRole("progressbar", { name: "Confirming your order" })).toBeVisible({ timeout: 30_000 });
-    await expect(prompt(page)).toHaveCount(0);
+    await noPrompt(page);
 
+    await expect(youreIn(page)).toBeVisible({ timeout: 30_000 });
+    await expect(youreIn(page)).toHaveAccessibleDescription(/^Neon Static, \w{3} \d{1,2} \w{3} Ticket sent to a\*\*\*@example\.com\.$/);
+    // It moves on by itself.
     const dialog = prompt(page);
-    await expect(dialog).toBeVisible({ timeout: 30_000 });
-    await expect(dialog).toHaveAccessibleDescription("Your ticket to Neon Static is booked. Post the card to your story. Ticket sent to a***@example.com.");
-    await expect(dialog.getByRole("heading", { name: "You’re going." })).toBeFocused();
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAccessibleDescription("Ticket sent to a***@example.com.");
+    await expect(dialog.getByRole("heading", { name: "Share that you’re going." })).toBeFocused();
     // Everything's on the screen without scrolling, at touch size.
     for (const name of ["Share to story", "Save image", "Copy event link", "View your ticket", "Close"]) {
       const button = dialog.getByRole("button", { name });
@@ -242,7 +250,7 @@ test.describe("on a 390 phone", () => {
 
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Neon Static" })).toBeVisible({ timeout: 30_000 });
-    await expect(prompt(page)).toHaveCount(0);
+    await noPrompt(page);
     // The ticket page still offers it.
     await expect(page.getByRole("button", { name: "Share to story" })).toBeVisible();
   });
@@ -251,8 +259,8 @@ test.describe("on a 390 phone", () => {
     await mockApi(page, publicEvent("southbank-sketch-salon"));
     await page.goto(`/checkout/confirm#token=${"a".repeat(43)}`);
     await page.getByRole("button", { name: "Confirm" }).tap();
-    await expect(prompt(page)).toBeVisible({ timeout: 30_000 });
-    await expect(prompt(page)).toHaveAccessibleDescription(/^Your ticket to Southbank Sketch Salon is booked\./);
+    await expect(youreIn(page)).toHaveAccessibleDescription(/^Southbank Sketch Salon, /, { timeout: 30_000 });
+    await expect(prompt(page)).toBeVisible();
   });
 
   test("a free order, signed in: straight from the event page", async ({ page }) => {
@@ -294,7 +302,7 @@ test.describe("on a 390 phone", () => {
     await bar.getByRole("button", { name: "Checkout" }).click();
     await stripeReturns(page);
     await expect(prompt(page)).toBeVisible({ timeout: 30_000 });
-    await expect(prompt(page)).toHaveAccessibleDescription(/^Your 2 tickets to .+ are booked\./);
+    await expect(prompt(page)).toHaveAccessibleDescription("Tickets sent to a***@example.com.");
     await expect(prompt(page).getByRole("button", { name: "View your tickets" })).toBeVisible();
   });
 
@@ -304,21 +312,21 @@ test.describe("on a 390 phone", () => {
     await mockApi(page, event);
     await page.goto(SUCCESS);
     await expect(page.getByRole("img", { name: `QR code for ticket ${CODE}` })).toBeVisible({ timeout: 30_000 });
-    await expect(prompt(page)).toHaveCount(0);
+    await noPrompt(page);
 
     await page.unrouteAll();
     await mockApi(page, event, { orders: [order(event, { status: "refunded", refundReason: "refunded", tickets: [] })] });
     await page.goto(`/checkout/pay?order=${ORDER_ID}`);
     await stripeReturns(page);
     await expect(page.getByRole("heading", { level: 1, name: "This order has been refunded" })).toBeVisible({ timeout: 30_000 });
-    await expect(prompt(page)).toHaveCount(0);
+    await noPrompt(page);
 
     await page.unrouteAll();
     await mockApi(page, event, { orders: [order(event, { eventListed: false, eventStartsAt: undefined, eventEndsAt: undefined })] });
     await page.goto(`/checkout/pay?order=${ORDER_ID}`);
     await stripeReturns(page);
     await expect(page.getByRole("img", { name: `QR code for ticket ${CODE}` })).toBeVisible({ timeout: 30_000 });
-    await expect(prompt(page)).toHaveCount(0);
+    await noPrompt(page);
   });
 
   test("where the browser can't share a file, the tap saves the image and copies the link", async ({ page, context }) => {
@@ -380,4 +388,69 @@ test("1280 desktop, by keyboard: Download image, Copy event link, the phone's QR
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
   await expect(tickets(page)).toBeFocused();
+});
+
+test.describe("You’re in.", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  async function justPaid(page: Page) {
+    await mockApi(page, publicEvent("neon-static"));
+    await page.goto(`/checkout/pay?order=${ORDER_ID}`);
+    // Held still, so the time it stays is ours to count.
+    await page.clock.install();
+    await stripeReturns(page);
+    await expect(youreIn(page)).toBeVisible({ timeout: 30_000 });
+  }
+  const focused = (page: Page) => page.evaluate(() => document.activeElement?.textContent);
+
+  test("stays about 1.8 seconds, then the share; focus goes from one heading to the next", async ({ page }) => {
+    await justPaid(page);
+    await expect(youreIn(page).getByRole("heading")).toBeFocused();
+    await page.clock.runFor(2_500);
+    await expect(prompt(page)).toBeVisible();
+    expect(await focused(page)).toBe("Share that you’re going.");
+  });
+
+  for (const how of ["a tap", "Enter", "Escape"] as const) {
+    test(`${how} moves on at once, and leaves the share open`, async ({ page }) => {
+      await justPaid(page);
+      if (how === "a tap") await page.touchscreen.tap(195, 700);
+      else await page.keyboard.press(how);
+      await expect(prompt(page)).toBeVisible();
+      expect(await focused(page)).toBe("Share that you’re going.");
+      // The timer it left behind changes nothing.
+      await page.clock.runFor(5_000);
+      await expect(prompt(page)).toBeVisible();
+      await page.keyboard.press("Escape");
+      await noPrompt(page);
+      await expect(tickets(page)).toBeFocused();
+    });
+  }
+
+  test("with reduced motion nothing moves, and it still goes on by itself", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await justPaid(page);
+    expect(await page.evaluate(() => document.querySelector("[data-booked-share]")?.getAnimations({ subtree: true }).length)).toBe(0);
+    await page.clock.runFor(2_500);
+    await expect(prompt(page)).toBeVisible();
+    expect(await page.evaluate(() => document.querySelector("[data-booked-share]")?.getAnimations({ subtree: true }).length)).toBe(0);
+  });
+
+  for (const [kind, imageUrl] of [["with a photo", "/events/street-market.jpg"], ["without one", undefined]] as const) {
+    test(`the story round the card covers none of its words, ${kind}`, async ({ page }) => {
+      await mockApi(page, { ...publicEvent("neon-static"), title: "An Extremely Long Night of Neon Static and Friends, With Every Label in Town", imageUrl });
+      await page.goto(`/checkout/pay?order=${ORDER_ID}`);
+      await stripeReturns(page);
+      await expect(prompt(page).locator("[data-story-frame]")).toBeVisible({ timeout: 30_000 });
+      const clear = await prompt(page).evaluate((dialog) => {
+        const edge = (name: string) => dialog.querySelector(`[data-story-frame-${name}]`)?.getBoundingClientRect();
+        const top = edge("top")?.bottom ?? 0;
+        const bottom = edge("bottom")?.top ?? 0;
+        const words = [...dialog.querySelectorAll("[data-story-preview] div")].filter((el) => el.children.length === 0 && el.textContent?.trim());
+        return { words: words.length, covered: words.filter((el) => el.getBoundingClientRect().top < top || el.getBoundingClientRect().bottom > bottom).map((el) => el.textContent) };
+      });
+      expect(clear.words).toBeGreaterThan(3);
+      expect(clear.covered).toEqual([]);
+    });
+  }
 });
