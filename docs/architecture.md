@@ -806,7 +806,8 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
    refund-pending order, `refundReason`: `oversold` (no tickets were ever
    issued) or `refunded` (paid, then refunded in full; its tickets are void).
    Never the order, event or organiser ids, fee split, Stripe ids, line
-   items or the order's own timestamps. Every response is `private, no-store`, an id that isn't shaped
+   items or any of the order's timestamps but `createdAt` (when it was
+   placed, for a paid order's receipt). Every response is `private, no-store`, an id that isn't shaped
    like one (`ord_` + 32 hex) is a 404 without a query, and a pending order
    reveals only its status. `/checkout/*` pages send `Referrer-Policy:
    no-referrer` and `X-Robots-Tag: noindex, nofollow` (`next.config.ts`).

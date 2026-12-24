@@ -550,7 +550,7 @@ describe("guest order lookup (GET /api/orders/by-session/{orderId})", () => {
     return { event, orderId };
   }
 
-  it("returns only what the confirmation page shows: no ids, fee split, Stripe ids, line items, order timestamps, street address or full email", async () => {
+  it("returns only what the confirmation page shows: no ids, fee split, Stripe ids, line items, order timestamps but when it was placed, street address or full email", async () => {
     const { event, orderId } = await paidOrderId();
     await api.send(stripeWebhook, stripeWebhookRequest(await completedSession(orderId, { customer_details: { email: "mia@example.com" } })));
 
@@ -558,9 +558,15 @@ describe("guest order lookup (GET /api/orders/by-session/{orderId})", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     const codes = await api.db.query<{ code: string }>(`select code from public.tickets where order_id = $1 order by code`, [orderId]);
+    const [{ created_at: createdAt }] = await api.db.query<{ created_at: Date | string }>(
+      `select created_at from public.orders where id = $1`,
+      [orderId],
+    );
     expect(res.body).toEqual({
       status: "paid",
       reference: orderReference(orderId),
+      // The order's own date, for the receipt's "Ordered".
+      createdAt: new Date(createdAt).toISOString(),
       eventTitle: "Neon Static",
       eventSlug: event.slug,
       // The event's public details, for the tickets (8:00 pm – 11:30 pm AEDT), while it's published.
@@ -583,10 +589,6 @@ describe("guest order lookup (GET /api/orders/by-session/{orderId})", () => {
       wallet: { google: false, apple: false },
     });
     const raw = JSON.stringify(res.body);
-    const [{ created_at: createdAt }] = await api.db.query<{ created_at: Date | string }>(
-      `select created_at from public.orders where id = $1`,
-      [orderId],
-    );
     for (const secret of [
       orderId,
       organiser.organiserId,
@@ -595,7 +597,6 @@ describe("guest order lookup (GET /api/orders/by-session/{orderId})", () => {
       "cs_test_1",
       "pi_test_1",
       "71 Johnston St", // the venue's street address
-      new Date(createdAt).toISOString(),
       "applicationFee",
       "lineItems",
     ]) {

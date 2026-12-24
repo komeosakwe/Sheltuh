@@ -211,6 +211,23 @@ describe("the ticket page (GET /api/orders/by-session/{id})", () => {
     ]);
   });
 
+  it("says when the order was placed (createdAt), paid or free, to a guest and signed in alike, listed or not", async () => {
+    const paid = await paidOrder([{ ticketTypeId: "ga", quantity: 1 }]);
+    const guest = await guestFreeOrder(1);
+    const member = await memberFreeOrder(1);
+    // Stored dates, not the clock: 12 Nov 2026 in Melbourne, 11 Nov in UTC.
+    const placed = "2026-11-11T22:41:00.000Z";
+    for (const { orderId } of [paid, guest, member]) {
+      await api.db.query(`update public.orders set created_at = $2 where id = $1`, [orderId, placed]);
+      expect((await page(orderId)).createdAt).toBe(placed);
+    }
+    const { token } = await api.signUp({ email: "someone@example.com" });
+    const signedIn = await api.call(getOrderBySession, { token, params: { sessionId: paid.orderId } });
+    expect(signedIn.body.createdAt).toBe(placed);
+    await api.db.query(`update public.events set status = 'draft' where id = $1`, [event.eventId]);
+    expect(await page(paid.orderId)).toMatchObject({ eventListed: false, createdAt: placed });
+  });
+
   it("shows the event's current details if the organiser changed them after the order", async () => {
     const { orderId } = await paidOrder([{ ticketTypeId: "ga", quantity: 1 }]);
     await api.db.query(
@@ -294,7 +311,7 @@ describe("the ticket page (GET /api/orders/by-session/{id})", () => {
     );
     const body = await page(orderId);
     expect(body).toMatchObject({ status: "refunded", refundReason: "refunded", tickets: [] });
-    for (const key of ["eventListed", "eventStartsAt", "eventEndsAt", "venueName", "suburb"]) expect(body).not.toHaveProperty(key);
+    for (const key of ["createdAt", "eventListed", "eventStartsAt", "eventEndsAt", "venueName", "suburb"]) expect(body).not.toHaveProperty(key);
     expect(JSON.stringify(body)).not.toContain(ticket.ticketCode);
   });
 

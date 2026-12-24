@@ -125,7 +125,7 @@ const pagerButtonClass = "inline-flex min-h-11 min-w-11 items-center justify-cen
  * Ticket details: TICKET ("Second release · 1 of 1"), ORDER, then TOTAL PAID ("A$25.94 incl. fees") under a rule;
  * View event page and Manage order (Send ticket to a friend, Request a refund, and the refund terms), or View receipt
  * (the order's amounts) once sent. The frames' rows whose data the page doesn't get are left out, not shown empty:
- * PURCHASED (the order's date), when a ticket was sent, and a sender's Copy accept link.
+ * when a ticket was sent, and a sender's Copy accept link. PURCHASED (the order's date) is the receipt's "Ordered".
  *
  * An order of several tickets shows one at a time at every width, as the full-screen ticket does: Previous / Next
  * with "Ticket 1 of 2" between (said politely on each change). Printing prints them all.
@@ -480,6 +480,7 @@ export default function MyTicketView({
       <Sheet open={sheet === "receipt"} onClose={() => setSheet((open) => (open === "receipt" ? null : open))} title="Receipt" subtitle={`Order ${order.reference}`}>
         <TicketOrderSummary
           reference={order.reference}
+          orderedAt={order.createdAt}
           ticketsLabel={ticketsLabel}
           amounts={{ subtotalCents: order.subtotalCents, buyerFeeCents: order.buyerFeeCents, supportCents: order.supportCents, totalCents: order.totalCents }}
           notes={
