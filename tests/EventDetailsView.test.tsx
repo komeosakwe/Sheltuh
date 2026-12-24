@@ -666,23 +666,26 @@ describe("EventDetailsView Report this event", () => {
 });
 
 describe("EventDetailsView booking info beside the tickets", () => {
-  // The page: tickets, then About, Who's Going, Location and the refund info (owner, 30 Oct 2026).
+  // The page: Who's Going, then the tickets (owner, 24 Dec 2026), About, Location and the refund info.
   function tickets(container: HTMLElement): HTMLElement {
     return container;
   }
 
-  it("orders the page About, Who's Going, Location, then Refunds, with refunds outside the tickets panel", () => {
+  it("orders the page Who's Going, the tickets, About, Location, then Refunds, with refunds outside the tickets panel", () => {
     const { container } = render(<EventDetailsView event={findEvent("neon-static")} demo />);
     const info = container.querySelector("[data-booking-info]");
     if (!info) throw new Error("no booking info");
-    expect(container.querySelector("#tickets")?.contains(info)).toBe(false);
+    const panel = container.querySelector("#tickets");
+    if (!panel) throw new Error("no tickets");
+    expect(panel.contains(info)).toBe(false);
     const about = screen.getByRole("heading", { name: "About this event" });
     // The panel (the "Who’s going?" card is up under Save and Share).
     const going = screen.getByRole("heading", { name: /^Who.s going$/i });
     const location = screen.getByRole("heading", { name: "Location" });
     const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(follows(about, going)).toBe(true);
-    expect(follows(going, location)).toBe(true);
+    expect(follows(going, panel)).toBe(true);
+    expect(follows(panel, about)).toBe(true);
+    expect(follows(about, location)).toBe(true);
     expect(follows(location, info)).toBe(true);
   });
 

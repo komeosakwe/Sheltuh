@@ -268,11 +268,13 @@ for (const [width, cardWidth] of [
       expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
       expect(Math.round((await card.boundingBox())?.width ?? 0)).toBe(cardWidth);
       await page.goto("/events/here-and-now");
-      await expect(page.locator("[data-whos-going-card]")).toBeVisible({ timeout: 30_000 });
+      // The section, at every width (the small row by the ticket panel is lg's).
+      await expect(page.getByRole("region", { name: "Who's going", exact: true })).toBeVisible({ timeout: 30_000 });
       expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
     });
 
-    test("a ticket holder's I'm going never covers the count", async ({ page }) => {
+    // The row by the ticket panel is lg's.
+    if (width >= 1024) test("a ticket holder's I'm going never covers the count", async ({ page }) => {
       await signedIn(page);
       await mockApi(page, { eligible: true });
       await page.goto("/events/here-and-now");
@@ -289,10 +291,10 @@ for (const [width, cardWidth] of [
   });
 }
 
-test.describe("Who's going? on the event page at 390×844", () => {
-  test.use({ viewport: { width: 390, height: 844 } });
+test.describe("Who's going? on the event page at 1280×900", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
 
-  test("signed in: the count and the faces after the facts (before the tickets), with no View attendees link", async ({ page }) => {
+  test("signed in: the count and the faces after the facts, above the ticket panel, with no View attendees link", async ({ page }) => {
     await signedIn(page);
     await mockApi(page);
     await page.goto("/events/here-and-now");
@@ -309,19 +311,13 @@ test.describe("Who's going? on the event page at 390×844", () => {
     // A face with a visible profile links to it.
     await expect(card.getByRole("link", { name: "Kofi A.’s profile" })).toHaveAttribute("href", "/members/p1");
 
-    // Below lg, Save and Share are on the photo (owner, 27 Nov 2026: Option A) and Hosted by is the title's byline,
-    // above the facts (owner, 27 Nov 2026); this row comes under the facts, 12px under them (the column's gap: no
-    // extra margin since Round 2 Part 2; there's no ticket panel below lg to add one), inside the page's 16px margins.
+    // In the facts' column: under them, above the price and Buy tickets.
     const box = await card.boundingBox();
-    const actions = await page.locator("[data-event-actions]").boundingBox();
-    const organiser = await page.locator("[data-event-organiser]").boundingBox();
     const facts = await page.locator("[data-event-facts]").boundingBox();
-    if (!box || !actions || !organiser || !facts) throw new Error("not laid out");
-    expect(actions.y + actions.height).toBeLessThanOrEqual(organiser.y);
-    expect(facts.y).toBeGreaterThanOrEqual(organiser.y + organiser.height);
-    expect(Math.round(box.y - (facts.y + facts.height))).toBe(12);
-    expect(Math.round(box.x)).toBe(16);
-    expect(Math.round(box.width)).toBe(358);
+    const panelBox = await page.locator("[data-ticket-panel]").boundingBox();
+    if (!box || !facts || !panelBox) throw new Error("not laid out");
+    expect(box.y).toBeGreaterThanOrEqual(facts.y + facts.height);
+    expect(panelBox.y).toBeGreaterThanOrEqual(box.y + box.height);
 
     // Just the faces and the words (owner, 24 Dec 2026): the names are in the panel further down.
     await expect(card.getByText("View attendees")).toHaveCount(0);
@@ -362,3 +358,21 @@ test.describe("Who's going? on the event page at 390×844", () => {
     expect(await empty.locator("[data-going-filler]").first().evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("8px");
   });
 });
+
+// Signed out: the squares fill the section's row below lg only; from lg the count starts at the section's own edge.
+for (const { width, going } of [{ width: 1280, going: 42 }, { width: 390, going: 2 }]) {
+  test(`the section signed out at ${width}px with ${going} going: nothing indented or touching`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockApi(page, { going });
+    await page.goto("/events/here-and-now");
+    const section = page.getByRole("region", { name: "Who's going", exact: true });
+    const button = section.getByRole("link", { name: "Sign in to see who’s going" });
+    await expect(button).toBeVisible({ timeout: 30_000 });
+    const at = await button.boundingBox();
+    const above = width >= 1024 ? section.getByText("42", { exact: true }) : section.locator("[data-going-filler] > *").first();
+    const box = await above.boundingBox();
+    if (!at || !box) throw new Error("not laid out");
+    expect(Math.abs(box.x - at.x)).toBeLessThanOrEqual(1);
+    expect(at.y - (box.y + box.height)).toBeGreaterThanOrEqual(16);
+  });
+}
