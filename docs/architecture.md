@@ -5998,6 +5998,18 @@ link copied. With a mouse: Download image, Copy event link and the QR of
 Tests: `tests/share-prompt.test.ts`, `tests/BookedSharePrompt.test.tsx`,
 `e2e/share-after-buying.spec.ts`.
 
+**In the app** (`mobile/src/fan/checkout/YoureGoing.tsx`, App v8 E5) the same
+two moments follow every booking, with the same times; with a screen reader
+on, "You’re in." waits for Continue. Share to story opens Instagram's story
+composer with the card placed (Meta's "Sharing to Stories", the app's own
+module `mobile/modules/instagram-stories`, `EXPO_PUBLIC_META_APP_ID`: setup in
+`mobile/README.md`, "Sharing to Instagram stories"), else the phone's share
+sheet: always in Expo Go. What reaches Instagram is the public card and the
+Meta app's ID, nothing about the buyer. An event that isn't listed
+(`eventListed` false) has nothing to share: its photo and View tickets. A buyer
+"Show me as going" couldn't show, for want of a profile, can add themselves
+there.
+
 ### Accepted risks (story card)
 
 - **Anyone with an event's link can make its card.** It holds only public

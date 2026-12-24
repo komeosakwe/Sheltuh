@@ -285,7 +285,8 @@ const styles = StyleSheet.create({
   status: { marginTop: space(1) },
   card: { alignSelf: "center", width: CARD.width, height: CARD.height, borderRadius: radius.card, overflow: "hidden", marginTop: space(2) },
   pair: { flexDirection: "row", flexWrap: "wrap", gap: space(2), marginTop: space(2) },
-  half: { flexGrow: 1, flexBasis: 136 },
+  // On the narrowest phones one above the other, so neither label breaks.
+  half: { flexGrow: 1, flexBasis: 144 },
   more: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: space(3), rowGap: space(1), marginTop: space(2) },
   link: { minHeight: 24, flexDirection: "row", alignItems: "center", columnGap: space(1) },
   pressed: { opacity: 0.7 },

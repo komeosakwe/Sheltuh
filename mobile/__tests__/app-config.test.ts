@@ -558,7 +558,7 @@ describe("app.config.ts", () => {
     it("iOS may ask whether Instagram's story composer is there, and nothing else; Android the same, in the module's manifest", () => {
       expect(configFor({}).ios?.infoPlist).toEqual({ LSApplicationQueriesSchemes: ["instagram-stories"] });
       const manifest = readFileSync(path.join(__dirname, "../modules/instagram-stories/android/src/main/AndroidManifest.xml"), "utf8");
-      expect(manifest.match(/<action android:name="[^"]+"/g)).toEqual(['<action android:name="com.instagram.share.ADD_TO_STORY"']);
+      expect(manifest.match(/<(?:package|action) android:name="[^"]+"/g)).toEqual(['<package android:name="com.instagram.android"']);
       expect(manifest).not.toMatch(/uses-permission|QUERY_ALL_PACKAGES/);
     });
 

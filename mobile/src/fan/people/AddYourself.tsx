@@ -123,18 +123,18 @@ export function AddYourself({ ticketName, onAdd }: { ticketName: string | undefi
           </AppText>
         ) : null}
       </View>
-      {failure.message ? (
-        <AppText variant="fBodyS" tone="danger">
-          {failure.message}
-        </AppText>
-      ) : null}
-      <Button variant="signal" label={SHOW_ME_AS_GOING} busy={busy} busyLabel={ADDING_YOU} onPress={() => void submit()} />
       <View>
         <AppText variant="fBodyS" tone="muted">
           {ADD_CONSENT}
         </AppText>
         <TextLink label="How we handle your information" hint="Opens our privacy policy" onPress={() => openSitePage(siteUrl("/privacy#whos-going"))} />
       </View>
+      {failure.message ? (
+        <AppText variant="fBodyS" tone="danger">
+          {failure.message}
+        </AppText>
+      ) : null}
+      <Button variant="signal" label={SHOW_ME_AS_GOING} busy={busy} busyLabel={ADDING_YOU} onPress={() => void submit()} />
     </View>
   );
 }

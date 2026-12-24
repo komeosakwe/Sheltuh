@@ -12,7 +12,8 @@ keep-awake, NetInfo, image, web-browser, clipboard, and react-native-maps for Sc
 `node_modules/expo/bundledNativeModules.json`), so it still runs in Expo Go on an iPhone; `expo-dev-client` is
 only for the development build (see Builds). The exceptions are the two sign-in libraries (see Continue with Apple
 and Google), which only a development or store build has. Don't add another library with its own native code without
-changing that plan first.
+changing that plan first. The app's own small native module, `modules/instagram-stories` (see Sharing to Instagram
+stories), isn't in Expo Go either; without it the app shares through the phone's share sheet.
 
 Fonts: Instrument Sans and IBM Plex Mono (both OFL, credited in the app), and the owner's licensed Bootzy TM for App
 v8's display styles (commercial: see `assets/fonts/BOOTZY.md`).
@@ -85,6 +86,28 @@ ever in the repo.
 3. Add it to EAS as `GOOGLE_MAPS_ANDROID_API_KEY` in the `production` and `preview` environments, with **sensitive**
    visibility. Not "secret": `eas build` also reads the config on your computer, which can't see a secret value.
 
+### Sharing to Instagram stories
+
+After buying, **Share to story** opens Instagram's story composer with the event's card already placed: Meta's
+"Sharing to Stories", through our own module (`modules/instagram-stories`: the pasteboard and `instagram-stories://` on
+iOS, the `ADD_TO_STORY` intent on Android). Instagram needs to know which Meta app is sharing, so it takes a Meta app's
+ID. That ID is public; the app's **secret** is never needed here, so never add it anywhere.
+
+1. At developers.facebook.com, register as a developer and make an app (My Apps, Create app). No Facebook Login or
+   other product is needed.
+2. In App settings, Basic: add the platforms. iOS: bundle ID `au.com.sheltuh.app`. Android: package
+   `au.com.sheltuh.app`. To test on a development build, add `au.com.sheltuh.app.dev` the same way, or make a second
+   Meta app for it. Fill in the privacy policy address the page asks for, then switch the app from Development to Live.
+3. Copy the **App ID** (digits, top of the page) into EAS as `EXPO_PUBLIC_META_APP_ID`, plain text visibility, in the
+   `development`, `preview` and `production` environments.
+4. Make a new build. A native module is part of the build: an update to the JavaScript alone can't add it.
+
+Without the ID, the module (Expo Go, an older build) or Instagram on the phone, Share to story opens the share sheet as
+before: the card on iOS, the event's link on Android. Copy event link is its own button, because on iOS the card travels
+on the clipboard, which a link would replace. `app.config.ts` adds `instagram-stories` to `LSApplicationQueriesSchemes`
+and refuses a store or preview build whose ID isn't digits; the module's own manifest declares Instagram's package for
+Android 11 and later.
+
 Version numbers are remote and auto-incremented by EAS (`appVersionSource: remote`), and EAS manages the signing
 credentials. The Google Play service-account key for `eas submit` goes into EAS with `eas credentials`, never into
 git (`.gitignore` covers the usual download names): keep no credentials in the repo.
@@ -136,7 +159,9 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
   in-memory copy an event page shows at once), `filters.ts` (When, Price and Scene: what the API filters and what
   the phone checks), `useEventFeed`, `useEvent`, `checkout-link.ts` (where Get tickets goes, with a tracking
   link's `?ref=`), and the components: `EventCard`, `EventRow`, `SceneFilters`, `DayStrip`, `BuyBar`,
-  `EventImage`, `CategoryTag`. `member/`: a signed-in fan's saved events and followed hosts (`MemberProvider`,
+  `EventImage`, `CategoryTag`, `EventExtraPhotos` (the page's More photos). `checkout/`: the checkout, a promo code
+  (`usePromoCode.ts`: checked with the server, which prices the order again), and what follows it (`YoureGoing`: "You’re
+  in.", then the story card in `StoryFrame`; `done-share.ts`). `member/`: a signed-in fan's saved events and followed hosts (`MemberProvider`,
   `useMember`, the sign-in prompt), and Saved's hosts. `account/`: the settings pages (Edit profile's photo and cover: `pick-image.ts` opens the system's
   picker, crops and shrinks a JPEG copy, and never keeps it); `people/`: the who's going list, profiles, block, and
   reporting a person or an event; `tickets/`: My tickets, and sending one. Prices come only from the web's `lib/pricing` and `lib/fees` (through
@@ -168,8 +193,13 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
 
 The event page reads the going count and records a view (once per event per run) and an external ticket tap, all
 without a token. Share sends the public page link without `?ref`. Links in hosts' text open in the in-app browser,
-https only. The location sheet copies the address with expo-clipboard. Host pages live at
+https only, and so do our own pages (`src/ui/legal.ts` `openSitePage`: privacy, terms, refunds, help); only an address
+the browser can't open goes to the phone's own. The location sheet copies the address with expo-clipboard. Host pages live at
 `(fan)/organisers/[organiserId]`.
+
+Who's going: someone going without a who's going profile gets **Add yourself** in place (`people/AddYourself.tsx`, on the
+event page and after buying), starting from the name on their ticket (`ticketName` in `GET /events/{id}/going/me`). "I'm
+18 or older" is never ticked for them, and nothing is shown until they press it.
 
 Search: suggestions after a 300 ms pause from 2 characters; recent searches are stored only on the phone, in the
 cache directory, and a sign-out on purpose (Me's or the door's) clears them.
