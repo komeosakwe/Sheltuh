@@ -2968,7 +2968,10 @@ export interface CheckoutBuyerDetails {
  * doesn't make cheaper. 400 `fieldErrors.promoCode` if it isn't a string; 409
  * `promo_code_invalid` with `fieldErrors.promoCode` if it can't be used for
  * this basket, always the same answer (PROMO_CODE_INVALID, lib/promo-codes.ts);
- * 429 `client_rate_limited` after too many tries. It is part of the basket for
+ * 409 `promo_code_busy` with `fieldErrors.promoCode` while this connection's
+ * unpaid checkouts hold their share of a limited code's uses (the code is
+ * good: keep it, and try again in a few minutes); 429 `client_rate_limited`
+ * after too many wrong codes. It is part of the basket for
  * Idempotency-Key purposes: a replay with another code is a 422
  * `idempotency_key_reused`.
  */
@@ -2987,7 +2990,8 @@ export interface PromoCodeLookupInput {
  * checks the code again. 400 `fieldErrors.promoCode` without a code; 404 the
  * event isn't on sale; 409 it has ended or sells elsewhere; 409
  * `promo_code_invalid` with `fieldErrors.promoCode`, the same answer for every
- * code that can't be used; 429 `client_rate_limited` with Retry-After.
+ * code that can't be used; 429 `client_rate_limited` with Retry-After after too
+ * many of those.
  */
 export interface PromoCodeLookup {
   /** As stored: upper case. */
@@ -3008,7 +3012,11 @@ export interface PromoCode {
   promoCodeId: string;
   /** 3 to 20 letters and digits, upper case, unique per event. */
   code: string;
-  /** Exactly one of these is set. Off each ticket (each group, for a group ticket). */
+  /**
+   * Exactly one of these is set. Off each ticket (each group, for a group
+   * ticket). Only 100% off makes a ticket free: anything else, a dollar amount
+   * above the price included, stops at A$1.00 a ticket.
+   */
   percentOff: number | null;
   amountOffCents: number | null;
   /** The ticket types it's for; null for every paid ticket. */
@@ -3774,6 +3782,10 @@ export interface CheckoutSeatsInput {
  * - `auth_unavailable` (503, free only): the sign-in sent couldn't be checked; retry with the same key.
  * - `promo_code_invalid` (409, with `fieldErrors.promoCode`): the promo code can't be used for this basket
  *   (CheckoutPromoInput). Nothing was created: take the code off, show the new total and start a new checkout.
+ * - `promo_code_busy` (409, with `fieldErrors.promoCode`): this connection's unpaid checkouts hold their share of
+ *   the code's uses. Nothing was created: the code is good, so keep it and try again in a few minutes. Also from
+ *   POST /api/orders/confirm (409, no fieldErrors), while the code of a guest's free booking has no use left:
+ *   nothing was issued, and the same link can be tried again.
  */
 export type CheckoutErrorCode =
   | "checkout_in_progress"
@@ -3786,7 +3798,8 @@ export type CheckoutErrorCode =
   | "rate_limited"
   | "payment_provider_unavailable"
   | "auth_unavailable"
-  | "promo_code_invalid";
+  | "promo_code_invalid"
+  | "promo_code_busy";
 
 export interface SeatErrorDetails {
   /** A seat code, or (seated paid checkout) one of the attempt's own CheckoutErrorCode values. */

@@ -40,12 +40,11 @@ export interface PromoDiscount {
 /**
  * What one ticket costs with the code, before the booking fee, or null when
  * the code doesn't make it cheaper (it then isn't covered).
- * - A percentage is worked out as a discount rounded half up to the cent; a
- *   dollar amount never takes a price below zero.
- * - A result between 1 and 99 cents becomes A$1.00, the least a paid ticket
- *   can cost (lib/fees.ts). Exactly zero is a free ticket.
- * - A group ticket (`admits` above 1) can't be free, so a code that would
- *   make it free doesn't cover it.
+ * - Only 100% off makes a ticket free. A group ticket (`admits` above 1) can't
+ *   be free, so 100% off doesn't cover it.
+ * - Anything else stops at A$1.00, the least a paid ticket can cost
+ *   (lib/fees.ts), a dollar amount above the ticket's price included.
+ * - A percentage is worked out as a discount rounded half up to the cent.
  */
 export function promoPriceCents(
   ticket: { priceCents: number; admits?: number },
@@ -53,11 +52,10 @@ export function promoPriceCents(
 ): number | null {
   const full = ticket.priceCents;
   if (full <= 0) return null;
+  if (discount.percentOff === 100) return (ticket.admits ?? 1) > 1 ? null : 0;
   const off =
     discount.percentOff !== null ? Math.round((full * discount.percentOff) / 100) : (discount.amountOffCents ?? 0);
   if (off <= 0) return null;
-  const reduced = Math.max(0, full - off);
-  if (reduced === 0) return (ticket.admits ?? 1) > 1 ? null : 0;
-  const price = Math.max(MIN_PAID_TICKET_CENTS, reduced);
+  const price = Math.max(MIN_PAID_TICKET_CENTS, full - off);
   return price < full ? price : null;
 }

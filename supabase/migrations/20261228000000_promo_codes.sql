@@ -25,15 +25,25 @@
 --     waited. Orders using one code are therefore decided one at a time.
 --   * Trigger orders_promo_code: every new order with a code, whichever path
 --     makes it, is refused (check_violation, constraint orders_promo_code)
---     unless its code is this event's and active. Orders without one never
---     run it. Lock order: the event (orders_not_ended, which fires first),
---     the code, then ticket types and seats, as everywhere else.
+--     unless its code is this event's and active, and each ticket the code
+--     covers costs at least A$1.00, or nothing with a 100% code. One with
+--     something to pay is also refused (constraint orders_promo_code_client)
+--     while the same client's unpaid orders hold half of a limited code's
+--     uses (at least 1). The client is its checkout attempt's client_key,
+--     written before the order; without one (no client IP) there's no such
+--     limit. Orders without a code never run it. Lock order: the event
+--     (orders_not_ended, which fires first), the code, then ticket types and
+--     seats, as everywhere else.
+--   * Index checkout_attempts_order_idx: finding an order's attempt, for the
+--     client's share above.
 --   * private.create_promo_code: makes a code, within the event's limit.
 --   * private.confirm_free_order: as in 20261103000100, with two changes. A
 --     ticket that is free only because of a code is still free while its full
 --     price is the one the order was made at; and the code is checked again
 --     ('promo_code_unavailable', the order marked failed), with its last day
---     judged at the time of booking. Any later redefinition must keep both.
+--     judged at the time of booking. A code with no use left may get one
+--     back, so that changes nothing ('promo_code_used_up') and the link still
+--     works. Any later redefinition must keep both.
 --
 -- A payment is never refused over a code: private.fulfil_order doesn't look
 -- at it.
@@ -43,15 +53,23 @@
 -- no policies and no grants.
 --
 -- Additive: no existing row changes, and the app before this works with it,
--- as the new app does without it. public.orders is locked for moments while
--- the column and its index are added. Reversible: drop the trigger, the new
--- functions, orders.promo_code_id and the table, and restore
+-- as the new app does without it. One transaction: checkouts wait for the
+-- moment it takes, so run it at a quiet time. It waits at most 3 seconds for
+-- each lock; after "lock timeout" nothing has changed, and it can be run
+-- again as it is. Reversible: drop the trigger, the new functions,
+-- checkout_attempts_order_idx, orders.promo_code_id and the table, and restore
 -- private.confirm_free_order from 20261103000100; orders already made keep
 -- their prices, but which code they used is then only in their lines.
+
+begin;
+set local lock_timeout = '3s';
 
 -- ---------------------------------------------------------------------------
 -- The codes, and the order that used one
 -- ---------------------------------------------------------------------------
+
+-- First: a checkout takes its attempt before its order, so the two are locked here in that order too.
+create index checkout_attempts_order_idx on private.checkout_attempts (order_id);
 
 create table private.event_promo_codes (
   id uuid primary key default gen_random_uuid(),
@@ -140,8 +158,13 @@ set search_path = ''
 as $$
 declare
   v_ids uuid[];
+  v_lowest integer;
+  v_percent integer;
+  v_max_uses integer;
+  v_client text;
 begin
-  select array_agg(distinct (li.value -> 'promo' ->> 'codeId')::uuid) into v_ids
+  select array_agg(distinct (li.value -> 'promo' ->> 'codeId')::uuid), min(coalesce((li.value ->> 'unitPriceCents')::integer, 0))
+    into v_ids, v_lowest
     from jsonb_array_elements(new.line_items) li
    where li.value ? 'promo';
   -- One code per order.
@@ -149,6 +172,24 @@ begin
      or private.lock_promo_code(v_ids[1], new.event_id, new.id, now()) is distinct from 'active' then
     raise exception 'This promo code can''t be used.'
       using errcode = 'check_violation', constraint = 'orders_promo_code';
+  end if;
+  select c.percent_off, c.max_uses into v_percent, v_max_uses from private.event_promo_codes c where c.id = v_ids[1];
+  -- Only 100% off makes a ticket free (promoPriceCents, lib/promo-codes.ts).
+  if v_lowest < 100 and not (v_lowest = 0 and v_percent is not distinct from 100) then
+    raise exception 'This promo code can''t take a ticket below A$1.00.'
+      using errcode = 'check_violation', constraint = 'orders_promo_code_price';
+  end if;
+  -- One client's unpaid orders can't hold more than half a limited code's uses. Counted under the code's lock.
+  if v_max_uses is not null and new.status = 'pending' and new.total_cents > 0 then
+    select a.client_key into v_client from private.checkout_attempts a where a.order_id = new.id;
+    if v_client is not null and (
+      select count(*) from public.orders o
+       where o.promo_code_id = v_ids[1] and o.status = 'pending' and o.total_cents > 0
+         and exists (select 1 from private.checkout_attempts a where a.order_id = o.id and a.client_key = v_client)
+    ) >= greatest(1, v_max_uses / 2) then
+      raise exception 'This client''s unpaid orders hold their share of this promo code.'
+        using errcode = 'check_violation', constraint = 'orders_promo_code_client';
+    end if;
   end if;
   new.promo_code_id := v_ids[1];
   return new;
@@ -213,7 +254,8 @@ $$;
 -- changes (above). Returns (result, confirmed_order_id): 'confirmed',
 -- 'already_confirmed', 'expired_confirmed', 'not_found', 'expired',
 -- 'unavailable', 'ended', 'person_event_limit', 'no_longer_free',
--- 'promo_code_unavailable', 'seats_taken' or 'sold_out'.
+-- 'promo_code_unavailable', 'promo_code_used_up' (the order left as it was),
+-- 'seats_taken' or 'sold_out'.
 create or replace function private.confirm_free_order(
   p_token_hash text, p_tickets jsonb, p_person_limit integer,
   out result text, out confirmed_order_id text)
@@ -224,6 +266,7 @@ declare
   v_pre record;
   v_order public.orders;
   v_ends_at timestamptz;
+  v_code_state text;
 begin
   select o.event_id, o.seat_ids into v_pre from public.orders o where o.confirmation_token_hash = p_token_hash;
   if found and v_pre.seat_ids is not null then
@@ -283,12 +326,18 @@ begin
     return;
   end if;
   -- Its last day is judged when it was booked: the link is good for a day after. A use is only taken now.
-  if v_order.promo_code_id is not null
-     and private.lock_promo_code(v_order.promo_code_id, v_order.event_id, v_order.id, v_order.created_at)
-           is distinct from 'active' then
-    update public.orders set status = 'failed' where id = v_order.id;
-    result := 'promo_code_unavailable';
-    return;
+  if v_order.promo_code_id is not null then
+    v_code_state := private.lock_promo_code(v_order.promo_code_id, v_order.event_id, v_order.id, v_order.created_at);
+    -- An unpaid checkout may give a use back: the link can be tried again.
+    if v_code_state = 'used_up' then
+      result := 'promo_code_used_up';
+      return;
+    end if;
+    if v_code_state is distinct from 'active' then
+      update public.orders set status = 'failed' where id = v_order.id;
+      result := 'promo_code_unavailable';
+      return;
+    end if;
   end if;
 
   if private.fulfil_order(v_order.id, null, null, p_tickets) is distinct from 'paid' then
@@ -315,3 +364,5 @@ revoke all on function private.orders_promo_code() from public, anon, authentica
 revoke all on function private.create_promo_code(uuid, uuid, text, integer, integer, text[], integer, date, integer)
   from public, anon, authenticated;
 revoke all on function private.confirm_free_order(text, jsonb, integer) from public, anon, authenticated;
+
+commit;

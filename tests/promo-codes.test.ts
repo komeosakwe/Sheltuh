@@ -12,9 +12,11 @@ describe("promoPriceCents", () => {
     ["a half cent of discount rounds up", 1025, percent(10), 922],
     ["62 cents becomes A$1.00", 125, percent(50), 100],
     ["A$0.50 left becomes A$1.00", 500, dollars(450), 100],
-    ["the whole price off is free", 500, dollars(500), 0],
-    ["more than the price off is free, never negative", 500, dollars(900), 0],
+    ["the whole price off in dollars is A$1.00, never free", 500, dollars(500), 100],
+    ["more than the price off is A$1.00", 500, dollars(900), 100],
+    ["99% off a cheap ticket is A$1.00", 500, percent(99), 100],
     ["100% off is free", 2400, percent(100), 0],
+    ["100% off an A$1.00 ticket is free", 100, percent(100), 0],
   ])("%s", (_name, priceCents, discount, expected) => {
     expect(promoPriceCents({ priceCents }, discount)).toBe(expected);
   });
@@ -22,25 +24,26 @@ describe("promoPriceCents", () => {
   it("doesn't cover a ticket it can't make cheaper", () => {
     expect(promoPriceCents({ priceCents: 100 }, percent(50))).toBeNull();
     expect(promoPriceCents({ priceCents: 100 }, dollars(1))).toBeNull();
+    expect(promoPriceCents({ priceCents: 100 }, dollars(100))).toBeNull();
     expect(promoPriceCents({ priceCents: 0 }, percent(100))).toBeNull();
     expect(promoPriceCents({ priceCents: 2400 }, { percentOff: null, amountOffCents: null })).toBeNull();
   });
 
   it("never makes a group ticket free", () => {
     expect(promoPriceCents({ priceCents: 8000, admits: 4 }, percent(100))).toBeNull();
-    expect(promoPriceCents({ priceCents: 8000, admits: 4 }, dollars(8000))).toBeNull();
+    expect(promoPriceCents({ priceCents: 8000, admits: 4 }, dollars(8000))).toBe(100);
     expect(promoPriceCents({ priceCents: 8000, admits: 4 }, percent(25))).toBe(6000);
     expect(promoPriceCents({ priceCents: 8000, admits: 4 }, dollars(7990))).toBe(100);
     expect(promoPriceCents({ priceCents: 8000, admits: 1 }, percent(100))).toBe(0);
   });
 
-  it("always gives a whole price that is free or at least A$1.00, and below the full price", () => {
+  it("always gives a whole price below the full one: free with 100% off only, otherwise at least A$1.00", () => {
     const wrong: unknown[] = [];
     const check = (priceCents: number, discount: ReturnType<typeof percent> | ReturnType<typeof dollars>) => {
       for (const admits of [1, 4]) {
         const price = promoPriceCents({ priceCents, admits }, discount);
         if (price === null) continue;
-        const ok = Number.isInteger(price) && price < priceCents && (price >= 100 || (price === 0 && admits === 1));
+        const ok = Number.isInteger(price) && price < priceCents && (price >= 100 || (price === 0 && admits === 1 && discount.percentOff === 100));
         if (!ok) wrong.push({ priceCents, admits, discount, price });
       }
     };

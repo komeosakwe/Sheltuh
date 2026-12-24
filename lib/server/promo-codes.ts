@@ -1,7 +1,8 @@
 import type { TicketTypeInput } from "@/lib/api/types";
 import { normalisePromoCode, PROMO_CODE_INVALID, promoPriceCents, type PromoDiscount } from "@/lib/promo-codes";
 import { admitsOf } from "@/lib/ticket-groups";
-import { type KeyedLimit, rateLimitSecret, takeClientLimit } from "./client-limits";
+import { clientIp, clientKey } from "./client-key";
+import { giveBackOneHit, type KeyedLimit, rateLimitSecret, takeClientLimit } from "./client-limits";
 import { PG_UNDEFINED_COLUMN, PG_UNDEFINED_FUNCTION, PG_UNDEFINED_TABLE, pgErrorCode, type Db } from "./db";
 import type { Deps } from "./deps";
 import { HttpError, tooManyRequests, windowSeconds } from "./http";
@@ -15,24 +16,65 @@ import { fail } from "./validation";
  */
 
 /**
- * Tries of a code per client (its keyed IP address), lookups and checkouts
- * together, right or wrong alike: what bounds guessing. Fails open, logged,
- * without a client IP or the secret, as the checkout's other limits.
+ * Wrong tries of a code per client (its keyed IP address), lookups and
+ * checkouts together: what bounds guessing. Every try takes a hit before the
+ * code is looked at, so tries at once can't get past it, and a code that can
+ * be used gives its own hit back, so buyers sharing one address don't use the
+ * limit up. Fails open, logged, without a client IP or the secret, as the
+ * checkout's other limits.
  */
 export const PROMO_CODE_LIMIT = { bucket: "promo_codes", hits: 60, window: "10 minutes" } as const satisfies KeyedLimit;
 
 const TOO_MANY_TRIES = "Too many tries. Wait a few minutes, then try again.";
 
-/** One try of a code: 429 `client_rate_limited` over PROMO_CODE_LIMIT. */
-export async function takePromoCodeTry(req: Request, deps: Deps): Promise<void> {
+/**
+ * One try of a code: 429 `client_rate_limited` over PROMO_CODE_LIMIT. Returns
+ * what to call once the code turns out to be usable, to give this try back.
+ */
+export async function takePromoCodeTry(req: Request, deps: Deps): Promise<() => Promise<void>> {
   const secret = rateLimitSecret(deps, "the promo code limit was skipped");
-  if (await takeClientLimit(req, deps, secret, PROMO_CODE_LIMIT, "A promo code")) return;
+  if (await takeClientLimit(req, deps, secret, PROMO_CODE_LIMIT, "A promo code")) {
+    const ip = clientIp(req);
+    return async () => {
+      if (!secret || !ip) return;
+      try {
+        await giveBackOneHit(deps.db, clientKey(ip, secret), PROMO_CODE_LIMIT);
+      } catch (err) {
+        // The buyer's code is good: not worth failing them for. The hit goes with its window.
+        console.error(`A promo code try couldn't be given back (${pgErrorCode(err) ?? "unknown"}).`);
+      }
+    };
+  }
   throw tooManyRequests(TOO_MANY_TRIES, windowSeconds(PROMO_CODE_LIMIT.window), undefined, { code: "client_rate_limited" });
 }
 
 /** The one answer for every code that can't be used, so it never says whether a code exists. */
 export function promoCodeInvalid(): HttpError {
   return new HttpError(409, PROMO_CODE_INVALID, { promoCode: PROMO_CODE_INVALID }, { code: "promo_code_invalid" });
+}
+
+/** The code of the two refusals that a wait can lift: the code itself is good. */
+const PROMO_CODE_BUSY_CODE = "promo_code_busy";
+
+/**
+ * This client's unpaid checkouts already hold as many of a limited code's
+ * uses as one client can (the orders_promo_code trigger): they come back as
+ * those are paid, cancelled or closed.
+ */
+export function promoCodeBusy(): HttpError {
+  const message =
+    "Too many unpaid checkouts from this connection are using this code. Finish one, or try again in a few minutes.";
+  return new HttpError(409, message, { promoCode: message }, { code: PROMO_CODE_BUSY_CODE });
+}
+
+/** A guest's link while its code has no use left: the booking is kept, as a use may come back. */
+export function promoCodeBusyAtConfirm(): HttpError {
+  return new HttpError(
+    409,
+    "This promo code has no uses left right now, so nothing was booked. One may come back: try this link again in a few minutes.",
+    undefined,
+    { code: PROMO_CODE_BUSY_CODE },
+  );
 }
 
 /**

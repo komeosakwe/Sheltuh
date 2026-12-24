@@ -39,6 +39,7 @@ import {
   applyPromoCode,
   findPromoCode,
   parseCheckoutPromoCode,
+  promoCodeBusy,
   promoCodeInvalid,
   promoCodeOf,
   takePromoCodeTry,
@@ -966,7 +967,9 @@ export const EXTERNAL_CHECKOUT_REFUSED = "Tickets for this event are sold on ano
  * ticket type was locked since (409 `code: "ticket_locked"`), or
  * orders_promo_code because the promo code was turned off, or its last use
  * taken, since (409 `code: "promo_code_invalid"`). The same 409s as
- * the early checks. Anything else is rethrown.
+ * the early checks. orders_promo_code_client has no early check: this
+ * client's unpaid checkouts hold their share of the code's uses (409
+ * `code: "promo_code_busy"`). Anything else is rethrown.
  */
 async function refuseIfClosed<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -981,6 +984,7 @@ async function refuseIfClosed<T>(work: () => Promise<T>): Promise<T> {
         throw new HttpError(409, TICKET_NOT_ON_SALE, undefined, { code: TICKET_LOCKED_CODE });
       }
       if (constraint === "orders_promo_code") throw promoCodeInvalid();
+      if (constraint === "orders_promo_code_client") throw promoCodeBusy();
     }
     throw err;
   }
@@ -1113,8 +1117,10 @@ const PAYMENT_BUSY = "This checkout has been loaded a lot in the last minute. Wa
  * code that makes the order free takes the free path. Looked at only once a
  * repeat of the request has been answered, so a replay never depends on the
  * code still working. 409 `promo_code_invalid`, one answer for every code
- * that can't be used; 429 over PROMO_CODE_LIMIT. The orders_promo_code
- * trigger makes the binding check, when the order is made.
+ * that can't be used; 409 `promo_code_busy` while this client's unpaid
+ * checkouts hold their share of a limited code; 429 over PROMO_CODE_LIMIT.
+ * The orders_promo_code trigger makes the binding checks, when the order is
+ * made.
  *
  * Optional `buyerName` (CheckoutBuyerDetails in lib/api/types.ts; paid, free,
  * general admission and seated alike): cleaned by parseBuyerName (400
@@ -1179,7 +1185,7 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
   if (settled) return settled;
 
   if (promoCode) {
-    await takePromoCodeTry(req, deps);
+    const giveBackTry = await takePromoCodeTry(req, deps);
     // A retry's own earlier order may hold the code's last use: not counted against it.
     const promo = await findPromoCode(db, event.eventId, promoCode, peeked?.order_id ?? null);
     const discounted = promo && applyPromoCode(event, lineItems, promo);
@@ -1190,6 +1196,7 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
       if (answer) return answer;
       throw promoCodeInvalid();
     }
+    await giveBackTry();
     lineItems = discounted;
     totals = orderTotals(lineItems);
     isFree = totals.totalCents === 0;

@@ -45,7 +45,7 @@ const MAX_BODY_BYTES = 8_192;
  * in a URL, and so never in request logs. Reserves nothing; the checkout
  * checks and prices it again. 400 without a code; 404 / 409 as the checkout
  * for an event that isn't on sale; 409 `promo_code_invalid`, one answer for
- * every code that can't be used; 429 (PROMO_CODE_LIMIT).
+ * every code that can't be used; 429 after too many of those (PROMO_CODE_LIMIT).
  */
 export const lookUpPromoCode: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   const event = await findEventById(deps.db, eventId, { log: false });
@@ -55,7 +55,7 @@ export const lookUpPromoCode: Handler<{ eventId: string }> = async (req, { event
   const { code } = await readJson(req, MAX_BODY_BYTES);
   if (typeof code !== "string" || !code.trim()) fail({ promoCode: "Enter a code." });
 
-  await takePromoCodeTry(req, deps);
+  const giveBackTry = await takePromoCodeTry(req, deps);
   const promo = await findPromoCode(deps.db, event.eventId, code);
   const prices = promo
     ? event.ticketTypes.flatMap((ticketType) => {
@@ -64,6 +64,7 @@ export const lookUpPromoCode: Handler<{ eventId: string }> = async (req, { event
       })
     : [];
   if (!promo || prices.length === 0) throw promoCodeInvalid();
+  await giveBackTry();
   return okPrivate({ code: promo.code, prices } satisfies PromoCodeLookup);
 };
 
@@ -196,9 +197,10 @@ function parseNewCode(body: Record<string, unknown>, event: EventRecord) {
 
   const discount = { percentOff: percentOff as number | null, amountOffCents: amountOffCents as number | null, ticketTypeIds };
   if (Object.keys(errors).length === 0 && paid.every((t) => promoTicketPrice(t, discount) === null)) {
-    errors[percentOff !== null ? "percentOff" : "amountOffCents"] = paid.some((t) => (t.admits ?? 1) > 1)
-      ? "This doesn't make any of these tickets cheaper. A ticket can't go below A$1.00, and a group ticket can't be free."
-      : "This doesn't make any of these tickets cheaper. A ticket can't go below A$1.00.";
+    errors[percentOff !== null ? "percentOff" : "amountOffCents"] =
+      percentOff === 100
+        ? "A group ticket can't be made free."
+        : "This doesn't make any of these tickets cheaper. Only a 100% code can take a ticket below A$1.00.";
   }
   if (code === null || Object.keys(errors).length > 0) fail(errors);
   return { code, ...discount, maxUses, endsOn };

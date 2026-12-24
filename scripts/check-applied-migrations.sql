@@ -378,7 +378,8 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from col where attrelid = to_regclass('public.orders') and attname = 'promo_code_id')
       and to_regclass('public.orders_promo_code_idx') is not null
       and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.orders') and tgname = 'orders_promo_code')
+      and to_regclass('private.checkout_attempts_order_idx') is not null
       and exists (select 1 from fn where proname = 'create_promo_code')
-      and exists (select 1 from fn where proname = 'confirm_free_order' and prosrc like '%promo_code_unavailable%'))
+      and exists (select 1 from fn where proname = 'confirm_free_order' and prosrc like '%promo_code_used_up%'))
   ) as m(version, file, applied)
  order by version;
