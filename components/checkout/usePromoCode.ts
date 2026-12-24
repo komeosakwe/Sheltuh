@@ -78,7 +78,7 @@ export interface PromoCodeBox {
 }
 
 /** What a failed check says: the server's own words when the event itself can't be booked (ended, not on sale). */
-function lookupProblem(err: unknown): string {
+export function lookupProblem(err: unknown): string {
   if (!(err instanceof ApiError)) return PROMO_TEXT.failed;
   if (err.status === 400) return PROMO_TEXT.empty;
   if (err.status === 429) return PROMO_TEXT.tooMany;
