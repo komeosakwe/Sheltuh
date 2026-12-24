@@ -1,5 +1,6 @@
 import type {
   AnalyticsDay,
+  AnalyticsEventSummary,
   AnalyticsOverview,
   AnalyticsOverviewEvent,
   AnalyticsTotals,
@@ -61,7 +62,7 @@ const paidInRange = (from: string, to: string) => `o.status = 'paid'
   and o.created_at < ((${to}::date + 1)::timestamp at time zone '${TZ}')`;
 
 /** SQL: tickets in order `o`, counted in people (a group ticket's line is its quantity x the people it admits; money is per ticket). */
-const TICKETS = `(select coalesce(sum((li ->> 'quantity')::int * coalesce((li ->> 'admits')::int, 1)), 0) from jsonb_array_elements(o.line_items) li)`;
+export const TICKETS = `(select coalesce(sum((li ->> 'quantity')::int * coalesce((li ->> 'admits')::int, 1)), 0) from jsonb_array_elements(o.line_items) li)`;
 
 /**
  * SQL: `cents` (an integer expression over order `o`) less its share of a
@@ -283,6 +284,24 @@ function periodTotals(p: EventPeriod, range: DateRange, since: string | null): A
   return totals(p.ordersTotal, p.viewsTotal, viewsComplete(range, since), p.capDays.size > 0);
 }
 
+/** The event itself, as every report on one heads it. */
+export function eventSummary(event: EventRecord): AnalyticsEventSummary {
+  return {
+    eventId: event.eventId,
+    title: event.title,
+    slug: event.slug,
+    status: event.status,
+    startsAt: event.startsAt,
+    endsAt: event.endsAt,
+    timeZone: event.timeZone ?? PLATFORM_TIME_ZONE,
+    state: event.state ?? "VIC",
+    venueName: event.venueName,
+    // An approval in its log (EVER_APPROVED_COLUMN, lib/server/records.ts), however long the log is.
+    everPublished: event.ticketingLocked === true,
+    ticketingMode: event.ticketingMode ?? "sheltuh",
+  };
+}
+
 async function buildEventAnalytics(db: Db, event: EventRecord, qs: URLSearchParams): Promise<EventAnalytics> {
   const today = melbourneDateOf();
   const { range, compare } = parseAnalyticsQuery(qs, { from: melbourneDateOf(event.createdAt), today });
@@ -307,20 +326,7 @@ async function buildEventAnalytics(db: Db, event: EventRecord, qs: URLSearchPara
   const bySource: SourceViews[] = VIEW_SOURCES.map((source) => ({ source, views: period.viewsBySource.get(source) ?? 0 }));
 
   return {
-    event: {
-      eventId: event.eventId,
-      title: event.title,
-      slug: event.slug,
-      status: event.status,
-      startsAt: event.startsAt,
-      endsAt: event.endsAt,
-      timeZone: event.timeZone ?? PLATFORM_TIME_ZONE,
-      state: event.state ?? "VIC",
-      venueName: event.venueName,
-      // An approval in its log (EVER_APPROVED_COLUMN, lib/server/records.ts), however long the log is.
-      everPublished: event.ticketingLocked === true,
-      ticketingMode: event.ticketingMode ?? "sheltuh",
-    },
+    event: eventSummary(event),
     range,
     viewsTrackedSince: since,
     totals: periodTotals(period, range, since),

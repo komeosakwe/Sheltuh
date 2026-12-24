@@ -31,6 +31,13 @@ describe("organiser log fields", () => {
     expect(formatOrganiserFieldValue("customTags", "Late night , Queer joy")).toBe("“Late night ”, “Queer joy”");
   });
 
+  it("shows free Pro access as its last day", () => {
+    expect(ORGANISER_FIELD_LABELS.proAccess).toBe("Free Pro access");
+    expect(formatOrganiserFieldValue("proAccess", "2027-03-31")).toBe("Until 31 March 2027");
+    expect(formatOrganiserFieldValue("proAccess", "not a day")).toBe("not a day");
+    expect(emptyOrganiserFieldValue("proAccess", null)).toBe("(none)");
+  });
+
   it("says 'not chosen' and 'none chosen' for profile chips, and (none) for anything else unset", () => {
     expect(emptyOrganiserFieldValue("profileTags", null)).toMatch(/^Not chosen yet/);
     expect(emptyOrganiserFieldValue("profileTags", "")).toBe("None chosen");

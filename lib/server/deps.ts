@@ -70,6 +70,12 @@ export interface Deps {
    */
   delayedPayouts(): boolean;
   /**
+   * Selling Pro (./pro-billing.ts): the Stripe price it's sold at, or
+   * undefined while it's off (proBillingFromEnv). Off, nobody can subscribe;
+   * hosts who already have can still manage and cancel.
+   */
+  proBilling(): { priceId: string } | undefined;
+  /**
    * Event clips' Supabase Storage (lib/server/clip-storage.ts), created on
    * first use; undefined when SUPABASE_CLIP_STORAGE_KEY (or the Supabase URL)
    * is unset, and the clip routes then answer 503.
@@ -164,6 +170,19 @@ export function parseEventReminderFromHour(raw: string | undefined): { hour: num
   return { hour: Number(text), invalid: false };
 }
 
+/**
+ * PRO_BILLING=1 and STRIPE_PRO_PRICE_ID, both needed, where the Stripe key's
+ * payments count here (a test key's don't on Vercel's Production). Anything
+ * else is off.
+ */
+export function proBillingFromEnv(env: Readonly<Record<string, string | undefined>>): { priceId: string } | undefined {
+  const priceId = env.STRIPE_PRO_PRICE_ID?.trim() ?? "";
+  if (env.PRO_BILLING?.trim() !== "1" || !/^price_[A-Za-z0-9_]{1,250}$/.test(priceId)) return undefined;
+  const mode = stripeSecretKeyMode(env.STRIPE_SECRET_KEY);
+  if (mode === undefined || (mode === "test" && !testPaymentsAllowed(env))) return undefined;
+  return { priceId };
+}
+
 /** The public event page's route, as revalidatePath takes a route pattern (every slug at once). */
 export const EVENT_PAGE_ROUTE = "/events/[slug]";
 /** How long a cached event page is served before it's rendered again (app/events/[slug]/page.tsx `revalidate`). */
@@ -244,6 +263,7 @@ export function getDeps(): Deps {
     },
     cronSecret: () => process.env.CRON_SECRET || undefined,
     delayedPayouts: () => process.env.DELAYED_PAYOUTS?.trim() === "1",
+    proBilling: () => proBillingFromEnv(process.env),
     clipStorage() {
       if (clipStorage === undefined) clipStorage = createClipStorage() ?? null;
       return clipStorage ?? undefined;
