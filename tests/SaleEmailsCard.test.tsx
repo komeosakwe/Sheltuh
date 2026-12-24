@@ -93,7 +93,7 @@ describe("SaleEmailsCard", () => {
     window.location.hash = "#sale-emails";
     renderCard();
     await theSwitch();
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Notifications" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Notifications" })));
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
   });
 });

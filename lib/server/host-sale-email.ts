@@ -1,5 +1,6 @@
-import { formatAudExact } from "@/lib/format";
+import { formatAudExact } from "@/lib/analytics-format";
 import { subjectLine, type EmailMessage } from "./email";
+import { EMAIL_DISPLAY } from "./email-display";
 import {
   type KitButton,
   kitButtons,
@@ -9,9 +10,9 @@ import {
   kitIntro,
   kitIntroText,
   kitPage,
+  kitRowLine,
+  kitRows,
   kitStack,
-  kitStats,
-  kitSummary,
   type KitSummaryRow,
   kitText,
 } from "./email-kit";
@@ -87,16 +88,18 @@ export function buildHostSaleEmail(input: HostSaleEmailInput): EmailMessage {
   const heading = free
     ? `${count(tickets)} free ${tickets === 1 ? "ticket" : "tickets"} booked for ${title}${inOrders}.`
     : `You sold ${ticketsOf(tickets)} to ${title}${inOrders}.`;
+  const headline = free
+    ? tickets === 1 ? EMAIL_DISPLAY.ticketBooked : EMAIL_DISPLAY.ticketsBooked
+    : tickets === 1 ? EMAIL_DISPLAY.ticketSold : EMAIL_DISPLAY.ticketsSold;
   const soSoldFar = `${count(sold)} of ${count(capacity)}`;
   const preheader = `${soSoldFar} tickets ${free ? "booked" : "sold"} so far.`;
 
-  const rows: KitSummaryRow[] = lines.map((l) => ({
+  const soldRows: KitSummaryRow[] = lines.map((l) => ({
     label: `${count(l.quantity)} × ${subjectLine(l.ticketTypeName)}${l.admits > 1 ? ` (${ticketsOf(l.quantity * l.admits)})` : ""}`,
     value: l.amountCents === 0 ? "Free" : formatAudExact(l.amountCents),
-    mono: true,
   }));
   const coveredFeesCents = priceCents - netCents;
-  if (coveredFeesCents > 0) rows.push({ label: "Booking fees you cover", value: `−${formatAudExact(coveredFeesCents)}`, mono: true });
+  const feeRows: KitSummaryRow[] = coveredFeesCents > 0 ? [{ label: "Booking fees you cover", value: `−${formatAudExact(coveredFeesCents)}` }] : [];
   const total: KitSummaryRow = free ? { label: "Total", value: "Free" } : { label: "Your share, after fees", value: formatAudExact(netCents) };
   const notes = free
     ? []
@@ -126,17 +129,23 @@ export function buildHostSaleEmail(input: HostSaleEmailInput): EmailMessage {
     reasonLink: { label: "Turn off sale emails", href: saleEmailsSettingLink(siteUrl) },
   };
 
+  // The tickets are one row's value, a name with its amount under it: the kit's labels are narrow and in capitals, and a ticket's name is neither.
+  const soldHtml = soldRows
+    .map((r, i) => `<div${i > 0 ? ' style="padding-top:12px"' : ""}>${escapeHtml(r.label)}</div>${kitRowLine(escapeHtml(r.value))}`)
+    .join("");
+  const fact = (r: { label: string; value: string }) => ({ label: r.label, html: escapeHtml(r.value) });
+  // The share last, so the note about it is right under it.
+  const rows = [...stats.map(fact), { label: free ? "What was booked" : "What sold", html: soldHtml }, ...[...feeRows, total].map(fact)];
+
   const html = kitPage({
     title: subject,
     preheader,
     siteUrl,
     tone: "organiser",
     body: kitStack([
-      kitIntro(eyebrow, heading),
+      kitIntro(eyebrow, heading, { display: { siteUrl, image: headline }, summarySize: "lead" }),
       card.html,
-      // Between the two, whose rules would otherwise double up.
-      kitStats(stats),
-      kitSummary({ title: free ? "What was booked" : "What sold", rows, total, notes }),
+      kitStack([kitRows(rows), ...notes.map((n) => kitText(escapeHtml(n), { muted: true }))], 14),
       kitButtons(siteUrl, buttons),
       about.length ? kitText(escapeHtml(about.join(" ")), { muted: true }) : "",
       kitFooter(footer),
@@ -150,7 +159,7 @@ export function buildHostSaleEmail(input: HostSaleEmailInput): EmailMessage {
     "",
     ...stats.map((s) => `${s.label}: ${s.value}`),
     "",
-    ...rows.map((r) => `${r.label}: ${r.value}`),
+    ...[...soldRows, ...feeRows].map((r) => `${r.label}: ${r.value}`),
     `${total.label}: ${total.value}`,
     ...notes,
     "",

@@ -1,6 +1,6 @@
 /**
  * The organiser's "Sale emails" setting (docs/architecture.md, "Sale emails";
- * supabase/migrations/20261227000000_host_sale_emails.sql): whether Sheltüh
+ * supabase/migrations/20261227000100_host_sales.sql): whether Sheltüh
  * emails them when tickets to their events sell. On until they turn it off.
  */
 import type { SaleEmailsSetting } from "@/lib/api/types";

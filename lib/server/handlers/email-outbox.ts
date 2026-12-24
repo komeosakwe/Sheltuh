@@ -3,7 +3,7 @@ import { requireCronSecret } from "../cron-auth";
 import { pgErrorCode } from "../db";
 import type { Deps } from "../deps";
 import { drainEmailOutbox, sendTicketEmailSoon } from "../email-outbox";
-import { HOST_SALE_EVENTS_PER_RUN, QUEUE_HOST_SALES_SQL, queueHostSalesParams } from "../host-sales";
+import { QUEUE_WAITING_SALES } from "../host-sales";
 import { HttpError, okPrivate, tooManyRequests, windowSeconds } from "../http";
 import { CRON_MONITORS, reportEmailQueueOverdue, withCronMonitor, type EmailQueueOverdue } from "../monitoring";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
@@ -165,21 +165,22 @@ async function queueTicketTransferExpiries(deps: Deps): Promise<void> {
 
 /**
  * Queues a sale email for each event with sales its host hasn't been told
- * about (runQueueing; 20261227000000_host_sale_emails.sql): the ones grouped
+ * about (runQueueing; 20261227000100_host_sales.sql): the ones grouped
  * since the event's last email, and any the after-response step missed.
  */
 async function queueHostSaleEmails(deps: Deps): Promise<void> {
-  warnedNoHostSaleQueue = await runQueueing(
-    deps,
-    {
-      call: QUEUE_HOST_SALES_SQL,
-      params: queueHostSalesParams(HOST_SALE_EVENTS_PER_RUN, null),
-      signature: "private.queue_host_sale_emails(integer,interval,integer,text)",
-      label: "host sale emails",
-      migration: "20261227000000_host_sale_emails.sql",
-    },
-    warnedNoHostSaleQueue,
-  );
+  for (const queue of QUEUE_WAITING_SALES) {
+    warnedNoHostSaleQueue = await runQueueing(
+      deps,
+      {
+        ...queue,
+        signature: "private.queue_host_sale_emails(integer,integer,interval,interval,integer,interval,text)",
+        label: "host sale emails",
+        migration: "20261227000100_host_sales.sql",
+      },
+      warnedNoHostSaleQueue,
+    );
+  }
 }
 
 /**
@@ -197,7 +198,7 @@ async function queueHostSaleEmails(deps: Deps): Promise<void> {
  * route's 120-second maxDuration), and the queueing steps each hold an
  * advisory lock (a second run at the same moment queues nothing). With
  * nothing due it's one welcome queueing call, one reminder queueing call, one
- * ticket transfer expiry call, one sale email queueing call, one indexed "anything due?" probe
+ * ticket transfer expiry call, two sale email queueing calls, one indexed "anything due?" probe
  * (anyEmailJobDue), one upsert and the trending refresh.
  */
 export const runEmailOutboxCron: Handler = async (req, _params, deps) => {

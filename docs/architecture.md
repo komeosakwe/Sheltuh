@@ -112,7 +112,7 @@ iframe served by Stripe), with the publishable key
 | `private.holder_message_suppressions` | `(organiser_id, recipient_hash)` | An inbox (`recipient_hash`, never the address) that asked one organiser to stop messaging it ("Stop messages from {organiser}"); applies to all of that organiser's events. Cascades from the organiser; kept otherwise, because an opt-out must outlast the message it came from. RLS on, no grants. See "Messages to ticket holders". |
 | `private.holder_message_stop_tokens` | `token_hash` | SHA-256 hashes of the stop tokens in message emails (one per email sent), never the tokens. Cascades from the recipient row (so deleted with the message, 12 months after it was sent). RLS on, no grants. |
 | `private.holder_message_recipients` | `id` | One row per address a message was queued for: message, order (whose buyer address is read at send time), `recipient_hash` (`(message_id, recipient_hash)` unique; never the address), `sent_at`, `skip_reason` (a fixed phrase). Its outbox job hangs off it (`email_outbox.message_recipient_id`, unique, cascade). RLS on, no grants. |
-| `private.host_sales` | `order_id` | One row per order that became paid since `20261227000000_host_sale_emails.sql`, for an approved organiser with an account and sale emails on: the event, when, the outbox job that reports it (`job_id`, null while it waits; no foreign key, so purging sent jobs can't make a sale waiting again) and `send_started_at`, set just before the mail server is called. No buyer and no amount. The primary key is what makes a sale reported at most once. Deleted with the order. RLS on, no grants. See "Sale emails". |
+| `private.host_sales` | `order_id` | One row per order that became paid since `20261227000100_host_sales.sql`, for an approved organiser with an account and sale emails on: the event, when, the outbox job that reports it (`job_id`, null while it waits; no foreign key, so purging sent jobs can't make a sale waiting again), `send_started_at`, set just before the mail server is called, and `refused` (its job ran out of attempts with nothing delivered: it goes in the event's next email). No buyer and no amount. The primary key is what makes a sale reported at most once. Deleted with the order. RLS on, no grants. See "Sale emails". |
 | `private.host_sale_email_opt_outs` | `organiser_id` | Organisers who turned sale emails off (no row: on). Deleted with the organiser. RLS on, no grants. |
 | `private.email_job_recipients` | `(job_id, recipient_hash)` | Which admins already have a review job's email (the lower-cased address's SHA-256 only), so a retry skips them. Deleted with the job. |
 | `private.cron_runs` | `name` | One row per cron route (only `email_outbox` so far): when its last run finished and that run's counts (claimed, sent, retrying, failed), written by the route. Read by `GET /api/admin/emails/health`. Nothing personal. |
@@ -267,8 +267,8 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `cancel_holder_message` | An admin stops a message (`cancelled`, `already_cancelled`, `not_found`): each send checks `cancelled_at` again. |
 | `organisers_onboarding_email` | The deferred triggers' function on `public.organisers`: queues `organiser_welcome` on insert with an owner, and `organiser_next_steps` one hour after the organiser is inserted approved or updated to approved. Never fails the organiser's change (an error is a warning with the organiser id and SQLSTATE). |
 | `record_host_sale` | Trigger `orders_host_sale` on `public.orders`: one `private.host_sales` row when an order becomes `paid`, in the paying transaction, whichever path made it so. Never fails the payment (an error is a warning with its SQLSTATE). See "Sale emails". |
-| `queue_host_sale_emails(p_limit, p_window, p_daily, p_order_id)` | Queues one `host_sale` job for each event (or only the order's) with waiting sales and none queued: due now, `p_window` after the event's last sale email, or, once `p_daily` have gone in 24 hours, when the oldest of those is 24 hours old. Returns how many it queued. |
-| `claim_host_sales`, `start_host_sale_email`, `release_host_sale_email` | For the worker holding a `host_sale` job's lease: take the event's waiting sales (`claimed`, `lease_lost`, or `uncertain`: an earlier attempt may have been delivered); the last check before the mail server (lease, organiser approved, emails on, the orders still paid), marking the sales as started; and clearing that mark after a refusal. |
+| `queue_host_sale_emails(p_limit, p_host_jobs, p_window, p_free_window, p_daily, p_max_age, p_order_id)` | Queues one `host_sale` job for each event (or only the order's) with waiting sales and none queued: due now, `p_window` after the event's last sale email (`p_free_window` if its tickets are all free), or, once `p_daily` have gone in 24 hours, when the oldest of those is 24 hours old. At most `p_host_jobs` per organiser at once, organisers taking turns, paid events first; sales older than `p_max_age` are left alone. Returns how many it queued. |
+| `lease_host_sale_job`, `claim_host_sales`, `take_host_sale_allowance`, `start_host_sale_email`, `release_host_sale_email` | The steps of a `host_sale` send. Lease the job of one order's event (after its checkout; the cron run uses `lease_outbox_jobs`); take the event's waiting sales (`claimed`, `lease_lost`, or `uncertain`: an earlier attempt may have been delivered); take one email from the host's allowance and the platform's, all or nothing (`ok`, `host`, `free`, `platform`); the last check before the mail server (lease, organiser approved, emails on, the orders still paid), marking the sales as started; and, when nothing was delivered, clear that mark or, on the last attempt, hand the sales to the event's next email. |
 | `set_host_sale_emails` | The organiser's "Sale emails" setting, checking the owner and the approval again: `updated`, `unchanged`, `not_approved` or `rate_limited` (bucket `sale_email_settings`). |
 | `queue_review_email` | Queues the admins' review email for an event in review or a pending application of an account's organiser (called by deferred triggers on `events` and `organisers`), or (`event_published`, called by `publish_event`) the "an organiser published an event" email for a published event of an account's organiser: nothing if one is already waiting or being sent for the subject (whatever its kind), due an hour after the last one sent, at most 10 a day per account and 100 a day platform-wide. The published emails count in buckets of their own (`published_emails`, `admin_published_emails_daily`; the review emails' are `review_emails`, `admin_review_emails_daily`), so publishes never use up the review emails. An advisory lock per subject serialises calls. Returns whether it queued. A trigger deletes a still-waiting job when its subject leaves review, and `drop_published_email` (trigger `events_published_email_drop`) a still-waiting `event_published` job when its event leaves `published`. |
 | `suspend_organiser` | An admin takedown, only from `approved` (a second admin gets 409): locks the organiser row, then its published and pending-review events in id order; sets the organiser `rejected` with the reason and reviewer; moves each published event to draft (`unpublished`) and each pending one to `rejected`, through `transition_event`, so the event moderation log records each with the admin and reason; logs the takedown. Deletes nothing. Returns the result and how many events moved. |
@@ -5460,11 +5460,11 @@ approval). Each is sent at most once per account, ever.
 ## Sale emails
 
 An email to an event's host when tickets to it sell
-(`20261227000000_host_sale_emails.sql`, `lib/server/host-sales.ts`,
-`lib/server/host-sale-email.ts`, `deliverHostSaleEmail` in
-`lib/server/email-outbox.ts`): the event, what sold by ticket type, the
-host's share, tickets sold so far out of the total, and a link to the event's
-Orders tab. It never names a buyer or an order.
+(`20261227000000_host_sale_emails.sql` and `20261227000100_host_sales.sql`,
+`lib/server/host-sales.ts`, `lib/server/host-sale-email.ts`,
+`deliverHostSaleEmail` in `lib/server/email-outbox.ts`): the event, what sold
+by ticket type, the host's share, tickets sold so far out of the total, and a
+link to the event's Orders tab. It never names a buyer or an order.
 
 - **Recording a sale.** Trigger `orders_host_sale` writes one row to
   `private.host_sales` in the transaction that makes an order `paid`, so it
@@ -5474,49 +5474,73 @@ Orders tab. It never names a buyer or an order.
   completes. Orders paid before the migration have no row and are never
   emailed.
 - **When it goes.** After the response, once the order's own ticket email has
-  gone (`sendOrderEmailsSoon`), and by the outbox cron.
-  `private.queue_host_sale_emails` queues at most one live job per event: due
-  at once if the event has had no sale email in the last **30 minutes**,
+  gone (`sendOrderEmailsSoon`, that event's email only), and by the outbox
+  cron. `private.queue_host_sale_emails` queues at most one live job per
+  event: due at once if the event has had no sale email in the last
+  **30 minutes** (**3 hours** for an event whose tickets are all free),
   otherwise when those are up. Every sale made meanwhile joins it, so a
-  sell-out is one email for the first order and one for the rest. At most
-  **10 an event in any 24 hours**; the tenth says so, and the next covers
-  everything since. The platform allowance is 300 a day (bucket
-  `host_sale_emails_daily`); past it a job waits an hour without using an
-  attempt.
-- **After tickets.** A run leases `host_sale` jobs after the ticket, waitlist,
-  review and welcome emails, at most 20 a run. `lease_outbox_jobs` without a
-  kind never takes one.
+  sell-out is one email for the first order and one for the rest. A sale more
+  than **48 hours** old is never emailed.
+- **Limits** (`HOST_SALE_LIMITS`, `HOST_SALE_EMAILS_DAILY`). Per event,
+  **10 in any 24 hours**; the tenth says so, and the next covers everything
+  since. Per host, **30 in 24 hours**, of which up to 20 about free bookings
+  only (the same numbers bound what's queued for a host at once), and hosts
+  take turns in the queue. For
+  the platform, **200 a day**, of which up to 100 about free bookings only:
+  all email shares one mailbox, and buyers' tickets come first. Over the
+  host's or the platform's, a job waits an hour without using an attempt, and
+  sales made meanwhile join it. An email known not to have been delivered
+  gives its place back (`returnSaleAllowance`). The admins get one ops
+  alert a day when the platform's runs out (`raiseOpsNotice`,
+  `lib/server/ops-notice.ts`: a log line, a Sentry issue when it's on, and an
+  email to `OPS_ALERT_EMAIL`).
+- **After every buyer's email.** A run leases `host_sale` jobs last, after
+  tickets, reminders and organisers' messages, at most 20 a run.
+  `lease_outbox_jobs` without a kind never takes one.
 - **At most once per sale.** Other outbox emails may very rarely arrive twice;
   a second "you sold 2 tickets" would read as a second sale, so this one errs
   the other way. `start_host_sale_email` marks the sales just before the mail
-  server is called. A refusal clears the mark and the job retries as usual. If
-  the answer never came (the connection dropped, or the worker died), the
-  email may have been delivered, so it isn't sent again; the Orders tab has
-  every sale.
+  server is called. If nothing was delivered (it refused, or the connection
+  failed before the message was handed over: `messageNeverSent`,
+  `lib/server/email.ts`), the mark is cleared and the job retries as usual;
+  after the last attempt its sales go in the event's next email. If the
+  message was handed over and the answer never came, or the worker died, it
+  may have been delivered, so it isn't sent again; the Orders tab has every
+  sale.
 - **Refunds.** Read again at send time and once more just before the mail
   server is called: an order refunded in full by then isn't reported, and an
   email with nothing left isn't sent. A later refund isn't emailed. A partial
   refund doesn't change the amount: the email says it's before any refunds.
 - **The amount** is the host's share, after fees: ticket sales less the
-  booking fees the host absorbs, as the dashboard counts it. The email shows
-  the ticket prices, any fees the host covers, and says it is after fees. Free
-  orders say "Free". A group ticket counts as the people it admits.
+  booking fees the host absorbs, as the dashboard counts it, never Support
+  Sheltüh. The email shows the ticket prices, any fees the host covers, and
+  says it is after fees. Free orders say "Free". A group ticket counts as the
+  people it admits.
 - **Who.** The organiser account's own confirmed address from Supabase Auth,
   as the welcome emails use, never the public `contact_email`; only while the
   organiser is `approved`. An organiser with no account gets none.
 - **The switch.** On by default; Settings, "Notifications", "Sale emails"
   (`components/dashboard/SaleEmailsCard.tsx`,
   `/dashboard/profile#sale-emails`), linked from every sale email's footer.
-  Off stops an email already waiting, and sales made while it's off are never
-  reported later.
+  Off forgets the sales not reported yet, and sales made while it's off are
+  never reported later.
 - **Spam Act 2003 (Cth).** A service message: facts about the host's own
   sales, with no offer or promotion, so it needs no consent or unsubscribe
   link; the switch is there anyway. Nothing promotional may be added to it.
-- **Deploy order.** Either first. Without the migration there are no sale
-  emails, the switch isn't shown and everything else is unchanged (one warning
-  in the log). The migration adds its kind to the outbox's checks around the
-  rules already there; a later migration that retypes
+- **Deploy order.** The app and the migrations in either order. Without them,
+  or with only the first, there are no sale emails, the switch isn't shown
+  and everything else is unchanged (one warning in the log). Run the two files
+  one after the other, each on its own and off-peak: neither locks both
+  `public.orders` and the outbox, so they can't deadlock with a payment or a
+  send. Each waits at most 5 seconds for a lock and changes nothing if it
+  times out, so it can be run again. The first adds its kind to the outbox's
+  checks around the rules already there; a later migration that retypes
   `email_outbox_kind_check` or `email_outbox_kind_key` must keep `host_sale`.
+- **Rolling back the app.** Delete the pending jobs, which the earlier release
+  never sends and which would show as overdue: `delete from
+  private.email_outbox where kind = 'host_sale' and status = 'pending';`.
+  Sales recorded meanwhile are only emailed if the app is back within 48
+  hours of them.
 
 ## Hand-sent admin emails
 
@@ -6385,8 +6409,8 @@ job kind `event_reminder`, one job per recipient, no new cron route.
 - **Sending.** `lease_outbox_jobs` is unchanged: without a kind it leases only
   the original allowlist, so an older release never takes an `event_reminder`
   job. The drain order is ops alerts, the original kinds, the admin kinds,
-  onboarding, `host_sale` (at most 20 a run), then `event_reminder` and
-  `holder_message` last, within a shared
+  onboarding, then `event_reminder` and `holder_message`, and last
+  `host_sale` (at most 20 a run). The two before it are within a shared
   sub-budget: of a run's `maxJobs` (100) they may take at most 60% (60)
   between them (`BULK_SHARE_OF_DRAIN`), so a day-before burst can never take a
   run's whole budget from ticket, waitlist, review or onboarding emails, which
@@ -6860,7 +6884,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /orders/by-session/{orderId}/wallet/google?ticket={n}` · `…/wallet/apple?ticket={n}` | public (id is the credential, as the ticket page; see "Wallet passes"). Google: 302 to `https://pay.google.com/gp/v/save/{jwt}`; Apple: 200 `application/vnd.apple.pkpass`. `private, no-store`. 404 malformed (no query), the wallet not configured (no query), unknown, not paid, the event not published, or no ticket `n`; 400 `fieldErrors.ticket`; 429 over 30 a minute from this client, or 60 a minute for this order |
 | `GET /orders/by-session/{orderId}/payment` | public (id is the credential), read-only. `OrderPaymentLookup` (see "Payment flow", step 2), `private, no-store`: `{status: "open", clientSecret, expiresAt, …summary}`, `{status: "processing", delayed}`, `{status: "done"}`, or `{status: "closed" \| "sold_out", eventTitle, eventSlug?, seated}` (`closed` also when the event is no longer published or has ended while the session is open); 404 malformed (no query), unknown or a guest's free booking; 409 still being set up; 429 over 30 reads a minute from this client, or 20 Stripe reads a minute for this order; 500 an open session without a client secret |
 | `GET /health` | public, for an uptime monitor: one hit on a per-client limit (30 a minute per keyed IP, `client_rate_limits` bucket `health`; fails open like the others), then `select 1`, both within a 3-second limit after which the queries are cancelled; 200 `{ok: true}`, 429 `{ok: false}` with `Retry-After` past the limit, else 503 `{ok: false}` (the failure logged with its SQLSTATE only); `no-store`, nothing else in the body (`lib/server/handlers/health.ts`; docs/DEPLOYMENT.md, "Uptime monitoring") |
-| `GET /cron/email-outbox` | Vercel Cron, and on Hobby Supabase Cron + `pg_net` (`Authorization: Bearer $CRON_SECRET`, 401 otherwise): sends due outbox jobs (ops alerts first, then tickets, waitlist, followers, admin review emails, then the admins' `event_published` and `organiser_joined` emails, then the welcome emails, hosts' sale emails, event reminders and messages to ticket holders), first queueing member welcomes (`queue_member_welcomes`), event reminders (`queue_event_reminders`) and hosts' sale emails (`queue_host_sale_emails`), records the run, then refreshes Trending and sweeps stale clip objects (see "Trending"), returns counts `{claimed, sent, retrying, failed}`; after a run that sent something, reports still-overdue jobs to Sentry. Every 5 minutes |
+| `GET /cron/email-outbox` | Vercel Cron, and on Hobby Supabase Cron + `pg_net` (`Authorization: Bearer $CRON_SECRET`, 401 otherwise): sends due outbox jobs (ops alerts first, then tickets, waitlist, followers, admin review emails, then the admins' `event_published` and `organiser_joined` emails, then the welcome emails, event reminders, messages to ticket holders and hosts' sale emails), first queueing member welcomes (`queue_member_welcomes`), event reminders (`queue_event_reminders`) and hosts' sale emails (`queue_host_sale_emails`), records the run, then refreshes Trending and sweeps stale clip objects (see "Trending"), returns counts `{claimed, sent, retrying, failed}`; after a run that sent something, reports still-overdue jobs to Sentry. Every 5 minutes |
 | `GET /cron/trending` | The same secret, 401 otherwise: rebuilds the trending snapshot, returns `{eligible, ranked}`. Callable but no longer scheduled in `vercel.json`: the email outbox's daily run refreshes trending (and sweeps stale clip objects) after its drain, since the payouts job took trending's slot (the Hobby plan allows two crons) |
 | `GET /cron/payouts` | Vercel Cron, hourly at :30 UTC (same secret, 401 otherwise): sends the organiser shares that are due (see "Delayed payouts"), returns `{claimed, sent, retrying, held, failed, leaseLost}`, records the run for `GET /admin/transfers` |
 | `GET /organisers/me/payouts?limit&cursor` | organiser (404 without an application). `OrganiserPayouts`: per event paid out / pending / sent, before refunds, refunded, fees absorbed, paid at; this year's totals and the statement years; 429 over 60 a minute; `private, no-store` (see "Delayed payouts") |

@@ -301,11 +301,19 @@ describe("every transactional email uses the shared brand layout", () => {
     expect(html).not.toMatch(/[;"]color:#ff4800/);
   });
 
-  it.each(Object.keys(KIT_EMAILS).filter((n) => !ADMIN_EMAILS.includes(n) && n !== "holderMessage" && n !== "hostSale"))("%s: one Bootzy headline, as a hosted PNG with its words as alt text (never live Bootzy text)", (name) => {
+  it.each(Object.keys(KIT_EMAILS).filter((n) => !ADMIN_EMAILS.includes(n) && n !== "holderMessage"))("%s: one Bootzy headline, as a hosted PNG with its words as alt text (never live Bootzy text)", (name) => {
     const { html } = emails[name]();
     const h1 = html.match(/<h1 [^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "";
     expect(h1).toMatch(new RegExp(`^<img class="kdi" src="${site}/email/headline/[a-z-]+\\.png" width="\\d+" height="\\d+" alt="[^"]+"`));
     expect(html).not.toMatch(/font-family:Bootzy/);
+  });
+
+  it("an event's photo is the one stored (a JPEG or PNG wherever it fits), never a sized WebP copy (&w=), which Outlook on Windows can't show", () => {
+    const withPhoto = { ...event, imageUrl: "/api/events/00000000-0000-4000-8000-000000000001/image?v=1730000000" } as EventRecord;
+    const { html } = buildHostSaleEmail({ to: "h@example.com", event: withPhoto, siteUrl: site, orders: 1, lines: [], netCents: 0, sold: 0, capacity: 1 });
+    const photos = [html, ...Object.values(emails).map((build) => build().html)].flatMap((h) => h.match(/src="[^"]*\/api\/events\/[^"]*"/g) ?? []);
+    expect(photos).toContain(`src="${site}${withPhoto.imageUrl}"`);
+    for (const src of photos) expect(src).not.toContain("w=");
   });
 
   it.each(TICKET_EMAILS)("%s: the ticket is the owner's design: white, a 1.5px black edge, radius 28, Admit one, the title, the dashed line, the QR and its code", (name) => {
@@ -390,6 +398,26 @@ describe("every transactional email uses the shared brand layout", () => {
     expect(html).toContain(`href="${site}/dashboard/events/${event.eventId}/orders"`);
     expect(html).toContain(`href="${site}/dashboard/profile#sale-emails"`);
     expect(headers).toEqual({ "Auto-Submitted": "auto-generated" });
+  });
+
+  it("the host's sale email: thousands are grouped, in the HTML and the text", () => {
+    const { html, text } = buildHostSaleEmail({
+      to: "host@example.com",
+      event,
+      siteUrl: site,
+      orders: 3,
+      lines: [
+        { ticketTypeName: "GA", quantity: 1250, admits: 1, amountCents: 3125000 },
+        { ticketTypeName: "Table", quantity: 2, admits: 10, amountCents: 50000 },
+      ],
+      netCents: 2985000,
+      sold: 1270,
+      capacity: 12000,
+    });
+    for (const amount of ["A$31,250.00", "A$500.00", "−A$1,900.00", "A$29,850.00"]) expect(html).toContain(`>${amount}<`);
+    expect(text).toContain("1,250 × GA: A$31,250.00\n");
+    expect(text).toContain("Booking fees you cover: −A$1,900.00\nYour share, after fees: A$29,850.00\n");
+    expect(html + text).not.toMatch(/A\$\d{4}/);
   });
 
   it("the reminder and the holder message: escaped text, an automatic message, why it came; only the message names its sender and has a stop link", () => {
