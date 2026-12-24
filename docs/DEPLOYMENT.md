@@ -862,8 +862,12 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       6. If `STRIPE_SECRET_KEY` is a restricted key, add write access to
          Customers, Checkout Sessions and Customer portal, and read access to
          Subscriptions, Prices and Payment Intents.
-      7. Set `STRIPE_PRO_PRICE_ID` and `PRO_BILLING=1`, and redeploy.
-      8. Check: subscribe, see Pro; cancel in the portal, see the end date;
+      7. Update the Terms of Use for subscriptions (price, renewal,
+         cancelling): the plan page links to them beside the price.
+      8. On `/pricing`: change Pro's "Coming soon" wording, and build or
+         remove "Returning buyers".
+      9. Set `STRIPE_PRO_PRICE_ID` and `PRO_BILLING=1`, and redeploy.
+      10. Check: subscribe, see Pro; cancel in the portal, see the end date;
          resend an old event from the Dashboard, nothing changes; delete a
          test customer in the Dashboard, and that host is back on Free.
          Closing an open checkout page: open Get Pro as a test host and leave
