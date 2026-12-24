@@ -1,5 +1,8 @@
 # Who's Going: design spec
 
+> **Placement (owner, 24 Dec 2026):** on the event page the section comes before the tickets, at every width. The
+> small row by the ticket panel shows from `lg` only: below that it would repeat the section straight after it.
+
 Status: built (Sept 2026); consent and /privacy copy still need product/legal sign-off ·
 Owner: ui-design-director · Scope: the "Who's Going" panel on the event page
 (`components/EventDetailsView.tsx` aside, above Tickets), a new `/account` page (edit display
