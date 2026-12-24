@@ -328,7 +328,7 @@ describe("Ticket releases", () => {
   });
 
   it("opened by the host before the one above sold out", async () => {
-    expect((await rowFor({ onSale: "opened_by_host" })).onSale).toContain("Opened by you");
+    expect((await rowFor({ onSale: "opened_by_host" })).onSale).toContain("Opened early");
   });
 
   it("waiting, never on sale", async () => {

@@ -10,7 +10,8 @@ import NoData from "../NoData";
 /** Why it opened then; nothing for one on sale since the event went live. */
 const ON_SALE_BECAUSE: Partial<Record<TicketReleaseTiming["onSale"], string>> = {
   after_previous: "When the one before sold out",
-  opened_by_host: "Opened by you",
+  // By the host, or in an admin's edit.
+  opened_by_host: "Opened early",
 };
 
 /** A line with a quieter one under it. */
