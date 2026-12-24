@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import AddToCalendar from "@/components/AddToCalendar";
 import BeforeYouGo from "@/components/events/BeforeYouGo";
+import EventExtraPhotos from "@/components/events/EventExtraPhotos";
 import EventSections from "@/components/events/EventSections";
 import EventViewBeacon from "@/components/analytics/EventViewBeacon";
 import EventViewedTracker from "@/components/analytics/EventViewedTracker";
@@ -641,6 +642,9 @@ export default function EventDetailsView({
 
             {/* The organiser's own sections (links, lineup, playlist, their own), in their order, under the description. */}
             <EventSections sections={event.sections} />
+
+            {/* The extra photos an admin added beside the main one (none in the editor's preview). */}
+            <EventExtraPhotos photos={event.extraPhotos} title={event.title} />
 
             {/* The organiser's "Before you go" rows (doors, age limit, what to bring), when there are any: "The essentials.",
                 just before Location, so what to know before setting out sits with where to go. Not in the key facts by the

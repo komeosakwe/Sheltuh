@@ -153,6 +153,7 @@ describe("Data API lock-out", () => {
       { table_name: "event_clip_uploads", rls: true },
       { table_name: "event_clips", rls: true },
       { table_name: "event_curation", rls: true },
+      { table_name: "event_extra_photos", rls: true },
       { table_name: "event_rate_limits", rls: true },
       { table_name: "event_reminders", rls: true },
       { table_name: "event_view_cap_days", rls: true },
@@ -218,10 +219,12 @@ describe("Data API lock-out", () => {
 
   it("the admin authoring functions and platform-managed and review-hardening guards exist, pin search_path and aren't client-executable", async () => {
     const names = [
+      "admin_add_event_photo",
       "admin_create_event",
       "admin_delete_event_image",
       "admin_edit_event",
       "admin_put_event_image",
+      "admin_remove_event_photo",
       "admin_set_event_image_display",
       "admin_set_event_image_focus",
       "event_images_touch_event",
@@ -757,6 +760,11 @@ describe("Data API lock-out", () => {
     expect(policies.n).toBe(0);
   });
 
+  it("the dispute record and unpaid order clearing functions pin search_path and aren't client-executable", async () => {
+    const names = ["clear_unpaid_order_details", "record_payment_dispute"];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+  });
+
   it("the sale email functions pin search_path, aren't security definer or client-executable; their tables have no policies", async () => {
     const names = [
       "claim_host_sales",
@@ -792,11 +800,15 @@ describe("Data API lock-out", () => {
     const names = [
       "begin_checkout_attempt",
       "checkout_attempt_state",
+      "claim_free_order_link",
       "fail_checkout_attempt",
       "finish_checkout_attempt",
+      "place_free_order_once",
       "purge_operational_data",
       "queue_checkout_surge_alert",
       "release_checkout_order",
+      "renew_free_order_link",
+      "request_free_order_once",
       "take_checkout_attempt",
       "take_checkout_limits",
     ];

@@ -57,9 +57,9 @@ export interface CheckoutLineItemInput {
  *
  * Sent with an `Idempotency-Key` (lib/api/checkout-attempt.ts): calling
  * this again with the same basket while it's in flight shares the one
- * request, and after an error reuses the key, so a paid checkout never makes
- * a second order or Stripe session; a success or a changed basket starts a
- * new attempt. Network failures, 503s and an in-progress 409 are retried
+ * request, and after an error reuses the key, so a checkout, paid or free,
+ * never makes a second order or Stripe session (or sends a second email); a
+ * success or a changed basket starts a new attempt. Network failures, 503s and an in-progress 409 are retried
  * with the same key before the promise rejects.
  *
  * ApiError: 400 (fieldErrors `buyerName` / `buyerEmail` / `lineItems` / `supportCents`, e.g. over 4 free
@@ -69,7 +69,7 @@ export interface CheckoutLineItemInput {
  * `code: "client_rate_limited"`; nothing was created), 503 free bookings
  * busy (the link is emailed after the answer, so a failed send isn't
  * reported here), or card payments aren't available (paid orders; nothing
- * was created). Paid checkouts also have the CheckoutErrorCode codes
+ * was created). Checkouts also have the CheckoutErrorCode codes
  * (`checkoutErrorCode(err)`): e.g. 429 `client_rate_limited`, 409
  * `checkout_expired` or `checkout_other_client` (press again: a new attempt).
  */

@@ -64,6 +64,16 @@ export function adaptPublicEvent(event: PublicEvent): SheltuhEvent {
     ...(event.imageFocus ? { imageFocus: { x: event.imageFocus.x, y: event.imageFocus.y } } : {}),
     // Only when the banner shows the whole photo: an event without it adapts exactly as before.
     ...(event.bannerFit === "whole" ? { bannerFit: "whole" as const } : {}),
+    // Only on the single event, and only with extra photos.
+    ...(event.extraPhotos?.length
+      ? {
+          extraPhotos: event.extraPhotos.map(({ photoId, url, description }) => ({
+            photoId,
+            url,
+            ...(description ? { description } : {}),
+          })),
+        }
+      : {}),
     // Only with rows: an event without them adapts exactly as before.
     ...(event.beforeYouGo?.length ? { beforeYouGo: event.beforeYouGo.map(({ label, value }) => ({ label, value })) } : {}),
     // The code as the page shows it ("18+", "All ages"; ageTagLabel reads it): only when set.

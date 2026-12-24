@@ -10,6 +10,7 @@ import { SUPPORT_EMAIL } from "@/lib/contact";
 import BeforeYouGo from "@/components/events/BeforeYouGo";
 import AdminOrganiserPicker, { type PickedOrganiser } from "@/components/admin/AdminOrganiserPicker";
 import EventClipField, { clipStatusText } from "@/components/dashboard/EventClipField";
+import EventExtraPhotosField, { EXTRA_PHOTOS_INPUT_ID, useExtraPhotos } from "@/components/dashboard/EventExtraPhotosField";
 import EventImageField from "@/components/dashboard/EventImageField";
 import FormattingToolbar, { formattingHint, useTextFormatting } from "@/components/dashboard/FormattingToolbar";
 import { PAYOUTS_SETUP_HREF, PayoutsNeededNotice, PayoutsPublishError, PayoutsPublishHint } from "@/components/dashboard/PayoutsRequired";
@@ -165,8 +166,11 @@ import {
 } from "@/components/dashboard/editor/before-you-go-rows";
 import { Button } from "@/components/ui/Button";
 import {
+  adminAddEventExtraPhoto,
   adminCreateEvent,
   adminDeleteEventImage,
+  adminGetEvent,
+  adminRemoveEventExtraPhoto,
   adminSetEventImageDisplay,
   adminUpdateEvent,
   adminUploadEventImage,
@@ -526,7 +530,7 @@ function invalidControlIds(
   for (let i = 0; i < ticketCount; i++) {
     for (const field of ["name", "price", "admits", "qty", "lock"]) order.push([`ticket-${i}-${field}`, `ticket-${i}-${field}`]);
   }
-  order.push(["ticketNote", "ticketNote"], ["refundDays", "refundDays"], ["ageRestriction", AGE_SELECT_ID], ["sections", sectionsId]);
+  order.push(["ticketNote", "ticketNote"], ["refundDays", "refundDays"], ["ageRestriction", AGE_SELECT_ID], ["sections", sectionsId], ["extraPhotos", EXTRA_PHOTOS_INPUT_ID]);
   return order.filter(([key, id]) => errors[key] && id).map(([, id]) => id);
 }
 
@@ -539,6 +543,31 @@ function startInstant(start: { date: string; time: string }, timeZone: string): 
     // Not a real local time yet (half-typed, or in the daylight-saving gap): no preview date.
     return undefined;
   }
+}
+
+/** A request that may have been carried out though no answer (or no usable one) came back. */
+function isUnanswered(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 0 || err.status >= 500);
+}
+
+/** Two records of one event with the same details: everything but its photos, clip, sales, log and the settings saved on their own. */
+function sameDetails(a: AdminEventRecord, b: AdminEventRecord): boolean {
+  const details = (record: AdminEventRecord) =>
+    JSON.stringify({
+      ...record,
+      imageUrl: undefined,
+      imageFocus: undefined,
+      bannerFit: undefined,
+      extraPhotos: undefined,
+      clip: undefined,
+      ticketsSold: undefined,
+      moderationLog: undefined,
+      curation: undefined,
+      whosGoingShown: undefined,
+      whosGoingLocked: undefined,
+      updatedAt: undefined,
+    });
+  return details(a) === details(b);
 }
 
 export default function EventEditor(props: Props) {
@@ -718,6 +747,11 @@ export default function EventEditor(props: Props) {
       fitChanged,
     };
   }, [imageFile, imageRemoved, imageFocus, bannerFit, fitChanged]);
+  // An admin's extra photos, waiting to be saved with the event (EventExtraPhotosField).
+  const extraPhotos = useExtraPhotos();
+  // Admin: a photo or clip request after the event was saved got no answer, so whether it went through, and with it
+  // the event's version, isn't known. The details that save sent and the record it got back (see adminSave).
+  const unansweredStep = useRef<{ sent: string; record: AdminEventRecord } | null>(null);
   // Set once the draft exists, so a retry after a failed photo upload updates
   // it instead of creating a duplicate.
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -1410,16 +1444,36 @@ export default function EventEditor(props: Props) {
     }
   }
 
-  /** Admin mode: creates the event, or saves the whole of it against the version being edited. */
+  /** The event's details as a save sends them, to tell whether they changed since. */
+  const sentDetails = (input: EventInput) => JSON.stringify([input, ticketingMode]);
+
+  /**
+   * Admin mode: creates the event, or saves the whole of it against the version being edited. After a photo or clip
+   * step that got no answer, that version may be this editor's own unseen change, so it's read again first: with the
+   * same details, it's the version to save against, and if nothing was edited here either there's nothing to save
+   * again and the caller goes straight on to the photos. Different details are someone else's change: the version
+   * stays as it was, and the save is refused as it should be.
+   */
   async function adminSave(input: EventInput): Promise<AdminEventRecord> {
     const existingId = initial?.eventId ?? createdId;
     if (existingId) {
+      let expected = version ?? "";
+      const unanswered = unansweredStep.current;
+      if (unanswered) {
+        const now = await adminGetEvent(existingId, saveToken);
+        unansweredStep.current = null;
+        if (sameDetails(now, unanswered.record)) {
+          setVersion(now.updatedAt);
+          if (!publish && sentDetails(input) === unanswered.sent) return now;
+          expected = now.updatedAt;
+        }
+      }
       const record = await adminUpdateEvent(
         existingId,
         {
           ...input,
           ticketingMode,
-          expectedUpdatedAt: version ?? "",
+          expectedUpdatedAt: expected,
           publish,
           reason: reason.trim() || null,
         },
@@ -1463,10 +1517,13 @@ export default function EventEditor(props: Props) {
     }
 
     setConflict(false);
+    /** Admin: the event itself, saved; what's left are its photos and clip. */
+    let detailsSaved: AdminEventRecord | undefined;
     try {
       if (props.mode === "admin") {
         const note = reason.trim();
         let record = await adminSave(input);
+        detailsSaved = record;
         setPublish(false);
         const onSaved = props.onSaved;
         record = await syncImage(record, adminUploadEventImage, adminDeleteEventImage, (id, change, token) => adminSetEventImageDisplay(id, change, token), (kept) => {
@@ -1474,6 +1531,18 @@ export default function EventEditor(props: Props) {
           setSavedRecord(kept);
           if (initial) onSaved(kept);
         });
+        // Then the extra photos, one request each: those that went through are kept if a later one doesn't.
+        record = await extraPhotos.sync(
+          record,
+          {
+            add: (id, image, description) => adminAddEventExtraPhoto(id, image, description, saveToken),
+            remove: (id, photoId) => adminRemoveEventExtraPhoto(id, photoId, saveToken),
+          },
+          setSavedRecord,
+          (kept) => {
+            if (initial) onSaved(kept);
+          },
+        );
         // A photo change bumps the event's version too: the next save is made against it.
         setVersion(record.updatedAt);
         // So does a clip change: the admin routes answer with the event, whose version is the next.
@@ -1548,6 +1617,7 @@ export default function EventEditor(props: Props) {
     } catch (err) {
       // Never clears title/description/tickets/etc. above — a failed save
       // (including an expired session) leaves the form exactly as typed.
+      if (detailsSaved && isUnanswered(err)) unansweredStep.current = { sent: sentDetails(input), record: detailsSaved };
       handleError(err, "Couldn't save this event.");
     } finally {
       setSaving(false);
@@ -2719,6 +2789,8 @@ export default function EventEditor(props: Props) {
         return "add-ticket-type";
       case "image":
         return "event-image";
+      case "extraPhotos":
+        return EXTRA_PHOTOS_INPUT_ID;
       case "reason":
         return "admin-reason";
       case "refundPolicy":
@@ -3062,6 +3134,18 @@ export default function EventEditor(props: Props) {
           </button>
         )}
       </EventImageField>
+      {isAdmin && (
+        <EventExtraPhotosField
+          getToken={getToken}
+          saved={(savedRecord as AdminEventRecord | null)?.extraPhotos ?? []}
+          state={extraPhotos}
+          // Extra photos go beside a main one: with none, the first is "Choose a photo" above.
+          canAdd={hasPhoto}
+          locked={saving}
+          error={errors.extraPhotos}
+          onChange={() => clearErrors("extraPhotos")}
+        />
+      )}
       {clipField && (
         // Opened by "Add a short clip (optional)" (or there's a clip already, or a step of it failed);
         // hidden, never unmounted, so a clip on its way up stays put.
@@ -4508,7 +4592,7 @@ export default function EventEditor(props: Props) {
 
 /** Orders the keys of an error record as the form is laid out: step 1's fields, then tickets, then the note; the rest last. */
 function orderedErrorKeys(keys: string[], ticketCount: number): string[] {
-  const order = ["organiserId", "title", "description", "beforeYouGo", "venueName", "venueAddress", "suburb", "state", "timeZone", "location", "start", "end", "lastEntry", "image", "externalTicketUrl", "externalPriceFromCents", "ticketTypes"];
+  const order = ["organiserId", "title", "description", "beforeYouGo", "venueName", "venueAddress", "suburb", "state", "timeZone", "location", "start", "end", "lastEntry", "image", "extraPhotos", "externalTicketUrl", "externalPriceFromCents", "ticketTypes"];
   for (let i = 0; i < ticketCount; i++) order.push(`ticket-${i}-name`, `ticket-${i}-price`, `ticket-${i}-admits`, `ticket-${i}-qty`, `ticket-${i}-lock`);
   order.push("ticketNote", "refundPolicy", "refundDays", "reason");
   const known = order.filter((key) => keys.includes(key));

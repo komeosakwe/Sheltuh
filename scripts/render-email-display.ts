@@ -75,6 +75,7 @@ const HEADLINES: ReadonlyArray<[string, string, string, keyof typeof SIZES]> = [
   ["more-than-tickets", "MORE THAN|TICKETS.", "More than tickets.", "two"],
   ["thats-a-wrap", "THAT’S A WRAP.", "That’s a wrap.", "short"],
   ["great-to-meet-you", "GREAT TO|MEET YOU.", "Great to meet you.", "two"],
+  ["not-reserved", "TICKETS|NOT RESERVED.", "Tickets not reserved.", "two"],
   ["ticket-sold", "TICKET SOLD.", "Ticket sold.", "short"],
   ["tickets-sold", "TICKETS SOLD.", "Tickets sold.", "short"],
   ["ticket-booked", "TICKET|BOOKED.", "Ticket booked.", "two"],
