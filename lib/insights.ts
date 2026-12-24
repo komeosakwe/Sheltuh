@@ -1,4 +1,4 @@
-import type { Arrivals, PacePoint, SalesPace } from "@/lib/api/types";
+import type { Arrivals, PaceEvent, PacePoint, SalesPace } from "@/lib/api/types";
 import { formatCount } from "./analytics-format";
 
 /**
@@ -39,9 +39,20 @@ export function soldBySinceFirst(points: readonly PacePoint[], daysBefore: numbe
   return total === 0 ? null : total;
 }
 
-/** The days the numbers table lists: a few round ones within the chart. */
-export function paceCheckpoints(start: number): number[] {
-  return CHECKPOINTS.filter((day) => day <= start);
+/**
+ * What an earlier event had sold that many days before. On the day this event
+ * is at now (`today`) it's the API's figure for exactly this point, not that
+ * whole day's total, so it can be read beside this event's. Null when nothing
+ * had sold, or it wasn't on sale yet.
+ */
+export function earlierSoldBy(event: PaceEvent, daysBefore: number, today: number | null): number | null {
+  return daysBefore === today ? event.atThisPoint : soldBySinceFirst(event.points, daysBefore);
+}
+
+/** The days the numbers table lists: the chart's first, today, and a few round ones between. */
+export function paceCheckpoints(start: number, today: number | null): number[] {
+  const days = new Set([start, ...CHECKPOINTS, ...(today === null ? [] : [today])]);
+  return [...days].filter((day) => day <= start).sort((a, b) => b - a);
 }
 
 /** "Event day", "1 day before", "14 days before". */
@@ -104,8 +115,8 @@ export function describePace(pace: SalesPace): PaceSummary {
     headline,
     verdict,
     detail: started
-      ? `${which} ${range}. That counts the ones with 30 or more tickets sold.`
-      : `At this point ${which} had ${range}. That counts the ones with 30 or more tickets sold that were on sale by then.`,
+      ? `${which} ${range}. Only events that sold 30 or more tickets are counted.`
+      : `At this point ${which} had ${range}. Only events that were on sale by then and went on to sell 30 or more tickets are counted.`,
   };
 }
 

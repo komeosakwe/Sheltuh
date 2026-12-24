@@ -3,15 +3,22 @@ import { Panel } from "@/components/ui/Section";
 import { formatCount } from "@/lib/analytics-format";
 import type { PaceEvent, SalesPace } from "@/lib/api/types";
 import { formatDateShortYear } from "@/lib/format";
-import { daysBeforeLabel, describePace, paceCheckpoints, paceStart, soldBy, soldBySinceFirst } from "@/lib/insights";
+import { daysBeforeLabel, describePace, earlierSoldBy, paceCheckpoints, paceStart, soldBySinceFirst } from "@/lib/insights";
 import DataTable from "../DataTable";
-import NoData from "../NoData";
 import NumbersTable from "../NumbersTable";
 import PaceChart from "./PaceChart";
 
+/** What this event had sold by that day; what hasn't happened yet is said, not left blank. */
+function ownTotal(pace: SalesPace, day: number): string {
+  if (pace.daysBefore !== null && day < pace.daysBefore) return "Still to come";
+  const total = soldBySinceFirst(pace.points, day);
+  if (total !== null) return formatCount(total);
+  return pace.daysBefore === null && pace.ticketsSold === 0 ? "0" : "No sales yet";
+}
+
 /** What an earlier event had sold that many days before. Never 0 before its first sale: it may not have been on sale. */
 function earlierTotal(event: PaceEvent, day: number, today: number | null): string {
-  const total = soldBySinceFirst(event.points, day);
+  const total = earlierSoldBy(event, day, today);
   if (total !== null) return formatCount(total);
   return event.atThisPoint === null && today !== null && day >= today ? "Not on sale yet" : "No sales yet";
 }
@@ -24,7 +31,7 @@ export default function SalesPacePanel({ pace }: { pace: SalesPace }) {
   const nothing = pace.ticketsSold === 0 && earlier.length === 0;
 
   return (
-    <Panel title="Sales pace" titleId="sales-pace">
+    <Panel headingLevel={3} title="Sales pace" titleId="sales-pace">
       <div className="flex flex-col gap-6">
         <div className="flex max-w-2xl flex-col gap-1">
           <p className="text-base font-semibold">{headline}</p>
@@ -96,11 +103,11 @@ export default function SalesPacePanel({ pace }: { pace: SalesPace }) {
                 numeric: true,
               })),
             ]}
-            rows={paceCheckpoints(paceStart(pace)).map((day) => ({
+            rows={paceCheckpoints(paceStart(pace), pace.daysBefore).map((day) => ({
               key: String(day),
               header: day === pace.daysBefore ? `${daysBeforeLabel(day)} (today, so far)` : daysBeforeLabel(day),
               cells: [
-                pace.daysBefore !== null && day < pace.daysBefore ? <NoData key="this" /> : formatCount(soldBy(pace.points, day)),
+                ownTotal(pace, day),
                 ...earlier.map((event) => earlierTotal(event, day, pace.daysBefore)),
               ],
             }))}

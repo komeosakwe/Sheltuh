@@ -38,7 +38,7 @@ function show(event: Partial<AnalyticsEventSummary> = {}) {
 }
 
 async function panel(name: string) {
-  const heading = await screen.findByRole("heading", { level: 2, name });
+  const heading = await screen.findByRole("heading", { level: 3, name });
   const section = heading.closest("section");
   if (!section) throw new Error(`no ${name} section`);
   return within(section as HTMLElement);
@@ -97,8 +97,9 @@ describe("Pro insights — loading and failures", () => {
     expect(await screen.findByRole("progressbar", { name: "Loading Pro insights" })).toBeInTheDocument();
     answer(insights());
     await panel("Sales pace");
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "Pro insights",
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Pro insights");
+    expect(screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toContain("Orders by hour");
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
       "Sales pace",
       "When tickets sell",
       "Arrivals",
@@ -122,6 +123,20 @@ describe("Pro insights — loading and failures", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
+  it("another event's report starts afresh: never the last one's numbers under its name", async () => {
+    api.getEventInsights.mockResolvedValueOnce(insights()).mockImplementation(() => new Promise(() => {}));
+    const page = (eventId: string) => (
+      <FakeAuthProvider value={fakeAuthValue()}>
+        <ProInsights event={{ ...eventReport().event, eventId }} getToken={getToken} />
+      </FakeAuthProvider>
+    );
+    const { rerender } = render(page("evt-1"));
+    await panel("Sales pace");
+    rerender(page("evt-2"));
+    expect(await screen.findByRole("progressbar", { name: "Loading Pro insights" })).toBeInTheDocument();
+    expect(screen.queryByText(/48 of 200/)).not.toBeInTheDocument();
+  });
+
   it("Pro ended since the page opened (402): the plan is read again and the section goes", async () => {
     api.getMyPlan.mockResolvedValueOnce(PLANS.trial).mockResolvedValue(PLANS.free);
     api.getEventInsights.mockRejectedValue(new ApiError(402, "Pro only", undefined, { code: "pro_required" }));
@@ -141,8 +156,10 @@ describe("Sales pace", () => {
     expect(tableRows("This event beside")[1]).toEqual([expect.stringContaining("Night Market Vol. 3"), "35", "160", "180"]);
     const byDay = tableRows("Tickets sold by days before");
     expect(byDay.find((row) => row[0]?.startsWith("14 days"))?.[1]).toBe("48");
-    // The future is no figure, not a flat 48.
-    expect(byDay.find((row) => row[0]?.startsWith("7 days"))?.[1]).not.toContain("48");
+    expect(byDay.find((row) => row[0]?.startsWith("7 days"))?.[1]).toBe("Still to come");
+    expect(byDay[0].slice(0, 2)).toEqual(["28 days before", "No sales yet"]);
+    // Today, the earlier events are read at this point, as in the table above.
+    expect(byDay.find((row) => row[0]?.includes("today, so far"))).toEqual(["12 days before (today, so far)", "48", "35", "20", "41"]);
   });
 
   it("an earlier event that wasn't on sale this far ahead: Not on sale yet, never 0", async () => {
@@ -163,6 +180,44 @@ describe("Sales pace", () => {
     expect(tableRows("This event beside")[1][1]).toBe("Not on sale yet");
     const row = tableRows("Tickets sold by days before").find((r) => r[0]?.startsWith("14 days"));
     expect(row?.[2]).toBe("Not on sale yet");
+  });
+
+  /** Points at a day on the chart: jsdom has no layout, so the plot is given a width of 10 a day. */
+  function pointAt(day: number, type = "mouse") {
+    const plot = screen.getByRole("img", { name: /^Tickets sold by days before the event/ }).parentElement as HTMLElement;
+    plot.getBoundingClientRect = () => ({ left: 0, width: 290, top: 0, height: 120, right: 290, bottom: 120, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent(plot, new MouseEvent("pointerdown", { bubbles: true, clientX: (28 - day) * 10 + 5 }));
+    // jsdom's PointerEvent support varies; pointerleave reaches React as pointerout.
+    const leave = new MouseEvent("pointerout", { bubbles: true });
+    Object.assign(leave, { pointerType: type });
+    return () => fireEvent(plot, leave);
+  }
+
+  it("pointing at today reads the earlier events at this point, leaving out one not on sale yet", async () => {
+    const base = insights();
+    api.getEventInsights.mockResolvedValue({
+      ...base,
+      salesPace: {
+        ...base.salesPace,
+        earlierEvents: earlierEvents().map((e, i) => (i === 2 ? { ...e, atThisPoint: null } : { ...e, points: [{ daysBefore: 12, tickets: 90, total: 90 }] })),
+      },
+    });
+    show();
+    await panel("Sales pace");
+    pointAt(12);
+    expect(screen.getByText("12 days before: 48 sold (earlier events 20 to 35)")).toBeInTheDocument();
+    pointAt(25);
+    expect(screen.getByText(/^25 days before: no sales yet/)).toBeInTheDocument();
+  });
+
+  it("a tapped reading stays once the finger lifts; a mouse moving off clears it", async () => {
+    api.getEventInsights.mockResolvedValue(insights());
+    show();
+    await panel("Sales pace");
+    pointAt(12, "touch")();
+    expect(screen.getByText(/^12 days before: 48 sold/)).toBeInTheDocument();
+    pointAt(12, "mouse")();
+    expect(screen.queryByText(/^12 days before: 48 sold/)).not.toBeInTheDocument();
   });
 
   it("a real 0 at this point is 0", async () => {
@@ -297,7 +352,7 @@ describe("Ticket releases", () => {
   });
 
   it("sold out once, and some available again", async () => {
-    expect((await rowFor({ soldOut: false })).soldOut).toContain("Tickets available again since");
+    expect((await rowFor({ soldOut: false })).soldOut).toContain("More tickets became available later");
   });
 
   it("an event that never went live", async () => {

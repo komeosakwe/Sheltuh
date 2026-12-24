@@ -26,7 +26,7 @@ export default function SalesTimesPanel({ times, event, started }: { times: Sale
     : [];
 
   return (
-    <Panel title="When tickets sell" titleId="when-tickets-sell">
+    <Panel headingLevel={3} title="When tickets sell" titleId="when-tickets-sell">
       {times.orders === 0 ? (
         <p className="text-sm text-muted">{started ? "No tickets were sold." : "Nothing sold yet. Your sales show here by hour and day."}</p>
       ) : (
@@ -84,6 +84,7 @@ export default function SalesTimesPanel({ times, event, started }: { times: Sale
                   key: String(row.weekday),
                   label: weekdayName(row.weekday),
                   tick: weekdayName(row.weekday).slice(0, 3),
+                  tickShort: weekdayName(row.weekday).slice(0, 1),
                   value: row.orders,
                 }))}
               />

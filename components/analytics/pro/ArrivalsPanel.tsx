@@ -31,7 +31,7 @@ export default function ArrivalsPanel({ arrivals, event }: { arrivals: Arrivals;
   const scanned = `${formatCount(arrivals.checkedIn)} of ${formatCount(arrivals.ticketsSold)} tickets scanned`;
 
   return (
-    <Panel title="Arrivals" titleId="arrivals">
+    <Panel headingLevel={3} title="Arrivals" titleId="arrivals">
       {nothing ? (
         <p className="text-sm text-muted">{nothing}</p>
       ) : (

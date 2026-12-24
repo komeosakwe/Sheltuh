@@ -11,6 +11,8 @@ export interface CountBar {
   label: string;
   /** Under the plot; only the bars that have one are labelled. */
   tick?: string;
+  /** The label where there's no room for `tick`: "M" for "Mon". */
+  tickShort?: string;
   value: number;
 }
 
@@ -47,7 +49,7 @@ export default function CountBars({
     <figure className="flex min-w-0 flex-col gap-2">
       <figcaption className="flex flex-col gap-1">
         <span className="flex items-baseline justify-between gap-4">
-          <h3 className="font-sans text-sm font-semibold normal-case tracking-normal">{title}</h3>
+          <h4 className="font-sans text-sm font-semibold normal-case tracking-normal">{title}</h4>
           <span className="text-sm tabular-nums">{formatCount(total)}</span>
         </span>
         {peak && <span className="text-xs text-muted">{peak}</span>}
@@ -59,7 +61,7 @@ export default function CountBars({
         max={max}
         hover={hover}
         onHover={setHover}
-        ticks={bars.flatMap((bar, index) => (bar.tick ? [{ index, label: bar.tick }] : []))}
+        ticks={bars.flatMap((bar, index) => (bar.tick ? [{ index, label: bar.tick, short: bar.tickShort }] : []))}
         ticksCentred={ticksCentred}
       >
         {bars.map((bar, index) => (

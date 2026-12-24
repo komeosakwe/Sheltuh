@@ -5,6 +5,7 @@ import {
   busiest,
   daysBeforeLabel,
   describePace,
+  earlierSoldBy,
   formatSpan,
   halfArrivedBy,
   hourSpan,
@@ -48,6 +49,15 @@ describe("sales pace sums", () => {
     expect(soldBySinceFirst(POINTS, 20)).toBe(5);
   });
 
+  it("today, an earlier event is read at exactly this point, not at the end of that day", () => {
+    const event = earlier({ atThisPoint: 6 });
+    expect(earlierSoldBy(event, 12, 12)).toBe(6);
+    expect(earlierSoldBy(event, 12, 11)).toBe(8);
+    expect(earlierSoldBy(event, 12, null)).toBe(8);
+    expect(earlierSoldBy(earlier({ atThisPoint: null }), 12, 12)).toBeNull();
+    expect(earlierSoldBy(earlier({ atThisPoint: 0 }), 12, 12)).toBe(0);
+  });
+
   it("the chart starts at the longest sale, 90 days at most unless this event is longer, and never at 0", () => {
     expect(paceStart(pace({ earlierEvents: [earlier({ points: [{ daysBefore: 40, tickets: 1, total: 1 }] })] }))).toBe(40);
     expect(paceStart(pace({ earlierEvents: [earlier({ points: [{ daysBefore: 300, tickets: 1, total: 1 }] })] }))).toBe(90);
@@ -56,7 +66,10 @@ describe("sales pace sums", () => {
   });
 
   it("the table's days stay within the chart", () => {
-    expect(paceCheckpoints(20)).toEqual([14, 7, 3, 1, 0]);
+    expect(paceCheckpoints(20, null)).toEqual([20, 14, 7, 3, 1, 0]);
+    // The chart's first day and today, each once.
+    expect(paceCheckpoints(20, 12)).toEqual([20, 14, 12, 7, 3, 1, 0]);
+    expect(paceCheckpoints(14, 14)).toEqual([14, 7, 3, 1, 0]);
     expect([0, 1, 14, 365].map(daysBeforeLabel)).toEqual(["Event day", "1 day before", "14 days before", "A year or more before"]);
   });
 });
@@ -76,7 +89,13 @@ describe("sales pace in words", () => {
   it("says how many events the usual rests on", () => {
     const { detail } = describePace(pace({ usual, earlierEvents: Array.from({ length: 5 }, (_, i) => earlier({ eventId: `e${i}` })) }));
     expect(detail).toBe(
-      "At this point 3 of your earlier events had sold 20 to 60, with 35 in the middle. That counts the ones with 30 or more tickets sold that were on sale by then.",
+      "At this point 3 of your earlier events had sold 20 to 60, with 35 in the middle. Only events that were on sale by then and went on to sell 30 or more tickets are counted.",
+    );
+  });
+
+  it("once it's over, says which events were counted", () => {
+    expect(describePace(pace({ daysBefore: null, usual, earlierEvents: [earlier()] })).detail).toBe(
+      "3 of your earlier events sold 20 to 60, with 35 in the middle. Only events that sold 30 or more tickets are counted.",
     );
   });
 

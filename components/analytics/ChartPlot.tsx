@@ -12,6 +12,8 @@ export interface ChartTick {
   /** The position it labels. */
   index: number;
   label: string | undefined;
+  /** Shown in its place when the plot is narrow for its text. */
+  short?: string;
 }
 
 /**
@@ -41,7 +43,10 @@ export default function ChartPlot({
   max: number;
   hover: number | null;
   onHover: (index: number | null) => void;
-  /** The first and last sit at the plot's edges, the rest centred under their position. */
+  /**
+   * The first and last sit at the plot's edges, the rest centred under their position. When the plot
+   * is narrow for its text (a phone with large text) the ones between go or shorten, and long ends wrap.
+   */
   ticks: ChartTick[];
   /** All of them centred: few, wide positions (the days of the week). */
   ticksCentred?: boolean;
@@ -62,12 +67,16 @@ export default function ChartPlot({
 
   return (
     <div className="flex gap-2">
-      <div className="flex flex-col justify-between text-right text-xs text-muted tabular-nums" aria-hidden="true">
+      {/* As tall as the plot and one line of labels, so 0 stays by the plot when the labels wrap. */}
+      <div className="flex h-[calc(120px+1.25rem)] shrink-0 flex-col justify-between text-right text-xs text-muted tabular-nums sm:h-[calc(160px+1.25rem)]" aria-hidden="true">
         <span>{formatCount(max)}</span>
         <span>0</span>
       </div>
       <div className="relative min-w-0 flex-1">
-        <div className="relative" onPointerMove={onPointer} onPointerDown={onPointer} onPointerLeave={() => onHover(null)}>
+        <div className="relative" onPointerMove={onPointer} onPointerDown={onPointer} onPointerLeave={(event) => {
+            // A finger lifted off isn't one moved away: what was tapped stays, to be read.
+            if (event.pointerType !== "touch") onHover(null);
+          }}>
           <svg
             role="img"
             aria-label={summary}
@@ -90,7 +99,7 @@ export default function ChartPlot({
             {children}
           </svg>
           {overlay}
-          {hover !== null && (
+          {hover !== null && hover < positions && (
             <span
               aria-hidden="true"
               className="pointer-events-none absolute inset-y-0 w-px bg-foreground"
@@ -102,22 +111,36 @@ export default function ChartPlot({
           )}
         </div>
         {corner}
-        <div aria-hidden="true" className="relative mt-1 h-4 text-xs text-muted tabular-nums">
-          {ticks.map(({ index, label }) =>
-            index === 0 && !ticksCentred ? (
-              <span key={index} className="absolute left-0">
-                {label}
-              </span>
-            ) : index === positions - 1 && !ticksCentred ? (
-              <span key={index} className="absolute right-0">
-                {label}
-              </span>
-            ) : (
-              <span key={index} className="absolute -translate-x-1/2" style={{ left: `${((index + 0.5) / positions) * 100}%` }}>
-                {label}
-              </span>
-            ),
-          )}
+        <div aria-hidden="true" className="@container mt-1 text-xs text-muted tabular-nums">
+          <div className="relative flex min-h-4 justify-between gap-2">
+            {ticks.map(({ index, label, short }) => {
+              const first = index === 0 && !ticksCentred;
+              const last = index === positions - 1 && !ticksCentred;
+              if (first || last) {
+                return (
+                  <span key={index} className={last ? "ml-auto text-right" : undefined}>
+                    {label}
+                  </span>
+                );
+              }
+              return (
+                <span
+                  key={index}
+                  className={`absolute -translate-x-1/2 ${short ? (index % 2 === 1 ? "@max-[5rem]:hidden" : "") : ticksCentred ? "" : "@max-[12rem]:hidden"}`.trim()}
+                  style={{ left: `${((index + 0.5) / positions) * 100}%` }}
+                >
+                  {short ? (
+                    <>
+                      <span className="@max-[12rem]:hidden">{label}</span>
+                      <span className="hidden @max-[12rem]:inline">{short}</span>
+                    </>
+                  ) : (
+                    label
+                  )}
+                </span>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

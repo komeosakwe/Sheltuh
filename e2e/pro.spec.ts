@@ -60,7 +60,7 @@ test.describe("the reports", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { name: "Pro insights" })).toBeInViewport();
     for (const name of ["Sales pace", "When tickets sell", "Arrivals", "Ticket releases"]) {
-      await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 3, name })).toBeVisible();
     }
     const numbers = page.locator("summary", { hasText: "Show the arrivals as a table" });
     await numbers.focus();

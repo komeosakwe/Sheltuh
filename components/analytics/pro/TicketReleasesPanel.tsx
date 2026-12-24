@@ -55,7 +55,7 @@ export default function TicketReleasesPanel({
 
   function soldOut(release: TicketReleaseTiming) {
     if (!release.everSoldOut) return "Not sold out";
-    return <TwoLines first={release.soldOutAt ? at(release.soldOutAt) : "Time not recorded"} second={release.soldOut ? undefined : "Tickets available again since"} />;
+    return <TwoLines first={release.soldOutAt ? at(release.soldOutAt) : "Time not recorded"} second={release.soldOut ? undefined : "More tickets became available later"} />;
   }
 
   function took({ onSaleFrom, soldOutAt, everSoldOut }: TicketReleaseTiming) {
@@ -65,7 +65,7 @@ export default function TicketReleasesPanel({
   }
 
   return (
-    <Panel title="Ticket releases" titleId="ticket-releases">
+    <Panel headingLevel={3} title="Ticket releases" titleId="ticket-releases">
       {releases.length === 0 ? (
         <p className="text-sm text-muted">This event has no ticket types.</p>
       ) : (

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { niceMax } from "@/lib/analytics-chart";
 import { formatCount } from "@/lib/analytics-format";
 import type { PacePoint, SalesPace } from "@/lib/api/types";
-import { daysBeforeLabel, paceStart, soldBy, soldBySinceFirst } from "@/lib/insights";
+import { daysBeforeLabel, earlierSoldBy, paceStart, soldBy, soldBySinceFirst } from "@/lib/insights";
 import ChartPlot, { ChartReadout, HEIGHT, SLOT } from "../ChartPlot";
 
 /**
@@ -48,12 +48,13 @@ export default function PaceChart({ pace }: { pace: SalesPace }) {
   const day = hover === null ? null : start - hover;
   const readout = (at: number) => {
     // Only those that had started selling.
-    const others = earlier.map((e) => soldBySinceFirst(e.points, at)).filter((total) => total !== null);
+    const others = earlier.map((e) => earlierSoldBy(e, at, pace.daysBefore)).filter((total) => total !== null);
+    const own = soldBySinceFirst(pace.points, at);
     const low = Math.min(...others);
     const high = Math.max(...others);
     return [
       `${daysBeforeLabel(at)}:`,
-      at < today ? "still to come" : `${formatCount(soldBy(pace.points, at))} sold`,
+      at < today ? "still to come" : own === null ? "no sales yet" : `${formatCount(own)} sold`,
       others.length === 0 ? "" : `(earlier events ${low === high ? formatCount(low) : `${formatCount(low)} to ${formatCount(high)}`})`,
     ]
       .filter(Boolean)
@@ -63,7 +64,7 @@ export default function PaceChart({ pace }: { pace: SalesPace }) {
   return (
     <figure className="flex min-w-0 flex-col gap-2">
       <figcaption className="flex flex-col gap-1">
-        <h3 className="font-sans text-sm font-semibold normal-case tracking-normal">Tickets sold by days before the event</h3>
+        <h4 className="font-sans text-sm font-semibold normal-case tracking-normal">Tickets sold by days before the event</h4>
         <span aria-hidden="true" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
           <span className="inline-flex items-center gap-2">
             <span className="w-4 border-t-[3px] border-foreground" />
