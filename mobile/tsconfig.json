@@ -1,0 +1,18 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noFallthroughCasesInSwitch": true,
+    // app.config.ts imports src/config/env.ts by its file name (Expo's config loader needs the extension).
+    "allowImportingTsExtensions": true,
+    // TypeScript 6 loads no @types by default: the app's code gets none (no Node globals), and the tests get
+    // Jest's and Node's in __tests__/tsconfig.json.
+    "types": [],
+    "paths": {
+      "@/*": ["../*"],
+      "~/*": ["./src/*"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
+  "exclude": ["node_modules", "__tests__", "jest.setup.ts", "dist", "dist-js", "ios", "android"]
+}

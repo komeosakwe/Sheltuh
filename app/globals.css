@@ -1,0 +1,2410 @@
+@import "tailwindcss";
+/* The native app (mobile/) isn't styled with Tailwind: never scan it for class names. */
+@source not "../mobile";
+
+/*
+ * Sheltüh design tokens: the redesign's rules (docs/design-system.md, "Sheltüh · Rules"), on a
+ * white foundation with a Light / Dark switch (docs/design/theme-white-dark.md). Black and white
+ * structure, Signal Orange for the main action and the dot motif only (never small text on light,
+ * never a border or a focus ring), cream for hover. Every component reads these semantic tokens,
+ * so the whole app re-skins here.
+ * Hex is lowercase and :root comes first: tests/pwa-manifest.test.ts reads the
+ * first --background, and tests/brand-tokens.test.ts pins the brand values.
+ */
+:root {
+  --background: #ffffff; /* White: the site foundation */
+  --card: #ffffff; /* White: cards, fields, sheets, dialogs (the 1px foreground border carries them) */
+  --surface: #f2f1ee; /* surface/muted: skeletons, placeholders, list hover. Never behind orange marks */
+  --surface-border: #e5e3de; /* border/subtle: 1px dividers only (never a control boundary) */
+  --foreground: #000000; /* Black: text, 1.5px control outlines, nav */
+  --muted: #5c5c5c; /* text/secondary: 6.69:1 on white, 6.03:1 on surface, 6.48:1 on hover */
+  --hover: #fffae7; /* surface/card-hover: cream, the hover fill of cards and filters only */
+  --disabled: #a3a3a3; /* text/disabled: disabled labels (exempt from contrast, never meaning on its own) */
+  --accent: #000000; /* default solid buttons and text links: stays black (orange text fails on white) */
+  --accent-strong: #262626;
+  --accent-foreground: #ffffff;
+  --signal: #ff4800; /* Signal Orange: fills, marks, the one conversion CTA, large display only */
+  --signal-foreground: #000000; /* 6.18:1, the only small-text pairing on orange */
+  --ink: #000000; /* constants, never re-scoped (e.g. .btn-signal:hover) */
+  --paper: #ffffff; /* (e.g. the SaveButton's ring gap) */
+  --ticket-paper: #fffae7; /* the ticket's cream paper (Latte's "UI / Ticket · 1201"), in every theme: a ticket is an object, not a surface */
+  --sidebar: #000000; /* the account and organiser sidebars ("User / Sidebar", "Org / Sidebar" · 1201): black in Light, warm near-black in Dark (below) */
+  --brand-cream: #fffae7; /* brand/cream, in every theme: the dashboard's progress tracks and image placeholders (FINAL 816:38020 keeps them cream in Dark) */
+  --avatar-placeholder: #fffae7; /* the account's cream circle when it has no photo, in the avatar menu and the drawer, in every theme (the "Navigation" board) */
+  --danger: #b3261e;
+  --danger-foreground: #ffffff;
+  /* The ticket panel on the event page (owner's mockup, 6 Nov 2026): a warm ivory card, a peach tint for the
+     chosen release and the order total, and a darker orange for small text on that tint (--signal itself is
+     for fills, marks and large text; --signal-ink is at least 5.3:1 on the Available pill, which is orange at 15% over
+     the panel, a white card or the tint). Only the ticket panel uses them. */
+  --panel: #fbf7f1;
+  --tint: #fdeadf;
+  --signal-ink: #a02a00;
+  /* /map's controls and location card (owner's mockup, 8 Nov 2026): fields and chips on the ivory --panel with a
+     soft warm hairline and shadow, the chosen chip in peach (with the --signal icon and bold words), and the
+     results count's number in an orange dark enough for small text (4.8:1 on white; --signal is 3.4:1). Only
+     the map's controls use them. */
+  --soft-line: #cdc6c0;
+  --peach: #fcd4bb;
+  --signal-text: #d03e00;
+  /* The home's This weekend cards and the event page's Who's going card (owner's mockup, 8 Nov 2026): a lilac
+     category pill and a sand strip for the going row on the ivory --panel card (black text on both, 15.4:1 and
+     17.5:1), and the warm near-black of the Who's going card (white on it is 18.0:1). Only those two use them. */
+  --lilac: #e6d8ee;
+  --sand: #f4e8e0;
+  --night: #1d150f;
+  /* Door check-in only (components/check-in/, docs/design/check-in.md; enforced by
+     tests/door-tokens.test.ts). Each fill has its text pair. Never used for decoration;
+     colour is never the only signal (icon + words + panel shape). */
+  --door-admit: #3ddc84; /* "Let in" panel fill, admitted icon on ink */
+  --door-admit-foreground: #0b0b0b;
+  --door-refuse: #b3261e; /* "Don't let in" panel fill (same value as paper-scope --danger) */
+  --door-refuse-foreground: #f3f0e8;
+  --door-hold: #ffb020; /* "Not verified": frame, hazard stripes, icon, headline; offline banner fill */
+  --door-hold-foreground: #0b0b0b;
+  /* Faces (app/fonts.ts): three typefaces, one job each (the rules' Type board).
+     --face-sans is plain Instrument Sans for UI, headings, body, buttons and nav (form fields too,
+     via --face-sans-plain), and for the facts and labels too: dates, times, places and eyebrows, in
+     sentence case (owner decision, 13 Nov 2026: no more Plex Mono capitals). --face-mono (IBM Plex
+     Mono, `font-mono`) is only for machine codes, where telling 0 from O and 1 from l matters:
+     ticket codes, order references, the door's code entry and admin links that carry a token.
+     --face-display is Bootzy, for display headlines only (the display-* styles), at weight 400 with
+     no synthesised bold: it's Regular only. No size-adjusted fallback of its own
+     (adjustFontFallback: false), so any glyph Bootzy lacks (· … * ~ → × and the no-break space),
+     and the whole line until it loads, falls to Instrument Sans. */
+  --face-sans: var(--font-instrument), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --face-sans-plain: var(--face-sans);
+  --face-mono: var(--font-plex-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --face-display: var(--font-bootzy), var(--face-sans);
+  --display-weight: 400;
+  --display-tracking: 0.02em; /* every Bootzy style on the site (owner, 23 Dec 2026): never set another. The emails' headline images keep their own designs' tracking (scripts/render-email-display.ts) */
+  /* The control stroke (the rules' Shape board): chips, filters, inputs and secondary buttons. */
+  --stroke-control: 1.5px;
+  --header-h: 4rem; /* 64px at every width: the "Header · 64" and "Header / Mobile" rows of Latte's 1203 homepage frames */
+  /* The header's dots, one size for every item (Latte's FINAL header 912:58917, each "Selected dots"): two 6px
+     squares, 14px apart, 20px across. Discover, Nearby, Community, Sign in, Admin, For organisers, Messages and the
+     avatar all draw this pair (umlaut-nav, nav-button, nav-outline, nav-avatar), on one row 2px under the header's top. */
+  --umlaut-mask-nav: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 6'%3E%3Crect width='6' height='6'/%3E%3Crect x='14' width='6' height='6'/%3E%3C/svg%3E");
+  --buybar-h: 4rem; /* 64px sticky event-page buy bar, < lg (before the safe area) */
+  --editbar-h: 5rem; /* 80px sticky save bar on the event editor (48px buttons, 16px above and below), before the safe area */
+  --seatbar-h: 5.5rem; /* 88px phone summary bar on /events/[slug]/seats (before safe area) */
+  /* Continue with Apple (docs/design/social-sign-in.md §2): Apple's own button colours, which
+     invert with the page like btn-solid (Apple Black on the White theme). Page backgrounds only,
+     so never re-scoped in [data-surface=*].
+     Continue with Google: Google's Light theme values (developers.google.com/identity/branding-guidelines). */
+  --apple-fill: #000000;
+  --apple-ink: #ffffff;
+  --google-fill: #ffffff;
+  --google-stroke: #747775;
+  --google-text: #1f1f1f;
+  /* The avatar menu, as the "Navigation" board draws it (navigation-search.md §5.16): white in Light
+     (cream under the pointer) and a warm near-black in Dark. The site header itself is an ink section
+     in both themes (the owner's call, 22 Nov 2026), so it has no token of its own. Page theme only,
+     so never re-scoped in [data-surface=*]. */
+  --menu: #ffffff;
+  --menu-hover: #fffae7;
+  /* The site footer, as Latte's 1120 "Dash / Site footer" frames draw it: black in both themes, so
+     these are constants, never re-scoped. Footer only. */
+  --footer-label: #a3a3a3; /* column labels and "Theme" (Mono/S; the 1201 frames' text/disabled): 8.3:1 on black */
+  --footer-line: #5c5c5c; /* the Light / Dark switch's 1px border (the 1201 frames' text/secondary) */
+  --footer-quiet: #a3a3a3; /* the switch's unchosen option (the 1201 frames' text/disabled): 8.3:1 on black */
+  --footer-icon: #e5e3de; /* Contact Sheltüh's line icons (the 1201 frames' border/subtle) */
+}
+
+/* Dark (docs/design/theme-white-dark.md §2.2): set on <html> by the no-flash script
+   (lib/theme.ts) when the visitor chose it. Screen only, so printed tickets always use Light.
+   --signal, --signal-foreground, --ink, --paper and --door-* are constants and don't change. */
+@media screen {
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --background: #000000;
+    --card: #141414;
+    --surface: #1f1f1f;
+    --surface-border: #333333;
+    --foreground: #ffffff;
+    --muted: #a3a3a3; /* 8.33:1 on black, 7.33:1 on card, 6.94:1 on surface */
+    --hover: #1a1a1a;
+    --disabled: #5c5c5c;
+    --accent: #ffffff;
+    --accent-strong: #e0e0e0;
+    --accent-foreground: #000000;
+    --danger: #ff6b5e; /* 7.51:1 on black */
+    --danger-foreground: #000000;
+    --panel: #1a1816;
+    --tint: #2c1b12;
+    --signal-ink: #ff8a5c; /* at least 5.8:1 on the pill over the dark panel, card or tint */
+    --soft-line: #4a4540;
+    --peach: #4a2a18;
+    --signal-text: #ff6a33; /* 7.1:1 on black */
+    --lilac: #3a2e44; /* white on it 12.7:1 */
+    --sand: #2a2420; /* white on it 15.3:1 */
+    /* Apple White on the black page. */
+    --apple-fill: #ffffff;
+    --apple-ink: #000000;
+    /* Google's Dark theme values. */
+    --google-fill: #131314;
+    --google-stroke: #8e918f;
+    --google-text: #e3e3e3;
+    --menu: #1c1b17; /* white on it 17.2:1, the muted grey 6.8:1 */
+    --sidebar: #1c1b17; /* the account and organiser sidebars in Dark (1201 sections 05 and 09): white on it 17.2:1 */
+    --menu-hover: #2e2b26; /* white on it 14.1:1 */
+  }
+}
+
+/* The Dark theme's variant (docs/design/theme-white-dark.md §2.2): screen only, so print always
+   gets Light. Used for separation only (a rule where ink meets an ink page, an edge on black art),
+   never to recolour content: components read the semantic tokens. */
+@custom-variant dark {
+  @media screen {
+    &:where([data-theme="dark"], [data-theme="dark"] *) {
+      @slot;
+    }
+  }
+}
+
+/* `col-lg:` is `lg:` for layouts that split the page's own column (the event editor's rail beside its
+   form, an event report's two columns): from 1024px, except inside the organiser dashboard's frame
+   (DashFrame, [data-organiser-main]) and the admin console's (AdminFrame, [data-admin-main]), where
+   the 264px sidebar leaves the page only about 600px at 1024, so they split from 1280px (`xl`) there instead. */
+@custom-variant col-lg {
+  @media (width >= 64rem) {
+    &:not(:where([data-organiser-main] *, [data-admin-main] *)) {
+      @slot;
+    }
+  }
+  @media (width >= 80rem) {
+    &:where([data-organiser-main] *, [data-admin-main] *) {
+      @slot;
+    }
+  }
+}
+
+/* Ink and orange are sections, not themes (brand-direction-one.md §2.3): every shared
+   component inverts inside them with no class changes. The page theme is Light (:root) or
+   Dark ([data-theme="dark"]); paper pins a subtree to Light. */
+[data-surface="ink"] {
+  --background: #000000;
+  --card: #141414;
+  --surface: #1f1f1f;
+  --surface-border: #333333;
+  --foreground: #ffffff;
+  --muted: #a3a3a3; /* 8.33:1 on black */
+  --hover: #1a1a1a;
+  --disabled: #5c5c5c;
+  --accent: #ffffff;
+  --accent-strong: #e0e0e0;
+  --accent-foreground: #000000;
+  --danger: #ff6b5e; /* 7.52:1 on black */
+  --danger-foreground: #000000;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+/* At most one full-bleed orange band per page. No grey on orange; .btn-signal is forbidden inside. */
+[data-surface="signal"] {
+  --background: #ff4800;
+  --foreground: #000000;
+  --muted: #000000;
+  --surface-border: #000000;
+  --accent: #000000;
+  --accent-strong: #262626;
+  --accent-foreground: #ffffff;
+  /* White card, sunken surface and cream hover in both themes, so nothing inside picks up Dark's colours. */
+  --card: #ffffff;
+  --surface: #f2f1ee;
+  --hover: #fffae7;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+/* Pins a subtree to Light in both themes (the map canvas, SceneMapPanel): the Light colour
+   tokens exactly as in :root. */
+[data-surface="paper"] {
+  color-scheme: light;
+  --background: #ffffff;
+  --card: #ffffff;
+  --surface: #f2f1ee;
+  --surface-border: #e5e3de;
+  --foreground: #000000;
+  --muted: #5c5c5c;
+  --hover: #fffae7;
+  --disabled: #a3a3a3;
+  --accent: #000000;
+  --accent-strong: #262626;
+  --accent-foreground: #ffffff;
+  --danger: #b3261e;
+  --danger-foreground: #ffffff;
+  /* Orange text on paper keeps its Light values too (Dark's lighter ones are for black: 2.85:1 on white). */
+  --signal-ink: #a02a00;
+  --signal-text: #d03e00;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+/* The desktop header's search (components/SearchBar.tsx `inHeader`; Latte's 1203 "Header search", 953:7388), from
+   1024px: an icon that grows into the bar. Pinned to Light in both themes (the dark-mode dev note 953:7908), so it's
+   white with black text on the black header: the Light colour tokens exactly as in :root. Laid over the header row,
+   so nothing in it moves: closed, it's the icon's box (hidden); open, it grows from there to its place
+   (SearchBar.tsx placeHeaderBar sets the --header-search-* lengths), and its contents fade in once there's room.
+   Closing runs it backwards, then hides it, so nothing in it can be focused. No growing for reduced motion. Below
+   1024px it's the full-screen search sheet, which follows the page's theme ([data-surface="page"] on the sheet). */
+@media (width >= 64rem) {
+  [data-header-search] [data-search-bar] {
+    color-scheme: light;
+    --background: #ffffff;
+    --card: #ffffff;
+    --surface: #f2f1ee;
+    --surface-border: #e5e3de;
+    --foreground: #000000;
+    --muted: #5c5c5c;
+    --hover: #fffae7;
+    --disabled: #a3a3a3;
+    --accent: #000000;
+    --accent-strong: #262626;
+    --accent-foreground: #ffffff;
+    --danger: #b3261e;
+    --danger-foreground: #ffffff;
+    --signal-ink: #a02a00;
+    --signal-text: #d03e00;
+    color: var(--foreground);
+    position: absolute;
+    top: 50%;
+    z-index: 1;
+    translate: 0 -50%;
+    left: var(--header-search-from-left, calc(100% - 2.5rem));
+    width: var(--header-search-from-width, 2.5rem);
+    visibility: hidden;
+    transition:
+      left 240ms cubic-bezier(0.2, 0, 0, 1),
+      width 240ms cubic-bezier(0.2, 0, 0, 1),
+      visibility 0s linear 240ms;
+  }
+  [data-header-search][data-expanded] [data-search-bar] {
+    left: var(--header-search-left, 0);
+    width: var(--header-search-width, 100%);
+    visibility: visible;
+    transition:
+      left 240ms cubic-bezier(0.2, 0, 0, 1),
+      width 240ms cubic-bezier(0.2, 0, 0, 1),
+      visibility 0s;
+  }
+  [data-header-search] [data-search-bar] > * {
+    opacity: 0;
+    transition: opacity 80ms ease-out;
+  }
+  [data-header-search][data-expanded] [data-search-bar] > * {
+    opacity: 1;
+    transition: opacity 120ms ease-out 120ms;
+  }
+  /* The suggestions appear with the open bar (from display: none, so no transition starts): the same fade, by an
+     animation. */
+  [data-header-search][data-expanded] [data-search-bar] > [data-search-suggestions] {
+    animation: header-search-fade-in 120ms ease-out 120ms backwards;
+  }
+  /* Focus in the field: the bar draws the ring around itself, in the header's white (--header-search-ring, the ink
+     --foreground, taken before the bar's Light tokens), as a card draws its link's; the field's own is dropped. */
+  [data-header-search] {
+    --header-search-ring: var(--foreground);
+  }
+  @supports selector(:has(a)) {
+    [data-header-search] [data-search-bar]:has(input[name="q"]:focus-visible) {
+      outline: 2px solid var(--header-search-ring);
+      outline-offset: 3px;
+    }
+    [data-header-search] [data-search-bar] input[name="q"]:focus-visible {
+      outline: none;
+    }
+  }
+  /* Where it's laid over the places (1024–1279px, or a long account area), they fade out while it's open, so no word
+     shows half covered and none of them is a stop for Tab under it. */
+  [data-header-places] {
+    transition: opacity 150ms ease-out;
+  }
+  [data-header-row]:has([data-header-search][data-expanded][data-overlay]) [data-header-places] {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 150ms ease-out,
+      visibility 0s linear 150ms;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-header-search][data-expanded] [data-search-bar] > [data-search-suggestions] {
+      animation: none;
+    }
+    [data-header-places],
+    [data-header-row]:has([data-header-search][data-expanded][data-overlay]) [data-header-places],
+    [data-header-search] [data-search-bar],
+    [data-header-search][data-expanded] [data-search-bar],
+    [data-header-search] [data-search-bar] > *,
+    [data-header-search][data-expanded] [data-search-bar] > * {
+      transition: none;
+    }
+  }
+}
+
+@keyframes header-search-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Back to the page's theme inside an ink section: the header's avatar menu (components/nav/AccountMenu.tsx),
+   a popover that sits in the black header's DOM. The colour tokens ink re-scopes, as the page has them:
+   Light's (as in :root), and Dark's in Dark. Tokens only: the element paints its own background. */
+[data-surface="page"] {
+  --background: #ffffff;
+  --card: #ffffff;
+  --surface: #f2f1ee;
+  --surface-border: #e5e3de;
+  --foreground: #000000;
+  --muted: #5c5c5c;
+  --hover: #fffae7;
+  --disabled: #a3a3a3;
+  --accent: #000000;
+  --accent-strong: #262626;
+  --accent-foreground: #ffffff;
+  --danger: #b3261e;
+  --danger-foreground: #ffffff;
+}
+@media screen {
+  [data-theme="dark"] [data-surface="page"] {
+    --background: #000000;
+    --card: #141414;
+    --surface: #1f1f1f;
+    --surface-border: #333333;
+    --foreground: #ffffff;
+    --muted: #a3a3a3;
+    --hover: #1a1a1a;
+    --disabled: #5c5c5c;
+    --accent: #ffffff;
+    --accent-strong: #e0e0e0;
+    --accent-foreground: #000000;
+    --danger: #ff6b5e;
+    --danger-foreground: #000000;
+  }
+}
+
+/* The account sidebar ("User / Sidebar · 1201") and the organiser's ("Org / Sidebar · 1201", its rail too) are ink
+   surfaces in their own black: #000 in Light, the warm near-black in Dark (the FINAL dark sections 05 and 09). The
+   ink scope paints --background, so their fill is set here (AccountSidebar, OrganiserNav). */
+[data-surface="ink"][data-account-sidebar],
+[data-surface="ink"][data-dash-sidebar] {
+  --background: var(--sidebar);
+}
+
+/* The dashboards' side panel (components/dashboard/ui/DashSideNav.tsx: the organiser's and the admin console's), from
+   768px. Two states, as Latte's "07 · Sidebars" (807:31403) draws them: expanded, the 264px black card; collapsed, its
+   48px black » alone. The card is always there at full size: collapsing clips it down to the »'s square (and back),
+   while the panel's own width eases between 264px and the »'s, so the page beside it widens with it. Below 1024px it
+   is always collapsed (» opens the same card as a drawer), so resizing across 1024px animates between the two too.
+   The motion waits for [data-motion] (set once the page has settled) and is off for prefers-reduced-motion. */
+[data-dash-side] {
+  --side-o: 1.5rem; /* "inside" the white panel: the » 24px in from its corner */
+  --side-gap: 0px;
+  --side-motion: 240ms cubic-bezier(0.2, 0, 0, 1);
+  position: relative;
+  display: none;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: calc(var(--side-o) + 3rem + var(--side-gap));
+}
+[data-dash-side="beside"] {
+  --side-o: 0px; /* beside the panel: the » at its top left, 16px from the page */
+  --side-gap: 1rem;
+}
+@media (width >= 48rem) {
+  [data-dash-side] {
+    display: flex;
+  }
+}
+[data-dash-side-card] {
+  flex: 1 0 auto;
+  display: flex;
+  width: 16.5rem;
+  border-radius: var(--radius-card);
+  clip-path: inset(
+    var(--side-o) calc(100% - var(--side-o) - 3rem) calc(100% - var(--side-o) - 3rem) var(--side-o) round
+      var(--radius-control)
+  );
+}
+[data-dash-side-content] {
+  opacity: 0;
+  visibility: hidden;
+}
+[data-dash-side-toggle] {
+  position: absolute;
+  top: var(--side-o);
+  left: var(--side-o);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--radius-control);
+  border: var(--stroke-control) solid transparent;
+  color: var(--color-paper);
+}
+[data-dash-side-toggle]:hover {
+  background-color: var(--color-signal);
+  color: var(--color-ink);
+}
+@media (width >= 64rem) {
+  [data-dash-side]:not([data-collapsed]) {
+    width: 16.5rem;
+  }
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-card] {
+    clip-path: inset(0px 0px 0px 0px round var(--radius-card));
+  }
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-content] {
+    opacity: 1;
+    visibility: visible;
+  }
+  /* Expanded: the « in the card's top right (16px in, 24px down), outlined in white. */
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-toggle] {
+    translate: calc(12.5rem - var(--side-o)) calc(1.5rem - var(--side-o));
+    border-color: var(--color-paper);
+  }
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-toggle] svg {
+    rotate: 180deg;
+  }
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-toggle]:hover,
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-toggle]:focus-visible {
+    background-color: rgb(255 255 255 / 0.1);
+    color: var(--color-paper);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-dash-side][data-motion] {
+    transition: width var(--side-motion);
+  }
+  [data-dash-side][data-motion] [data-dash-side-card] {
+    transition: clip-path var(--side-motion);
+  }
+  /* Closing: the words go first, quickly. Opening: they come in once the card has mostly grown. */
+  [data-dash-side][data-motion] [data-dash-side-content] {
+    transition:
+      opacity 120ms ease-out,
+      visibility 0s linear 120ms;
+  }
+  [data-dash-side][data-motion]:not([data-collapsed]) [data-dash-side-content] {
+    transition:
+      opacity 160ms ease-out 100ms,
+      visibility 0s;
+  }
+  [data-dash-side][data-motion] [data-dash-side-toggle] {
+    transition:
+      translate var(--side-motion),
+      border-color var(--side-motion),
+      background-color 200ms ease-out,
+      color 200ms ease-out;
+  }
+  [data-dash-side][data-motion] [data-dash-side-toggle] svg {
+    transition: rotate var(--side-motion);
+  }
+}
+
+/* The side panel's drawer below 1024px (DashDrawer side="left"): the same card, floating under the site header,
+   sliding in from the left as the scrim fades in, and back out as it fades away (the dialog
+   stays in the top layer until its slide-out ends: `overlay` and `display` transition discretely). Instant for
+   prefers-reduced-motion. */
+.dash-nav-drawer {
+  translate: 0 0;
+  opacity: 1;
+}
+.dash-nav-drawer:not([open]) {
+  translate: calc(-100% - 2rem) 0;
+  opacity: 0;
+}
+.dash-nav-drawer::backdrop {
+  background-color: rgb(0 0 0 / 0.5);
+}
+.dash-nav-drawer:not([open])::backdrop {
+  background-color: rgb(0 0 0 / 0);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dash-nav-drawer {
+    transition:
+      translate 240ms cubic-bezier(0.2, 0, 0, 1),
+      opacity 240ms cubic-bezier(0.2, 0, 0, 1),
+      overlay 240ms allow-discrete,
+      display 240ms allow-discrete;
+  }
+  .dash-nav-drawer::backdrop {
+    transition:
+      background-color 240ms ease-out,
+      overlay 240ms allow-discrete,
+      display 240ms allow-discrete;
+  }
+  @starting-style {
+    .dash-nav-drawer[open] {
+      translate: calc(-100% - 2rem) 0;
+      opacity: 0;
+    }
+    .dash-nav-drawer[open]::backdrop {
+      background-color: rgb(0 0 0 / 0);
+    }
+  }
+}
+
+/* A ticket's notches and teeth are cut out of its paper: drawn in the colour of whatever it sits on. Read here, on the
+   ticket itself, before its paper pins the Light tokens (FullTicket). */
+[data-ticket] {
+  --ticket-cut: var(--background);
+}
+/* The ticket's paper pins the Light tokens (data-surface="paper") but is cream, not white. */
+[data-surface="paper"][data-ticket-paper] {
+  --background: var(--ticket-paper);
+}
+
+/* Door check-in: an ink surface for dark venues. Every shared component re-skins through these.
+   The background must equal DOOR_THEME_COLOR (lib/pwa/theme.ts). --card keeps fields on the
+   door's own ink (they were transparent before fields became white cards). */
+[data-door] {
+  color-scheme: dark;
+  --background: #0b0b0b;
+  --card: #0b0b0b;
+  --surface: #1a1a1a;
+  --surface-border: #3a3833;
+  --foreground: #f3f0e8;
+  --muted: #a39e93;
+  --accent: #f3f0e8;
+  --accent-strong: #d3cec1;
+  --accent-foreground: #0b0b0b;
+  --danger: #ff6b5e;
+  --danger-foreground: #0b0b0b;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+/* Category tags (components/ui/CategoryTag.tsx; the rules' Colour board, "Category tints"): soft,
+   one per category, on tags only, never as a section or button fill. Each tone has a Light pair
+   (--tag-tint behind --tag-ink) and a Dark pair (--tag-tint-dark behind --tag-ink-dark), each at
+   least 4.5:1 (tests/tag-contrast.test.ts). Dark and ink use the Dark pair; paper pins Light.
+   "fashion" has no category yet, so nothing uses it. */
+[data-tag] {
+  --tag-tint: #eeece7;
+  --tag-ink: #3a3936;
+  --tag-tint-dark: #171715;
+  --tag-ink-dark: #d6d3cc;
+  background-color: var(--tag-tint);
+  color: var(--tag-ink);
+}
+[data-tag="live-music"] {
+  --tag-tint: #ece6fa;
+  --tag-ink: #4b3b8c;
+  --tag-tint-dark: #2a2340;
+  --tag-ink-dark: #c9b8ff;
+}
+[data-tag="art"] {
+  --tag-tint: #e3effa;
+  --tag-ink: #1f4e79;
+  --tag-tint-dark: #1b2a3a;
+  --tag-ink-dark: #a8cdf2;
+}
+[data-tag="workshop"] {
+  --tag-tint: #fcebd6;
+  --tag-ink: #8a4b0f;
+  --tag-tint-dark: #3a2a1a;
+  --tag-ink-dark: #f3c48e;
+}
+[data-tag="pop-up"] {
+  --tag-tint: #e2f2e5;
+  --tag-ink: #2e6b3a;
+  --tag-tint-dark: #1b3022;
+  --tag-ink-dark: #a3d9ae;
+}
+[data-tag="theatre"] {
+  --tag-tint: #f8e2e7;
+  --tag-ink: #8c2f45;
+  --tag-tint-dark: #3a1e25;
+  --tag-ink-dark: #f0afbf;
+}
+[data-tag="fashion"] {
+  --tag-tint: #fff0c7;
+  --tag-ink: #7a5a00;
+  --tag-tint-dark: #3a3014;
+  --tag-ink-dark: #f0d27a;
+}
+[data-tag="free"],
+[data-tag="neutral"] {
+  --tag-tint: #eeece7;
+  --tag-ink: #3a3936;
+  --tag-tint-dark: #171715;
+  --tag-ink-dark: #d6d3cc;
+}
+/* The "soon" tag ("🔥 Tomorrow", components/ui/SoonTag.tsx): a coral tint in the signal family, apart from
+   workshop's tan, with dark text (6.7:1 in Light and Dark). Time only, never scarcity. */
+[data-tag="soon"] {
+  --tag-tint: #ffdccb;
+  --tag-ink: #8f2500;
+  --tag-tint-dark: #3d1a0c;
+  --tag-ink-dark: #ff8a5c;
+}
+[data-surface="ink"] [data-tag] {
+  background-color: var(--tag-tint-dark);
+  color: var(--tag-ink-dark);
+}
+@media screen {
+  [data-theme="dark"] [data-tag] {
+    background-color: var(--tag-tint-dark);
+    color: var(--tag-ink-dark);
+  }
+  [data-theme="dark"] [data-surface="paper"] [data-tag] {
+    background-color: var(--tag-tint);
+    color: var(--tag-ink);
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-card: var(--card);
+  --color-surface: var(--surface);
+  --color-surface-border: var(--surface-border);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-hover: var(--hover);
+  --color-brand-cream: var(--brand-cream);
+  --color-disabled: var(--disabled);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-signal: var(--signal);
+  --color-signal-foreground: var(--signal-foreground);
+  --color-ink: var(--ink);
+  --color-paper: var(--paper);
+  --color-avatar-placeholder: var(--avatar-placeholder);
+  --color-ticket-paper: var(--ticket-paper);
+  --color-ticket-cut: var(--ticket-cut);
+  --color-panel: var(--panel);
+  --color-tint: var(--tint);
+  --color-signal-ink: var(--signal-ink);
+  --color-soft-line: var(--soft-line);
+  --color-peach: var(--peach);
+  --color-signal-text: var(--signal-text);
+  --color-menu: var(--menu);
+  --color-menu-hover: var(--menu-hover);
+  --color-footer-label: var(--footer-label);
+  --color-footer-line: var(--footer-line);
+  --color-footer-quiet: var(--footer-quiet);
+  --color-footer-icon: var(--footer-icon);
+  --color-lilac: var(--lilac);
+  --color-sand: var(--sand);
+  --color-night: var(--night);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-door-admit: var(--door-admit);
+  --color-door-admit-foreground: var(--door-admit-foreground);
+  --color-door-refuse: var(--door-refuse);
+  --color-door-refuse-foreground: var(--door-refuse-foreground);
+  --color-door-hold: var(--door-hold);
+  --color-door-hold-foreground: var(--door-hold-foreground);
+  --font-sans: var(--face-sans);
+  --font-mono: var(--face-mono);
+}
+
+/* Two radii (the rules' Shape board): 8 for things you tap (buttons, chips, inputs, menus, tags),
+   16 for things you look at (cards, card images, sheets, modals, the map). No pills, and no 4, 12
+   or 18. People's avatars and the going faces are round (rounded-full); native radios and
+   checkboxes keep their own shape. No shadows: menus and sheets separate with the 1.5px stroke. */
+@theme {
+  --radius-card: 1rem; /* 16px: event cards and their images, info cards, the ticket stub, map card */
+  --radius-control: 0.5rem; /* 8px: buttons, inputs, selects, search, chips, filters, steppers, menus */
+  --radius-badge: 0.5rem; /* 8px: category tags, the date chip, status badges, unread counts */
+  --radius-panel: 1rem; /* 16px: the event page's ticket panel */
+  --radius-sheet: 1rem; /* 16px: sheets, and the top corners of the phone buy bar */
+  --radius-dot: 0.5rem; /* 8px: organiser logos and map markers (echo the umlaut) */
+  /* The exception to flat elevation, at the owner's request (mockups, 8 Nov 2026): /map's search and
+     location fields and its chips, and the home's This weekend cards, sit on a soft shadow; the map's location
+     card floats over the map. An open dropdown list sits on the soft one too (Nov 2026, "Dropdown lists" below). */
+  --shadow-soft: 0 3px 8px rgb(74 52 30 / 0.12);
+  --shadow-float: 0 6px 20px rgb(0 0 0 / 0.22);
+  /* /map's controls, measured from the mockup at 390px. The search field's own text stays 16px on phones
+     (iOS zooms the page into a smaller field); its placeholder is --text-field. */
+  --text-field: 0.8125rem;
+  --text-field--line-height: 1.25rem;
+  --text-2xs: 0.65625rem;
+  --text-2xs--line-height: 1rem;
+  --text-3xs: 0.59375rem;
+  --text-3xs--line-height: 0.75rem;
+  /* The event page's ticket stepper buttons (components/TicketSelector.tsx): 44px in px, not rem, so with 200% text the
+     − n + still fits a 320px ticket row (UX review, 13 Nov 2026). `size-stepper`, `min-w-stepper`. */
+  --spacing-stepper: 44px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Keep focused/anchored elements clear of the sticky header (and, on the
+   event page below lg, of the sticky buy bar). */
+html {
+  color-scheme: light;
+  scroll-padding-top: calc(var(--header-h) + env(safe-area-inset-top) + 0.5rem);
+}
+
+/* --buybar-measured is the general admission bar's real height in px (components/checkout/BuyBar.tsx
+   measures it, safe area included: it wraps, stacks and grows with large text); the others keep the
+   fixed one. */
+@media (max-width: 63.999rem) {
+  html:has([data-buy-bar]) {
+    scroll-padding-bottom: calc(var(--buybar-measured, var(--buybar-h) + env(safe-area-inset-bottom)) + 0.5rem);
+  }
+}
+
+/* The event editor's save bar is sticky at every width: a focused field is never hidden under it (WCAG 2.4.11). */
+html:has([data-edit-bar]) {
+  scroll-padding-bottom: calc(var(--editbar-h) + env(safe-area-inset-bottom) + 0.5rem);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--face-sans);
+  /* No overflow-x: hidden here: it would hide a sideways scroll's cause rather than fix it
+     (docs/design/mobile-redesign.md §8.2; e2e/responsive.spec.ts checks every width).
+     viewport-fit=cover (app/layout.tsx): keep content out of a landscape
+     notch, as the browser did before. 0 on desktop and in portrait. Top and
+     bottom are handled by the header, footer and sticky bars themselves. */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+/* Form fields keep the plain Instrument Sans (no dotted vowels), so typed text looks the way it
+   was typed. Base layer: a field that asks for font-mono (a code entry) still gets mono. */
+@layer base {
+  input,
+  textarea,
+  select,
+  [contenteditable]:not([contenteditable="false"]) {
+    font-family: var(--face-sans-plain);
+  }
+}
+
+/* Headings: Instrument Sans 700 in sentence case. The type styles below set each one's size,
+   line height and weight; a bare heading gets this. */
+@layer base {
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+}
+
+/* The display face (Bootzy, Regular only): never synthesised bold, whatever the element's weight. */
+@utility font-display {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+}
+
+/* Instrument Sans with its weight: the variable font would otherwise default to 400. */
+@utility font-heading {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+/* The phone buy bar never takes more than a third of the screen (large text, a long note): it scrolls inside. */
+@utility max-h-bar {
+  max-height: 33svh;
+  overflow-y: auto;
+}
+/* Where even that would cut its action off (a short screen, 200% text: components/checkout/BuyBar.tsx), the bar drops
+   its date line and may take up to 40% of the screen, so the whole action shows (UX review, 13 Nov 2026). */
+@utility max-h-bar-tall {
+  max-height: 40svh;
+  overflow-y: auto;
+}
+
+/*
+ * The fifteen type styles (the rules' Type board), on a 4px line-height rhythm. Below 768px
+ * Display and Heading step down (the rules' 390 column); body, label and mono sizes stay.
+ * Display: Bootzy, uppercase as in the mocks, the Ü only in these (BrandU). Heading, body and
+ * label: Instrument Sans in sentence case. Mono: IBM Plex Mono, for facts.
+ */
+@utility display-xl {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  text-transform: uppercase;
+  font-size: 3.5rem;
+  line-height: 4rem;
+  @media (width >= 48rem) {
+    font-size: 6rem;
+    line-height: 6rem;
+  }
+}
+@utility display-l {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  text-transform: uppercase;
+  font-size: 3rem;
+  line-height: 3.5rem;
+  @media (width >= 48rem) {
+    font-size: 4.5rem;
+    line-height: 5rem;
+  }
+}
+@utility display-m {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  text-transform: uppercase;
+  font-size: 2.5rem;
+  line-height: 3rem;
+  @media (width >= 48rem) {
+    font-size: 3.5rem;
+    line-height: 4rem;
+  }
+}
+@utility heading-h1 {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  font-size: 2rem;
+  line-height: 2.5rem;
+  @media (width >= 48rem) {
+    font-size: 2.5rem;
+    line-height: 3rem;
+  }
+}
+/* The account pages' title (Saved, Messages, Settings…; Latte's 1120 frames, "Page title"): Heading/H1,
+   Instrument Sans Bold 40/48 with -0.4px tracking, at every width (the 390 frames don't step it down). */
+@utility heading-page {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-size: 2.5rem;
+  line-height: 3rem;
+}
+@utility heading-h2 {
+  font-family: var(--face-sans);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  font-size: 1.75rem;
+  line-height: 2.25rem;
+  @media (width >= 48rem) {
+    font-size: 2rem;
+    line-height: 2.5rem;
+  }
+}
+/* The organiser dashboard's type (Latte's dashboard frames 807:11407, 492:14153, 492:14487), where the frames
+   step differently from heading-h2 / heading-h3: `heading-dash` is the Overview's greeting and "Nice work!"
+   (24/32 on phones, Heading/H2 32/40 from 768); `heading-dash-section` is "Upcoming events"
+   (Heading/H3 24/32 at every width); `figure-dash` is a Dash stat's number (Heading/H2 32/40 at every width). */
+@utility heading-dash {
+  font-family: var(--face-sans);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  font-size: 1.5rem;
+  line-height: 2rem;
+  @media (width >= 48rem) {
+    font-size: 2rem;
+    line-height: 2.5rem;
+  }
+}
+@utility heading-dash-section {
+  font-family: var(--face-sans);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-size: 1.5rem;
+  line-height: 2rem;
+}
+@utility figure-dash {
+  font-family: var(--face-sans);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  font-size: 2rem;
+  line-height: 2.5rem;
+}
+/* The FINAL dashboard frames' own type (1201 sections 06, 07 and 09: the organiser dashboard and the sidebars), set
+   exactly as Figma's styles are: Bold headings at line-height 1.2, Regular and Medium text at 1.3, -0.75% tracking
+   (-6% for Heading/H1). The 390 frames step the headings down below 768px (Mobile/H1 32, Mobile/H2 28, Mobile/H3 20).
+   The rest of the site keeps its own scale (heading-page, body-s…); these are only for the dashboard's pages. */
+@utility dash-h1 {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.06em;
+  font-size: 2rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 2.5rem;
+  }
+}
+@utility dash-h2 {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.0075em;
+  font-size: 1.75rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 2rem;
+  }
+}
+@utility dash-h3 {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.0075em;
+  font-size: 1.25rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 1.5rem;
+  }
+}
+@utility dash-h4 {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.0075em;
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+@utility dash-body-m {
+  font-family: var(--face-sans);
+  font-weight: 400;
+  letter-spacing: -0.0075em;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+@utility dash-body-s {
+  font-family: var(--face-sans);
+  font-weight: 400;
+  letter-spacing: -0.0075em;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+@utility dash-label {
+  font-family: var(--face-sans);
+  font-weight: 500;
+  letter-spacing: -0.0075em;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+@utility dash-tag {
+  font-family: var(--face-sans);
+  font-weight: 500;
+  letter-spacing: -0.0075em;
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+@utility dash-mono-s {
+  font-family: var(--face-mono);
+  font-weight: 400;
+  letter-spacing: 0;
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+@utility dash-mono-m {
+  font-family: var(--face-mono);
+  font-weight: 400;
+  letter-spacing: 0;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+@utility heading-h3 {
+  font-family: var(--face-sans);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  @media (width >= 48rem) {
+    font-size: 1.5rem;
+    line-height: 2rem;
+  }
+}
+@utility heading-h4 {
+  font-family: var(--face-sans);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+  @media (width >= 48rem) {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+  }
+}
+/* The event page's section headings (owner's brief, 13 Nov 2026: 22–24px, 600): Choose your tickets, About this
+   event, Who's going, Location, Good to know, More from and Similar nearby. 22px on phones, 24px from 768px. */
+@utility heading-section {
+  font-family: var(--face-sans);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-size: 1.375rem;
+  line-height: 1.75rem;
+  @media (width >= 48rem) {
+    font-size: 1.5rem;
+    line-height: 2rem;
+  }
+}
+@utility body-l {
+  font-family: var(--face-sans);
+  font-weight: 400;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  @media (width >= 48rem) {
+    font-size: 1.125rem;
+    line-height: 1.75rem;
+  }
+}
+@utility body-m {
+  font-family: var(--face-sans);
+  font-weight: 400;
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+@utility body-s {
+  font-family: var(--face-sans);
+  font-weight: 400;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+/* Label/Nav as the "Navigation" and "Menu drawer / Mobile" boards draw it: 18 medium (the header's
+   places, Sign in and For organisers, the drawer's rows). */
+@utility label-nav {
+  font-family: var(--face-sans);
+  font-weight: 500;
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+}
+@utility label-button {
+  font-family: var(--face-sans);
+  font-weight: 600;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+@utility label-tag {
+  font-family: var(--face-sans);
+  font-weight: 500;
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+/* The phone drawer's three places (docs/design/navigation-search.md §2, the "Menu drawer / Mobile"
+   board): Bootzy 40/48 at every width, as written (sentence case), the owner's call (Dec 2026). */
+@utility label-menu {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  font-size: 2.5rem;
+  line-height: 3rem;
+}
+/* The ticket pages' title (Latte's 1201 ticket pages, "Heading/H1"): Instrument Sans Bold with -6% tracking, 28/34 on
+   phones and 40/48 from 768. */
+@utility heading-ticket {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.06em;
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  @media (width >= 48rem) {
+    font-size: 2.5rem;
+    line-height: 3rem;
+  }
+}
+/* The ticket's closing title (Latte's "UI / Ticket · 1201"): Bootzy 52 / 1.05 in Signal Orange (as every 1201 page frame
+   draws it, on tickets 343 to 558 wide), in the event's own case (not uppercase, unlike the other display styles).
+   FullTicket sets --title-scale (smaller for long titles) and --title-word (its longest word's length), and the box
+   it sits in is an inline-size container, so the longest word always fits the ticket's width: 0.64em a letter, 0.62 for
+   Bootzy's wide ones and 0.02 for --display-tracking. */
+@utility ticket-title {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  line-height: 1.05;
+  font-size: min(calc(3.25rem * var(--title-scale, 1)), calc(100cqi / (var(--title-word, 8) * 0.64)));
+  overflow-wrap: anywhere;
+}
+
+/* The ticket's bottom edge (Latte's "UI / Ticket · 1201"): 16 x 8 notches every 32px, centred, cut out of the paper in
+   the colour of what it sits on (--ticket-cut, FullTicket). */
+@utility ticket-teeth {
+  background-image: linear-gradient(to right, transparent 0.5rem, var(--ticket-cut) 0.5rem 1.5rem, transparent 1.5rem);
+  background-size: 2rem 0.5rem;
+  background-repeat: repeat-x;
+  background-position: center bottom;
+}
+
+/* Mono/M and Mono/S keep the Type board's names, but no longer its face (owner decision,
+   13 Nov 2026): Instrument Sans 400 as written, in sentence case and normal tracking, with
+   tabular figures so dates, times and counts still line up. Machine codes use font-mono. */
+@utility mono-m {
+  font-family: var(--face-sans);
+  font-weight: 400;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+@utility mono-s {
+  font-family: var(--face-sans);
+  font-weight: 400;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The old names, re-pointed at the styles above so every screen re-skins with no edits:
+ * display-lg is heading-h1 (sentence case now), display-md heading-h3, title-lg display-m (an
+ * event's title), eyebrow a 500 label in sentence case, meta mono-s as written.
+ */
+@utility display-lg {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  font-size: 2rem;
+  line-height: 2.5rem;
+  @media (width >= 48rem) {
+    font-size: 2.5rem;
+    line-height: 3rem;
+  }
+}
+@utility display-md {
+  font-family: var(--face-sans);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  @media (width >= 48rem) {
+    font-size: 1.5rem;
+    line-height: 2rem;
+  }
+}
+@utility title-lg {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  text-transform: uppercase;
+  font-size: 2.5rem;
+  line-height: 3rem;
+  @media (width >= 48rem) {
+    font-size: 3.5rem;
+    line-height: 4rem;
+  }
+}
+
+/* heading-section-l: the home and /community section titles, Instrument Sans 700 at 24/32 and 32/40 from 768px.
+
+   The home's banner (Latte's final 1203 frames, "A · Slogan on banner · full bleed", 953:7388 at 1440 to 953:7600 at
+   390, and the dev notes 953:7882), as get_design_context reports each style:
+   - banner-slogan, "Find yoür next thing." in capitals: Mobile/H1 (Instrument Sans Bold 32/1.2) below 768px,
+     Mobile/Display L (Instrument Sans Bold 48/1.05) to 1023px, 56/1.05 to 1279px and 72/1.05 from 1280px, all
+     Instrument Sans Bold with the frames' -6% tracking. The frames name Display/M and Display/L, but their render is
+     Instrument Sans (FIND keeps its I); our Bootzy reads "FND" at these sizes, so it isn't used here.
+   - banner-lede, the line under it: Body/M (16/1.3) to 1023px, Body/L (18/1.3) from 1024px, -0.75% tracking.
+   - banner-title, an event's title as entered: Mobile/H3 (Instrument Sans Bold 20/1.2) below 768px, Heading/H3
+     (24/1.2) to 1279px and Heading/H2 (32/1.2) from 1280px, -0.75% tracking.
+   - banner-meta, the category and "date · venue": Mono/S (IBM Plex Mono 12/1.3) below 768px, Mono/M (14/1.3) from
+     768px, as the frames draw them (they're Plex Mono here, unlike mono-m / mono-s). */
+@utility banner-slogan {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.06em;
+  text-transform: uppercase;
+  font-size: 2rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 3rem;
+    line-height: 1.05;
+  }
+  @media (width >= 64rem) {
+    font-size: 3.5rem;
+  }
+  @media (width >= 80rem) {
+    font-size: 4.5rem;
+  }
+}
+@utility banner-lede {
+  font-family: var(--face-sans);
+  font-weight: 400;
+  letter-spacing: -0.0075em;
+  font-size: 1rem;
+  line-height: 1.3;
+  @media (width >= 64rem) {
+    font-size: 1.125rem;
+  }
+}
+@utility banner-title {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.0075em;
+  text-transform: none;
+  font-size: 1.25rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 1.5rem;
+  }
+  @media (width >= 80rem) {
+    font-size: 2rem;
+  }
+}
+/* The home page's event names in the brand's display face (owner, 19 Dec 2026: "the names of the events on the main
+   page in Bootzy"): Bootzy Regular, as entered (never upper-cased by CSS: Round 2 §1.7), a touch larger than the
+   card styles they replace, since Bootzy sets small; the banner keeps Figma's sizes (20/24/32px, 953:7388).
+   Only the home's cards (EventCard titleFace="display") and its featured banner; every other page keeps Instrument
+   Sans. Long names wrap (break-words) and clamp at two lines where the Instrument Sans ones did. */
+@utility event-title-display {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  text-transform: none;
+  font-size: 1.25rem;
+  line-height: 1.5rem;
+  @media (width >= 48rem) {
+    font-size: 1.375rem;
+    line-height: 1.625rem;
+  }
+}
+@utility banner-title-display {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  text-transform: none;
+  font-size: 1.25rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 1.5rem;
+  }
+  @media (width >= 80rem) {
+    font-size: 2rem;
+  }
+}
+@utility banner-meta {
+  font-family: var(--face-mono);
+  font-weight: 400;
+  letter-spacing: 0;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  @media (width >= 48rem) {
+    font-size: 0.875rem;
+  }
+}
+/* banner-shade: the banner's two black gradients over the whole slide, as the frames paint them (no blur, no scrim
+   box): bottom (clear to 30%, 85% ink at the foot) and left (70% ink at the edge, clear at 60% of the width); below
+   768px a third from the top (70% ink, clear at 40%) under the slogan, as the 390 frame. The bottom stop is a little
+   stronger than the frames' (35% / 80%), the manager's readability call pending the owner: white 12–14px text holds
+   4.5:1 there over a bright photo (e2e/banner-contrast.demo.spec.ts). Ink is the constant black in both themes. */
+@utility banner-shade {
+  background-image:
+    linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--ink) 85%, transparent) 100%),
+    linear-gradient(90deg, color-mix(in srgb, var(--ink) 70%, transparent) 0%, transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--ink) 70%, transparent) 0%, transparent 40%);
+  @media (width >= 48rem) {
+    background-image:
+      linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--ink) 85%, transparent) 100%),
+      linear-gradient(90deg, color-mix(in srgb, var(--ink) 70%, transparent) 0%, transparent 60%);
+  }
+}
+/* banner-scrim: the event editor's preview of a banner photo (components/dashboard/EventImageField.tsx, data-preview-scrim),
+   the scrim the home's banner used before the 1203 frames: clear at its top, 60% ink --banner-scrim-fade down, 80% at the
+   bottom. banner-scrim-scaled sets the fade to the share of the preview the words take. */
+@utility banner-scrim {
+  background-image: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--ink) 80%, transparent) 0%,
+    color-mix(in srgb, var(--ink) 60%, transparent) calc(100% - var(--banner-scrim-fade, 6rem)),
+    transparent 100%
+  );
+}
+@utility banner-scrim-scaled {
+  --banner-scrim-fade: 30%;
+}
+@utility heading-section-l {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  font-size: 1.5rem;
+  line-height: 2rem;
+  @media (width >= 48rem) {
+    font-size: 2rem;
+    line-height: 2.5rem;
+  }
+}
+
+/* Eyebrows, straps, field labels: Instrument Sans 500 at 12px, so they still read as labels, in
+   sentence case with normal tracking (owner decision, 13 Nov 2026: no more mono capitals). The
+   text is written as it should read ("Fan support", "Where"); nothing upper-cases it. */
+@utility eyebrow {
+  font-family: var(--face-sans);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Timestamps, notes: mono-s as written (Instrument Sans 400, tabular figures), so dates read as dates. */
+@utility meta {
+  font-family: var(--face-sans);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The 1.5px control stroke: chips, filters, inputs, secondary buttons (dividers stay 1px). */
+@utility border-control {
+  border-style: solid;
+  border-width: var(--stroke-control);
+}
+
+/* The page's content column (the rules' Layout board): margins of 16px on phones, 32px from 768px
+   and 64px from 1280px (Round 2 §1.2), so 1312px of content at 1440. The cap is 1440px of content
+   (owner, 23 Nov 2026: Latte's 1312px left wide screens mostly empty), so a 1920px screen keeps
+   240px each side. */
+@utility page-container {
+  width: 100%;
+  max-width: calc(90rem + 2 * var(--page-margin));
+  margin-inline: auto;
+  padding-inline: var(--page-margin);
+  --page-margin: 1rem;
+  @media (width >= 48rem) {
+    --page-margin: 2rem;
+  }
+  @media (width >= 80rem) {
+    --page-margin: 4rem;
+  }
+}
+
+/* Inside the organiser dashboard's frame (components/dashboard/OrganiserShell.tsx, DashFrame) the
+   frame's main column spaces the page, so the page's own container (ui/Section `Page`) gives up its
+   gutters, padding and width cap. Unlayered, so it wins over the container's utilities. */
+[data-organiser-main] > [data-page] {
+  max-width: none;
+  margin-inline: 0;
+  padding: 0;
+}
+
+/* The active-nav "umlaut" (brand-direction-one.md §5 #2; the rules' Navigation board): two rounded
+   squares over the label, orange under the pointer and on the current page (which also gets a 2px
+   underline). `umlaut-lg` is the phone menu's
+   8px pair, aligned over the first letter. */
+@utility umlaut {
+  position: relative;
+  &::before {
+    content: "";
+    position: absolute;
+    top: var(--umlaut-top, 2px);
+    left: var(--umlaut-left, 50%);
+    width: var(--umlaut-w, 10px);
+    height: var(--umlaut-h, 4px);
+    translate: var(--umlaut-x, -50%) 0;
+    background: var(--umlaut, var(--foreground));
+    mask: var(
+        --umlaut-mask,
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 4'%3E%3Crect width='4' height='4' rx='1'/%3E%3Crect x='6' width='4' height='4' rx='1'/%3E%3C/svg%3E")
+      )
+      center / 100% 100% no-repeat;
+    opacity: 0;
+    pointer-events: none;
+  }
+  /* The dots alone are orange on white (3.40:1, non-text): the current page also gets a
+     2px underline in the text colour, so it doesn't rest on colour and small marks only. */
+  /* "true": the section you're in, e.g. Discover on an event's page. */
+  /* aria-selected: the seat page's Map / List tabs (docs/design/seating.md §5.4). */
+  /* data-current: the header's avatar while the page is one of its menu's (navigation-search.md §5.2). */
+  &[data-current],
+  &[aria-selected="true"],
+  &[aria-current="page"],
+  &[aria-current="true"] {
+    --umlaut: var(--signal);
+    text-decoration-line: var(--umlaut-line, underline);
+    text-decoration-thickness: 2px;
+    text-underline-offset: var(--umlaut-offset, 4px);
+  }
+  &[data-current]::before,
+  &[aria-selected="true"]::before,
+  &[aria-current="page"]::before,
+  &[aria-current="true"]::before {
+    opacity: 1;
+  }
+  /* A tab (min-h-11) carries the state; the umlaut is on its label span, so the dots sit at the word. */
+  [role="tab"][aria-selected="true"] > & {
+    --umlaut: var(--signal);
+    text-decoration-line: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
+  }
+  [role="tab"][aria-selected="true"] > &::before {
+    opacity: 1;
+  }
+  @media (hover: hover) {
+    &:hover,
+    [role="tab"]:hover > & {
+      --umlaut: var(--signal);
+    }
+    &:hover::before,
+    [role="tab"]:hover > &::before {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &::before {
+      transition: opacity 150ms ease-out;
+    }
+  }
+}
+
+/* The header's nav items (Discover, Nearby, Community, Sign in, Admin), with `umlaut`: the header's pair
+   (--umlaut-mask-nav: two 6px squares, 20px across) centred over the label, orange on the current place, with no
+   underline (the frames draw none; the pair's shape, and aria-current, carry the state). The items are 40px tall
+   like the buttons and the avatar, so 10px above the item puts the pair on the same row as theirs (2px under the
+   64px header's top). */
+@utility umlaut-nav {
+  --umlaut-w: 20px;
+  --umlaut-h: 6px;
+  --umlaut-top: -0.625rem;
+  --umlaut-line: none;
+  --umlaut-mask: var(--umlaut-mask-nav);
+}
+
+/* The header's words (Latte's 1201 "Site header"): Discover, Nearby, Community, Sign in, Admin, For organisers and
+   Messages in Label/Nav, Instrument Sans Medium 18/1.3 with -0.75% tracking, from 1280px. The frames draw only 1440;
+   at 1024–1279px they're 16px (Label/Button, as the 1203 frames' row there), so an admin's row fits. The phone
+   drawer keeps label-nav. */
+@utility label-header {
+  font-family: var(--face-sans);
+  font-weight: 500;
+  letter-spacing: -0.0075em;
+  font-size: 1rem;
+  line-height: 1.3;
+  @media (width >= 80rem) {
+    font-size: 1.125rem;
+  }
+}
+
+/* The header's nav buttons ("Admin" and "For organisers", the 1201 "Nav button"), with `umlaut`: from 1280px 42px
+   tall (an 18/1.3 Medium label, 8px above and below and 24px sides inside the 1.5px stroke); at 1024–1279px 40px (a
+   16px label, 16px sides: the 1203 frames' row there, so an admin's row fits); radius 8. Its dots are the
+   header's pair (two 6px squares, 20px across) 9px above the button's outer edge (10px for the 40px one), not on
+   the label (the ::before is
+   placed from inside the stroke, so the stroke is taken off too), on the avatar's and the nav items' row, 2px under
+   the header's top; hover adds the --hover fill, and the current page fills it in the text colour (no underline: the
+   fill carries the state), except Admin (data-outline-current), which the admin's frames draw outlined with its dots
+   on. In the black (ink) header: a white stroke and label in both themes. */
+@utility nav-button {
+  --umlaut-w: 20px;
+  --umlaut-h: 6px;
+  --umlaut-top: calc(-0.625rem - var(--stroke-control));
+  --umlaut-line: none;
+  --umlaut-mask: var(--umlaut-mask-nav);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 1rem;
+  border: var(--stroke-control) solid var(--foreground);
+  border-radius: var(--radius-control);
+  font-family: var(--face-sans);
+  font-weight: 500;
+  letter-spacing: -0.0075em;
+  font-size: 1rem;
+  line-height: 1.3;
+  color: var(--foreground);
+  @media (width >= 80rem) {
+    --umlaut-top: calc(-0.5625rem - var(--stroke-control));
+    min-height: 2.625rem;
+    padding: 0.5rem 1.5rem;
+    font-size: 1.125rem;
+  }
+  @media (hover: hover) {
+    &:hover:not([aria-current="page"]:not([data-outline-current])) {
+      background: var(--hover);
+    }
+  }
+  &[aria-current="page"]:not([data-outline-current]) {
+    background: var(--foreground);
+    color: var(--background);
+  }
+}
+
+/* The header's Messages button (Latte's 1201 ticket frames, the signed-in "Header" instance 769:12481), with `umlaut`:
+   outlined, not filled. The same height and label as For organisers (nav-button: 42px and 18/1.3 Medium from 1280px,
+   40px and 16px below), 24px sides inside a
+   1.5px stroke in text/secondary (--muted: #a3a3a3 in the black ink header, in both themes), radius 8, the white
+   label and the count 8px apart. Its dots are the header's pair on the same row as For organisers' (from inside the
+   stroke, as there); hover adds the --hover fill. The count is CountBadge's orange 16px pill
+   (shape="pill") at the frames' 12px Medium, radius 8, centred on the label. */
+@utility nav-outline {
+  --umlaut-w: 20px;
+  --umlaut-h: 6px;
+  --umlaut-top: calc(-0.625rem - var(--stroke-control));
+  --umlaut-line: none;
+  --umlaut-mask: var(--umlaut-mask-nav);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 1.5rem;
+  border: var(--stroke-control) solid var(--muted);
+  border-radius: var(--radius-control);
+  background: transparent;
+  font-family: var(--face-sans);
+  font-weight: 500;
+  letter-spacing: -0.0075em;
+  font-size: 1rem;
+  line-height: 1.3;
+  color: var(--foreground);
+  @media (width >= 80rem) {
+    --umlaut-top: calc(-0.5625rem - var(--stroke-control));
+    min-height: 2.625rem;
+    font-size: 1.125rem;
+  }
+  @media (hover: hover) {
+    &:hover {
+      background: var(--hover);
+    }
+  }
+  /* The admin's header (807:10904) draws Messages' stroke white, as its foot rule. */
+  &[data-admin-area] {
+    border-color: var(--foreground);
+  }
+  & > [data-unread-badge] {
+    font-weight: 500;
+    border-radius: var(--radius-control);
+  }
+}
+
+/* The header's avatar (Latte's 1201 ticket frames, the signed-in "Header" instance 769:12481), with `umlaut`: the
+   member's photo in a 40px circle (AccountAvatar; the cream placeholder circle with no photo), no caret, no block;
+   the button is rounded-full in the markup (avatars are round: see the radius note above), so its focus ring is too.
+   Its dots are the header's pair (two 6px squares, 20px across; left 10px on the 40px circle). The frames draw them
+   14px above it in their 100px header; in the 64px row that would put them 2px above the top of the screen, so they
+   sit 10px above it (2px under the header's top edge), on one row with every other header item's dots. */
+@utility nav-avatar {
+  --umlaut-w: 20px;
+  --umlaut-h: 6px;
+  --umlaut-top: -0.625rem;
+  --umlaut-line: none;
+  --umlaut-mask: var(--umlaut-mask-nav);
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+}
+
+@utility umlaut-lg {
+  --umlaut-w: 20px;
+  --umlaut-h: 8px;
+  --umlaut-left: 0;
+  --umlaut-x: 0;
+  &::before {
+    top: 0.25rem;
+  }
+}
+
+/* The phone drawer's places (navigation-search.md §2, §5.3) and the avatar menu's current row
+   (components/nav/AccountMenu.tsx): the pair left of the word, at the start of the element's 40px
+   left padding (`pl-10`: 16px from the screen's edge in the drawer, the row's 16px padding in the
+   menu) and centred on the line; no underline, so the dots' shape carries the state (aria-current
+   stays). As the "Menu drawer / Mobile" board draws them: two round 8px dots, 24px across (the
+   header's are 6px squares). */
+@utility umlaut-side {
+  --umlaut-w: 24px;
+  --umlaut-h: 8px;
+  --umlaut-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 8'%3E%3Ccircle cx='4' cy='4' r='4'/%3E%3Ccircle cx='20' cy='4' r='4'/%3E%3C/svg%3E");
+  --umlaut-left: 0;
+  --umlaut-x: 0;
+  --umlaut-top: calc(50% - 4px);
+  --umlaut-line: none;
+}
+
+/* The phone drawer and the avatar menu fade in (navigation-search.md §6): opacity 0 to 1 over
+   150ms, also on the way out (display and overlay stay until it ends). Only for people who don't
+   prefer reduced motion: for them it appears at once. Where :popover-open isn't supported the
+   rules are dropped, so nothing is ever left transparent. */
+@utility popover-fade {
+  @media (prefers-reduced-motion: no-preference) {
+    transition-property: opacity, display, overlay;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+    &:not(:popover-open) {
+      opacity: 0;
+    }
+    @starting-style {
+      &:popover-open {
+        opacity: 0;
+      }
+    }
+  }
+}
+
+/* Content-page lists (brand-direction-one.md §5 #9): the book's small square bullet, a 6px
+   black rounded square at 0.6em from the top, instead of a round disc. */
+@utility square-bullets {
+  & ul {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    /* Room from the paragraph before and after it, as between paragraphs (12px). */
+    margin-block: 0.75rem;
+    /* A zero-width string marker rather than "none": Safari drops list semantics with none. */
+    list-style-type: "\200B";
+    padding-left: 0;
+  }
+  & ul:first-child {
+    margin-top: 0;
+  }
+  & ul:last-child {
+    margin-bottom: 0;
+  }
+  & ul > li {
+    position: relative;
+    padding-left: 1.25rem;
+  }
+  & ul > li::before {
+    content: "";
+    position: absolute;
+    left: 0.25rem;
+    top: 0.6em;
+    width: 6px;
+    height: 6px;
+    border-radius: 1.5px;
+    background: var(--foreground);
+  }
+}
+
+/* Form controls: white fields with the 1.5px black control stroke and the control radius. */
+@layer base {
+  a {
+    color: inherit;
+  }
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    border-radius: var(--radius-control);
+    background-color: var(--card);
+    border: var(--stroke-control) solid var(--foreground);
+    color: var(--foreground);
+  }
+  input:not([type="checkbox"]):not([type="radio"]):disabled,
+  select:disabled,
+  textarea:disabled {
+    background-color: var(--surface);
+    border-color: var(--surface-border);
+    color: var(--muted);
+  }
+  /* As specific as the input rule above (its :not()s count), or the border stays black. */
+  input:not([type="checkbox"]):not([type="radio"])[aria-invalid="true"],
+  select[aria-invalid="true"],
+  textarea[aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+  /* Medium (500), as the muted secondary text below (the owner's option B, Nov 2026). */
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--muted);
+    font-weight: 500;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--foreground);
+  }
+}
+
+/* Secondary text (the owner's option B, Nov 2026): muted text at reading size (body-l, body-m,
+   text-base, text-lg: ledes, intros, empty-state and helper lines) is Instrument Sans Medium (500),
+   in --muted, sentence case and normal tracking, as the fields' placeholders are. Smaller muted
+   text (text-sm, text-xs, body-s: card meta, captions, dense rows and tables) keeps 400, so dense
+   UI doesn't get heavy; eyebrows set their own 500 as labels. An element's own weight class still wins. */
+@layer utilities {
+  .text-muted:is(.body-l, .body-m, .text-base, .text-lg):not(.font-normal, .font-semibold, .font-bold) {
+    font-weight: 500;
+  }
+}
+
+/* Never orange: next to .btn-signal it would merge with the fill. White inside ink scopes and in Dark. */
+:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
+}
+
+/* Dropdown lists (owner request, Nov 2026: "lists across the website should be rounded like the
+   image"): an open select's list is a rounded card on a soft shadow (the --shadow-soft exception),
+   8px inside, 40px rows in sentence-case Instrument Sans, cream under the pointer or the keyboard,
+   and a check at the right of the chosen one. Still the native select (the customizable select,
+   `appearance: base-select`), so its keyboard, screen-reader and form behaviour don't change, and
+   React renders it as before. Only where the browser has it, and only with a mouse or trackpad:
+   phones and tablets keep their own picker, and other browsers their own list. Unlayered, so it
+   wins over a select's `appearance-none`; the closed select keeps its own classes' look (only the
+   arrow is redrawn, as a chevron like the native one, and dropped where the select draws its own). */
+@supports (appearance: base-select) {
+  @media (hover: hover) and (pointer: fine) {
+    select:not([multiple]),
+    select:not([multiple])::picker(select) {
+      appearance: base-select;
+    }
+    select:not([multiple])::picker-icon {
+      content: "";
+      inline-size: 1rem;
+      block-size: 1rem;
+      flex: none;
+      margin-inline: auto -0.25rem; /* the select clips at its content box */
+      background-color: currentColor;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+        center / contain no-repeat;
+    }
+    select.appearance-none::picker-icon {
+      display: none;
+    }
+    /* The closed select as tall as the native one: base-select asks for at least 24px of content and
+       takes the inherited line height, where the native one uses `normal`. In the base layer, so a
+       select's own min-h-* and leading still win. */
+    @layer base {
+      select:not([multiple]) {
+        align-items: center;
+        min-block-size: auto;
+        line-height: normal;
+      }
+    }
+    select:not([multiple])::picker(select) {
+      margin-block: 0.5rem;
+      padding: 0.5rem;
+      border: 1px solid var(--surface-border);
+      border-radius: var(--radius-card);
+      background-color: var(--card);
+      color: var(--foreground);
+      box-shadow: var(--shadow-soft);
+      font-family: var(--face-sans);
+      font-size: 1rem;
+      font-weight: 400;
+      line-height: 1.5rem;
+      letter-spacing: 0;
+      text-transform: none;
+      opacity: 1;
+      /* Under the select, as drawn; above it only when it won't fit below. */
+      position-try-order: normal;
+    }
+    select:not([multiple]) option {
+      min-block-size: 2.5rem;
+      padding-inline: 0.75rem;
+      gap: 0.75rem;
+      border-radius: var(--radius-control);
+      background-color: transparent;
+      color: var(--foreground);
+      font-weight: 400;
+      cursor: pointer;
+    }
+    select:not([multiple]) option:hover,
+    select:not([multiple]) option:focus-visible {
+      background-color: var(--hover);
+    }
+    /* Dark's --hover barely shows on its card: the menu rows' surface instead (as the location menu). */
+    [data-theme="dark"] select:not([multiple]) option:hover,
+    [data-theme="dark"] select:not([multiple]) option:focus-visible {
+      background-color: var(--surface);
+    }
+    /* Inside the list, so the ring isn't cut off at its edge. */
+    select:not([multiple]) option:focus-visible {
+      outline-offset: -2px;
+    }
+    select:not([multiple]) option:disabled {
+      color: var(--disabled);
+      cursor: default;
+    }
+    select:not([multiple]) option:disabled:hover {
+      background-color: transparent;
+    }
+    select:not([multiple]) option::checkmark {
+      order: 1;
+      margin-inline-start: auto;
+      content: "\2713" / "";
+    }
+  }
+}
+
+/* An event card's stretched link (components/ui/EventCard.tsx), and a ticket card's button (components/TicketSelector.tsx,
+   whose card includes its sub-text): the card itself draws the ring
+   (has-[[data-card-link]:focus-visible]), so the link's own is dropped. Only where :has() works,
+   so a browser without it still rings the link. */
+@supports selector(:has(a)) {
+  [data-card-link]:focus-visible,
+  [data-ticket-card-button]:focus-visible {
+    outline: none;
+  }
+}
+
+/* Hide scrollbars on horizontal carousels but keep them scrollable. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Motion: only for people who haven't asked for less of it. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(1rem);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  /* Entrance on load, staggered with --d (e.g. style={{"--d": "120ms"}}). Not on the LCP h1. */
+  .rise {
+    animation: rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation-delay: var(--d, 0ms);
+  }
+  /* A photo push-in (the container clips it): one cycle under 5s that holds its end frame and
+     never loops (WCAG 2.2.2). The class keeps its old name so call sites don't change. */
+  @keyframes push-in {
+    from {
+      transform: scale(1);
+    }
+    to {
+      transform: scale(1.06) translate(-1%, -0.5%);
+    }
+  }
+  .ken-burns {
+    animation: push-in 4.5s cubic-bezier(0.2, 0.7, 0.2, 1) 1 both;
+    animation-delay: var(--d, 0ms);
+  }
+  /* Rows that just appeared (Who's Going "Show more", your own row): opacity only, no movement. */
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .fade-in {
+    animation: fade-in 0.15s ease-out both;
+  }
+  /* The seat map's programmatic moves (zoom buttons, section chips, Find seats): a short
+     transform transition. Drag and pinch never get it, and reduced motion jumps instantly
+     (docs/design/seating.md §6). */
+  .seat-map-view {
+    transition: transform var(--seat-map-ms, 200ms) cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  /* The phone summary sheet and the legend's Key popover (§6; BD1 §8.4). */
+  @keyframes seat-sheet-in {
+    from {
+      opacity: 0;
+      transform: translateY(1rem);
+    }
+  }
+  .seat-sheet,
+  .seat-popover {
+    animation: seat-sheet-in 0.2s ease-out both;
+  }
+  /* DotsLoader (components/brand/DotsMark.tsx): the two dots move together and apart while
+     loading. With reduced motion they stay apart and the label carries the state. */
+  @keyframes dots-join-left {
+    to {
+      transform: translateX(12.5px);
+    }
+  }
+  @keyframes dots-join-right {
+    to {
+      transform: translateX(-12.5px);
+    }
+  }
+  .dots-loader > path:first-child {
+    animation: dots-join-left 0.9s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  }
+  .dots-loader > path:last-child {
+    animation: dots-join-right 0.9s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes seat-sheet-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  .seat-sheet,
+  .seat-popover {
+    animation: seat-sheet-fade 0.1s ease-out both;
+  }
+}
+
+/* Seat maps in forced-colours mode (docs/design/seating.md §5.3): seat outlines in the
+   system text colour, chosen seats in Highlight, unavailable in GrayText. The tier
+   patterns keep their own colours (forced-color-adjust: none on their <defs>). */
+@media (forced-colors: active) {
+  .seat-shape {
+    stroke: CanvasText;
+  }
+  [data-state="selected"] > .seat-shape {
+    fill: Highlight;
+  }
+  [data-state="selected"] [data-glyph="check"] {
+    stroke: HighlightText;
+  }
+  [data-state="unavailable"] > .seat-shape,
+  [data-state="unavailable"] [data-glyph="cross"] {
+    stroke: GrayText;
+  }
+}
+
+/* The map's phone bottom sheet (SceneMap, data-map-sheet) is fixed over the page's end, so it
+   must never cover what has keyboard focus (WCAG 2.4.11): focus scrolls clear of it by the
+   sheet's measured height (--map-sheet-h, set by SceneMap), and the page's end gets the same
+   room so its last links can scroll above it. Phones only: from lg the card sits on the map. */
+@media (width < 64rem) {
+  html:has([data-map-sheet]) {
+    scroll-padding-bottom: calc(var(--map-sheet-h, 0px) + 0.75rem);
+  }
+  html:has([data-map-sheet]) [data-page-end] {
+    padding-bottom: var(--map-sheet-h, 0px);
+  }
+  /* Focus never hides under the seat page's bar (WCAG 2.4.11), as for the event buy bar. */
+  html:has([data-seat-bar]) {
+    scroll-padding-bottom: calc(var(--seatbar-h) + env(safe-area-inset-bottom) + 0.5rem);
+  }
+}
+
+/* /map: the map and list panel reaches up to 10rem past each side of the 72rem page column on
+   large screens (keeping a gutter of about 3rem to the window; 100vw includes the scrollbar),
+   while the heading and filters keep the page's left edge, in line with the logo. Below lg, or
+   with no room, it's the column's width. */
+@media (min-width: 64rem) {
+  .map-bleed {
+    --map-bleed: max(0rem, min(10rem, calc((100vw - 72rem) / 2 - 1rem)));
+    margin-inline: calc(-1 * var(--map-bleed));
+  }
+}
+
+/* Buttons (the rules' Buttons board): radius 8, Label/Button in sentence case, three sizes (S 40,
+   M 48, L 56) and every state on each. Primary (`.btn-signal`): orange with a black label, black
+   with an orange label on hover. Secondary (`.btn-outline`): the 1.5px stroke, black with a white
+   label on hover. Disabled: grey. The global focus ring (2px foreground, 3px off) sits outside
+   each, so it shows on orange, on black and inside ink. Single source of truth, used by ui/Button
+   and legacy call sites. */
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 3rem; /* M: 48px */
+    border-radius: var(--radius-control);
+    border: var(--stroke-control) solid var(--foreground);
+    padding: 0.5rem 1.5rem;
+    font-family: var(--face-sans);
+    font-size: 1rem;
+    line-height: 1.5rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    transition: background-color 0.2s ease-out, color 0.2s ease-out, border-color 0.2s ease-out;
+  }
+  /* S: 40px, inline and in the header. The same Label/Button 16/24 as every size. */
+  .btn-sm {
+    min-height: 2.5rem;
+    padding: 0.25rem 1rem;
+  }
+  /* L: 56px, the hero and the sticky bar. */
+  .btn-lg {
+    min-height: 3.5rem;
+    padding: 0.5rem 2rem;
+  }
+  .btn-solid {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-foreground);
+  }
+  .btn-outline {
+    background: transparent;
+    border-color: var(--foreground);
+    color: var(--foreground);
+  }
+  /* The one primary action per view. Never in checkout, forms, dashboards or admin, and never
+     inside [data-surface="signal"]. Black label: 6.18:1 (white on orange fails). */
+  .btn-signal {
+    background: var(--signal);
+    border-color: var(--signal);
+    color: var(--signal-foreground);
+  }
+  .btn-danger {
+    background: transparent;
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+  @media (hover: hover) {
+    .btn-solid:hover:not(:disabled, [aria-disabled="true"]) {
+      background: var(--accent-strong);
+      border-color: var(--accent-strong);
+    }
+    .btn-outline:hover:not(:disabled, [aria-disabled="true"]) {
+      background: var(--foreground);
+      color: var(--background);
+    }
+    /* 6.18:1 orange on black, on white pages and inside ink alike. */
+    /* The orange edge stays, so the button keeps its outline on a black header too. */
+    .btn-signal:hover:not(:disabled, [aria-disabled="true"]) {
+      background: var(--ink);
+      border-color: var(--signal);
+      color: var(--signal);
+    }
+    .btn-danger:hover:not(:disabled, [aria-disabled="true"]) {
+      background: var(--danger);
+      color: var(--danger-foreground);
+    }
+  }
+  /* Keyboard focus looks like hover too (Round 2: every hover state has a focus-visible equivalent),
+     on top of the global focus ring. */
+  .btn-signal:focus-visible:not(:disabled, [aria-disabled="true"]) {
+    background: var(--ink);
+    border-color: var(--signal);
+    color: var(--signal);
+  }
+  /* Pressed looks like hover (no dark-orange state, no movement). */
+  .btn-signal:active:not(:disabled, [aria-disabled="true"]) {
+    background: var(--ink);
+    border-color: var(--signal);
+    color: var(--signal);
+  }
+  /* Disabled and busy (aria-disabled: ui/Button `busy`, which keeps focus). A flat grey fill
+     rather than opacity, which would turn orange pink. Disabled takes text/disabled; busy keeps
+     the readable --muted ("Saving…" is still read and seen). */
+  .btn:disabled,
+  .btn[aria-disabled="true"] {
+    cursor: not-allowed;
+    background: var(--surface);
+    border-color: var(--surface);
+    color: var(--muted);
+  }
+  .btn:disabled {
+    color: var(--disabled);
+  }
+
+  /* Continue with Apple / Sign in with Google (docs/design/social-sign-in.md §2 and §4,
+     components/auth/OAuthButtons.tsx). Vendor marks, not .btn: their colours never change, busy included (no grey disabled look).
+     --face-oauth is declared here rather than in :root because --font-roboto exists only inside
+     OAuthButtons (next/font's variable class on its root), and a custom property resolves its
+     var()s where it's declared. */
+  .btn-oauth {
+    --face-oauth: var(--font-roboto, Roboto), Roboto, "Helvetica Neue", Arial, sans-serif;
+    position: relative;
+    display: flex;
+    width: 100%;
+    min-height: 3rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-control);
+    font-family: var(--face-oauth);
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  /* The hover wash: 8% of the title's colour over the fill, which itself never changes. */
+  .btn-oauth::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: currentColor;
+    opacity: 0;
+    pointer-events: none;
+  }
+  /* Apple HIG: the title is 43% of the button's height (the one off-scale size), and at least
+     8% of the button's width is left clear to the right of it. The logo file is the button's
+     full height, with its own padding. */
+  .btn-oauth-apple {
+    background: var(--apple-fill);
+    color: var(--apple-ink);
+    border: 0;
+    padding-inline: 0 8%;
+    font-size: calc(3rem * 0.43);
+    line-height: 1;
+  }
+  /* Continue with Google, the same size and shape as Apple's (owner, 13 Nov: one pair of matching
+     buttons): full width, 48px, the control radius (Google allows a rectangle as well as a pill), and
+     the same title size and layout, with the G centred in a square like Apple's logo file.
+     Google's own parts are kept as its guidelines set them: the G, a 1px stroke, Roboto Medium, and
+     the Light/Dark fill, stroke and title colours from the tokens above. The hover wash is
+     .btn-oauth::after (8% of the title colour over the fill). */
+  .btn-oauth-google {
+    border: 1px solid var(--google-stroke);
+    background: var(--google-fill);
+    color: var(--google-text);
+    padding-inline: 0 8%;
+    font-size: calc(3rem * 0.43);
+    line-height: 1;
+  }
+  @media (hover: hover) {
+    .btn-oauth:hover:not([aria-disabled="true"])::after {
+      opacity: 0.08;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .btn-oauth::after {
+      transition: opacity 150ms ease-out;
+    }
+    .btn-oauth:active:not([aria-disabled="true"]) {
+      transform: translateY(1px);
+    }
+  }
+  .btn-oauth[aria-disabled="true"] {
+    cursor: progress;
+  }
+  /* Forced colours (Windows contrast themes) replace the fills with the system's, so Apple's
+     button needs an edge: it has no border of its own, so one is added in ButtonText. Google's
+     has its own 1px border, which forced colours turn into the system's. */
+  @media (forced-colors: active) {
+    .btn-oauth-apple {
+      border: 1px solid ButtonText;
+    }
+  }
+}
+
+/* The event page (redesign PR 4, the owner's event mock): the title in display type, 32/40 up to 1024px and
+   40/48 beside the photo. The title shows as entered
+   (Round 2 §1.7: names are never upper-cased by CSS). */
+@utility event-title {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  text-transform: none;
+  font-size: 2rem;
+  line-height: 2.5rem;
+  @media (width >= 64rem) {
+    font-size: 2.5rem;
+    line-height: 3rem;
+  }
+}
+
+/* Redesign PR 6 (the owner's For organisers and sign-in mocks). heading-xl: the big Instrument
+   Sans heading, 40/48 below 1024px and 56/64 from it (sign-in's h1, the organisers page's
+   section h2s). figure-xl: a display-size figure, 48/56 on phones and 72/80 from 768px (the
+   organisers page's "13 of 15"). */
+@utility heading-xl {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  font-size: 2.5rem;
+  line-height: 3rem;
+  @media (width >= 64rem) {
+    font-size: 3.5rem;
+    line-height: 4rem;
+  }
+}
+@utility figure-xl {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  font-size: 3rem;
+  line-height: 3.5rem;
+  @media (width >= 48rem) {
+    font-size: 4.5rem;
+    line-height: 5rem;
+  }
+}
+
+/* An ink panel that lifts off the Dark page (data-ink-lift: the For organisers hero, as in the
+   owner's dark mock): the ink scope paints its own --background, so the fill is set there. */
+@media screen {
+  [data-theme="dark"] [data-surface="ink"][data-ink-lift] {
+    --background: var(--hover);
+  }
+}
+
+/* The printable QR sign (components/dashboard/EventQrSign.tsx; docs/architecture.md, "Event QR codes"): a
+   portrait A4 or A5 sheet in black ink on white paper whatever the theme, with no full-bleed ink, so it prints
+   the same on any printer. Its type and the code are sized in container units (1cqw is 1% of the sheet's
+   width: 2.1mm on A4, 1.48mm on A5, which is A4 at 1/√2), so the preview on screen is the printed page at any
+   width. The title is the event page's display face, as entered (never upper-cased); the rest is Instrument
+   Sans. The code takes the room the words leave: its white plate (quiet zone included) is 30 to 67cqw, so at
+   most a typical code's black area (version 6: 41 of the plate's 49 modules, about 56cqw) is about 118mm on A4
+   and 83mm on A5. */
+@layer components {
+  .qr-sign {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    aspect-ratio: 210 / 297;
+    overflow: hidden;
+    background: var(--paper);
+    color: var(--ink);
+    color-scheme: only light;
+    forced-color-adjust: none;
+    print-color-adjust: exact;
+  }
+  .qr-sign[data-paper="a4"] {
+    max-width: 210mm;
+  }
+  .qr-sign[data-paper="a5"] {
+    max-width: 148mm;
+  }
+  /* The sign page's column (components/dashboard/EventQrSignPage.tsx): the controls above the sheet line up with it. */
+  .qr-sign-column {
+    width: 100%;
+    margin-inline: auto;
+  }
+  .qr-sign-column[data-paper="a4"] {
+    max-width: 210mm;
+  }
+  .qr-sign-column[data-paper="a5"] {
+    max-width: 148mm;
+  }
+  .qr-sign-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: center;
+    min-height: 0;
+    padding: 8cqw;
+    text-align: center;
+  }
+  /* At the foot, signing the sheet off: pushed down by whatever room is left, black like the rest. */
+  .qr-sign-wordmark {
+    flex-shrink: 0;
+    width: 40cqw;
+    height: auto;
+    margin-top: auto;
+    padding-top: 4cqw;
+  }
+  .qr-sign-title,
+  .qr-sign-place {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .qr-sign-title {
+    flex-shrink: 0;
+    max-width: 100%;
+    margin-top: 0;
+    font-family: var(--face-display);
+    font-weight: var(--display-weight);
+    letter-spacing: var(--display-tracking);
+    font-synthesis-weight: none;
+    text-transform: none;
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+  .qr-sign-title[data-size="xl"] {
+    font-size: 10cqw;
+    -webkit-line-clamp: 2;
+  }
+  .qr-sign-title[data-size="lg"] {
+    font-size: 7.5cqw;
+    -webkit-line-clamp: 3;
+  }
+  .qr-sign-title[data-size="md"] {
+    font-size: 6cqw;
+    -webkit-line-clamp: 4;
+  }
+  .qr-sign-title[data-size="sm"] {
+    font-size: 4.75cqw;
+    -webkit-line-clamp: 5;
+  }
+  .qr-sign-details {
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: column;
+    gap: 0.75cqw;
+    max-width: 100%;
+    margin-top: 4cqw;
+    font-size: 3.6cqw;
+    line-height: 1.3;
+  }
+  .qr-sign-when {
+    font-weight: 600;
+  }
+  .qr-sign-zone {
+    font-size: 2.8cqw;
+  }
+  .qr-sign-place {
+    -webkit-line-clamp: 2;
+  }
+  .qr-sign-code {
+    display: flex;
+    flex: 1 1 0;
+    align-items: flex-start;
+    justify-content: center;
+    width: 100%;
+    min-height: 30cqw;
+    max-height: 67cqw;
+    margin-top: 2.5cqw;
+  }
+  .qr-sign-code svg {
+    width: auto;
+    height: 100%;
+    aspect-ratio: 1;
+  }
+  .qr-sign-action {
+    flex-shrink: 0;
+    margin-top: 0.5cqw;
+    font-size: 4.5cqw;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+  }
+  /* Never bigger than the title it serves: the smallest title step is 4.75cqw. */
+  .qr-sign-title[data-size="sm"] ~ .qr-sign-action {
+    font-size: 4cqw;
+  }
+  .qr-sign-address {
+    flex-shrink: 0;
+    max-width: 100%;
+    margin-top: 1.5cqw;
+    font-size: 2.8cqw;
+    font-weight: 500;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media print {
+  /* The sheet is the page: exactly the paper's width, a hair under its height so it never spills onto a
+     second sheet (SIGN_PAGE_CSS sets the paper, portrait, with no margin). */
+  .qr-sign {
+    max-width: none;
+    aspect-ratio: auto;
+    break-inside: avoid;
+  }
+  .qr-sign[data-paper="a4"] {
+    width: 210mm;
+    height: 296.5mm;
+  }
+  .qr-sign[data-paper="a5"] {
+    width: 148mm;
+    height: 209.5mm;
+  }
+  /* On a page with a sheet, only the sheet prints: everything that neither is it, holds it nor is inside it
+     (the header, footer, demo strip, the dashboard's side panel, the page's own controls) is hidden,
+     and what holds it gives up its padding, margins, fill and height. */
+  body:has([data-print-sheet]) :not(:has([data-print-sheet]), [data-print-sheet], [data-print-sheet] *) {
+    display: none !important;
+  }
+  body:has([data-print-sheet]),
+  body:has([data-print-sheet]) :has([data-print-sheet]) {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: none !important;
+    overflow: visible !important;
+  }
+}

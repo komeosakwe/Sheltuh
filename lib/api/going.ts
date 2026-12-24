@@ -1,0 +1,95 @@
+import { apiFetch, type GetToken } from "./client";
+import type {
+  ExternalGoingSummary,
+  GoingAttendee,
+  GoingSummary,
+  MyEventInterest,
+  MyExternalGoing,
+  MyGoingStatus,
+  Paginated,
+} from "./types";
+
+const base = (eventId: string) => `/events/${encodeURIComponent(eventId)}/going`;
+
+/**
+ * Public count of members going, and `interestedCount` (every ticketless "I'm
+ * going" tap, null below three): two separate numbers, never added together.
+ * Shared at the CDN for up to about a minute, so it can lag the viewer's own change.
+ */
+export function getGoingSummary(eventId: string) {
+  return apiFetch<GoingSummary>(base(eventId));
+}
+
+/** Display names of members going (verified members only; ApiError 403 otherwise). Up to 50 per page. */
+export async function listGoingAttendees(eventId: string, getToken: GetToken, cursor?: string) {
+  const token = await getToken();
+  const suffix = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+  return apiFetch<Paginated<GoingAttendee>>(`${base(eventId)}/attendees${suffix}`, { token });
+}
+
+export async function getMyGoingStatus(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<MyGoingStatus>(`${base(eventId)}/me`, { token });
+}
+
+/**
+ * Opts the caller in to being shown as going. ApiError 403 if they aren't
+ * eligible (no matching ticket, unverified email, suspended), 409 if they
+ * need to create a profile first, 404 if Who's Going isn't open for the event.
+ */
+export async function setGoing(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<MyGoingStatus>(`${base(eventId)}/me`, { method: "PUT", token });
+}
+
+/** Opts the caller back out. Idempotent. */
+export async function unsetGoing(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<MyGoingStatus>(`${base(eventId)}/me`, { method: "DELETE", token });
+}
+
+// Count-only "going" for external-ticket events (docs/architecture.md, "External ticketing").
+const externalBase = (eventId: string) => `/events/${encodeURIComponent(eventId)}/external-going`;
+
+/** Public count; `countHidden` below three, `closed` if the event isn't external or has ended. */
+export function getExternalGoingSummary(eventId: string) {
+  return apiFetch<ExternalGoingSummary>(externalBase(eventId));
+}
+
+export async function getMyExternalGoing(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<MyExternalGoing>(`${externalBase(eventId)}/me`, { token });
+}
+
+/** "I'm going". ApiError 403 (unverified email), 409 (not external, or ended), 429 (rate limit). Idempotent. */
+export async function setExternalGoing(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<MyExternalGoing>(`${externalBase(eventId)}/me`, { method: "PUT", token });
+}
+
+/** Undo. Idempotent. */
+export async function unsetExternalGoing(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<MyExternalGoing>(`${externalBase(eventId)}/me`, { method: "DELETE", token });
+}
+
+// Ticketless "I'm going" on Sheltüh-ticketed events (docs/architecture.md, "Interested (going without a ticket)").
+// Count only: the total is getGoingSummary's `interestedCount`.
+const interestBase = (eventId: string) => `/events/${encodeURIComponent(eventId)}/interested/me`;
+
+export async function getMyInterest(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<MyEventInterest>(interestBase(eventId), { token });
+}
+
+/** "I'm going" without a ticket. ApiError 403 (unverified email), 404 (not published), 409 (external or ended), 429 (rate limit). Idempotent. */
+export async function setInterested(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<MyEventInterest>(interestBase(eventId), { method: "PUT", token });
+}
+
+/** Undo. Idempotent, in any event state. */
+export async function unsetInterested(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<MyEventInterest>(interestBase(eventId), { method: "DELETE", token });
+}

@@ -1,0 +1,9 @@
+{
+  // The tests, with Jest's and Node's types (the app's own tsconfig.json has neither).
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["jest", "node"]
+  },
+  "include": ["../**/*.ts", "../**/*.tsx", "../.expo/types/**/*.ts", "../expo-env.d.ts"],
+  "exclude": ["../node_modules", "../dist", "../dist-js", "../ios", "../android"]
+}
