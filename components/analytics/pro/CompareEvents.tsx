@@ -87,7 +87,7 @@ function ForPro({ getToken }: { getToken: GetToken }) {
   if (plan?.billing.available) {
     return (
       <Frame>
-        <ProNote>Compare your events side by side</ProNote>
+        <ProNote priceCents={plan.billing.priceCents}>Compare your events side by side</ProNote>
       </Frame>
     );
   }
@@ -139,7 +139,7 @@ function Compare({ getToken, onNoPro }: { getToken: GetToken; onNoPro: () => Pro
   if (events.length < COMPARE_EVENTS.min) {
     return (
       <Frame>
-        <p className="dash-body-m max-w-xl">You need at least {COMPARE_EVENTS.min} events with tickets sold on Sheltüh to compare.</p>
+        <p className="dash-body-m max-w-xl">You need at least {COMPARE_EVENTS.min} events that sell their tickets on Sheltüh.</p>
       </Frame>
     );
   }

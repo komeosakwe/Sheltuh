@@ -44,9 +44,9 @@ export default function ProInsights({ event, getToken }: { event: AnalyticsEvent
   const { plan, refetch } = useHostPlan();
   if (!plan || !soldHere(event)) return null;
   if (plan.plan !== "pro") {
-    return plan.billing.available ? <ProNote>See sales pace, sale times, arrivals and ticket releases</ProNote> : null;
+    return plan.billing.available ? <ProNote priceCents={plan.billing.priceCents}>See sales pace, sale times, arrivals and ticket releases</ProNote> : null;
   }
-  return <Reports eventId={event.eventId} getToken={getToken} onNoPro={refetch} />;
+  return <Reports key={event.eventId} eventId={event.eventId} getToken={getToken} onNoPro={refetch} />;
 }
 
 function Reports({ eventId, getToken, onNoPro }: { eventId: string; getToken: GetToken; onNoPro: () => Promise<void> }) {

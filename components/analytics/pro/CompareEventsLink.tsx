@@ -29,7 +29,7 @@ export function CompareEventsNote({ comparable }: Props) {
   if (!plan?.billing.available || plan.plan === "pro" || comparable < COMPARE_EVENTS.min) return null;
   return (
     <div className="mt-4">
-      <ProNote>Compare your events side by side</ProNote>
+      <ProNote priceCents={plan.billing.priceCents}>Compare your events side by side</ProNote>
     </div>
   );
 }

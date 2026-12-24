@@ -27,12 +27,15 @@ export default function EventPicker({
   onCompare: (eventIds: string[]) => void;
 }) {
   const id = useId();
-  const [chosen, setChosen] = useState(() => initial.filter((eventId) => events.some((e) => e.eventId === eventId)));
+  const asked = initial.filter((eventId) => events.some((e) => e.eventId === eventId));
+  const [chosen, setChosen] = useState(asked);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const full = chosen.length >= COMPARE_EVENTS.max;
   const shown = eventsMatching(events, search);
-  const problem = error ?? apiError;
+  // The refusal was of the choice asked for: once that changes, it's no longer about what's ticked.
+  const unchanged = chosen.length === asked.length && chosen.every((eventId) => asked.includes(eventId));
+  const problem = error ?? (unchanged ? apiError : null);
 
   function toggle(eventId: string) {
     setError(null);

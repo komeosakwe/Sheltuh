@@ -106,7 +106,7 @@ describe("choosing", () => {
   it("only one event sold here: says what's needed", async () => {
     api.getAnalyticsOverview.mockResolvedValue(overview({ events: [event(1), event(2, { ticketingMode: "external" })] }));
     show();
-    expect(await screen.findByText("You need at least 2 events with tickets sold on Sheltüh to compare.")).toBeInTheDocument();
+    expect(await screen.findByText("You need at least 2 events that sell their tickets on Sheltüh.")).toBeInTheDocument();
   });
 });
 
@@ -137,6 +137,9 @@ describe("side by side", () => {
     show();
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(await box(1)).toBeChecked();
+    // It was about that choice: gone once it changes.
+    fireEvent.click(await box(3));
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
   });
 
   it("asked too often (429): the API's words, and Try again asks again", async () => {

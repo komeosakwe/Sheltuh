@@ -39,8 +39,10 @@ export interface HostPlanLoad {
   status: "loading" | "ready" | "failed";
   /** Null until it has loaded, when it failed, and when the API has none: show nothing about Pro. */
   plan: HostPlan | null;
-  /** Asks the API again, after something that may have changed it. */
+  /** Asks the API again because the person did (Try again): whatever comes back is shown, a failure too. */
   refetch: () => Promise<void>;
+  /** Asks again quietly, after something that may have changed it: a passing failure keeps the plan already here. */
+  recheck: () => Promise<void>;
 }
 
 /**
@@ -73,10 +75,15 @@ export function useHostPlan(enabled = true): HostPlanLoad {
     await planStore.loadWithToken(account, getToken, fetchPlan, { force: true });
   }, [account, getToken]);
 
-  if (!enabled || !isApiConfigured) return { status: "ready", plan: null, refetch };
-  if (account === null || settled?.account !== account) return { status: "loading", plan: null, refetch };
-  if (settled.value.kind === "failed") return { status: "failed", plan: null, refetch };
-  return { status: "ready", plan: settled.value.kind === "plan" ? settled.value.plan : null, refetch };
+  const recheck = useCallback(async () => {
+    if (!isApiConfigured || account === null) return;
+    await planStore.loadWithToken(account, getToken, fetchPlan, { recheck: true });
+  }, [account, getToken]);
+
+  if (!enabled || !isApiConfigured) return { status: "ready", plan: null, refetch, recheck };
+  if (account === null || settled?.account !== account) return { status: "loading", plan: null, refetch, recheck };
+  if (settled.value.kind === "failed") return { status: "failed", plan: null, refetch, recheck };
+  return { status: "ready", plan: settled.value.kind === "plan" ? settled.value.plan : null, refetch, recheck };
 }
 
 /** Whether there's anything to show about Pro at all: they have it, can buy it, or have a subscription to manage. */

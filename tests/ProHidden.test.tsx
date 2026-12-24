@@ -21,12 +21,14 @@ let status = "approved";
 vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/analytics",
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(search),
 }));
 vi.mock("@/lib/auth/useOrganiser", () => ({
   useOrganiser: () => ({ loading: false, organiser: { organiserId: "org-1", status }, error: null, refetch: vi.fn() }),
 }));
 let configured = true;
+let failReport = false;
+let search = "";
 vi.mock("@/lib/api/client", async (original) => ({
   ...(await original<typeof import("@/lib/api/client")>()),
   get isApiConfigured() {
@@ -41,7 +43,10 @@ vi.mock("@/lib/api/pro", () => ({
 }));
 vi.mock("@/lib/api/analytics", () => ({
   getAnalyticsOverview: async () => overview({ events: [1, 2, 3].map((n) => ({ ...overview().events[0], eventId: `evt-${n}` })) }),
-  getEventAnalytics: async () => eventReport(),
+  getEventAnalytics: async () => {
+    if (failReport) throw new ApiError(500, "Oops");
+    return eventReport();
+  },
   listTrackingLinks: async () => ({ items: [] }),
 }));
 
@@ -54,6 +59,8 @@ const PAGES: [name: string, status: string, page: ReactNode, ready: () => Promis
 beforeEach(() => {
   stubMatchMedia();
   configured = true;
+  failReport = false;
+  search = "";
   for (const fn of Object.values(pro)) fn.mockReset();
   pro.getEventInsights.mockResolvedValue(insights());
 });
@@ -138,4 +145,41 @@ it("a suspended host who has paid gets the way to their plan", async () => {
     </FakeAuthProvider>,
   );
   expect(await screen.findByRole("link", { name: "Your plan" })).toHaveAttribute("href", "/dashboard/pro");
+  expect(screen.getByText(/You can still see and cancel your Pro subscription\./)).toBeInTheDocument();
+});
+
+it.each([
+  ["cancelled", PLANS.cancelling],
+  ["ended", PLANS.ended],
+])("a suspended host whose subscription is %s isn't told there's something to cancel", async (_, plan) => {
+  status = "rejected";
+  pro.getMyPlan.mockResolvedValue(plan);
+  render(
+    <FakeAuthProvider value={fakeAuthValue()}>
+      <OrganiserGate title="Overview" signInText="Sign in to see your dashboard.">
+        {() => null}
+      </OrganiserGate>
+    </FakeAuthProvider>,
+  );
+  expect(await screen.findByText(/You can still see your Pro plan and invoices\./)).toBeInTheDocument();
+});
+
+it("the event's own report failing: no link down to reports that aren't there", async () => {
+  status = "approved";
+  pro.getMyPlan.mockResolvedValue(PLANS.trial);
+  const page = () => (
+    <FakeAuthProvider value={fakeAuthValue()}>
+      <Suspense fallback={null}>
+        <EventAnalytics eventId="evt-1" />
+      </Suspense>
+    </FakeAuthProvider>
+  );
+  const { rerender } = render(page());
+  expect(await screen.findByRole("link", { name: "Pro insights" })).toBeInTheDocument();
+  // Another range, and that one fails: the last one's numbers go.
+  failReport = true;
+  search = "range=7d";
+  rerender(page());
+  expect(await screen.findByText("Couldn’t load analytics.")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Pro insights" })).not.toBeInTheDocument();
 });

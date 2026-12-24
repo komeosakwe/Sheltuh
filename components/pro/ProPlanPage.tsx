@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import NotFoundMessage from "@/components/NotFoundMessage";
@@ -13,8 +14,9 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import { hasPlanToShow, useHostPlan } from "@/lib/auth/useHostPlan";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
 import { SUPPORT_EMAIL } from "@/lib/contact";
+import { monthlyPrice } from "@/lib/plans";
 import { withNext } from "@/lib/safe-next-path";
-import { awaitingPayment, COMPARE_HREF, describePlan, PRO_HREF, PRO_PRICE, PRO_REPORTS } from "./pro-copy";
+import { awaitingPayment, COMPARE_HREF, describePlan, PRO_HREF, PRO_REPORTS, type BillingProblem } from "./pro-copy";
 import { useStripePage } from "./useStripePage";
 
 /** Back from paying: ask every 2 seconds, this many times, whether Stripe has told us. */
@@ -35,7 +37,9 @@ export default function ProPlanPage() {
   const [checkout] = useState(returned);
   // Their organiser record failing to load doesn't stand between them and Manage billing.
   const known = organiser !== null || error !== null;
-  const { status, plan, refetch } = useHostPlan(known);
+  const { status, plan, refetch, recheck } = useHostPlan(known);
+  // Here rather than with the plan: why Stripe's page didn't open is still said when the answer leaves no plan to show.
+  const stripe = useStripePage(auth.getAccessToken, () => void recheck());
 
   if (!auth.configured) {
     return (
@@ -84,8 +88,16 @@ export default function ProPlanPage() {
       </Frame>
     );
   }
-  if (!hasPlanToShow(plan)) return <NotFoundMessage />;
-  return <PlanDetails plan={plan} organiserStatus={organiser?.status ?? null} checkout={checkout} refetch={refetch} />;
+  if (!hasPlanToShow(plan)) {
+    return stripe.problem ? (
+      <Frame>
+        <Problem problem={stripe.problem} />
+      </Frame>
+    ) : (
+      <NotFoundMessage />
+    );
+  }
+  return <PlanDetails plan={plan} organiserStatus={organiser?.status ?? null} checkout={checkout} recheck={recheck} stripe={stripe} />;
 }
 
 function Frame({ children }: { children: ReactNode }) {
@@ -100,21 +112,41 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
+/** Why Stripe's page didn't open, with the way to cancel without it where that's what they came for. */
+function Problem({ problem }: { problem: BillingProblem }) {
+  return (
+    <Notice tone="danger" role="alert">
+      {problem.text}
+      {problem.cancelByEmail && (
+        <>
+          {" "}
+          To cancel now, email{" "}
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="underline underline-offset-4">
+            {SUPPORT_EMAIL}
+          </a>
+          .
+        </>
+      )}
+    </Notice>
+  );
+}
+
 const CARD_CLASS = "flex min-w-0 flex-col gap-4 rounded-card border border-surface-border bg-card p-6";
 
 function PlanDetails({
   plan,
   organiserStatus,
   checkout,
-  refetch,
+  recheck,
+  stripe,
 }: {
   plan: HostPlan;
   organiserStatus: OrganiserStatus | null;
   checkout: string | null;
-  refetch: () => Promise<void>;
+  /** Quiet: one failed check mustn't take the plan off the page. */
+  recheck: () => Promise<void>;
+  stripe: ReturnType<typeof useStripePage>;
 }) {
-  const { getAccessToken } = useAuth();
-  const stripe = useStripePage(getAccessToken, () => void refetch());
   const [tries, setTries] = useState(0);
   const paid = checkout === "done";
   const awaiting = paid && awaitingPayment(plan);
@@ -127,7 +159,7 @@ function PlanDetails({
     if (!waiting) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      void refetch().finally(() => {
+      void recheck().finally(() => {
         if (!cancelled) setTries((n) => n + 1);
       });
     }, CONFIRM_EVERY_MS);
@@ -135,7 +167,7 @@ function PlanDetails({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [waiting, tries, refetch]);
+  }, [waiting, tries, recheck]);
 
   // Dealt with: a reload or a bookmark shouldn't say it again.
   const settled = checkout !== null && !awaiting;
@@ -148,17 +180,19 @@ function PlanDetails({
   useEffect(() => {
     if (!canManage) return;
     const onVisible = () => {
-      if (document.visibilityState === "visible") void refetch();
+      if (document.visibilityState === "visible") void recheck();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [canManage, refetch]);
+  }, [canManage, recheck]);
 
   const view = describePlan(plan, organiserStatus);
   const reportsOn = plan.plan === "pro" && (organiserStatus === null || organiserStatus === "approved");
-  const offer = plan.billing.available && !paid;
-  /** With a subscription already, seeing to that one comes before starting another. */
-  const manageFirst = offer && canManage;
+  const state = plan.subscription?.state;
+  // A payment that failed is put right on Stripe's billing page, not by starting another subscription.
+  const offer = plan.billing.available && !paid && state !== "payment_failed";
+  /** With a subscription still there, seeing to that one comes before starting another. */
+  const manageFirst = state === "payment_failed" || (offer && canManage && state !== "ended");
 
   const getPro = offer && (
     <DashButton
@@ -207,8 +241,15 @@ function PlanDetails({
           </div>
           {offer && (
             <p className="dash-body-s max-w-xl">
-              <span className="font-semibold">Pro is {PRO_PRICE}.</span> You pay on Stripe&rsquo;s page. It renews every month until you cancel,
-              which you can do here at any time.
+              <span className="font-semibold">Pro is {monthlyPrice(plan.billing.priceCents)}.</span> You pay on Stripe&rsquo;s page. It renews
+              every month until you cancel, which you can do here at any time. If you cancel, you keep Pro until the end of the month
+              you&rsquo;ve paid for.{" "}
+              <Link
+                href="/terms"
+                className="underline underline-offset-4 hover:decoration-2 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+              >
+                Terms of Use
+              </Link>
             </p>
           )}
           {(offer || slow || canManage) && (
@@ -238,11 +279,7 @@ function PlanDetails({
               Cancel, change your card or see your invoices on Stripe. Changes can take a minute to show here.
             </p>
           )}
-          {stripe.error && (
-            <Notice tone="danger" role="alert">
-              {stripe.error}
-            </Notice>
-          )}
+          {stripe.problem && <Problem problem={stripe.problem} />}
         </section>
       )}
 

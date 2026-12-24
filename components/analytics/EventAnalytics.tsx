@@ -147,7 +147,7 @@ function EventReport({
 
   return (
     <>
-      <BackLinks eventId={eventId} scope={scope} event={event} />
+      <BackLinks eventId={eventId} scope={scope} event={error ? undefined : event} />
       <header className="mb-10 flex flex-col gap-6 sm:mb-14 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex max-w-3xl flex-col gap-3">
           <Strap label="Event analytics" rule={false} />
