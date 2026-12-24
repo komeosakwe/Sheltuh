@@ -87,18 +87,18 @@ export default function PlanComparison({ className = "" }: { className?: string 
           <col />
           <col className="w-13 sm:w-32 lg:w-48" />
           <col className="w-13 sm:w-32 lg:w-48" />
-          <col className="w-18 sm:w-32 lg:w-48" />
+          <col className="w-20 sm:w-32 lg:w-48" />
         </colgroup>
         <thead>
           <tr>
-            <th scope="col" className="sticky top-(--header-h) z-1 border-b-2 border-foreground bg-background py-3 text-left">
+            <th scope="col" className="sticky top-(--header-h) z-1 border-b-2 border-foreground bg-background px-0 py-3 text-left">
               <span className="sr-only">Feature</span>
             </th>
             {PLAN_HEADS.map((plan) => (
               <th
                 key={plan.name}
                 scope="col"
-                className="sticky top-(--header-h) z-1 border-b-2 border-foreground bg-background py-3 text-center align-bottom"
+                className="sticky top-(--header-h) z-1 border-b-2 border-foreground bg-background px-0 py-3 text-center align-bottom"
               >
                 <span className="block text-sm leading-5 font-semibold sm:text-lg sm:leading-6">{plan.name}</span>{" "}
                 <span className="block font-mono text-xs leading-4 font-normal">{plan.status}</span>
