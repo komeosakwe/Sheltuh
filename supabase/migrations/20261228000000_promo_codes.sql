@@ -26,10 +26,11 @@
 --   * Trigger orders_promo_code: every new order with a code, whichever path
 --     makes it, is refused (check_violation, constraint orders_promo_code)
 --     unless its code is this event's and active, and each ticket the code
---     covers costs at least A$1.00, or nothing with a 100% code. One with
---     something to pay is also refused (constraint orders_promo_code_client)
---     while the same client's unpaid orders hold half of a limited code's
---     uses (at least 1). The client is its checkout attempt's client_key,
+--     covers costs at least A$1.00, or nothing with a 100% code in an order
+--     with nothing to pay (orders_promo_code_price). One with something to
+--     pay is also refused (constraint orders_promo_code_client) while the
+--     same client's unpaid orders hold their share of a limited code: half
+--     its uses, at least 1 and at most 5. The client is its checkout attempt's client_key,
 --     written before the order; without one (no client IP) there's no such
 --     limit. Orders without a code never run it. Lock order: the event
 --     (orders_not_ended, which fires first), the code, then ticket types and
@@ -122,6 +123,8 @@ as $$
   select case
            when c.disabled_at is not null then 'off'
            when p_at >= ((c.ends_on + 1)::timestamp at time zone e.time_zone) then 'ended'
+           -- No limit: nothing to count.
+           when c.max_uses is null then 'active'
            when private.promo_code_uses(c.id, p_except_order) >= c.max_uses then 'used_up'
            else 'active'
          end
@@ -174,19 +177,20 @@ begin
       using errcode = 'check_violation', constraint = 'orders_promo_code';
   end if;
   select c.percent_off, c.max_uses into v_percent, v_max_uses from private.event_promo_codes c where c.id = v_ids[1];
-  -- Only 100% off makes a ticket free (promoPriceCents, lib/promo-codes.ts).
-  if v_lowest < 100 and not (v_lowest = 0 and v_percent is not distinct from 100) then
-    raise exception 'This promo code can''t take a ticket below A$1.00.'
+  -- Only 100% off makes a ticket free (promoPriceCents, lib/promo-codes.ts), and only in an order that's free as a
+  -- whole: the free tickets per person are counted on those.
+  if v_lowest < 100 and not (v_lowest = 0 and v_percent is not distinct from 100 and new.total_cents = 0) then
+    raise exception 'This promo code can''t give this order a ticket at that price.'
       using errcode = 'check_violation', constraint = 'orders_promo_code_price';
   end if;
-  -- One client's unpaid orders can't hold more than half a limited code's uses. Counted under the code's lock.
+  -- One client's unpaid orders can't hold more than their share of a limited code. Counted under the code's lock.
   if v_max_uses is not null and new.status = 'pending' and new.total_cents > 0 then
     select a.client_key into v_client from private.checkout_attempts a where a.order_id = new.id;
     if v_client is not null and (
       select count(*) from public.orders o
        where o.promo_code_id = v_ids[1] and o.status = 'pending' and o.total_cents > 0
          and exists (select 1 from private.checkout_attempts a where a.order_id = o.id and a.client_key = v_client)
-    ) >= greatest(1, v_max_uses / 2) then
+    ) >= least(5, greatest(1, v_max_uses / 2)) then
       raise exception 'This client''s unpaid orders hold their share of this promo code.'
         using errcode = 'check_violation', constraint = 'orders_promo_code_client';
     end if;

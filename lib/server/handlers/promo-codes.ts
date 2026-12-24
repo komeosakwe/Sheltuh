@@ -19,7 +19,15 @@ import { PG_FOREIGN_KEY_VIOLATION, pgErrorCode, type Db } from "../db";
 import type { Deps } from "../deps";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from "../http";
 import { isUuid } from "../pagination";
-import { findPromoCode, promoCodeInvalid, promoCodesMissing, promoTicketPrice, takePromoCodeTry } from "../promo-codes";
+import {
+  countWrongCode,
+  findPromoCode,
+  promoCodeInvalid,
+  promoCodesMissing,
+  promoTicketPrice,
+  takePromoCodeTry,
+  takePromoLookup,
+} from "../promo-codes";
 import type { Handler } from "../route";
 import type { EventRecord } from "../types";
 import { fail } from "../validation";
@@ -45,7 +53,8 @@ const MAX_BODY_BYTES = 8_192;
  * in a URL, and so never in request logs. Reserves nothing; the checkout
  * checks and prices it again. 400 without a code; 404 / 409 as the checkout
  * for an event that isn't on sale; 409 `promo_code_invalid`, one answer for
- * every code that can't be used; 429 after too many of those (PROMO_CODE_LIMIT).
+ * every code that can't be used; 429 after too many of those (PROMO_CODE_LIMIT),
+ * or of any lookups (PROMO_LOOKUP_LIMIT, far looser).
  */
 export const lookUpPromoCode: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   const event = await findEventById(deps.db, eventId, { log: false });
@@ -55,6 +64,7 @@ export const lookUpPromoCode: Handler<{ eventId: string }> = async (req, { event
   const { code } = await readJson(req, MAX_BODY_BYTES);
   if (typeof code !== "string" || !code.trim()) fail({ promoCode: "Enter a code." });
 
+  await takePromoLookup(req, deps);
   const giveBackTry = await takePromoCodeTry(req, deps);
   const promo = await findPromoCode(deps.db, event.eventId, code);
   const prices = promo
@@ -63,7 +73,10 @@ export const lookUpPromoCode: Handler<{ eventId: string }> = async (req, { event
         return priceCents === null ? [] : [{ ticketTypeId: ticketType.id, priceCents }];
       })
     : [];
-  if (!promo || prices.length === 0) throw promoCodeInvalid();
+  if (!promo || prices.length === 0) {
+    countWrongCode(deps, event);
+    throw promoCodeInvalid();
+  }
   await giveBackTry();
   return okPrivate({ code: promo.code, prices } satisfies PromoCodeLookup);
 };

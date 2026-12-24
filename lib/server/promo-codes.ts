@@ -5,7 +5,8 @@ import { clientIp, clientKey } from "./client-key";
 import { giveBackOneHit, type KeyedLimit, rateLimitSecret, takeClientLimit } from "./client-limits";
 import { PG_UNDEFINED_COLUMN, PG_UNDEFINED_FUNCTION, PG_UNDEFINED_TABLE, pgErrorCode, type Db } from "./db";
 import type { Deps } from "./deps";
-import { HttpError, tooManyRequests, windowSeconds } from "./http";
+import { HttpError, type RateWindow, tooManyRequests, windowSeconds } from "./http";
+import { raiseOpsNotice } from "./ops-notice";
 import type { EventRecord, OrderLineItem } from "./types";
 import { fail } from "./validation";
 
@@ -25,7 +26,62 @@ import { fail } from "./validation";
  */
 export const PROMO_CODE_LIMIT = { bucket: "promo_codes", hits: 60, window: "10 minutes" } as const satisfies KeyedLimit;
 
+/** Every lookup per client, right or wrong: only so that they aren't unlimited. Many buyers can share one address. */
+export const PROMO_LOOKUP_LIMIT = { bucket: "promo_code_lookups", hits: 600, window: "10 minutes" } as const satisfies KeyedLimit;
+
+/**
+ * Wrong codes for one event, from every client together, before the admins are
+ * told. It never refuses anyone (as CHECKOUT_LIMITS.perEventAlert,
+ * ./checkout-attempts.ts): as a limit, a few addresses could use it up and
+ * block real buyers.
+ */
+export const WRONG_CODE_ALERT = { perEvent: 300, window: "10 minutes", emailEvery: "1 hour" } as const;
+
 const TOO_MANY_TRIES = "Too many tries. Wait a few minutes, then try again.";
+
+function tooManyTries(window: RateWindow): HttpError {
+  return tooManyRequests(TOO_MANY_TRIES, windowSeconds(window), undefined, { code: "client_rate_limited" });
+}
+
+/** One lookup: 429 `client_rate_limited` over PROMO_LOOKUP_LIMIT. */
+export async function takePromoLookup(req: Request, deps: Deps): Promise<void> {
+  const secret = rateLimitSecret(deps, "the promo code lookup limit was skipped");
+  // Silent without a client IP: the try taken next says so.
+  if (!(await takeClientLimit(req, deps, secret, PROMO_LOOKUP_LIMIT, null))) throw tooManyTries(PROMO_LOOKUP_LIMIT.window);
+}
+
+/**
+ * Counts a wrong code for the event, after the response, and tells the admins
+ * once there are more than WRONG_CODE_ALERT in its window. Never the code, nor
+ * who tried it.
+ */
+export function countWrongCode(deps: Deps, event: Pick<EventRecord, "eventId" | "title">): void {
+  deps.defer(async () => {
+    try {
+      const take = async (bucket: string, hits: number) => {
+        const [row] = await deps.db.query<{ ok: boolean }>(
+          `select private.take_event_rate_limit($1, $2, $3, $4::interval) as ok`,
+          [event.eventId, bucket, hits, WRONG_CODE_ALERT.window],
+        );
+        return row.ok;
+      };
+      // Over the threshold, only the first one in the window says so.
+      if ((await take("promo_code_wrong", WRONG_CODE_ALERT.perEvent)) || !(await take("promo_code_alert", 1))) return;
+      await raiseOpsNotice(deps, `promo-codes:${event.eventId}`, WRONG_CODE_ALERT.emailEvery, {
+        title: "A lot of wrong promo codes for one event",
+        lead: `More than ${WRONG_CODE_ALERT.perEvent} promo codes that don't work were tried for one event in ${WRONG_CODE_ALERT.window}.`,
+        facts: [`Event: ${event.title}`, `Event id: ${event.eventId}`, "Not affected: checkout, and codes that work"],
+        todo: [
+          "It may be someone guessing codes, or a code that was shared with a typo or after it ended. Nobody is blocked by this alert.",
+          "Ask the event's organiser whether a code was shared. If it wasn't, they can turn off short or easily guessed codes.",
+        ],
+        raisedAt: new Date(),
+      });
+    } catch (err) {
+      console.error(`Wrong promo codes couldn't be counted (${pgErrorCode(err) ?? "unknown"}).`);
+    }
+  });
+}
 
 /**
  * One try of a code: 429 `client_rate_limited` over PROMO_CODE_LIMIT. Returns
@@ -45,12 +101,24 @@ export async function takePromoCodeTry(req: Request, deps: Deps): Promise<() => 
       }
     };
   }
-  throw tooManyRequests(TOO_MANY_TRIES, windowSeconds(PROMO_CODE_LIMIT.window), undefined, { code: "client_rate_limited" });
+  throw tooManyTries(PROMO_CODE_LIMIT.window);
 }
 
 /** The one answer for every code that can't be used, so it never says whether a code exists. */
 export function promoCodeInvalid(): HttpError {
   return new HttpError(409, PROMO_CODE_INVALID, { promoCode: PROMO_CODE_INVALID }, { code: "promo_code_invalid" });
+}
+
+/**
+ * A code that makes some of the tickets free while others still have to be
+ * paid for. Free tickets are limited per person only in orders that are free
+ * as a whole (assertFreeTicketsPerOrder, ./handlers/free-orders.ts), so such
+ * an order would get past that. 400: the basket has to change.
+ */
+export function refuseFreeBesidePaid(lineItems: OrderLineItem[], totalCents: number): void {
+  if (totalCents === 0 || !lineItems.some((line) => line.promo && line.unitPriceCents === 0)) return;
+  const message = "This code makes some of these tickets free. Book the free tickets on their own.";
+  throw new HttpError(400, message, { promoCode: message }, { code: "promo_code_free_tickets_alone" });
 }
 
 /** The code of the two refusals that a wait can lift: the code itself is good. */
@@ -71,7 +139,7 @@ export function promoCodeBusy(): HttpError {
 export function promoCodeBusyAtConfirm(): HttpError {
   return new HttpError(
     409,
-    "This promo code has no uses left right now, so nothing was booked. One may come back: try this link again in a few minutes.",
+    "This promo code has no uses left right now, so nothing was booked. You can try this link again later.",
     undefined,
     { code: PROMO_CODE_BUSY_CODE },
   );

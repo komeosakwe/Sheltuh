@@ -37,11 +37,13 @@ import {
 } from "../order-input";
 import {
   applyPromoCode,
+  countWrongCode,
   findPromoCode,
   parseCheckoutPromoCode,
   promoCodeBusy,
   promoCodeInvalid,
   promoCodeOf,
+  refuseFreeBesidePaid,
   takePromoCodeTry,
 } from "../promo-codes";
 import { parseCheckoutSeats } from "../seat-map-input";
@@ -1114,7 +1116,9 @@ const PAYMENT_BUSY = "This checkout has been loaded a lot in the last minute. Wa
  * Optional `promoCode` (CheckoutPromoInput; general admission only, a seated
  * checkout with one is refused): the server prices the lines with it
  * (../promo-codes.ts), and everything after works from those prices, so a
- * code that makes the order free takes the free path. Looked at only once a
+ * code that makes the order free takes the free path, and one that makes only
+ * some of its tickets free is refused (400 `promo_code_free_tickets_alone`).
+ * Looked at only once a
  * repeat of the request has been answered, so a replay never depends on the
  * code still working. 409 `promo_code_invalid`, one answer for every code
  * that can't be used; 409 `promo_code_busy` while this client's unpaid
@@ -1194,11 +1198,13 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
       const now = await peekCheckoutAttempt(db, key, fingerprint, client.key);
       const answer = now && (await answerFromAttempt(req, deps, event, now, { key, fingerprint, client }));
       if (answer) return answer;
+      countWrongCode(deps, event);
       throw promoCodeInvalid();
     }
     await giveBackTry();
     lineItems = discounted;
     totals = orderTotals(lineItems);
+    refuseFreeBesidePaid(lineItems, totals.totalCents);
     isFree = totals.totalCents === 0;
     refuseSupportOnFreeOrder(supportCents, totals.subtotalCents);
   }

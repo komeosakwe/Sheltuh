@@ -17,9 +17,9 @@ import {
   updatePromoCode,
 } from "@/lib/server/handlers/promo-codes";
 import { runOrderTransfers } from "@/lib/server/order-transfers";
-import { PROMO_CODE_LIMIT } from "@/lib/server/promo-codes";
+import { PROMO_CODE_LIMIT, PROMO_LOOKUP_LIMIT, WRONG_CODE_ALERT } from "@/lib/server/promo-codes";
 import type { EventRecord } from "@/lib/server/types";
-import { embeddedSession, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
+import { embeddedSession, OPS_ALERT_EMAIL, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
@@ -570,6 +570,56 @@ describe("looking a code up", () => {
     expect(wrong).toBeLessThanOrEqual(PROMO_CODE_LIMIT.hits);
   });
 
+  it("600 lookups per client, good ones included, then a 429; checkouts with the code go on", async () => {
+    await made({ code: "EARLY20", percentOff: 20 });
+    const ip = "203.0.113.7";
+    expect((await lookUp("EARLY20", { ip })).status).toBe(200);
+    expect(PROMO_LOOKUP_LIMIT.hits).toBe(600);
+    await api.db.query(`update private.client_rate_limits set hits = $2 where bucket = $1`, [PROMO_LOOKUP_LIMIT.bucket, PROMO_LOOKUP_LIMIT.hits - 1]);
+    expect((await lookUp("EARLY20", { ip })).status).toBe(200);
+    const over = await lookUp("EARLY20", { ip });
+    expect([over.status, over.body.code, over.headers.get("retry-after")]).toEqual([429, "client_rate_limited", "600"]);
+    expect((await checkout(basket("EARLY20"), { ip, key: uuid() })).status).toBe(201);
+    expect((await lookUp("EARLY20", { ip: "198.51.100.4" })).status).toBe(200);
+  });
+
+  it("many wrong codes for an event: the admins are emailed once, without the codes, and nobody is refused", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await made({ code: "EARLY20", percentOff: 20 });
+    const alerts = () => api.sendEmail.mock.calls.filter(([m]) => m.to === OPS_ALERT_EMAIL);
+    const wrong = async (n: number, ip: string) => {
+      for (let i = 0; i < n; i++) expectInvalid(await (i % 2 ? lookUp("SECRETGUESS", { ip }) : checkout(basket("SECRETGUESS"), { ip })));
+      await api.runDeferred();
+      await api.runDeferred();
+    };
+    await lookUp("EARLY20");
+    await wrong(1, "198.51.100.1");
+    const hits = async () =>
+      (await api.db.query<{ hits: number }>(`select hits from private.event_rate_limits where bucket = 'promo_code_wrong'`))[0].hits;
+    expect(await hits()).toBe(1);
+    await api.db.query(`update private.event_rate_limits set hits = $1 where bucket = 'promo_code_wrong'`, [WRONG_CODE_ALERT.perEvent - 1]);
+    await wrong(1, "198.51.100.2");
+    expect(alerts()).toHaveLength(0);
+    await wrong(6, "198.51.100.3");
+    expect(alerts()).toHaveLength(1);
+    expect(JSON.stringify(alerts())).toContain(event.eventId);
+    expect(JSON.stringify([alerts(), error.mock.calls])).not.toMatch(/secretguess|198\.51/i);
+    expect((await lookUp("EARLY20")).status).toBe(200);
+    expect((await checkout(basket("EARLY20"))).status).toBe(201);
+  });
+
+  it("a wrong code that can't be counted is still the same answer", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const query = api.db.query.bind(api.db);
+    vi.spyOn(api.db, "query").mockImplementation(async (sql: string, params?: unknown[]) => {
+      if (sql.includes("take_event_rate_limit")) throw new Error("no");
+      return query(sql, params);
+    });
+    expectInvalid(await lookUp("NOSUCH"));
+    await api.runDeferred();
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
   it("a try that can't be given back doesn't fail the buyer", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await made({ code: "EARLY20", percentOff: 20 });
@@ -937,8 +987,8 @@ describe("100% off", () => {
     expect([noEmail.status, Object.keys(noEmail.body.fieldErrors)]).toEqual([400, ["buyerEmail"]]);
     const five = await checkout(basket("FREEBIE", [line("ga", 5)]));
     expect([five.status, Object.keys(five.body.fieldErrors)]).toEqual([400, ["lineItems"]]);
-    // Free lines beside a paid one count too.
-    const mixed = await checkout(basket("FREEBIE", [line("ga", 3), line("rsvp", 2), line("crew")]));
+    // Tickets that are free anyway count too.
+    const mixed = await checkout(basket("FREEBIE", [line("ga", 3), line("rsvp", 2)]));
     expect([mixed.status, Object.keys(mixed.body.fieldErrors)]).toEqual([400, ["lineItems"]]);
     const { token } = await api.signUp({ email: EMAIL });
     await bought(basket("FREEBIE", [line("ga", 3)]), { token });
@@ -983,15 +1033,64 @@ describe("100% off", () => {
     expect(n).toBe(2);
   });
 
-  it("a guest's link works once an unpaid checkout gives the last use back", async () => {
+  it("a guest's link works once a used-up code has a use again", async () => {
     await patch(freebie.promoCodeId, { maxUses: 1 });
-    const link = await guestLink(basket("FREEBIE"));
-    // Paid by card: the group ticket isn't free.
-    const holding = await bought(basket("FREEBIE", [line("ga"), line("crew")]));
+    const link = await guestLink(basket("FREEBIE", [line("ga")], { buyerEmail: "a@example.com" }));
+    const { token } = await api.signUp({ email: EMAIL });
+    await bought(basket("FREEBIE"), { token });
     for (let i = 0; i < 2; i++) expect((await confirm(link)).body.code).toBe("promo_code_busy");
-    await api.call(cancelPendingOrder, { params: { sessionId: holding }, method: "POST" });
+    await patch(freebie.promoCodeId, { maxUses: 2 });
     expect((await confirm(link)).status).toBe(200);
-    expect(await only()).toMatchObject({ uses: 1, orders: 1 });
+    expect(await only()).toMatchObject({ uses: 2, orders: 2, status: "used_up" });
+  });
+
+  describe("free tickets beside ones to pay for", () => {
+    const alone = "This code makes some of these tickets free. Book the free tickets on their own.";
+    const refused = { error: alone, fieldErrors: { promoCode: alone }, code: "promo_code_free_tickets_alone" };
+    let cheap: EventRecord;
+    beforeEach(async () => {
+      cheap = await publishedEvent(api, organiser, admin, {
+        title: "Cheap",
+        ticketTypes: [TICKETS[0], { id: "badge", name: "Badge", priceCents: 500, feePolicy: "buyer-pays", quantityAvailable: 100 }, TICKETS[3]],
+      });
+      await made({ code: "GAFREE", percentOff: 100, ticketTypeIds: ["ga"] }, cheap.eventId);
+    });
+    const attack = (extra: Body = {}, token?: string) =>
+      checkout(basket("GAFREE", [line("ga", 4), line("badge")], extra), { eventId: cheap.eventId, token, key: uuid(), ip: "203.0.113.7" });
+
+    it("refused, 10 times over from one address: no order, so no way past 4 free tickets a person", async () => {
+      const { token } = await api.signUp({ email: EMAIL });
+      for (let i = 0; i < 10; i++) {
+        const res = await attack({}, i % 2 ? token : undefined);
+        expect([res.status, res.body]).toEqual([400, refused]);
+      }
+      const app = await attack({ paymentUi: "payment_sheet", buyerName: "Mia Chen" }, token);
+      expect([app.status, app.body]).toEqual([400, refused]);
+      expect((await attack({ supportCents: 500 })).body).toEqual(refused);
+      // A group ticket stays paid with a 100% code, so it counts as something to pay too.
+      expect((await checkout(basket("FREEBIE", [line("ga"), line("crew")]))).body).toEqual(refused);
+      expect(await orders()).toEqual([]);
+      expect(api.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+      expect(api.stripe.paymentIntents.create).not.toHaveBeenCalled();
+    });
+
+    it("on their own they book as ever, for members and guests, up to 4 a person", async () => {
+      const on = { eventId: cheap.eventId };
+      const { token } = await api.signUp({ email: EMAIL });
+      await bought(basket("GAFREE", [line("ga", 3), line("rsvp")]), { ...on, token });
+      expect((await checkout(basket("GAFREE"), { ...on, token })).status).toBe(409);
+      expect((await checkout(basket("GAFREE", [line("ga", 4)], { buyerEmail: "guest@example.com" }), on)).status).toBe(202);
+    });
+
+    it("paid orders are as before: without the code, with a code that makes nothing free, or beside tickets that are free anyway", async () => {
+      const on = { eventId: cheap.eventId };
+      await made({ code: "HALF", percentOff: 50 }, cheap.eventId);
+      await bought(basket(undefined, [line("ga", 4), line("badge")]), on);
+      await bought(basket("HALF", [line("ga", 4), line("badge"), line("rsvp", 4)]), on);
+      expect((await orders()).map((o) => o.subtotal_cents)).toEqual([4 * 2400 + 500, 4 * 1200 + 250]);
+      // The code isn't for the badge alone: the one answer for a code that can't be used.
+      expectInvalid(await checkout(basket("GAFREE", [line("badge")]), on));
+    });
   });
 
   it("a guest who booked on the code's last day can still confirm the day after", async () => {
@@ -1065,7 +1164,10 @@ describe("the database refuses any order whose code can't be used", () => {
     const dollars = await made({ code: "TENOFF", amountOffCents: 1000 });
     const half = await made({ code: "HALF", percentOff: 50 });
     const all = await made({ code: "FREEBIE", percentOff: 100 });
-    const at = (code: PromoCode, unitPriceCents: number) => insertOrder([{ ...discounted(code.promoCodeId), unitPriceCents }], unitPriceCents);
+    const discountedAt = (code: PromoCode, unitPriceCents: number) => ({ ...discounted(code.promoCodeId), unitPriceCents });
+    const at = (code: PromoCode, cents: number) => insertOrder([discountedAt(code, cents)], Math.max(0, cents));
+    // Free beside something to pay: past the free tickets a person can have.
+    await expect(insertOrder([discountedAt(all, 0), line("vip")], 8000)).rejects.toMatchObject({ code: "23514" });
     for (const [code, price] of [[dollars, 0], [dollars, 99], [half, 0], [all, 50], [all, -1]] as const) {
       await expect(at(code, price), `${code.code} ${price}`).rejects.toMatchObject({ code: "23514" });
     }
@@ -1152,7 +1254,8 @@ describe("one client's unpaid checkouts with a limited code", () => {
     [2, 1],
     [3, 1],
     [5, 2],
-    [6, 3],
+    [10, 5],
+    [40, 5],
   ])("a limit of %i: %i at most, and the next buyer still gets one", async (maxUses, most) => {
     await made({ code: "LAST", percentOff: 20, maxUses });
     for (let i = 0; i < most; i++) expect((await again(ip)).status).toBe(201);
@@ -1161,6 +1264,14 @@ describe("one client's unpaid checkouts with a limited code", () => {
     expect([next.status, next.body, next.headers.get("cache-control")]).toEqual([409, busy, "private, no-store"]);
     expect(await only()).toMatchObject({ uses: most, status: "active" });
     expect((await again("198.51.100.4")).status).toBe(201);
+  });
+
+  it("two connections can't hold a code of 20 between them", async () => {
+    await made({ code: "LAST", percentOff: 20, maxUses: 20 });
+    const held = await Promise.all(Array.from({ length: 16 }, (_, i) => again(i % 2 ? ip : "198.51.100.4")));
+    expect(held.filter((r) => r.status === 201)).toHaveLength(10);
+    expect((await again("192.0.2.9")).status).toBe(201);
+    expect(await only()).toMatchObject({ uses: 11, status: "active" });
   });
 
   it("only unpaid ones count: paid, cancelled and other codes' or clients' don't; the same key can be tried again", async () => {
@@ -1222,14 +1333,11 @@ describe("many buyers at once", () => {
     expect(await only()).toMatchObject({ uses: 1, status: "used_up" });
   });
 
-  it("3 uses left, card and free buyers together: 3 orders", async () => {
+  it("3 uses left, 8 members booking free: 3 orders", async () => {
     await made({ code: "FREEBIE", percentOff: 100, maxUses: 3 });
     const members = await Promise.all(Array.from({ length: 8 }, (_, i) => api.signUp({ email: `m${i}@example.com` })));
     const results = await Promise.all(
-      members.map(({ token, email }, i) =>
-        // Every other basket has a group ticket too, which the code can't make free: paid by card.
-        checkout(basket("FREEBIE", i % 2 ? [line("ga"), line("crew")] : [line("ga")], { buyerEmail: email }), { token, key: uuid() }),
-      ),
+      members.map(({ token, email }) => checkout(basket("FREEBIE", [line("ga")], { buyerEmail: email }), { token, key: uuid() })),
     );
     expect(statuses(results)).toEqual([...Array(3).fill(201), ...Array(5).fill(409)]);
     expect(await only()).toMatchObject({ uses: 3, status: "used_up" });
@@ -1363,16 +1471,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("held open on another connection
 
   it("no deadlock: checkouts, free bookings, confirmations, payments and edits of the event and code together", async () => {
     const { promoCodeId } = await made({ code: "FREEBIE", percentOff: 100 });
+    const { promoCodeId: cardCodeId } = await made({ code: "EARLY20", percentOff: 20, maxUses: 50 });
     const links = [];
     for (let i = 0; i < 4; i++) links.push(await guestLink(basket("FREEBIE", [line("ga")], { buyerEmail: `g${i}@example.com` })));
     const members = await Promise.all([0, 1, 2, 3].map((i) => api.signUp({ email: `m${i}@example.com` })));
-    const open = [await bought(basket("FREEBIE", [line("ga"), line("crew")])), await bought(basket("FREEBIE", [line("ga"), line("crew")]))];
+    const card = basket("EARLY20", [line("crew"), line("ga")]);
+    const open = [await bought(card), await bought(card)];
     const results = await Promise.all([
       ...links.map(confirm),
       ...members.map(({ token, email }) => checkout(basket("FREEBIE", [line("vip"), line("ga")], { buyerEmail: email }), { token, key: uuid() })),
       ...open.map(pay),
-      ...[1, 2, 3].map(() => checkout(basket("FREEBIE", [line("crew"), line("ga")]), { key: uuid() })),
+      ...[1, 2, 3].map(() => checkout(card, { key: uuid(), ip: "203.0.113.7" })),
       ...[1, 2, 3].map((n) => patch(promoCodeId, { maxUses: 100 + n })),
+      ...[1, 2, 3].map((n) => patch(cardCodeId, { maxUses: 100 + n })),
       ...[1, 2, 3].map(async () => {
         await api.db.query(
           `with e as (update public.events set updated_at = now() where id = $1 returning id)
@@ -1383,6 +1494,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("held open on another connection
       }),
     ]);
     expect(results.filter((r) => r.status >= 300)).toEqual([]);
-    expect(await only()).toMatchObject({ uses: 13, orders: 10 });
+    expect(await list()).toMatchObject([
+      { code: "EARLY20", uses: 5, orders: 2 },
+      { code: "FREEBIE", uses: 8, orders: 8 },
+    ]);
   });
 });
