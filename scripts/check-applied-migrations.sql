@@ -357,6 +357,11 @@ select version, file, coalesce(applied, false) as applied
     ('20261219000400', 'live_edit_log_digest',
       exists (select 1 from fn where proname = 'live_edit_log_value')
       and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%')),
+    ('20261221000300', 'event_image_sizes',
+      exists (select 1 from pg_attribute where attrelid = to_regclass('private.event_image_sizes') and attname = 'source_updated_at'
+                 and not attisdropped and atttypid = 'timestamptz'::regtype)),
+    ('20261221000400', 'admin_event_image_version',
+      exists (select 1 from fn where proname = 'admin_put_event_image' and prosrc like '%i.updated_at + interval ''1 second''%')),
     ('20261224000000', 'event_extra_photos',
       to_regclass('private.event_extra_photos') is not null
       and exists (select 1 from fn where proname = 'admin_add_event_photo')

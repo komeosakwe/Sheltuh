@@ -88,7 +88,8 @@ export const nextConfig: NextConfig = {
   // of it on purpose: an optimized copy can't be taken down. Next keeps serving its cached copy after the source starts
   // failing (a failed revalidation keeps the previous entry, and the image cache keeps every entry for at least
   // `minimumCacheTTL`), so an unpublished event's photo would outlive its route's hour (EVENT_IMAGE_CACHE) with no end.
-  // Their route serves them as uploaded. The stock photos change only with a deploy. tests/responsive-image.test.ts.
+  // Their route serves them as stored, or as the WebP copies made when they're uploaded (`&w=`, lib/event-photo-sizes.ts),
+  // under the photo's own access rule and CDN hour. The stock photos change only with a deploy. tests/responsive-image.test.ts.
   images: {
     localPatterns: [
       { pathname: "/events/*.{jpg,jpeg,png,webp}", search: "" },
