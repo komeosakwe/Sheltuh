@@ -75,10 +75,15 @@ type RecordAction = keyof typeof REMOVABLE | "eventReview" | "proAccess";
  * older one would bring back what the newer one removed. `claim` starts one
  * (false if another is in flight); `release` ends it, success or failure.
  */
-interface RecordActionLock {
+export interface RecordActionLock {
   inFlight: RecordAction | null;
   claim: (action: RecordAction) => boolean;
   release: () => void;
+}
+
+/** When a record last changed, its log included. */
+function lastChanged({ updatedAt, reviewedAt, recentEdits }: AdminOrganiserRecord): number {
+  return Math.max(...[updatedAt, reviewedAt, ...recentEdits.map((entry) => entry.at)].map((at) => (at ? Date.parse(at) : 0)));
 }
 
 function categoryLabel(value: string) {
@@ -135,20 +140,29 @@ export default function OrganiserItem({
     },
   };
 
-  /** Free Pro access changed: their record is fetched again, for its log, then the list announces it. */
+  /** Their record as the list has it now, for what's still on its way when it changes. */
+  const latest = useRef(item);
+  useEffect(() => {
+    latest.current = item;
+  }, [item]);
+
+  /**
+   * Free Pro access changed (the lock is held since before it was sent): their
+   * record is fetched again, for its log, then the list announces it. An
+   * answer older than what the list has by then is left out.
+   */
   async function proAccessChanged(message: string) {
     let record: AdminOrganiserRecord | undefined;
-    if (lock.claim("proAccess")) {
-      try {
-        const page = await adminListOrganisers({ status: item.status, q: item.contactEmail, limit: 50 }, getToken);
-        record = page.items.find((found) => found.organiserId === id);
-      } catch {
-        // The change itself is saved; the message says how to see it in the log.
-      } finally {
-        lock.release();
-      }
+    try {
+      const page = await adminListOrganisers({ status: item.status, q: item.contactEmail, limit: 50 }, getToken);
+      record = page.items.find((found) => found.organiserId === id);
+    } catch {
+      // The change itself is saved; the message says how to see it in the log.
+    } finally {
+      lock.release();
     }
-    onUpdated?.(record ?? item, record ? message : `${message} Reload the page to see it in their log.`);
+    const fresh = record !== undefined && lastChanged(record) >= lastChanged(latest.current) ? record : null;
+    onUpdated?.(fresh ?? latest.current, fresh ? message : `${message} Reload the page to see it in their log.`);
   }
 
   const handle = primaryHandle(item);
@@ -341,6 +355,8 @@ export default function OrganiserItem({
             name={item.displayName}
             canGive={item.status === "approved"}
             getToken={getToken}
+            lock={lock}
+            reauth={{ withForm: reauthOwner === id, claim: () => onClaimReauth(id), release: () => reauthOwner === id && onClaimReauth(null) }}
             onChanged={(message) => void proAccessChanged(message)}
           />
         )}

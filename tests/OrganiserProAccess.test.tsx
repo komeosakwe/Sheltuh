@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OrganiserItem from "@/components/admin/OrganiserItem";
 import OrganiserProAccess from "@/components/admin/OrganiserProAccess";
 import { ApiError } from "@/lib/api/client";
+import { SessionExpiredError } from "@/lib/auth/session-token";
 import type { AdminOrganiserRecord } from "@/lib/api/types";
 import { addDays, melbourneToday } from "@/lib/analytics-format";
 import { accessLogged, adminPlan, adminRecord, FREE_ACCESS, PLANS } from "../e2e/pro-mocks";
@@ -17,19 +18,33 @@ vi.mock("@/lib/api/pro", () => ({
 const adminListOrganisers = vi.fn();
 vi.mock("@/lib/api/admin", () => ({ adminListOrganisers: (...a: unknown[]) => adminListOrganisers(...a) }));
 
+/** Signing in again, as its own tests cover it (tests/InlineReauth.test.tsx): one button here. */
+vi.mock("@/components/auth/InlineReauth", () => ({
+  default: ({ onSignedIn }: { onSignedIn: () => void }) => (
+    <button type="button" onClick={onSignedIn}>
+      Signed in again
+    </button>
+  ),
+}));
+
 const getToken = async () => "token";
+let claimLock: () => boolean;
+/** The card's lock and sign-in place, free unless a test says otherwise. */
+const lock = { inFlight: null, claim: () => claimLock(), release: vi.fn() };
+const reauth = { withForm: true, claim: vi.fn(), release: vi.fn() };
 const onChanged = vi.fn();
 const NONE = adminPlan(PLANS.free);
 const TRIAL = adminPlan(PLANS.trial, FREE_ACCESS);
 
 beforeEach(() => {
-  for (const fn of [...Object.values(api), adminListOrganisers, onChanged]) fn.mockReset();
+  for (const fn of [...Object.values(api), adminListOrganisers, onChanged, lock.release, reauth.claim, reauth.release]) fn.mockReset();
+  claimLock = vi.fn(() => true);
   api.adminGetHostPlan.mockResolvedValue(NONE);
 });
 afterEach(cleanup);
 
 async function open(canGive = true) {
-  render(<OrganiserProAccess organiserId="org-1" name="Night Market" canGive={canGive} getToken={getToken} onChanged={onChanged} />);
+  render(<OrganiserProAccess organiserId="org-1" name="Night Market" canGive={canGive} getToken={getToken} lock={lock} reauth={reauth} onChanged={onChanged} />);
   fireEvent.click(screen.getByRole("button", { name: "Pro plan for Night Market" }));
   await waitFor(() => expect(screen.queryByRole("progressbar")).not.toBeInTheDocument());
 }
@@ -38,7 +53,7 @@ const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabe
 
 describe("what an organiser has", () => {
   it("is only asked for once opened", async () => {
-    render(<OrganiserProAccess organiserId="org-1" name="Night Market" canGive getToken={getToken} onChanged={onChanged} />);
+    render(<OrganiserProAccess organiserId="org-1" name="Night Market" canGive getToken={getToken} lock={lock} reauth={reauth} onChanged={onChanged} />);
     const toggle = screen.getByRole("button", { name: "Pro plan for Night Market" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(api.adminGetHostPlan).not.toHaveBeenCalled();
@@ -59,6 +74,14 @@ describe("what an organiser has", () => {
     await open();
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     click("Try again");
+    expect(await screen.findByText("No free Pro access.")).toBeInTheDocument();
+  });
+
+  it("the session ran out before it loaded: sign in, and it's asked for again", async () => {
+    api.adminGetHostPlan.mockRejectedValueOnce(new SessionExpiredError());
+    await open();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sign in again below, then open their plan.");
+    click("Signed in again");
     expect(await screen.findByText("No free Pro access.")).toBeInTheDocument();
   });
 
@@ -118,6 +141,36 @@ describe("giving free access", () => {
     expect(await screen.findByText("Choose an earlier day.")).toBeInTheDocument();
     expect(screen.getByLabelText("Last day")).toHaveAttribute("aria-invalid", "true");
     expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("the session ran out: signs in here with what was typed kept, then it can be sent", async () => {
+    api.adminGiveFreePro.mockRejectedValueOnce(new SessionExpiredError()).mockResolvedValue(TRIAL);
+    await open();
+    click("Give free Pro access…");
+    type(/Last day/, addDays(melbourneToday(), 30));
+    type(/Reason/, "Trial host");
+    click("Give free Pro access");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again below, then give free Pro access.");
+    expect(reauth.claim).toHaveBeenCalledTimes(1);
+    expect(lock.release).toHaveBeenCalledTimes(1);
+    click("Signed in again");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Reason/)).toHaveValue("Trial host");
+    const submit = screen.getByRole("button", { name: "Give free Pro access" });
+    expect(submit).toHaveFocus();
+    fireEvent.click(submit);
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it("another change to the record is on its way: isn't sent", async () => {
+    claimLock = vi.fn(() => false);
+    await open();
+    click("Give free Pro access…");
+    type(/Last day/, addDays(melbourneToday(), 30));
+    type(/Reason/, "Trial host");
+    click("Give free Pro access");
+    expect(claimLock).toHaveBeenCalled();
+    expect(api.adminGiveFreePro).not.toHaveBeenCalled();
   });
 
   it("not in the database yet (503): says nothing was changed", async () => {
@@ -221,5 +274,28 @@ describe("on the organiser's card", () => {
         ? expect(onUpdated).toHaveBeenCalledWith(fresh, said)
         : expect(onUpdated).toHaveBeenCalledWith(before, `${said} Reload the page to see it in their log.`),
     );
+  });
+
+  it("a record that's older than the list's by the time it arrives is left out", async () => {
+    let answer: (page: unknown) => void = () => {};
+    adminListOrganisers.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    api.adminGetHostPlan.mockResolvedValue(TRIAL);
+    api.adminEndFreePro.mockResolvedValue(NONE);
+    const card = (item: AdminOrganiserRecord) => (
+      <ul>
+        <OrganiserItem item={item} getToken={getToken} onRemoved={vi.fn()} onUpdated={onUpdated} onSuspend={vi.fn()} reauthOwner={null} onClaimReauth={vi.fn()} />
+      </ul>
+    );
+    const { rerender } = render(card(record()));
+    fireEvent.click(screen.getByRole("button", { name: /^Pro plan/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "End free Pro access…" }));
+    type(/Reason/, "Trial over");
+    click("End free Pro access");
+    await waitFor(() => expect(adminListOrganisers).toHaveBeenCalled());
+    // The list loads again meanwhile, with something newer.
+    const newer = record({ updatedAt: "2027-02-08T05:00:00.000Z", displayName: "Night Market Co" });
+    rerender(card(newer));
+    answer({ items: [record({ updatedAt: "2027-02-08T04:00:00.000Z" })] });
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(newer, "Ended Night Market’s free Pro access. Reload the page to see it in their log."));
   });
 });
