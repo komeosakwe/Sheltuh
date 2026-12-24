@@ -532,8 +532,9 @@ describe("/invite: signed in", () => {
     renderFlow({ status: "signed-in", email: "mia@example.com", userId: "u-mia" }, { at: "/invite" });
     expect(await screen.findByText(/^By joining, you agree/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Join as Neon Collective" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Your account already has an organiser profile.");
+    // The alert is always on the page, empty until the refusal comes back.
+    const alert = screen.getByRole("alert");
+    await waitFor(() => expect(alert).toHaveTextContent("Your account already has an organiser profile."));
     // Only the team can sort this out: how to reach them.
     expect(within(alert).getByRole("link", { name: "Email support@sheltuh.com.au" })).toHaveAttribute(
       "href",
