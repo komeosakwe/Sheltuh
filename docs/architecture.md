@@ -3853,7 +3853,9 @@ external events happen elsewhere: their sales figures are zero.
 `/events/{slug}?ref={code}`. A view or checkout carrying the code is counted
 under it. Deleting a link keeps its numbers (shown without a label); the URL
 still opens the event, but nothing more is counted under it. An event's QR code
-uses one of the 20, labelled "QR code" (see "Event QR codes").
+uses one of the 20, labelled "QR code" (see "Event QR codes"). They're at the
+end of the event's Insights page; the event's More menu links straight there
+(`…/analytics#links`), for a draft too, whose Insights tab is off.
 
 **Sales** come from `paid` orders only (free orders are A$0 paid orders;
 pending, failed, refunded and refund-pending ones are left out), counted on
@@ -5954,8 +5956,8 @@ approval). Each is sent at most once per account, ever.
   retried, not logged as an error). An organiser's welcome is skipped if the
   organiser was rejected meanwhile, and picks its variant from the status then
   (approved before the welcome went out: the approved wording only); the next
-  steps are skipped unless the organiser is still approved. The recipient is
-  always the account's own address from Supabase Auth, never the organiser's
+  steps ("Before you publish") are skipped unless the organiser is still
+  approved, and once they've published an event. The recipient is always the account's own address from Supabase Auth, never the organiser's
   public `contact_email`. Logs carry the job id only. After a response that
   queued one (apply, invite accept, admin approval, organiser link join) the
   app drains due `onboarding` jobs (`sendOnboardingEmailsSoon`); the next steps

@@ -139,6 +139,8 @@ describe("Manage event — More ⋯", () => {
     expect(menu.getByRole("menuitem", { name: "Copy event link" })).toHaveAttribute("aria-disabled", "true");
     expect(menu.getByRole("menuitem", { name: "Duplicate event" })).toBeInTheDocument();
     expect(menu.getByRole("menuitem", { name: /Download attendee list/ })).toHaveTextContent("CSV");
+    // Links can be made before launch, so a draft has a way to them (its Insights tab is off).
+    expect(menu.getByRole("menuitem", { name: "Tracking links" })).toHaveAttribute("href", "/dashboard/events/evt-1/analytics#links");
     // No public page yet: no poster QR code either.
     expect(menu.queryByRole("menuitem", { name: "QR code" })).toBeNull();
   });
