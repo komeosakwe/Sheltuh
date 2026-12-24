@@ -1,9 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useMinuteNow } from "@/components/ui/useMinuteNow";
-import { formatAudExact, formatConversion, formatCount, formatDayLong } from "@/lib/analytics-format";
+import { formatConversion, formatCount, formatDayLong } from "@/lib/analytics-format";
 import type { ComparedEvent, EventComparison } from "@/lib/api/types";
-import { eventZone, formatDateShortYear } from "@/lib/format";
+import { eventZone, formatAudExact, formatDateShortYear } from "@/lib/format";
 import DataTable from "../DataTable";
 import { ValueOrNoData } from "../NoData";
 
