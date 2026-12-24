@@ -52,10 +52,20 @@ describe("sales pace sums", () => {
   it("today, an earlier event is read at exactly this point, not at the end of that day", () => {
     const event = earlier({ atThisPoint: 6 });
     expect(earlierSoldBy(event, 12, 12)).toBe(6);
-    expect(earlierSoldBy(event, 12, 11)).toBe(8);
+    expect(earlierSoldBy(event, 12, 13)).toBe(8);
     expect(earlierSoldBy(event, 12, null)).toBe(8);
     expect(earlierSoldBy(earlier({ atThisPoint: null }), 12, 12)).toBeNull();
     expect(earlierSoldBy(earlier({ atThisPoint: 0 }), 12, 12)).toBe(0);
+  });
+
+  it("an earlier event's total never goes down at today: days further out stop at this point's figure", () => {
+    // Day 12 by the calendar ended after the moment exactly 11 days and a bit before.
+    const totals = (event: PaceEvent) => [25, 20, 12, 11, 1, 0].map((day) => earlierSoldBy(event, day, 11));
+    expect(totals(earlier({ atThisPoint: 6 }))).toEqual([null, 5, 6, 6, 8, 10]);
+    expect(totals(earlier({ atThisPoint: 8 }))).toEqual([null, 5, 8, 8, 8, 10]);
+    // Nothing sold by then, or not on sale: no figure for the days before either.
+    expect(totals(earlier({ atThisPoint: 0 }))).toEqual([null, null, null, 0, 8, 10]);
+    expect(totals(earlier({ atThisPoint: null }))).toEqual([null, null, null, null, 8, 10]);
   });
 
   it("the chart starts at the longest sale, 90 days at most unless this event is longer, and never at 0", () => {

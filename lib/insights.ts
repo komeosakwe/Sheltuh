@@ -42,11 +42,16 @@ export function soldBySinceFirst(points: readonly PacePoint[], daysBefore: numbe
 /**
  * What an earlier event had sold that many days before. On the day this event
  * is at now (`today`) it's the API's figure for exactly this point, not that
- * whole day's total, so it can be read beside this event's. Null when nothing
- * had sold, or it wasn't on sale yet.
+ * whole day's total, so it can be read beside this event's. A day further out
+ * is never more than that: a whole day by the calendar can end after this
+ * point, and a running total can't go down. Null when nothing had sold, or it
+ * wasn't on sale yet.
  */
 export function earlierSoldBy(event: PaceEvent, daysBefore: number, today: number | null): number | null {
-  return daysBefore === today ? event.atThisPoint : soldBySinceFirst(event.points, daysBefore);
+  if (daysBefore === today) return event.atThisPoint;
+  const total = soldBySinceFirst(event.points, daysBefore);
+  if (total === null || today === null || daysBefore < today) return total;
+  return Math.min(total, event.atThisPoint ?? 0) || null;
 }
 
 /** The days the numbers table lists: the chart's first, today, and a few round ones between. */
