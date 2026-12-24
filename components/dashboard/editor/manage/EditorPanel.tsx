@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { CloseIcon } from "@/components/dashboard/ui/icons";
-import { Button } from "@/components/ui/Button";
+import { Button, type ButtonVariant } from "@/components/ui/Button";
 import { useModalDialog } from "@/components/ui/useModalDialog";
 
 /**
@@ -26,6 +26,7 @@ export default function EditorPanel({
   title,
   subtitle,
   note = "Saved when you press Save changes.",
+  doneVariant = "solid",
   children,
 }: {
   name: string;
@@ -36,6 +37,8 @@ export default function EditorPanel({
   subtitle?: ReactNode;
   /** The line by Done (what happens to the changes); none for a panel whose own buttons act (publishing). */
   note?: string | null;
+  /** Done's look: "outline" where the panel has a main action of its own (Promo codes' New code), so there's one at a time. */
+  doneVariant?: ButtonVariant;
   children: ReactNode;
 }) {
   const { ref, scrimProps, keyProps, close } = useModalDialog(open);
@@ -82,7 +85,7 @@ export default function EditorPanel({
         <div className="flex flex-1 flex-col gap-6">{children}</div>
         <div className="sticky bottom-0 -mx-6 -mb-6 flex items-center justify-between gap-3 border-t border-surface-border bg-card px-6 py-4 md:-mx-8 md:-mb-8 md:px-8">
           <p className="body-s text-muted">{note}</p>
-          <Button variant="solid" onClick={close} className="min-h-11 shrink-0 px-6">
+          <Button variant={doneVariant} onClick={close} className="min-h-11 shrink-0 px-6">
             Done
           </Button>
         </div>
