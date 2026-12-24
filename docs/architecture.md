@@ -2934,7 +2934,14 @@ event's (10 a day), taken last; the change is logged `edited` by the
 organiser's account (`changes.whosGoing`, old and new booleans). Opt-ins
 are kept while it's off, so turning it on restores them.
 `EventRecord.whosGoingShown` / `whosGoingLocked` are on the organiser's and
-admins' records only, never on `PublicEvent`.
+admins' records. `PublicEvent.whosGoingShown` (Dec 2026, additive) is the
+same switch on every public event payload, the feed and every other list
+and the single event (`toPublicEvent`: `whos_going_enabled`, so false too
+while locked); never the lock or why. Always sent; absent (older payloads)
+means shown. The web's cards leave their going row ("Who’s going?", a count)
+out when it's false, as for ended and external events
+(`lib/event-card.ts` `cardHasGoingRow`). The Expo app (`mobile/`) reads the
+same payload and doesn't use it yet: its cards can read it the same way.
 
 ## Messages
 
@@ -3953,7 +3960,9 @@ another distance band or, with a saved state, another state. It folds /events,
 events, the event page's rows and the search suggestions. The map has one pin
 per place (`onePerPlace`). Saved events, past events and link addresses are
 still by date. The card says "5 dates" or "2 cities"
-(`datesLabel`); the event page lists them (`components/events/EventDates.tsx`).
+(`datesLabel`). The event page shows the date on screen as one card, which
+opens the others under it as links (`components/events/EventDates.tsx`, a
+native disclosure); it starts open when that date is sold out or has ended.
 The feed's "Load more" reads past pages that hold only other dates of what's
 shown (at most 10 a press). The demo's sample events are all one-offs, so
 nothing groups there.

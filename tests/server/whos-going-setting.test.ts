@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getMyEvent } from "@/lib/server/handlers/events";
 import { getGoingSummary } from "@/lib/server/handlers/going";
-import { getPublicEventBySlug } from "@/lib/server/handlers/public-events";
+import { getPublicEventBySlug, listPublicEvents } from "@/lib/server/handlers/public-events";
 import {
   EVENT_WHOS_GOING_LIMIT,
   WHOS_GOING_EXTERNAL,
@@ -85,13 +85,35 @@ describe("the organiser's Who's Going setting", () => {
     expect(mine.body.moderationLog.at(-1)).toMatchObject({ action: "edited", by: organiser.userId, changes: { whosGoing: { old: false, new: true } } });
   });
 
-  it("works on a draft too, and never shows on the public event", async () => {
+  it("works on a draft too; the public event says only whether it's shown, never the lock", async () => {
     const draft = await draftEvent(api, organiser);
     expect((await put(draft.eventId, { shown: false })).status).toBe(200);
     const event = await publishedEvent(api, organiser, admin, { title: "Public one" });
     const page = await api.call(getPublicEventBySlug, { params: { slug: event.slug } });
-    expect(page.body).not.toHaveProperty("whosGoingShown");
+    expect(page.body).toMatchObject({ whosGoingShown: true });
     expect(page.body).not.toHaveProperty("whosGoingLocked");
+  });
+
+  it("the public event and every list say it's off once it is (switched off, or locked off by Sheltüh)", async () => {
+    const off = await publishedEvent(api, organiser, admin, { title: "Off" });
+    const locked = await publishedEvent(api, organiser, admin, { title: "Locked" });
+    const on = await publishedEvent(api, organiser, admin, { title: "On" });
+    expect((await put(off.eventId, { shown: false })).status).toBe(200);
+    await api.db.query(`update public.events set whos_going_enabled = false, whos_going_locked = true where id = $1`, [locked.eventId]);
+
+    for (const [event, shown] of [[off, false], [locked, false], [on, true]] as const) {
+      const page = await api.call(getPublicEventBySlug, { params: { slug: event.slug } });
+      expect(page.body, event.slug).toMatchObject({ whosGoingShown: shown });
+      expect(page.body).not.toHaveProperty("whosGoingLocked");
+    }
+    const list = await api.call(listPublicEvents, { query: { limit: "50" } });
+    const byTitle = new Map<string, { whosGoingShown?: boolean }>(
+      list.body.items.map((item: { title: string; whosGoingShown?: boolean }) => [item.title, item]),
+    );
+    expect(byTitle.get("Off")).toMatchObject({ whosGoingShown: false });
+    expect(byTitle.get("Locked")).toMatchObject({ whosGoingShown: false });
+    expect(byTitle.get("On")).toMatchObject({ whosGoingShown: true });
+    expect(byTitle.get("Locked")).not.toHaveProperty("whosGoingLocked");
   });
 
   it("an admin's switch-off locks it: the organiser can't turn it on (409), nothing written", async () => {
