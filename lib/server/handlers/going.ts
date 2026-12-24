@@ -187,6 +187,7 @@ async function myGoingStatus(db: Db, caller: Caller, eventId: string): Promise<M
     suspended: boolean;
     has_ticket: boolean;
     going_hidden: boolean;
+    ticket_name: string | null;
   }>(
     `select e.id is not null as published,
             coalesce(${OPEN}, false) as open,
@@ -197,17 +198,24 @@ async function myGoingStatus(db: Db, caller: Caller, eventId: string): Promise<M
             ($3::text is not null and exists (
               select 1 from private.member_held_tickets($2, $3::text) h where h.event_id = $1
             )) as has_ticket,
-            ${hidden} as going_hidden
+            ${hidden} as going_hidden,
+            -- Their own order's name, by their verified email: never the buyer's of a ticket passed on to them.
+            (select o.buyer_name from public.orders o
+              where $3::text is not null and o.status = 'paid' and lower(o.buyer_email) = lower($3::text)
+                and o.event_id = $1 and o.buyer_name is not null
+              order by o.created_at desc, o.id limit 1) as ticket_name
        from (select 1) as one
        left join public.events e on e.id = $1 and e.status = 'published'`,
     [eventId, caller.userId, verifiedEmail],
   );
   if (!row.published) return undefined;
+  const eligible = row.open && row.has_ticket && !row.suspended;
   return {
     going: row.going,
-    eligible: row.open && row.has_ticket && !row.suspended,
+    eligible,
     hasProfile: row.has_profile,
     ...(row.going_hidden ? { goingHidden: true as const } : {}),
+    ...(eligible && !row.has_profile && row.ticket_name ? { ticketName: row.ticket_name } : {}),
   };
 }
 

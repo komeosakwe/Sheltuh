@@ -12,6 +12,11 @@ import { expect, test, type Page, type Request } from "@playwright/test";
 const EVENT_NAME = "Event name";
 
 const DAY = 86_400_000;
+/** A 1×1 PNG: a profile picture chosen in the editor, and what the logo route serves. */
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 /** Shows one of the editor's steps, as a person does: the others' cards are hidden (the form stays one form). */
 async function showStep(page: Page, name: "Event page" | "Tickets" | "Publish") {
@@ -62,6 +67,8 @@ async function signedInAsOrganiser(page: Page, extra: ExtraRoute = () => null, o
           createdAt: new Date(now - 200 * DAY).toISOString(),
           updatedAt: new Date(now - 2 * DAY).toISOString(),
           payoutsEnabled: true,
+          // A profile picture: publishing needs one (a test without one says `logoUrl: undefined`).
+          logoUrl: "/api/organisers/org-demo/logo?v=1",
           ...organiser,
         },
       });
@@ -602,6 +609,7 @@ async function openDraftToPublish(
   page: Page,
   draft: ReturnType<typeof freeDraft>,
   publish: (draft: ReturnType<typeof freeDraft>) => { status?: number; json: unknown },
+  organiser: Record<string, unknown> = {},
 ) {
   const calls: string[] = [];
   await signedInAsOrganiser(page, (request, path) => {
@@ -616,7 +624,7 @@ async function openDraftToPublish(
       return publish(draft);
     }
     return null;
-  });
+  }, organiser);
   await page.goto(`/dashboard/${draft.eventId}`);
   const form = page.locator("form").filter({ has: page.getByLabel("Title", { exact: true }) });
   await expect(form.getByLabel("Title", { exact: true })).toHaveValue("Neon Static", { timeout: 30_000 });
@@ -679,6 +687,66 @@ for (const vp of [
       await expect(outcome).toBeFocused();
       await expect(outcome).toContainText("Events with a seat map are checked by a person before they go live.");
       await expect(page.getByRole("heading", { level: 1, name: "Your submission" })).toBeVisible();
+    });
+
+    test("no profile picture: says so, focused, with the picture field under it; adding one there keeps the unsaved edit", async ({
+      page,
+    }) => {
+      const saved: unknown[] = [];
+      let uploads = 0;
+      const { form, calls } = await openDraftToPublish(
+        page,
+        freeDraft("evt-e2e-no-picture"),
+        (draft) => ({ json: { ...draft, status: "published" } }),
+        { logoUrl: undefined },
+      );
+      // The new picture's upload, and the picture itself (registered last, so these answer first).
+      await page.route("**/api/organisers/me/logo", (route) => {
+        uploads += 1;
+        return route.fulfill({
+          json: { ownerUserId: "u1", organiserId: "org-demo", displayName: "Northside Noise", status: "approved", logoUrl: "/api/organisers/org-demo/logo?v=2" },
+        });
+      });
+      await page.route("**/api/organisers/org-demo/logo**", (route) => route.fulfill({ contentType: "image/png", body: TINY_PNG }));
+      page.on("request", (request) => {
+        if (request.method() === "PATCH" && new URL(request.url()).pathname === "/api/events/evt-e2e-no-picture") saved.push(request.postDataJSON());
+      });
+
+      // An edit that isn't saved yet: the editor has no autosave, so leaving the page would lose it.
+      await form.getByLabel("Title", { exact: true }).fill("Neon Static (late show)");
+      await page.getByRole("button", { name: "Submit for review" }).click();
+      const refusal = form.getByRole("group", { name: /^Add a profile picture before you publish or submit\./ });
+      await expect(refusal).toBeFocused();
+      await expect(form.getByRole("group", { name: "Publish this event now?" })).toHaveCount(0);
+      const row = form.locator("[data-check='logo']");
+      await expect(row).toHaveAttribute("data-state", "todo");
+      await expect(row).toContainText("Profile picture");
+      // Never a link away; the field is right under the refusal, its picker next in tab order.
+      await expect(form.locator("a[href='/dashboard/profile#logo']")).toHaveCount(0);
+      const field = form.locator("[data-editor-picture]");
+      await expect(field).toHaveCount(1);
+      await page.keyboard.press("Tab");
+      await expect(page.locator("#organiser-logo")).toBeFocused();
+      expect(calls).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+      await page.locator("#organiser-logo").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: TINY_PNG });
+      await expect(field.getByRole("img", { name: "Your profile picture" })).toBeVisible({ timeout: 30_000 });
+      expect(uploads).toBe(1);
+      // Same page, the edit kept, nothing saved; the refusal has gone and the row's done.
+      await expect(page).toHaveURL(/\/dashboard\/evt-e2e-no-picture$/);
+      await expect(form.getByLabel("Title", { exact: true })).toHaveValue("Neon Static (late show)");
+      await expect(refusal).toHaveCount(0);
+      await expect(row).toHaveAttribute("data-state", "done");
+      expect(calls).toEqual([]);
+
+      // Now it publishes, with the edit.
+      await form.getByRole("button", { name: "Publish…" }).click();
+      await form.getByRole("group", { name: "Publish this event now?" }).getByRole("button", { name: "Publish now" }).click();
+      await expect(page.getByRole("group", { name: "Published" })).toBeFocused();
+      expect(calls).toEqual(["save", "publish"]);
+      expect(saved.at(-1)).toEqual(expect.objectContaining({ title: "Neon Static (late show)" }));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     });
 
     test("refused because it changed meanwhile: says so, focused, with Reload page", async ({ page }) => {
@@ -1397,6 +1465,66 @@ for (const vp of [
     // A row of three below 1280; a rail (one under another) from it.
     if (vp.width >= 1280) expect(steps[1].y).toBeGreaterThan(steps[0].y);
     else expect(steps[1].x).toBeGreaterThan(steps[0].x);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+}
+
+/**
+ * The New event steps' segmented controls show what's chosen as a black fill, drawn from the value (not CSS
+ * :has(), which some browsers lack). Regression: with only a free ticket the Booking fee showed neither option
+ * chosen and a click looked like it did nothing.
+ */
+for (const vp of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 900 },
+]) {
+  test(`/dashboard/new at ${vp.width}px: Booking fee shows the chosen option`, async ({ page }) => {
+    await page.setViewportSize(vp);
+    await signedInAsOrganiser(page);
+    await page.goto("/dashboard/new");
+    await expect(page.getByLabel(EVENT_NAME, { exact: true })).toBeVisible({ timeout: 30_000 });
+    await showStep(page, "Tickets");
+
+    const fee = page.getByRole("group", { name: "Who pays the booking fee" });
+    const option = (name: string) => fee.locator("label").filter({ hasText: name });
+    /** The option's fill: black when chosen, none otherwise. */
+    const fill = (name: string) => option(name).locator("span").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    const BLACK = "rgb(0, 0, 0)";
+
+    // The new event's ticket is free, and I absorb it is chosen to start (owner's decision, over the frames' Buyer pays).
+    await expect(page.locator("#ticket-0-price")).toHaveValue("0");
+    await expect(fee.getByRole("radio", { name: "I absorb it" })).toBeChecked();
+    await expect(fee.getByRole("radio", { name: "Buyer pays" })).not.toBeChecked();
+    expect(await fill("I absorb it")).toBe(BLACK);
+    expect(await fill("Buyer pays")).not.toBe(BLACK);
+    await expect(page.locator("#ticket-0-fee-policy")).toHaveValue("organiser-absorbs");
+
+    await option("Buyer pays").click();
+    await expect(fee.getByRole("radio", { name: "Buyer pays" })).toBeChecked();
+    await expect(fee.getByRole("radio", { name: "I absorb it" })).not.toBeChecked();
+    expect(await fill("Buyer pays")).toBe(BLACK);
+    expect(await fill("I absorb it")).not.toBe(BLACK);
+    // The ticket's own select follows.
+    await expect(page.locator("#ticket-0-fee-policy")).toHaveValue("buyer-pays");
+
+    await option("I absorb it").click();
+    await expect(fee.getByRole("radio", { name: "I absorb it" })).toBeChecked();
+    expect(await fill("I absorb it")).toBe(BLACK);
+    await expect(page.locator("#ticket-0-fee-policy")).toHaveValue("organiser-absorbs");
+
+    // Given a price, it keeps the choice: absorbed, buyers see the ticket price as is.
+    await page.locator("#ticket-0-name").fill("Early bird");
+    await page.locator("#ticket-0-price").fill("15");
+    await expect(fee.getByRole("radio", { name: "I absorb it" })).toBeChecked();
+    await expect(page.getByText("Buyers see one all-inclusive price: A$15 for Early bird.")).toBeVisible();
+    // Buyer pays: the all-inclusive price includes the fee.
+    await option("Buyer pays").click();
+    await expect(fee.getByRole("radio", { name: "Buyer pays" })).toBeChecked();
+    await expect(page.getByText("Buyers see one all-inclusive price: A$16.40 for Early bird.")).toBeVisible();
+
+    await showStep(page, "Publish");
+    await expect(page.getByText("What happens next")).toBeVisible();
+    await expect(page.getByText("Who can find this event?")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 }

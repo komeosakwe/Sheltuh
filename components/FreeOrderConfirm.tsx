@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { rememberCheckoutStarted } from "@/lib/analytics";
+import { checkoutErrorCode } from "@/lib/api/checkout-attempt";
 import { ApiError } from "@/lib/api/client";
 import { confirmFreeOrder } from "@/lib/api/orders";
 import { seatErrorDetails } from "@/lib/api/seating";
@@ -52,7 +53,9 @@ function errorAction(err: unknown): Action {
           ...(seats.eventSlug ? { seatsHref: `/events/${encodeURIComponent(seats.eventSlug)}/seats` } : {}),
         };
       }
-      return { status: "error", title: "We couldn’t issue these tickets", message: err.message, retry: false };
+      // The booking's promo code has no use left just now, but one may come back: the same link can be tried again.
+      const retry = checkoutErrorCode(err) === "promo_code_busy";
+      return { status: "error", title: "We couldn’t issue these tickets", message: err.message, retry };
     }
   }
   return {

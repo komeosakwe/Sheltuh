@@ -4,7 +4,7 @@ import { HttpError } from "./http";
 /**
  * Profile covers, interests and links, and reports about events
  * (docs/architecture.md, "Covers, links and interests", "Event reports";
- * supabase/migrations/20261223000100_profile_extras_event_reports.sql): the
+ * supabase/migrations/20261229000500_profile_extras_event_reports.sql): the
  * SQL every profile read shares, and the deploy-order check.
  */
 

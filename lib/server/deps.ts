@@ -4,7 +4,7 @@ import { after } from "next/server";
 import Stripe from "stripe";
 import { parseAdminNotifyEmails } from "./admin-review-email";
 import { createAppleSignIn, type AppleSignIn } from "./apple-sign-in";
-import type { VerifyAccessToken } from "./auth";
+import { tokenChecks, type VerifyAccessToken } from "./auth";
 import { createAuthAdmin, type AuthAdmin } from "./auth-admin";
 import { createClipStorage, type ClipStorage } from "./clip-storage";
 import { createPostgresDb, type Db } from "./db";
@@ -12,8 +12,7 @@ import { createSmtpSender, type SendEmail } from "./email";
 import { isPlainEmailAddress, redactForLog } from "./email-address";
 import { createMailDomainLookup, type MailDomainAnswer } from "./mail-domain";
 import { createPlaces, type Places } from "./places";
-import { matchingPublishableKey, secretKeyMode, type StripeMode } from "./stripe-keys";
-import { authenticatedAtFromToken } from "./token-claims";
+import { matchingPublishableKey, stripeSecretKeyMode, testPaymentsAllowed, type StripeMode } from "./stripe-keys";
 import {
   appleWalletGetter,
   googleWalletConfigFromEnv,
@@ -29,9 +28,14 @@ import {
  */
 export interface Deps {
   db: Db;
+  /** The caller behind a token; null when it isn't valid, or couldn't be checked (./auth.ts tokenChecks). */
   verifyAccessToken: VerifyAccessToken;
+  /** As verifyAccessToken, but throws AuthUnavailableError when the token couldn't be checked. */
+  checkAccessToken: VerifyAccessToken;
   stripe(): Stripe;
   stripeWebhookSecret(): string;
+  /** The signing secret of the endpoint for connected accounts' events (hosts' payout status); undefined when there isn't one. */
+  stripeConnectWebhookSecret(): string | undefined;
   /**
    * The Stripe publishable key the payment page mounts Stripe's form with,
    * or undefined when it's unset or its mode (test or live) isn't the secret
@@ -39,11 +43,10 @@ export interface Deps {
    * before anything is written when it's undefined.
    */
   stripePublishableKey(): string | undefined;
-  /**
-   * The mode of STRIPE_SECRET_KEY (secretKeyMode: `live` for sk_live_ / rk_live_, `test` for sk_test_ /
-   * rk_test_), or undefined when it's unset or isn't a secret key. The webhook ignores events of the other mode.
-   */
+  /** STRIPE_SECRET_KEY's mode; undefined when it can't be told. The webhook settles only events of this mode. */
   stripeKeyMode(): StripeMode | undefined;
+  /** Whether Stripe test payments count here: not on Vercel's Production, unless STRIPE_ALLOW_TEST_MODE=1 (./stripe-keys.ts). */
+  testPaymentsAllowed(): boolean;
   /** Public origin of this app, for Stripe redirect URLs, e.g. https://sheltuh.com.au */
   siteUrl(): string;
   /** Transactional email (ticket delivery). Throws if SMTP isn't configured. */
@@ -213,30 +216,25 @@ export function getDeps(): Deps {
 
   cached = {
     db,
-    // Asks Supabase Auth itself, so a signed-out or deleted user's token
-    // stops working immediately and admin promotion applies on the next request.
-    // Only once it has accepted the token is the token's own sign-in time read.
-    async verifyAccessToken(token) {
-      const { data, error } = await supabase.auth.getUser(token);
-      if (error || !data.user) return null;
-      return {
-        userId: data.user.id,
-        email: data.user.email,
-        emailVerified: Boolean(data.user.email_confirmed_at),
-        isAdmin: data.user.app_metadata?.role === "admin",
-        authenticatedAt: authenticatedAtFromToken(token, data.user.id),
-      };
-    },
+    ...tokenChecks(supabase.auth),
     stripe() {
       stripe ??= new Stripe(requireEnv("STRIPE_SECRET_KEY"));
       return stripe;
     },
     stripeWebhookSecret: () => requireEnv("STRIPE_WEBHOOK_SECRET"),
+    stripeConnectWebhookSecret: () => process.env.STRIPE_CONNECT_WEBHOOK_SECRET?.trim() || undefined,
     // A literal process.env.NEXT_PUBLIC_… reference: Next inlines it at build time, so the server checks the
     // same value the browser's bundle was built with.
-    stripePublishableKey: () =>
-      matchingPublishableKey(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY, process.env.STRIPE_SECRET_KEY),
-    stripeKeyMode: () => secretKeyMode(process.env.STRIPE_SECRET_KEY?.trim()),
+    stripePublishableKey: () => {
+      if (stripeSecretKeyMode(process.env.STRIPE_SECRET_KEY) === "test" && !testPaymentsAllowed(process.env)) {
+        // Its payments wouldn't be fulfilled (stripeWebhook), so none is started.
+        console.error("Card payments are off: STRIPE_SECRET_KEY is a test key on the production deployment.");
+        return undefined;
+      }
+      return matchingPublishableKey(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY, process.env.STRIPE_SECRET_KEY);
+    },
+    stripeKeyMode: () => stripeSecretKeyMode(process.env.STRIPE_SECRET_KEY),
+    testPaymentsAllowed: () => testPaymentsAllowed(process.env),
     siteUrl: () => requireEnv("NEXT_PUBLIC_SITE_URL").replace(/\/+$/, ""),
     // Without SMTP, sending fails (and is logged) rather than silently
     // succeeding, so the order's tickets_emailed_at stays null.

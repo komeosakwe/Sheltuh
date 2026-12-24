@@ -84,6 +84,11 @@ export function formatEventDateShort(isoLike: string, timeZone: string = PLATFOR
   return `${weekday.format(date)} ${dayMonth.format(date)}`;
 }
 
+/** e.g. "Fri 25 Sep 2026" — formatEventDateShort with the year, always: a receipt's date, read years later. */
+export function formatDateShortYear(isoLike: string, timeZone: string = PLATFORM_TIME_ZONE): string {
+  return `${formatEventDateShort(isoLike, timeZone)} ${formatEventDateKey(isoLike, timeZone).slice(0, 4)}`;
+}
+
 /** e.g. "25 Sep" — the day and month in the zone (Melbourne by default), as in formatEventDateShort without the weekday. */
 export function formatDayMonth(isoLike: string, timeZone: string = PLATFORM_TIME_ZONE): string {
   return formattersFor(timeZone).dayMonth.format(new Date(isoLike));

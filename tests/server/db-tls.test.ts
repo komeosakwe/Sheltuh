@@ -178,6 +178,7 @@ describe("createPostgresDb", () => {
     // The remote URL: a first client to read postgres.js's parse, then the
     // real one with TLS required. The local one: a single client, untouched.
     expect(postgresCalls.map((call) => call.options.ssl)).toEqual([undefined, "require", undefined]);
-    for (const call of postgresCalls) expect(call.options).toMatchObject({ prepare: false, max: 5 });
+    // One connection a client: the pool is POOL_MAX of them (db.ts), so one can be retired.
+    for (const call of postgresCalls) expect(call.options).toMatchObject({ prepare: false, max: 1 });
   });
 });

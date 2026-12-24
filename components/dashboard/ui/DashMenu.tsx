@@ -37,7 +37,8 @@ export interface DashMenuItem {
  * picks, Escape closes back to the button, Tab closes and moves on. A press outside closes it.
  *
  * The list never runs off the screen: it's at most the screen less 16px a side, and slides back in
- * when its edge would pass that margin (a 336px list on a 320px phone). Under the pointer and
+ * when its edge would pass that margin (a 336px list on a 320px phone). It opens upwards where there's no
+ * room for it below and there is above. Under the pointer and
  * keyboard focus a row fills surface/muted; the chosen option keeps the drawn cream.
  */
 export default function DashMenu({
@@ -97,13 +98,22 @@ export default function DashMenu({
     if (open) itemRefs.current[active]?.focus();
   }, [open, active]);
 
-  // Kept on screen: slid back in when an edge would pass 16px from the window's.
+  // Kept on screen: slid back in when an edge would pass 16px from the window's, and opened upwards when it
+  // would run past the bottom and there's room above (the last rows of a list).
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!open || !menu) return;
     menu.style.translate = "";
     const margin = 16;
     const rect = menu.getBoundingClientRect();
+    const trigger = triggerRef.current?.getBoundingClientRect();
+    const gap = trigger ? rect.top - trigger.bottom : 0;
+    if (trigger && rect.bottom > window.innerHeight - margin && trigger.top - gap - rect.height >= margin) {
+      menu.style.top = "auto";
+      menu.style.bottom = "100%";
+      menu.style.marginTop = "0";
+      menu.style.marginBottom = `${gap}px`;
+    }
     let shift = 0;
     if (rect.right > window.innerWidth - margin) shift = window.innerWidth - margin - rect.right;
     if (rect.left + shift < margin) shift = margin - rect.left;

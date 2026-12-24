@@ -1,5 +1,6 @@
 import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventExtraPhoto } from "@/lib/event-extra-photos";
 import type { EventSection, EventSectionInput } from "@/lib/event-sections";
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import type { RefundPolicy } from "@/lib/refund-policy";
@@ -380,6 +381,8 @@ export interface EventEditChanges {
   imageFocus?: TicketingFieldChange<ImageFocus>;
   /** An admin changed how the home banner shows the photo (`crop` or `whole`). */
   bannerFit?: TicketingFieldChange<BannerFit>;
+  /** An admin added or removed an extra photo (lib/event-extra-photos.ts): how many there were and are. */
+  extraPhotos?: TicketingFieldChange<number>;
   /** An admin replaced or removed the seat map (or switched the event to external ticketing, removing it). */
   seatMap?: TicketingFieldChange<EventSeating>;
   /** An admin added, replaced or removed the clip (its versions). */
@@ -501,6 +504,14 @@ export interface WhosGoingSetting {
   /** Sheltüh switched it off: `shown` is false and turning it on is ApiError 409 `code: "whos_going_locked"`. */
   locked: boolean;
   updatedAt: string;
+}
+
+/** GET and PUT /organisers/me/sale-emails: whether the organiser is emailed when tickets to their events sell. */
+export interface SaleEmailsSetting {
+  /** False while the server can't send them yet: don't offer the switch. */
+  available: boolean;
+  /** On until the organiser turns it off. */
+  enabled: boolean;
 }
 
 export interface ModerationLogEntry {
@@ -755,6 +766,15 @@ export type PublishEventConflictCode =
   | "location_required";
 
 /**
+ * The 400's `code` when POST /api/events/{eventId}/publish or /submit is
+ * refused because the organiser has no profile picture (their logo,
+ * `logoUrl`) yet: `fieldErrors.logo`, "Add a profile picture before
+ * publishing." Only for a draft or rejected event; admins' routes never
+ * refuse it (lib/server/logo-refusal.ts).
+ */
+export type LogoRequiredCode = "logo_required";
+
+/**
  * Why POST /api/events/{eventId}/publish sent the event to review instead of
  * live (PublishEventResponse.reviewReason): the first of these that applied,
  * in this order.
@@ -810,6 +830,11 @@ export interface AdminEventRecord extends EventRecord {
    * tickets or external ticketing, and only admins check its events in.
    */
   organiserPlatformManaged: boolean;
+  /**
+   * The extra photos admins added (lib/event-extra-photos.ts), in order. Only
+   * on single-event reads and writes, never in lists; absent with none.
+   */
+  extraPhotos?: EventExtraPhoto[];
   /**
    * The event's trending curation (set through PUT
    * /admin/events/{eventId}/curation, whose GET also has the log). An event
@@ -892,6 +917,13 @@ export interface OrderLineItem {
    * in the line = `quantity` x `admits`; one ticket code is issued per person.
    */
   admits?: number;
+  /**
+   * Only on a line a promo code made cheaper (docs/architecture.md, "Promo
+   * codes"): `unitPriceCents` is then the discounted price, and this is the
+   * server's snapshot of the code and the price without it. Server only:
+   * `codeId` is never in an answer.
+   */
+  promo?: { codeId: string; code: string; fullPriceCents: number };
 }
 
 export interface IssuedTicket {
@@ -1073,7 +1105,7 @@ export interface LeaveWaitlistResult {
  * GET /api/orders/by-session/{orderId}: what the buyer's confirmation page
  * needs, and nothing more. The order id in the URL is the only credential, so
  * this never carries the order, event or organiser ids, the fee split, Stripe
- * ids, line items, the order's own timestamps, the venue's street address or
+ * ids, line items, any of the order's timestamps but `createdAt`, the venue's street address or
  * the full email address (except `email`, for the paying browser only: see
  * there) or the buyer's name (except `buyerName`, with control of the order
  * only: see there). A pending order is `{ status: "pending" }` only.
@@ -1092,6 +1124,11 @@ export interface CustomerOrder {
   refundReason?: "oversold" | "refunded";
   /** Short reference for support, e.g. "#7C1F2E0A" (the same one as in the ticket email). */
   reference: string;
+  /**
+   * When the order was placed (an ISO instant), for the receipt's "Ordered". Only for a `paid` order (free ones
+   * too); unset otherwise (and from an older API: then the receipt has no such row).
+   */
+  createdAt?: string;
   /** The event's title when the order was placed. */
   eventTitle: string;
   /** The event's current slug, for linking back to /events/{eventSlug}. Unset if the event is gone. */
@@ -1614,6 +1651,8 @@ export interface OrderPaymentSummary {
    * unset otherwise (and from an older API).
    */
   supportCents?: number;
+  /** The promo code the amounts above already allow for; unset without one. */
+  promoCode?: string;
   /** What the buyer pays, all-inclusive (Support Sheltüh included): the same amount as Stripe's form. */
   totalCents: number;
 }
@@ -1819,7 +1858,8 @@ export type EmailOutboxKind =
   | "transfer_declined"
   | "transfer_expired"
   | "transfer_ticket"
-  | "account_deletion_request";
+  | "account_deletion_request"
+  | "host_sale";
 
 export const EMAIL_OUTBOX_KINDS: readonly EmailOutboxKind[] = [
   "ticket_email",
@@ -1839,6 +1879,7 @@ export const EMAIL_OUTBOX_KINDS: readonly EmailOutboxKind[] = [
   "transfer_expired",
   "transfer_ticket",
   "account_deletion_request",
+  "host_sale",
 ];
 
 // ---------------------------------------------------------------------------
@@ -2008,8 +2049,13 @@ export interface EmailOutboxHealth {
  * - `manual_refund_required`: an automatic refund couldn't be requested (no
  *   payment on record, `details.reason` `no_payment_intent`), or the app's
  *   payment intent succeeded for one of our orders without being the one
- *   recorded on it (`unrecorded_payment_intent`, its id on the exception):
- *   refund it in the Stripe dashboard.
+ *   recorded on it (`unrecorded_payment_intent`, its id on the exception),
+ *   or Stripe refused it, or it didn't go through (`refund_refused`,
+ *   `refund_unconfirmed`, `refund_not_repeated`): refund it, only in the
+ *   Stripe dashboard. Or a payment found without its webhook event that
+ *   needs a person first, nothing issued (`event_ended`, `payment_disputed`,
+ *   `payment_unchecked`). Resolving one ends automatic refunds of that
+ *   payment: any refund after that is made in Stripe by hand.
  * - `amount_mismatch`: Stripe reported a paid Checkout Session whose amount
  *   or currency isn't the order's stored total in AUD. No tickets were
  *   issued, the order was marked `failed` and the payment refunded in full
@@ -2025,6 +2071,10 @@ export interface EmailOutboxHealth {
  *   itself: reverse it in the Stripe dashboard (docs/supabase-setup.md,
  *   "Reversing a transfer after a late refund"), then resolve the exception.
  *   Always `urgent`.
+ * - `payment_dispute`: a buyer's bank disputed the payment. Answer it in the
+ *   Stripe dashboard by its date (the order isn't changed). Resolved
+ *   automatically if it's won; if it's lost, resolve it once settled with
+ *   the organiser. Always `urgent`.
  */
 export type PaymentExceptionKind =
   | "refund_not_completed"
@@ -2032,7 +2082,8 @@ export type PaymentExceptionKind =
   | "manual_refund_required"
   | "amount_mismatch"
   | "transfer_failed"
-  | "transfer_reversal_required";
+  | "transfer_reversal_required"
+  | "payment_dispute";
 
 export type PaymentExceptionStatus = "open" | "resolved";
 
@@ -2053,8 +2104,8 @@ export interface AdminPaymentException {
   status: PaymentExceptionStatus;
   /**
    * Needs a person first: a `refund_not_completed` whose order was voided (the
-   * buyer has neither tickets nor their money), or any `amount_mismatch` or
-   * `transfer_reversal_required`.
+   * buyer has neither tickets nor their money), or any `amount_mismatch`,
+   * `transfer_reversal_required` or `payment_dispute`.
    */
   urgent: boolean;
   /** Unset while the payment isn't matched to an order yet. */
@@ -2096,8 +2147,14 @@ export interface PaymentExceptionDetails {
   transferAmountCents?: number;
   /** `amount_mismatch`: what Stripe's session says was charged (amount_total), in `currency`'s minor unit. */
   amountChargedCents?: number;
-  /** `amount_mismatch`: the session's currency, lower case as Stripe sends it ("aud"). */
+  /** `amount_mismatch` / `payment_dispute`: the charge's currency, lower case as Stripe sends it ("aud"). */
   currency?: string;
+  /** `payment_dispute`: what the buyer's bank disputes, in `currency`'s minor unit. */
+  disputeAmountCents?: number;
+  /** `payment_dispute`: Stripe's status, e.g. `needs_response`, `won`, `lost`. */
+  disputeStatus?: string;
+  /** `payment_dispute`: Stripe's reason, e.g. `fraudulent`. */
+  disputeReason?: string;
   /**
    * Historical only: a `partial_refund` resolved by the tickets-only rule of
    * 20261110000200_support_ticket_refund.sql (at least the total less the
@@ -2675,6 +2732,11 @@ export interface MyGoingStatus {
    * `going`, they're counted but shown to nobody. Absent when it's on.
    */
   goingHidden?: true;
+  /**
+   * The name the caller gave when they bought their own ticket here, to start their display name from. Only when
+   * they're eligible and have no profile yet, and never the buyer's name of a ticket somebody passed on to them.
+   */
+  ticketName?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -2957,11 +3019,11 @@ export interface DateRange {
 
 /** Money in integer cents. `netCents` = `grossCents` − `feesCents`. */
 export interface MoneyTotals {
-  /** What buyers paid for the event, booking fees they paid included; never Support Sheltüh (the platform's). */
+  /** What buyers paid for the event, booking fees they paid included; never Support Sheltüh (the platform's). Less any refund. */
   grossCents: number;
-  /** Sheltüh's booking fees (lib/fees.ts), whether the buyer paid them or the organiser absorbed them. */
+  /** Sheltüh's booking fees (lib/fees.ts), whether the buyer paid them or the organiser absorbed them. Less their share of any refund. */
   feesCents: number;
-  /** The organiser's share: what Stripe pays out to them. */
+  /** The organiser's share: gross less fees. */
   netCents: number;
 }
 
@@ -2969,6 +3031,9 @@ export interface MoneyTotals {
  * Counts and money for a period. Only `paid` orders count (free orders are
  * A$0 paid orders); pending, failed, refunded and refund-pending ones don't.
  * An order counts on the Melbourne day it was placed.
+ * A partly refunded order is still `paid`: it and its tickets count, and the
+ * refund comes off its gross and fees in proportion (so off its day): an
+ * estimate of the split, since only the amount refunded is known.
  */
 export interface AnalyticsTotals extends MoneyTotals {
   /** Page views counted in the period (views before `viewsTrackedSince` weren't counted). */
@@ -3115,6 +3180,12 @@ export interface EventAnalytics {
    * Always sent by the API; optional so older fixtures stay valid.
    */
   waitlistCount?: number;
+  /**
+   * Orders in `range` refunded in part (still `paid`), and what went back to
+   * their buyers in all, any Support Sheltüh included. Already allowed for in
+   * the money above. Always sent by the API; optional so older fixtures stay valid.
+   */
+  partialRefunds?: { orders: number; refundedCents: number };
 }
 
 /**
@@ -3137,6 +3208,122 @@ export interface EventAnalytics {
 export interface CheckoutBuyerDetails {
   buyerName?: string;
 }
+
+// ---------------------------------------------------------------------------
+// Promo codes (docs/architecture.md, "Promo codes"; the prices: lib/promo-codes.ts)
+// ---------------------------------------------------------------------------
+
+/**
+ * The optional `promoCode` of POST /api/events/{eventId}/checkout (general
+ * admission): the code as typed (any case, spaces around it ignored). The
+ * server works out the discount itself. Leave it out for a basket the code
+ * doesn't make cheaper. 400 `fieldErrors.promoCode` if it isn't a string; 409
+ * `promo_code_invalid` with `fieldErrors.promoCode` if it can't be used for
+ * this basket, always the same answer (PROMO_CODE_INVALID, lib/promo-codes.ts);
+ * 400 `promo_code_free_tickets_alone` with `fieldErrors.promoCode` if it makes
+ * some of the tickets free while others still have to be paid for;
+ * 409 `promo_code_busy` with `fieldErrors.promoCode` while this connection's
+ * unpaid checkouts hold their share of a limited code's uses (the code is
+ * good: keep it, and try again in a few minutes); 429 `client_rate_limited`
+ * after too many wrong codes. It is part of the basket for
+ * Idempotency-Key purposes: a replay with another code is a 422
+ * `idempotency_key_reused`.
+ */
+export interface CheckoutPromoInput {
+  promoCode?: string;
+}
+
+/** POST /api/events/{eventId}/promo-code. */
+export interface PromoCodeLookupInput {
+  code: string;
+}
+
+/**
+ * POST /api/events/{eventId}/promo-code (public; `private, no-store`): what
+ * the event's tickets cost with the code. It reserves nothing: the checkout
+ * checks the code again. 400 `fieldErrors.promoCode` without a code; 404 the
+ * event isn't on sale; 409 it has ended or sells elsewhere; 409
+ * `promo_code_invalid` with `fieldErrors.promoCode`, the same answer for every
+ * code that can't be used; 429 `client_rate_limited` with Retry-After after too
+ * many of those.
+ */
+export interface PromoCodeLookup {
+  /** As stored: upper case. */
+  code: string;
+  /** Before the booking fee. Only the ticket types the code makes cheaper; never empty. */
+  prices: { ticketTypeId: string; priceCents: number }[];
+}
+
+/**
+ * Whether a code can be used now, in this order: `off` (the host turned it
+ * off), `ended` (its last day is over), `used_up` (its limit is reached,
+ * counting checkouts in progress), else `active`.
+ */
+export type PromoCodeStatus = "active" | "off" | "ended" | "used_up";
+
+/** One of an event's promo codes, as its host sees it. */
+export interface PromoCode {
+  promoCodeId: string;
+  /** 3 to 20 letters and digits, upper case, unique per event. */
+  code: string;
+  /**
+   * Exactly one of these is set. Off each ticket (each group, for a group
+   * ticket). Only 100% off makes a ticket free: anything else, a dollar amount
+   * above the price included, stops at A$1.00 a ticket.
+   */
+  percentOff: number | null;
+  amountOffCents: number | null;
+  /** The ticket types it's for; null for every paid ticket. */
+  ticketTypeIds: string[] | null;
+  /** Most orders that can use it; null for no limit. */
+  maxUses: number | null;
+  /** The last day it works, "YYYY-MM-DD" in the event's time zone; null for no end. */
+  endsOn: string | null;
+  status: PromoCodeStatus;
+  /** Orders counted against `maxUses`: paid (or free and confirmed), plus card checkouts in progress. */
+  uses: number;
+  /** Paid (or free and confirmed) orders, not refunded in full. */
+  orders: number;
+  /** Those orders' takings, as TrackingLink.grossCents. */
+  grossCents: number;
+  createdAt: string;
+}
+
+/**
+ * POST /api/organisers/me/events/{eventId}/promo-codes: 201 PromoCode. (GET
+ * there: 200 `{items: PromoCode[]}`, newest first.) Exactly one of
+ * `percentOff` (1 to 100) and `amountOffCents`. The code, its discount and
+ * its tickets can't be changed afterwards. 400 with `fieldErrors` on `code`,
+ * `percentOff`, `amountOffCents`, `ticketTypeIds`, `maxUses` or `endsOn`; 409
+ * with `fieldErrors.code` for a code the event already has; 409 at
+ * MAX_PROMO_CODES_PER_EVENT, or for an event with external ticketing or
+ * reserved seating. All these routes: 401, 403 and 404 as tracking links, and
+ * 503 `promo_codes_unavailable` while the server isn't ready for promo codes.
+ */
+export interface CreatePromoCodeInput {
+  code: string;
+  percentOff?: number;
+  amountOffCents?: number;
+  /** Left out or null: every paid ticket. */
+  ticketTypeIds?: string[] | null;
+  maxUses?: number | null;
+  endsOn?: string | null;
+}
+
+/**
+ * PATCH /api/organisers/me/events/{eventId}/promo-codes/{promoCodeId}: 200
+ * PromoCode. A field left out is unchanged; null clears it. Checkouts already
+ * open keep their price. DELETE there: 204 (also if it was already gone), or
+ * 409 `promo_code_used` for a code any order has used: turn it off instead.
+ */
+export interface UpdatePromoCodeInput {
+  active?: boolean;
+  maxUses?: number | null;
+  endsOn?: string | null;
+}
+
+/** Most promo codes per event. */
+export const MAX_PROMO_CODES_PER_EVENT = 20;
 
 /** One line of an order: how many of a ticket type. */
 export interface EventOrderTicket {
@@ -3165,6 +3352,8 @@ export interface EventOrderRow {
   paidCents: number;
   /** Refunded so far, in cents (a refund of the tickets' price; 0 for none). */
   refundedCents: number;
+  /** The promo code used, or null. Always sent by the API; optional so older fixtures stay valid. */
+  promoCode?: string | null;
   /**
    * The order's tickets that were sent on and accepted (docs/architecture.md,
    * "Organiser orders"): one entry per such ticket, naming its current
@@ -3354,15 +3543,15 @@ export interface OrganiserEventSummary {
   /**
    * What buyers have paid for the event so far, in cents: every `paid`
    * order, all time, booking fees they paid included, never Support Sheltüh,
-   * before any partial refund (as analytics).
+   * less any partial refund (as analytics).
    * The analytics `grossCents` over the event's whole life.
    */
   grossCents: number;
   /**
-   * The organiser's expected share before refunds and disputes: `grossCents`
-   * less Sheltüh's booking fees (whoever paid them). Not what Stripe pays out:
-   * a partial refund (`amount_refunded_cents` on a still-`paid` order) isn't
-   * subtracted and a disputed payment isn't flagged, as in analytics. The
+   * The organiser's expected share before disputes: `grossCents` less
+   * Sheltüh's booking fees (whoever paid them), both less any partial refund.
+   * Not what Stripe pays out: a partial refund is shared in proportion here,
+   * however it was split in Stripe, and a disputed payment isn't flagged. The
    * analytics `netCents` over the event's whole life.
    */
   netCents: number;
@@ -3912,15 +4101,15 @@ export interface CheckoutSeatsInput {
  *   confirmed (`code: "seats_taken"`): `seats` (their labels) and `eventSlug`.
  */
 /**
- * A paid checkout's error `code` (POST /events/{eventId}/checkout; docs/architecture.md, "Checkout idempotency"):
+ * A checkout's error `code` (POST /events/{eventId}/checkout; docs/architecture.md, "Checkout idempotency"):
  * - `checkout_in_progress` (409): the same attempt is still being set up; retry after `retryAfterSeconds`
  *   (also the Retry-After header) with the same Idempotency-Key.
  * - `checkout_expired` (409): this attempt's checkout ended (cancelled, failed or its session expired): start a
  *   new checkout (a new key).
- * - `checkout_completed` (409): this attempt's order was paid (its message says whether it was then refunded,
+ * - `checkout_completed` (409; a free order only once refunded): this attempt's order was paid (its message says whether it was then refunded,
  *   or is being refunded because the tickets sold out first).
- * - `checkout_other_client` (409): the key belongs to a checkout started from another connection; nothing about it
- *   is returned. Start a new checkout (a new key).
+ * - `checkout_other_client` (409): the key belongs to a checkout started from another connection (a member's free
+ *   order: from another account, or signed out); nothing about it is returned. Start a new checkout (a new key).
  * - `idempotency_key_reused` (422): the key was used for a different basket, buyer or event.
  * - `invalid_idempotency_key` (400): the Idempotency-Key header isn't a random (version 4) UUID.
  * - `client_rate_limited` (429): this client started too many checkouts, or already holds a lot of tickets in
@@ -3936,6 +4125,15 @@ export interface CheckoutSeatsInput {
  *   checkouts this hour; wait for Retry-After.
  * - `account_declines_limited` (429, app checkouts only): too many card payments were declined on the account
  *   today; no new app checkout until Retry-After.
+ * - `auth_unavailable` (503, free only): the sign-in sent couldn't be checked; retry with the same key.
+ * - `promo_code_invalid` (409, with `fieldErrors.promoCode`): the promo code can't be used for this basket
+ *   (CheckoutPromoInput). Nothing was created: take the code off, show the new total and start a new checkout.
+ * - `promo_code_free_tickets_alone` (400, with `fieldErrors.promoCode`): the code makes some of the tickets free,
+ *   and the order still has something to pay. Nothing was created: the free tickets have to be booked on their own.
+ * - `promo_code_busy` (409, with `fieldErrors.promoCode`): this connection's unpaid checkouts hold their share of
+ *   the code's uses. Nothing was created: the code is good, so keep it and try again in a few minutes. Also from
+ *   POST /api/orders/confirm (409, no fieldErrors), while the code of a guest's free booking has no use left:
+ *   nothing was issued, and the same link can be tried again.
  */
 export type CheckoutErrorCode =
   | "checkout_in_progress"
@@ -3949,7 +4147,11 @@ export type CheckoutErrorCode =
   | "tickets_held"
   | "payment_provider_unavailable"
   | "account_rate_limited"
-  | "account_declines_limited";
+  | "account_declines_limited"
+  | "auth_unavailable"
+  | "promo_code_invalid"
+  | "promo_code_busy"
+  | "promo_code_free_tickets_alone";
 
 export interface SeatErrorDetails {
   /** A seat code, or (seated paid checkout) one of the attempt's own CheckoutErrorCode values. */

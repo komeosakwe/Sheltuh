@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NEAR_STORAGE_KEY } from "@/lib/near-storage";
 import type { SheltuhEvent } from "@/lib/types";
 
@@ -12,13 +12,25 @@ import type { SheltuhEvent } from "@/lib/types";
  * (demo path) with the real Leaflet map, as tests/SceneMap.test.tsx does, with Caulfield East saved.
  */
 
+/** Each address the map writes (history.replaceState). */
 const replace = vi.fn();
+/** Navigating with the router: the map never does for its own address. */
+const navigate = vi.fn();
 let params = new URLSearchParams();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace, push: vi.fn() }),
+  useRouter: () => ({ replace: navigate, push: navigate }),
   usePathname: () => "/map",
   useSearchParams: () => params,
 }));
+
+const replaceState = window.history.replaceState.bind(window.history);
+beforeEach(() => {
+  replaceState(null, "", "/map");
+  vi.spyOn(window.history, "replaceState").mockImplementation((state, title, url) => {
+    replace(String(url));
+    replaceState(state, title, url);
+  });
+});
 
 let mockEvents: SheltuhEvent[] = [];
 vi.mock("@/lib/data", async (importOriginal) => {
@@ -200,7 +212,7 @@ describe("Nearby within a radius of the saved suburb", () => {
     // Its button went with it: focus goes to the Distance filter, which now says All of Australia.
     expect(distance()).toHaveValue("all");
     expect(document.activeElement).toBe(distance());
-    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map?within=all", { scroll: false }));
+    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map?within=all"));
     expect(await eventsOnMap()).toEqual(["fitzroy-gig", "frankston-play", "malvern-gig", "valley-show"]);
   });
 
@@ -210,14 +222,14 @@ describe("Nearby within a radius of the saved suburb", () => {
     await waitFor(() => expect(listedTitles()).toEqual(["Malvern Gig"]));
     expect(count()).toHaveTextContent(/^1 upcoming event within 5 km of Caulfield East$/);
     expect(further()).toHaveTextContent("3 more events outside 5 km — Fitzroy, Frankston, Fortitude Valley.");
-    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map?within=5", { scroll: false }));
+    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map?within=5"));
 
     fireEvent.change(distance(), { target: { value: "50" } });
     await waitFor(() => expect(listedTitles()).toEqual(["Malvern Gig", "Fitzroy Gig", "Frankston Play"]));
     expect(further()).toHaveTextContent("1 more event outside 50 km — Fortitude Valley.");
 
     fireEvent.change(distance(), { target: { value: "25" } });
-    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map", { scroll: false }));
+    await waitFor(() => expect(replace).toHaveBeenLastCalledWith("/map"));
   });
 
   it("opens with the radius in the address", async () => {

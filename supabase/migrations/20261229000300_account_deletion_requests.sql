@@ -81,8 +81,9 @@
 --     private.lease_outbox_jobs is not changed:
 --     without a kind it leases only its allowlist, so a previous release
 --     never takes this one; this release asks for it by name. Both outbox
---     kind checks are redefined from 20261203000000_ticket_transfers.sql with
---     the new kind and column.
+--     kind checks are wrapped with the new kind and column, so every kind
+--     the database already has (`host_sale` included) keeps its rule. Needs
+--     20261227000000_host_sale_emails.sql (host_sale_event_id).
 --
 -- Locks, in order: the account (key share; delete_account and
 -- complete_account_deletion take it for update), then the account's
@@ -98,7 +99,7 @@
 -- and has execute revoked from PUBLIC, anon and authenticated. Only the API
 -- (lib/server/handlers/account-deletion.ts) and support (the SQL editor) use
 -- them. Needs the UPDATE privilege on auth.users (the key share lock), as
--- 20261203000000_ticket_transfers.sql and 20261222000200_account_deletion.sql
+-- 20261203000000_ticket_transfers.sql and 20261229000200_account_deletion.sql
 -- already do.
 --
 -- Additive: a new table, four functions, a trigger, a new outbox column and
@@ -109,8 +110,8 @@
 -- emails (and the orders that queue them) wait. The site is live: run it
 -- off-peak.
 -- Reversible, not destructive before the first request: restore the two
--- outbox checks from 20261203000000_ticket_transfers.sql (once no job is of
--- the new kind), drop the column, the three functions, the trigger and its
+-- outbox checks as they were before this file (read them from pg_constraint
+-- first; once no job is of the new kind), drop the column, the three functions, the trigger and its
 -- function, and the table. After that, dropping the table loses the
 -- requests: work the open ones first.
 
@@ -165,104 +166,35 @@ alter table private.email_outbox
 create unique index email_outbox_account_deletion_request_key on private.email_outbox (account_deletion_request_id)
   where account_deletion_request_id is not null;
 
--- From 20261203000000_ticket_transfers.sql, plus `account_deletion_request`
--- and account_deletion_request_id (null for every other kind).
-alter table private.email_outbox
-  drop constraint email_outbox_kind_check,
-  add constraint email_outbox_kind_check check (
-    kind in ('ticket_email', 'waitlist_available', 'organiser_new_events', 'event_review', 'organiser_review',
-             'ops_alert', 'event_published', 'organiser_joined', 'onboarding', 'event_reminder', 'holder_message',
-             'transfer_offer', 'transfer_accepted', 'transfer_declined', 'transfer_expired', 'transfer_ticket',
-             'account_deletion_request')),
-  drop constraint email_outbox_kind_key,
-  -- Each kind has exactly its own key.
-  add constraint email_outbox_kind_key check (
-    case kind
-      when 'ticket_email' then order_id is not null and waitlist_entry_id is null and follow_id is null
-                               and event_id is null and organiser_id is null
-                               and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                               and reminder_id is null and message_recipient_id is null and ticket_transfer_id is null
-                               and account_deletion_request_id is null
-      when 'waitlist_available' then waitlist_entry_id is not null and order_id is null and follow_id is null
-                                     and event_id is null and organiser_id is null
-                                     and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                                     and reminder_id is null and message_recipient_id is null and ticket_transfer_id is null
-                                     and account_deletion_request_id is null
-      when 'organiser_new_events' then follow_id is not null and order_id is null and waitlist_entry_id is null
-                                       and event_id is null and organiser_id is null
-                                       and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                                       and reminder_id is null and message_recipient_id is null and ticket_transfer_id is null
-                                       and account_deletion_request_id is null
-      when 'event_review' then event_id is not null and order_id is null and waitlist_entry_id is null
-                               and follow_id is null and organiser_id is null
-                               and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                               and reminder_id is null and message_recipient_id is null and ticket_transfer_id is null
-                               and account_deletion_request_id is null
-      when 'event_published' then event_id is not null and order_id is null and waitlist_entry_id is null
-                                  and follow_id is null and organiser_id is null
-                                  and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                                  and reminder_id is null and message_recipient_id is null and ticket_transfer_id is null
-                                  and account_deletion_request_id is null
-      when 'organiser_review' then organiser_id is not null and order_id is null and waitlist_entry_id is null
-                                   and follow_id is null and event_id is null
-                                   and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                                   and reminder_id is null and message_recipient_id is null and ticket_transfer_id is null
-                                   and account_deletion_request_id is null
-      when 'organiser_joined' then organiser_id is not null and order_id is null and waitlist_entry_id is null
-                                   and follow_id is null and event_id is null
-                                   and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                                   and reminder_id is null and message_recipient_id is null and ticket_transfer_id is null
-                                   and account_deletion_request_id is null
-      when 'onboarding' then onboarding_id is not null and order_id is null and waitlist_entry_id is null
-                             and follow_id is null and event_id is null and organiser_id is null
-                             and payment_exception_id is null and ops_event_id is null
-                             and reminder_id is null and message_recipient_id is null and ticket_transfer_id is null
-                             and account_deletion_request_id is null
-      when 'event_reminder' then reminder_id is not null and order_id is null and waitlist_entry_id is null
-                                 and follow_id is null and event_id is null and organiser_id is null
-                                 and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                                 and message_recipient_id is null and ticket_transfer_id is null
-                                 and account_deletion_request_id is null
-      when 'holder_message' then message_recipient_id is not null and order_id is null and waitlist_entry_id is null
-                                 and follow_id is null and event_id is null and organiser_id is null
-                                 and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                                 and reminder_id is null and ticket_transfer_id is null
-                                 and account_deletion_request_id is null
-      when 'transfer_offer' then ticket_transfer_id is not null and order_id is null and waitlist_entry_id is null
-                                 and follow_id is null and event_id is null and organiser_id is null
-                                 and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                                 and reminder_id is null and message_recipient_id is null
-                                 and account_deletion_request_id is null
-      when 'transfer_accepted' then ticket_transfer_id is not null and order_id is null and waitlist_entry_id is null
-                                    and follow_id is null and event_id is null and organiser_id is null
-                                    and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                                    and reminder_id is null and message_recipient_id is null
-                                    and account_deletion_request_id is null
-      when 'transfer_declined' then ticket_transfer_id is not null and order_id is null and waitlist_entry_id is null
-                                    and follow_id is null and event_id is null and organiser_id is null
-                                    and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                                    and reminder_id is null and message_recipient_id is null
-                                    and account_deletion_request_id is null
-      when 'transfer_expired' then ticket_transfer_id is not null and order_id is null and waitlist_entry_id is null
-                                   and follow_id is null and event_id is null and organiser_id is null
-                                   and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                                   and reminder_id is null and message_recipient_id is null
-                                   and account_deletion_request_id is null
-      when 'transfer_ticket' then ticket_transfer_id is not null and order_id is null and waitlist_entry_id is null
-                                  and follow_id is null and event_id is null and organiser_id is null
-                                  and payment_exception_id is null and ops_event_id is null and onboarding_id is null
-                                  and reminder_id is null and message_recipient_id is null
-                                  and account_deletion_request_id is null
-      when 'account_deletion_request' then account_deletion_request_id is not null and order_id is null
-                                           and waitlist_entry_id is null and follow_id is null and event_id is null
-                                           and organiser_id is null and payment_exception_id is null
-                                           and ops_event_id is null and onboarding_id is null and reminder_id is null
-                                           and message_recipient_id is null and ticket_transfer_id is null
-      else (payment_exception_id is not null) <> (ops_event_id is not null)
-           and order_id is null and waitlist_entry_id is null and follow_id is null
-           and event_id is null and organiser_id is null and onboarding_id is null
-           and reminder_id is null and message_recipient_id is null and ticket_transfer_id is null
-           and account_deletion_request_id is null end);
+-- The two kind checks wrapped, not retyped (as 20261227000000_host_sale_emails.sql
+-- did): `account_deletion_request` has its own rule, and every other kind,
+-- `host_sale` included, keeps the rule the database has now, plus
+-- account_deletion_request_id null.
+do $$
+declare
+  v_kinds text;
+  v_keys text;
+begin
+  select pg_get_expr(c.conbin, c.conrelid) into strict v_kinds from pg_constraint c
+   where c.conrelid = 'private.email_outbox'::regclass and c.conname = 'email_outbox_kind_check';
+  select pg_get_expr(c.conbin, c.conrelid) into strict v_keys from pg_constraint c
+   where c.conrelid = 'private.email_outbox'::regclass and c.conname = 'email_outbox_kind_key';
+  execute format(
+    $sql$alter table private.email_outbox
+      drop constraint email_outbox_kind_check,
+      add constraint email_outbox_kind_check check (kind = 'account_deletion_request' or (%s)),
+      drop constraint email_outbox_kind_key,
+      add constraint email_outbox_kind_key check (
+        case when kind = 'account_deletion_request'
+             then account_deletion_request_id is not null and order_id is null and waitlist_entry_id is null
+                  and follow_id is null and event_id is null and organiser_id is null
+                  and payment_exception_id is null and ops_event_id is null and onboarding_id is null
+                  and reminder_id is null and message_recipient_id is null and ticket_transfer_id is null
+                  and host_sale_event_id is null
+             else account_deletion_request_id is null and (%s) end)$sql$,
+    v_kinds, v_keys);
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- The guard

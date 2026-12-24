@@ -23,7 +23,7 @@ interface PrivacyRow {
   open_follows: boolean;
 }
 
-/** No row: nothing changed yet, so the table's defaults (20261223000000_member_social.sql). */
+/** No row: nothing changed yet, so the table's defaults (20261229000400_member_social.sql). */
 const DEFAULTS: PrivacyRow = { show_as_going: true, show_been_to: false, open_follows: true };
 
 const toPrivacy = (row: PrivacyRow): MemberPrivacy => ({

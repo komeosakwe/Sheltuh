@@ -9,7 +9,7 @@ import { signUpAdmin } from "./helpers/fixtures";
 import { member } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
-// The new app before 20261223000100_profile_extras_event_reports.sql is
+// The new app before 20261229000500_profile_extras_event_reports.sql is
 // applied: what existed before works as it did, and the new parts say they
 // aren't there yet. The database is the real one with the file's tables and
 // columns taken away.

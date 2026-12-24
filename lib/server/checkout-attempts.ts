@@ -16,7 +16,7 @@ import { payoutsSchemaMissing } from "./payout-schema";
 import type { CheckoutResult, EventRecord, OrderLineItem, TicketSeat } from "./types";
 
 /**
- * Paid checkout idempotency (docs/architecture.md, "Checkout idempotency";
+ * Paid checkout idempotency (free checkouts share the keys and this table: handlers/free-orders.ts; docs/architecture.md, "Checkout idempotency";
  * supabase/migrations/20261109000400_checkout_attempts.sql).
  *
  * Every paid checkout, general admission or seated, runs as one attempt per
@@ -179,6 +179,11 @@ export function idempotencyKey(req: Request): string {
   return key;
 }
 
+/** Whether the client sent a key at all: a free checkout without one records no attempt. */
+export function hasIdempotencyKey(req: Request): boolean {
+  return req.headers.has(IDEMPOTENCY_KEY_HEADER);
+}
+
 export interface CheckoutBasket {
   kind: "ga" | "seated";
   eventId: string;
@@ -194,17 +199,19 @@ export interface CheckoutBasket {
   buyerName?: string | null;
   /** How it's paid (parsePaymentUi): null or absent for the web's embedded form. */
   paymentUi?: CheckoutPaymentUi | null;
+  /** The promo code (parseCheckoutPromoCode): null or absent for none. */
+  promoCode?: string | null;
 }
 
 /**
  * SHA-256 (hex) over the event, the kind, the canonical basket (lines sorted
  * by ticket type, seats sorted, the map version), the normalised buyer email,
  * the tracking code and, only when there is one, the Support Sheltüh amount,
- * then the buyer's name, then the payment UI (so a basket without them hashes
+ * then the buyer's name, then the payment UI, then the promo code (so a basket without them hashes
  * exactly as before they existed, and an attempt begun before a deploy still
  * replays). Stored instead of the basket, so the attempts table holds neither
- * email nor name. A replay with another support amount, name or payment UI
- * (the app's payment sheet against the web's form) is a mismatch (422), like
+ * email nor name. A replay with another support amount, name, payment UI
+ * (the app's payment sheet against the web's form) or promo code is a mismatch (422), like
  * any other change: an attempt's Stripe object is only ever of one kind.
  */
 export function checkoutFingerprint(basket: CheckoutBasket): string {
@@ -224,6 +231,7 @@ export function checkoutFingerprint(basket: CheckoutBasket): string {
     // Tagged, so a name can never be read as a support amount.
     ...(basket.buyerName ? [{ buyerName: basket.buyerName }] : []),
     ...(basket.paymentUi ? [{ paymentUi: basket.paymentUi }] : []),
+    ...(basket.promoCode ? [{ promoCode: basket.promoCode }] : []),
   ]);
   return createHash("sha256").update(canonical, "utf8").digest("hex");
 }
@@ -240,18 +248,43 @@ interface AttemptRow {
   order_status: string | null;
 }
 
+/** An attempt as peekCheckoutAttempt reads it. */
+export interface PeekedAttempt extends AttemptRow {
+  /**
+   * What a free checkout answered (answerFromAttempt, handlers/free-orders.ts, decides those: their `state` is only
+   * right for the paid functions); null for a paid attempt.
+   */
+  free_answer: "placed" | "confirmation_sent" | null;
+  /** The account that placed a `placed` free order. */
+  member_id: string | null;
+  /** The key was used for this very basket, buyer and event. */
+  same_basket: boolean;
+  /** A guest's emailed link has lapsed. */
+  lapsed: boolean;
+  /** A guest's booking whose link hasn't been sent: this request may send it (private.renew_free_order_link). */
+  link_unsent: boolean;
+}
+
 /**
  * The attempt for this key, if any, as this client (`clientKey`, see
  * requestClientKey) should see it: read before the request's own checks, so
  * a replay isn't refused for seats its own order holds or tickets sold
  * since. Plain read; begin_checkout_attempt decides again under the row lock.
+ *
+ * free_answer, member_id and link_sent_at are read through to_jsonb: they're null, not an
+ * error, before 20261225000000_free_order_keys.sql is applied, when every
+ * attempt is a paid one.
  */
 export async function peekCheckoutAttempt(db: Db, key: string, fingerprint: string, clientKey: string | null) {
   // By key alone: a key reused for another event is found too (its fingerprint, which covers the event, differs).
-  const [row] = await db.query<AttemptRow>(
+  const [row] = await db.query<PeekedAttempt>(
     `select private.checkout_attempt_state(a, $2, $3) as state, a.order_id, a.session_url, a.hold_expires_at,
             greatest(1, ceil(extract(epoch from a.lease_expires_at - now())))::integer as retry_after_seconds,
-            (select o.status::text from public.orders o where o.id = a.order_id) as order_status
+            (select o.status::text from public.orders o where o.id = a.order_id) as order_status,
+            to_jsonb(a) ->> 'free_answer' as free_answer, to_jsonb(a) ->> 'member_id' as member_id,
+            a.fingerprint = $2 as same_basket, coalesce(a.session_expires_at <= now(), false) as lapsed,
+            coalesce(to_jsonb(a) ->> 'free_answer' = 'confirmation_sent' and a.order_id is not null
+                     and to_jsonb(a) ->> 'link_sent_at' is null, false) as link_unsent
        from private.checkout_attempts a
       where a.idempotency_key = $1::uuid`,
     [key, fingerprint, clientKey],
@@ -750,6 +783,22 @@ export function stripeOutcomeUnknown(err: unknown): boolean {
   return type === "StripeConnectionError" || type === "StripeRateLimitError" || statusCode === 409;
 }
 
+/** Stripe couldn't be reached, was limiting us or failed itself: nothing about the payment is known, and trying again soon can work. */
+export function stripeUnavailable(err: unknown): boolean {
+  return stripeOutcomeUnknown(err) || (typeof err === "object" && err !== null && (err as { type?: unknown }).type === "StripeAPIError");
+}
+
+/** The buyer's 503 for it. Never says whether they've been charged: only Stripe knows. */
+export function paymentProviderUnavailable(): HttpError {
+  return new HttpError(
+    503,
+    "We couldn't reach our payment provider. Try again in a moment.",
+    undefined,
+    { code: "payment_provider_unavailable" },
+    { "retry-after": String(CHECKOUT_ATTEMPT.retryAfterSeconds) },
+  );
+}
+
 async function failAttempt(db: Db, checkout: PaidCheckout, lease: string, release: boolean) {
   try {
     await db.query(`select private.fail_checkout_attempt($1, $2::uuid, $3::uuid, $4)`, [
@@ -910,13 +959,7 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
       console.warn(
         `Checkout for order ${orderReference(orderId)}: Stripe didn't answer; ${release ? "released, its seats freed" : "kept for a retry with the same key"}.`,
       );
-      throw new HttpError(
-        503,
-        "We couldn't reach our payment provider. Try again in a moment.",
-        undefined,
-        { code: "payment_provider_unavailable" },
-        { "retry-after": String(CHECKOUT_ATTEMPT.retryAfterSeconds) },
-      );
+      throw paymentProviderUnavailable();
     }
     // Nobody can pay for this order: release it (and its seats) now, so a retry makes a new one.
     await failAttempt(db, checkout, lease, true);

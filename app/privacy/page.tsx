@@ -292,10 +292,26 @@ export default function PrivacyPage() {
           account erases it too (see <a href="#account-deletion">Deleting your account</a>).
         </p>
       </ContentSection>
+      <ContentSection title="Error reports" id="error-reports">
+        {/* Keep this true to lib/sentry/ and the Sentry project's settings (docs/DEPLOYMENT.md, "Error tracking (Sentry)"). */}
+        <p>
+          When something breaks on Sheltüh, we send a report to <strong>Sentry</strong> so we can find
+          and fix it. It says what failed, which page it was on, your browser and device type, and the
+          steps just before it, such as the pages and buttons used. It doesn&rsquo;t record your screen
+          or what you type.
+        </p>
+        <p>
+          Before a report is sent, we take out cookies, web address parameters, and the email
+          addresses, codes and order numbers we can recognise. Sentry receives your IP address with a
+          report, as any website does, and is set not to keep it. The reports are stored in Germany.
+          We only use them to fix problems, so opting out of usage analytics doesn&rsquo;t turn them
+          off.
+        </p>
+      </ContentSection>
       <ContentSection title="Who we share it with">
         <p>
           We use service providers to run Sheltüh — for hosting, sign-in, our database (located in Sydney),
-          payments, usage analytics and sending email. They only handle data on our behalf. Organisers see
+          payments, usage analytics, error reports and sending email. They only handle data on our behalf. Organisers see
           who bought tickets to their own events (see{" "}
           <a href="#organiser-orders">What organisers see</a>). We don’t sell your personal information.
         </p>

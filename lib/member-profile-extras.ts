@@ -2,7 +2,7 @@
  * What a member profile carries beside the photo, bio and Instagram
  * (docs/architecture.md, "Covers, links and interests"). Shared by the
  * server, the website and the app; the ids and limits are also the database's
- * checks (supabase/migrations/20261223000100_profile_extras_event_reports.sql):
+ * checks (supabase/migrations/20261229000500_profile_extras_event_reports.sql):
  * change them together.
  */
 

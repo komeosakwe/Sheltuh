@@ -17,7 +17,7 @@ import {
 } from "@/lib/server/handlers/seating";
 import { MAX_SEAT_MAP_BODY_BYTES } from "@/lib/server/seat-map-input";
 import { SITE_URL, TestApi } from "./helpers/api";
-import { approvedOrganiser, draftEvent, eventInput, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, draftEvent, eventInput, insertOrder, publishedEvent, removeOrganiserLogo, signUpAdmin } from "./helpers/fixtures";
 import { DEFAULT_ROWS, gridTemplate, SEATED_TIERS, seatedEvent, tierCounts } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
@@ -396,6 +396,8 @@ describe("public reads", () => {
   it("the public event says it's seated; a general admission event's payload is unchanged", async () => {
     const { event, map } = await seatedEvent(api, organiser, admin);
     const ga = await publishedEvent(api, organiser, admin, { title: "Plain Gig" });
+    // Its organiser has no logo (one from before they were required): the fields are as they were.
+    await removeOrganiserLogo(api, ga.organiserId);
     const seated = await api.call(getPublicEventBySlug, { params: { slug: event.slug } });
     expect(seated.body.seating).toEqual({ version: map.version });
     expect(seated.body.ticketTypes.map((t: { id: string; seated?: boolean }) => [t.id, t.seated])).toEqual([
@@ -429,6 +431,8 @@ describe("public reads", () => {
       "refundPolicy",
       // The fixture's venue pin (a GA event's payload is otherwise unchanged).
       "location",
+      // Who's Going's switch: always sent.
+      "whosGoingShown",
       // The Organiser card, on this route only (the fixture's organiser has a website and a bio, no socials).
       "organiserWebsiteUrl",
       "organiserBio",

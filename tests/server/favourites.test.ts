@@ -5,7 +5,7 @@ import { adminUnpublishEvent } from "@/lib/server/handlers/admin";
 import { deleteFavourite, listFavouriteIds, listFavourites, putFavourite } from "@/lib/server/handlers/favourites";
 import type { EventRecord } from "@/lib/server/types";
 import { TestApi } from "./helpers/api";
-import { approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, draftEvent, publishedEvent, removeOrganiserLogo, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 let api: TestApi;
@@ -236,6 +236,8 @@ describe("listing", () => {
       [m.userId, event.eventId, second.eventId],
     );
     await api.call(adminUnpublishEvent, { token: admin.token, params: params(third), body: { reason: "x" } });
+    // Its organiser has no logo (one from before they were required): the fields are as they were.
+    await removeOrganiserLogo(api, event.organiserId);
 
     const res = await list(m.token);
     expect(res.status).toBe(200);
@@ -271,6 +273,8 @@ describe("listing", () => {
         "timeZone",
         // Venue location: only when the event has one (the fixture's events do: a manual pin).
         "location",
+        // Who's Going's switch: always sent (cards leave their going row out when it's off).
+        "whosGoingShown",
         "favouritedAt",
       ].sort(),
     );

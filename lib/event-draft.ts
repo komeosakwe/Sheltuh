@@ -360,6 +360,8 @@ export function errorFieldLabel(key: string): string {
       return "Organiser";
     case "image":
       return "Photo";
+    case "extraPhotos":
+      return "More photos";
     case "reason":
       return "Note";
     case "ageRestriction":

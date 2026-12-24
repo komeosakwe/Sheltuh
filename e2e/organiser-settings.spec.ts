@@ -33,6 +33,8 @@ async function signedInOrganiser(page: Page) {
   };
   await page.addInitScript((s) => localStorage.setItem("sb-127-auth-token", JSON.stringify(s)), session);
   await page.route("**/supabase-mock/**", (route) => route.fulfill({ status: 200, json: {} }));
+  // The Sale emails switch, as the server would keep it.
+  let saleEmails = true;
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/organisers/me") {
@@ -78,6 +80,10 @@ async function signedInOrganiser(page: Page) {
       });
     }
     if (path === "/api/profiles/me") return route.fulfill({ json: { displayName: "Here & Now", suspended: false } });
+    if (path === "/api/organisers/me/sale-emails") {
+      if (route.request().method() === "PUT") saleEmails = (route.request().postDataJSON() as { enabled: boolean }).enabled;
+      return route.fulfill({ json: { available: true, enabled: saleEmails } });
+    }
     if (path === "/api/conversations/unread") return route.fulfill({ json: { count: 0 } });
     if (path.startsWith("/api/favourites")) return route.fulfill({ json: { items: [], ids: [] } });
     return route.fulfill({ status: 404, json: { error: "not mocked in e2e" } });
@@ -93,7 +99,7 @@ for (const width of [390, 1440]) {
   test.describe(`at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
 
-    test("Settings: Organiser profile and Team, then Sign-in (two columns from 768px), and the Public profile card", async ({ page }) => {
+    test("Settings: Organiser profile and Team, then Notifications and Sign-in (two columns from 768px), and the Public profile card", async ({ page }) => {
       await signedInOrganiser(page);
       await page.goto("/dashboard/profile");
       await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible({ timeout: 30_000 });
@@ -108,19 +114,39 @@ for (const width of [390, 1440]) {
       await expect(page.getByRole("region", { name: "Public profile" }).getByLabel("Website (optional)")).toBeVisible();
 
       const profileBox = await profile.boundingBox();
+      const notifications = page.getByRole("region", { name: "Notifications" });
+      await expect(notifications).toBeVisible();
+      const notificationsBox = await notifications.boundingBox();
       const signInBox = await signIn.boundingBox();
       const teamBox = await team.boundingBox();
-      if (!profileBox || !signInBox || !teamBox) throw new Error("no cards");
+      if (!profileBox || !notificationsBox || !signInBox || !teamBox) throw new Error("no cards");
       if (width >= 768) {
-        // Sign-in beside Organiser profile, as the frame's right column.
-        expect(Math.abs(signInBox.y - profileBox.y)).toBeLessThan(2);
+        // Notifications beside Organiser profile, as the frame's right column, and Sign-in under it.
+        expect(Math.abs(notificationsBox.y - profileBox.y)).toBeLessThan(2);
+        expect(Math.abs(signInBox.x - notificationsBox.x)).toBeLessThan(2);
         expect(signInBox.x).toBeGreaterThan(profileBox.x + profileBox.width);
       } else {
-        // Stacked: profile, Team, then Sign-in.
+        // Stacked: profile, Team, Notifications, then Sign-in.
         expect(teamBox.y).toBeGreaterThan(profileBox.y + profileBox.height);
-        expect(signInBox.y).toBeGreaterThan(teamBox.y + teamBox.height);
+        expect(notificationsBox.y).toBeGreaterThan(teamBox.y + teamBox.height);
       }
+      expect(signInBox.y).toBeGreaterThan(notificationsBox.y + notificationsBox.height);
       await noSidewaysScroll(page);
+    });
+
+    test("Settings: a sale email's link lands on the Sale emails switch, which stays off once turned off", async ({ page }) => {
+      await signedInOrganiser(page);
+      await page.goto("/dashboard/profile#sale-emails");
+      const card = page.getByRole("region", { name: "Notifications" });
+      await expect(card.getByRole("heading", { name: "Notifications" })).toBeFocused({ timeout: 30_000 });
+      await expect(card).toBeInViewport();
+      const toggle = card.getByRole("switch", { name: "Sale emails" });
+      await expect(toggle).toBeChecked();
+      await toggle.click();
+      await expect(card.getByRole("status")).toHaveText("Sale emails are off.");
+      await noSidewaysScroll(page);
+      await page.reload();
+      await expect(toggle).not.toBeChecked({ timeout: 30_000 });
     });
 
     test("Analytics: a black H1, the top bar, and ••• with the range, compare and export", async ({ page }) => {

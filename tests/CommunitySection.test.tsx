@@ -17,14 +17,15 @@ import { FakeAuthProvider, fakeAuthValue } from "./test-utils/fakeAuth";
  * tests/CommunitySectionLive.test.tsx.
  */
 
-/** The five portraits: decorative (hidden, empty alt), round and overlapping, in order. */
+/** The five portraits: decorative (hidden, empty alt), rounded squares (as the app's going rows) and overlapping, in order. */
 function expectIllustrativeFaces(band: HTMLElement) {
   const faces = band.querySelector("[data-community-faces]");
   expect(faces).toHaveAttribute("aria-hidden", "true");
   const circles = Array.from(faces?.children ?? []);
   expect(circles).toHaveLength(5);
   for (const circle of circles) {
-    expect(circle).toHaveClass("rounded-full", "border-paper", "size-10", "md:size-12");
+    expect(circle).toHaveClass("rounded-control", "border-paper", "size-10", "md:size-12");
+    expect(circle).not.toHaveClass("rounded-full");
     expect(circle.textContent).toBe("");
   }
   expect(circles.slice(1).every((circle) => circle.classList.contains("-ml-3"))).toBe(true);

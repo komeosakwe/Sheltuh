@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import postgres from "postgres";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { clientKey } from "@/lib/server/client-key";
 import { adminApproveEvent, adminUnpublishEvent } from "@/lib/server/handlers/admin";
 import { adminGetEvent, adminUpdateEvent } from "@/lib/server/handlers/admin-authoring";
 import { getEventAnalytics } from "@/lib/server/handlers/analytics";
@@ -23,7 +24,7 @@ import {
   WAITLIST_NOT_SOLD_OUT,
 } from "@/lib/server/handlers/waitlist";
 import type { AdminEventRecord, EventRecord } from "@/lib/server/types";
-import { CRON_SECRET, SITE_URL, stripeWebhookRequest, TestApi } from "./helpers/api";
+import { CRON_SECRET, SITE_URL, stripeWebhookRequest, TestApi, WEBHOOK_SECRET } from "./helpers/api";
 import {
   approvedOrganiser,
   draftEvent,
@@ -356,6 +357,25 @@ describe("joining", () => {
     }
     expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
     expect(api.sendEmail).toHaveBeenCalledTimes(WAITLIST_LIMITS.addressHourly.hits);
+  });
+
+  it("limits one visitor's guest joins on their own, not members' or anyone else's", async () => {
+    const from = (ip: string, body: Record<string, unknown>, token?: string) =>
+      api.call(joinWaitlist, { token, params: { eventId: event.eventId }, body, headers: { "x-forwarded-for": ip } });
+    for (const limit of WAITLIST_LIMITS.perClient) {
+      await api.db.query(`delete from private.client_rate_limits`);
+      await api.db.query(
+        `insert into private.client_rate_limits (client_key, bucket, window_started_at, hits) values ($1, $2, now(), $3)`,
+        [clientKey("203.0.113.7", WEBHOOK_SECRET), limit.bucket, limit.hits - 1],
+      );
+      expect((await from("203.0.113.7", { email: "last@example.com" })).status).toBe(202);
+      const refused = await from("203.0.113.7", { email: "next@example.com" });
+      expect(refused.status).toBe(429);
+      expect(refused.body.code).toBe("client_rate_limited");
+    }
+    expect((await from("198.51.100.20", { email: "other@example.com" })).status).toBe(202);
+    expect((await from("203.0.113.7", {}, (await api.signUp()).token)).status).toBe(201);
+    expect(WAITLIST_LIMITS.perClient[0].hits * 2).toBeLessThanOrEqual(WAITLIST_LIMITS.platformHourly.hits);
   });
 
   it("refuses with 503 for everyone once the platform's hourly or daily cap is used up, recording nothing", async () => {

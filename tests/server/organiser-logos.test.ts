@@ -23,7 +23,7 @@ import { getPublicOrganiserProfile } from "@/lib/server/handlers/public-organise
 import { LOGO_UPLOAD_RATE_LIMIT, MAX_LOGO_UPLOAD_BYTES } from "@/lib/server/organiser-logo";
 import { runHandler, type Handler } from "@/lib/server/route";
 import { SITE_URL, TestApi } from "./helpers/api";
-import { application, approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { application, approvedOrganiser, draftEvent, giveOrganiserLogo, publishedEvent, removeOrganiserLogo, signUpAdmin } from "./helpers/fixtures";
 import { CAMERA_MAKE, GPS_SECONDS, jpegWithGps, webpChunks } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
 
@@ -45,7 +45,8 @@ beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
   admin = await signUpAdmin(api);
-  organiser = await approvedOrganiser(api, admin);
+  // Without a logo to start with (the fixture gives one by default: publishing needs it).
+  organiser = await approvedOrganiser(api, admin, {}, { logo: false });
 });
 
 // ---------------------------------------------------------------------------
@@ -589,7 +590,10 @@ describe("GET /organisers/{id}/logo", () => {
 
 describe("logo URLs in the API's payloads", () => {
   it("logoUrl on /organisers/me and the public profile; organiserLogoThumbUrl on every public event", async () => {
+    // Published while it had one (publishing needs a logo), then removed: an organiser from before logos were required.
+    await giveOrganiserLogo(api, organiser.organiserId);
     const event = await publishedEvent(api, organiser, admin);
+    await removeOrganiserLogo(api, organiser.organiserId);
     const draft = await draftEvent(api, organiser, { title: "Draft" });
 
     // None yet: the fields are absent.

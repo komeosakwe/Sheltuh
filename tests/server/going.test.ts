@@ -204,6 +204,44 @@ describe("opting in: who is eligible", () => {
     expect((await api.call(deleteMyGoing, { params: params(), method: "DELETE" })).status).toBe(401);
   });
 
+  describe("the name on their own ticket, to start a display name from", () => {
+    it("is given to its buyer until they have a profile", async () => {
+      const m = await member({ profile: false, email: "Buyer.Name@example.com" });
+      await insertOrder(api, event, "buyer.name@example.com", "paid", { buyerName: "Mia Tran" });
+      expect((await mine(m)).body).toEqual({ going: false, eligible: true, hasProfile: false, ticketName: "Mia Tran" });
+      await api.db.query(`insert into public.profiles (user_id, display_name, adult_confirmed_at) values ($1, 'Mia', now())`, [m.userId]);
+      expect((await mine(m)).body).toEqual({ going: false, eligible: true, hasProfile: true });
+    });
+
+    it("isn't given without a verified email, a paid order, or an order of their own here", async () => {
+      const unverified = await member({ profile: false, emailVerified: false });
+      await insertOrder(api, event, unverified.email, "paid", { buyerName: "Not Verified" });
+      const refunded = await member({ profile: false });
+      await insertOrder(api, event, refunded.email, "refunded", { buyerName: "Was Refunded" });
+      const stranger = await member({ profile: false });
+      for (const m of [unverified, refunded, stranger]) {
+        expect((await mine(m)).body).toEqual({ going: false, eligible: false, hasProfile: false });
+      }
+    });
+
+    it("is never the buyer's, for a ticket passed on to them", async () => {
+      const buyer = await member({ profile: false });
+      const holder = await member({ profile: false });
+      const orderId = await insertOrder(api, event, buyer.email, "paid", { buyerName: "The Buyer" });
+      const moved = await api.db.query(
+        `insert into private.ticket_transfers (ticket_code, order_id, event_id, sender_kind, sender_user_id, sender_name,
+           recipient_name, recipient_email, status, expires_at, decided_at, accepted_user_id, accepted_email, holder_name,
+           holder_notice_at, issued_code, wallet_serial)
+         select t.code, t.order_id, t.event_id, 'buyer', $2, 'The Buyer', 'New Holder', $4, 'accepted', now() + interval '1 day',
+                now(), $3, $4, 'New Holder', now(), 'ABCD-2345', gen_random_uuid()
+           from public.tickets t where t.order_id = $1 returning id`,
+        [orderId, buyer.userId, holder.userId, holder.email],
+      );
+      expect(moved).toHaveLength(1);
+      expect((await mine(holder)).body).toEqual({ going: false, eligible: true, hasProfile: false });
+    });
+  });
+
   it("asks for a profile first (409), reporting eligible but no profile", async () => {
     const m = await member({ profile: false });
     await insertOrder(api, event, m.email);

@@ -10,6 +10,7 @@ import { SUPPORT_EMAIL } from "@/lib/contact";
 import BeforeYouGo from "@/components/events/BeforeYouGo";
 import AdminOrganiserPicker, { type PickedOrganiser } from "@/components/admin/AdminOrganiserPicker";
 import EventClipField, { clipStatusText } from "@/components/dashboard/EventClipField";
+import EventExtraPhotosField, { EXTRA_PHOTOS_INPUT_ID, useExtraPhotos } from "@/components/dashboard/EventExtraPhotosField";
 import EventImageField from "@/components/dashboard/EventImageField";
 import FormattingToolbar, { formattingHint, useTextFormatting } from "@/components/dashboard/FormattingToolbar";
 import { PAYOUTS_SETUP_HREF, PayoutsNeededNotice, PayoutsPublishError, PayoutsPublishHint } from "@/components/dashboard/PayoutsRequired";
@@ -65,6 +66,7 @@ import {
 import ErrorSummary, { type ErrorSummaryItem } from "@/components/dashboard/editor/ErrorSummary";
 import { PreviewButton, PreviewPanel, PreviewSheet, usePreviewPlacement } from "@/components/dashboard/editor/PreviewPanel";
 import EditorPanel from "@/components/dashboard/editor/manage/EditorPanel";
+import PromoCodesPanel from "@/components/dashboard/PromoCodesPanel";
 import ManageEventLayout from "@/components/dashboard/editor/manage/ManageEventLayout";
 import {
   canAddSection,
@@ -97,6 +99,8 @@ import {
 } from "@/components/dashboard/editor/manage/ManageParts";
 import {
   bookingFeeChoice,
+  bookingFeeControlValue,
+  DEFAULT_FEE_POLICY,
   capacity,
   capacityLine,
   duplicateEventInput,
@@ -114,18 +118,19 @@ import {
   CalendarIcon,
   ChevronDownIcon,
   FeeIcon,
-  GlobeIcon,
   HostIcon,
   LinkIcon,
   MusicIcon,
   PinIcon,
   RefundIcon,
+  TagIcon,
   TextIcon,
   TicketIcon,
   UsersIcon,
 } from "@/components/dashboard/ui/icons";
 import FormattedText from "@/components/ui/FormattedText";
 import PublishChecklist, { type ChecklistRow } from "@/components/dashboard/editor/PublishChecklist";
+import OrganiserLogoField, { focusLogoPicker, LOGO_PICKER_ID } from "@/components/dashboard/OrganiserLogoField";
 import {
   PUBLISH_REFUSAL_ID,
   PublishConfirm,
@@ -164,8 +169,11 @@ import {
 } from "@/components/dashboard/editor/before-you-go-rows";
 import { Button } from "@/components/ui/Button";
 import {
+  adminAddEventExtraPhoto,
   adminCreateEvent,
   adminDeleteEventImage,
+  adminGetEvent,
+  adminRemoveEventExtraPhoto,
   adminSetEventImageDisplay,
   adminUpdateEvent,
   adminUploadEventImage,
@@ -193,6 +201,7 @@ import {
   type EventInput,
   type LiveEventUpdateInput,
 } from "@/lib/api/events";
+import { isLogoRequiredError } from "@/lib/api/logo-required";
 import { isPlacesUnavailableError } from "@/lib/api/places";
 import { EVENT_EDIT_CONFLICT_CODE } from "@/lib/api/types";
 import type {
@@ -201,6 +210,8 @@ import type {
   EventRecord,
   ImageDisplayInput,
   ImageFocus,
+  LogoRequiredCode,
+  OrganiserRecord,
   PublishEventConflictCode,
   TicketTypeInput,
 } from "@/lib/api/types";
@@ -236,7 +247,7 @@ import { EVENTS_HREF, eventQrHref } from "@/lib/organiser-nav";
 import { sellsPaidTicketsOnSheltuh, type TicketingMode } from "@/lib/ticketing";
 import { placeName, placeQuery, sameStreetLine } from "@/lib/place";
 import { localToUtcIso, PLATFORM_TIME_ZONE, zoneShortLabel } from "@/lib/time-zones";
-import { EVENT_CATEGORIES, type Coordinates } from "@/lib/types";
+import { EVENT_CATEGORIES, type Coordinates, type FeePolicy } from "@/lib/types";
 import { CARD_TITLE, FORM_HINT, FORM_INPUT, FORM_LABEL, TEXT_LINK } from "@/components/dashboard/editor/form-styles";
 
 /** A card's title when it's a child's legend (seating, refunds, where tickets are sold): the same as EditorCard's h3. */
@@ -274,8 +285,6 @@ interface OrganiserProps {
   eventReviewRequired?: boolean;
   /** The organiser's name, for the preview of a new event (a saved event's own is used otherwise). */
   organiserName?: string;
-  /** How many people follow the organiser, when known (step 3: "we email your 214 followers"). */
-  followerCount?: number | null;
   /**
    * How a saved event is laid out: `steps` (the default) is the three-step editor a new event is
    * made in; `manage` is the Manage event page (/dashboard/[eventId], Latte's FINAL frame
@@ -305,7 +314,6 @@ interface AdminProps {
   organiserHasLogo?: never;
   eventReviewRequired?: never;
   organiserName?: never;
-  followerCount?: never;
   layout?: never;
   /** Fetch the latest version after a save conflict (remount the editor with it). */
   onReload?: () => void;
@@ -325,8 +333,25 @@ type Props = OrganiserProps | AdminProps;
 /** The publish response: the event, and (from the API, when it says) why it was sent to review (apiReviewReason). */
 type PublishedEvent = EventRecord & { reviewReason?: string };
 
-/** A publish refused with a 409 other than payouts (those have their own message and link). */
-type PublishRefusalCode = Exclude<PublishEventConflictCode, "payouts_required">;
+/**
+ * A publish refused with a 409 other than payouts (those have their own message and link), or with the 400 for an
+ * organiser without a profile picture (`logo_required`).
+ */
+type PublishRefusalCode = Exclude<PublishEventConflictCode, "payouts_required"> | LogoRequiredCode | PictureRefusalCode;
+
+/**
+ * The editor's own refusals about the picture field, never sent: `picture_uploading` (Publish now, Send for review or
+ * Submit for review pressed while the picture it needs is still on its way up), `picture_just_saved` (the API refused
+ * for want of one, but the picture finished saving after the publish was sent).
+ */
+type PictureRefusalCode = "picture_uploading" | "picture_just_saved";
+
+/** Said by the buttons when the organiser has no profile picture (the API's refusal, lib/server/logo-refusal.ts), and why. */
+const LOGO_REQUIRED_TEXT = "Add a profile picture before you publish or submit. It\u2019s shown on your profile and event pages.";
+/** Said by the buttons (never sent) when publishing or submitting is pressed while the picture it needs is uploading. */
+export const PICTURE_UPLOADING_TEXT = "Your picture is still uploading. Try again once it\u2019s saved.";
+/** The picture field's error when the bar's Submit for review is pressed without one (as the join flow's Continue). */
+export const PICTURE_SUBMIT_ERROR = "Add a profile picture before you submit.";
 
 /** What each refusal says by the buttons; `reload`: it offers to reload the page. */
 const PUBLISH_REFUSALS: Record<PublishRefusalCode, { text: string; reload: boolean }> = {
@@ -343,6 +368,13 @@ const PUBLISH_REFUSALS: Record<PublishRefusalCode, { text: string; reload: boole
     reload: true,
   },
   location_required: { text: LOCATION_REQUIRED_TEXT, reload: false },
+  // The API's own words (lib/server/logo-refusal.ts), with the picture field under it to add one (publishControls).
+  logo_required: { text: LOGO_REQUIRED_TEXT, reload: false },
+  picture_uploading: { text: PICTURE_UPLOADING_TEXT, reload: false },
+  picture_just_saved: {
+    text: "Your picture finished saving just after this was sent, so nothing was published. Try again now.",
+    reload: false,
+  },
 };
 
 /** The Manage event page's editors, each opened from its row (EditorPanel); the panel's element id is `panel-{name}`. */
@@ -357,6 +389,7 @@ type ManagePanel =
   | "live-details"
   | "message"
   | "settings"
+  | "promo-codes"
   // A section's own panel (SectionsEditor.tsx sectionPanelName).
   | `section-${string}`;
 
@@ -404,13 +437,13 @@ function adminClipRoutes(reason: string): ClipRoutes<AdminEventRecord> {
   };
 }
 
-function newTicketType(): TicketTypeInput {
+/** A new ticket type, with the event's Booking fee choice (who pays it on this ticket once it has a price). */
+function newTicketType(feePolicy: FeePolicy): TicketTypeInput {
   return {
     id: crypto.randomUUID(),
     name: "",
     priceCents: 0,
-    // Organiser absorbs by default, so buyers see the ticket price as is; one select to change.
-    feePolicy: "organiser-absorbs",
+    feePolicy,
     quantityAvailable: 20,
   };
 }
@@ -528,7 +561,7 @@ function invalidControlIds(
   for (let i = 0; i < ticketCount; i++) {
     for (const field of ["name", "price", "admits", "qty", "lock"]) order.push([`ticket-${i}-${field}`, `ticket-${i}-${field}`]);
   }
-  order.push(["ticketNote", "ticketNote"], ["refundDays", "refundDays"], ["ageRestriction", AGE_SELECT_ID], ["sections", sectionsId]);
+  order.push(["ticketNote", "ticketNote"], ["refundDays", "refundDays"], ["ageRestriction", AGE_SELECT_ID], ["sections", sectionsId], ["extraPhotos", EXTRA_PHOTOS_INPUT_ID]);
   return order.filter(([key, id]) => errors[key] && id).map(([, id]) => id);
 }
 
@@ -541,6 +574,31 @@ function startInstant(start: { date: string; time: string }, timeZone: string): 
     // Not a real local time yet (half-typed, or in the daylight-saving gap): no preview date.
     return undefined;
   }
+}
+
+/** A request that may have been carried out though no answer (or no usable one) came back. */
+function isUnanswered(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 0 || err.status >= 500);
+}
+
+/** Two records of one event with the same details: everything but its photos, clip, sales, log and the settings saved on their own. */
+function sameDetails(a: AdminEventRecord, b: AdminEventRecord): boolean {
+  const details = (record: AdminEventRecord) =>
+    JSON.stringify({
+      ...record,
+      imageUrl: undefined,
+      imageFocus: undefined,
+      bannerFit: undefined,
+      extraPhotos: undefined,
+      clip: undefined,
+      ticketsSold: undefined,
+      moderationLog: undefined,
+      curation: undefined,
+      whosGoingShown: undefined,
+      whosGoingLocked: undefined,
+      updatedAt: undefined,
+    });
+  return details(a) === details(b);
 }
 
 export default function EventEditor(props: Props) {
@@ -635,8 +693,19 @@ export default function EventEditor(props: Props) {
   // A Google pick that was an address, not a venue, left the venue name empty: say so under it until they type.
   const [venueNameHint, setVenueNameHint] = useState(false);
   const [ticketTypes, setTicketTypes] = useState<TicketTypeInput[]>(
-    initial?.ticketTypes && initial.ticketTypes.length > 0 ? initial.ticketTypes : [newTicketType()],
+    initial?.ticketTypes && initial.ticketTypes.length > 0 ? initial.ticketTypes : [newTicketType(DEFAULT_FEE_POLICY)],
   );
+  // The organiser's Booking fee choice, kept apart from the tickets so it holds while every ticket is free (or there are
+  // none): new tickets take it, and it's the one shown until a paid ticket says otherwise. The organiser absorbs it to start
+  // (owner's decision, over the frames' "Buyer pays").
+  const [feePolicyChoice, setFeePolicyChoice] = useState<FeePolicy>(
+    () => bookingFeeControlValue(initial?.ticketTypes ?? [], DEFAULT_FEE_POLICY) ?? DEFAULT_FEE_POLICY,
+  );
+  /** The Booking fee setting: this policy on every ticket type, and on those added after. */
+  function chooseFeePolicy(policy: FeePolicy) {
+    setFeePolicyChoice(policy);
+    setTicketTypes((prev) => prev.map((ticket) => ({ ...ticket, feePolicy: policy })));
+  }
 
   const [ticketingMode, setTicketingMode] = useState<TicketingMode>(initial?.ticketingMode ?? "sheltuh");
   const [externalTicketUrl, setExternalTicketUrl] = useState(initial?.externalTicketUrl ?? "");
@@ -709,6 +778,11 @@ export default function EventEditor(props: Props) {
       fitChanged,
     };
   }, [imageFile, imageRemoved, imageFocus, bannerFit, fitChanged]);
+  // An admin's extra photos, waiting to be saved with the event (EventExtraPhotosField).
+  const extraPhotos = useExtraPhotos();
+  // Admin: a photo or clip request after the event was saved got no answer, so whether it went through, and with it
+  // the event's version, isn't known. The details that save sent and the record it got back (see adminSave).
+  const unansweredStep = useRef<{ sent: string; record: AdminEventRecord } | null>(null);
   // Set once the draft exists, so a retry after a failed photo upload updates
   // it instead of creating a duplicate.
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -811,6 +885,21 @@ export default function EventEditor(props: Props) {
   // so they're known to be off whatever the page loaded. Focus goes to the message once it's shown.
   const [payoutsError, setPayoutsError] = useState<string | null>(null);
   const [payoutsRefused, setPayoutsRefused] = useState(false);
+  // Organisers: known to have no profile picture (logo) whatever the page loaded: a publish was refused for want of one.
+  const [logoRefused, setLogoRefused] = useState(false);
+  // Organisers: the picture as it was last added or removed in the editor's own picture field (null: not touched
+  // here). The field stays on screen once used, so its "saved" status is read and focus isn't dropped.
+  const [pictureHere, setPictureHere] = useState<{ logoUrl?: string } | null>(null);
+  // Organisers: the picture field is uploading or removing (an upload under way isn't refused for want of one).
+  const [pictureBusy, setPictureBusy] = useState(false);
+  // Organisers: the picture field's own error, set by the bar's Submit for review pressed without one.
+  const [pictureError, setPictureError] = useState<string | null>(null);
+  // Set by the bar's Submit for review: the picker is focused (scrolled to the middle) once its error is shown.
+  const focusPicture = useRef(false);
+  // How many pictures the field has saved, and the latest (a publish refused for want of one checks whether one was
+  // saved since it was sent: then it's not "none").
+  const pictureSaves = useRef(0);
+  const latestPicture = useRef<string | undefined>(undefined);
   const payoutsErrorRef = useRef<HTMLDivElement>(null);
   const focusPayoutsError = useRef(false);
   // A save refused for making the refund policy less generous: focus goes to the days (from one number
@@ -871,6 +960,10 @@ export default function EventEditor(props: Props) {
         target.focus();
       }
     }
+    if (focusPicture.current) {
+      focusPicture.current = false;
+      focusLogoPicker();
+    }
     if (!focusPayoutsError.current || !payoutsErrorRef.current) return;
     focusPayoutsError.current = false;
     payoutsErrorRef.current.focus();
@@ -882,6 +975,14 @@ export default function EventEditor(props: Props) {
     (props.payoutsEnabled === false || payoutsRefused) &&
     sellsPaidTicketsOnSheltuh({ ticketingMode, ticketTypes });
   const submitDescription = payoutsError ? "publish-payouts-error" : payoutsNeeded ? "publish-payouts-hint" : undefined;
+  // The organiser has no profile picture (logo), as the editor's own picture field last left it, else as the page
+  // loaded it or a refused publish said: publishing and sending for review are refused (400 `logo_required`) until
+  // they add one.
+  const logoNeeded =
+    props.mode !== "admin" && (pictureHere ? !pictureHere.logoUrl : props.organiserHasLogo === false || logoRefused);
+  // The picture field, in place (no trip to the Profile page, which would lose an unsaved event): while one's needed,
+  // and once it's been used here.
+  const showPicture = props.mode !== "admin" && (logoNeeded || pictureHere !== null);
 
   const reauthForm = props.mode === "admin" ? (props.reauthForm ?? true) : true;
 
@@ -1049,6 +1150,8 @@ export default function EventEditor(props: Props) {
 
   function updateTicket(index: number, patch: Partial<TicketTypeInput>) {
     setTicketTypes((prev) => prev.map((t, i) => (i === index ? { ...t, ...patch } : t)));
+    // A ticket's own "Who pays the booking fee?" is the latest choice too: tickets added next take it.
+    if (patch.feePolicy) setFeePolicyChoice(patch.feePolicy);
     if (patch.opensAfterPrevious !== undefined) clearErrors(`ticket-${index}-lock`);
     // People per ticket moves the quantity with it (and a free group's price error is about the size).
     if (patch.admits !== undefined) clearErrors(`ticket-${index}-admits`, `ticket-${index}-qty`, `ticket-${index}-price`);
@@ -1057,7 +1160,7 @@ export default function EventEditor(props: Props) {
   /** "Add a group ticket": a "Group of 4" tier beside the others, on sale with them (it doesn't wait for the one above), price next. */
   function addGroupTicket() {
     const next = ticketTypes.length;
-    const added = groupTicketPreset(crypto.randomUUID());
+    const added = { ...groupTicketPreset(crypto.randomUUID()), feePolicy: feePolicyChoice };
     setOpenTickets((prev) => new Set(prev).add(added.id));
     setTicketTypes((prev) => [...prev, added]);
     focusControl(`ticket-${next}-price`);
@@ -1399,16 +1502,36 @@ export default function EventEditor(props: Props) {
     }
   }
 
-  /** Admin mode: creates the event, or saves the whole of it against the version being edited. */
+  /** The event's details as a save sends them, to tell whether they changed since. */
+  const sentDetails = (input: EventInput) => JSON.stringify([input, ticketingMode]);
+
+  /**
+   * Admin mode: creates the event, or saves the whole of it against the version being edited. After a photo or clip
+   * step that got no answer, that version may be this editor's own unseen change, so it's read again first: with the
+   * same details, it's the version to save against, and if nothing was edited here either there's nothing to save
+   * again and the caller goes straight on to the photos. Different details are someone else's change: the version
+   * stays as it was, and the save is refused as it should be.
+   */
   async function adminSave(input: EventInput): Promise<AdminEventRecord> {
     const existingId = initial?.eventId ?? createdId;
     if (existingId) {
+      let expected = version ?? "";
+      const unanswered = unansweredStep.current;
+      if (unanswered) {
+        const now = await adminGetEvent(existingId, saveToken);
+        unansweredStep.current = null;
+        if (sameDetails(now, unanswered.record)) {
+          setVersion(now.updatedAt);
+          if (!publish && sentDetails(input) === unanswered.sent) return now;
+          expected = now.updatedAt;
+        }
+      }
       const record = await adminUpdateEvent(
         existingId,
         {
           ...input,
           ticketingMode,
-          expectedUpdatedAt: version ?? "",
+          expectedUpdatedAt: expected,
           publish,
           reason: reason.trim() || null,
         },
@@ -1452,10 +1575,13 @@ export default function EventEditor(props: Props) {
     }
 
     setConflict(false);
+    /** Admin: the event itself, saved; what's left are its photos and clip. */
+    let detailsSaved: AdminEventRecord | undefined;
     try {
       if (props.mode === "admin") {
         const note = reason.trim();
         let record = await adminSave(input);
+        detailsSaved = record;
         setPublish(false);
         const onSaved = props.onSaved;
         record = await syncImage(record, adminUploadEventImage, adminDeleteEventImage, (id, change, token) => adminSetEventImageDisplay(id, change, token), (kept) => {
@@ -1463,6 +1589,18 @@ export default function EventEditor(props: Props) {
           setSavedRecord(kept);
           if (initial) onSaved(kept);
         });
+        // Then the extra photos, one request each: those that went through are kept if a later one doesn't.
+        record = await extraPhotos.sync(
+          record,
+          {
+            add: (id, image, description) => adminAddEventExtraPhoto(id, image, description, saveToken),
+            remove: (id, photoId) => adminRemoveEventExtraPhoto(id, photoId, saveToken),
+          },
+          setSavedRecord,
+          (kept) => {
+            if (initial) onSaved(kept);
+          },
+        );
         // A photo change bumps the event's version too: the next save is made against it.
         setVersion(record.updatedAt);
         // So does a clip change: the admin routes answer with the event, whose version is the next.
@@ -1510,6 +1648,10 @@ export default function EventEditor(props: Props) {
               const sent = await publishEvent(record.eventId, saveToken);
               if (sent.status === "published") track("organiser_event_published", { event_slug: sent.slug });
             } catch (err) {
+              if (isLogoRequiredError(err)) {
+                refuseWithoutLogo(true);
+                return;
+              }
               const code = publishConflictCode(err);
               if (code && code !== "payouts_required") {
                 setPublishRefusal(code);
@@ -1537,6 +1679,7 @@ export default function EventEditor(props: Props) {
     } catch (err) {
       // Never clears title/description/tickets/etc. above — a failed save
       // (including an expired session) leaves the form exactly as typed.
+      if (detailsSaved && isUnanswered(err)) unansweredStep.current = { sent: sentDetails(input), record: detailsSaved };
       handleError(err, "Couldn't save this event.");
     } finally {
       setSaving(false);
@@ -1625,12 +1768,45 @@ export default function EventEditor(props: Props) {
     return true;
   }
 
+  /**
+   * Organisers: Publish now, Send for review or Submit for review pressed while the picture publishing needs is still
+   * uploading: refused here (never sent, which the API would refuse), said by the buttons, focused, the field under
+   * it. Once the upload is over, the refusal goes (pictureBusyChange). True then.
+   */
+  function refuseWhileUploading(): boolean {
+    if (!logoNeeded || !pictureBusy) return false;
+    setPublishConfirm(false);
+    setPublishRefusal("picture_uploading");
+    focusPublish.current = "refusal";
+    showSection(3, "publish");
+    return true;
+  }
+
+  /**
+   * Organisers: publishing needs a profile picture (the API refuses it with `logo_required` otherwise). Without one,
+   * it's said by the buttons, focused, with the picture field under it to add one in place; true then. `refused`:
+   * the API just said so. Not while one is uploading in the field (it's on its way: the question opens as usual).
+   */
+  function refuseWithoutLogo(refused = false): boolean {
+    if (!refused && (!logoNeeded || pictureBusy)) return false;
+    if (refused) {
+      setLogoRefused(true);
+      // The API knows better than a picture added here (removed since, in another tab): none, then.
+      setPictureHere((picture) => (picture ? {} : picture));
+    }
+    setPublishConfirm(false);
+    setPublishRefusal("logo_required");
+    focusPublish.current = "refusal";
+    showSection(3, "publish");
+    return true;
+  }
+
   /** Opens the question before publishing, Cancel focused (the safe choice). */
   function openPublishConfirm() {
     setSubmitError(null);
     setPublishRefusal(null);
     setStatus(null);
-    if (refuseWithoutPin()) return;
+    if (refuseWithoutPin() || refuseWithoutLogo()) return;
     focusPublish.current = "cancel";
     setPublishConfirm(true);
   }
@@ -1654,7 +1830,9 @@ export default function EventEditor(props: Props) {
     setPublishRefusal(null);
     showSessionExpired(false);
     setStatus(null);
-    if (refuseWithoutPin()) return;
+    if (refuseWithoutPin() || refuseWhileUploading() || refuseWithoutLogo()) return;
+    // A picture saved after this is sent makes a refusal for want of one out of date (it's not "none" then).
+    const picturesAtStart = pictureSaves.current;
     // Publish what's on screen, not the last save: unsaved edits are saved
     // first, and nothing is published if they don't validate.
     setSubmitting(true);
@@ -1694,6 +1872,16 @@ export default function EventEditor(props: Props) {
       setSavedRecord(record);
       props.onSaved(record);
     } catch (err) {
+      if (isLogoRequiredError(err)) {
+        if (pictureSaves.current !== picturesAtStart && latestPicture.current) {
+          // The picture was saved meanwhile: not "none" (the field shows it), just too late for this try.
+          setPublishConfirm(false);
+          setPublishRefusal("picture_just_saved");
+          focusPublish.current = "refusal";
+          showSection(3, "publish");
+        } else refuseWithoutLogo(true);
+        return;
+      }
       const code = publishConflictCode(err);
       if (code && code !== "payouts_required") {
         // It can't be published as it is: say why, focused, with the way on.
@@ -1937,6 +2125,16 @@ export default function EventEditor(props: Props) {
       disabled: !publicPath,
       onSelect: () => publicPath && copyEventLink(publicPath),
     },
+    // A link per place the event is shared, at the end of its Insights page. A draft's too: links can be made before launch.
+    ...(current
+      ? [
+          {
+            key: "tracking-links",
+            label: "Tracking links",
+            href: `/dashboard/events/${eventPath}/analytics#links`,
+          },
+        ]
+      : []),
     {
       key: "duplicate",
       label: "Duplicate event",
@@ -2085,11 +2283,11 @@ export default function EventEditor(props: Props) {
 
   /** The cover and the settings beside the rows (frame: "Options"), then the insights box. */
   /**
-   * A setting's value where it can't be chosen here (Public; and, while the event is in review or live, the rest), drawn
+   * A setting's value where it can't be chosen here (while the event is in review or live), drawn
    * as the frames draw every value: the select's box with its chevron. It opens what can be done instead: the live
    * event's Tickets panel, or the Settings panel saying why it can't change and who can change it.
    */
-  function settingButton(key: string, value: string, opens: "settings" | "live-tickets") {
+  function settingButton(key: string, value: string, opens: "settings" | "live-tickets" | "promo-codes") {
     return (
       <button
         id={`option-${key}-button`}
@@ -2109,10 +2307,6 @@ export default function EventEditor(props: Props) {
   const settingsPanel = (
     <EditorPanel name="settings" open={panel === "settings"} onClose={closePanel("settings")} title="Settings" note={null}>
       <dl className="flex flex-col gap-4 text-foreground">
-        <div className="flex flex-col gap-2">
-          <dt className={BODY_S_STRONG}>Who can find this event?</dt>
-          <dd className="text-sm">Public: once it&rsquo;s live it shows on Discover and Nearby. There&rsquo;s no other choice yet.</dd>
-        </div>
         <div className="flex flex-col gap-2">
           <dt className={BODY_S_STRONG}>Age</dt>
           <dd className="text-sm">{ageWord}</dd>
@@ -2143,6 +2337,21 @@ export default function EventEditor(props: Props) {
     </EditorPanel>
   );
 
+  // The saved event's promo codes, live or not. Its requests and forms are its own, so it's never put in the event's form.
+  const promoCodesPanel =
+    manage && !external && current && current.ticketingMode !== "external" ? (
+      <EditorPanel
+        name="promo-codes"
+        open={panel === "promo-codes"}
+        onClose={closePanel("promo-codes")}
+        title="Promo codes"
+        note={null}
+        doneVariant="outline"
+      >
+        <PromoCodesPanel event={current} open={panel === "promo-codes"} getToken={getToken} />
+      </EditorPanel>
+    ) : null;
+
   /**
    * The settings beside the rows. `editable`: a draft's (every setting opens its editor); `live`: a live event's, whose age
    * restriction can still change (the rest open what can be done instead).
@@ -2160,10 +2369,6 @@ export default function EventEditor(props: Props) {
           onEdit={editable ? () => setPanel("cover") : undefined}
           empty={editable && !hasPhoto}
         />
-        {/* Every event on Sheltüh is public once it's live: there's nothing to choose (yet). */}
-        <OptionRow icon={<GlobeIcon />} label="Who can find this event?" labelId="option-visibility">
-          {settingButton("visibility", "Public", "settings")}
-        </OptionRow>
         <OptionRow icon={<TicketIcon />} label="Tickets" labelId="option-tickets">
           {editable ? (
             <button
@@ -2192,7 +2397,7 @@ export default function EventEditor(props: Props) {
                 onChange={(e) => {
                   const policy = e.target.value;
                   if (policy !== "buyer-pays" && policy !== "organiser-absorbs") return;
-                  setTicketTypes((prev) => prev.map((ticket) => ({ ...ticket, feePolicy: policy })));
+                  chooseFeePolicy(policy);
                 }}
                 options={[
                   { value: "buyer-pays", label: "Buyers pay" },
@@ -2203,6 +2408,11 @@ export default function EventEditor(props: Props) {
             ) : (
               settingButton("fee", feeWord, "settings")
             )}
+          </OptionRow>
+        )}
+        {promoCodesPanel && (
+          <OptionRow icon={<TagIcon />} label="Promo codes" labelId="option-promo-codes">
+            {settingButton("promo-codes", "Manage", "promo-codes")}
           </OptionRow>
         )}
         {!external && (
@@ -2548,6 +2758,7 @@ export default function EventEditor(props: Props) {
               <>
                 {liveManagePanels()}
                 {settingsPanel}
+                {promoCodesPanel}
               </>
             }
           />
@@ -2706,6 +2917,8 @@ export default function EventEditor(props: Props) {
         return "add-ticket-type";
       case "image":
         return "event-image";
+      case "extraPhotos":
+        return EXTRA_PHOTOS_INPUT_ID;
       case "reason":
         return "admin-reason";
       case "refundPolicy":
@@ -2853,15 +3066,18 @@ export default function EventEditor(props: Props) {
           } satisfies ChecklistRow,
         ]
       : []),
-    ...(!isAdmin && props.organiserHasLogo === false
+    ...(showPicture
       ? [
-          {
-            key: "logo",
-            name: "Logo",
-            state: "optional",
-            word: "Optional",
-            logoLink: true,
-          } satisfies ChecklistRow,
+          logoNeeded
+            ? ({
+                key: "logo",
+                name: "Profile picture",
+                state: "todo",
+                word: "Add one before publishing",
+                // The picture field is in this panel (with Publish…): Go to focuses its picker.
+                goTo: { label: "profile picture", id: LOGO_PICKER_ID },
+              } satisfies ChecklistRow)
+            : ({ key: "logo", name: "Profile picture", state: "done", word: "Added" } satisfies ChecklistRow),
         ]
       : []),
   ];
@@ -2906,6 +3122,33 @@ export default function EventEditor(props: Props) {
       )}
     </>
   );
+  // The Manage page's Publish panel is a modal dialog (the page behind it inert): while it's open, the expired-session
+  // sign-in is in it (its picture field's upload, or its own Publish now, found the session expired), so it can be used.
+  const reauthInPublishPanel = manage && panel === "publish";
+  const reauthNotice = submitError && sessionExpired && (
+    <div role="alert" className="border-l-2 border-danger px-4 py-3 text-sm text-foreground">
+      <p>{submitError}</p>
+      {reauthForm ? (
+        <InlineReauth
+          expectedAccount={owner}
+          onSignedIn={() => {
+            showSessionExpired(false);
+            setSubmitError(null);
+            setStatus(signedInAgainMessage("save"));
+            if (reauthInPublishPanel) {
+              // Still in the Publish panel: back to its question, or Publish….
+              focusPublish.current = publishConfirm ? "cancel" : "open";
+              return;
+            }
+            // A live event has no title field here: its Save changes, then.
+            (manage ? (document.getElementById("title") ?? document.getElementById(LIVE_SAVE_ID)) : saveRef.current)?.focus();
+          }}
+        />
+      ) : (
+        <p>Sign in again with the form below (under Trending), then save again.</p>
+      )}
+    </div>
+  );
   const alerts = (
     <>
       {conflict && (
@@ -2929,25 +3172,7 @@ export default function EventEditor(props: Props) {
         </div>
       )}
 
-      {submitError && sessionExpired && (
-        <div role="alert" className="border-l-2 border-danger px-4 py-3 text-sm text-foreground">
-          <p>{submitError}</p>
-          {reauthForm ? (
-            <InlineReauth
-              expectedAccount={owner}
-              onSignedIn={() => {
-                showSessionExpired(false);
-                setSubmitError(null);
-                setStatus(signedInAgainMessage("save"));
-                // A live event has no title field here: its Save changes, then.
-                (manage ? (document.getElementById("title") ?? document.getElementById(LIVE_SAVE_ID)) : saveRef.current)?.focus();
-              }}
-            />
-          ) : (
-            <p>Sign in again with the form below (under Trending), then save again.</p>
-          )}
-        </div>
-      )}
+      {!reauthInPublishPanel && reauthNotice}
       {submitError && !sessionExpired && (
         <p role="alert" className="text-sm text-danger">
           {submitError}
@@ -3049,6 +3274,18 @@ export default function EventEditor(props: Props) {
           </button>
         )}
       </EventImageField>
+      {isAdmin && (
+        <EventExtraPhotosField
+          getToken={getToken}
+          saved={(savedRecord as AdminEventRecord | null)?.extraPhotos ?? []}
+          state={extraPhotos}
+          // Extra photos go beside a main one: with none, the first is "Choose a photo" above.
+          canAdd={hasPhoto}
+          locked={saving}
+          error={errors.extraPhotos}
+          onChange={() => clearErrors("extraPhotos")}
+        />
+      )}
       {clipField && (
         // Opened by "Add a short clip (optional)" (or there's a clip already, or a step of it failed);
         // hidden, never unmounted, so a clip on its way up stays put.
@@ -3469,7 +3706,7 @@ export default function EventEditor(props: Props) {
                 type="button"
                 // A ticket added after another waits for the one above to sell out by default
                 // (owner decision, Nov 2026: releases); one untick sells them side by side.
-                onClick={() => setTicketTypes((prev) => [...prev, { ...newTicketType(), opensAfterPrevious: prev.length > 0 }])}
+                onClick={() => setTicketTypes((prev) => [...prev, { ...newTicketType(feePolicyChoice), opensAfterPrevious: prev.length > 0 }])}
                 aria-describedby={errors.ticketTypes ? errorId("ticketTypes") : undefined}
                 className="btn btn-outline min-h-11 shrink-0"
               >
@@ -3593,10 +3830,70 @@ export default function EventEditor(props: Props) {
       )}
     </>
   );
+  /**
+   * The organiser's picture was added or removed in the editor's field. Every useOrganiser on the page has been told
+   * (announceOrganiserChange), so `organiserHasLogo` follows; the editor goes by its own field from now on either way
+   * (a page that didn't know, or a refusal that said there was none). A picture added clears the refusal that asked
+   * for it (the field, a sibling, stays put).
+   */
+  function pictureSaved(record: OrganiserRecord) {
+    pictureSaves.current += 1;
+    latestPicture.current = record.logoUrl;
+    setPictureHere({ logoUrl: record.logoUrl });
+    if (!record.logoUrl) return;
+    leavePictureRefusal(["logo_required", "picture_just_saved"]);
+    setPublishRefusal((refusal) => (refusal === "logo_required" || refusal === "picture_just_saved" ? null : refusal));
+    setPictureError(null);
+  }
+  /** The picture field started or finished an upload (or a removal): once it's over, "still uploading" goes. */
+  function pictureBusyChange(busy: boolean) {
+    setPictureBusy(busy);
+    if (busy) return;
+    leavePictureRefusal(["picture_uploading"]);
+    setPublishRefusal((refusal) => (refusal === "picture_uploading" ? null : refusal));
+  }
+  /**
+   * A picture refusal of one of these kinds is about to go: if it has focus, focus goes on to Publish… (a saved draft),
+   * else to the picker, never to the page. Read from the page (the field's callbacks can be from an earlier render).
+   */
+  function leavePictureRefusal(kinds: PublishRefusalCode[]) {
+    const refusal = publishRefusalRef.current;
+    if (!refusal || !refusal.contains(document.activeElement)) return;
+    if (!kinds.some((kind) => refusal.dataset.refusal === kind)) return;
+    if (initial) focusPublish.current = "open";
+    else focusPicture.current = true;
+  }
+  /**
+   * The picture field's upload found the session expired: the editor's own sign-in (which keeps the event; in the
+   * Publish panel while that's open), not a link away, its password focused.
+   */
+  function pictureSessionExpired() {
+    showSessionExpired(true);
+    setSubmitError(new SessionExpiredError().message);
+    focusFirstOf.current = ["reauth-password", "reauth-email"];
+  }
+  /**
+   * The picture field: in one place only (with the publishing, after a refusal and before Publish…), so it's never
+   * remounted mid-upload (its ids are fixed, and its state is its own). The Check it rows' buttons focus it there.
+   */
+  const pictureField = showPicture && (
+    <div data-editor-picture="" className="rounded-control border border-surface-border p-4">
+      <OrganiserLogoField
+        organiser={pictureHere ?? {}}
+        error={pictureError}
+        onSaved={pictureSaved}
+        onBusyChange={pictureBusyChange}
+        onSessionExpired={pictureSessionExpired}
+        sessionExpired={sessionExpired}
+        unsavedWork
+        savedMessage={initial ? "Profile picture saved. You can publish now." : "Profile picture saved. You can submit now."}
+      />
+    </div>
+  );
   const checklistCard = (
     <>
       <EditorCard title="Check it">
-        <PublishChecklist rows={checklist} onGo={jumpTo} />
+        <PublishChecklist rows={checklist} onGo={(id) => (id === LOGO_PICKER_ID ? focusLogoPicker() : jumpTo(id))} />
         <p className="text-sm text-muted">Some events are checked by Sheltüh before going live.</p>
       </EditorCard>
     </>
@@ -3615,6 +3912,7 @@ export default function EventEditor(props: Props) {
         <div
           ref={publishRefusalRef}
           id={PUBLISH_REFUSAL_ID}
+          data-refusal={publishRefusal}
           tabIndex={-1}
           role="group"
           aria-labelledby={`${PUBLISH_REFUSAL_ID}-message`}
@@ -3629,7 +3927,11 @@ export default function EventEditor(props: Props) {
         </div>
       )}
 
-      {!publishConfirm && (
+      {/* After the refusal, not in it: it stays (with the saved picture) once the refusal has gone. */}
+      {pictureField}
+
+      {/* A saved draft's publishing (a new event sends itself from the bar: Submit for review). */}
+      {initial && !publishConfirm && (
         <Button
           ref={publishOpenRef}
           variant="solid"
@@ -3646,7 +3948,7 @@ export default function EventEditor(props: Props) {
         </Button>
       )}
 
-      {publishConfirm && (
+      {initial && publishConfirm && (
         <PublishConfirm
           reason={reviewReason}
           busy={submitting}
@@ -3983,6 +4285,11 @@ export default function EventEditor(props: Props) {
                 subtitle={stepIntro[3].intro}
                 note={null}
               >
+                {reauthInPublishPanel && reauthNotice}
+                {/* The page's status line is behind this modal panel (inert): signing in again here is said here. */}
+                <p role="status" className="text-sm text-foreground empty:sr-only">
+                  {reauthInPublishPanel ? status : null}
+                </p>
                 {checklistCard}
                 <div className="flex flex-col gap-4">{publishControls}</div>
               </EditorPanel>
@@ -3992,6 +4299,7 @@ export default function EventEditor(props: Props) {
         />
         {previewSheet}
       </form>
+      {promoCodesPanel}
       {/* A live event's ticket panels hold forms of their own (release, lock, message), so they sit outside this one
           (a form can't hold a form). The line on the ticket is state, saved by this form's Save changes. */}
       {liveEdit &&
@@ -4107,6 +4415,21 @@ export default function EventEditor(props: Props) {
           },
         ]
       : []),
+    // An organiser without a profile picture (logo): the API refuses the submit until they add one, here (the field after
+    // this card). Once added here, the row says so.
+    ...(showPicture
+      ? [
+          logoNeeded
+            ? {
+                key: "picture",
+                state: "todo" as const,
+                name: "Profile picture",
+                value: "Add a profile picture before you submit",
+                action: <CheckAction label="Add picture" row="Profile picture" onClick={focusLogoPicker} />,
+              }
+            : { key: "picture", state: "done" as const, name: "Profile picture", value: "Added" },
+        ]
+      : []),
   ];
   const todoCount = checkRows.filter((row) => row.state === "todo").length;
   const submitBlocked = todoCount > 0 || reservedSeating;
@@ -4129,6 +4452,18 @@ export default function EventEditor(props: Props) {
         );
       else if (first?.key === "tickets") jumpTo(controlForKey(ticketProblem ?? "") ?? "add-ticket-type");
       else if (first?.key === "refunds") jumpTo("refundDays");
+      // Added here: the picture field, marked invalid with its error (as the join flow's Continue), its picker focused.
+      // While one is uploading: "still uploading", by the buttons, focused (it goes once the upload is over).
+      else if (first?.key === "picture") {
+        if (pictureBusy) {
+          setPublishRefusal("picture_uploading");
+          focusPublish.current = "refusal";
+          showSection(3, "publish");
+        } else {
+          setPictureError(PICTURE_SUBMIT_ERROR);
+          focusPicture.current = true;
+        }
+      }
       return;
     }
     if (reservedSeating || saving || submitting) return;
@@ -4137,7 +4472,9 @@ export default function EventEditor(props: Props) {
     formRef.current?.requestSubmit(saveRef.current ?? undefined);
   }
 
-  const feeValue = feeChoice === "buyer-pays" || feeChoice === "organiser-absorbs" ? feeChoice : null;
+  // Always one of the two, even with only free tickets (the organiser's choice for paid ones); none only when the paid
+  // tickets differ, which the card says.
+  const feeValue = bookingFeeControlValue(ticketTypes, feePolicyChoice);
   const ticketTypesStepCard = ticketingMode === "sheltuh" && (
     <EditorCard title="Ticket types" helper="Buyers pick from these. You can add more later.">
       {payoutsNeeded && <PayoutsNeededNotice />}
@@ -4211,7 +4548,7 @@ export default function EventEditor(props: Props) {
         // A ticket added after another waits for the one above to sell out by default
         // (owner decision, Nov 2026: releases); one untick sells them side by side.
         onClick={() => {
-          const added = newTicketType();
+          const added = newTicketType(feePolicyChoice);
           setOpenTickets((prev) => new Set(prev).add(added.id));
           setTicketTypes((prev) => [...prev, { ...added, opensAfterPrevious: prev.length > 0 }]);
         }}
@@ -4249,9 +4586,14 @@ export default function EventEditor(props: Props) {
           { value: "buyer-pays", label: "Buyer pays" },
           { value: "organiser-absorbs", label: "I absorb it" },
         ]}
-        onChange={(policy) => setTicketTypes((prev) => prev.map((ticket) => ({ ...ticket, feePolicy: policy })))}
-        describedBy="booking-fee-helper"
+        onChange={chooseFeePolicy}
+        describedBy={feeValue ? "booking-fee-helper" : "booking-fee-helper booking-fee-mixed"}
       />
+      {!feeValue && (
+        <p id="booking-fee-mixed" className={FORM_HINT}>
+          Your ticket types differ. Choose one to use it for them all.
+        </p>
+      )}
       {firstPaid && (
         <p className={FORM_HINT}>
           Buyers see one all-inclusive price: {buyerPrice(firstPaid.priceCents, firstPaid.feePolicy)} for {firstPaid.name.trim()}.
@@ -4312,25 +4654,6 @@ export default function EventEditor(props: Props) {
           <CheckRow key={row.key} check={row.key} state={row.state} name={row.name} value={row.value} mono={row.mono} action={row.action} />
         ))}
       </ul>
-    </EditorCard>
-  );
-  const findableCard = (
-    <EditorCard title="Who can find this event?">
-      <Segmented
-        name="visibility"
-        legend="Who can find this event?"
-        value="public"
-        options={[
-          { value: "public", label: "Public" },
-          { value: "link", label: "Link only", disabled: true },
-        ]}
-        onChange={() => undefined}
-        describedBy="findable-hint-text"
-      />
-      <p id="findable-hint-text" className={FORM_HINT}>
-        Public events show on Discover and Nearby, and we email your{" "}
-        {typeof props.followerCount === "number" ? `${props.followerCount.toLocaleString("en-AU")} ` : ""}followers when it goes live.
-      </p>
     </EditorCard>
   );
   const stepsTitle =
@@ -4436,10 +4759,12 @@ export default function EventEditor(props: Props) {
 
               <StepPanel n={3} step={step} title={stepIntro[3].title} intro={stepIntro[3].intro} titleRef={stepTitleRef}>
                 {checkItCard}
-                {!isAdmin && findableCard}
                 {/* A draft already saved (the admin's steps never; an organiser's only in an editor opened on one): its own
-                  publishing, the question first. A new one sends itself from the bar (Submit for review). */}
-              {!isAdmin && (initial || publishRefusal || payoutsError) && <div className="flex flex-col gap-4">{publishControls}</div>}
+                  publishing, the question first. A new one sends itself from the bar (Submit for review): only a
+                  refusal, and the picture field, here then. */}
+              {!isAdmin && (initial || publishRefusal || payoutsError || showPicture) && (
+                <div className="flex flex-col gap-4">{publishControls}</div>
+              )}
                 {!isAdmin && (
                   <WhatHappensNext
                     lines={[
@@ -4508,7 +4833,7 @@ export default function EventEditor(props: Props) {
 
 /** Orders the keys of an error record as the form is laid out: step 1's fields, then tickets, then the note; the rest last. */
 function orderedErrorKeys(keys: string[], ticketCount: number): string[] {
-  const order = ["organiserId", "title", "description", "beforeYouGo", "venueName", "venueAddress", "suburb", "state", "timeZone", "location", "start", "end", "lastEntry", "image", "externalTicketUrl", "externalPriceFromCents", "ticketTypes"];
+  const order = ["organiserId", "title", "description", "beforeYouGo", "venueName", "venueAddress", "suburb", "state", "timeZone", "location", "start", "end", "lastEntry", "image", "extraPhotos", "externalTicketUrl", "externalPriceFromCents", "ticketTypes"];
   for (let i = 0; i < ticketCount; i++) order.push(`ticket-${i}-name`, `ticket-${i}-price`, `ticket-${i}-admits`, `ticket-${i}-qty`, `ticket-${i}-lock`);
   order.push("ticketNote", "refundPolicy", "refundDays", "reason");
   const known = order.filter((key) => keys.includes(key));

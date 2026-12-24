@@ -1,9 +1,9 @@
 import { EMAIL_DISPLAY, type EmailDisplay } from "./email-display";
-import { kitButtons, kitFooter, kitHeader,  kitIntro, KIT, kitLink, kitPage, kitStack, kitText, kitType } from "./email-kit";
+import { KIT, KIT_CAPS, kitButtons, kitFooter, kitIntro, kitLink, kitMono, kitPage, kitStack, kitText, kitType } from "./email-kit";
 import { escapeHtml, WORDMARK_CID } from "./email-layout";
 
 /**
- * Supabase Auth's own emails, on the 1120 email kit (lib/server/email-kit.ts)
+ * Supabase Auth's own emails, on the email kit (lib/server/email-kit.ts)
  * like every other email, as static HTML the owner pastes into Supabase →
  * Authentication → Emails → Templates (docs/supabase-setup.md, "Auth
  * settings"). scripts/render-auth-email-templates.ts writes them to
@@ -29,12 +29,12 @@ import { escapeHtml, WORDMARK_CID } from "./email-layout";
  *   Windows then shows the fluid column, as any client ignoring the media
  *   query does.
  * - No `cid:` attachment: the wordmark is the kit's own PNG on the site
- *   (public/email/ticket/wordmark.png, the same bytes the other emails
+ *   (public/email/headline/wordmark.png, the same bytes the other emails
  *   attach), with its alt text when images are blocked.
  *
- * The code, owner's choice "D" (25 Nov 2026): the ticket stub, an orange
- * outline with the label and expiry in mono, a dashed orange divider and the
- * code under it (`codeStub`, the one place to change for another look). It
+ * The code sits in a ticket like the ticket email's (Dec 2026): a black
+ * outline with the label and expiry in mono, a dashed divider and the code
+ * under it (`codeStub`, the one place to change for another look). It
  * stays one unbroken run (letter spacing, no spaces or spans inside it) so it
  * copies cleanly, `user-select: all` selects it in one tap, and the line
  * "Your Sheltüh code is …" just above, and the subject, put it right after
@@ -48,7 +48,7 @@ export const AUTH_EMAIL_SITE_URL = "https://sheltuh.com.au";
 export const AUTH_EMAIL_TEMPLATE_DIR = "supabase/templates";
 
 /** The kit's black wordmark on the site (byte-for-byte EMAIL_WORDMARK_BLACK_PNG_BASE64). */
-export const AUTH_EMAIL_WORDMARK_PATH = "/email/display/wordmark-black.png";
+export const AUTH_EMAIL_WORDMARK_PATH = "/email/headline/wordmark.png";
 
 /** Supabase's placeholders: the code, and the address it was sent to. */
 export const TOKEN = "{{ .Token }}";
@@ -70,29 +70,28 @@ const HEAD =
   `<style>a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important;font-size:inherit!important;font-family:inherit!important;font-weight:inherit!important;line-height:inherit!important}</style>`;
 
 /**
- * The code block, as the ticket stub (d3): a 1.5px black edge, radius 16;
- * "VERIFICATION CODE" (or `label`) and the expiry in grey-600 mono, a 2px
- * dashed black divider, then the code, mono 34/40, centred. Letter spacing adds space
- * after the last digit too, so the left padding is 7px more to keep it
- * centred.
+ * The code block, edged like the ticket: 1.5px black, radius 28; "VERIFICATION
+ * CODE" (or `label`) and the expiry in grey mono, a 1.5px dashed divider, then
+ * the code, mono 34, centred. Letter spacing adds space after the last digit
+ * too, so the left padding is 7px more to keep it centred.
  */
 function codeStub(label: string): string {
-  const small = kitType("mono", 12, 18, 500, KIT.muted, "letter-spacing:0.08em");
+  const small = kitMono(11, 1.55, KIT.muted, KIT_CAPS(".14em"));
   const code = kitType(
     "mono",
     34,
     40,
-    600,
+    400,
     KIT.black,
     "letter-spacing:7px;white-space:nowrap;user-select:all;-webkit-user-select:all;-moz-user-select:all",
   );
   return (
-    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:separate;border:1.5px solid ${KIT.black};border-radius:16px">` +
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:separate;border:1.5px solid ${KIT.black};border-radius:28px">` +
     `<tr><td style="padding:16px 20px"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr>` +
     `<td align="left" valign="middle" style="${small}">${escapeHtml(label)}</td>` +
     `<td align="right" valign="middle" style="padding-left:12px;white-space:nowrap;${small}">${escapeHtml(EXPIRY_LABEL)}</td>` +
     `</tr></table></td></tr>` +
-    `<tr><td align="center" style="border-top:2px dashed ${KIT.black};padding:24px 12px 24px 19px"><span style="${code}">${TOKEN}</span></td></tr>` +
+    `<tr><td align="center" style="border-top:1.5px dashed ${KIT.black};padding:24px 12px 24px 19px"><span style="${code}">${TOKEN}</span></td></tr>` +
     `</table>`
   );
 }
@@ -187,11 +186,10 @@ function renderCode(c: CodeEmailCopy, siteUrl: string): string {
     preheader: c.preheader,
     siteUrl,
     body: kitStack([
-      kitHeader(),
       kitIntro(c.eyebrow, c.heading, { display: { siteUrl, image: c.display }, summary: "" }),
       kitStack(
         [
-          kitText(escapeHtml(c.instruction)),
+          kitText(escapeHtml(c.instruction), { lead: true }),
           kitStack([kitText(`${escapeHtml(c.codeLine)} ${TOKEN}.`, { muted: true }), codeStub(c.stubLabel)], 8),
           kitStack([kitText(escapeHtml(EXPIRY_LINE), { muted: true }), kitText(escapeHtml(c.notYou), { muted: true })], 8),
         ],
@@ -217,14 +215,13 @@ function renderPasswordChanged(siteUrl: string): string {
     preheader: "If this wasn’t you, reset your password now.",
     siteUrl,
     body: kitStack([
-      kitHeader(),
       kitIntro("Account security", "Your password was changed", { display: { siteUrl, image: EMAIL_DISPLAY.passwordChanged }, summary: "" }),
       kitStack(
         [
-          kitText(`The password for your Sheltüh account, ${EMAIL}, was just changed.`),
+          kitText(`The password for your Sheltüh account, ${EMAIL}, was just changed.`, { lead: true }),
           kitText(escapeHtml("If you reset it or set it up from an invite, there’s nothing to do.")),
           kitText(
-            `<strong style="font-weight:600">If this wasn’t you,</strong> ${kitLink(reset, "reset your password now")}.`,
+            `If this wasn’t you, ${kitLink(reset, "reset your password now")}.`,
           ),
           kitButtons(siteUrl, [{ label: "Reset your password", href: reset, kind: "primary" }]),
         ],
@@ -265,7 +262,7 @@ export function authEmailTemplatesReadme(templates: ReadonlyArray<AuthEmailTempl
   return `# Supabase Auth email templates
 
 Generated by \`scripts/render-auth-email-templates.ts\` from
-\`lib/server/auth-email-templates.ts\` (the Front page email kit). Don't edit by
+\`lib/server/auth-email-templates.ts\` (the shared email kit). Don't edit by
 hand: change the copy or the kit, run \`node --import tsx
 scripts/render-auth-email-templates.ts\`, and commit the output
 (\`tests/server/auth-email-templates.test.ts\` fails while a file is stale).

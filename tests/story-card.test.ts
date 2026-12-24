@@ -511,7 +511,20 @@ describe("story templates (Figma 802:8933)", () => {
     expect(storyTemplateTitleSize(long, "photo")).toBeLessThan(40);
     expect(storyTemplateTitleSize(long, "statement")).toBeLessThan(48);
     // Never below the smallest step.
-    expect(storyTemplateTitleSize("W".repeat(80), "photo")).toBe(28);
-    expect(storyTemplateTitleSize("W".repeat(80), "statement-photo")).toBe(28);
+    expect(storyTemplateTitleSize("W".repeat(80), "photo")).toBe(20);
+    expect(storyTemplateTitleSize("W".repeat(80), "statement-photo")).toBe(20);
+  });
+
+  it("a title too long for its lines at 28 gets smaller, so the card's last line isn't pushed under a story's message box", () => {
+    for (const title of [
+      "An Extremely Long Night of Neon Static and Friends, With Every Label in Town",
+      "Internationally Acclaimed Contemporary Choreographers Perform Extraordinary Works",
+    ]) {
+      const size = storyTemplateTitleSize(title, "photo");
+      expect(size).toBeGreaterThanOrEqual(20);
+      expect(size).toBeLessThan(28);
+      // The room between the card's other lines and the message box drawn over it (components/share/StoryFrame.tsx).
+      expect(estimateTitleLines(title, size, 312) * size * 1.2).toBeLessThanOrEqual(111);
+    }
   });
 });

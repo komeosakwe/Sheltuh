@@ -699,8 +699,11 @@ export default function SeatPicker({
         text = "The seat map has just been updated. Check your seats, then press Checkout again.";
         onMapStale?.();
       } else if (err instanceof ApiError && err.status === 429 && details?.code === "client_rate_limited") {
-        // This visitor's own limit, not the event's: waiting a minute won't do.
-        text = "You’ve tried to hold seats a lot in a short time. Wait a few minutes and try again.";
+        // This visitor's own limit, not the event's: waiting a minute won't do. A free booking holds no seats, and
+        // has two such limits (all their links, or one address): the server says which, and what to do.
+        text = freeBooking
+          ? err.message
+          : "You’ve tried to hold seats a lot in a short time. Wait a few minutes and try again.";
       } else if (err instanceof ApiError && err.status === 429) {
         text = "A lot of people are checking out for this event right now. Try again in a minute.";
       } else if (err instanceof ApiError && err.fieldErrors?.buyerName) {

@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { expect, vi } from "vitest";
 import type { AppleSignIn } from "@/lib/server/apple-sign-in";
-import type { Caller } from "@/lib/server/auth";
+import { AuthUnavailableError, type Caller } from "@/lib/server/auth";
 import { AuthAdminError, type AuthAdmin } from "@/lib/server/auth-admin";
 import { ClipStorageError, type ClipStorage } from "@/lib/server/clip-storage";
 import type { Db } from "@/lib/server/db";
@@ -10,7 +10,6 @@ import type { EmailMessage } from "@/lib/server/email";
 import type { MailDomainAnswer } from "@/lib/server/mail-domain";
 import { PlacesUnavailableError, type GooglePlace, type PlaceSuggestion, type Places } from "@/lib/server/places";
 import type { AppleWalletConfig, GoogleWalletConfig } from "@/lib/server/wallet/config";
-import type { StripeMode } from "@/lib/server/stripe-keys";
 import { runHandler, type Handler } from "@/lib/server/route";
 
 export const WEBHOOK_SECRET = "whsec_test_secret";
@@ -331,7 +330,7 @@ export type FakeStripe = ReturnType<typeof createFakeStripe>;
 
 /** A signed webhook request exactly as Stripe would send it: a test-mode event unless `livemode` says otherwise. */
 export function stripeWebhookRequest(
-  event: { type: string; data: { object: unknown }; id?: string; created?: number; livemode?: boolean },
+  event: { type: string; data: { object: unknown }; id?: string; created?: number; livemode?: boolean; account?: string },
   secret = WEBHOOK_SECRET,
 ) {
   const payload = JSON.stringify({ id: "evt_test", object: "event", livemode: false, ...event });
@@ -588,8 +587,12 @@ export class TestApi {
   cronSecret: string | undefined = CRON_SECRET;
   /** The Stripe publishable key as Deps reports it; undefined to simulate it unset or of the wrong mode. */
   stripePublishableKey: string | undefined = PUBLISHABLE_KEY;
-  /** STRIPE_SECRET_KEY's mode as Deps reports it (test, as PUBLISHABLE_KEY); undefined to simulate it unknown. */
-  stripeKeyMode: StripeMode | undefined = "test";
+  /** STRIPE_SECRET_KEY's mode as Deps reports it (the same as PUBLISHABLE_KEY's). */
+  stripeKeyMode: "test" | "live" | undefined = "test";
+  /** STRIPE_CONNECT_WEBHOOK_SECRET; undefined (the default) to simulate it unset. */
+  stripeConnectWebhookSecret: string | undefined;
+  /** Whether test payments count here (false simulates Vercel's Production). */
+  testPaymentsAllowed = true;
   /** DELAYED_PAYOUTS as Deps reports it: false (today's destination charges) unless a test turns it on. */
   delayedPayouts = false;
   /** Event clips' Storage; undefined to simulate SUPABASE_CLIP_STORAGE_KEY being unset. */
@@ -629,6 +632,8 @@ export class TestApi {
   eventReminderFromHour = 0;
   /** How many times a handler marked the public event pages stale (Deps.revalidateEventPages). */
   eventPageRevalidations = 0;
+  /** Supabase Auth can't be reached: no token can be checked. */
+  authDown = false;
   private readonly callers = new Map<string, Caller>();
   /**
    * The account lookup behind verifyAccessToken, bound once: a test that
@@ -641,20 +646,28 @@ export class TestApi {
     this.accountQuery = db.query.bind(db);
   }
 
+  /** As production's getUser: a token of an account that's been deleted is refused. */
+  private async callerOf(token: string): Promise<Caller | null> {
+    const caller = this.callers.get(token);
+    if (!caller) return null;
+    const found = await this.accountQuery(`select 1 from auth.users where id = $1`, [caller.userId]);
+    return found.length > 0 ? caller : null;
+  }
+
   get deps(): Deps {
     return {
       db: this.db,
-      // As production's getUser: a token of an account that's been deleted is refused.
-      verifyAccessToken: async (token) => {
-        const caller = this.callers.get(token);
-        if (!caller) return null;
-        const found = await this.accountQuery(`select 1 from auth.users where id = $1`, [caller.userId]);
-        return found.length > 0 ? caller : null;
+      verifyAccessToken: async (token) => (this.authDown ? null : this.callerOf(token)),
+      checkAccessToken: async (token) => {
+        if (this.authDown) throw new AuthUnavailableError();
+        return this.callerOf(token);
       },
       stripe: () => this.stripe as unknown as Stripe,
       stripeWebhookSecret: () => WEBHOOK_SECRET,
+      stripeConnectWebhookSecret: () => this.stripeConnectWebhookSecret,
       stripePublishableKey: () => this.stripePublishableKey,
       stripeKeyMode: () => this.stripeKeyMode,
+      testPaymentsAllowed: () => this.testPaymentsAllowed,
       siteUrl: () => SITE_URL,
       sendEmail: this.sendEmail,
       defer: (task) => {

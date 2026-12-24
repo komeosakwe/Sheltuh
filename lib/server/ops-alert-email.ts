@@ -8,7 +8,6 @@ import {
   adminBox,
   adminButtons,
   adminFooter,
-  adminHeader,
   adminIntro,
   adminPage,
   adminPath,
@@ -28,15 +27,11 @@ import { emailWeekdayTime } from "./ticket-email";
  * address, the order id (the confirmation page's credential) or the payment
  * intent: the admin API (GET /api/admin/payment-exceptions) has the rest.
  *
- * Both alerts are Figma's admin template ("Payment problem", "Checkout
- * surge"; lib/server/email-admin-kit.ts), like the admin review emails: the
- * banner, a status line, the heading (the kind and the order's reference, or
- * the event), the urgent line as the lead, the details as rows, what to do in
- * the cream box, then the buttons and where it is in Admin. The plain text
- * says the same, in the same order. Our alerts are about one payment
- * exception, not a run of failed checkouts: the frame's counts ("3 payments
- * failed in the last 15 minutes", errors, buyers affected) aren't data we
- * have, so the rows are the exception's own.
+ * Both alerts use the admin emails' layout (lib/server/email-admin-kit.ts):
+ * the banner, a status line, the heading (the kind and the order's reference,
+ * or the event), the urgent line as the lead, the details as rows, what to do,
+ * then the buttons and where it is in Admin. The plain text says the same, in
+ * the same order.
  */
 export interface OpsAlert {
   kind: PaymentExceptionKind;
@@ -57,7 +52,11 @@ const TITLES: Record<PaymentExceptionKind, string> = {
   amount_mismatch: "Payment amount mismatch",
   transfer_failed: "Organiser payout failed",
   transfer_reversal_required: "Transfer to reverse",
+  payment_dispute: "Payment disputed",
 };
+
+/** Said wherever a `manual_refund_required` exception is to be resolved (settledByPerson, ./handlers/orders.ts). */
+const RESOLVING_ENDS_REFUNDS = "Resolving it ends automatic refunds of this payment: any refund after that is yours to make in Stripe.";
 
 const ACTIONS: Record<PaymentExceptionKind, string> = {
   refund_not_completed:
@@ -67,8 +66,11 @@ const ACTIONS: Record<PaymentExceptionKind, string> = {
     "The order stays paid and its tickets stay valid. Decide whether to refund the rest in the Stripe " +
     "dashboard (that voids the order), then resolve the exception with a note.",
   manual_refund_required:
-    "The automatic refund couldn't be requested. Refund the payment in the Stripe dashboard, " +
-    "then resolve the exception with a note.",
+    "The automatic refund couldn't be made: it couldn't be requested, Stripe refused it, or it hadn't gone through " +
+    "after a day. Check the payment in the Stripe dashboard and refund it there if it hasn't been. Refund it only in " +
+    "the Stripe dashboard, never by bank transfer or cash: Sheltüh can't see those. Then resolve the exception with a " +
+    "note. " +
+    RESOLVING_ENDS_REFUNDS,
   amount_mismatch:
     "Stripe charged a different amount or currency from the order's total, so no tickets were issued, the " +
     "order was marked failed and the payment is being refunded in full automatically (transfer reversed and " +
@@ -91,13 +93,55 @@ const ACTIONS: Record<PaymentExceptionKind, string> = {
     "have been made (a request whose answer was lost): the payout is held and nothing was cancelled. Cancel it in " +
     "the admin transfers list: the app asks Stripe first, and if Stripe has the transfer it is recorded as sent and " +
     "this exception becomes a reversal to do; if Stripe has none the payout is cancelled and this exception resolves.",
+  payment_dispute:
+    "A buyer's bank disputed this payment. Answer it in the Stripe dashboard (Payments, Disputes) by its date. The order " +
+    "isn't changed. It resolves itself if it's won; if it's lost, settle it with the organiser, then resolve it with a note.",
 };
+
+/**
+ * `manual_refund_required` exceptions about a paid order whose event never
+ * arrived and that wasn't settled (UnsettledReason, ./handlers/orders.ts):
+ * the refund is a person's decision here, so they read differently.
+ */
+const UNSETTLED: Record<string, { title: string; action: string }> = {
+  event_ended: {
+    title: "Paid order found after its event ended",
+    action:
+      "Stripe has this payment but its webhook event never settled the order, and the event is over: no tickets were issued " +
+      "and nothing was refunded. If the buyer didn't get in, refund the payment in full in the Stripe dashboard (the order is " +
+      "then marked refunded by itself). Refund it only in the Stripe dashboard. Then resolve the exception with a note. " +
+      RESOLVING_ENDS_REFUNDS,
+  },
+  payment_disputed: {
+    title: "Disputed payment with no tickets issued",
+    action:
+      "Stripe has this payment but its webhook event never settled the order, and the buyer's bank has disputed it: no tickets " +
+      "were issued. Don't refund it: accept the dispute in the Stripe dashboard (Payments, Disputes), which returns the money. " +
+      "If it's closed in our favour instead, the buyer has paid and has no tickets: resend the payment event (Developers, " +
+      "Webhooks) to issue them, or refund the payment there. Then resolve the exception with a note. " +
+      RESOLVING_ENDS_REFUNDS,
+  },
+  payment_unchecked: {
+    title: "Paid order that couldn't be checked",
+    action:
+      "Stripe says this order's checkout was completed, but its webhook event never settled the order and the payment " +
+      "couldn't be checked or settled without it: no tickets were issued. Look the payment up in the Stripe dashboard. If it " +
+      "stands, resend its event (Developers, Webhooks); if not, refund the rest there. Refund it only in the Stripe dashboard, " +
+      "never by bank transfer or cash: Sheltüh can't see those, and the order may still settle by itself, which closes this " +
+      "exception. Otherwise resolve it with a note. " +
+      RESOLVING_ENDS_REFUNDS,
+  },
+};
+
+const unsettled = (alert: OpsAlert) =>
+  alert.kind === "manual_refund_required" && alert.details.reason ? UNSETTLED[alert.details.reason] : undefined;
 
 const URGENT: Partial<Record<PaymentExceptionKind, string>> = {
   refund_not_completed: "URGENT: the order was voided (its tickets are void) but the refund didn't complete.",
   amount_mismatch: "URGENT: a payment didn't match its order. Check it, and its automatic refund, in Stripe.",
   transfer_reversal_required:
     "URGENT: an organiser holds money they shouldn't (a refunded order, or a cancelled payout that was sent anyway). Reverse the transfer in the Stripe dashboard.",
+  payment_dispute: "URGENT: a payment is disputed. It's lost unless it's answered in Stripe by its date.",
 };
 
 function dollars(cents: number): string {
@@ -110,7 +154,7 @@ function dollars(cents: number): string {
  * zero-decimal amount isn't divided by 100. A code Intl can't format: the
  * raw minor units.
  */
-function minorUnits(amount: number, currency: string): string {
+export function minorUnits(amount: number, currency: string): string {
   const code = currency.toUpperCase();
   try {
     const digits = new Intl.NumberFormat("en-AU", { style: "currency", currency: code }).resolvedOptions().maximumFractionDigits ?? 2;
@@ -190,7 +234,7 @@ interface OpsEmail {
   siteUrl: string;
 }
 
-/** The admin template (Figma "Payment problem" 579:12404 / 579:12547 and "Checkout surge" 579:12453). */
+/** The admin emails' layout (lib/server/email-admin-kit.ts), with a banner. The headings name an order or an event, so they are live type. */
 function renderOpsEmail(e: OpsEmail): { text: string; html: string } {
   const text = [
     e.title,
@@ -216,14 +260,13 @@ function renderOpsEmail(e: OpsEmail): { text: string; html: string } {
     preheader: e.preheader,
     siteUrl: e.siteUrl,
     blocks: [
-      adminHeader(),
       adminBanner(e.banner.text, e.banner.tone),
-      adminIntro({ dot: e.dot, status: e.status, heading: e.heading, ...(e.lead ? { lead: e.lead } : {}) }),
-      adminRows(e.rows),
-      adminBox(e.box.title, e.box.lines),
+      { before: 32, html: adminIntro({ dot: e.dot, status: e.status, heading: e.heading, ...(e.lead ? { lead: e.lead } : {}) }) },
+      { before: 32, html: adminRows(e.rows) },
+      { before: 32, html: adminBox(e.box.title, e.box.lines) },
       adminButtons(e.buttons),
-      adminPath(e.path),
-      adminFooter(REASON),
+      { before: 14, html: adminPath(e.path) },
+      { before: 48, html: adminFooter(REASON) },
     ],
   });
   return { text, html };
@@ -235,7 +278,7 @@ function sentenceCase(line: string): string {
 }
 
 export function buildOpsAlertEmail(to: string, alert: OpsAlert, siteUrl: string): EmailMessage {
-  const title = TITLES[alert.kind];
+  const title = unsettled(alert)?.title ?? TITLES[alert.kind];
   const subject = subjectLine(
     `${alert.urgent ? "URGENT: " : ""}Sheltüh payment exception: ${title}${alert.reference ? ` ${alert.reference}` : ""}`,
   );
@@ -257,7 +300,7 @@ export function buildOpsAlertEmail(to: string, alert: OpsAlert, siteUrl: string)
     heading: alert.reference ? `${title}: order ${alert.reference}.` : `${title}.`,
     ...(urgent ? { lead: sentenceCase(urgent.replace(/^URGENT: /, "")) } : {}),
     rows,
-    box: { title: "What to do", lines: [ACTIONS[alert.kind], `Open exceptions: GET ${api} (admin sign-in).`] },
+    box: { title: "What to do", lines: [unsettled(alert)?.action ?? ACTIONS[alert.kind], `Open exceptions: GET ${api} (admin sign-in).`] },
     buttons: [
       { label: "Open payouts", href: `${siteUrl}/admin/payouts`, kind: "primary" },
       { label: "Open in Stripe", href: stripeLink(eventId), kind: "secondary" },
@@ -320,4 +363,45 @@ export function buildCheckoutSurgeAlertEmail(to: string, alert: CheckoutSurgeAle
     siteUrl,
   });
   return { to, subject, text, html, inlineImages: [ticketWordmarkImage()] };
+}
+
+/**
+ * A one-off alert about the payment set-up or a payment, with no payment
+ * exception behind it (lib/server/ops-notice.ts). As thin as the others:
+ * short order references, amounts and Stripe's own ids; never a buyer.
+ */
+export interface OpsNotice {
+  /** A fixed title: also the log line and the Sentry issue. */
+  title: string;
+  /** One sentence under the heading. */
+  lead: string;
+  /** "Label: value" lines. */
+  facts: string[];
+  /** What to do, a line each. */
+  todo: string[];
+  stripeEventId?: string;
+  raisedAt: Date;
+}
+
+export function buildOpsNoticeEmail(to: string, notice: OpsNotice, siteUrl: string): EmailMessage {
+  const eventId = stripeEventId(notice.stripeEventId);
+  const { text, html } = renderOpsEmail({
+    title: notice.title,
+    preheader: notice.lead,
+    banner: { text: "Ops alert · Payments", tone: "orange" },
+    dot: "orange",
+    status: "Payments · Needs a look",
+    heading: `${notice.title}.`,
+    lead: notice.lead,
+    rows: [
+      ...rowsOf(notice.facts),
+      ...(eventId ? [{ label: "Stripe event", value: eventId, mono: true }] : []),
+      { label: "Raised", value: emailWeekdayTime(notice.raisedAt), mono: true },
+    ],
+    box: { title: "What to do", lines: notice.todo },
+    buttons: [{ label: "Open in Stripe", href: stripeLink(eventId), kind: "primary" }],
+    path: "Admin → Payouts",
+    siteUrl,
+  });
+  return { to, subject: subjectLine(`Sheltüh ops alert: ${notice.title}`), text, html, inlineImages: [ticketWordmarkImage()] };
 }

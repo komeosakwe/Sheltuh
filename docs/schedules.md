@@ -40,13 +40,14 @@ becomes a Sentry issue after two in a row (docs/DEPLOYMENT.md, "Error tracking
 
 ### The email queue every 5 minutes: what it costs and why it's safe
 
-- **Cheap when idle.** A run with nothing to send is three small queueing
-  statements (welcomes, reminders, ticket transfer expiries; each skips at
-  once if another run holds its advisory lock), one "anything due?" probe
+- **Cheap when idle.** A run with nothing to send is five small queueing
+  statements (welcomes, reminders and ticket transfer expiries, which skip at
+  once if another run holds their advisory lock, and two for hosts' sale
+  emails), one "anything due?" probe
   (`anyEmailJobDue`: two `exists` checks on the outbox's partial indexes
   `email_outbox_due_idx` and `email_outbox_leased_idx`), one upsert of the
   run record and the Trending refresh. It no longer tries a lease for each of
-  the drain's twelve phases when nothing is due. 288 runs a day.
+  the drain's thirteen phases when nothing is due. 288 runs a day.
 - **Safe to overlap.** Jobs are leased one at a time with `for update skip
   locked` and a 2-minute lease, so two runs (or a run and a send straight
   after a request) never send the same job at once. Delivery is
@@ -60,14 +61,15 @@ becomes a Sentry issue after two in a row (docs/DEPLOYMENT.md, "Error tracking
 - **Throughput.** Each run sends at most 100 jobs, of which reminders and
   organisers' messages share 60 (`BULK_SHARE_OF_DRAIN`): up to about 720
   bulk emails an hour (in practice fewer: a run stops claiming after 30
-  seconds, one SMTP send at a time). The daily caps (reminders 800, organiser
-  messages 600) and the mailbox's own sending limit (docs/supabase-setup.md)
+  seconds, one SMTP send at a time). Hosts' sale emails go last, at most 20 a
+  run. The daily caps (reminders 800, organiser messages 600, hosts' sale
+  emails 200) and the mailbox's own sending limit (docs/supabase-setup.md)
   still apply.
 - **Overdue alert.** When a run had something to send, it then counts what is
   still overdue: a ticket, waitlist, follower, review, onboarding or alert
   email due more than 15 minutes ago (or whose lease ran out that long ago),
-  or a reminder or organiser message due more than 2 hours ago (a big
-  event's burst takes several runs by design). Anything found is reported as
+  or a reminder, organiser message or host's sale email due more than 2 hours
+  ago (a big event's burst takes several runs by design). Anything found is reported as
   one Sentry issue, "Email queue overdue", with the counts and the oldest
   wait. `GET /api/admin/emails/health` shows the same detail per kind.
 

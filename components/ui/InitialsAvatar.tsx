@@ -33,7 +33,8 @@ const SIZES = {
  * `size="field"`: the photo beside its controls on /account (72px).
  * `shape="logo"`: an organiser's initials in place of their logo, in the
  * logo's own rounded square (OrganiserLogo), so the two swap without a change
- * of shape.
+ * of shape. `shape="square"`: the same rounded square for a member, where the
+ * app draws one (Who's going's faces and list, owner 21 Dec 2026).
  */
 export default function InitialsAvatar({
   name,
@@ -47,13 +48,13 @@ export default function InitialsAvatar({
   /** The row's place in its list, to vary the fill. */
   index?: number;
   size?: keyof typeof SIZES;
-  shape?: "circle" | "logo";
+  shape?: "circle" | "logo" | "square";
 }) {
   const fill = you ? "bg-signal text-signal-foreground" : FILLS[Math.abs(index) % FILLS.length];
   return (
     <span
       aria-hidden="true"
-      className={`flex shrink-0 items-center justify-center overflow-hidden ${shape === "logo" ? "rounded-dot" : "rounded-full"} font-semibold tracking-wide ${SIZES[size]} ${fill}`}
+      className={`flex shrink-0 items-center justify-center overflow-hidden ${shape === "circle" ? "rounded-full" : "rounded-dot"} font-semibold tracking-wide ${SIZES[size]} ${fill}`}
     >
       {initialsFor(name)}
     </span>

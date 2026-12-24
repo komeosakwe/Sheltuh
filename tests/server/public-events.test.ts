@@ -8,10 +8,12 @@ import {
   listPublicEvents,
   PUBLIC_EVENT_CACHE_CONTROL,
   PUBLIC_EVENTS_CACHE_CONTROL,
+  SEARCH_RATE_LIMIT,
 } from "@/lib/server/handlers/public-events";
 import { getPublicOrganiserProfile } from "@/lib/server/handlers/public-organisers";
-import { TestApi } from "./helpers/api";
-import { approvedOrganiser, draftEvent, publishedEvent, setUpPayouts, signUpAdmin, withoutHostCard } from "./helpers/fixtures";
+import { clientKey } from "@/lib/server/client-key";
+import { TestApi, WEBHOOK_SECRET } from "./helpers/api";
+import { approvedOrganiser, draftEvent, publishedEvent, removeOrganiserLogo, setUpPayouts, signUpAdmin, withoutHostCard } from "./helpers/fixtures";
 import { goingMember, member, suspend } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
@@ -55,6 +57,8 @@ describe("public event visibility", () => {
 
   it("exposes only public fields — no status, moderation log or rejection details", async () => {
     const live = await publishedEvent(api, organiser, admin);
+    // Its organiser has no logo (one from before they were required): the fields are as they were.
+    await removeOrganiserLogo(api, live.organiserId);
     const res = await api.call(getPublicEventBySlug, { params: { slug: live.slug } });
     expect(Object.keys(res.body).sort()).toEqual(
       [
@@ -87,9 +91,17 @@ describe("public event visibility", () => {
         // The Organiser card (this route only, approved organiser only): the fixture's organiser has a website and a bio, no socials.
         "organiserWebsiteUrl",
         "organiserBio",
+        // Who's Going's switch: always sent (cards leave their going row out when it's off); never the lock.
+        "whosGoingShown",
       ].sort(),
     );
-    expect(res.body).toMatchObject({ ticketingMode: "sheltuh", externalFree: false, externalProvider: null, refundPolicy: "no_change_of_mind" });
+    expect(res.body).toMatchObject({
+      ticketingMode: "sheltuh",
+      externalFree: false,
+      externalProvider: null,
+      refundPolicy: "no_change_of_mind",
+      whosGoingShown: true,
+    });
     const list = await api.call(listPublicEvents);
     expect(list.body.items[0]).toEqual(withoutHostCard(res.body));
   });
@@ -159,6 +171,22 @@ describe("public feed filters and paging", () => {
     expect(titles(await api.call(listPublicEvents, { query: { q: "no such thing" } }))).toEqual([]);
     expect(titles(await api.call(listPublicEvents, { query: { q: "%" } }))).toEqual([]);
     expect(titles(await api.call(listPublicEvents, { query: { q: "draw_ng" } }))).toEqual([]);
+  });
+
+  it("limits one visitor's searches, not browsing or anyone else's", async () => {
+    const search = (ip: string, query: Record<string, string> = { q: "drawing" }) =>
+      api.call(listPublicEvents, { query, headers: { "x-forwarded-for": ip } });
+    await api.db.query(
+      `insert into private.client_rate_limits (client_key, bucket, window_started_at, hits) values ($1, $2, now(), $3)`,
+      [clientKey("203.0.113.7", WEBHOOK_SECRET), SEARCH_RATE_LIMIT.bucket, SEARCH_RATE_LIMIT.hits - 1],
+    );
+    expect((await search("203.0.113.7")).status).toBe(200);
+    const refused = await search("203.0.113.7");
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("60");
+    expect(refused.headers.get("cache-control")).toBe("private, no-store");
+    expect((await search("203.0.113.7", {})).status).toBe(200);
+    expect((await search("198.51.100.20")).status).toBe(200);
   });
 
   it("filters by category, price and start date", async () => {
@@ -516,8 +544,9 @@ describe("goingCount on the feed (docs/architecture.md, \"Who's Going\" and \"Go
     await goingMember(api, live);
     let item = (await feed()).get("Live")!;
     expect(item).not.toHaveProperty("goingCount");
-    // Never 0 or a hidden count on the wire.
-    expect(Object.keys(item).filter((key) => /going|count/i.test(key))).toEqual([]);
+    // Never 0 or a hidden count on the wire (only Who's Going's on/off switch, which is no count).
+    expect(Object.keys(item).filter((key) => /going|count/i.test(key))).toEqual(["whosGoingShown"]);
+    expect(item.whosGoingShown).toBe(true);
 
     await goingMember(api, live);
     item = (await feed()).get("Live")!;

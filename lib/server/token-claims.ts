@@ -5,7 +5,7 @@
  * deletion").
  *
  * Only ever call it on a token Supabase Auth has just accepted
- * (`auth.getUser(token)` in lib/server/deps.ts): nothing here checks the
+ * (`auth.getUser(token)` in lib/server/auth.ts): nothing here checks the
  * signature, so on its own a payload proves nothing. Not `getClaims()`: with
  * asymmetric keys that verifies locally and wouldn't notice a deleted user.
  * Not the user's `last_sign_in_at` either: that's the whole account's (any

@@ -18,7 +18,8 @@ import { ChevronDownIcon } from "./icons";
  * phones only the ticket lines fold away behind "Show n tickets". Support
  * Sheltüh, when the buyer added some, is its own line after the tickets,
  * outside the fold (it's not a ticket, and a buyer on a phone must see it
- * before paying), and the note under the total says it's included. The
+ * before paying), and the note under the total says it's included. A promo
+ * code is named outside the fold too (the amounts already allow for it). The
  * event's refund policy follows the total.
  */
 export default function OrderPaymentSummary({ summary }: { summary: Summary }) {
@@ -103,6 +104,13 @@ export default function OrderPaymentSummary({ summary }: { summary: Summary }) {
           </div>
           <p className="shrink-0 text-sm whitespace-nowrap tabular-nums text-foreground">{formatAud(supportCents)}</p>
         </div>
+      )}
+
+      {/* Never folded either: the amounts here already allow for it. */}
+      {summary.promoCode && (
+        <p data-promo-line="" className="border-t border-surface-border pt-3 text-sm text-foreground wrap-anywhere">
+          Promo code <span className="font-mono">{summary.promoCode}</span> applied
+        </p>
       )}
 
       <div>

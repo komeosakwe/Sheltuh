@@ -25,6 +25,7 @@ import DraftsBar from "./DraftsBar";
 import GetStarted from "./GetStarted";
 import HighlightBanner from "./HighlightBanner";
 import OverviewStats, { StatCards } from "./OverviewStats";
+import ProfilePictureBanner from "./ProfilePictureBanner";
 
 /** The Events tab, showing the drafts. */
 export const DRAFTS_HREF = "/dashboard/events?filter=drafts";
@@ -96,6 +97,8 @@ function useOverview(enabled: boolean) {
  *   "No events yet" block.
  * - A new organiser also gets the get-set-up steps card under the heading (GetStarted: profile, an event, payouts),
  *   from what's on record only. The frame with events (807:11407) has no steps card, so it's for new organisers only.
+ * - Any organiser without a profile picture (their logo) is asked for one under the heading (ProfilePictureBanner):
+ *   publishing and sending events for review need it. Not drawn in the frames.
  * - Loading: grey skeleton blocks where the page will be (no spinner) and "Loading your dashboard…".
  * - Error: the heading stays, a card saying it couldn't load with Try again, and grey blocks under it.
  *
@@ -174,6 +177,8 @@ function Overview({ organiser, overview }: { organiser: OrganiserRecord; overvie
         </div>
       )}
       {welcome && <JoinedWelcome name={name} />}
+      {/* No profile picture (logo): needed for their next publish. Under the heading once the page has loaded. */}
+      {load.status !== "loading" && <ProfilePictureBanner organiser={organiser} />}
       {load.status === "error" && (
         <>
           <OverviewError reason={load.reason} onRetry={tryAgain} retrying={retrying} />

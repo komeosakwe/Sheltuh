@@ -1593,9 +1593,9 @@ describe("the platform's decline breaker (APP_DECLINE_LIMITS.platform)", () => {
 
 describe("an event of the other mode (livemode isn't the secret key's)", () => {
   it.each([
-    ["a live-mode event on a test key", "test", true],
-    ["a test-mode event on a live key", "live", false],
-  ] as const)("%s: 200, ignored (nothing fulfilled, counted or closed), logged by event id", async (_label, mode, livemode) => {
+    ["a live-mode event on a test key: 500, so Stripe sends it again", "test", true, 500],
+    ["a test-mode event on a live key: 200, ignored", "live", false, 200],
+  ] as const)("%s (nothing fulfilled, counted or closed), and no order in the log", async (_label, mode, livemode, status) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const orderId = await appOrder();
     api.stripeKeyMode = mode;
@@ -1605,14 +1605,14 @@ describe("an event of the other mode (livemode isn't the secret key's)", () => {
       return stripeWebhookRequest({ ...event, livemode });
     };
     for (let i = 0; i < APP_DECLINE_LIMITS.perOrder.declines; i++) {
-      expect((await webhook(request("payment_intent.payment_failed", `evt_mode_declined_${i}`))).status).toBe(200);
+      expect((await webhook(request("payment_intent.payment_failed", `evt_mode_declined_${i}`))).status).toBe(status);
     }
-    expect((await webhook(request("payment_intent.succeeded", "evt_mode_paid"))).status).toBe(200);
+    expect((await webhook(request("payment_intent.succeeded", "evt_mode_paid"))).status).toBe(status);
     expect(await orderRow(orderId)).toMatchObject({ status: "pending", tickets: 0 });
     expect(await declineCounters()).toEqual([]);
     expect(api.stripe.paymentIntents.cancel).not.toHaveBeenCalled();
     const warned = warn.mock.calls.flat().map(String).join("\n");
-    expect(warned).toContain(`Stripe evt_mode_paid: a ${livemode ? "live" : "test"}-mode payment_intent.succeeded event, but STRIPE_SECRET_KEY is a ${mode} key: ignored.`);
+    if (status === 200) expect(warned).toContain("Stripe evt_mode_paid: a test-mode payment_intent.succeeded event was ignored: only live payments count here.");
     expect(warned).not.toContain(orderId);
   });
 

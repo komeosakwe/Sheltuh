@@ -26,7 +26,7 @@ import { goingMember, member, suspend, type Member } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
 // Member privacy, following members and Been to: docs/architecture.md;
-// supabase/migrations/20261223000000_member_social.sql.
+// supabase/migrations/20261229000400_member_social.sql.
 
 let api: TestApi;
 let reset: () => Promise<void>;

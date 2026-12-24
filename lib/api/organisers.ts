@@ -1,7 +1,7 @@
 import type { EventCategory } from "@/lib/types";
 import { fetchCsv } from "./analytics";
 import { ApiError, apiFetch, isApiConfigured, type GetToken } from "./client";
-import type { OrganiserPayouts, OrganiserRecord, OrganiserTagsInput, PayoutAccount, PublicOrganiserProfile } from "./types";
+import type { OrganiserPayouts, OrganiserRecord, OrganiserTagsInput, PayoutAccount, PublicOrganiserProfile, SaleEmailsSetting } from "./types";
 
 /**
  * Social handles, as the organiser types them: a leading '@' and surrounding
@@ -231,4 +231,19 @@ export function downloadPayoutStatement(year: number, getToken: GetToken): Promi
 export async function getPayoutAccount(getToken: GetToken): Promise<PayoutAccount> {
   const token = await getToken();
   return apiFetch<PayoutAccount>("/organisers/me/payout-account", { token });
+}
+
+/**
+ * Whether the signed-in organiser is emailed when tickets to their events
+ * sell. `available: false`: not offered yet. ApiError 403 (not approved).
+ */
+export async function getSaleEmails(getToken: GetToken): Promise<SaleEmailsSetting> {
+  const token = await getToken();
+  return apiFetch<SaleEmailsSetting>("/organisers/me/sale-emails", { token });
+}
+
+/** Turns those emails on or off, straight away. ApiError 403 (not approved), 429 (30 changes an hour), 503 (not available yet). */
+export async function setSaleEmails(enabled: boolean, getToken: GetToken): Promise<SaleEmailsSetting> {
+  const token = await getToken();
+  return apiFetch<SaleEmailsSetting>("/organisers/me/sale-emails", { method: "PUT", body: { enabled }, token });
 }

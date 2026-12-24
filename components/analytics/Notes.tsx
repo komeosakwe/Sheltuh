@@ -1,5 +1,6 @@
 import { Panel } from "@/components/ui/Section";
-import { formatDay, formatDayLong } from "@/lib/analytics-format";
+import { formatAudExact, formatCount, formatDay, formatDayLong } from "@/lib/analytics-format";
+import type { EventAnalytics } from "@/lib/api/types";
 
 /** "How we count" (§5.16): also the explainer whenever there's no data. */
 export function AnalyticsPrivacyNote() {
@@ -14,15 +15,15 @@ export function AnalyticsPrivacyNote() {
   );
 }
 
-/** Layout reserve for later stages (§5.17). No fake chart, no placeholder numbers. */
-export function LaterStagesNote() {
+/** Under the money whenever an order in the period was partly refunded: the figures allow for it, Payouts' don't. */
+export function PartialRefundsNote({ refunds }: { refunds: EventAnalytics["partialRefunds"] }) {
+  if (!refunds || refunds.orders === 0) return null;
   return (
-    <section className="border-t border-surface-border pt-5">
-      <p className="eyebrow text-muted">Coming later</p>
-      <p className="mt-2 max-w-2xl text-sm text-muted">
-        Which suburbs your attendees come from. It&rsquo;ll appear here when it&rsquo;s ready.
-      </p>
-    </section>
+    <p className="mb-2 max-w-2xl text-sm text-foreground">
+      Includes {formatCount(refunds.orders)} partly refunded {refunds.orders === 1 ? "order" : "orders"} (
+      {formatAudExact(refunds.refundedCents)} returned to buyers). We share refunds between gross and fees, so net is an
+      estimate. Partial refunds aren&rsquo;t taken off on Payouts or in its yearly statement.
+    </p>
   );
 }
 

@@ -797,7 +797,7 @@ to organisers: verify the request comes from that address, then run the one
 call below with their address. The same person can be a buyer on some
 orders and, on others, the holder of a ticket someone sent them ("Ticket
 transfers" below), so `private.withdraw_buyer_details` does both, in one
-transaction (`20261222000200_account_deletion.sql`): it clears the name and
+transaction (`20261229000200_account_deletion.sql`): it clears the name and
 the notice stamp on every order bought with the address that has them (the
 Orders view then shows "—", as for an order made before the feature), then
 stamps every ticket they accepted with it (the order keeps the entry as "1
@@ -1289,6 +1289,84 @@ string only as `DATABASE_URL`: if it's passed as an argument, the script
 refuses it without printing it, and you should reset the database password,
 because the string may now be in your shell history.
 
+### Event photo sizes (migration, deploy, backfill)
+
+Every event photo is now also stored as WebP copies 320, 640, 1280 and
+1920 px wide, and cards, the feed, the event page and the app download the
+copy their box needs instead of the photo as stored (`docs/architecture.md`,
+"Event photo sizes"). Uploads make the copies themselves. Photos uploaded
+before then need the one-off backfill below; until a photo has its copies,
+the photo as stored is served in their place, so nothing breaks in the
+meantime and the order of the backfill and the deploy doesn't matter.
+
+1. **Apply the migrations before deploying the app**:
+   `supabase/migrations/20261221000300_event_image_sizes.sql` (SQL editor,
+   run as one query, or `npx supabase db push`). It only adds the table
+   `private.event_image_sizes` (RLS on, no grants); nothing existing
+   changes. Check it, which should return `1`:
+
+   ```sql
+   select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'private' and c.relname = 'event_image_sizes' and c.relrowsecurity;
+   ```
+
+   Then apply `supabase/migrations/20261221000400_admin_event_image_version.sql`
+   (it recreates `private.admin_put_event_image` so that an admin replacing
+   a photo always moves its version on by at least a second; nothing else
+   changes). Check it, which should return `1`:
+
+   ```sql
+   select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'private' and p.proname = 'admin_put_event_image'
+      and p.prosrc like '%i.updated_at + interval ''1 second''%';
+   ```
+
+   (`scripts/check-applied-migrations.sql` has a row for each too.) The app
+   before this never reads the table and calls the function the same way, so
+   applying both early is safe; the new app needs the table (every photo
+   read joins it).
+2. **Deploy the app.**
+3. **Backfill the copies.** Same connection setup as the metadata backfill
+   above (steps 1 to 3 of "Event photos stored before re-encoding": the
+   Session pooler URI as `DATABASE_URL` and the downloaded CA certificate
+   as `DATABASE_CA_CERT`, in a checkout of `main` that includes
+   `scripts/backfill-event-image-sizes.ts`). If you still have to run the
+   metadata backfill, run that first: it replaces photos, and copies made
+   before it would be redone anyway.
+
+   Dry run (the default: reads each photo without copies, makes its copies
+   in memory, changes nothing):
+
+   ```sh
+   npx tsx scripts/backfill-event-image-sizes.ts
+   ```
+
+   One line per photo without all its copies (the first 8 characters of
+   the event's id, its status, the stored size, and each copy's size), then
+   a summary. **FAILED** photos didn't decode (or a copy came out over
+   2 MB); animated photos are left without copies on purpose (a copy would
+   keep only the first frame). Both keep being served as stored; replacing
+   one through the admin event editor makes its copies. Then:
+
+   ```sh
+   npx tsx scripts/backfill-event-image-sizes.ts --apply
+   ```
+
+   Each photo's copies are saved in their own transaction, only if the
+   photo is still the one read (a photo replaced meanwhile is `skipped`:
+   run `--apply` again). The photos themselves, their versions and the
+   events' versions are never changed, so no URL changes and no admin's
+   open editor goes stale. Copies take over from the photo within about an
+   hour of being added (the stand-in's CDN and browser window). Run the
+   dry run again to check: `Would add copies: 0` (failed and animated
+   photos aside). Running it again any time is harmless. Exit codes: 0 done,
+   1 a photo failed (or the run stopped), 2 a setting is missing or wrong.
+4. Clear the variables, as for the metadata backfill.
+
+Storage: the copies add roughly 300 to 450 KB per photo (about as much
+again as the photo). Supabase's Database size page shows it under the
+`private.event_image_sizes` table.
+
 ### Free-ticket and email outbox retention (daily job)
 
 Guest free orders that were never confirmed are deleted a week after their
@@ -1304,6 +1382,33 @@ resolution; open ones are never deleted), by
 ```sql
 select cron.schedule('purge-operational-data', '37 3 * * *', $$select private.purge_operational_data()$$);
 ```
+
+Card checkouts nobody paid are kept, but their name and email are cleared
+after 30 days, by the app's checkout sweep (nothing to schedule; needs
+`20261226000100_unpaid_order_details.sql`). An order still pending because
+Stripe couldn't find its live checkout keeps them until a person has looked:
+
+```sql
+select o.id, o.created_at, o.stripe_checkout_session_id
+from private.checkout_expiry_checks c join public.orders o on o.id = c.order_id
+where c.last_outcome = 'missing' and c.next_check_at is null and o.status = 'pending'
+  and o.buyer_email is not null and not starts_with(o.stripe_checkout_session_id, 'cs_test_')
+order by o.created_at;
+```
+
+Search each `cs_…` or `pi_…` in Stripe, in the account the site uses now and
+any it used before. Only if none of them has a payment for it, clear that one
+order's details, by its id:
+
+```sql
+update public.orders set buyer_email = null, buyer_email_key = null, buyer_name = null, details_notice_at = null
+where id = '<order id>' and status = 'pending' and stripe_payment_intent_id is null;
+```
+
+> **Draft wording for the privacy page, not published.** Once the migration
+> is applied, "How long we keep it" could say: "If you start buying a ticket
+> and don't pay, we remove your name and email from that order after about
+> 30 days." The period is the owner's to confirm (`UNPAID_DETAILS`).
 
 It's safe to run by hand and returns how many rows it deleted.
 `scripts/check-applied-migrations.sql` reports it in `missing_cron_job`
@@ -1670,7 +1775,11 @@ behaviours aren't covered by the automated tests):
      `checkout.session.async_payment_failed`, `checkout.session.expired`,
      `payment_intent.succeeded`, `payment_intent.canceled`,
      `payment_intent.payment_failed`, `refund.updated`, `refund.failed`, `charge.refunded`,
-     `charge.refund.updated`
+     `charge.refund.updated`, `charge.dispute.created`,
+     `charge.dispute.closed`
+   - The two `charge.dispute.*` events email `OPS_ALERT_EMAIL` when a buyer's
+     bank disputes a payment, with the date to answer by. Set that variable
+     first: without it a dispute is only logged.
    - The three `payment_intent.*` events are for the native app's
      checkouts (Stripe's card field and Apple Pay / Google Pay in the app's
      own screen; `architecture.md`, "App checkout"):
@@ -1691,6 +1800,15 @@ behaviours aren't covered by the automated tests):
      first Pay. It must be the same mode as the server's secret key; the
      server's own key, sent with each order, is the one payments use.
    - Its signing secret (`whsec_…`) → `STRIPE_WEBHOOK_SECRET`
+   - A second endpoint for hosts' accounts: the same URL, listening to
+     **Connected accounts** (not "Your account"), event `account.updated`
+     only. Its own signing secret → `STRIPE_CONNECT_WEBHOOK_SECRET`. It
+     keeps a host's payout status right when Stripe verifies or pauses
+     their account; without it the status is refreshed only when the host
+     opens Payouts. Set the variable and redeploy before adding the
+     endpoint, or its first deliveries are 400s (Stripe sends them again).
+     Listen to connected accounts only here: an event of your own account
+     arriving at this one is refused with a 500 and an email.
 
    For local testing: `stripe listen --forward-to localhost:3000/api/stripe/webhook`
    prints a temporary signing secret to use instead.
@@ -1750,7 +1868,9 @@ behaviours aren't covered by the automated tests):
      checklist", items 11–13.
 6. Repeat steps 2–5 in live mode when you're ready to take real money.
    Live mode uses different keys and a different webhook secret, and the
-   publishable key changes with the secret key.
+   publishable key changes with the secret key. Then delete the test-mode
+   webhook endpoint, or point it only at a site with its own database:
+   previews usually share the live one.
 
 **`charge.refunded` is required in both test and live mode.** Test-mode and
 live-mode endpoints are configured separately, so check the event list on
@@ -1765,14 +1885,16 @@ recorded in `private.payment_exceptions` and listed by
 ones): a refund Stripe reports `failed`, `canceled` or `requires_action`
 (`urgent` when its order was already voided: the buyer has neither tickets
 nor their money), a partial refund, an automatic refund the app couldn't
-request, or a payment whose amount or currency wasn't the order's
+request, a card dispute (`payment_dispute`: always `urgent`; it resolves
+itself if it's won), or a payment whose amount or currency wasn't the order's
 (`amount_mismatch`, below: always `urgent`; its payment is refunded
 automatically as it opens). Details include the order's total and its
 Support Sheltüh amount (`supportCents`), for splitting a refund. Each new one emails an ops alert to `OPS_ALERT_EMAIL` (at most 20 a
 day; unset: logged only). Nothing is restored or refunded again because of
 an exception: refund again in the Stripe dashboard if needed, then close it
 with `POST /api/admin/payment-exceptions/{exceptionId}/resolve {"note": "…"}`.
-A refund that later succeeds closes its exception by itself.
+Resolving a `manual_refund_required` one ends automatic refunds of that
+payment: any refund after that is yours to make in Stripe. A refund that later succeeds closes its exception by itself.
 
 **Refunding a paid order.** (Orders paid for delayed payouts are different: no transfer exists until the event has been over for 2 days, so "reverse transfer" and "refund application fee" are not available before that; see "Delayed payouts" below.) Refund it from the Stripe dashboard (Payments →
 the payment → Refund). **Only a full refund voids an order's tickets in the
@@ -1877,8 +1999,8 @@ exception). A refund made before the order's payment webhook was processed
 (only if that webhook failed and is waiting for Stripe's retry) is held
 until the payment arrives and judged by the same rule: in full, the order
 becomes `refunded` with no tickets ever issued; in part, the tickets are
-issued and the exception opened, exactly as if it had come after. Disputes aren't handled automatically
-(docs/architecture.md, "Refunds made in Stripe"). Partly refunded orders:
+issued and the exception opened, exactly as if it had come after. Disputes are emailed to you, never
+handled automatically (docs/architecture.md, "Payment checks and alerts"). Partly refunded orders:
 
 ```sql
 select id, total_cents, application_fee_cents, support_cents, amount_refunded_cents, created_at
@@ -2009,7 +2131,17 @@ Never pay by hand first and cancel afterwards: a transfer the job had already st
 
 The same applies to a **dispute** lost after the transfer: the platform bears the loss (these accounts' losses are the platform's), so reverse the transfer if you want the organiser to bear it, by the same steps. The transfer's row stays `sent` in the app either way. From the API, a reversal is `stripe.transfers.createReversal(transferId, {amount})`, but there is no button in the app for it: it is a deliberate owner action.
 
-**5. Before the transfer.** A refund of a delayed order that has not been transferred yet (whether made in the dashboard or by the app) simply comes out of the platform's balance; the app cancels the transfer (a full refund) or holds it (a partial one, until you decide: `release` it in the queue if the organiser should still be paid, `cancel` it if not). Don't tick "reverse transfer" or "refund application fee": there is nothing to reverse.
+**5. Before the transfer.** A refund of a delayed order that has not been transferred yet (whether made in the dashboard or by the app) simply comes out of the platform's balance; Don't tick "reverse transfer" or "refund application fee": there is nothing to reverse. What happens to the organiser's share:
+
+- **Full refund:** no transfer is made (one already waiting in the queue is cancelled; if its outcome is unknown, see 3b).
+- **Partial refund: the app never pays the organiser for that order**, however small the refund, so you pay what's still theirs by hand. `release` and `retry` don't work once anything has been refunded (409 `transfer_not_payable`), and no amount is suggested: work it out with the organiser. The `partial_refund` exception is your reminder, so leave it open until this is done:
+  1. Wait until the payout would have been due (2 days after the event ends), then look for the order in the queue (`/admin/payouts`).
+     - **It's there, held** (refunded after the job first picked it up): `cancel` it. The app asks Stripe first. If it finds the transfer was made after all, the row becomes **sent**: the organiser has been paid, so don't pay again, and go to step 4 instead.
+     - **It isn't there** (refunded before the job picked it up): there's nothing to cancel, and the job won't add it.
+  2. Pay the organiser's part as in "Paying one organiser by hand" above, steps 2 and 3, using the amount you worked out.
+  3. Resolve the exception with a note of the amount and the transfer.
+
+  The app doesn't record a payment made by hand. For an order that was never in the queue, the organiser's Payouts page keeps showing its whole share as waiting, and `owedToOrganisersCents` keeps counting it. After a `cancel`, neither shows it.
 
 **6. What the organiser's bank sees.** Stripe pays an organiser's bank on their own payout schedule after a transfer lands, usually 1 to 3 business days; the dashboard copy says so.
 

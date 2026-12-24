@@ -1,5 +1,5 @@
 import type { TrendingSignal } from "./home-sections";
-import { GOING_COUNT_MIN } from "./event-labels";
+import { GOING_COUNT_MIN, type CardState } from "./event-labels";
 import { getSampleGoing } from "./sample-going";
 import type { SheltuhEvent } from "./types";
 
@@ -51,7 +51,7 @@ export interface CardGoing {
  * server's thresholded trending count. Below GOING_COUNT_MIN, nothing.
  */
 export function cardGoing(event: SheltuhEvent, mode: "demo" | "live", signal?: TrendingSignal): CardGoing | null {
-  if (event.ticketingMode === "external") return null;
+  if (event.ticketingMode === "external" || event.whosGoingShown === false) return null;
   const going =
     mode === "demo"
       ? { count: demoGoing(event.id).count, sample: true }
@@ -59,6 +59,16 @@ export function cardGoing(event: SheltuhEvent, mode: "demo" | "live", signal?: T
         ? { count: signal.count, sample: false }
         : null;
   return going && going.count >= GOING_COUNT_MIN ? going : null;
+}
+
+/**
+ * Whether a card has its going row: with a count (cardGoing), or "Who’s going?" while people could still be
+ * going. Never once it's over, for an event ticketed elsewhere (no Who's Going), or when the host has
+ * switched Who's Going off (`whosGoingShown: false`).
+ */
+export function cardHasGoingRow(event: SheltuhEvent, state: CardState, going: CardGoing | null): boolean {
+  if (event.whosGoingShown === false) return false;
+  return going !== null || (state !== "ended" && state !== "external");
 }
 
 /** The This weekend card's going strip and the event page's Who's going? card show at most this many faces. */

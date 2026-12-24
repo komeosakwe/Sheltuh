@@ -39,7 +39,7 @@ import { createTestDb } from "./helpers/test-db";
 
 // Profile covers, interests and links, and event reports: docs/architecture.md,
 // "Covers, links and interests", "Event reports";
-// supabase/migrations/20261223000100_profile_extras_event_reports.sql.
+// supabase/migrations/20261229000500_profile_extras_event_reports.sql.
 
 let api: TestApi;
 /** Set on a real Postgres (TEST_DATABASE_URL): the races that need two connections. */

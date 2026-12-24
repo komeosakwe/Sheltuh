@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { withArrayTypes } from "./postgres-arrays";
 
 /**
  * The only database surface handlers use: parameterised SQL in, plain rows
@@ -13,6 +14,7 @@ import postgres from "postgres";
  * re-encoding the string as a JSON string literal.
  */
 export interface Db {
+  /** One statement a call. Never a bare `begin`, which nothing here stops: the next call may use another connection. */
   query<T = Record<string, unknown>>(text: string, params?: unknown[], options?: QueryOptions): Promise<T[]>;
 }
 
@@ -121,6 +123,8 @@ export function connectPostgres(
 export const POOL_MAX = 5;
 /** A query still running after this is cancelled, so a request fails fast instead of hanging to the platform's limit. */
 export const QUERY_TIMEOUT_MS = 20_000;
+/** How long a cancelled query has to stop before its connection is closed on it, so its request ends even if the cancel never arrived. */
+export const CANCEL_GRACE_SECONDS = 5;
 
 /**
  * At most `max` of the given tasks run at once; the rest wait their turn, in order.
@@ -130,29 +134,79 @@ export function concurrencyLimit(max: number) {
   let active = 0;
   const waiting: (() => void)[] = [];
   return async function run<T>(task: () => Promise<T>): Promise<T> {
+    // A finishing task hands its slot straight to the next in line, so nothing that arrives in between can take it too.
     if (active >= max) await new Promise<void>((resolve) => waiting.push(resolve));
-    active += 1;
+    else active += 1;
     try {
       return await task();
     } finally {
-      active -= 1;
-      waiting.shift()?.();
+      const next = waiting.shift();
+      if (next) next();
+      else active -= 1;
     }
   };
 }
 
-export function createPostgresDb(databaseUrl: string): Db {
-  const sql = connectPostgres(databaseUrl, {
-    // Supabase's transaction-mode pooler (port 6543), which serverless
-    // hosting should use, doesn't support prepared statements.
-    prepare: false,
-    max: POOL_MAX,
-    idle_timeout: 20,
-    // Fail fast (seconds) when the database can't be reached, e.g. a paused
-    // project, instead of holding the request open for postgres.js's 30s default.
-    connect_timeout: 10,
+type SqlQuery = ReturnType<postgres.Sql["unsafe"]>;
+
+/**
+ * Asks the server to cancel `query`, over a connection of its own (as
+ * Postgres requires). Best effort, and never throws: a request that can't be
+ * sent is logged by its code. postgres.js's own `cancel()` drops the promise
+ * that says so, an unhandled rejection, so this calls the function behind it
+ * (and falls back to `cancel()` should a later version not have it).
+ */
+function requestCancel(query: SqlQuery) {
+  const internals = query as unknown as { canceller?: ((query: SqlQuery) => unknown) | null };
+  // The constructor turns a throw into a rejection too.
+  new Promise((resolve) => {
+    const send = internals.canceller;
+    if (typeof send !== "function") return resolve(query.cancel());
+    internals.canceller = null;
+    resolve(send(query));
+  }).catch((err: unknown) => {
+    // The code only: the message can name the host.
+    console.warn(`Database: a cancel request couldn't be sent (${pgErrorCode(err) ?? "unknown error"}).`);
   });
-  // Never more queries in flight than connections: past that postgres.js pipelines further
+}
+
+/**
+ * The app's pool: POOL_MAX postgres.js clients of one connection each, not
+ * one client of POOL_MAX connections, so that a single connection can be
+ * retired.
+ *
+ * A cancel request names a connection, not a query, and travels separately:
+ * it can arrive once its query has finished, and would then cancel whatever
+ * that connection runs next, someone else's request. So a connection that a
+ * cancel was ever sent for runs nothing more: it's closed as soon as its
+ * query settles (or after CANCEL_GRACE_SECONDS), and only then does its slot
+ * go to a new one, so a slow spell neither shrinks the pool nor piles up
+ * connections.
+ *
+ * Behind the transaction pooler this nearly closes the gap: the pooler looks
+ * the query up by our connection, so a cancel for one that is idle or gone
+ * goes nowhere. What's left is the pooler's own: a cancel it is passing on
+ * just as it gives the server connection to someone else.
+ */
+export function createPostgresDb(databaseUrl: string): Db {
+  const connect = () =>
+    withArrayTypes(connectPostgres(databaseUrl, {
+      // Supabase's transaction-mode pooler (port 6543), which serverless
+      // hosting should use, doesn't support prepared statements.
+      prepare: false,
+      max: 1,
+      // postgres.js's own first query on a connection, for the array types: if the connection goes while it's
+      // unanswered, its rejection is caught by nobody and ends the process. They're registered here instead.
+      fetch_types: false,
+      idle_timeout: 20,
+      // Fail fast (seconds) when the database can't be reached, e.g. a paused
+      // project, instead of holding the request open for postgres.js's 30s default.
+      connect_timeout: 10,
+    }));
+  // Clients not running anything, the last used on top, so the rest can time out. The first is made now
+  // (it doesn't connect yet), so a DATABASE_URL or certificate that can't be used fails here.
+  const idle = [connect()];
+  // Never more queries in flight than connections: past that postgres.js used to pipeline further
   // queries onto busy connections, and through Supabase's transaction pooler a pipelined
   // query can stall until the platform kills the request (organiser analytics, which runs
   // a dozen queries at once, hung for 300s in production, 31 Oct 2026, with the database idle).
@@ -162,8 +216,18 @@ export function createPostgresDb(databaseUrl: string): Db {
       const { signal } = options;
       return limit(async () => {
         signal?.throwIfAborted();
+        const sql = idle.pop() ?? connect();
         const pending = sql.unsafe(text, params as postgres.ParameterOrJSON<never>[]);
-        const cancel = () => void pending.cancel();
+        let retired = false;
+        let grace: ReturnType<typeof setTimeout> | undefined;
+        const close = () => void sql.end({ timeout: 0 }).catch(() => {});
+        const cancel = () => {
+          if (retired) return;
+          retired = true;
+          // The backstop, set first: a query that hasn't stopped by then is closed on, and rejects.
+          grace = setTimeout(close, CANCEL_GRACE_SECONDS * 1000);
+          requestCancel(pending);
+        };
         const timer = setTimeout(cancel, QUERY_TIMEOUT_MS);
         signal?.addEventListener("abort", cancel, { once: true });
         try {
@@ -172,6 +236,12 @@ export function createPostgresDb(databaseUrl: string): Db {
         } finally {
           clearTimeout(timer);
           signal?.removeEventListener("abort", cancel);
+          clearTimeout(grace);
+          // Closed now, not after the grace: it may be half open still, beside its replacement. (One still
+          // connecting, TCP or TLS, is out of reach: postgres.js gives it up to connect_timeout, 10 s, to connect,
+          // and one that does then stays, unused, for up to idle_timeout, 20 s.)
+          if (retired) close();
+          else idle.push(sql);
         }
       });
     },

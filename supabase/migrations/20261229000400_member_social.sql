@@ -34,7 +34,7 @@
 --         profile: both end every follow and request between them but keep a
 --         recent decline, withdrawn (triggers user_blocks_end_follows and
 --         profiles_end_follows). private.purge_social_data (redefined from
---         20261221000000_event_interest.sql, same signature, so its schedule
+--         20261229000000_event_interest.sql, same signature, so its schedule
 --         is unaffected) deletes withdrawn declines after the 30 days.
 --   * private.follow_member, private.unfollow_member,
 --     private.answer_follow_request and private.decline_follow_requests (every
@@ -724,7 +724,7 @@ $$;
 -- Retention
 -- ---------------------------------------------------------------------------
 
--- As in 20261221000000_event_interest.sql, plus withdrawn declines of follow
+-- As in 20261229000000_event_interest.sql, plus withdrawn declines of follow
 -- requests, 30 days after the decline.
 create or replace function private.purge_social_data(
   out event_attendees_deleted integer, out rate_limits_deleted integer,
