@@ -304,7 +304,7 @@ export default function WhosGoing() {
       ref={landOnFragment}
       id="whos-going"
       tabIndex={-1}
-      // A ring when a link lands here (View attendees, a #whos-going link), whatever the pointer did before.
+      // A ring when a link lands here (I'm going, a #whos-going link), whatever the pointer did before.
       className="rounded-card focus:outline-2 focus:outline-offset-4 focus:outline-foreground"
       data-wg-expanded={expanded ? "" : undefined}
       aria-busy={state.status === "loading" ? true : undefined}

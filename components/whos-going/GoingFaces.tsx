@@ -29,7 +29,6 @@ export default function GoingFaces({
   youName,
   getToken,
   max = FACES_MAX,
-  look = "panel",
 }: {
   attendees: GoingAttendee[];
   /** The viewer's display name when they're going. */
@@ -38,16 +37,10 @@ export default function GoingFaces({
   getToken?: GetToken;
   /** At most this many faces, the viewer's own included (facesShown). */
   max?: number;
-  /**
-   * `panel`: the panel's 32px squares on the page. `row`: the event page's Who's going row (the owner's event
-   * mock), the panel's 32px squares ringed in the row's cream, overlapping by 4px.
-   */
-  look?: "panel" | "row";
 }) {
   const others = attendees.slice(0, Math.max(0, youName !== undefined ? max - 1 : max));
   if (others.length === 0 && youName === undefined) return null;
-  const row = look === "row";
-  const ring = row ? "rounded-dot ring-2 ring-hover" : "rounded-dot ring-2 ring-background";
+  const ring = "rounded-dot ring-2 ring-background";
   const focusRing = "focus-visible:outline-foreground";
   return (
     <span data-going-faces="" className="flex shrink-0">
