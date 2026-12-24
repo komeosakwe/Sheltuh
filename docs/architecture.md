@@ -5401,8 +5401,8 @@ approval). Each is sent at most once per account, ever.
   retried, not logged as an error). An organiser's welcome is skipped if the
   organiser was rejected meanwhile, and picks its variant from the status then
   (approved before the welcome went out: the approved wording only); the next
-  steps are skipped unless the organiser is still approved. The recipient is
-  always the account's own address from Supabase Auth, never the organiser's
+  steps ("Before you publish") are skipped unless the organiser is still
+  approved, and once they've published an event. The recipient is always the account's own address from Supabase Auth, never the organiser's
   public `contact_email`. Logs carry the job id only. After a response that
   queued one (apply, invite accept, admin approval, organiser link join) the
   app drains due `onboarding` jobs (`sendOnboardingEmailsSoon`); the next steps
