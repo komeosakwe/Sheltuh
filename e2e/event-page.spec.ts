@@ -141,11 +141,12 @@ test.describe("external event: count-only going at 375×812", () => {
     await expect(section).toContainText("12 going");
     const link = section.getByRole("link", { name: "I’m going" });
     await expect(link).toHaveAttribute("href", "/login?next=%2Fevents%2Fthornbury-dub-session");
-    // After the About section, before Location.
+    // Before the About section, as on events we ticket (owner, 24 Dec 2026).
     const order = await page.evaluate(() =>
       ["about-title", "external-going-title"].map((id) => document.getElementById(id)?.getBoundingClientRect().top ?? -1),
     );
-    expect(order[0]).toBeLessThan(order[1]);
+    expect(Math.min(...order)).toBeGreaterThanOrEqual(0);
+    expect(order[1]).toBeLessThan(order[0]);
     await noSidewaysScroll(page);
     if (process.env.EXTGOING_SHOTS) await section.screenshot({ path: `${process.env.EXTGOING_SHOTS}/signed-out-count.png` });
   });
@@ -341,19 +342,24 @@ for (const vp of [
   });
 }
 
-// Who's going's row: below lg it comes after the facts, so an event with a going count keeps Save and Share above the
+// Who's Going: below lg the section comes after the facts and before the tickets (owner, 24 Dec 2026; the row by the
+// ticket panel is lg's), so an event with a going count keeps Save and Share above the
 // bar too (UX review, PR 4); they're on the photo, before the title (owner, 27 Nov 2026: Option A).
 test.describe("Save and Share on the first screen with a going count, at 390×844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("laneway-projections-after-dark with 42 going: Save and Share still end above the buy bar, the row under the facts", async ({ page }) => {
+  test("laneway-projections-after-dark with 42 going: Save and Share still end above the buy bar, Who's Going between the facts and the tickets", async ({ page }) => {
     await mockApi(page);
     await page.route(/\/api\/events\/[^/]+\/going$/, (route) => route.fulfill({ json: { count: 42, countHidden: false, closed: false } }));
     await page.goto("/events/laneway-projections-after-dark");
-    // Named "Who’s going:" and its visible first line (the count).
-    const row = page.getByRole("region", { name: "Who’s going: 42 going" });
+    const row = page.getByRole("region", { name: "Who's going" });
     await expect(row).toBeVisible({ timeout: 30_000 });
     await expect(row).toContainText("42 going");
+    // Signed out, no names are sent: the event's own three squares, never invented people.
+    await expect(row.locator("[data-going-filler] > *").first()).toBeVisible();
+    await expect(row.locator("[data-going-face]")).toHaveCount(0);
+    // The same count once, not twice: the row by the ticket panel is for wide screens.
+    await expect(page.locator("[data-whos-going-card]")).toBeHidden();
     const bar = await page.locator("[data-buy-bar]").boundingBox();
     if (!bar) throw new Error("no buy bar");
     const actions = page.locator("[data-event-actions]");
@@ -375,9 +381,11 @@ test.describe("Save and Share on the first screen with a going count, at 390×84
     expect(actionsBox.y + actionsBox.height).toBeLessThanOrEqual(h1Box.y);
     expect(factsBox.y).toBeGreaterThanOrEqual(organiserBox.y + organiserBox.height);
     expect(rowBox.y).toBeGreaterThanOrEqual(factsBox.y + factsBox.height);
-    // Just the faces and the count (owner, 24 Dec 2026): one 48px row with nothing to press.
-    expect(Math.round(rowBox.height)).toBe(48);
-    await expect(row.getByRole("link")).toHaveCount(0);
+    const ticketsBox = await page.locator("#tickets").boundingBox();
+    if (!ticketsBox) throw new Error("no tickets");
+    expect(ticketsBox.y).toBeGreaterThanOrEqual(rowBox.y + rowBox.height);
+    // Its button is the rules' Secondary M: 48px.
+    expect((await row.getByRole("link", { name: "Sign in to see who’s going" }).boundingBox())?.height).toBe(48);
     await noSidewaysScroll(page);
   });
 });
@@ -931,7 +939,7 @@ for (const vp of [
   test.describe(`location section at ${vp.width}px`, () => {
     test.use({ viewport: vp });
 
-    test("after About and Who's Going, with the venue, a decorative map loaded on approach, and Google and Apple Maps links", async ({ page }) => {
+    test("after About, with the venue, a decorative map loaded on approach, and Google and Apple Maps links", async ({ page }) => {
       await mockApi(page);
       const tiles: string[] = [];
       await page.route("https://server.arcgisonline.com/**", (route) => {
@@ -949,14 +957,16 @@ for (const vp of [
       const address = `${event.venueName}, ${event.venueAddress}`;
       const href = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`;
 
-      // The owner's order (30 Oct 2026): About, Who's Going, then Location (the live API sends no Good to know details),
+      // The owner's order (24 Dec 2026): Who's Going before the tickets, then About and Location (the live API sends no Good to know details),
       // with the organiser's Before you go rows ("The essentials.") just before Location when there are any (Neon Static has).
       const headings = await page.getByRole("heading", { level: 2 }).allTextContents();
       const about = headings.indexOf("About this event");
       expect(about).toBeGreaterThanOrEqual(0);
-      expect(headings.slice(about, about + 4).map((h) => h.replace(/\u2019/g, "'"))).toEqual([
+      const going = headings.findIndex((h) => h.replace(/\u2019/g, "'") === "Who's going");
+      expect(going).toBeGreaterThanOrEqual(0);
+      expect(going).toBeLessThan(about);
+      expect(headings.slice(about, about + 3)).toEqual([
         "About this event",
-        "Who's going",
         "The essentials.",
         "Location",
       ]);
