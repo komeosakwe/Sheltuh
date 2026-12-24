@@ -204,6 +204,9 @@ export function WhatHappensNext({ lines }: { lines: string[] }) {
 /**
  * The frames' segmented control (UI / Segmented control · 1125: 1px black, radius 8, 8 inside; the chosen option
  * black with white text, radius 4): a radio group, so arrow keys move between its options.
+ *
+ * The chosen look comes from `value`, not from CSS `:has(:checked)`: a browser without `:has()` (Firefox before 121,
+ * so ESR 115) drew no option as chosen and a disabled one as clickable. The focus ring is the radio's `peer`.
  */
 export function Segmented<V extends string>({
   name,
@@ -215,8 +218,9 @@ export function Segmented<V extends string>({
 }: {
   name: string;
   legend: string;
+  /** The chosen option; null shows none chosen (the caller says why, as Booking fee does when tickets differ). */
   value: V | null;
-  /** A `disabled` option is drawn but can't be chosen (no setting behind it yet). */
+  /** A `disabled` option is drawn dimmed but can't be chosen (no setting behind it yet: the caller says when it's coming). */
   options: { value: V; label: string; disabled?: boolean }[];
   onChange: (value: V) => void;
   describedBy?: string;
@@ -225,23 +229,34 @@ export function Segmented<V extends string>({
     <fieldset aria-describedby={describedBy} className="min-w-0">
       <legend className="sr-only">{legend}</legend>
       <div className="inline-flex max-w-full flex-wrap rounded-control border border-foreground bg-background p-2">
-        {options.map((option) => (
-          <label
-            key={option.value}
-            className="inline-flex cursor-pointer items-center pointer-coarse:min-h-11 has-disabled:cursor-not-allowed rounded-[4px] px-6 py-2 text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground has-checked:bg-foreground has-checked:text-background has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground"
-          >
-            <input
-              type="radio"
-              name={name}
-              value={option.value}
-              checked={value === option.value}
-              disabled={option.disabled}
-              onChange={() => onChange(option.value)}
-              className="sr-only"
-            />
-            {option.label}
-          </label>
-        ))}
+        {options.map((option) => {
+          const chosen = value === option.value;
+          return (
+            <label
+              key={option.value}
+              data-segment={option.value}
+              data-chosen={chosen ? "" : undefined}
+              className={`inline-flex ${option.disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+            >
+              <input
+                type="radio"
+                name={name}
+                value={option.value}
+                checked={chosen}
+                disabled={option.disabled}
+                onChange={() => onChange(option.value)}
+                className="peer sr-only"
+              />
+              <span
+                className={`inline-flex items-center rounded-[4px] px-6 py-2 text-sm leading-[1.3] font-medium tracking-[-0.0075em] pointer-coarse:min-h-11 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-foreground ${
+                  chosen ? "bg-foreground text-background" : option.disabled ? "text-muted" : "text-foreground hover:bg-hover"
+                }`}
+              >
+                {option.label}
+              </span>
+            </label>
+          );
+        })}
       </div>
     </fieldset>
   );

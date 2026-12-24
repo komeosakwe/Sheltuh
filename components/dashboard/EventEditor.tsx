@@ -98,6 +98,8 @@ import {
 } from "@/components/dashboard/editor/manage/ManageParts";
 import {
   bookingFeeChoice,
+  bookingFeeControlValue,
+  DEFAULT_FEE_POLICY,
   capacity,
   capacityLine,
   duplicateEventInput,
@@ -240,7 +242,7 @@ import { EVENTS_HREF, eventQrHref } from "@/lib/organiser-nav";
 import { sellsPaidTicketsOnSheltuh, type TicketingMode } from "@/lib/ticketing";
 import { placeName, placeQuery, sameStreetLine } from "@/lib/place";
 import { localToUtcIso, PLATFORM_TIME_ZONE, zoneShortLabel } from "@/lib/time-zones";
-import { EVENT_CATEGORIES, type Coordinates } from "@/lib/types";
+import { EVENT_CATEGORIES, type Coordinates, type FeePolicy } from "@/lib/types";
 import { CARD_TITLE, FORM_HINT, FORM_INPUT, FORM_LABEL, TEXT_LINK } from "@/components/dashboard/editor/form-styles";
 
 /** A card's title when it's a child's legend (seating, refunds, where tickets are sold): the same as EditorCard's h3. */
@@ -408,13 +410,13 @@ function adminClipRoutes(reason: string): ClipRoutes<AdminEventRecord> {
   };
 }
 
-function newTicketType(): TicketTypeInput {
+/** A new ticket type, with the event's Booking fee choice (who pays it on this ticket once it has a price). */
+function newTicketType(feePolicy: FeePolicy): TicketTypeInput {
   return {
     id: crypto.randomUUID(),
     name: "",
     priceCents: 0,
-    // Organiser absorbs by default, so buyers see the ticket price as is; one select to change.
-    feePolicy: "organiser-absorbs",
+    feePolicy,
     quantityAvailable: 20,
   };
 }
@@ -664,8 +666,19 @@ export default function EventEditor(props: Props) {
   // A Google pick that was an address, not a venue, left the venue name empty: say so under it until they type.
   const [venueNameHint, setVenueNameHint] = useState(false);
   const [ticketTypes, setTicketTypes] = useState<TicketTypeInput[]>(
-    initial?.ticketTypes && initial.ticketTypes.length > 0 ? initial.ticketTypes : [newTicketType()],
+    initial?.ticketTypes && initial.ticketTypes.length > 0 ? initial.ticketTypes : [newTicketType(DEFAULT_FEE_POLICY)],
   );
+  // The organiser's Booking fee choice, kept apart from the tickets so it holds while every ticket is free (or there are
+  // none): new tickets take it, and it's the one shown until a paid ticket says otherwise. The organiser absorbs it to start
+  // (owner's decision, over the frames' "Buyer pays").
+  const [feePolicyChoice, setFeePolicyChoice] = useState<FeePolicy>(
+    () => bookingFeeControlValue(initial?.ticketTypes ?? [], DEFAULT_FEE_POLICY) ?? DEFAULT_FEE_POLICY,
+  );
+  /** The Booking fee setting: this policy on every ticket type, and on those added after. */
+  function chooseFeePolicy(policy: FeePolicy) {
+    setFeePolicyChoice(policy);
+    setTicketTypes((prev) => prev.map((ticket) => ({ ...ticket, feePolicy: policy })));
+  }
 
   const [ticketingMode, setTicketingMode] = useState<TicketingMode>(initial?.ticketingMode ?? "sheltuh");
   const [externalTicketUrl, setExternalTicketUrl] = useState(initial?.externalTicketUrl ?? "");
@@ -1083,6 +1096,8 @@ export default function EventEditor(props: Props) {
 
   function updateTicket(index: number, patch: Partial<TicketTypeInput>) {
     setTicketTypes((prev) => prev.map((t, i) => (i === index ? { ...t, ...patch } : t)));
+    // A ticket's own "Who pays the booking fee?" is the latest choice too: tickets added next take it.
+    if (patch.feePolicy) setFeePolicyChoice(patch.feePolicy);
     if (patch.opensAfterPrevious !== undefined) clearErrors(`ticket-${index}-lock`);
     // People per ticket moves the quantity with it (and a free group's price error is about the size).
     if (patch.admits !== undefined) clearErrors(`ticket-${index}-admits`, `ticket-${index}-qty`, `ticket-${index}-price`);
@@ -1091,7 +1106,7 @@ export default function EventEditor(props: Props) {
   /** "Add a group ticket": a "Group of 4" tier beside the others, on sale with them (it doesn't wait for the one above), price next. */
   function addGroupTicket() {
     const next = ticketTypes.length;
-    const added = groupTicketPreset(crypto.randomUUID());
+    const added = { ...groupTicketPreset(crypto.randomUUID()), feePolicy: feePolicyChoice };
     setOpenTickets((prev) => new Set(prev).add(added.id));
     setTicketTypes((prev) => [...prev, added]);
     focusControl(`ticket-${next}-price`);
@@ -2262,7 +2277,7 @@ export default function EventEditor(props: Props) {
                 onChange={(e) => {
                   const policy = e.target.value;
                   if (policy !== "buyer-pays" && policy !== "organiser-absorbs") return;
-                  setTicketTypes((prev) => prev.map((ticket) => ({ ...ticket, feePolicy: policy })));
+                  chooseFeePolicy(policy);
                 }}
                 options={[
                   { value: "buyer-pays", label: "Buyers pay" },
@@ -3553,7 +3568,7 @@ export default function EventEditor(props: Props) {
                 type="button"
                 // A ticket added after another waits for the one above to sell out by default
                 // (owner decision, Nov 2026: releases); one untick sells them side by side.
-                onClick={() => setTicketTypes((prev) => [...prev, { ...newTicketType(), opensAfterPrevious: prev.length > 0 }])}
+                onClick={() => setTicketTypes((prev) => [...prev, { ...newTicketType(feePolicyChoice), opensAfterPrevious: prev.length > 0 }])}
                 aria-describedby={errors.ticketTypes ? errorId("ticketTypes") : undefined}
                 className="btn btn-outline min-h-11 shrink-0"
               >
@@ -4221,7 +4236,9 @@ export default function EventEditor(props: Props) {
     formRef.current?.requestSubmit(saveRef.current ?? undefined);
   }
 
-  const feeValue = feeChoice === "buyer-pays" || feeChoice === "organiser-absorbs" ? feeChoice : null;
+  // Always one of the two, even with only free tickets (the organiser's choice for paid ones); none only when the paid
+  // tickets differ, which the card says.
+  const feeValue = bookingFeeControlValue(ticketTypes, feePolicyChoice);
   const ticketTypesStepCard = ticketingMode === "sheltuh" && (
     <EditorCard title="Ticket types" helper="Buyers pick from these. You can add more later.">
       {payoutsNeeded && <PayoutsNeededNotice />}
@@ -4295,7 +4312,7 @@ export default function EventEditor(props: Props) {
         // A ticket added after another waits for the one above to sell out by default
         // (owner decision, Nov 2026: releases); one untick sells them side by side.
         onClick={() => {
-          const added = newTicketType();
+          const added = newTicketType(feePolicyChoice);
           setOpenTickets((prev) => new Set(prev).add(added.id));
           setTicketTypes((prev) => [...prev, { ...added, opensAfterPrevious: prev.length > 0 }]);
         }}
@@ -4333,9 +4350,14 @@ export default function EventEditor(props: Props) {
           { value: "buyer-pays", label: "Buyer pays" },
           { value: "organiser-absorbs", label: "I absorb it" },
         ]}
-        onChange={(policy) => setTicketTypes((prev) => prev.map((ticket) => ({ ...ticket, feePolicy: policy })))}
-        describedBy="booking-fee-helper"
+        onChange={chooseFeePolicy}
+        describedBy={feeValue ? "booking-fee-helper" : "booking-fee-helper booking-fee-mixed"}
       />
+      {!feeValue && (
+        <p id="booking-fee-mixed" className={FORM_HINT}>
+          Your ticket types differ. Choose one to use it for them all.
+        </p>
+      )}
       {firstPaid && (
         <p className={FORM_HINT}>
           Buyers see one all-inclusive price: {buyerPrice(firstPaid.priceCents, firstPaid.feePolicy)} for {firstPaid.name.trim()}.
@@ -4409,8 +4431,12 @@ export default function EventEditor(props: Props) {
           { value: "link", label: "Link only", disabled: true },
         ]}
         onChange={() => undefined}
-        describedBy="findable-hint-text"
+        describedBy="findable-soon findable-hint-text"
       />
+      {/* Link only has no setting behind it yet: said beside it, so the dimmed option doesn't read as broken. */}
+      <p id="findable-soon" className={FORM_HINT}>
+        Link only is coming soon.
+      </p>
       <p id="findable-hint-text" className={FORM_HINT}>
         Public events show on Discover and Nearby, and we email your{" "}
         {typeof props.followerCount === "number" ? `${props.followerCount.toLocaleString("en-AU")} ` : ""}followers when it goes live.
