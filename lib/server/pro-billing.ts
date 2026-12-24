@@ -24,6 +24,8 @@ const PRO_PAGE = "/dashboard/pro";
 
 /** How long a checkout page stays open (Stripe takes 30 minutes to 24 hours). */
 const CHECKOUT_MINUTES = 60;
+/** How many closed pages in one minute a request looks past for one that's open. */
+const CLOSED_PAGE_TRIES = 5;
 /** A checkout page is offered again only with at least this long left. */
 const REUSE_MIN_SECONDS = 5 * 60;
 
@@ -283,28 +285,36 @@ export async function proCheckoutUrl(deps: Deps, priceId: string, organiser: Org
   const metadata = { purpose: HOST_PLAN_PURPOSE, organiserId: organiser.organiserId, priceId };
   // The same for every request in the minute, as the idempotency key is: Stripe refuses a key with other details.
   const minute = Math.floor(Date.now() / 60_000);
-  const made = await askStripe("make a host's checkout", () =>
-    deps.stripe().checkout.sessions.create(
-      {
-        mode: "subscription",
-        customer,
-        // As checkPrice found it: never shown or charged in another currency.
-        currency: "aud",
-        line_items: [{ price: priceId, quantity: 1 }],
-        // Cards (and the wallets that hold them): paid or not at once.
-        payment_method_types: ["card"],
-        success_url: `${deps.siteUrl()}${PRO_PAGE}?checkout=done`,
-        cancel_url: `${deps.siteUrl()}${PRO_PAGE}?checkout=cancelled`,
-        expires_at: (minute + CHECKOUT_MINUTES) * 60,
-        metadata,
-        subscription_data: { metadata },
-        ...SESSION_PAYMENT_OPTIONS,
-      },
-      { idempotencyKey: `pro-checkout-${customer}-${priceId}-${minute}`, ...STRIPE_SESSION_REQUEST },
-    ),
-  );
-  if (!made.url) throw billingUnavailable(502);
-  return made.url;
+  let idempotencyKey = `pro-checkout-${customer}-${priceId}-${minute}`;
+  for (let i = 0; i < CLOSED_PAGE_TRIES; i += 1) {
+    const { id } = await askStripe("make a host's checkout", () =>
+      deps.stripe().checkout.sessions.create(
+        {
+          mode: "subscription",
+          customer,
+          // As checkPrice found it: never shown or charged in another currency.
+          currency: "aud",
+          line_items: [{ price: priceId, quantity: 1 }],
+          // Cards (and the wallets that hold them): paid or not at once.
+          payment_method_types: ["card"],
+          success_url: `${deps.siteUrl()}${PRO_PAGE}?checkout=done`,
+          cancel_url: `${deps.siteUrl()}${PRO_PAGE}?checkout=cancelled`,
+          expires_at: (minute + CHECKOUT_MINUTES) * 60,
+          metadata,
+          subscription_data: { metadata },
+          ...SESSION_PAYMENT_OPTIONS,
+        },
+        { idempotencyKey, ...STRIPE_SESSION_REQUEST },
+      ),
+    );
+    // A key used before gets the first answer word for word, "open" included, even when that page has been closed since.
+    const page = await askStripe("read a host's checkout", () => deps.stripe().checkout.sessions.retrieve(id, {}, STRIPE_SESSION_REQUEST));
+    if (page.status === "open" && page.url) return page.url;
+    if (page.status === "complete") await refuseASecond(customer);
+    // The next key follows from the closed page, so two requests at once still get one page.
+    idempotencyKey = `pro-checkout-${customer}-after-${id}`;
+  }
+  throw billingUnavailable(502);
 }
 
 /** 409: they have one going, by Stripe's word just now, paid up or not. */

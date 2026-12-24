@@ -225,14 +225,24 @@ describe("free access from an admin", () => {
 const now = () => Math.floor(Date.now() / 1000);
 const checkout = (token = host.token) => api.call(startProCheckout, { token, method: "POST" });
 
-/** Billing on, with Stripe's hosted pages. */
+/** Checkout pages that were closed in Stripe. */
+const closedPages = new Set<string>();
+
+/** Billing on, with Stripe's hosted pages. As Stripe: a key used before gets its first answer again, as it was then. */
 function sellPro() {
   api.proBilling = { priceId: PRICE };
-  let made = 0;
-  api.stripe.checkout.sessions.create.mockImplementation(async (params: Record<string, unknown>) => {
-    made += 1;
-    return { id: `cs_pro_${made}`, object: "checkout.session", mode: params.mode, url: `https://checkout.stripe.test/${made}` };
+  closedPages.clear();
+  const urlOf = (id: string) => `https://checkout.stripe.test/${id.replace(/^cs_(pro_)?/, "")}`;
+  const answers = new Map<string, { id: string }>();
+  api.stripe.checkout.sessions.create.mockImplementation(async (params: Record<string, unknown>, options: { idempotencyKey: string }) => {
+    const id = `cs_pro_${answers.size + 1}`;
+    const answer = answers.get(options.idempotencyKey) ?? { id, object: "checkout.session", mode: params.mode, status: "open", url: urlOf(id) };
+    answers.set(options.idempotencyKey, answer);
+    return answer;
   });
+  api.stripe.checkout.sessions.retrieve.mockImplementation(async (id: string) =>
+    closedPages.has(id) ? { id, status: "expired", url: null } : { id, status: "open", url: urlOf(id) },
+  );
 }
 
 /** The host's customer, made by opening the checkout. */
@@ -327,6 +337,22 @@ describe("subscribing", () => {
     const [first, second] = api.stripe.checkout.sessions.create.mock.calls;
     expect(first[0]).toMatchObject({ currency: "aud", expires_at: Date.parse("2027-02-01T04:00:00Z") / 1000 });
     expect(second).toEqual(first);
+  });
+
+  it("a page closed and asked for again within the minute is a new one, not the closed one", async () => {
+    sellPro();
+    vi.useFakeTimers({ now: Date.parse("2027-02-01T03:00:05Z"), toFake: ["Date"] });
+    try {
+      const url = async () => (await checkout()).body.url;
+      expect(await url()).toBe("https://checkout.stripe.test/1");
+      expect(await url()).toBe("https://checkout.stripe.test/1");
+      closedPages.add("cs_pro_1");
+      expect(await Promise.all([url(), url()])).toEqual(["https://checkout.stripe.test/2", "https://checkout.stripe.test/2"]);
+      closedPages.add("cs_pro_2");
+      expect(await url()).toBe("https://checkout.stripe.test/3");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("free access and suspension close the pages that were open", async () => {
