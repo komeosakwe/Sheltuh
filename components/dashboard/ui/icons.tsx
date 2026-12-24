@@ -144,6 +144,14 @@ export const FeeIcon = icon(
   </>,
   "FeeIcon",
 );
+/** Promo codes: a price tag. */
+export const TagIcon = icon(
+  <>
+    <path d="M12.5 3.5H20.5V11.5L11.5 20.5 3.5 12.5Z" />
+    <circle cx="16" cy="8" r="1.25" />
+  </>,
+  "TagIcon",
+);
 export const RefundIcon = icon(
   <>
     <path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5" />
