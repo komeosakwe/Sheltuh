@@ -20,7 +20,7 @@ import { HttpError, okPrivate, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
 import type { Handler } from "../route";
 import type { TicketingMode } from "../types";
-import { ORGANISER_GROSS, organiserPeriod, viewsTrackedSince } from "./analytics";
+import { BOOKING_FEES, ORGANISER_GROSS, organiserPeriod, viewsTrackedSince } from "./analytics";
 import { requireApprovedOrganiser } from "./organiser-guard";
 
 /**
@@ -150,11 +150,11 @@ const iso = (v: string | Date) => new Date(v).toISOString();
 
 /**
  * Lifetime gross and booking fees per event (ORGANISER_GROSS and
- * application_fee_cents over every `paid` order, as analytics sums them), for
+ * BOOKING_FEES over every `paid` order, as analytics sums them), for
  * the given events of the organiser's: one grouped read
  * (orders_event_paid_created_idx), never one per event.
  */
-export const LIFETIME_GROSS_SQL = `select o.event_id, sum(${ORGANISER_GROSS})::bigint as gross, sum(o.application_fee_cents)::bigint as fees
+export const LIFETIME_GROSS_SQL = `select o.event_id, sum(${ORGANISER_GROSS})::bigint as gross, sum(${BOOKING_FEES})::bigint as fees
        from public.orders o
       where o.event_id = any($1::uuid[]) and o.organiser_id = $2 and o.status = 'paid'
       group by o.event_id`;

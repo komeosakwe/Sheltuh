@@ -7,3 +7,6 @@
  */
 export const DELAYED_PAYOUTS_COPY =
   "We send your share about 2 days after your event ends. Stripe then pays your bank, usually in 1–3 business days.";
+
+/** Payouts and the yearly statement CSV: a partly refunded order's share is shown whole there, unlike the event reports. */
+export const PARTIAL_REFUNDS_COPY = "Partial refunds aren’t taken off these amounts.";
