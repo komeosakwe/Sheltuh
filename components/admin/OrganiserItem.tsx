@@ -7,6 +7,7 @@ import FormattedText from "@/components/ui/FormattedText";
 import { Notice } from "@/components/ui/Section";
 import {
   adminApproveOrganiser,
+  adminListOrganisers,
   adminRejectOrganiser,
   adminRemoveFeaturedVideo,
   adminRemoveOrganiserCover,
@@ -25,17 +26,15 @@ import { SOCIAL_HANDLE_FIELDS, websiteHostname } from "@/lib/organiser-profile";
 import { EVENT_CATEGORIES } from "@/lib/types";
 import AdminOrganiserCover from "./AdminOrganiserCover";
 import AdminOrganiserLogo from "./AdminOrganiserLogo";
+import { actionErrorText } from "./action-error";
 import { adminCardClass } from "./admin-ui";
 import AdminSessionExpired from "./AdminSessionExpired";
 import OrganiserEditLog from "./OrganiserEditLog";
+import OrganiserProAccess from "./OrganiserProAccess";
 import { SUSPEND_REASON_MAX } from "./SuspendOrganiserDialog";
 import { formatLoggedVideo, formatOrganiserFieldValue, ORGANISER_FIELD_LABELS } from "./organiser-fields";
 
-/** A failed action's message: the API's for a 4xx, an expired session's, otherwise `fallback`. */
-export function actionErrorText(err: unknown, fallback: string): string {
-  if (err instanceof SessionExpiredError) return "Your session has expired. Sign in again to continue.";
-  return err instanceof ApiError && err.status >= 400 && err.status < 500 ? err.message : fallback;
-}
+export { actionErrorText };
 
 /** How a no-longer-pending organiser stands: rejected at review, or suspended (taken down) by an admin. */
 export type OrganiserStanding =
@@ -67,8 +66,8 @@ export function suspendButtonId(organiserId: string) {
   return `suspend-open-${organiserId}`;
 }
 
-/** An action that changes the record in place: a removal, or whether their events are reviewed first. */
-type RecordAction = keyof typeof REMOVABLE | "eventReview";
+/** An action that changes the record in place: a removal, whether their events are reviewed first, or their log after free Pro access changed. */
+type RecordAction = keyof typeof REMOVABLE | "eventReview" | "proAccess";
 
 /**
  * One record change at a time for an organiser: each response replaces their
@@ -135,6 +134,22 @@ export default function OrganiserItem({
       setInFlight(null);
     },
   };
+
+  /** Free Pro access changed: their record is fetched again, for its log, then the list announces it. */
+  async function proAccessChanged(message: string) {
+    let record: AdminOrganiserRecord | undefined;
+    if (lock.claim("proAccess")) {
+      try {
+        const page = await adminListOrganisers({ status: item.status, q: item.contactEmail, limit: 50 }, getToken);
+        record = page.items.find((found) => found.organiserId === id);
+      } catch {
+        // The change itself is saved; the message says how to see it in the log.
+      } finally {
+        lock.release();
+      }
+    }
+    onUpdated?.(record ?? item, record ? message : `${message} Reload the page to see it in their log.`);
+  }
 
   const handle = primaryHandle(item);
   const links = profileLinks(item);
@@ -317,6 +332,17 @@ export default function OrganiserItem({
 
         {item.status === "approved" && (
           <EventReviewSwitch item={item} getToken={getToken} onUpdated={onUpdated} lock={lock} />
+        )}
+
+        {/* A suspended organiser's free access can still be ended. */}
+        {onUpdated && (item.status === "approved" || standing?.kind === "suspended") && (
+          <OrganiserProAccess
+            organiserId={id}
+            name={item.displayName}
+            canGive={item.status === "approved"}
+            getToken={getToken}
+            onChanged={(message) => void proAccessChanged(message)}
+          />
         )}
 
         </div>
