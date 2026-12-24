@@ -405,6 +405,11 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.orders') and tgname = 'orders_promo_code')
       and to_regclass('private.checkout_attempts_order_idx') is not null
       and exists (select 1 from fn where proname = 'create_promo_code')
-      and exists (select 1 from fn where proname = 'confirm_free_order' and prosrc like '%promo_code_used_up%'))
+      and exists (select 1 from fn where proname = 'confirm_free_order' and prosrc like '%promo_code_used_up%')),
+    ('20261229000000', 'host_plans',
+      to_regclass('private.host_plans') is not null
+      and to_regclass('private.host_plan_comps') is not null
+      and exists (select 1 from fn where proname = 'grant_host_plan_comp')
+      and exists (select 1 from fn where proname = 'end_host_plan_comp'))
   ) as m(version, file, applied)
  order by version;
