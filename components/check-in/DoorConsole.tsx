@@ -148,14 +148,15 @@ export default function DoorConsole({
   // A camera problem is announced politely (focus alone only reads its heading, and "No camera found" has no
   // button to land on). If the control that had focus went with the old state (Stop camera when the scanner
   // fails while live), focus goes to the problem's heading rather than the page.
-  // The scanner restarting itself after a stall is said too, and focus follows its controls the same way.
+  // The scanner restarting itself after a stall, or going on after an interruption, is said too, and focus follows
+  // its controls the same way.
   const previousCameraState = useRef(camera.state);
   const restarting = useRef(false);
   useEffect(() => {
     const before = previousCameraState.current;
     previousCameraState.current = camera.state;
     if (before === camera.state) return;
-    const restarted = restarting.current && camera.state === "live";
+    const restarted = (restarting.current || before === "stalled") && camera.state === "live";
     restarting.current = before === "live" && camera.state === "starting";
     const problem = cameraProblemAnnouncement(camera.state);
     if (!problem && !restarting.current && !restarted) return;
@@ -173,9 +174,14 @@ export default function DoorConsole({
 
   const counts = summary.summary;
   const now = useMinuteNow();
-  const fewScanned = counts !== null && now !== null && fewScannedAtDoor(counts, counts.event, now);
+  // Not while the counts can't refresh: other phones may have scanned plenty since.
+  const fewScanned =
+    counts !== null && now !== null && !summary.refreshFailed && fewScannedAtDoor(counts, counts.event, now);
+  const fewScannedSaid = useRef(false);
   useEffect(() => {
-    if (fewScanned) announcePolite(`Few tickets are checked in. ${FEW_SCANNED_MEANS}`);
+    if (!fewScanned || fewScannedSaid.current) return;
+    fewScannedSaid.current = true;
+    announcePolite(`Few tickets are checked in. ${FEW_SCANNED_MEANS}`);
   }, [announcePolite, fewScanned]);
 
   // Moves focus only where §5.A13 says: Start ↔ Stop, error headings, the Recent scans heading after an undo.

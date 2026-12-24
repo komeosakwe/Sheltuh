@@ -46,6 +46,10 @@ interface FakeTrack {
   stop: ReturnType<typeof vi.fn>;
   getCapabilities: () => object;
   applyConstraints: ReturnType<typeof vi.fn>;
+  addEventListener: EventTarget["addEventListener"];
+  removeEventListener: EventTarget["removeEventListener"];
+  /** The phone gives the camera back. */
+  unmute: () => void;
 }
 let track: FakeTrack;
 let getUserMedia: ReturnType<typeof vi.fn>;
@@ -56,7 +60,21 @@ let uuid = 0;
 let video: { readyState: number; paused: boolean; clock: number | null };
 
 function fakeStream(capabilities: object = {}) {
-  track = { readyState: "live", muted: false, stop: vi.fn(), getCapabilities: () => capabilities, applyConstraints: vi.fn(async () => undefined) };
+  const events = new EventTarget();
+  const made: FakeTrack = {
+    readyState: "live",
+    muted: false,
+    stop: vi.fn(),
+    getCapabilities: () => capabilities,
+    applyConstraints: vi.fn(async () => undefined),
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    unmute: () => {
+      made.muted = false;
+      events.dispatchEvent(new Event("unmute"));
+    },
+  };
+  track = made;
   return { getTracks: () => [track], getVideoTracks: () => [track] };
 }
 
@@ -311,7 +329,6 @@ describe("a scanner that silently stops", () => {
   /** Stops the running camera's picture one way. */
   const STOPS: [string, () => void][] = [
     ["its track ends", () => void (track.readyState = "ended")],
-    ["its track is muted (a call, another app)", () => void (track.muted = true)],
     ["the video is paused", () => void (video.paused = true)],
     ["the picture freezes", () => void (video.clock = 1)],
     ["the picture goes", () => void (video.readyState = 0)],
@@ -440,6 +457,76 @@ describe("a scanner that silently stops", () => {
     expect(looksLive()).toBe(true);
   });
 
+  describe("interrupted by the phone (a call, another app)", () => {
+    async function interrupt() {
+      await renderPage();
+      await startCamera();
+      await pass(5000);
+      track.muted = true;
+      await pass(10_000);
+    }
+
+    it("says it stopped without asking for the camera again, then goes on when the phone gives it back", async () => {
+      api.checkInTicket.mockResolvedValue(admitted);
+      await interrupt();
+      expect(looksLive()).toBe(false);
+      expect(stopped()).toHaveFocus();
+      expect(screen.getByTestId("status-announcer")).toHaveTextContent(STOPPED);
+      await show(qr("SH1:7KQM-2HXD"));
+      expect(api.checkInTicket).not.toHaveBeenCalled();
+      await pass(60_000);
+      act(() => track.unmute());
+      await advance(1000);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(looksLive()).toBe(true);
+      expect(screen.getByTestId("status-announcer")).toHaveTextContent("Camera on.");
+      await show(qr("SH1:7KQM-2HXD"));
+      expect(resultOf()).toBe("admit");
+      expect(api.checkInTicket).toHaveBeenCalledTimes(1);
+      // Watched again too.
+      track.muted = true;
+      await pass(20_000);
+      expect(looksLive()).toBe(false);
+    });
+
+    it("Resume camera starts a new one, and the old one coming back changes nothing", async () => {
+      await interrupt();
+      const old = track;
+      fireEvent.click(within(slot()).getByRole("button", { name: "Resume camera" }));
+      await advance(1000);
+      expect(old.stop).toHaveBeenCalled();
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByRole("button", { name: "Stop camera" }));
+      await advance();
+      act(() => old.unmute());
+      await advance(1000);
+      expect(looksLive()).toBe(false);
+    });
+
+    it("the page is left meanwhile: the camera is let go", async () => {
+      await interrupt();
+      visibility = "hidden";
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      expect(track.stop).toHaveBeenCalled();
+      act(() => track.unmute());
+      await advance(1000);
+      expect(looksLive()).toBe(false);
+    });
+  });
+
+  it("a restart puts the torch back on", async () => {
+    getUserMedia.mockImplementation(async () => fakeStream({ torch: true }));
+    await renderPage();
+    await startCamera();
+    fireEvent.click(screen.getByRole("button", { name: "Torch" }));
+    await advance();
+    track.readyState = "ended";
+    await pass(3000);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(track.applyConstraints).toHaveBeenCalledWith({ advanced: [{ torch: true }] });
+    expect(screen.getByRole("button", { name: "Torch" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   describe("false alarms", () => {
     async function staysLive(ms: number) {
       await pass(ms);
@@ -538,6 +625,15 @@ describe("a scanner that silently stops", () => {
       expect(getUserMedia).toHaveBeenCalledTimes(1);
       await pass(10_000);
       expect(getUserMedia).toHaveBeenCalledTimes(2);
+    });
+
+    it("a browser that reports a frame or two, then no more, while the picture still moves: goes by the clock", async () => {
+      await renderPage();
+      await startCamera();
+      await frames(2);
+      await pass(60_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(looksLive()).toBe(true);
     });
 
     it("a browser that has the callback but never calls it: goes by the clock instead", async () => {

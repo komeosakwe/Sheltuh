@@ -299,7 +299,7 @@ describe("header and counters", () => {
 });
 
 describe("few tickets checked in", () => {
-  const NOTICE = "Only 2 of 140 tickets are checked in. If people are already inside, their tickets weren’t scanned.";
+  const NOTICE = "Only 2 of 140 tickets are checked in. If more people are already inside, their tickets weren’t scanned.";
   // The fixture's event started almost two hours before NOW.
   const few = { checkedIn: 2, ticketsSold: 140 };
 
@@ -309,7 +309,7 @@ describe("few tickets checked in", () => {
     expect(screen.getByText(NOTICE)).toBeInTheDocument();
     await nextFrame();
     expect(statusAnnouncer()).toHaveTextContent(
-      "Few tickets are checked in. If people are already inside, their tickets weren’t scanned.",
+      "Few tickets are checked in. If more people are already inside, their tickets weren’t scanned.",
     );
     expect(screen.getByRole("button", { name: "Start camera" })).toBeEnabled();
     expect(input()).toBeEnabled();
@@ -322,6 +322,14 @@ describe("few tickets checked in", () => {
     expect(screen.queryByText(NOTICE)).toBeNull();
     await advance(2 * 60_000);
     expect(screen.getByText(NOTICE)).toBeInTheDocument();
+  });
+
+  it("not while the counts can't refresh: other phones may have scanned plenty", async () => {
+    api.getCheckInSummary.mockResolvedValueOnce(summary(few)).mockRejectedValue(new ApiError(0, "x"));
+    await renderPage();
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+    await advance(15_000);
+    expect(screen.queryByText(NOTICE)).toBeNull();
   });
 
   it("not once enough are checked in", async () => {

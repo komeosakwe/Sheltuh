@@ -3,6 +3,9 @@ import { DOOR_TIMING } from "./timing";
 /** What stopped: the camera's picture, or the reader working on it. */
 export type CameraStall = "picture" | "reader";
 
+/** Checks running with a new frame before their absence means a stopped picture. */
+const FRAMES_TRUSTED_AFTER = 5;
+
 interface Options {
   video: HTMLVideoElement;
   track: MediaStreamTrack | undefined;
@@ -32,25 +35,30 @@ export function watchCamera({ video, track, inView, decoding, onStall }: Options
   let lastDecode = 0;
 
   // New frames, where the browser reports them; otherwise the video's clock. Either one only counts as stopped
-  // once it has been seen to move, so a browser that never moves it can't be mistaken for a stopped camera.
+  // once it has been seen to move, so a browser that never moves it can't be mistaken for a stopped camera. Frames
+  // take over from the clock once reported in several checks running: one report alone doesn't show the browser
+  // keeps it up.
   let newFrame = false;
-  let framesReported = false;
+  let checksWithFrames = 0;
   let lastTime = video.currentTime;
   let clockMoves = false;
   const awaitFrame = () =>
     video.requestVideoFrameCallback(() => {
       newFrame = true;
-      framesReported = true;
     });
   if (typeof video.requestVideoFrameCallback === "function") awaitFrame();
 
   function moving(): boolean {
-    if (framesReported) {
-      if (!newFrame) return false;
+    const framesTrusted = checksWithFrames >= FRAMES_TRUSTED_AFTER;
+    if (newFrame) {
       newFrame = false;
+      checksWithFrames += 1;
+      lastTime = video.currentTime;
       awaitFrame();
       return true;
     }
+    if (framesTrusted) return false;
+    checksWithFrames = 0;
     if (video.currentTime === lastTime) return !clockMoves;
     lastTime = video.currentTime;
     clockMoves = true;

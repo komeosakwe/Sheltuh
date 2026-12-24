@@ -284,8 +284,9 @@ Same order as phones. The viewfinder stays 4:3 (528×396).
     bar, `text-sm text-muted`: "No tickets have been sold for this event yet."
 - **Few tickets checked in** (`lib/check-in/low-scans.ts`): a `Notice` under the counters (`mt-3`), from 30 minutes
   after the start until the end, when at least 20 tickets are sold and under 10% are checked in: "Only 2 of 140
-  tickets are checked in. If people are already inside, their tickets weren't scanned." It doesn't block the scanner.
-  Said politely once as it appears, without the numbers.
+  tickets are checked in. If more people are already inside, their tickets weren't scanned." Not while tickets are
+  being scanned (someone let in within 10 minutes) or while the counts can't refresh. It doesn't block the scanner.
+  Said politely once a visit, without the numbers.
 - **Polite announcement:** a visually hidden `aria-live="polite" aria-atomic="true"` region. It's set to "129 of
   240 checked in." only when `checkedIn` changes, debounced 1500ms, and never on page load.
 
@@ -312,7 +313,9 @@ clipping.
   (muted, paused, frozen or never started; not counted while the slot is off screen or under a result), or if one
   decode has been running for 15s. Time is counted in checks, so a slow phone whose reader blocks the page isn't
   mistaken for a stopped one. The scanner then restarts itself (Starting, then Live), at most once in two minutes;
-  if that fails, or it stops again sooner, it shows Stopped by itself.
+  if that fails, or it stops again sooner, it shows Stopped by itself. A torch that was on comes back on.
+- **Interrupted** (the phone muted the camera, as for a call): no restart, which the phone would refuse. It shows
+  Stopped by itself at once and goes Live again when the phone gives the camera back, or on Resume camera.
 - Starting ends too: 30s for the camera to answer (Didn't start), 5s for the browser's own reader to say what it
   reads (then ours is used), 45s for ours to load (Scanner failed to load).
 

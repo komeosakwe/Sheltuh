@@ -51,6 +51,8 @@ export const DOOR_TIMING = {
   readerLoadTimeoutMs: 45_000,
   /** The door says few tickets are checked in only this long after the event starts. */
   fewScannedAfterMs: 30 * 60_000,
+  /** And not while tickets are being scanned: someone let in within this long. */
+  scanningNowMs: 10 * 60_000,
 } as const;
 
 /** Vibration patterns (Android only; iOS Safari has no navigator.vibrate). */
