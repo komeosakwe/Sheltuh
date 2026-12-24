@@ -268,13 +268,28 @@ for (const size of [
       await expect(panel.getByRole("button", { name: "New code" })).toBeFocused();
       expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 
-      await panel.getByRole("button", { name: "Turn off EARLY20" }).click();
-      await expect(panel.getByRole("button", { name: "Turn on EARLY20" })).toBeVisible();
+      const onOff = panel.getByRole("switch", { name: "Promo code EARLY20" });
+      await expect(onOff).toBeChecked();
+      await onOff.click();
+      await expect(onOff).not.toBeChecked();
+      await expect(onOff).toBeFocused();
       await expect(panel.getByText("Checkouts already open can still be paid.", { exact: true })).toBeVisible();
       expect(sent).toEqual([
         { method: "POST", body: { code: "EARLY20", percentOff: 20, maxUses: 50 } },
         { method: "PATCH", body: { active: false } },
       ]);
+
+      // The row's menu, by keyboard: Escape closes it and not the panel around it.
+      await page.keyboard.press("Tab");
+      const more = panel.getByRole("button", { name: "More for EARLY20" });
+      await expect(more).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(panel.getByRole("menuitem", { name: "Edit" })).toBeFocused();
+      await expect(panel.getByRole("menuitem")).toHaveText(["Edit", "Copy code", "Delete"]);
+      expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      await page.keyboard.press("Escape");
+      await expect(panel.getByRole("menu")).toHaveCount(0);
+      await expect(more).toBeFocused();
 
       await page.keyboard.press("Escape");
       await expect(panel).toBeHidden();
