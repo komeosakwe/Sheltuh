@@ -302,6 +302,67 @@ describe("TicketSelector: checkout with and without a code", () => {
   });
 });
 
+describe("TicketSelector: the checkout can't take the code just now", () => {
+  const BUSY = "This code is busy. Try again in a few minutes.";
+  it.each([
+    ["a field error", new ApiError(429, "Try later.", { promoCode: BUSY })],
+    ["a promo code error of its own", new ApiError(409, BUSY, undefined, { code: "promo_code_busy" })],
+  ])("%s: says so by the code, keeps the code and the basket, and Checkout tries it again", async (_name, error) => {
+    lookUpPromoCode.mockResolvedValue(EARLY20);
+    createCheckoutSession.mockRejectedValue(error);
+    render(<TicketSelector event={eventWith(GA)} />);
+    addTicket("General admission");
+    addTicket("General admission");
+    await applyCode();
+    typeName();
+    fireEvent.click(checkout());
+    const words = `${BUSY} Or remove the code to book at full price.`;
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(words);
+    expect(alert.closest("[data-promo-code]")).not.toBeNull();
+    const remove = screen.getByRole("button", { name: "Remove promo code EARLY20" });
+    expect(remove).toHaveAccessibleDescription(words);
+    await waitFor(() => expect(remove).toHaveFocus());
+    expect(checkout()).toHaveAccessibleDescription("Total A$41.70");
+
+    fireEvent.click(checkout());
+    await waitFor(() => expect(createCheckoutSession).toHaveBeenCalledTimes(2));
+    expect(createCheckoutSession.mock.calls[1][7]).toBe("EARLY20");
+  });
+
+  it("without the code, the same tickets go on at full price", async () => {
+    lookUpPromoCode.mockResolvedValue(EARLY20);
+    createCheckoutSession.mockRejectedValueOnce(new ApiError(429, "Try later.", { promoCode: BUSY }));
+    createCheckoutSession.mockRejectedValueOnce(new ApiError(409, "Those tickets just ran out."));
+    render(<TicketSelector event={eventWith(GA)} />);
+    addTicket("General admission");
+    addTicket("General admission");
+    await applyCode();
+    typeName();
+    fireEvent.click(checkout());
+    await screen.findByText(new RegExp(BUSY));
+    fireEvent.click(screen.getByRole("button", { name: "Remove promo code EARLY20" }));
+    expect(screen.queryByText(new RegExp(BUSY))).toBeNull();
+    expect(checkout()).toHaveAccessibleDescription("Total A$51.88");
+    fireEvent.click(checkout());
+    await waitFor(() => expect(createCheckoutSession).toHaveBeenCalledTimes(2));
+    expect(createCheckoutSession.mock.calls[1]).toHaveLength(7);
+    expect(createCheckoutSession.mock.calls[1][1]).toEqual([{ ticketTypeId: "ga", quantity: 2 }]);
+  });
+
+  it("a refusal that isn't about the code is said by Checkout, as before", async () => {
+    lookUpPromoCode.mockResolvedValue(EARLY20);
+    createCheckoutSession.mockRejectedValue(new ApiError(429, "You've started a lot of checkouts.", undefined, { code: "client_rate_limited" }));
+    render(<TicketSelector event={eventWith(GA)} />);
+    addTicket("General admission");
+    await applyCode();
+    typeName();
+    fireEvent.click(checkout());
+    const alert = await screen.findByText("You've started a lot of checkouts.");
+    expect(alert.closest("[data-promo-code]")).toBeNull();
+  });
+});
+
 describe("TicketSelector: when there's no box", () => {
   it.each([
     ["only free tickets", eventWith(ticket("free", "Free entry", 0))],

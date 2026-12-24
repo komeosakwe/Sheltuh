@@ -15,10 +15,18 @@ export const PROMO_TEXT = {
   failed: "Couldn’t check the code. Try again.",
   notApplied: "Press Apply to use this code, or clear it.",
   removed: "This code can’t be used any more, so it’s been removed. Check the new total, then try again.",
+  /** After the server's own words, when the checkout can't take the code just now. */
+  goWithout: "Or remove the code to book at full price.",
 } as const;
 
 /** "EARLY20 doesn’t cover the tickets you’ve chosen.": the code is fine, but takes nothing off this basket. */
 export const promoNotCovered = (code: string) => `${code} doesn’t cover the tickets you’ve chosen.`;
+
+/** What a checkout's refusal says about the code itself (`fieldErrors.promoCode`, or a `promo_code_…` error), if anything. */
+export function promoCodeMessage(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null;
+  return err.fieldErrors?.promoCode || (checkoutErrorCode(err)?.startsWith("promo_code_") ? err.message : null) || null;
+}
 
 export interface PromoProblem {
   text: string;
@@ -42,6 +50,12 @@ export interface PromoCodeBox {
   removed: () => void;
   /** The checkout refused the code in use: as `removed`, and the field says so. */
   refused: () => void;
+  /**
+   * The checkout can't take the code in use just now (too many unpaid
+   * checkouts hold it, say) but it may soon: it stays, with the server's
+   * words by it and the focus on Remove, the way to go on without it.
+   */
+  heldUp: (words: string) => void;
   /**
    * Checkout was pressed: true if it must stop, as a code is typed but not
    * applied (said by the field, which gets the focus), or is still being
@@ -152,6 +166,11 @@ export function usePromoCode(event: { id: string; slug: string }): PromoCodeBox 
     say(PROMO_TEXT.removed, false);
   }
 
+  function heldUp(words: string) {
+    say(words, false);
+    pendingFocus.current = "remove";
+  }
+
   function stopsCheckout(): boolean {
     if (inFlight.current) {
       inputRef.current?.focus();
@@ -165,5 +184,5 @@ export function usePromoCode(event: { id: string; slug: string }): PromoCodeBox 
     return false;
   }
 
-  return { text, problem, checking, inputRef, removeRef, change, apply, removed, refused, stopsCheckout };
+  return { text, problem, checking, inputRef, removeRef, change, apply, removed, refused, heldUp, stopsCheckout };
 }

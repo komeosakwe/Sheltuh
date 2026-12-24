@@ -9,7 +9,7 @@ import { promoNotCovered, type PromoCodeBox } from "./usePromoCode";
  * The ticket panel's promo code box, between the tickets and the order
  * summary: the field with Apply beside it (a small form of its own, so Enter
  * applies), then, once a code is in use, "EARLY20 applied" with Remove in its
- * place. Its errors describe the field and are alerts; that a code was applied
+ * place (and why, if the checkout can't take the code just now). Its errors describe the field and are alerts; that a code was applied
  * or removed is said by the panel's own status, with the new total.
  *
  * `covers`: the code takes something off the tickets chosen (or none are
@@ -64,12 +64,17 @@ export default function PromoCodeField({
             aria-disabled={busy ? true : undefined}
             // The visible word starts the name (WCAG 2.5.3).
             aria-label={`Remove promo code ${applied}`}
-            aria-describedby={covers ? undefined : noteId}
+            aria-describedby={[problem ? problemId : null, covers ? null : noteId].filter(Boolean).join(" ") || undefined}
             className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-end text-sm font-semibold text-foreground underline underline-offset-4 aria-disabled:cursor-not-allowed aria-disabled:text-muted"
           >
             Remove
           </button>
         </div>
+        {problem && (
+          <p key={problem.n} ref={problemRef} id={problemId} role="alert" className="text-sm text-danger wrap-anywhere">
+            {problem.text}
+          </p>
+        )}
         {!covers && (
           <p id={noteId} className="text-sm text-foreground wrap-anywhere">
             {promoNotCovered(applied)}

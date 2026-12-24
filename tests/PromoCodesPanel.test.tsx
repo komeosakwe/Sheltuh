@@ -261,6 +261,17 @@ describe("PromoCodesPanel: a new code", () => {
     expect(api.createPromoCode).toHaveBeenCalledTimes(1);
   });
 
+  it("says what each kind of discount can do: only 100% makes a ticket free", async () => {
+    await open([], { ticketTypes: [paid("g", "Group of 4", 8000, { admits: 4 })] });
+    expect(screen.getByLabelText("Percent off each ticket")).toHaveAccessibleDescription(
+      "A paid ticket never goes below A$1.00. Only 100% off makes it free, up to 4 per booking. A group ticket can’t be made free.",
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Dollar amount" }));
+    expect(screen.getByLabelText("Dollars off each ticket")).toHaveAccessibleDescription(
+      "A paid ticket never goes below A$1.00. Only a 100% code makes tickets free.",
+    );
+  });
+
   it("only mentions group tickets when there are some, and offers no choice of one paid ticket", async () => {
     await open([], { ticketTypes: [paid("ga", "General admission", 2400)] });
     expect(screen.queryByText(/A group ticket can’t be made free/)).toBeNull();

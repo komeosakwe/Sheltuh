@@ -12,7 +12,7 @@ import BuyerEmailField from "@/components/checkout/BuyerEmailField";
 import BuyerNameField from "@/components/checkout/BuyerNameField";
 import PromoCodeField from "@/components/checkout/PromoCodeField";
 import SupportSheltuh, { SupportSummaryLine } from "@/components/checkout/SupportSheltuh";
-import { promoNotCovered, usePromoCode } from "@/components/checkout/usePromoCode";
+import { PROMO_TEXT, promoCodeMessage, promoNotCovered, usePromoCode } from "@/components/checkout/usePromoCode";
 import WaitlistBlock from "@/components/waitlist/WaitlistBlock";
 import { checkoutErrorCode } from "@/lib/api/checkout-attempt";
 import { ApiError, isApiConfigured } from "@/lib/api/client";
@@ -462,6 +462,9 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
         // Off it comes, at full prices again: the buyer sees the new total before pressing Checkout themselves.
         setPromo(null);
         promoBox.refused();
+      } else if (promoCode && promoCodeMessage(err)) {
+        // Not refused for good: the code and the basket stay, to try again or to take the code off.
+        promoBox.heldUp(`${promoCodeMessage(err)} ${PROMO_TEXT.goWithout}`);
       } else if (err instanceof ApiError && err.fieldErrors) {
         // The email has its own field; anything else (such as too many free
         // tickets in `lineItems`) has no field to highlight, so it's said in
