@@ -26,6 +26,7 @@ import StatGrid from "./StatGrid";
 import { previousLabelFor } from "./TimeSeriesChart";
 import { useAnalyticsRange } from "./useAnalyticsRange";
 import { LoadingState } from "@/components/ui/ProgressLoader";
+import CompareEventsLink, { CompareEventsNote } from "./pro/CompareEventsLink";
 
 const PATH = "/dashboard/analytics";
 
@@ -177,6 +178,7 @@ export function eventsMatching<T extends { title: string }>(events: T[], search:
 
 function OverviewBody({ data, busy, search }: { data: Overview; busy: boolean; search: string }) {
   const shown = eventsMatching(data.events, search);
+  const comparable = data.events.filter((event) => event.ticketingMode !== "external").length;
   const searching = shown.length !== data.events.length;
   const coverage = viewsCoverage(data.range, data.viewsTrackedSince);
   const counted = coverage !== "none";
@@ -216,6 +218,7 @@ function OverviewBody({ data, busy, search }: { data: Overview; busy: boolean; s
         />
       )}
       <Panel title="By event" titleId="by-event">
+        <CompareEventsLink comparable={comparable} />
         <DataTable
           caption="Views and sales by event"
           columns={[
@@ -278,6 +281,7 @@ function OverviewBody({ data, busy, search }: { data: Overview; busy: boolean; s
             every event.
           </p>
         )}
+        <CompareEventsNote comparable={comparable} />
         {data.eventsTruncated && (
           <p className="mt-4 text-xs text-muted">
             Only your first 500 events are listed. The totals include every event.
