@@ -10,14 +10,13 @@ import { CHECKOUT_PAY_MINUTES, SEAT_HOLD } from "@/lib/api/types";
 import {
   CHECKOUT_LIMITS,
   checkoutFingerprint,
+  hasIdempotencyKey,
   idempotencyKey,
   isPaymentIntentId,
   paymentProviderUnavailable,
   peekCheckoutAttempt,
-  replayAccessSecret,
   requestClientKey,
   runPaidCheckout,
-  settledAttemptResponse,
   stripeErrorLabel,
   stripeOutcomeUnknown,
   stripeUnavailable,
@@ -62,7 +61,7 @@ import type {
 import { fail, requireEmail } from "../validation";
 import { handleDispute, isDisputeEvent } from "./disputes";
 import { EVENT_ENDED, findEventById, refuseEndedEvent } from "./event-queries";
-import { assertFreeTicketsPerOrder, createFreeOrder, withTicketCodes } from "./free-orders";
+import { answerFromAttempt, assertFreeTicketsPerOrder, createFreeOrder, orTwinsAnswer, withTicketCodes } from "./free-orders";
 import { findOrganiserById } from "./organiser-guard";
 import { syncConnectedAccount } from "./organisers";
 
@@ -1070,7 +1069,8 @@ const PAYMENT_BUSY = "This checkout has been loaded a lot in the last minute. Wa
  * about it is given out); 422 `idempotency_key_reused`; 400
  * `invalid_idempotency_key` (not a random v4 UUID); 503
  * `payment_provider_unavailable` (Stripe didn't answer: retry with the same
- * key).
+ * key). So is a free one (./free-orders.ts answerFromAttempt): the same key
+ * and basket again is the first answer again, with no second order or email.
  *
  * 503 when card payments aren't configured (refuseWithoutCardPayments),
  * before anything is written; then 429 (`code: "client_rate_limited"`) over
@@ -1118,7 +1118,7 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
   refuseEndedEvent(event);
 
   const body = await readJson(req);
-  // Paid checkouts only (free ones ignore it); a malformed one is a 400 on any checkout.
+  // A malformed one is a 400 on any checkout.
   const key = idempotencyKey(req);
   // Reserved seating: seats chosen on the map (and any general admission lines with them).
   if (body.seats !== undefined && body.seats !== null) return createSeatedCheckout(req, deps, event, body, key);
@@ -1133,26 +1133,9 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
   // The native app's payment sheet (a payment intent) or the web's form: checked on every checkout, used by paid ones.
   const paymentUi = parsePaymentUi(body.paymentUi);
   const isFree = totals.totalCents === 0;
-  // Free: tickets straight away for a member's own verified email, an emailed confirmation link for anyone else.
-  if (isFree) {
-    const buyerEmail = parseBuyerEmail(body, true);
-    await checkBuyerEmail(req, deps, buyerEmail);
-    await assertFreeTicketsPerOrder(deps, lineItems);
-    await assertAvailable(db, eventId, lineItems);
-    return refuseIfClosed(() =>
-      createFreeOrder(req, deps, {
-        event,
-        lineItems,
-        buyerEmail,
-        buyerName,
-        trackingCode: parseTrackingCode(body.trackingCode),
-      }),
-    );
-  }
-
-  const buyerEmail = parseBuyerEmail(body, false);
+  const buyerEmail = isFree ? parseBuyerEmail(body, true) : parseBuyerEmail(body, false);
   // The app has no Stripe form to take an email in, and always asks for the name: both required there.
-  if (paymentUi) requirePaymentSheetDetails(buyerEmail, buyerName);
+  if (paymentUi && !isFree) requirePaymentSheetDetails(buyerEmail, buyerName);
   // Attribution only (never affects price or status): kept if it's one of the event's tracking codes, else null.
   const trackingCode = parseTrackingCode(body.trackingCode);
   // The same key and basket again: the same order and session, before any other check (./checkout-attempts.ts).
@@ -1169,8 +1152,22 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
   // The attempt is bound to this client: a replay or retry from another client key is refused.
   const client = requestClientKey(req, deps);
   const peeked = await peekCheckoutAttempt(db, key, fingerprint, client.key);
-  const settled = peeked && settledAttemptResponse(peeked, replayAccessSecret(deps, client));
+  const settled = peeked && (await answerFromAttempt(req, deps, event, peeked, { key, fingerprint, client }));
   if (settled) return settled;
+
+  // Free: tickets straight away for a member's own verified email, an emailed confirmation link for anyone else.
+  if (isFree) {
+    const attempt = hasIdempotencyKey(req) ? { key, fingerprint, client } : null;
+    return orTwinsAnswer(req, deps, event, attempt, async () => {
+      const freeEmail = parseBuyerEmail(body, true);
+      await checkBuyerEmail(req, deps, freeEmail);
+      await assertFreeTicketsPerOrder(deps, lineItems);
+      await assertAvailable(db, eventId, lineItems);
+      return refuseIfClosed(() =>
+        createFreeOrder(req, deps, { event, lineItems, buyerEmail: freeEmail, buyerName, trackingCode, attempt }),
+      );
+    });
+  }
   await checkBuyerEmail(req, deps, buyerEmail);
 
   // Free lines in a paid order: the same per-order cap. The Stripe payment identifies the buyer, so there's
@@ -1969,7 +1966,7 @@ async function createSeatedCheckout(
   });
   const client = requestClientKey(req, deps);
   const peeked = await peekCheckoutAttempt(db, key, fingerprint, client.key);
-  const settled = peeked && settledAttemptResponse(peeked, replayAccessSecret(deps, client));
+  const settled = peeked && (await answerFromAttempt(req, deps, event, peeked, { key, fingerprint, client }));
   if (settled) return settled;
 
   // A retry's own earlier order may still hold these seats: not "taken" (begin_checkout_attempt reuses or releases it).
@@ -1989,7 +1986,7 @@ async function createSeatedCheckout(
   if (gone.length > 0) {
     // A duplicate of a request that held these seats since our first look (a double click): its answer, not "taken".
     const now = await peekCheckoutAttempt(db, key, fingerprint, client.key);
-    const answer = now && settledAttemptResponse(now, replayAccessSecret(deps, client));
+    const answer = now && (await answerFromAttempt(req, deps, event, now, { key, fingerprint, client }));
     if (answer) return answer;
     throw seatError(409, SEATS_TAKEN, "seats", { code: "seats_unavailable", seatIds: gone });
   }
@@ -2001,12 +1998,15 @@ async function createSeatedCheckout(
 
   if (totals.totalCents === 0) {
     const buyerEmail = parseBuyerEmail(body, true);
-    await checkBuyerEmail(req, deps, buyerEmail);
-    await assertFreeTicketsPerOrder(deps, lineItems);
-    await assertAvailable(db, event.eventId, lineItems);
-    return refuseIfClosed(() =>
-      createFreeOrder(req, deps, { event, lineItems, buyerEmail, buyerName, trackingCode, seats: { seatIds, labels } }),
-    );
+    const attempt = hasIdempotencyKey(req) ? { key, fingerprint, client } : null;
+    return orTwinsAnswer(req, deps, event, attempt, async () => {
+      await checkBuyerEmail(req, deps, buyerEmail);
+      await assertFreeTicketsPerOrder(deps, lineItems);
+      await assertAvailable(db, event.eventId, lineItems);
+      return refuseIfClosed(() =>
+        createFreeOrder(req, deps, { event, lineItems, buyerEmail, buyerName, trackingCode, seats: { seatIds, labels }, attempt }),
+      );
+    });
   }
 
   const buyerEmail = parseBuyerEmail(body, false);

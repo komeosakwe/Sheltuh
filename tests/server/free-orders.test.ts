@@ -455,6 +455,7 @@ describe("caps", () => {
         [clientKey("203.0.113.7", WEBHOOK_SECRET), limit.bucket, limit.hits - 1],
       );
       expect((await from("203.0.113.7", "last@example.com")).status).toBe(202);
+      await api.runDeferred(); // counted after the response
       const before = [await orders(), await buckets()];
       const refused = await from("203.0.113.7", "next@example.com");
       expect(refused.status).toBe(429);
@@ -479,8 +480,10 @@ describe("caps", () => {
         body: { lineItems: [{ ticketTypeId: "rsvp", quantity }], buyerEmail: email },
         headers: { "x-forwarded-for": "203.0.113.7" },
       });
-    const hits = async () =>
-      (await api.db.query<{ hits: number }>(`select hits from private.client_rate_limits where bucket = $1`, [FREE_LIMITS.perClient[0].bucket]))[0]?.hits ?? 0;
+    const hits = async () => {
+      await api.runDeferred(); // counted after the response
+      return (await api.db.query<{ hits: number }>(`select hits from private.client_rate_limits where bucket = $1`, [FREE_LIMITS.perClient[0].bucket]))[0]?.hits ?? 0;
+    };
     for (let i = 0; i < FREE_LIMITS.platformHourly.hits; i += 1) expect((await from(`person${i}@example.com`)).status).toBe(202);
     expect(await hits()).toBe(FREE_LIMITS.platformHourly.hits);
     // The platform's hour is spent: refused, and not counted against the connection.
@@ -497,6 +500,7 @@ describe("caps", () => {
         headers: { "x-forwarded-for": "203.0.113.7" },
       });
     for (let i = 0; i < 8; i += 1) expect((await from("same@example.com")).status).toBe(202);
+    await api.runDeferred(); // counted after the response
     const [{ hits }] = await api.db.query<{ hits: number }>(`select hits from private.client_rate_limits where bucket = $1`, [FREE_LIMITS.perClient[0].bucket]);
     expect(hits).toBe(FREE_LIMITS.addressHourly.hits); // the links that were sent
   });

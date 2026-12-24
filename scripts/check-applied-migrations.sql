@@ -361,6 +361,15 @@ select version, file, coalesce(applied, false) as applied
       to_regclass('private.event_extra_photos') is not null
       and exists (select 1 from fn where proname = 'admin_add_event_photo')
       and exists (select 1 from fn where proname = 'admin_remove_event_photo')),
+    ('20261225000000', 'free_order_keys',
+      exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'free_answer')
+      and exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'member_id')
+      and exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'link_sent_at')
+      and exists (select 1 from pg_constraint where conname = 'checkout_attempts_free')
+      and to_regprocedure('private.place_free_order_once(uuid, text, text, uuid, uuid, text, jsonb, text, text, uuid, jsonb, integer, integer, interval, text[], text)') is not null
+      and to_regprocedure('private.request_free_order_once(uuid, text, text, uuid, uuid, text, jsonb, text, text, text, interval, integer, interval, integer, interval, integer, interval, text[], text, text, integer, interval)') is not null
+      and to_regprocedure('private.renew_free_order_link(uuid, text, interval)') is not null
+      and to_regprocedure('private.claim_free_order_link(uuid, text)') is not null),
     ('20261226000000', 'payment_disputes',
       exists (select 1 from fn where proname = 'record_payment_dispute')
       and exists (select 1 from pg_constraint where conname = 'payment_exceptions_kind_check'

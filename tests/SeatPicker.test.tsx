@@ -373,8 +373,11 @@ describe("seat page: checkout (§5.11)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("You’ve tried to hold seats a lot in a short time. Wait a few minutes and try again.");
   });
 
-  it("a guest over the free-booking limit is told that, not that they held seats", async () => {
-    createSeatedCheckout.mockRejectedValue(new ApiError(429, "Too many.", undefined, { code: "client_rate_limited" }));
+  it.each([
+    "There have been a lot of free bookings from your connection. Sign in and book with your account's email, or try again later.",
+    "There have been a lot of bookings with this email address from your connection. Check its inbox and spam folder, or try again in an hour.",
+  ])("a guest over a free-booking limit is told which, in the server's words, not that they held seats: %s", async (message) => {
+    createSeatedCheckout.mockRejectedValue(new ApiError(429, message, undefined, { code: "client_rate_limited" }));
     const free: SheltuhEvent = { ...live, ticketTypes: live.ticketTypes?.map((type) => ({ ...type, priceCents: 0 })) };
     renderPicker({ event: free, mode: "live" });
     showList();
@@ -383,9 +386,7 @@ describe("seat page: checkout (§5.11)", () => {
       typeName();
       fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));
     });
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "There have been a lot of free bookings from your connection. Sign in and book with your account’s email, or try again later.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
     expect(screen.getByRole("alert")).not.toHaveTextContent("hold seats");
   });
 

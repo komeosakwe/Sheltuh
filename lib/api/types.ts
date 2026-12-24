@@ -3656,21 +3656,22 @@ export interface CheckoutSeatsInput {
  *   confirmed (`code: "seats_taken"`): `seats` (their labels) and `eventSlug`.
  */
 /**
- * A paid checkout's error `code` (POST /events/{eventId}/checkout; docs/architecture.md, "Checkout idempotency"):
+ * A checkout's error `code` (POST /events/{eventId}/checkout; docs/architecture.md, "Checkout idempotency"):
  * - `checkout_in_progress` (409): the same attempt is still being set up; retry after `retryAfterSeconds`
  *   (also the Retry-After header) with the same Idempotency-Key.
  * - `checkout_expired` (409): this attempt's checkout ended (cancelled, failed or its session expired): start a
  *   new checkout (a new key).
- * - `checkout_completed` (409): this attempt's order was paid (its message says whether it was then refunded,
+ * - `checkout_completed` (409; a free order only once refunded): this attempt's order was paid (its message says whether it was then refunded,
  *   or is being refunded because the tickets sold out first).
- * - `checkout_other_client` (409): the key belongs to a checkout started from another connection; nothing about it
- *   is returned. Start a new checkout (a new key).
+ * - `checkout_other_client` (409): the key belongs to a checkout started from another connection (a member's free
+ *   order: from another account, or signed out); nothing about it is returned. Start a new checkout (a new key).
  * - `idempotency_key_reused` (422): the key was used for a different basket, buyer or event.
  * - `invalid_idempotency_key` (400): the Idempotency-Key header isn't a random (version 4) UUID.
  * - `client_rate_limited` (429): this client started too many checkouts; `rate_limited` (429, seated only): too
  *   many seat holds for the event (a seated checkout also has `hold_cap`). General admission has no event-wide
  *   refusal: past its threshold the server only alerts.
  * - `payment_provider_unavailable` (503): Stripe didn't answer; retry with the same key.
+ * - `auth_unavailable` (503, free only): the sign-in sent couldn't be checked; retry with the same key.
  */
 export type CheckoutErrorCode =
   | "checkout_in_progress"
@@ -3681,7 +3682,8 @@ export type CheckoutErrorCode =
   | "invalid_idempotency_key"
   | "client_rate_limited"
   | "rate_limited"
-  | "payment_provider_unavailable";
+  | "payment_provider_unavailable"
+  | "auth_unavailable";
 
 export interface SeatErrorDetails {
   /** A seat code, or (seated paid checkout) one of the attempt's own CheckoutErrorCode values. */
