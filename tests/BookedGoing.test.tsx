@@ -162,10 +162,10 @@ describe("with a profile", () => {
     // A second tap while it's going does nothing.
     fireEvent.click(screen.getByRole("button", { name: "Adding you…" }));
     const confirmed = await within(box).findByText(LISTED);
+    await waitFor(() => expect(confirmed).toHaveFocus());
     expect(api.setGoing).toHaveBeenCalledTimes(1);
     expect(api.setGoing).toHaveBeenCalledWith("evt-1", expect.any(Function));
     expect(box).toHaveTextContent("Signed-in members see you as Mia T.");
-    expect(confirmed).toHaveFocus();
     expect(within(box).getByRole("status")).toHaveTextContent("You're now shown as going as Mia T.");
     fireEvent.click(within(box).getByRole("button", { name: "Undo" }));
     // Not the button that's back: Enter held on Undo would press it.
@@ -340,7 +340,8 @@ describe("back from signing in, in a tab that didn't keep the order (the link op
   it("says where to open the ticket", async () => {
     params.going = "1";
     arrive();
-    expect(await screen.findByRole("heading", { name: "Open your ticket to show you’re going" })).toHaveFocus();
+    const heading = await screen.findByRole("heading", { name: "Open your ticket to show you’re going" }, SLOW);
+    await waitFor(() => expect(heading).toHaveFocus());
     expect(screen.getByText("You’ll find it in your ticket email or in My tickets.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "My tickets" })).toHaveAttribute("href", MY_TICKETS_HREF);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -359,7 +360,7 @@ describe("signed in for this with another account", () => {
   it("says which email it needs, in focus, and switches account back to here", async () => {
     const auth = await backFromSignIn("sam@work.example");
     const box = await screen.findByRole("region", WRONG, SLOW);
-    expect(box).toHaveFocus();
+    await waitFor(() => expect(box).toHaveFocus());
     expect(box).toHaveAccessibleDescription("Who’s going needs the account with a***@example.com, where your ticket was sent.");
     // Not whose account it is, nor who's going.
     expect(box).not.toHaveTextContent("sam@work.example");
@@ -373,7 +374,7 @@ describe("signed in for this with another account", () => {
   it("an email that masks the same, when the API says the account isn't the buyer's", async () => {
     getOrderBySession.mockResolvedValue({ ...ORDER, transfers: { canSend: false, reason: "sign_in" } });
     await backFromSignIn("anna@example.com");
-    expect(await screen.findByRole("region", WRONG, SLOW)).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("region", WRONG)).toHaveFocus(), SLOW);
   });
 
   it("no address on the page: none is named", async () => {
@@ -385,7 +386,7 @@ describe("signed in for this with another account", () => {
   it("another account with a ticket of its own is offered it as usual", async () => {
     api.getMyGoingStatus.mockResolvedValue(me());
     await backFromSignIn("sam@work.example");
-    expect(await offer()).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("region", OFFER)).toHaveFocus(), SLOW);
   });
 
   it.each<[string, () => void, string]>([
