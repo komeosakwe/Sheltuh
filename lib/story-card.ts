@@ -25,7 +25,7 @@ export const STORY_CARD_SIZES: Readonly<Record<StoryCardFormat, { width: number;
 };
 
 /** Bump with any change to how a card looks, so every cached card is made again (part of storyCardVersion). */
-export const STORY_CARD_RENDERER_VERSION = "2";
+export const STORY_CARD_RENDERER_VERSION = "3";
 
 export function isStoryCardFormat(value: unknown): value is StoryCardFormat {
   return typeof value === "string" && (STORY_CARD_FORMATS as readonly string[]).includes(value);
@@ -254,22 +254,24 @@ export function storyCardText(event: StoryCardEventFields): StoryCardText {
 
 /** The Photo template's title sizes (Figma: Bold 40 on one line), largest first, for titles that need two lines. */
 const PHOTO_TITLE_SIZES = [40, 34, 28] as const;
+/** For a title too long for two lines at 28: three, so the card's last line isn't pushed under a story's message box. */
+const PHOTO_LONG_TITLE_SIZES = [28, 24, 20] as const;
 /** The Statement headline's sizes (Figma: Bold 48), largest first, so a long title still fits the card. */
-const STATEMENT_SIZES = [48, 40, 34, 28] as const;
+const STATEMENT_SIZES = [48, 40, 34, 28, 24, 20] as const;
 /** The templates' text width at 1× (360 less 24 each side). */
 const TEMPLATE_WIDTH = 312;
 
 /**
  * A template's display size at 1× (multiply by 3 for the export): the Photo template's title (40, or smaller so it
- * takes at most two lines), or the Statement headline (48, or smaller so "[TITLE]" takes at most three lines).
+ * takes at most two lines, or three when it's too long for that), or the Statement headline (48, or smaller so
+ * "[TITLE]" takes at most three lines).
  */
 export function storyTemplateTitleSize(title: string, template: StoryCardTemplate): number {
-  const [sizes, lines, text] =
-    template === "photo" ? [PHOTO_TITLE_SIZES, 2, title] : [STATEMENT_SIZES, 3, `[${title}]`];
-  for (const size of sizes) {
-    if (estimateTitleLines(text, size, TEMPLATE_WIDTH) <= lines) return size;
-  }
-  return sizes[sizes.length - 1];
+  const fits = (sizes: readonly number[], lines: number, text: string) =>
+    sizes.find((size) => estimateTitleLines(text, size, TEMPLATE_WIDTH) <= lines);
+  return template === "photo"
+    ? (fits(PHOTO_TITLE_SIZES, 2, title) ?? fits(PHOTO_LONG_TITLE_SIZES, 3, title) ?? 20)
+    : (fits(STATEMENT_SIZES, 3, `[${title}]`) ?? 20);
 }
 
 /** Characters as a reader counts them (an accented letter or a flag is one). */
