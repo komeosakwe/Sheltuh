@@ -2148,7 +2148,7 @@ export default function EventEditor(props: Props) {
 
   // The saved event's promo codes, live or not. Its requests and forms are its own, so it's never put in the event's form.
   const promoCodesPanel =
-    !external && current && current.ticketingMode !== "external" ? (
+    manage && !external && current && current.ticketingMode !== "external" ? (
       <EditorPanel name="promo-codes" open={panel === "promo-codes"} onClose={closePanel("promo-codes")} title="Promo codes" note={null}>
         <PromoCodesPanel event={current} open={panel === "promo-codes"} getToken={getToken} />
       </EditorPanel>

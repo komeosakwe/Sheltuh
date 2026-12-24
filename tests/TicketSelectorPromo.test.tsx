@@ -84,7 +84,7 @@ describe("TicketSelector: applying a promo code", () => {
     // The box now says so, with Remove, which has the focus.
     expect(screen.queryByRole("textbox", { name: "Promo code" })).toBeNull();
     const remove = screen.getByRole("button", { name: "Remove promo code EARLY20" });
-    expect(remove).toHaveFocus();
+    await waitFor(() => expect(remove).toHaveFocus());
     expect(screen.getAllByRole("status").some((s) => s.textContent?.includes("Promo code applied. Total A$41.70"))).toBe(true);
   });
 
@@ -117,7 +117,7 @@ describe("TicketSelector: applying a promo code", () => {
     addTicket("General admission");
     await applyCode();
     fireEvent.click(screen.getByRole("button", { name: "Remove promo code EARLY20" }));
-    expect(field()).toHaveFocus();
+    await waitFor(() => expect(field()).toHaveFocus());
     expect(field()).toHaveValue("");
     expect(discountLine()).toBeNull();
     expect(checkout()).toHaveAccessibleDescription("Total A$25.94");
@@ -170,7 +170,7 @@ describe("TicketSelector: a promo code that can't be used", () => {
     expect(field()).toHaveAccessibleDescription(words);
     if (invalid) {
       expect(field()).toHaveAttribute("aria-invalid", "true");
-      expect(field()).toHaveFocus();
+      await waitFor(() => expect(field()).toHaveFocus());
     } else expect(field()).not.toHaveAttribute("aria-invalid");
     // And it goes as soon as the code is changed.
     fireEvent.change(field(), { target: { value: "NOPE2" } });
@@ -181,7 +181,7 @@ describe("TicketSelector: a promo code that can't be used", () => {
     render(<TicketSelector event={eventWith(GA)} />);
     fireEvent.click(applyButton());
     expect(await screen.findByRole("alert")).toHaveTextContent("Enter a code.");
-    expect(field()).toHaveFocus();
+    await waitFor(() => expect(field()).toHaveFocus());
     expect(lookUpPromoCode).not.toHaveBeenCalled();
   });
 
@@ -272,7 +272,7 @@ describe("TicketSelector: checkout with and without a code", () => {
     fireEvent.change(field(), { target: { value: "EARLY20" } });
     fireEvent.click(checkout());
     expect(await screen.findByRole("alert")).toHaveTextContent("Press Apply to use this code, or clear it.");
-    expect(field()).toHaveFocus();
+    await waitFor(() => expect(field()).toHaveFocus());
     expect(createCheckoutSession).not.toHaveBeenCalled();
     createCheckoutSession.mockRejectedValue(new ApiError(409, "Those tickets just ran out."));
     fireEvent.change(field(), { target: { value: "" } });
@@ -292,7 +292,7 @@ describe("TicketSelector: checkout with and without a code", () => {
       "This code can’t be used any more, so it’s been removed. Check the new total, then try again.",
     );
     expect(field()).toHaveValue("");
-    expect(field()).toHaveFocus();
+    await waitFor(() => expect(field()).toHaveFocus());
     expect(discountLine()).toBeNull();
     expect(checkout()).toHaveAccessibleDescription("Total A$25.94");
     expect(createCheckoutSession).toHaveBeenCalledTimes(1);

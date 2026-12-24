@@ -176,14 +176,14 @@ describe("PromoCodesPanel: a new code", () => {
     fireEvent.click(button("Create code"));
     expect(await screen.findByRole("heading", { name: "EARLY20" })).toBeInTheDocument();
     expect(api.createPromoCode).toHaveBeenCalledWith("evt-1", { code: "EARLY20", percentOff: 20 }, getToken);
-    expect(button("New code")).toHaveFocus();
+    await waitFor(() => expect(button("New code")).toHaveFocus());
     expect(said()).toContain("EARLY20 created.");
   });
 
   it("creates a dollar amount for chosen tickets, with a limit and a last day", async () => {
     await open([code()]);
     fireEvent.click(button("New code"));
-    expect(screen.getByLabelText("Code")).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText("Code")).toHaveFocus());
     api.createPromoCode.mockResolvedValue(code({ promoCodeId: "b", code: "MATES5" }));
     type("Code", "MATES5");
     fireEvent.click(screen.getByRole("radio", { name: "Dollar amount" }));
@@ -234,7 +234,7 @@ describe("PromoCodesPanel: a new code", () => {
     type("Percent off each ticket", "20");
     fireEvent.click(button("Create code"));
     expect(await screen.findByText("This event already has that code.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Code")).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText("Code")).toHaveFocus());
     expect(screen.getByLabelText("Code")).toHaveValue("EARLY20");
   });
 
@@ -289,7 +289,7 @@ describe("PromoCodesPanel: a code that's there", () => {
   it("Edit sends only what changed; an emptied limit clears it", async () => {
     await open([code({ maxUses: 50, endsOn: "2026-01-02", status: "ended" })]);
     fireEvent.click(button("Edit EARLY20"));
-    expect(screen.getByLabelText("Limit (optional)")).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText("Limit (optional)")).toHaveFocus());
     type("Limit (optional)", "");
     api.updatePromoCode.mockResolvedValue(code({ endsOn: "2026-01-02", status: "ended" }));
     fireEvent.click(button("Save"));
@@ -314,9 +314,9 @@ describe("PromoCodesPanel: a code that's there", () => {
   it("deletes an unused code after a second press, and Cancel keeps it", async () => {
     await open([code()]);
     fireEvent.click(button("Delete EARLY20"));
-    expect(button("Cancel")).toHaveFocus();
+    await waitFor(() => expect(button("Cancel")).toHaveFocus());
     fireEvent.click(button("Cancel"));
-    expect(button("Delete EARLY20")).toHaveFocus();
+    await waitFor(() => expect(button("Delete EARLY20")).toHaveFocus());
     expect(api.deletePromoCode).not.toHaveBeenCalled();
     api.deletePromoCode.mockResolvedValue(undefined);
     fireEvent.click(button("Delete EARLY20"));
@@ -324,7 +324,7 @@ describe("PromoCodesPanel: a code that's there", () => {
     expect(await screen.findByText("No promo codes yet.")).toBeInTheDocument();
     expect(said()).toContain("EARLY20 deleted.");
     // The last code went, so the form is back, and has the focus.
-    expect(screen.getByLabelText("Code")).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText("Code")).toHaveFocus());
   });
 
   it("a used code can't be deleted: said at once, or when the server says so", async () => {
@@ -339,7 +339,7 @@ describe("PromoCodesPanel: a code that's there", () => {
     fireEvent.click(button("Delete EARLY20"));
     fireEvent.click(button("Yes, delete"));
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
-    expect(button("Delete EARLY20")).toHaveFocus();
+    await waitFor(() => expect(button("Delete EARLY20")).toHaveFocus());
     expect(screen.getByRole("heading", { name: "EARLY20" })).toBeInTheDocument();
   });
 });

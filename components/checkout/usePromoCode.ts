@@ -83,10 +83,11 @@ export function usePromoCode(event: { id: string; slug: string }): PromoCodeBox 
   const pendingFocus = useRef<"input" | "remove" | null>(null);
 
   useEffect(() => {
-    const target = pendingFocus.current;
+    // Kept until it's there: the box can be drawn once more before the panel has put the code in use.
+    const target = (pendingFocus.current === "input" ? inputRef : pendingFocus.current === "remove" ? removeRef : null)?.current;
     if (!target) return;
     pendingFocus.current = null;
-    (target === "input" ? inputRef : removeRef).current?.focus();
+    target.focus();
   });
   useEffect(() => () => inFlight.current?.abort(), []);
 
