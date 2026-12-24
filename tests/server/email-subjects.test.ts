@@ -6,6 +6,7 @@ import { buildEventReminderEmail } from "@/lib/server/event-reminder-email";
 import { buildFollowerNewEventsEmail } from "@/lib/server/follower-email";
 import { buildFreeConfirmationEmail } from "@/lib/server/free-confirmation-email";
 import { buildHolderMessageEmail } from "@/lib/server/holder-message-email";
+import { buildHostSaleEmail } from "@/lib/server/host-sale-email";
 import { buildInviteEmail } from "@/lib/server/invite-email";
 import { buildMemberWelcomeEmail, buildOrganiserNextStepsEmail, buildOrganiserWelcomeEmail } from "@/lib/server/onboarding-email";
 import { buildTicketEmail } from "@/lib/server/ticket-email";
@@ -130,6 +131,17 @@ describe("every email's subject is cleaned", () => {
         siteUrl: site,
         now: new Date("2027-03-05T21:30:00.000Z"),
       }),
+    hostSale: () =>
+      buildHostSaleEmail({
+        to: "host@example.com",
+        event,
+        siteUrl: site,
+        orders: 1,
+        lines: [{ ticketTypeName: HOSTILE_NAME, quantity: 1, admits: 1, amountCents: 0 }],
+        netCents: 0,
+        sold: 1,
+        capacity: 10,
+      }),
     holderMessage: () =>
       buildHolderMessageEmail({
         to: "fan@example.com",
@@ -166,6 +178,7 @@ describe("every email's subject is cleaned", () => {
     expect(emails.reminderTomorrow().subject).toBe(`Tomorrow: ${CLEAN_TITLE}`);
     expect(emails.reminderToday().subject).toBe(`Today: ${CLEAN_TITLE}`);
     expect(emails.holderMessage().subject).toBe(`${CLEAN_TITLE}: ${CLEAN_TITLE}`);
+    expect(emails.hostSale().subject).toBe(`1 free ticket booked: ${CLEAN_TITLE}`);
   });
 
   it("mailOptions cleans a subject again, and the header that goes out has one line and no injected header", async () => {
