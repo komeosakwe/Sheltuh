@@ -105,13 +105,15 @@ export async function takeSaleAllowance(
  * Takes one hit off a counter, if it's still in the window that was open at
  * `at`. A counter stops at one past its limit once something has been turned
  * away, so it's brought back to the limit first: otherwise the hit given back
- * would make no room.
+ * would make no room. The last hit takes the row with it: a counter is never 0
+ * (the tables' own check), and no row means none used.
  */
 async function giveBack(db: Db, bucket: string, limit: number, at: string, userId?: string): Promise<void> {
   const table = userId ? "private.rate_limits" : "private.platform_rate_limits";
+  const open = `bucket = $1 and window_started_at <= $3::timestamptz${userId ? " and user_id = $4::uuid" : ""}`;
   await db.query(
-    `update ${table} set hits = greatest(least(hits, $2) - 1, 0)
-      where bucket = $1 and window_started_at <= $3::timestamptz${userId ? " and user_id = $4::uuid" : ""}`,
+    `with emptied as (delete from ${table} where ${open} and least(hits, $2::integer) <= 1)
+     update ${table} set hits = least(hits, $2::integer) - 1 where ${open} and least(hits, $2::integer) > 1`,
     [bucket, limit, at, ...(userId ? [userId] : [])],
   );
 }

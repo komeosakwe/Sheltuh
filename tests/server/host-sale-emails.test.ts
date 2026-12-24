@@ -525,6 +525,8 @@ describe("one host's bookings don't hold up another's", () => {
     await cron();
     expect(toHost().map((m) => m.subject)).toEqual(["1 ticket sold: Neon Static"]);
     expect((await jobs()).map((j) => j.status).sort()).toEqual(["pending", "sent"]);
+    // It waits for the allowance: that isn't a failed attempt.
+    expect(await api.db.query(`select attempts from private.email_outbox where kind = 'host_sale' and status = 'pending'`)).toEqual([{ attempts: 0 }]);
   });
 });
 
@@ -558,6 +560,25 @@ describe("an allowance is only used by an email that may have gone", () => {
     api.sendEmail.mockRejectedValueOnce(new Error("451 later"));
     await cron();
     expect(await used()).toEqual([5, 5, 5, 5]);
+  });
+
+  it("refused, the day's first: given back, and the next one can go", async () => {
+    await api.db.query(`delete from private.rate_limits`);
+    await api.db.query(`delete from private.platform_rate_limits`);
+    const { taken } = await takeSaleAllowance(api.db, host.userId, true);
+    expect(await used()).toEqual([1, 1, 1, 1]);
+    await returnSaleAllowance(api.db, taken!);
+    expect(console.error).not.toHaveBeenCalled();
+    const left = `select bucket from private.rate_limits where bucket like 'host_sale%' union all select bucket from private.platform_rate_limits where bucket like 'host_sale%'`;
+    expect(await api.db.query(left)).toEqual([]);
+    expect((await takeSaleAllowance(api.db, host.userId, true)).taken).not.toBeNull();
+    expect(await used()).toEqual([1, 1, 1, 1]);
+  });
+
+  it("the platform's is used up, on the host's first of the day: short, not an error", async () => {
+    await api.db.query(`delete from private.rate_limits`);
+    await api.db.query(`update private.platform_rate_limits set hits = $1 where bucket = 'host_sale_emails_daily'`, [HOST_SALE_EMAILS_DAILY.all]);
+    expect(await takeSaleAllowance(api.db, host.userId, true)).toEqual({ taken: null, short: "platform" });
   });
 
   it("it may have been delivered: not given back", async () => {
