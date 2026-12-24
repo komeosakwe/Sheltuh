@@ -106,9 +106,22 @@ for (const viewport of [
       await card.getByRole("link", { name: "JME", exact: true }).click();
       await expect(page).toHaveURL(/\/events\/jme-melbourne$/, { timeout: 30_000 });
       const picker = page.getByRole("navigation", { name: "Choose a date" });
-      await expect(picker.getByRole("link")).toHaveCount(3);
-      await expect(picker.locator("[aria-current=page]")).toContainText("The Tote, Collingwood, VIC");
-      await expect(picker.getByRole("link", { name: /The Bird, Northbridge, WA/ })).toContainText("Sold out");
+      const current = picker.locator("[aria-current=page]");
+      await expect(current).toContainText("The Tote Collingwood, VIC");
+      await expect(current).toContainText("3 dates");
+      expect((await current.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      // Closed at first; the keyboard opens it, and Escape closes it with focus back on the date on screen.
+      await expect(picker.getByRole("link")).toHaveCount(0);
+      await current.focus();
+      await page.keyboard.press("Enter");
+      await expect(picker.getByRole("link")).toHaveCount(2);
+      await page.keyboard.press("Tab");
+      await expect(picker.getByRole("link", { name: /Oxford Art Factory Darlinghurst, NSW/ })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(picker.getByRole("link")).toHaveCount(0);
+      await expect(current).toBeFocused();
+      await current.click();
+      await expect(picker.getByRole("link", { name: /The Bird Northbridge, WA/ })).toContainText("Sold out");
       for (const link of await picker.getByRole("link").all()) {
         expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
       }
@@ -123,7 +136,8 @@ for (const viewport of [
       // …isn't one for Sydney.
       await picker.getByRole("link", { name: /Oxford Art Factory/ }).click();
       await expect(page).toHaveURL(/\/events\/jme-sydney$/);
-      await expect(picker.locator("[aria-current=page]")).toContainText("Oxford Art Factory");
+      await expect(current).toContainText("Oxford Art Factory");
+      await expect(picker.getByRole("link")).toHaveCount(0);
       await expect(page.locator("[data-event-where]")).toContainText("Oxford Art Factory");
       await expect(quantity).toHaveText(none ?? "");
       await noSidewaysScroll(page);
@@ -131,7 +145,7 @@ for (const viewport of [
       // Back is the date before.
       await page.goBack();
       await expect(page).toHaveURL(/\/events\/jme-melbourne$/, { timeout: 30_000 });
-      await expect(picker.locator("[aria-current=page]")).toContainText("The Tote");
+      await expect(current).toContainText("The Tote");
     });
   });
 }
