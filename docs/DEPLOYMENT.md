@@ -866,6 +866,10 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       8. Check: subscribe, see Pro; cancel in the portal, see the end date;
          resend an old event from the Dashboard, nothing changes; delete a
          test customer in the Dashboard, and that host is back on Free.
+         Closing an open checkout page: open Get Pro as a test host and leave
+         Stripe's page there; give that host free access as an admin; the
+         page must then say it has expired and take no payment. Do it once
+         more, suspending the host instead.
       To stop selling, remove `PRO_BILLING` and redeploy: hosts who have Pro
       keep it and can still cancel.
 - [ ] **Before go-live: Stripe test-mode check of the pay deadline**

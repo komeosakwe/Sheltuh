@@ -4025,6 +4025,26 @@ in people, money less partial refunds.
 Below the minimums (`INSIGHT_MINIMUMS`) the counts are still sent, and the
 screen should draw no conclusion from them.
 
+**The screens** (`components/analytics/pro/`, `components/pro/`,
+`components/admin/OrganiserProAccess.tsx`; the sums and wording:
+`lib/insights.ts`). They read the plan through `useHostPlan`
+(`lib/auth/useHostPlan.ts`), one shared answer per account. Until it says the
+host has Pro, can buy it or has a subscription to manage, every page is
+exactly as it was, loading and failures included, and no report is asked
+for: `tests/ProHidden.test.tsx` compares the markup, and anything new about
+Pro should be added to it.
+
+- The four reports are at the bottom of an event's own analytics; side by
+  side is `/dashboard/analytics/compare`, linked from the overview. An
+  admin's view of someone's analytics has neither.
+- `/dashboard/pro` is the host's plan. With nothing to show it's the "not
+  here" page. Back from paying it asks for up to half a minute whether
+  Stripe has told us, and never offers Pro again meanwhile. A host who isn't
+  approved gets a link to it in place of their dashboard if they've ever
+  subscribed.
+- While Pro is on sale, a host without it sees one line where the reports
+  would be, in the event report and the overview. Nowhere else.
+
 **Billing is off** unless `PRO_BILLING=1` and `STRIPE_PRO_PRICE_ID` are both
 set (`proBillingFromEnv`). Off, `plan/checkout` is a 404 `billing_off`. It's a
 subscription on the platform's own account, bought on Stripe's Checkout page
