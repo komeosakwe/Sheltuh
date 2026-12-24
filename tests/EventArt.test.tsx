@@ -271,13 +271,18 @@ describe("EventArt fit=contain", () => {
     }
   });
 
-  it("an organiser's event photo stays a plain src even with `sizes`: never through the optimizer (its copy would outlive a takedown)", () => {
+  it("an organiser's event photo with `sizes` uses its own sized copies, never the optimizer (its copy would outlive a takedown)", () => {
     const src = "/api/events/5b0e1c8a-3f7d-4e2b-9a61-0c8d7e6f5a4b/image?v=1730000000";
     const { container } = render(<EventArt poster={poster} title="x" imageUrl={src} fit="contain" sizes="100vw" />);
     const img = container.querySelector("img") as HTMLImageElement;
-    expect(img).toHaveAttribute("src", src);
-    expect(img).not.toHaveAttribute("srcset");
-    expect(img).not.toHaveAttribute("sizes");
+    expect(img).toHaveAttribute("src", `${src}&w=1280`);
+    expect(img).toHaveAttribute("srcset", [320, 640, 1280, 1920].map((w) => `${src}&w=${w} ${w}w`).join(", "));
+    expect(img).toHaveAttribute("sizes", "100vw");
+    expect(img.getAttribute("srcset")).not.toContain("/_next/image");
+    // Without `sizes` (an editor's preview): the photo as stored.
+    const plain = render(<EventArt poster={poster} title="x" imageUrl={src} />).container.querySelector("img") as HTMLImageElement;
+    expect(plain).toHaveAttribute("src", src);
+    expect(plain).not.toHaveAttribute("srcset");
   });
 
   it("without `sizes` (an editor preview, a small mark), uses the photo as it is", () => {

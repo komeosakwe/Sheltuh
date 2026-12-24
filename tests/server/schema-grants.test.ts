@@ -154,6 +154,7 @@ describe("Data API lock-out", () => {
       { table_name: "event_clips", rls: true },
       { table_name: "event_curation", rls: true },
       { table_name: "event_extra_photos", rls: true },
+      { table_name: "event_image_sizes", rls: true },
       { table_name: "event_promo_codes", rls: true },
       { table_name: "event_rate_limits", rls: true },
       { table_name: "event_reminders", rls: true },

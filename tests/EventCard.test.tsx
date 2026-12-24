@@ -135,11 +135,18 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
       expect(media.firstElementChild?.className).not.toMatch(/aspect-square|aspect-\[4\/3\]/);
       expect(container.querySelector("[data-date-chip]")).toBeNull();
       const text = media.nextElementSibling as HTMLElement;
-      expect(text).toHaveClass("flex", "flex-col", "gap-2", "pt-4");
-      // Round 2 §1.5: when (the date and time, kept by the owner's amendment), then where (location · venue).
+      // The tags, the title and the meta lines 4px apart, the two meta lines touching (the owner's spacing fix, 21 Dec 2026).
+      expect(text).toHaveClass("flex", "flex-col", "gap-1", "pt-4");
+      expect(text.className).not.toMatch(/(?:^|\s)gap-2(?:\s|$)/);
       expect(Array.from(text.children).map((el) => plain(el.textContent))).toEqual([
         "Live music",
         "Glasshouse Sessions",
+        "Sun 18 Oct · 7pmCarlton, VIC · The Conservatory",
+      ]);
+      // Round 2 §1.5: when (the date and time, kept by the owner's amendment), then where (location · venue), one block.
+      const metaBlock = text.children[2] as HTMLElement;
+      expect(metaBlock.className).not.toMatch(/gap-|space-y-/);
+      expect(Array.from(metaBlock.children).map((el) => plain(el.textContent))).toEqual([
         "Sun 18 Oct · 7pm",
         "Carlton, VIC · The Conservatory",
       ]);

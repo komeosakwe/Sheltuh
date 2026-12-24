@@ -59,7 +59,9 @@ export default function EditorPanel({
       {...scrimProps}
       {...keyProps}
       data-editor-panel={name}
-      className="m-0 ml-auto h-dvh max-h-none w-130 max-w-full overflow-y-auto bg-card p-0 text-foreground backdrop:bg-ink/40 motion-safe:open:transition-transform motion-safe:open:duration-200 motion-safe:open:ease-out motion-safe:starting:open:translate-x-8"
+      // scroll-pb-24: a control focused (or scrolled to) near the bottom stops above the sticky Done bar, not under it
+      // (WCAG 2.4.11), as a refusal focused under the Publish panel's checklist on a phone.
+      className="m-0 ml-auto h-dvh max-h-none w-130 max-w-full scroll-pb-24 overflow-y-auto bg-card p-0 text-foreground backdrop:bg-ink/40 motion-safe:open:transition-transform motion-safe:open:duration-200 motion-safe:open:ease-out motion-safe:starting:open:translate-x-8"
     >
       <div className="flex min-h-full flex-col gap-4 p-6 md:p-8">
         <div className="flex items-start justify-between gap-4">

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { draftErrors, errorFieldLabel, stepOfControlId, stepOfErrorKey, type DraftCheckInput } from "@/components/dashboard/editor/draft";
-import EventEditor from "@/components/dashboard/EventEditor";
+import EventEditor, { PICTURE_SUBMIT_ERROR, PICTURE_UPLOADING_TEXT } from "@/components/dashboard/EventEditor";
 import type { EventRecord } from "@/lib/api/types";
 import { currentStep, showStep } from "./test-utils/editorSteps";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
@@ -15,8 +15,19 @@ import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test
 vi.mock("@/lib/location-loader", async () => (await import("./test-utils/locationStub")).locationLoaderStub());
 vi.mock("@/components/dashboard/VenuePinMapLeaflet", async () => (await import("./test-utils/pinMapStub")).leafletStub());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+// The editor's own picture field (OrganiserLogoField): its upload, stood in for.
+const uploadOrganiserLogo = vi.fn();
+vi.mock("@/lib/api/organisers", () => ({
+  uploadOrganiserLogo: (...args: unknown[]) => uploadOrganiserLogo(...args),
+  deleteOrganiserLogo: vi.fn(),
+}));
+vi.mock("@/lib/image", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/image")>()),
+  prepareEventImage: vi.fn(async () => new Blob(["shrunk"], { type: "image/jpeg" })),
+}));
 
 const updateEventDraft = vi.fn();
+const createEventDraft = vi.fn();
 vi.mock("@/lib/api/events", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/events")>();
   return {
@@ -24,7 +35,7 @@ vi.mock("@/lib/api/events", async (importOriginal) => {
     isRefundPolicyTightenedError: actual.isRefundPolicyTightenedError,
     publishConflictCode: actual.publishConflictCode,
     updateEventDraft: (...args: unknown[]) => updateEventDraft(...args),
-    createEventDraft: vi.fn(),
+    createEventDraft: (...args: unknown[]) => createEventDraft(...args),
     publishEvent: vi.fn(),
     uploadEventImage: vi.fn(),
     deleteEventImage: vi.fn(),
@@ -234,11 +245,139 @@ describe("Before you publish (Check it)", () => {
     expect(screen.getByText("What happens next")).toBeInTheDocument();
   });
 
-  it("has no Logo row, as frame 807:12226 draws it (its organiser has no logo either); the Manage page keeps that suggestion", () => {
+  it("an organiser without a profile picture: a Profile picture row to fix, and the picture field above Publish… to add one in place", () => {
     renderEditor(EVENT, false);
     showStep(3);
-    expect(document.querySelector("[data-check='logo']")).toBeNull();
-    expect([...document.querySelectorAll("[data-check]")].map((el) => el.getAttribute("data-check"))).not.toContain("logo");
+    const keys = [...document.querySelectorAll("[data-check]")].map((el) => el.getAttribute("data-check"));
+    expect(keys).toEqual(["details", "when", "venue", "tickets", "picture"]);
+    expect(row("picture")).toHaveAttribute("data-state", "todo");
+    expect(row("picture")).toHaveTextContent("Add a profile picture before you submit");
+    // Never a link away (the editor has no autosave): the field is here, in one place only (with the publishing, just
+    // before Publish…: never moved, so never remounted mid-upload), and the row's button goes to it.
+    expect(document.querySelector("a[href='/dashboard/profile#logo']")).toBeNull();
+    const fields = document.querySelectorAll<HTMLElement>("[data-editor-picture]");
+    expect(fields).toHaveLength(1);
+    expect(row("picture").closest("ul")!.parentElement!.contains(fields[0])).toBe(false);
+    expect(fields[0].nextElementSibling).toBe(screen.getByRole("button", { name: "Publish…" }));
+    fireEvent.click(within(row("picture")).getByRole("button", { name: "Add picture: Profile picture" }));
+    expect(screen.getByLabelText(/^Profile picture or logo/, { selector: "input" })).toHaveFocus();
+    // A saved draft publishes from its Publish card, which refuses without one (tests/EventEditorPublish.test.tsx).
+  });
+
+  it("a new event whose organiser has no profile picture: Submit for review waits for it too, and goes to its picker last", () => {
+    renderEditor(null, false);
+    showStep(3);
+    expect(row("picture")).toHaveAttribute("data-state", "todo");
+    const submit = screen.getByRole("button", { name: "Submit for review" });
+    expect(submit).toHaveAttribute("aria-disabled", "true");
+    // The form's own fixes come first; the picture is one of the things counted.
+    const todo = document.querySelectorAll("[data-check][data-state='todo']").length;
+    expect(document.getElementById("edit-bar-note")).toHaveTextContent(`${todo} things to fix before you can submit`);
+    fireEvent.click(submit);
+    expect(screen.getByLabelText("Event name")).toHaveFocus();
+  });
+
+  it("a new event, never saved: only the picture field on the Publish step (no Publish… that couldn't do anything)", () => {
+    renderEditor(null, false);
+    showStep(3);
+    expect(document.querySelectorAll("[data-editor-picture]")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Publish…" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Submit for review" })).toBeInTheDocument();
+  });
+
+  it("a new event with only the picture to add: Submit for review marks the field invalid, with its error, and focuses it", async () => {
+    renderEditor(null, false);
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Night Market" } });
+    fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Stalls and music." } });
+    fireEvent.click(screen.getByRole("button", { name: "Can’t find it? Enter it yourself" }));
+    fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Venue" } });
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "1 Test St" } });
+    fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Fitzroy" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Drag to" }));
+    fireEvent.click(screen.getByRole("button", { name: "This is the right spot" }));
+    fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "20:00" } });
+    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("End time"), { target: { value: "23:30" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "General Admission" } });
+    showStep(3);
+    const todo = [...document.querySelectorAll("[data-check][data-state='todo']")].map((el) => el.getAttribute("data-check"));
+    expect(todo).toEqual(["picture"]);
+    const picker = screen.getByLabelText(/^Profile picture or logo/, { selector: "input" });
+    expect(picker).not.toHaveAttribute("aria-invalid");
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
+    await waitFor(() => expect(picker).toHaveFocus());
+    expect(picker).toHaveAttribute("aria-invalid", "true");
+    expect(picker).toHaveAccessibleDescription(new RegExp(`^${PICTURE_SUBMIT_ERROR}`));
+    expect(createEventDraft).not.toHaveBeenCalled();
+  });
+
+  it("a new event with only the picture to add, which is still uploading: Submit for review says so by the field, focused", async () => {
+    let resolve: (record: unknown) => void = () => {};
+    uploadOrganiserLogo.mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:preview"), revokeObjectURL: vi.fn() });
+    renderEditor(null, false);
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Night Market" } });
+    fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Stalls and music." } });
+    fireEvent.click(screen.getByRole("button", { name: "Can’t find it? Enter it yourself" }));
+    fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Venue" } });
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "1 Test St" } });
+    fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Fitzroy" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Drag to" }));
+    fireEvent.click(screen.getByRole("button", { name: "This is the right spot" }));
+    fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "20:00" } });
+    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("End time"), { target: { value: "23:30" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "General Admission" } });
+    showStep(3);
+    const picker = screen.getByLabelText(/^Profile picture or logo/, { selector: "input" });
+    fireEvent.change(picker, { target: { files: [new File(["png"], "logo.png", { type: "image/png" })] } });
+    await screen.findByRole("img", { name: "Your new profile picture, uploading" });
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
+    const refusal = await screen.findByRole("group", { name: PICTURE_UPLOADING_TEXT });
+    await waitFor(() => expect(refusal).toHaveFocus());
+    expect(refusal.nextElementSibling).toBe(document.querySelector("[data-editor-picture]"));
+    // Not "add one" (one's on its way), and nothing sent.
+    expect(picker).not.toHaveAttribute("aria-invalid");
+    expect(createEventDraft).not.toHaveBeenCalled();
+    await act(async () => resolve({ organiserId: "org-1", status: "approved", displayName: "Static Collective", logoUrl: "/l?v=1" }));
+    expect(screen.queryByRole("group", { name: PICTURE_UPLOADING_TEXT })).toBeNull();
+    // Focus isn't dropped: back to the picker (a new event has no Publish…).
+    await waitFor(() => expect(picker).toHaveFocus());
+  });
+
+  it("a new event, never saved: the picture added on the Publish step keeps everything typed, and the row is done", async () => {
+    uploadOrganiserLogo.mockResolvedValue({ organiserId: "org-1", status: "approved", displayName: "Static Collective", logoUrl: "/l?v=1" });
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:preview"), revokeObjectURL: vi.fn() });
+    renderEditor(null, false);
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Unsaved Night" } });
+    showStep(3);
+    expect(row("picture")).toHaveAttribute("data-state", "todo");
+    const todoBefore = document.querySelectorAll("[data-check][data-state='todo']").length;
+
+    const picker = screen.getByLabelText(/^Profile picture or logo/, { selector: "input" });
+    fireEvent.change(picker, { target: { files: [new File(["png"], "logo.png", { type: "image/png" })] } });
+    expect(await screen.findByRole("img", { name: "Your profile picture" })).toHaveAttribute("src", "/l?v=1");
+    // Same editor, same step, the title still there; nothing was saved.
+    expect(currentStep()).toBe(3);
+    expect(screen.getByLabelText("Event name")).toHaveValue("Unsaved Night");
+    expect(updateEventDraft).not.toHaveBeenCalled();
+    expect(row("picture")).toHaveAttribute("data-state", "done");
+    expect(row("picture")).toHaveTextContent("Added");
+    expect(document.querySelectorAll("[data-check][data-state='todo']")).toHaveLength(todoBefore - 1);
+    // The field stays, with the picture (its "saved" status is read; the picker keeps focus).
+    expect(screen.getByRole("button", { name: "Remove picture" })).toBeInTheDocument();
+  });
+
+  it("with a profile picture, or while that isn't known, there's no Profile picture row", () => {
+    renderEditor(EVENT, true);
+    showStep(3);
+    expect(document.querySelector("[data-check='picture']")).toBeNull();
+    cleanup();
+    renderEditor(EVENT);
+    showStep(3);
+    expect(document.querySelector("[data-check='picture']")).toBeNull();
   });
 
   it("a new, empty event: what's missing is said in words, with a way to it, and Submit for review waits", () => {

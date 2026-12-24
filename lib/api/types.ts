@@ -765,6 +765,15 @@ export type PublishEventConflictCode =
   | "location_required";
 
 /**
+ * The 400's `code` when POST /api/events/{eventId}/publish or /submit is
+ * refused because the organiser has no profile picture (their logo,
+ * `logoUrl`) yet: `fieldErrors.logo`, "Add a profile picture before
+ * publishing." Only for a draft or rejected event; admins' routes never
+ * refuse it (lib/server/logo-refusal.ts).
+ */
+export type LogoRequiredCode = "logo_required";
+
+/**
  * Why POST /api/events/{eventId}/publish sent the event to review instead of
  * live (PublishEventResponse.reviewReason): the first of these that applied,
  * in this order.

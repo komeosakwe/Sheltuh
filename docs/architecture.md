@@ -87,11 +87,12 @@ iframe served by Stripe), with the publishable key
 | `private.organiser_profile_edits` | `id` (identity) | Append-only log per organiser: each profile edit made without review (`profile_edit`: old and new value of each changed field, by the owner, or by an admin with a reason: removing the featured video, logged as `featured_video` `"provider:id"`, or the logo, logged as `logo` with its version), each admin takedown (`suspended`, with the admin and reason; a takedown must have a reason), the organiser's creation by an accepted admin invite or an organiser link, or a link's approval of their pending application (`invite_accepted`, by the new owner: `status` null or pending → approved; see "Account invites" and "Organiser links"), and an admin's review switch (a `profile_edit` by the admin with a reason, `event_review_required` `"on"` / `"off"`; see "Publishing events"). A trigger refuses updates (except the `actor_id` foreign key's own set-null when that account is deleted). Admins see the newest 20 per organiser. Kept while the organiser exists; deleted with it. |
 | `private.organiser_logos` | `organiser_id` | An organiser's logo as the server re-encoded it: `image` (512 × 512 WebP, ≤ 512 KB) and `thumb` (96 × 96 WebP, ≤ 64 KB), the whole logo fitted on white, no transparency, no metadata. `updated_at` is its version (milliseconds since the epoch, in its URL and the log); every write moves it on by at least a millisecond. Deleted with the organiser (see "Organiser profiles"). |
 | `private.organiser_covers` | `organiser_id` | An organiser's cover image as the server re-encoded it (`20261128000000_organiser_covers.sql`): `image` (2240 × 640 WebP, ≤ 1 MB) and `small` (1120 × 320 WebP, ≤ 256 KB), centre-cropped to 7:2, transparency flattened onto white, no metadata. `updated_at` is its version, as the logo's. Deleted with the organiser (see "Organiser profiles", "Cover"). |
+| `private.event_image_sizes` | `event_id`, `width` | An event photo's WebP copies (`20261221000300_event_image_sizes.sql`; see "Event photo sizes"): one row per photo and `width` (check: 320, 640, 1280 or 1920; `lib/event-photo-sizes.ts` `EVENT_PHOTO_WIDTHS`), `data` (WebP, 1 byte to 2 MB, check), scaled down keeping the photo's shape and never enlarged, no metadata, and `source_updated_at`, the `event_images.updated_at` it was made from: a copy is served only while that equals the photo's own, so one made for a replaced photo is never shown. References `event_images (event_id)` on delete cascade (deleted with the photo, and the event). No index beyond the primary key, which serves the one read (by event and width) and the cascade. Written only by `storeEventImageSizes` (`lib/server/event-image-sizes.ts`); no trigger, so writing copies doesn't bump the event's `updated_at`. |
 | `events` | `id` | Belongs to an organiser. Globally unique `slug`. `status`: draft → pending_review → published / rejected, or, for an approved organiser's own publish, draft / rejected → published directly (see "Publishing events"); unpublish returns it to draft. `rejection_reason`: the admin's reason on a rejection, an unpublish (optional) or a takedown, shown to the organiser; any later status change through `transition_event` replaces it (a publish or submit clears it). `is_free` (true only when the event has ticket types and all are free; for an external event, `external_free`) is kept up to date by `replace_ticket_types` for the feed's free filter. `whos_going_enabled` (default true) switches that event's Who's Going on or off: the organiser's own setting, and an admin's kill switch set in SQL together with `whos_going_locked` (default false; check `events_whos_going_locked_off`: never locked and on), which stops the organiser turning it back on (`docs/supabase-setup.md`; see "Who's Going", "The organiser's setting"). `ticketing_mode` (`sheltuh`, the default, or `external`), `external_ticket_url`, `external_free` and `external_price_from_cents`: see "External ticketing". Check constraints: an external event has a link, a Sheltüh-ticketed one has no link and isn't `external_free`, and an external event's `is_free` equals `external_free`. The trigger `events_external_ticket_url_valid` checks a link against `private.external_ticket_url_ok` when it's inserted or changed (only then, so tightening the rules never blocks a later status change; see "External ticketing"). `updated_at` changes on every update of the row, a photo change included (trigger `event_images_touch_event`). Triggers refuse ticket types and orders for an external event, and switching an event with ticket types to external. `state` (default `VIC`) and `time_zone` (default `Australia/Melbourne`): the event's state or territory and the IANA zone its times are in; check constraint `events_place_check` allows only the zones `ZONES_BY_STATE` lists for the state (see "Events: state and time zone"). The venue's location (`20261111000100_event_venue_location.sql`; see "Venue location"): `location_source` (`legacy`, the default and every earlier event; `places`; `manual_pin`), `venue_place_id` (a Google place id, the only Google Places data stored) and `venue_lat` / `venue_lng` (the organiser's own pin, never Google's coordinates); checks `events_venue_pin_pair`, `events_venue_pin_bounds` (`AUSTRALIA_BOUNDS`), `events_venue_place_id_shape` and `events_location_source_check` (`legacy`: neither; `places`: a place id, pin optional; `manual_pin`: a pin and no place id). No index: nothing filters or sorts on them. `before_you_go` (jsonb, nullable; `20261204000000_event_before_you_go.sql`): the organiser's "Before you go" rows, an array of 1 to 5 `{label, value}`; check `events_before_you_go_check` (`private.before_you_go_ok`: exactly those two string keys, label 1 to 20 and value 1 to 80 characters, trimmed, no double spaces, no C0/C1 control characters, line or paragraph separators, or the invisible, bidi and other default-ignorable characters the API refuses); see "Before you go". No index. `ticket_note` (text, nullable) and `last_entry_at` (timestamptz, nullable; `20261208000000_ticket_note_last_entry.sql`): the line on every ticket (check `events_ticket_note_check`: `private.before_you_go_text_ok` with 60, so 1 to 60 characters with the "Before you go" text rules) and the latest time people can arrive (check `events_last_entry_check`: `starts_at <= last_entry_at < ends_at`); see "Ticket note and last entry". No index. `age_restriction` (text, nullable; check `events_age_restriction_check`: `all_ages`, `15_plus`, `16_plus`, `18_plus`) and `sections` (jsonb, nullable; check `events_sections_check`, `private.event_sections_ok`; `20261219000100_event_age_sections.sql`): see "Age restriction and sections". No index. |
 | `ticket_types` | `(event_id, id)` | `id` is stable across draft edits. A trigger refuses a price above 0 for a platform-managed organiser's event (`ticket_types_platform_free_only`). `quantity_sold` only ever goes up in `fulfil_order`, and down only in `record_payment_refund` (a paid order refunded in full). `seated`: the tier has seats on the event's seat map; its `quantity_available` is then always its unblocked seats (trigger `ticket_types_seated_capacity`, whatever is written; see "Reserved seating"). `opens_after_previous`: the tier waits for the one above it (by `position`) to sell out; `sold_out_at`: when `quantity_sold` first reached `quantity_available`, set by trigger `ticket_types_sold_out_at` and never cleared (see "Sequential ticket releases"). |
 | `event_seat_maps` | `event_id` | An event's optional seat map (see "Reserved seating"): `layout` (the validated template, `lib/seating/template.ts`), `seat_count` (1–10,000) and `version` (from the sequence `private.seat_map_versions`: never reused, not even after a delete). Every write bumps the event's `updated_at` (`event_seat_maps_touch_event`). Refused for an external event (`event_seat_maps_sheltuh_only`). Deleted with the event. |
 | `event_seats` | `(event_id, id)` | The map's seats, derived from the layout in the same step (`write_seat_map`): `position` (map order: the availability bit), section, row (may be empty) and seat labels, `ticket_type_id` (no-action foreign key `event_seats_ticket_type_fkey`: a tier with seats can't be removed), `kind` (standard, wheelchair, companion), `blocked`; `hold_order_id` / `hold_expires_at` (a pending order's hold) and `sold_order_id`. Checks: never held and sold at once (`event_seats_one_owner`), never held or sold while blocked (`event_seats_blocked_unsold`). Deleted with the map. |
-| `event_images` | `event_id` | Optional organiser photo (≤2 MB, JPEG/PNG/WebP) stored as `bytea` — no Storage bucket or extra secret. Never stored as uploaded: both writers (`PUT /events/{id}/image` and the admin's) go through `readEventImage`, which re-encodes it server-side with sharp (`lib/server/event-image.ts`): the EXIF orientation applied to the pixels, then written with **no metadata** (no EXIF, GPS, camera or serial number, ICC, XMP, IPTC or PNG text), at its own size and in its own format (as WebP if that would be over 2 MB; 413 if that is too). The same loader check against polyglots, 24-megapixel limit (first frame only; 400) and decode slots (`AVATAR_ENCODE_CONCURRENCY`, 503) as member photos; each encode is stopped after 10 seconds (`EVENT_IMAGE_ENCODE_TIMEOUT_SECONDS`; 400). The organiser's uploads are limited to 50 a day per account (429 with `Retry-After`, bucket `event_image_uploads`, before the body is read); an admin's aren't. Rows written before this re-encoding was added (November 2026) may still hold the upload's metadata until the photo is replaced or backfilled: the organiser can replace it only while the event is a draft or rejected, so on a published event only an admin can (`PUT /admin/events/{id}/image`); the owner's one-off `scripts/backfill-event-image-metadata.ts` (runbook in `docs/supabase-setup.md`, "Event photos stored before re-encoding") re-encodes those rows with `encodeEventImage`, one statement per row (event row locked first, written only if the bytes are still the ones read, focus and fit untouched, `updated_at` moved on by at least a second so the `?v=` version changes; not logged in `event_moderation_log`, which records people's edits). Public via `GET /api/events/[id]/image` once published (versioned URL, shared at the CDN for an hour at the current version, ETag and 304; see "CDN windows"); before that only the owner/admins with a token. Also read server-side, by event id and never over HTTP, for the link-preview cards and the wallet passes' image band (see "Wallet passes"). Every write (insert, update, delete) bumps the event's `updated_at` in the same transaction (`event_images_touch_event`), so a photo change is a new version of the event (see "Admin authoring"); writers lock the event row (for no key update) before the image row. Move to Storage/CDN if volume grows. `focus_x` / `focus_y` (`20261115000000_event_image_focus.sql`; smallint 0..100, both null or both set, check constraint `event_images_focus_check`): where the photo's subject is, so cropped renderings centre on it (see "Photo focus"). `banner_fit` (`20261129000000_event_banner_fit.sql`; text, not null, default `crop`, check constraint `event_images_banner_fit_check`: `crop` or `whole`): how the home page's featured banner shows the photo (see "Photo focus"); kept when the photo is replaced, dropped with it. No index: nothing filters on them. |
+| `event_images` | `event_id` | Optional organiser photo (≤2 MB, JPEG/PNG/WebP) stored as `bytea` — no Storage bucket or extra secret. Never stored as uploaded: both writers (`PUT /events/{id}/image` and the admin's) go through `readEventImage`, which re-encodes it server-side with sharp (`lib/server/event-image.ts`): the EXIF orientation applied to the pixels, then written with **no metadata** (no EXIF, GPS, camera or serial number, ICC, XMP, IPTC or PNG text), at its own size and in its own format (as WebP if that would be over 2 MB; 413 if that is too). The same loader check against polyglots, 24-megapixel limit (first frame only; 400) and decode slots (`AVATAR_ENCODE_CONCURRENCY`, 503) as member photos; each encode is stopped after 10 seconds (`EVENT_IMAGE_ENCODE_TIMEOUT_SECONDS`; 400). The organiser's uploads are limited to 50 a day per account (429 with `Retry-After`, bucket `event_image_uploads`, before the body is read); an admin's aren't. Rows written before this re-encoding was added (November 2026) may still hold the upload's metadata until the photo is replaced or backfilled: the organiser can replace it only while the event is a draft or rejected, so on a published event only an admin can (`PUT /admin/events/{id}/image`); the owner's one-off `scripts/backfill-event-image-metadata.ts` (runbook in `docs/supabase-setup.md`, "Event photos stored before re-encoding") re-encodes those rows with `encodeEventImage`, one statement per row (event row locked first, written only if the bytes are still the ones read, focus and fit untouched, `updated_at` moved on by at least a second so the `?v=` version changes; not logged in `event_moderation_log`, which records people's edits). Public via `GET /api/events/[id]/image` once published (versioned URL, shared at the CDN for an hour at the current version, ETag and 304; see "CDN windows"); before that only the owner/admins with a token. Also read server-side, by event id and never over HTTP, for the link-preview cards and the wallet passes' image band (see "Wallet passes"). Every upload is also stored as WebP copies at fixed widths in `private.event_image_sizes`, served at `?v=…&w=` (see "Event photo sizes"). Every write (insert, update, delete) bumps the event's `updated_at` in the same transaction (`event_images_touch_event`), so a photo change is a new version of the event (see "Admin authoring"); writers lock the event row (for no key update) before the image row. Move to Storage/CDN if volume grows. `focus_x` / `focus_y` (`20261115000000_event_image_focus.sql`; smallint 0..100, both null or both set, check constraint `event_images_focus_check`): where the photo's subject is, so cropped renderings centre on it (see "Photo focus"). `banner_fit` (`20261129000000_event_banner_fit.sql`; text, not null, default `crop`, check constraint `event_images_banner_fit_check`: `crop` or `whole`): how the home page's featured banner shows the photo (see "Photo focus"); kept when the photo is replaced, dropped with it. No index: nothing filters on them. |
 | `event_moderation_log` | `id` | Append-only: submitted / approved / rejected / unpublished / ticketing_changed / created / edited / curated, by whom, and why. `approved` means "went live": an admin's approval or publish, or an approved organiser's own publish (`private.publish_event`, logged by the organiser's own account), so every reader of "approved before" treats the two alike (see "Publishing events"). Partial index `event_moderation_log_approved_idx (created_at, event_id) where action = 'approved'` serves the admins' "recently published" list and the admin home's count. `details` (jsonb object, null for the other actions): for `ticketing_changed`, the old and new value of each ticketing field the admin changed (full ticket links: see "External ticketing"); for `edited`, the old and new value of each other field an admin changed (see "Admin authoring"); for `curated`, the old and new `boost` and `excluded` (see "Trending"). Shown to the event's organiser and to admins (`moderationLog[].changes`), never publicly, except `curated` entries, which only admins see (`GET /admin/events/{id}/curation`). `by` is the actor's account id for admins; the organiser's view shows `"Sheltüh team"` (`SHELTUH_TEAM_ACTOR`) for anyone but the organiser's own account. Read only where it's shown, never whole (`lib/server/records.ts`): one event's read by its organiser or an admin (`EVENT_ONE_SELECT`, `ADMIN_EVENT_ONE_SELECT`, and what their writes return) has the newest 50 entries (`EVENT_LOG_LIMIT`; older ones stay in the table); the admin's lists only the `submitted` entries, without reason or details; the organiser's list, the public reads (feed, search, event page, favourites, follows, organiser pages), checkout and emails none (`moderationLog: []`). "Ever approved" (`ticketingLocked`, analytics' `everPublished`) is its own `exists` (`EVER_APPROVED_COLUMN`) and trending's "just announced" its own first-approval lookup, so neither depends on how much of the log a read has. A live edit logs a long value as its size and hash (see "Live edits"). No update trigger: personal information in `details` or `reason` is redacted in place (`docs/supabase-setup.md`, APP 11/13). |
 | `orders` | `id` (`ord_…`) | Priced snapshot of the line items and totals. `status`: pending → paid / failed / oversold_refund_required; oversold_refund_required → refunded (our automatic refund); paid → refunded (refunded in full in Stripe: Stripe's `refunded`, or at least `total_cents` refunded; see "Refunds made in Stripe"); pending → failed also when a paid session's amount or currency wasn't the order's (`private.fail_mismatched_order`, which also records the payment intent; the payment is then refunded). `amount_refunded_cents` (≥ 0, default 0) is Stripe's cumulative refunded amount, recorded only for paid orders (a partial refund leaves the order paid, whatever its amount; a refunded order with `amount_refunded_cents` below `total_cents` was voided by the tickets-only rule of `20261110000200_support_ticket_refund.sql`, before `20261111000300_refund_no_inference.sql` removed it). Indexed on `stripe_payment_intent_id` (partial, not null) for the refund webhook, and on `(event_id, created_at)` (partial, `paid`) for the trending refresh's 14-day read. `tickets_emailed_at` records the ticket email (cleared when the order's email is changed, until the email to the new address is sent). `buyer_email` changes after payment only through `change_order_email` (see "Buyer email checks"). `tracking_code` is the event tracking link the checkout came through (checked against the event's links when the order is created; null otherwise). `promo_code_id`: the promo code the order used, set only by the `orders_promo_code` trigger from the order's lines (null otherwise; partial index `orders_promo_code_idx` on `(promo_code_id, status)`; see "Promo codes"). `seat_ids` (1–10): a seated order's seats, set when it's made and never changed (what fulfilment and refunds act on). `support_cents` (0 to 50000, default 0; `20261110000100_order_support.sql`): Support Sheltüh, what the buyer added for the platform (see "Support Sheltüh"); only on an order with a paid ticket (`orders_support_paid_only`), and in `total_cents` (`orders_support_in_total`: total = subtotal + buyer fee + support when there is some), never in `subtotal_cents`, `buyer_fee_cents` or `application_fee_cents` (the booking fee). `payout_method` (`destination` default, or `transfer`; `orders_payout_method_check`; `20261119000000_delayed_payouts.sql`): how the organiser's share is paid. `destination`: a destination charge, paid out with the payment (every order made before delayed payouts, and while `DELAYED_PAYOUTS` is off). `transfer`: charged on the platform and transferred after the event (see "Delayed payouts"). Chosen once, while the order is `pending` (`orders_payout_method_frozen` refuses any later change), and every Stripe call about the order follows it. Partial index `orders_transfer_paid_idx` on `(event_id)` for paid `transfer` orders. `buyer_name` (1–80 characters, trimmed, no control, invisible or line-separator characters, written as escapes only so pasting the migration can't lose them; the zero-width joiners U+200C/U+200D are allowed there and by the API only between letters: `orders_buyer_name_check`) and `details_notice_at` are set together or not at all (`orders_details_notice_pair`): the name the buyer typed at checkout, and when it was made, which the database stamps itself (the `orders_details_notice` trigger: `now()` on insert when there is a name; a client can't set it), proof the checkout's notice "Your name and email are shared with the organiser of this event." had been shown (`20261122000000_order_buyer_details.sql`; see "Organiser orders"). Once set they can only be cleared, both together (the `orders_details_immutable` trigger: the withdrawal runbook). Null for every order made before it and for any made without a name. Never in `ORDER_SELECT` or `CUSTOMER_ORDER_SELECT` (so never in a wallet pass): the Orders view reads them, the ticket email's job reads the name, and the buyer's own ticket page gets it as `CustomerOrder.buyerName` only with control of the paid order, never once support has changed its email, and not for the paying browser after the event ends (`ticketPageOrder`; see "Organiser orders"). |
 | `private.order_detail_exports` | `id` (identity) | The audit log of the Orders view's CSV exports (see "Organiser orders"): event, organiser, the exporting account (`actor_id`, set null if the account goes) and row count, with the time. No buyer data. Written by `record_order_export`. RLS on, no grants. Kept (it is the record of who took the data). |
@@ -176,7 +177,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `event_location_json` | Immutable helper: the `{source, placeId, pin}` object (null for `legacy`) that `admin_edit_event` logs as `changes.location`. |
 | `admin_create_event` | An admin's new event (see "Admin authoring"): share-locks the organiser, which must exist and be approved; refuses a paid Sheltüh ticket type for a platform-managed organiser (`platform_paid`); then `create_event_draft`, a `created` log entry and, if asked, `transition_event` to published (`approved`), in one step. Nothing is written on a refusal. |
 | `admin_edit_event` | An admin's edit of any event, any status: share-locks the organiser, then locks the event; refuses (`stale`) unless its `updated_at` still equals the version the admin edited (to the millisecond); computes each changed field (the venue location included, logged as `changes.location`: old and new `{source, placeId, pin}`, null for none); decides every refusal (`platform_paid`, `has_orders`, `reason_required`, `organiser_not_approved`) before writing; then ticketing through `admin_set_event_ticketing`, the other fields, `replace_ticket_types`, one `edited` entry with old and new values, and the optional publish. Nothing changing is `unchanged` (nothing written). |
-| `admin_put_event_image`, `admin_delete_event_image` | An admin's photo change on any event, any status, with an `edited` entry (`{"image": {old, new}}`, `"set"` or null). Locks the event row (for no key update) first; the write bumps the event's `updated_at`. Deleting when there's no photo is `unchanged`, not logged. |
+| `admin_put_event_image`, `admin_delete_event_image` | An admin's photo change on any event, any status, with an `edited` entry (`{"image": {old, new}}`, `"set"` or null). Locks the event row (for no key update) first; the write bumps the event's `updated_at`. A replacement moves the photo's own `updated_at` (its `?v=` version) on by at least a whole second (`20261221000400_admin_event_image_version.sql`; see "Event photo sizes"). Deleting when there's no photo is `unchanged`, not logged. |
 | `admin_add_event_photo`, `admin_remove_event_photo` | An admin's extra photo on any event, any status, with an `edited` entry (`{"extraPhotos": {old, new}}`, how many). Lock the event row (for no key update) first, so the limit of 6 holds for uploads at once. `added` / `exists` (the same image already there: nothing written) / `full`; `removed` / `unchanged`; `not_found`. |
 | `admin_set_event_image_display` | An admin's change to how an event's saved photo is shown, any status (`PATCH /admin/events/{id}/image`; `20261129000000_event_banner_fit.sql`; see "Photo focus"): the focus point (only when `p_set_focus`) and/or the banner fit (only when not null), in one step. Locks the event row (for no key update), then the image row (for update). One `edited` entry with `imageFocus` and/or `bannerFit` (`{old, new}`) for what changed; nothing written or logged when nothing does. Returns `updated`, `unchanged`, `no_image` or `not_found`. `admin_set_event_image_focus` (`20261115000000_event_image_focus.sql`, focus only) stays for the app version before it and is no longer called. |
 | `admin_set_event_ticketing` | An admin's change to an event's ticketing, any status: locks the event row; nothing changing is `unchanged` (nothing logged); switching to external an event with any order is `has_orders` (409), otherwise its ticket types are deleted; then the update and a `ticketing_changed` moderation log entry with the reason and the old and new values, in one step. |
@@ -1166,15 +1167,47 @@ after the fact, and a few kinds go to the review queue first.
   - An organiser's draft (or rejected) event: `POST /events/{id}/publish`
     → `published`, or → `pending_review` when an exception below applies
     (the response's `status` says which). It needs a confirmed venue
-    location first (409 `location_required`; see "Venue location").
+    location first (409 `location_required`; see "Venue location"), and a
+    profile picture (below).
   - `POST /events/{id}/submit` (always → `pending_review`) is kept for the
     previous editor and the deploy window, unchanged apart from
-    `location_required` (see "Not built yet").
+    `location_required` and the profile picture (see "Not built yet").
   - Admins: `pending_review` → `published` (approve) or `rejected`;
     `published` → draft (unpublish, with an optional reason); an admin's
     create or edit can publish directly ("Admin authoring"); a takedown
     unpublishes the organiser's published events and rejects those waiting
     ("Organiser profiles").
+- **A profile picture first** (owner decision, 21 Dec 2026;
+  `lib/server/logo-refusal.ts`). An organiser's publish or submit of a
+  draft or rejected event needs their logo (`private.organiser_logos`, the
+  "Logo" of "Organiser profiles"; the UI calls it their profile picture):
+  400 `code: "logo_required"`, `fieldErrors.logo` "Add a profile picture
+  before publishing.", nothing written. Checked in the handlers, after who
+  may and whose event (401, 403, 404 as before) and before the database
+  call, so **no migration**: nothing already live is touched. Only a draft
+  or rejected event is refused, so a repeat publish of a live event is
+  still the idempotent 200 and one waiting for review still gets its 409.
+  Organisers from before the rule keep their dashboard and their live
+  events (live edits, check-in, orders and messages need no picture); the
+  Overview asks them for one (`ProfilePictureBanner`; its get-started
+  profile step doesn't say it again), and in the editor the picture is
+  added in place, never on another page (the editor has no autosave, so
+  leaving would lose an unsaved event): Check it has a Profile picture row
+  to fix and the picture field (`OrganiserLogoField`) under the list, and
+  Publish… says so before asking the API, with the field moved under its
+  refusal. A picture added there clears the refusal, marks the row done and
+  updates the page's organiser (`announceOrganiserChange`, so
+  `organiserHasLogo` follows). A new organiser joining with
+  a link adds one before the dashboard opens; an applicant is told on the
+  form and adds it once approved (the logo upload is for approved
+  organisers only). **Admins are exempt**: admin authoring (a
+  platform-managed organiser has no owner, so no way to add a logo) and an
+  admin's approval of an event waiting for review (submitted before the
+  rule, or before the organiser removed their logo) are their own judgement.
+  An admin who also runs an organiser publishes its events through the
+  organiser routes, so the rule applies to them there. Read outside the
+  publish's transaction: a logo removed from another tab in between doesn't
+  stop that one publish (no invariant depends on it).
 - **Logged as `approved`, by the organiser.** A publish that goes live is
   `transition_event` → `published` with action `approved` and the
   organiser's own account as the actor: not a new action. So everything that
@@ -4922,6 +4955,165 @@ featured banner crops the photo or shows it whole.
   with a photo goes in `.scene-marker`. `e2e/map-image-focus.spec.ts` checks
   the box the photo actually fills, as well as its `object-position`.
 
+## Event photo sizes
+
+Cards, the feed, the event page and the app used to download every
+organiser photo as stored (up to 2 MB; typically a 1600 px JPEG of
+200 to 550 KB from the browser's downsizer, `lib/image.ts`). Each photo now
+also has WebP copies at fixed widths, made on the server when it's
+uploaded, and every surface asks for the copy its box needs
+(`lib/event-photo-sizes.ts`, `lib/server/event-image.ts`,
+`lib/server/event-image-sizes.ts`,
+`supabase/migrations/20261221000300_event_image_sizes.sql`; tests
+`tests/server/event-image-sizes.test.ts`,
+`tests/server/event-image-sizes-backfill.test.ts`,
+`tests/event-photo-sizes.test.ts`, `e2e/event-photo-sizes.spec.ts`).
+
+- **The copies.** 320, 640, 1280 and 1920 px wide (`EVENT_PHOTO_WIDTHS`),
+  WebP at quality 80, scaled down to fit inside the width by twice the
+  width (`EVENT_IMAGE_SIZE_MAX_ASPECT`, so a very tall image can't make a
+  copy of many megapixels), keeping the photo's shape (never enlarged: a
+  photo smaller than the box is that copy at its own size), sRGB,
+  transparency kept, first frame only, no metadata (sharp writes none).
+  Made from the stored photo (`encodeEventImageUpload`: the upload's
+  re-encode, then its copies, in the same decode slot; the stored photo is
+  decoded once, into the widest copy's box, and each copy is scaled from
+  that, one after another). The stored photo itself is unchanged (its own format, size and
+  `?v=`), and so is the EXIF strip: copies are made from the stripped
+  photo, with the EXIF orientation applied again for rows stored before
+  re-encoding.
+- **Storage.** `private.event_image_sizes`, one row per photo and width,
+  recording the photo version it was made from (`source_updated_at`).
+  Both photo writers (`PUT /events/{id}/image`, `PUT /admin/events/{id}/image`)
+  write the photo as before, then its copies in a statement of their own
+  (`storeEventImageSizes`): only while the stored bytes are still the ones
+  the copies were made from (SHA-256 of `event_images.data`), with the image
+  row held `for share`. That conflicts with a replacement's
+  `for no key update` and a deletion's `for update` (key share, the foreign
+  key's own lock, wouldn't conflict with a replacement): a replacement or
+  removal under way makes the copy writer wait, re-check the row at its
+  newest version and write nothing (the hash no longer matches), and one
+  arriving while copies are being written waits for them, so old copies
+  never land after the new photo's. No deadlock: photo writers take the
+  event row, then the image row, then (a deletion's cascade) the copies;
+  the copy writer takes no event row, and the image row before any copy,
+  upserting copies smallest width first. **Best effort**: if the copies can't be made or
+  saved, the upload still succeeds (a warning is logged with no ids or
+  image data) and the photo is served at every size until the backfill
+  makes them. A separate table rather than columns, so writing copies fires
+  no `event_images_touch_event` (no new event version, no stale admin
+  editor) and no existing writer or function changed.
+- **Serving.** `GET /api/events/{id}/image?v={version}&w={width}`: the same
+  handler, query and access rule as the photo (public once published;
+  before that the owner or an admin with a token, `private, no-store`, 404
+  to anyone else, a matching ETag included). A copy is served only when its
+  `source_updated_at` equals the photo's `updated_at`; otherwise the photo
+  as stored stands in, with its own type, ETag and hour
+  (`EVENT_IMAGE_CACHE`), so a sized URL always works, before the backfill
+  and after a photo was replaced by something that makes no copies (the
+  previous app, `scripts/backfill-event-image-metadata.ts`), and the copy
+  takes over within the hour once it exists. A copy at the current `v`:
+  `public, max-age=86400, s-maxage=3600` (`EVENT_IMAGE_SIZED_CACHE`), ETag
+  `"<version>-w<width>"`, 304 on a match (an owner's or admin's 304 on an
+  unpublished event's copy stays `private, no-store`). Any other `v` is a 307
+  to the current one, `w` kept, as for the photo. The URL without `w` is
+  unchanged. Extra event photos have no copies: they're served as stored.
+- **Why a day in the browser and an hour at the CDN (owner's manager
+  decision, not a year or `immutable`).** A copy at a URL never changes (a
+  new photo is a new `v`), so a day spares repeat views the download, and
+  after it a browser revalidates for a 304 without the bytes. The CDN keeps
+  it an hour, as the photo itself, so an unpublish or takedown stops it
+  being served to new visitors within about an hour without a purge, and a
+  browser that already has it stops showing it within a day: the takedown
+  ends everywhere within a day ("CDN windows").
+- **Versions are whole seconds.** An admin's replacement (the only way a
+  published photo changes) moves `updated_at` on by at least a second
+  (`20261221000400_admin_event_image_version.sql`), as the metadata
+  backfill does, so two replacements never share a `v` and a browser can't
+  keep a copy of the first under the second's URL.
+- **The web.** `responsivePhoto` (`lib/responsive-image.ts`) turns an
+  organiser photo's `imageUrl` into `src` (the 1280 copy) plus a `srcset`
+  of the four copies, with the box's `sizes`, wherever `EventArt` or the
+  dashboard card is given `sizes` (cards, the feed, the home banner, the
+  event page, tickets, map pins and rows, swipe screens). Without `sizes`
+  (the editor's preview, the focus control) the photo is used as stored. A
+  clip's poster uses the 1280 copy. Stock photos keep going through Next's
+  optimizer; organiser photos never do (next.config.ts). The link-preview
+  card and wallet passes still read the stored photo from the database
+  (they render their own images server-side).
+- **Measured** (local, `e2e/event-photo-sizes.spec.ts`, a 1600 × 1068
+  upload with a phone's grain, 377 KB as stored; the copies 12, 37, 142
+  and 242 KB): the home at 1280 × 800, 1x: 13 photos, 4,906 KB as stored,
+  490 KB as copies; at 390 × 844, 3x: 7 photos, 2,642 KB, 1,291 KB (the
+  banner takes the 1920 copy); the event page, either: 377 KB, 142 KB.
+- **The cost.** About as much again as the photo in database storage
+  (roughly 300 to 450 KB of copies for a typical upload), and about half a
+  second more CPU per upload. No new service, secret or vendor.
+- **Vercel Image Optimization instead** (not used): Next's optimizer on
+  `/api/events/{id}/image` would resize per request and cache per width
+  without the copies' storage, but it's billed per transformation and per
+  cache read and write on top of bandwidth (check Vercel's current pricing),
+  it would need the API route opened to the optimizer (query strings
+  included), and above all its cached copy can't be taken down: a failed
+  revalidation keeps serving the previous entry, so an unpublished event's
+  photo would outlive its hour with no end (next.config.ts). Copies made at
+  upload cost a little storage, have no per-request charge, and keep the
+  photo's own access rule and CDN hour. Revisit (with Supabase Storage and
+  its image transformations, or a CDN) if storage grows past the plan.
+- **Backfill.** Photos stored before this have no copies (and are served as
+  stored at every size) until the owner runs
+  `scripts/backfill-event-image-sizes.ts` (runbook: `docs/supabase-setup.md`,
+  "Event photo sizes"). Dry run by default; `--apply` writes each photo's
+  copies with `storeEventImageSizes`, one statement per photo, skipping a
+  photo replaced meanwhile; never touches the photo, its version or the
+  event's. Idempotent: a photo whose four copies are current isn't read
+  again. Animated photos (only rows stored before re-encoding) are left
+  without copies.
+
+### The app's contract (sized event photos)
+
+For the native app (`mobile/`), which today loads `imageUrl` as it is:
+
+- **URL.** Every event shape's `imageUrl` stays
+  `/api/events/{eventId}/image?v={version}` (absent: no photo). Append
+  `&w={width}`, with `width` one of `320`, `640`, `1280`, `1920`, to get
+  that copy. Any other `w` (another number, `0640`, `640px`) is a 400; don't
+  build one. `lib/event-photo-sizes.ts` (import-free, browser- and
+  React-Native-safe) has `EVENT_PHOTO_WIDTHS`, `eventPhotoUrl(imageUrl,
+  width)` and `isEventPhotoUrl`; to share it, add it to
+  `mobile/shared-modules.json` and `mobile/src/shared/index.ts`. Only
+  append to an `imageUrl` that `isEventPhotoUrl` accepts; pass any other
+  URL through unchanged.
+- **Which width.** The smallest copy at least as wide as the box in pixels
+  (points times the screen scale): rows and thumbnails (up to about 100
+  points) 320; a phone's card or the feed's 2:1 image 1280 at 3x, 640 at
+  1x to 2x on narrow boxes; the event page's photo 1280 (a tablet's full
+  width 1920). expo-image can choose for you: give `source` an array of
+  the four, `[{ uri, width: 320 }, { uri, width: 640 }, …]`, and it loads
+  the best fit for the view's size. A copy is never wider than the photo,
+  so the width you asked for is a maximum, not a promise: read the loaded
+  image's own size (`onLoad`'s `source.width` / `height`, as `EventImage`
+  does for its portrait check) rather than assuming it.
+- **What comes back.** `image/webp` (supported by expo-image on iOS and
+  Android), or, for a photo whose copies don't exist yet, the photo as
+  stored (`image/jpeg`, `image/png` or `image/webp`), so always decode by
+  the content, not the URL. Same access rule as the photo: a published
+  event's is public; a draft's needs the owner's or an admin's bearer token
+  and is never cached.
+- **Caching.** A sized URL at the current `v` is cacheable for a day
+  (`public, max-age=86400`, ETag for a 304 after that) and its bytes never
+  change; a new photo arrives as a new `imageUrl` (a new `v`). The day is
+  the takedown bound: an unpublished or taken-down event's photo must stop
+  showing within a day. expo-image's `cachePolicy="disk"` keeps a file by
+  URL whatever the HTTP headers say, which is fine only because the app
+  shows a photo just for an `imageUrl` the API has given it in a current
+  response (a taken-down event isn't in any): don't keep event lists or
+  their `imageUrl`s offline, or prefetch photos, for longer than a day, and
+  if they ever are, drop those files from the disk cache
+  (`Image.clearDiskCache()` or per key) when the event is no longer
+  returned. The URL without `w` (what older app versions use) is
+  unchanged: the photo as stored, cached an hour.
+
 ## Story card
 
 The "I’m going." card a ticket holder posts to an Instagram story or feed
@@ -5376,6 +5568,9 @@ Admins create events themselves, for any organiser
   idempotent). **Privacy**: a logo is business content, public once
   approved; the Organiser Agreement should say uploads are public and kept
   until removed (deleted with the organiser).
+  **Required to publish** since 21 Dec 2026 (see "Publishing events", "A
+  profile picture first"); the field says "Profile picture or logo
+  (required)".
   **UI**: the organiser picks it on Dashboard → Public profile
   (`components/dashboard/OrganiserLogoField.tsx`, approved only; shrunk in
   the browser by `lib/image.ts` first, saved at once); the event page shows
@@ -7297,8 +7492,8 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `POST /organisers/me/connect/onboard` · `…/connect/refresh` | organiser |
 | `GET /organisers/me/payout-account` | organiser (404 without an application). `PayoutAccount`: `{ account: { bankName, last4 } \| null }`, the AUD bank Stripe pays into (`accounts.listExternalAccounts`, the default for AUD, else the first AUD one), read from Stripe each time, never stored or logged; null when not approved, no account, payouts off, no AUD bank, or a Stripe error (logged as type/code only); 429 over 30 in 10 minutes (`payout_account`); `private, no-store`. Changing the bank stays on the onboarding link |
 | `GET /organisers/me/sale-emails` · `PUT /organisers/me/sale-emails` `{enabled}` | approved organiser (403 otherwise), their own setting. 200 `SaleEmailsSetting`: `{available, enabled}` (`available: false` while the database lacks the migration; PUT is then 503). PUT: 400 fieldErrors `enabled` (exactly one boolean); 429 over 30 changes an hour. `private, no-store`. See "Sale emails" |
-| `POST /events` · `PATCH /events/{id}` · `POST /events/{id}/submit` | organiser (own events). Body adds optional `state` and `timeZone`, together or neither (see "Events: state and time zone"). Body adds `ticketingMode` (absent: `sheltuh` on POST; on PATCH, the stored ticketing is kept), `externalTicketUrl`, `externalFree`, `externalPriceFromCents` (see "External ticketing"). Body adds optional `location` (`{source: "places", placeId, pin?}`, `{source: "manual_pin", pin}` or `null`; absent: none on POST, kept on PATCH; see "Venue location"): 400 `fieldErrors.location` (shape, bounds, too far from the suburb, unknown or non-Australian Google place, or a kept Google place in another state after the suburb or state changed) or `fieldErrors.suburb` (a new Google place is in another state); 503 `fieldErrors.location`, `code: "places_unavailable"` (a new Google place couldn't be checked). PATCH: 409 unless draft or rejected; 409 (fieldErrors on the field) changing the mode or link of an event that has been approved before; optional `expectedUpdatedAt`: 409 `event_edit_conflict` when the event changed since (see "Editing a draft: version check" above). Submit (always to review; the publish route below is the editor's): 409 `payouts_required` or `location_required` (`fieldErrors.location`) |
-| `POST /events/{id}/publish` | organiser (own events; see "Publishing events"). No body. 200 `PublishEventResponse` (`EventRecord`, `private, no-store`): `status` `published` (live now) or `pending_review` (sent to review, with `reviewReason`: `review_required`, `removed_before`, `seated`, `unknown_ticket_site`, `first_paid_event` or `daily_limit`); an event already published is a 200 too, unchanged. 403 not an approved organiser; 404 not theirs; 409 with `code`: `payouts_required`, `location_required` (`fieldErrors.location`), `event_ended`, `in_review` (already waiting), `event_changed` (its ticket link changed meanwhile: reload and retry). Emails after the response (`maxDuration` 60) |
+| `POST /events` · `PATCH /events/{id}` · `POST /events/{id}/submit` | organiser (own events). Body adds optional `state` and `timeZone`, together or neither (see "Events: state and time zone"). Body adds `ticketingMode` (absent: `sheltuh` on POST; on PATCH, the stored ticketing is kept), `externalTicketUrl`, `externalFree`, `externalPriceFromCents` (see "External ticketing"). Body adds optional `location` (`{source: "places", placeId, pin?}`, `{source: "manual_pin", pin}` or `null`; absent: none on POST, kept on PATCH; see "Venue location"): 400 `fieldErrors.location` (shape, bounds, too far from the suburb, unknown or non-Australian Google place, or a kept Google place in another state after the suburb or state changed) or `fieldErrors.suburb` (a new Google place is in another state); 503 `fieldErrors.location`, `code: "places_unavailable"` (a new Google place couldn't be checked). PATCH: 409 unless draft or rejected; 409 (fieldErrors on the field) changing the mode or link of an event that has been approved before; optional `expectedUpdatedAt`: 409 `event_edit_conflict` when the event changed since (see "Editing a draft: version check" above). Submit (always to review; the publish route below is the editor's): 409 `payouts_required` or `location_required` (`fieldErrors.location`); 400 `code: "logo_required"` (`fieldErrors.logo`) for a draft or rejected event whose organiser has no profile picture (logo) |
+| `POST /events/{id}/publish` | organiser (own events; see "Publishing events"). No body. 200 `PublishEventResponse` (`EventRecord`, `private, no-store`): `status` `published` (live now) or `pending_review` (sent to review, with `reviewReason`: `review_required`, `removed_before`, `seated`, `unknown_ticket_site`, `first_paid_event` or `daily_limit`); an event already published is a 200 too, unchanged. 403 not an approved organiser; 404 not theirs; 400 `code: "logo_required"` (`fieldErrors.logo`): a draft or rejected event whose organiser has no profile picture (logo); 409 with `code`: `payouts_required`, `location_required` (`fieldErrors.location`), `event_ended`, `in_review` (already waiting), `event_changed` (its ticket link changed meanwhile: reload and retry). Emails after the response (`maxDuration` 60) |
 | `POST /events/{eventId}/ticket-types/{ticketTypeId}/release` `{quantityAvailable}` | organiser (own event; see "Releasing more tickets"). 200 `{eventId, ticketTypeId, quantityAvailable, quantitySold}` (`private, no-store`). 400 `fieldErrors.quantityAvailable` (not a whole number, not above the current total, over 100,000); 403 not an approved organiser; 404 not theirs or no such ticket type; 409 not published, ended, external or a seated tier; 429 over 30 releases an hour. The waitlist's emails are sent after the response (`maxDuration` 60) |
 | `PUT /events/{eventId}/ticket-types/{ticketTypeId}/lock` `{opensAfterPrevious}` | organiser (own event; see "Sequential ticket releases"). 200 `{eventId, ticketTypeId, opensAfterPrevious, opensAfter?}` (`private, no-store`; `opensAfter {ticketTypeId, name}` only while the tier is waiting). 400 `fieldErrors.opensAfterPrevious` (not a boolean, or the first ticket); 403 not an approved organiser; 404 not theirs or no such ticket type; 409 not published, ended, external or a seated tier; 429 over 30 changes an hour. Asking for the current value is a 200 and changes nothing |
 | `PATCH /events/{eventId}/live` | organiser (own published, not ended event; see "Live edits"). Body `LiveEventUpdateInput`: `expectedUpdatedAt` (required) and at least one of `description`, `category`, `beforeYouGo`, `ticketNote`, `ageRestriction`, `sections`. 200 `EventRecord` (`private, no-store`; also when nothing changes). 400 fieldErrors (any other field is named: it can't change live); 401; 403 not an approved organiser; 404 not theirs; 409 `code` `event_not_published`, `event_ended`, `review_required`, `event_changed` (stale, `fieldErrors.expectedUpdatedAt`) or `age_restriction_tightened`; 429 `rate_limited` (60 an hour per account) or `event_rate_limited` (30 a day per event) |
@@ -7308,7 +7503,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `POST /places/autocomplete` `{input, sessionToken}` · `POST /places/details` `{placeId, sessionToken}` | approved organiser or admin (401, 403); `private, no-store` (see "Venue location"). Autocomplete: `input` 2–120 characters after control characters are removed; `sessionToken` `^[A-Za-z0-9_-]{8,36}$`, one per search. 200 `{suggestions: [{placeId, primaryText, secondaryText}]}` (at most 5, in Australia and its external territories). Details (ends the search's session): 200 `{placeId, formattedAddress, streetAddress, locality, state, postcode, googleMapsUrl}`, never a position. 400 fieldErrors (`input`, `sessionToken`, `placeId`: malformed, unknown to Google, or not in Australia); 429 per account (autocomplete 100 an hour and 400 a day; details, shared with event saves' place checks, 30 an hour and 120 a day); 503 `code: "places_unavailable"` (no key, Google unreachable, over quota, a bad key or disabled API, over 5 s, or the platform's cap for Google's day used: autocomplete 1,800, details 450). Bodies at most 4 KB. Nothing about the search is logged |
 | `GET /organisers/me/events` · `GET /organisers/me/events/{id}` | organiser (own events), `private, no-store` |
 | `PUT /events/{id}/image[?fx=&fy=]` · `PATCH /events/{id}/image` (`{focus?, bannerFit?}`, at least one) · `DELETE /events/{id}/image` | organiser (own events, while draft or rejected). The photo is re-encoded with no metadata before it's stored (see `event_images`): 400 if it doesn't decode (or takes over 10 seconds), 413 over 2 MB, 429 (PUT) over 50 uploads a day per account (`Retry-After`), 503 when the decode queue is full. Admins: `…/admin/events/{id}/image`. See "Photo focus". PATCH: 200 with the event; 400 `fieldErrors.imageFocus` / `bannerFit`; 404; 409 locked or no photo |
-| `GET /events/{id}/image?v=` | public once published: at the current `v` (as `imageUrl` gives it) `public, max-age=3600, s-maxage=3600`, any other `v` or none (an old link) is a 307 to the current one (`no-store`, the bytes not read), so a guessed future version can't be cached ahead of a replacement; before that, the owning organiser or an admin, `private, no-store`. ETag `"<version>"` and Last-Modified; a matching `If-None-Match` (RFC 9110 §13.1.2: any tag of a list, weak or strong, or `*`; parsed by `lib/server/if-none-match.ts`, which ignores headers over 1 KB or 32 tags) is a 304 with the same headers (after the same access check, and without reading the bytes) |
+| `GET /events/{id}/image?v=[&w=]` | public once published: at the current `v` (as `imageUrl` gives it) `public, max-age=3600, s-maxage=3600`, any other `v` or none (an old link) is a 307 to the current one, `w` kept (`no-store`, the bytes not read), so a guessed future version can't be cached ahead of a replacement; before that, the owning organiser or an admin, `private, no-store`. ETag `"<version>"` and Last-Modified; a matching `If-None-Match` (RFC 9110 §13.1.2: any tag of a list, weak or strong, or `*`; parsed by `lib/server/if-none-match.ts`, which ignores headers over 1 KB or 32 tags) is a 304 with the same headers (after the same access check, and without reading the bytes). `w` (additive; `320`, `640`, `1280` or `1920`, else 400 `fieldErrors.w`): the photo's WebP copy that wide, under the same access rule; at the current `v` `public, max-age=86400, s-maxage=3600` with ETag `"<version>-w<width>"`; a copy that doesn't exist for the photo's current version is answered with the photo as stored (its type, ETag `"<version>"`, the hour above). See "Event photo sizes" |
 | `GET /events/{id}/photos/{photoId}` | as the photo above: public once published (`public, max-age=3600, s-maxage=3600`), before that the owning organiser or an admin (`private, no-store`). An extra photo (see "Extra event photos"); its bytes never change, so its id is its ETag (a match is a 304). 404 |
 | `GET /events/{id}/going` | public (published only): `{count, closed, countHidden}`. No cache header (not CDN-cached, so the count keeps up with the names list) |
 | `GET /events/{id}/going/attendees?cursor` | verified email with a profile that isn't suspended (403 otherwise); published only; 429 when rate-limited |
@@ -7478,6 +7673,7 @@ the same URL that someone ran that search moments ago.
 | Trending | `public, max-age=0, s-maxage=300, stale-while-revalidate=600` | 15 minutes (plus the snapshot's own age; see "Trending") |
 | Seat availability | `public, max-age=0, s-maxage=5` | 5 seconds |
 | Event image, organiser logo and cover (current `v` only) | `public, max-age=3600, s-maxage=3600`, ETag (304) | about an hour (two at most, if the CDN dropped `Age`) |
+| Event photo's sized copy (`&w=`, current `v` only, once the copy exists) | `public, max-age=86400, s-maxage=3600`, ETag (304) | about an hour at the CDN; a day in a browser that already has it |
 | Seat map (current `v` only) | `public, max-age=31536000, s-maxage=3600, immutable` | about an hour at the CDN; a year in a browser that already has it (a new map is a new URL) |
 | Calendar `.ics` | `public, max-age=300, s-maxage=300` | 5 minutes (plus a browser's 5) |
 | Story card `GET /events/{slug}/story-card` | `public, max-age=0, s-maxage={N}`, ETag (304); N is at most 3600 and ends at the next tag change (midnight in the event's zone, the start, the end) | about an hour at most (never past a tag change); a browser revalidates every time |
@@ -7499,7 +7695,9 @@ What that means:
   logos on purpose: a browser counts the CDN copy's `Age` against `max-age`
   (RFC 9111), so a copy is never stale on arrival and the whole chain still
   ends an hour after the function answered. A browser that already loaded
-  a seat map keeps it for a year (it was public, and the URL never changes).
+  a seat map keeps it for a year (it was public, and the URL never
+  changes); one that loaded an event photo's sized copy keeps it for a day
+  at most, so a photo's takedown ends everywhere within a day.
   For a takedown that can't wait, purge the CDN cache from Vercel's
   dashboard (not wired into the app).
 - **Organisers' own edits** show on their public profile and event pages

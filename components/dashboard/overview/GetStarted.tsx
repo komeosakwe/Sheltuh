@@ -50,7 +50,12 @@ export default function GetStarted({ organiser, hasEvents }: { organiser: Organi
       key: "profile",
       title: "Organiser profile",
       done: profileDone,
-      text: profileDone ? "Done — buyers see your name, logo and links." : "Add your logo, a short bio and a link, so buyers know who you are.",
+      text: profileDone
+        ? "Done — buyers see your name, logo and links."
+        : organiser.logoUrl
+          ? "Add a short bio and a link, so buyers know who you are."
+          : // Without a picture, the banner above says it's needed to publish (ProfilePictureBanner): not said twice here.
+            "Add your logo, a short bio and a link, so buyers know who you are.",
       action: profileDone ? undefined : (
         <Link href={PROFILE_HREF} className={STEP_LINK}>
           Edit profile<span aria-hidden="true">→</span>

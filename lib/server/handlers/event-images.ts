@@ -7,8 +7,16 @@ import type { Handler } from "../route";
 import { requireEvent, requireOwnEvent } from "./event-queries";
 import { parseFocusQuery, parseImageDisplayBody } from "../validation";
 import { findOrganiserByOwner, requireApprovedOrganiser } from "./organiser-guard";
-import { encodeEventImage, EVENT_IMAGE_UPLOAD_RATE_LIMIT, type EncodedEventImage } from "../event-image";
+import {
+  encodeEventImage,
+  encodeEventImageUpload,
+  EVENT_IMAGE_UPLOAD_RATE_LIMIT,
+  type EncodedEventImage,
+  type EncodedEventImageUpload,
+} from "../event-image";
+import { attachEventImageSizes } from "../event-image-sizes";
 import { MAX_EVENT_IMAGE_BYTES, readCappedBytes, sniffImageType } from "../image-upload";
+import { EVENT_PHOTO_WIDTHS, parseEventPhotoWidth } from "../../event-photo-sizes";
 
 // Moved to a leaf module (so the re-encoders can share them without an import
 // cycle); re-exported here, where they used to live.
@@ -17,15 +25,11 @@ export { MAX_EVENT_IMAGE_BYTES, readCappedBytes, sniffImageType };
 const EDIT_LOCKED_MESSAGE = "This event can't be edited while it's pending review or published.";
 
 /**
- * The uploaded image, ready to store: raw bytes of at most
- * MAX_EVENT_IMAGE_BYTES (413 otherwise), whose own bytes are a JPEG, PNG or
- * WebP (400 otherwise), then re-encoded server-side by encodeEventImage
- * (lib/server/event-image.ts): EXIF orientation applied, and no metadata
- * (EXIF, GPS, camera, ICC, XMP) kept. The upload itself is never returned, so
- * it can't be stored as sent. Shared with the admin's upload
- * (admin-authoring.ts).
+ * The uploaded image's own bytes: at most MAX_EVENT_IMAGE_BYTES (413
+ * otherwise), a JPEG, PNG or WebP by those bytes (400 otherwise). Not
+ * exported: it must be re-encoded before it's stored.
  */
-export async function readEventImage(req: Request): Promise<EncodedEventImage> {
+async function readUploadedImage(req: Request): Promise<Uint8Array> {
   const tooLarge = () =>
     new HttpError(413, "That image is too large.", { image: "Use an image under 2 MB." });
   const declared = Number(req.headers.get("content-length"));
@@ -38,17 +42,38 @@ export async function readEventImage(req: Request): Promise<EncodedEventImage> {
   if (!sniffImageType(bytes)) {
     throw new HttpError(400, "That file isn't a supported image.", { image: "Upload a JPEG, PNG or WebP image." });
   }
-  return encodeEventImage(bytes);
+  return bytes;
+}
+
+/**
+ * The uploaded image, ready to store: checked (readUploadedImage), then
+ * re-encoded server-side by encodeEventImage (lib/server/event-image.ts):
+ * EXIF orientation applied, and no metadata (EXIF, GPS, camera, ICC, XMP)
+ * kept. The upload itself is never returned, so it can't be stored as sent.
+ * For the extra photos (event-extra-photos.ts), which have no sized copies.
+ */
+export async function readEventImage(req: Request): Promise<EncodedEventImage> {
+  return encodeEventImage(await readUploadedImage(req));
+}
+
+/**
+ * readEventImage for an event's main photo (the organiser's upload and the
+ * admin's, admin-authoring.ts): the same, plus its sized copies (`sizes`; none
+ * if they couldn't be made), for attachEventImageSizes once it's written.
+ */
+export async function readEventImageWithSizes(req: Request): Promise<EncodedEventImageUpload> {
+  return encodeEventImageUpload(await readUploadedImage(req));
 }
 
 /**
  * PUT /api/events/[eventId]/image[?fx=&fy=] — raw image bytes, stored only as
- * readEventImage re-encodes them (no metadata); only while the event is a
+ * readEventImageWithSizes re-encodes them (no metadata); only while the event is a
  * draft or rejected. `fx` / `fy` (whole percentages 0..100, both or
  * neither; 400 otherwise) set the photo's focus point; none means no focus, so
  * replacing a photo resets it. EVENT_IMAGE_UPLOAD_RATE_LIMIT uploads a day per
  * organiser account (429 with Retry-After, before the body is read: each
- * upload is up to two full-resolution encodes in the shared decode slots).
+ * upload is up to two full-resolution encodes, then the decode and four small
+ * encodes of its sized copies, in the shared decode slots).
  */
 export const putEventImage: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
   const caller = await requireCaller(req, verifyAccessToken);
@@ -71,7 +96,7 @@ export const putEventImage: Handler<{ eventId: string }> = async (req, { eventId
     );
   }
 
-  const { bytes, contentType } = await readEventImage(req);
+  const { bytes, contentType, sizes } = await readEventImageWithSizes(req);
 
   // Ownership and "still a draft/rejected" are re-checked inside the write
   // itself (with the event row locked), not just before the body was read:
@@ -93,6 +118,9 @@ export const putEventImage: Handler<{ eventId: string }> = async (req, { eventId
     [eventId, contentType, bytes, organiser.organiserId, focus?.x ?? null, focus?.y ?? null],
   );
   if (written.length === 0) throw new HttpError(409, EDIT_LOCKED_MESSAGE);
+  // Its sized copies, in a statement of their own (attachEventImageSizes: only while these bytes are still the
+  // photo). Until they're written, or if they never are, the photo is served as stored at every size.
+  await attachEventImageSizes(db, eventId, bytes, sizes);
   return okPrivate(await requireEvent(db, eventId));
 };
 
@@ -178,6 +206,9 @@ export const deleteEventImage: Handler<{ eventId: string }> = async (req, { even
  * the whole chain (CDN plus browser) still ends an hour after the function
  * answered. A CDN that dropped `Age` would stretch that to two hours at most.
  * Revalidation is cheap either way: the ETag gets a 304 without the bytes.
+ *
+ * Also a sized URL's (`&w=`) while its copy doesn't exist yet and the photo
+ * itself stands in: an hour, so the copy replaces it soon after it's made.
  */
 export const EVENT_IMAGE_CACHE = "public, max-age=3600, s-maxage=3600";
 /** A 304 for a copy the browser already holds under another `v`: the browser's only, never shared. */
@@ -185,8 +216,22 @@ export const EVENT_IMAGE_UNVERSIONED_CACHE = "private, max-age=3600";
 /** The redirect from another `v`, or none, to the current one: never cached itself (the version moves). */
 export const EVENT_IMAGE_REDIRECT_CACHE = "no-store";
 
-function imageEtag(version: string): string {
-  return `"${version}"`;
+/**
+ * A published event's sized copy (`&w=`) at the photo's current version: a
+ * day in the browser and an hour at the CDN. The copy at a URL never changes
+ * (a new photo is a new version, so a new URL), so a day saves repeat views
+ * the download; it isn't longer, nor `immutable`, so that a takedown
+ * (unpublish, an admin's replacement) ends everywhere within a day: new
+ * visitors stop getting it from the CDN within about an hour, as the photo
+ * itself, and a browser that already has it within a day. After the day the
+ * browser revalidates with the ETag and gets a 304 (no bytes) while the copy
+ * is still public. `Age` can't make it arrive stale (an hour at most of a
+ * day).
+ */
+export const EVENT_IMAGE_SIZED_CACHE = "public, max-age=86400, s-maxage=3600";
+
+function imageEtag(version: string, width?: number): string {
+  return width === undefined ? `"${version}"` : `"${version}-w${width}"`;
 }
 
 /**
@@ -212,39 +257,63 @@ export async function requireUnpublishedImageAccess(
 }
 
 /**
- * GET /api/events/[eventId]/image?v= — public for published events, shared
+ * GET /api/events/[eventId]/image?v=[&w=] — public for published events, shared
  * at the CDN at its current version (EVENT_IMAGE_CACHE); any other `v`, or
- * none (an old link), is a 307 there, without reading the bytes, so every
+ * none (an old link), is a 307 there (`w` kept), without reading the bytes, so every
  * photo served to the public is one the CDN can keep. For anything
  * else only the owning organiser or an admin may read it, via a bearer
  * token, and it's never cached. ETag (the version) and Last-Modified; a
  * matching If-None-Match (a list, weak tags and `*` included) gets a 304
  * with the same headers, after the same access check, and the bytes aren't
  * even read.
+ *
+ * `w` (one of EVENT_PHOTO_WIDTHS, written as a plain number; 400 otherwise):
+ * the photo's WebP copy that wide (lib/event-photo-sizes.ts;
+ * private.event_image_sizes), under exactly the same access rule, with its
+ * own ETag (`"<version>-w<width>"`) and, at the current version,
+ * EVENT_IMAGE_SIZED_CACHE. A copy that doesn't exist for the photo's current
+ * version (not made yet, or made for a photo since replaced) is never
+ * served: the photo itself stands in, as the plain URL serves it (its type,
+ * its ETag, EVENT_IMAGE_CACHE at the current version), so a sized URL always
+ * works and the copy takes over within the hour once it exists.
  */
 export const getEventImage: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
   if (!isUuid(eventId)) throw new HttpError(404, "Image not found.");
+  const params = new URL(req.url).searchParams;
+  const widthParam = params.get("w");
+  const width = widthParam === null ? null : parseEventPhotoWidth(widthParam);
+  if (widthParam !== null && width === null) {
+    throw new HttpError(400, "Unknown image size.", { w: `Use one of ${EVENT_PHOTO_WIDTHS.join(", ")}.` });
+  }
   // The bytes are only read when the client doesn't already have this
-  // version: `*`, or any listed ETag at it (lib/server/if-none-match.ts).
+  // version: `*`, or any listed ETag at it (lib/server/if-none-match.ts). A
+  // sized URL's answer is the copy (its own ETag) or the photo standing in
+  // (the photo's), so both are claimed.
   const claimed = claimedVersions(req);
-  const url = new URL(req.url);
-  const asked = url.searchParams.get("v");
+  const claimedSized = width === null ? { versions: [] as string[] } : claimedVersions(req, `-w${width}`);
+  const asked = params.get("v");
   const [row] = await db.query<{
     content_type: string;
     data: Uint8Array | null;
     status: string;
     organiser_id: string;
     version: string;
+    sized: boolean;
   }>(
-    `select i.content_type, e.status::text as status, e.organiser_id, v.version,
-            case when $2::boolean or v.version = any($3::text[])
-                   or (e.status = 'published' and v.version is distinct from $4::text) then null
-                 else i.data end as data
+    `select i.content_type, e.status::text as status, e.organiser_id, v.version, s.event_id is not null as sized,
+            case when $2::boolean
+                   or (s.event_id is null and v.version = any($3::text[]))
+                   or (s.event_id is not null and v.version = any($5::text[]))
+                   or (e.status = 'published' and v.version is distinct from $6::text)
+                 then null
+                 else coalesce(s.data, i.data) end as data
        from public.event_images i
        join public.events e on e.id = i.event_id
       cross join lateral (select floor(extract(epoch from i.updated_at))::bigint::text as version) v
+       left join private.event_image_sizes s
+         on s.event_id = i.event_id and s.width = $4::smallint and s.source_updated_at = i.updated_at
       where i.event_id = $1`,
-    [eventId, claimed.any, claimed.versions, asked],
+    [eventId, claimed.any, claimed.versions, width, claimedSized.versions, asked],
   );
   if (!row) throw new HttpError(404, "Image not found.");
 
@@ -253,24 +322,29 @@ export const getEventImage: Handler<{ eventId: string }> = async (req, { eventId
     await requireUnpublishedImageAccess(req, { db, verifyAccessToken }, row.organiser_id);
   }
 
+  const sized = width !== null && row.sized;
   const currentVersion = asked === row.version;
-  if (published && !currentVersion && !claimed.any && !claimed.versions.includes(row.version)) {
-    url.searchParams.set("v", row.version);
+  // The browser already holds what this URL answers with (the copy, or the photo standing in for it).
+  const held = claimed.any || (sized ? claimedSized : claimed).versions.includes(row.version);
+  if (published && !currentVersion && !held) {
+    params.set("v", row.version);
     return new Response(null, {
       status: 307,
-      // Relative, so it stays on whichever address the browser used.
-      headers: { location: `/api/events/${encodeURIComponent(eventId)}/image?${url.searchParams}`, "cache-control": EVENT_IMAGE_REDIRECT_CACHE },
+      // Relative, so it stays on whichever address the browser used; `w` is kept.
+      headers: { location: `/api/events/${encodeURIComponent(eventId)}/image?${params}`, "cache-control": EVENT_IMAGE_REDIRECT_CACHE },
     });
   }
   const headers = {
-    "content-type": row.content_type,
+    "content-type": sized ? "image/webp" : row.content_type,
     "x-content-type-options": "nosniff",
     "cache-control": !published
       ? "private, no-store"
-      : currentVersion
-        ? EVENT_IMAGE_CACHE
-        : EVENT_IMAGE_UNVERSIONED_CACHE,
-    etag: imageEtag(row.version),
+      : !currentVersion
+        ? EVENT_IMAGE_UNVERSIONED_CACHE
+        : sized
+          ? EVENT_IMAGE_SIZED_CACHE
+          : EVENT_IMAGE_CACHE,
+    etag: imageEtag(row.version, sized ? width : undefined),
     "last-modified": new Date(Number(row.version) * 1000).toUTCString(),
   };
   if (row.data === null) return new Response(null, { status: 304, headers });
