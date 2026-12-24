@@ -36,6 +36,7 @@ import { runCheckoutExpiryCron } from "@/lib/server/handlers/checkout-expiry";
 import { getPayoutAccount } from "@/lib/server/handlers/payout-account";
 import { adminListTransfers, getMyPayouts, runPayoutsCron } from "@/lib/server/handlers/payouts";
 import { getMyProfile, putMyProfile } from "@/lib/server/handlers/profiles";
+import { listPromoCodes } from "@/lib/server/handlers/promo-codes";
 import { adminListReports } from "@/lib/server/handlers/reports";
 import { listTrackingLinks } from "@/lib/server/handlers/tracking-links";
 import { adminGetEventCuration, runTrendingCron } from "@/lib/server/handlers/trending";
@@ -142,6 +143,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "adminGetEventAnalyticsCsv", handler: h(adminGetEventAnalyticsCsv), as: asAdmin, params: event },
   { name: "getEventAnalytics", handler: h(getEventAnalytics), as: asOrganiser, params: event },
   { name: "getEventAnalyticsCsv", handler: h(getEventAnalyticsCsv), as: asOrganiser, params: event },
+  { name: "listPromoCodes", handler: h(listPromoCodes), as: asOrganiser, params: event },
   { name: "listTrackingLinks", handler: h(listTrackingLinks), as: asOrganiser, params: event },
   { name: "getCheckInSummary", handler: h(getCheckInSummary), as: asOrganiser, params: event },
   { name: "getEventOrders", handler: h(getEventOrders), as: asOrganiser, params: event },
