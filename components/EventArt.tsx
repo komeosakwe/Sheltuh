@@ -339,11 +339,21 @@ export default function EventArt({
           fetchPriority={priority ? "high" : undefined}
           decoding="async"
           // On a server-rendered page the image can fail before React attaches
-          // onError; catch that here so the poster art still shows.
+          // onError; catch that here so the poster art still shows. A width of 0
+          // isn't proof: with a srcset it's divided by the copy's density, so a loaded
+          // photo reads 0 while the page is about 1px wide (a full-page screenshot, a
+          // view not yet sized). decode() rejects only for a photo that can't be shown.
           ref={(img) => {
             if (!img || !img.complete || !img.currentSrc) return;
-            if (img.naturalWidth === 0) setFailedUrl(imageUrl ?? null);
-            else fitLoaded(img);
+            if (img.naturalWidth > 0) {
+              fitLoaded(img);
+              return;
+            }
+            const src = img.currentSrc;
+            img.decode().catch(() => {
+              // Also rejects when the browser moves on to another copy: that one's own load or error decides.
+              if (img.complete && img.currentSrc === src && img.naturalWidth === 0) setFailedUrl(imageUrl ?? null);
+            });
           }}
           onError={() => setFailedUrl(imageUrl ?? null)}
           onLoad={(event) => fitLoaded(event.currentTarget)}
