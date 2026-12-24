@@ -10,6 +10,7 @@ import type { PromoCode } from "@/lib/api/types";
 import { formatAud } from "@/lib/format";
 import { isGroupTicket } from "@/lib/ticket-groups";
 import PromoField, { PromoFieldError } from "./PromoField";
+import PromoLimitFields from "./PromoLimitFields";
 import {
   EMPTY_PROMO_DRAFT,
   isFreeDraft,
@@ -118,6 +119,8 @@ export default function PromoCodeForm({
   const percent = draft.kind === "percent";
   return (
     <form ref={formRef} onSubmit={submit} noValidate aria-label="New promo code" data-promo-form="" className="flex flex-col gap-6">
+      {/* With codes on the list too, it says which part of the panel this is. */}
+      {onCancel && <h3 className="heading-h4">New code</h3>}
       <div data-promo-field="code">
         <PromoField
           id={`${id}-code`}
@@ -204,28 +207,31 @@ export default function PromoCodeForm({
                 </label>
               ))}
             </div>
-            {draft.ticketTypeIds !== null &&
-              tickets.map((ticket) => {
-                const chosen = draft.ticketTypeIds ?? [];
-                return (
-                  <label key={ticket.id} className="flex min-h-11 items-center gap-3 text-base text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={chosen.includes(ticket.id)}
-                      onChange={(e) =>
-                        edit(
-                          { ticketTypeIds: e.target.checked ? [...chosen, ticket.id] : chosen.filter((other) => other !== ticket.id) },
-                          "ticketTypeIds",
-                        )
-                      }
-                      className="size-5 shrink-0"
-                    />
-                    <span className="min-w-0 wrap-anywhere">
-                      {ticket.name} <span className="text-sm text-muted tabular-nums">{formatAud(ticket.priceCents)}</span>
-                    </span>
-                  </label>
-                );
-              })}
+            {draft.ticketTypeIds !== null && (
+              <div className="flex flex-col">
+                {tickets.map((ticket) => {
+                  const chosen = draft.ticketTypeIds ?? [];
+                  return (
+                    <label key={ticket.id} className="flex min-h-11 items-center gap-3 py-1 text-base text-foreground">
+                      <input
+                        type="checkbox"
+                        checked={chosen.includes(ticket.id)}
+                        onChange={(e) =>
+                          edit(
+                            { ticketTypeIds: e.target.checked ? [...chosen, ticket.id] : chosen.filter((other) => other !== ticket.id) },
+                            "ticketTypeIds",
+                          )
+                        }
+                        className="size-5 shrink-0"
+                      />
+                      <span className="min-w-0 wrap-anywhere">
+                        {ticket.name} <span className="text-sm text-muted tabular-nums">{formatAud(ticket.priceCents)}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
             {errors.ticketTypeIds && <PromoFieldError id={ticketsError}>{errors.ticketTypeIds}</PromoFieldError>}
           </div>
         </fieldset>
@@ -239,35 +245,16 @@ export default function PromoCodeForm({
         </div>
       )}
 
-      <div data-promo-field="maxUses">
-        <PromoField
-          id={`${id}-limit`}
-          label="Limit (optional)"
-          hint="How many orders can use it."
-          error={errors.maxUses}
-          type="text"
-          inputMode="numeric"
-          autoComplete="off"
-          value={draft.limit}
-          onChange={(e) => edit({ limit: e.target.value }, "maxUses")}
-          className="max-w-32 tabular-nums"
-        />
-      </div>
-
-      <div data-promo-field="endsOn">
-        <PromoField
-          ref={lastDayRef}
-          id={`${id}-last-day`}
-          label="Last day (optional)"
-          hint="Works until the end of this day, in the event’s time zone."
-          error={errors.endsOn}
-          type="date"
-          min={todayIn(timeZone)}
-          value={draft.lastDay}
-          onChange={(e) => edit({ lastDay: e.target.value }, "endsOn")}
-          className="max-w-48"
-        />
-      </div>
+      <PromoLimitFields
+        id={id}
+        timeZone={timeZone}
+        limit={draft.limit}
+        lastDay={draft.lastDay}
+        errors={errors}
+        lastDayRef={lastDayRef}
+        onLimit={(limit) => edit({ limit }, "maxUses")}
+        onLastDay={(lastDay) => edit({ lastDay }, "endsOn")}
+      />
 
       <div className="flex flex-col gap-3">
         <p className={FORM_HINT}>

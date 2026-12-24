@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import PromoCodesPanel from "@/components/dashboard/PromoCodesPanel";
-import { dollarsToCents } from "@/components/dashboard/promo-codes/promo-code-draft";
+import { dollarsToCents, promoEndsText, promoResultsText } from "@/components/dashboard/promo-codes/promo-code-draft";
 import { ApiError } from "@/lib/api/client";
 import type { EventRecord, PromoCode } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/session-token";
@@ -85,6 +85,14 @@ const rowOf = (name: string) => {
 };
 const button = (name: string) => screen.getByRole("button", { name });
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const toggle = (name: string) => screen.getByRole("switch", { name: `Promo code ${name}` });
+const more = (name: string) => button(`More for ${name}`);
+/** Something from a code's More menu. */
+const choose = (name: string, item: "Edit" | "Copy code" | "Delete") => {
+  fireEvent.click(more(name));
+  fireEvent.click(screen.getByRole("menuitem", { name: item }));
+};
+const names = (list: HTMLElement) => within(list).getAllByRole("heading").map((h) => h.textContent);
 const said = () => screen.getAllByRole("status").map((s) => s.textContent).join(" ");
 
 describe("PromoCodesPanel: the list", () => {
@@ -99,14 +107,14 @@ describe("PromoCodesPanel: the list", () => {
     api.listPromoCodes.mockResolvedValue({ items: [code({ orders: 3 })] });
     rerender(panel(true));
     expect(screen.getByRole("heading", { name: "EARLY20" })).toBeInTheDocument();
-    await waitFor(() => expect(rowOf("EARLY20").getByText("Orders").nextElementSibling).toHaveTextContent("3"));
+    await waitFor(() => expect(rowOf("EARLY20").getByText(/^3 /)).toHaveTextContent("3 free orders"));
   });
 
   it("shows no codes yet with the form ready, and what a discount costs", async () => {
     await open();
     expect(screen.getByText("No promo codes yet.")).toBeInTheDocument();
     expect(
-      screen.getByText("The discount comes out of your share. The booking fee is worked out on the discounted price."),
+      screen.getByText("Discounts come out of your share. The booking fee is worked out on the discounted price."),
     ).toBeInTheDocument();
     expect(button("Create code")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
@@ -120,17 +128,42 @@ describe("PromoCodesPanel: the list", () => {
       code({ code: "FIRSTTEN", promoCodeId: "d", status: "used_up", maxUses: 10, uses: 10 }),
     ]);
     const friends = rowOf("FRIENDS");
-    expect(friends.getByText(/20% off each ticket/)).toHaveTextContent("All paid tickets");
+    expect(friends.getByText("20% off")).toBeInTheDocument();
+    expect(friends.getByText("All paid tickets")).toBeInTheDocument();
     expect(friends.getByText("12 of 50 used")).toBeInTheDocument();
-    expect(friends.getByText("Orders").nextElementSibling).toHaveTextContent("11");
-    expect(friends.getByText("Revenue (gross)").nextElementSibling).toHaveTextContent("A$458.70");
-    expect(friends.getByText("On")).toBeInTheDocument();
-    expect(rowOf("MATES5").getByText(/A\$5 off each ticket/)).toHaveTextContent("General admission");
-    expect(rowOf("MATES5").getByText("Off")).toBeInTheDocument();
-    expect(rowOf("MATES5").getByRole("button", { name: "Turn on MATES5" })).toBeInTheDocument();
+    // What buyers paid, their booking fees included: not called the host's sales.
+    expect(friends.getByText("11 orders · buyers paid A$458.70")).toBeInTheDocument();
+    expect(toggle("FRIENDS")).toBeChecked();
+    expect(rowOf("MATES5").getByText("A$5 off")).toBeInTheDocument();
+    expect(rowOf("MATES5").getByText("General admission")).toBeInTheDocument();
+    expect(rowOf("MATES5").getByText("No orders yet")).toBeInTheDocument();
+    expect(rowOf("MATES5").queryByText(/used$/)).toBeNull();
+    expect(toggle("MATES5")).not.toBeChecked();
     expect(rowOf("LAUNCH").getByText("Ended")).toBeInTheDocument();
-    expect(rowOf("LAUNCH").getByText(/^Last day Sat 14 Nov/)).toBeInTheDocument();
+    expect(rowOf("LAUNCH").getByText(/^Ended Sat 14 Nov/)).toBeInTheDocument();
     expect(rowOf("FIRSTTEN").getByText("Used up")).toBeInTheDocument();
+    expect(rowOf("FIRSTTEN").getByText("10 of 10 used")).toBeInTheDocument();
+    // Neither can be running, so there's nothing to switch.
+    expect(rowOf("LAUNCH").queryByRole("switch")).toBeNull();
+    expect(rowOf("FIRSTTEN").queryByRole("switch")).toBeNull();
+  });
+
+  it("puts running codes first, then the rest under Not running; no heading for one group", async () => {
+    await open([
+      code({ code: "OLD", promoCodeId: "a", status: "ended", endsOn: "2026-11-14" }),
+      code({ code: "LIVE1", promoCodeId: "b" }),
+      code({ code: "PAUSED", promoCodeId: "c", status: "off" }),
+      code({ code: "LIVE2", promoCodeId: "d" }),
+    ]);
+    expect(names(screen.getByRole("list", { name: "Promo codes" }))).toEqual(["LIVE1", "LIVE2"]);
+    expect(names(screen.getByRole("list", { name: "Not running" }))).toEqual(["OLD", "PAUSED"]);
+    cleanup();
+    await open([code()]);
+    expect(screen.queryByRole("heading", { name: "Not running" })).toBeNull();
+    cleanup();
+    await open([code({ status: "off" })]);
+    expect(screen.queryByRole("heading", { name: "Not running" })).toBeNull();
+    expect(names(screen.getByRole("list", { name: "Promo codes" }))).toEqual(["EARLY20"]);
   });
 
   it.each([
@@ -298,33 +331,92 @@ describe("PromoCodesPanel: a code that's there", () => {
   it("turns off, saying open checkouts can still be paid, and on again", async () => {
     await open([code()]);
     api.updatePromoCode.mockResolvedValueOnce(code({ status: "off" }));
-    fireEvent.click(button("Turn off EARLY20"));
-    expect(await screen.findByRole("button", { name: "Turn on EARLY20" })).toBeInTheDocument();
+    fireEvent.click(toggle("EARLY20"));
+    await waitFor(() => expect(toggle("EARLY20")).not.toBeChecked());
     expect(api.updatePromoCode).toHaveBeenLastCalledWith("evt-1", code().promoCodeId, { active: false }, getToken);
     expect(rowOf("EARLY20").getByText("Checkouts already open can still be paid.")).toBeInTheDocument();
     expect(said()).toContain("EARLY20 is turned off. Checkouts already open can still be paid.");
     api.updatePromoCode.mockResolvedValueOnce(code());
-    fireEvent.click(button("Turn on EARLY20"));
-    expect(await screen.findByRole("button", { name: "Turn off EARLY20" })).toBeInTheDocument();
+    fireEvent.click(toggle("EARLY20"));
+    await waitFor(() => expect(toggle("EARLY20")).toBeChecked());
     expect(api.updatePromoCode).toHaveBeenLastCalledWith("evt-1", code().promoCodeId, { active: true }, getToken);
+    expect(said()).toContain("EARLY20 is turned on.");
+  });
+
+  it("a code turned off keeps its place and the focus; it moves to Not running when the panel is next opened", async () => {
+    const codes = [code({ code: "ONE", promoCodeId: "a" }), code({ code: "TWO", promoCodeId: "b" }), code({ code: "OLD", promoCodeId: "c", status: "off" })];
+    api.listPromoCodes.mockResolvedValue({ items: codes });
+    const panel = (isOpen: boolean) => <PromoCodesPanel event={EVENT} open={isOpen} getToken={getToken} />;
+    const { rerender } = render(panel(true));
+    await screen.findByRole("heading", { name: "ONE" });
+    const off = code({ code: "ONE", promoCodeId: "a", status: "off" });
+    api.updatePromoCode.mockResolvedValue(off);
+    toggle("ONE").focus();
+    fireEvent.click(toggle("ONE"));
+    await waitFor(() => expect(toggle("ONE")).not.toBeChecked());
+    expect(toggle("ONE")).toHaveFocus();
+    expect(names(screen.getByRole("list", { name: "Promo codes" }))).toEqual(["ONE", "TWO"]);
+    api.listPromoCodes.mockResolvedValue({ items: [off, codes[1], codes[2]] });
+    rerender(panel(false));
+    rerender(panel(true));
+    expect(names(screen.getByRole("list", { name: "Promo codes" }))).toEqual(["TWO"]);
+    expect(names(screen.getByRole("list", { name: "Not running" }))).toEqual(["ONE", "OLD"]);
+  });
+
+  it("couldn't turn it off: says so, and the switch stays on with the focus", async () => {
+    await open([code()]);
+    api.updatePromoCode.mockRejectedValue(new TypeError("Failed to fetch"));
+    toggle("EARLY20").focus();
+    fireEvent.click(toggle("EARLY20"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t change it. Try again.");
+    expect(toggle("EARLY20")).toBeChecked();
+    expect(toggle("EARLY20")).toHaveFocus();
+  });
+
+  it("turned on when its last day is over: says it's ended, and the focus goes to its menu", async () => {
+    await open([code({ status: "off", endsOn: "2026-01-02" })]);
+    api.updatePromoCode.mockResolvedValue(code({ status: "ended", endsOn: "2026-01-02" }));
+    toggle("EARLY20").focus();
+    fireEvent.click(toggle("EARLY20"));
+    await waitFor(() => expect(screen.queryByRole("switch")).toBeNull());
+    expect(more("EARLY20")).toHaveFocus();
+    expect(said()).toContain("EARLY20 is on, but its last day is over.");
+  });
+
+  it("copies the code, and says when it can't", async () => {
+    await open([code()]);
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("denied"));
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    try {
+      choose("EARLY20", "Copy code");
+      expect(await rowOf("EARLY20").findByText("Copied")).toBeInTheDocument();
+      expect(writeText).toHaveBeenCalledWith("EARLY20");
+      expect(said()).toContain("EARLY20 copied.");
+      expect(more("EARLY20")).toHaveFocus();
+      choose("EARLY20", "Copy code");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t copy. Select the code above and copy it yourself.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("Edit sends only what changed; an emptied limit clears it", async () => {
     await open([code({ maxUses: 50, endsOn: "2026-01-02", status: "ended" })]);
-    fireEvent.click(button("Edit EARLY20"));
+    choose("EARLY20", "Edit");
     await waitFor(() => expect(screen.getByLabelText("Limit (optional)")).toHaveFocus());
     type("Limit (optional)", "");
     api.updatePromoCode.mockResolvedValue(code({ endsOn: "2026-01-02", status: "ended" }));
     fireEvent.click(button("Save"));
     // Saved: the form closes and the focus goes back to what opened it.
-    await waitFor(() => expect(button("Edit EARLY20")).toHaveFocus());
+    await waitFor(() => expect(more("EARLY20")).toHaveFocus());
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     expect(api.updatePromoCode.mock.calls[0][2]).toEqual({ maxUses: null });
+    expect(said()).toContain("EARLY20 saved. Checkouts already open can still be paid.");
   });
 
   it("Edit with nothing changed sends nothing; a bad limit is said at its field", async () => {
     await open([code({ maxUses: 50 })]);
-    fireEvent.click(button("Edit EARLY20"));
+    choose("EARLY20", "Edit");
     type("Limit (optional)", "1.5");
     fireEvent.click(button("Save"));
     expect(screen.getByLabelText("Limit (optional)")).toHaveAccessibleDescription(/^Enter a whole number/);
@@ -336,13 +428,13 @@ describe("PromoCodesPanel: a code that's there", () => {
 
   it("deletes an unused code after a second press, and Cancel keeps it", async () => {
     await open([code()]);
-    fireEvent.click(button("Delete EARLY20"));
+    choose("EARLY20", "Delete");
     await waitFor(() => expect(button("Cancel")).toHaveFocus());
     fireEvent.click(button("Cancel"));
-    await waitFor(() => expect(button("Delete EARLY20")).toHaveFocus());
+    await waitFor(() => expect(more("EARLY20")).toHaveFocus());
     expect(api.deletePromoCode).not.toHaveBeenCalled();
     api.deletePromoCode.mockResolvedValue(undefined);
-    fireEvent.click(button("Delete EARLY20"));
+    choose("EARLY20", "Delete");
     fireEvent.click(button("Yes, delete"));
     expect(await screen.findByText("No promo codes yet.")).toBeInTheDocument();
     expect(said()).toContain("EARLY20 deleted.");
@@ -351,20 +443,44 @@ describe("PromoCodesPanel: a code that's there", () => {
   });
 
   it("a used code can't be deleted: said at once, or when the server says so", async () => {
-    const words = "This code has been used at checkout, so it can’t be deleted. Turn it off instead.";
+    const words = "This code has been used at checkout, so it can’t be deleted.";
     await open([code({ orders: 2, uses: 2 })]);
-    fireEvent.click(button("Delete EARLY20"));
-    expect(screen.getByRole("alert")).toHaveTextContent(words);
+    choose("EARLY20", "Delete");
+    expect(screen.getByRole("alert")).toHaveTextContent(`${words} Turn it off instead.`);
     expect(screen.queryByRole("button", { name: "Yes, delete" })).toBeNull();
+    cleanup();
+    // Not running already: there's nothing to turn off.
+    await open([code({ orders: 2, uses: 2, status: "ended" })]);
+    choose("EARLY20", "Delete");
+    expect(screen.getByRole("alert").textContent).toBe(words);
     cleanup();
     await open([code()]);
     api.deletePromoCode.mockRejectedValue(new ApiError(409, "x", undefined, { code: "promo_code_used" }));
-    fireEvent.click(button("Delete EARLY20"));
+    choose("EARLY20", "Delete");
     fireEvent.click(button("Yes, delete"));
-    expect(await screen.findByRole("alert")).toHaveTextContent(words);
-    await waitFor(() => expect(button("Delete EARLY20")).toHaveFocus());
+    expect(await screen.findByRole("alert")).toHaveTextContent(`${words} Turn it off instead.`);
+    await waitFor(() => expect(more("EARLY20")).toHaveFocus());
     expect(screen.getByRole("heading", { name: "EARLY20" })).toBeInTheDocument();
   });
+});
+
+describe("promoResultsText", () => {
+  it.each([
+    [0, 0, "No orders yet"],
+    [1, 2085, "1 order · buyers paid A$20.85"],
+    [1204, 1234500, "1,204 orders · buyers paid A$12,345.00"],
+    [2, 0, "2 free orders"],
+  ])("%s orders, %s cents", (orders, grossCents, words) => expect(promoResultsText({ orders, grossCents })).toBe(words));
+});
+
+describe("promoEndsText", () => {
+  it.each([
+    ["2027-01-03", "Ends Sun 3 Jan"],
+    ["2026-12-24", "Ends Thu 24 Dec"],
+    ["2026-12-22", "Ended Tue 22 Dec"],
+    ["2027-12-24", "Ends Fri 24 Dec 2027"],
+    ["2025-12-24", "Ended Wed 24 Dec 2025"],
+  ])("%s, on 24 Dec 2026", (endsOn, words) => expect(promoEndsText(endsOn, "2026-12-24")).toBe(words));
 });
 
 describe("dollarsToCents", () => {

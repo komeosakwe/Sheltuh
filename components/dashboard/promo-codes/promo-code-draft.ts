@@ -4,7 +4,8 @@
  * API checks everything again, and its field errors are shown the same way.
  */
 import type { CreatePromoCodeInput, EventRecord, PromoCode, PromoCodeStatus } from "@/lib/api/types";
-import { formatAud, formatDayWithYear, formatEventDateKey } from "@/lib/format";
+import { formatAudExact, formatCount } from "@/lib/analytics-format";
+import { formatAud, formatDayWithYear, formatEventDateKey, formatEventDateShort } from "@/lib/format";
 import {
   MAX_PROMO_AMOUNT_OFF_CENTS,
   MAX_PROMO_CODE_USES,
@@ -126,10 +127,22 @@ export function readPromoDraft(
   };
 }
 
-/** "20% off each ticket", "A$5 off each ticket". */
+/** "20% off", "A$5 off". */
 export function promoDiscountText(code: Pick<PromoCode, "percentOff" | "amountOffCents">): string {
   const off = code.percentOff !== null ? `${code.percentOff}%` : formatAud(code.amountOffCents ?? 0);
-  return `${off} off each ticket`;
+  return `${off} off`;
+}
+
+/**
+ * How a code is doing: "11 orders · buyers paid A$458.70", "2 free orders", "No orders yet". The money is
+ * `grossCents`: what those orders' buyers paid, any booking fee they paid included, so it isn't called the host's
+ * sales. An order that paid nothing was free.
+ */
+export function promoResultsText(code: Pick<PromoCode, "orders" | "grossCents">): string {
+  if (code.orders === 0) return "No orders yet";
+  const word = code.orders === 1 ? "order" : "orders";
+  if (code.grossCents === 0) return `${formatCount(code.orders)} free ${word}`;
+  return `${formatCount(code.orders)} ${word} · buyers paid ${formatAudExact(code.grossCents)}`;
 }
 
 /** "All paid tickets", or the names of the ones it's for. */
@@ -139,7 +152,22 @@ export function promoTicketsText(code: Pick<PromoCode, "ticketTypeIds">, tickets
   return names.length > 0 ? names.join(", ") : "Chosen tickets";
 }
 
-/** "Sat 14 Nov": a last day is a calendar day, so it's written as it is, whatever zone this browser is in. */
-export const promoDayText = (endsOn: string) => formatDayWithYear(`${endsOn}T12:00:00.000Z`, new Date(), "UTC");
+/** Near enough that the weekday, day and month can only mean one year. */
+const NO_YEAR_WITHIN_MS = 180 * 86_400_000;
+
+/**
+ * "Ends Sun 3 Jan", or "Ended Tue 22 Dec" once it's over (`today`: the event's own day). The year is added only
+ * when it's about half a year away or more. A last day is a calendar day, so it's written as it is, whatever zone
+ * this browser is in.
+ */
+export function promoEndsText(endsOn: string, today: string): string {
+  const noon = `${endsOn}T12:00:00.000Z`;
+  const now = new Date(`${today}T12:00:00.000Z`);
+  const near = Math.abs(Date.parse(noon) - now.getTime()) < NO_YEAR_WITHIN_MS;
+  return `${endsOn < today ? "Ended" : "Ends"} ${near ? formatEventDateShort(noon, "UTC") : formatDayWithYear(noon, now, "UTC")}`;
+}
 
 export const PROMO_STATUS_TEXT: Record<PromoCodeStatus, string> = { active: "On", off: "Off", ended: "Ended", used_up: "Used up" };
+
+/** Said when a code is turned off or changed: a checkout opened before keeps its price. */
+export const OPEN_CHECKOUTS = "Checkouts already open can still be paid.";

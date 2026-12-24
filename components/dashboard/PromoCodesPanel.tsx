@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import PromoCodeForm from "@/components/dashboard/promo-codes/PromoCodeForm";
-import PromoCodeRow from "@/components/dashboard/promo-codes/PromoCodeRow";
+import PromoCodeRow, { type PromoRowOpen } from "@/components/dashboard/promo-codes/PromoCodeRow";
 import { promoTickets } from "@/components/dashboard/promo-codes/promo-code-draft";
 import { promoErrorText } from "@/components/dashboard/promo-codes/promo-code-errors";
+import { PlusIcon } from "@/components/dashboard/ui/icons";
 import { Button } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { Notice } from "@/components/ui/Section";
@@ -30,18 +31,33 @@ function whyNoNewCodes(event: EventRecord, paidTickets: number): string | null {
  *
  * The codes are read each time the panel opens (`open`), as orders move their
  * numbers on; the ones already read stay up meanwhile.
+ *
+ * Codes that can be used now come first, then the rest under "Not running". A
+ * code turned on or off stays where it is until the panel is next opened, so
+ * the row never moves from under the host's finger or focus.
  */
 export default function PromoCodesPanel({ event, open, getToken }: { event: EventRecord; open: boolean; getToken: GetToken }) {
+  const id = useId();
   const [codes, setCodes] = useState<PromoCode[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [openRow, setOpenRow] = useState<{ id: string; kind: PromoRowOpen } | null>(null);
+  // Which group a code changed here was in before (true: running), by its id.
+  const [held, setHeld] = useState<Record<string, boolean>>({});
+  const [wasOpen, setWasOpen] = useState(open);
   const [announcement, setAnnouncement] = useState("");
   // Bumped by every change made here, so a list asked for before one doesn't undo it.
   const changes = useRef(0);
   const newRef = useRef<HTMLButtonElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<"new" | "form" | null>(null);
+
+  // Opened again: every code goes to its own group.
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setHeld({});
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -67,7 +83,8 @@ export default function PromoCodesPanel({ event, open, getToken }: { event: Even
     if (!target) return;
     pendingFocus.current = null;
     const form = topRef.current?.querySelector<HTMLElement>("[data-promo-form] input");
-    (target === "new" ? (newRef.current ?? form) : form)?.focus();
+    // With neither (the event has ended, say) the focus still stays in the panel.
+    (target === "new" ? (newRef.current ?? form ?? topRef.current) : form)?.focus();
   });
 
   function announce(text: string) {
@@ -81,6 +98,10 @@ export default function PromoCodesPanel({ event, open, getToken }: { event: Even
   const showForm = codes !== null && !blocked && !full && (codes.length === 0 || adding);
   const timeZone = eventZone(event.timeZone);
 
+  const isRunning = (code: PromoCode) => held[code.promoCodeId] ?? code.status === "active";
+  const running = codes?.filter(isRunning) ?? [];
+  const notRunning = codes?.filter((code) => !isRunning(code)) ?? [];
+
   function created(code: PromoCode) {
     changes.current += 1;
     setCodes((prev) => [code, ...(prev ?? [])]);
@@ -91,20 +112,44 @@ export default function PromoCodesPanel({ event, open, getToken }: { event: Even
 
   function changed(code: PromoCode) {
     changes.current += 1;
+    const before = codes?.find((other) => other.promoCodeId === code.promoCodeId);
+    if (before) setHeld((prev) => ({ ...prev, [code.promoCodeId]: isRunning(before) }));
     setCodes((prev) => prev?.map((other) => (other.promoCodeId === code.promoCodeId ? code : other)) ?? null);
   }
 
   function deleted(code: PromoCode) {
     changes.current += 1;
     setCodes((prev) => prev?.filter((other) => other.promoCodeId !== code.promoCodeId) ?? null);
+    setOpenRow(null);
     pendingFocus.current = "new";
     announce(`${code.code} deleted.`);
   }
 
+  const list = (items: PromoCode[], headingLevel: "h3" | "h4", label: { "aria-label": string } | { "aria-labelledby": string }) => (
+    <ul {...label} className="flex flex-col divide-y divide-surface-border border-t border-surface-border">
+      {items.map((code) => (
+        <PromoCodeRow
+          key={code.promoCodeId}
+          eventId={event.eventId}
+          code={code}
+          tickets={tickets}
+          timeZone={timeZone}
+          getToken={getToken}
+          headingLevel={headingLevel}
+          open={openRow?.id === code.promoCodeId ? openRow.kind : null}
+          onOpen={(kind) => setOpenRow(kind && { id: code.promoCodeId, kind })}
+          onChanged={changed}
+          onDeleted={deleted}
+          announce={announce}
+        />
+      ))}
+    </ul>
+  );
+
   return (
-    <div ref={topRef} data-promo-codes="" className="flex flex-col gap-6">
+    <div ref={topRef} tabIndex={-1} data-promo-codes="" className="flex flex-col gap-6">
       <p className="body-s text-muted">
-        The discount comes out of your share. The booking fee is worked out on the discounted price.
+        Discounts come out of your share. The booking fee is worked out on the discounted price.
       </p>
 
       {loadError && (
@@ -137,13 +182,16 @@ export default function PromoCodesPanel({ event, open, getToken }: { event: Even
           {codes.length > 0 && !blocked && !full && !adding && (
             <Button
               ref={newRef}
-              variant="outline"
+              // One main action at a time: while a code is being edited, that's its Save.
+              variant={openRow?.kind === "edit" ? "outline" : "solid"}
               className="self-start"
               onClick={() => {
+                setOpenRow(null);
                 setAdding(true);
                 pendingFocus.current = "form";
               }}
             >
+              <PlusIcon className="size-5" />
               New code
             </Button>
           )}
@@ -165,23 +213,18 @@ export default function PromoCodesPanel({ event, open, getToken }: { event: Even
               }
             />
           )}
-          {codes.length > 0 && (
-            <ul aria-label="Promo codes" className="flex flex-col divide-y divide-surface-border border-t border-surface-border pt-5">
-              {codes.map((code) => (
-                <PromoCodeRow
-                  key={code.promoCodeId}
-                  eventId={event.eventId}
-                  code={code}
-                  tickets={tickets}
-                  timeZone={timeZone}
-                  getToken={getToken}
-                  onChanged={changed}
-                  onDeleted={deleted}
-                  announce={announce}
-                />
-              ))}
-            </ul>
-          )}
+          {running.length > 0 && list(running, "h3", { "aria-label": "Promo codes" })}
+          {notRunning.length > 0 &&
+            (running.length > 0 ? (
+              <section className="flex flex-col gap-2">
+                <h3 id={`${id}-not-running`} className="text-sm font-semibold text-foreground">
+                  Not running
+                </h3>
+                {list(notRunning, "h4", { "aria-labelledby": `${id}-not-running` })}
+              </section>
+            ) : (
+              list(notRunning, "h3", { "aria-label": "Promo codes" })
+            ))}
         </>
       )}
       <p role="status" className="sr-only">
