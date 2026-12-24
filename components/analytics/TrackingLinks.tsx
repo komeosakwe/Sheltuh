@@ -4,7 +4,8 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Button, buttonClass } from "@/components/ui/Button";
 import { fieldClass } from "@/components/ui/Field";
 import { Notice, Panel } from "@/components/ui/Section";
-import { compareSales, formatAudExact, formatCount } from "@/lib/analytics-format";
+import { compareSales, formatCount } from "@/lib/analytics-format";
+import { formatAudExact } from "@/lib/format";
 import { createTrackingLink, deleteTrackingLink, listTrackingLinks } from "@/lib/api/analytics";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import { MAX_TRACKING_LINKS_PER_EVENT, type TrackingLink } from "@/lib/api/types";

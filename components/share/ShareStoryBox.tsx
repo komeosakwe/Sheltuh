@@ -38,7 +38,7 @@ export default function ShareStoryBox({ event, inviteTitle, inviteDate }: { even
         </h2>
         <p className="body-s text-muted">Share a card to your Instagram story — friends can find the event on Sheltüh.</p>
         <div className="flex flex-wrap items-center gap-x-4">
-          <button type="button" aria-haspopup="dialog" onClick={() => setOpen("share")} className="btn btn-signal shrink-0 px-4 md:w-42">
+          <button type="button" aria-haspopup="dialog" onClick={() => setOpen("share")} className="btn btn-signal px-4 md:w-42">
             Share to story
           </button>
           <button

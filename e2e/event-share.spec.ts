@@ -71,6 +71,24 @@ test("390 phone: Share, the preview, the templates, Share to Instagram, Save ima
   await expect(page).toHaveURL(/\/events\/neon-static$/);
 });
 
+test("320 and 390 phones, at 100% and 200% text: what to pick in the share menu, and nothing off the side", async ({ page }) => {
+  await mockApi(page);
+  await page.addInitScript(() => Object.defineProperty(navigator, "canShare", { configurable: true, value: () => true }));
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/events/neon-static/share");
+  const hint = page.getByText("Choose Instagram, then Story.", { exact: true });
+  const dialog = page.getByRole("dialog", { name: "Share" });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 568 });
+    for (const scale of ["100%", "200%"]) {
+      await page.evaluate((size) => (document.documentElement.style.fontSize = size), scale);
+      await hint.scrollIntoViewIfNeeded();
+      await expect(hint).toBeInViewport({ ratio: 0.99 });
+      expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth), `${width} at ${scale}`).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
 test("1440 desktop: the dialog's layout, Download image for the chosen template, and the phone's QR", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockApi(page);

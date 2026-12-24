@@ -1,5 +1,6 @@
 import { Panel } from "@/components/ui/Section";
-import { formatAudExact, formatCount, formatDay, formatDayLong } from "@/lib/analytics-format";
+import { formatCount, formatDay, formatDayLong } from "@/lib/analytics-format";
+import { formatAudExact } from "@/lib/format";
 import type { EventAnalytics } from "@/lib/api/types";
 
 /** "How we count" (§5.16): also the explainer whenever there's no data. */
