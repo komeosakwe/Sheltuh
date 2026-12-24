@@ -840,6 +840,34 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       answers `content-type: image/webp` and
       `cache-control: public, max-age=86400, s-maxage=3600`,
       and a second request shows `x-vercel-cache: HIT`.
+- [ ] **Host plans** (`20261229000000_host_plans.sql`; docs/architecture.md
+      "Pro plan"). Additive: two private tables and two functions. It can be
+      applied before or after the code: until it is, every host is on Free
+      and an admin can't give free access (503). To roll back, roll the code
+      back and leave the tables.
+- [ ] **Selling Pro** (off until all of this is done, in test mode first,
+      then live):
+      1. Apply the migration above.
+      2. In Stripe, make a product with an A$ monthly price of exactly
+         `PRO_PRICE_CENTS` (`lib/plans.ts`), tax "inclusive" or unspecified.
+      3. On the platform's webhook endpoint, add
+         `customer.subscription.created`, `customer.subscription.updated` and
+         `customer.subscription.deleted`.
+      4. Settings → Billing → Customer portal: save it once (Stripe refuses
+         to open it until then), allow cancelling at the end of the period
+         and updating the card; no switching plans.
+      5. Settings → Billing → Subscriptions and emails: choose what happens
+         when every retry of a failed payment fails (cancel), and which
+         emails Stripe sends.
+      6. If `STRIPE_SECRET_KEY` is a restricted key, add write access to
+         Customers, Checkout Sessions and Customer portal, and read access to
+         Subscriptions, Prices and Payment Intents.
+      7. Set `STRIPE_PRO_PRICE_ID` and `PRO_BILLING=1`, and redeploy.
+      8. Check: subscribe, see Pro; cancel in the portal, see the end date;
+         resend an old event from the Dashboard, nothing changes; delete a
+         test customer in the Dashboard, and that host is back on Free.
+      To stop selling, remove `PRO_BILLING` and redeploy: hosts who have Pro
+      keep it and can still cancel.
 - [ ] **Before go-live: Stripe test-mode check of the pay deadline**
       (unverified so far: what Stripe does when we expire a session whose
       payment is under way). In test mode, on the embedded checkout:
