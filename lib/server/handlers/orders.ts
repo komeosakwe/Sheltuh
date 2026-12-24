@@ -37,6 +37,7 @@ import {
 } from "../order-input";
 import {
   applyPromoCode,
+  clientHoldsItsShare,
   countWrongCode,
   findPromoCode,
   parseCheckoutPromoCode,
@@ -1193,10 +1194,13 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
     // A retry's own earlier order may hold the code's last use: not counted against it.
     const promo = await findPromoCode(db, event.eventId, promoCode, peeked?.order_id ?? null);
     const discounted = promo && applyPromoCode(event, lineItems, promo);
-    if (!discounted) {
-      // A duplicate of a request that took the last use since our first look (a double click): its answer.
+    // A duplicate of a request that took the use since our first look (a double click): its answer.
+    const twinsAnswer = async () => {
       const now = await peekCheckoutAttempt(db, key, fingerprint, client.key);
-      const answer = now && (await answerFromAttempt(req, deps, event, now, { key, fingerprint, client }));
+      return now && (await answerFromAttempt(req, deps, event, now, { key, fingerprint, client }));
+    };
+    if (!discounted) {
+      const answer = await twinsAnswer();
       if (answer) return answer;
       countWrongCode(deps, event);
       throw promoCodeInvalid();
@@ -1207,6 +1211,12 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
     refuseFreeBesidePaid(lineItems, totals.totalCents);
     isFree = totals.totalCents === 0;
     refuseSupportOnFreeOrder(supportCents, totals.subtotalCents);
+    // Before the checkout limits, so waiting for a code doesn't use up the connection's checkouts.
+    if (!isFree && (await clientHoldsItsShare(db, promo.codeId, client.key, peeked?.order_id ?? null))) {
+      const answer = await twinsAnswer();
+      if (answer) return answer;
+      throw promoCodeBusy();
+    }
   }
 
   // Free: tickets straight away for a member's own verified email, an emailed confirmation link for anyone else.

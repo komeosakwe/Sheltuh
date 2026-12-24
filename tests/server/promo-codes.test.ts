@@ -16,6 +16,7 @@ import {
   lookUpPromoCode,
   updatePromoCode,
 } from "@/lib/server/handlers/promo-codes";
+import { CHECKOUT_LIMITS } from "@/lib/server/checkout-attempts";
 import { runOrderTransfers } from "@/lib/server/order-transfers";
 import { PROMO_CODE_LIMIT, PROMO_LOOKUP_LIMIT, WRONG_CODE_ALERT } from "@/lib/server/promo-codes";
 import type { EventRecord } from "@/lib/server/types";
@@ -1287,6 +1288,24 @@ describe("one client's unpaid checkouts with a limited code", () => {
     await api.call(cancelPendingOrder, { params: { sessionId: second }, method: "POST" });
     expect((await again(ip)).status).toBe(201);
     expect((await again(ip)).body).toEqual(busy);
+  });
+
+  it("being told to wait doesn't use up the connection's checkouts: a full-price one still goes through", async () => {
+    await made({ code: "LAST", percentOff: 20, maxUses: 2 });
+    expect((await again(ip)).status).toBe(201);
+    for (let i = 0; i < CHECKOUT_LIMITS.perClient.event; i++) expect((await again(ip)).body).toEqual(busy);
+    const [{ n }] = await api.db.query<{ n: number }>(`select count(*)::int as n from private.checkout_attempts`);
+    expect(n).toBe(1);
+    expect((await checkout(basket(), { ip, key: uuid() })).status).toBe(201);
+  });
+
+  it("the same checkout sent twice at once gets the one order, not a refusal", async () => {
+    await made({ code: "LAST", percentOff: 20, maxUses: 2 });
+    const key = uuid();
+    const both = await Promise.all([checkout(basket("LAST"), { ip, key }), checkout(basket("LAST"), { ip, key })]);
+    expect(both.filter((r) => r.status === 201)).toHaveLength(1);
+    for (const { body } of both) expect(body.code).not.toBe("promo_code_busy");
+    expect(await only()).toMatchObject({ uses: 1 });
   });
 
   it("a code with no limit has no such share", async () => {

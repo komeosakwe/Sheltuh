@@ -36,7 +36,7 @@
 --     (orders_not_ended, which fires first), the code, then ticket types and
 --     seats, as everywhere else.
 --   * Index checkout_attempts_order_idx: finding an order's attempt, for the
---     client's share above.
+--     client's share above. Made first, in a transaction of its own.
 --   * private.create_promo_code: makes a code, within the event's limit.
 --   * private.confirm_free_order: as in 20261103000100, with two changes. A
 --     ticket that is free only because of a code is still free while its full
@@ -54,13 +54,21 @@
 -- no policies and no grants.
 --
 -- Additive: no existing row changes, and the app before this works with it,
--- as the new app does without it. One transaction: checkouts wait for the
--- moment it takes, so run it at a quiet time. It waits at most 3 seconds for
--- each lock; after "lock timeout" nothing has changed, and it can be run
--- again as it is. Reversible: drop the trigger, the new functions,
+-- as the new app does without it. Two transactions, the index and then the
+-- rest: checkouts wait for the moment each takes, so run it at a quiet time.
+-- Each waits at most 3 seconds for a lock. "lock timeout" or "deadlock
+-- detected" means nothing was half applied (at most the index is there, which
+-- the file allows for): paste the whole file again. Reversible: drop the trigger, the new functions,
 -- checkout_attempts_order_idx, orders.promo_code_id and the table, and restore
 -- private.confirm_free_order from 20261103000100; orders already made keep
 -- their prices, but which code they used is then only in their lines.
+
+-- On its own: finishing a checkout, and a free order, lock the order before its attempt, so one transaction
+-- holding both tables could deadlock with them, whichever it took first.
+begin;
+set local lock_timeout = '3s';
+create index if not exists checkout_attempts_order_idx on private.checkout_attempts (order_id);
+commit;
 
 begin;
 set local lock_timeout = '3s';
@@ -68,9 +76,6 @@ set local lock_timeout = '3s';
 -- ---------------------------------------------------------------------------
 -- The codes, and the order that used one
 -- ---------------------------------------------------------------------------
-
--- First: a checkout takes its attempt before its order, so the two are locked here in that order too.
-create index checkout_attempts_order_idx on private.checkout_attempts (order_id);
 
 create table private.event_promo_codes (
   id uuid primary key default gen_random_uuid(),

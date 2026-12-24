@@ -1094,9 +1094,11 @@ admission only, one code per order.
 - **One client's share.** A client's unpaid card orders can hold at most half
   of a limited code's uses, rounded down, at least one and never more than
   five: past that its next checkout is a 409 `promo_code_busy` ("try again in a few minutes"),
-  so unpaid checkouts from one place can't keep a code from everyone else.
+  so unpaid checkouts from one place can't hold all of a code with more than one use.
   The same trigger decides it (`orders_promo_code_client`), under the code's
-  lock, so checkouts at once can't pass it together. The client is the
+  lock, so checkouts at once can't pass it together; the app looks first
+  (`clientHoldsItsShare`), before the checkout limits are taken, so waiting
+  for a code doesn't use up a connection's checkouts. The client is the
   checkout attempt's `client_key`, found by `checkout_attempts_order_idx`;
   without a client IP there's no such limit. Paid orders and a code without a
   limit aren't counted.
@@ -1145,10 +1147,10 @@ admission only, one code per order.
 - The try limit and the share of a limited code are per connection, so buyers
   sharing one address share them: a small code can be busy for one of them
   while another pays, and wrong codes from one count for all.
-- A code with only a few uses can still be held for a short time: each
-  connection can hold at least one, so a few unpaid checkouts from different
-  connections can hold them all until they're paid or closed, as above. A
-  host can raise the code's limit meanwhile.
+- A code with only a few uses can be held by unpaid checkouts, for as long as
+  new ones are opened: each closes at its deadline, as above, but nothing
+  limits how long a code can be held in all. A host can raise the code's limit
+  meanwhile, or turn it off and make another.
 - If the app is rolled back after the migration, a guest confirming a free
   booking whose code has ended gets a generic error; nothing is issued.
 

@@ -195,6 +195,32 @@ export async function findPromoCode(
 }
 
 /**
+ * Whether this client's unpaid card checkouts already hold its share of a
+ * limited code: the orders_promo_code trigger's rule, looked at before the
+ * checkout's limits are taken, so being told to wait doesn't use them up. Not
+ * binding: the trigger decides again, under the code's lock. `ownOrderId`: as
+ * findPromoCode. False without a client IP, or for a code with no limit.
+ */
+export async function clientHoldsItsShare(
+  db: Db,
+  codeId: string,
+  clientKey: string | null,
+  ownOrderId: string | null,
+): Promise<boolean> {
+  if (clientKey === null) return false;
+  const [row] = await db.query<{ full: boolean }>(
+    `select (select count(*) from public.orders o
+              where o.promo_code_id = c.id and o.status = 'pending' and o.total_cents > 0 and o.id is distinct from $3
+                and exists (select 1 from private.checkout_attempts a where a.order_id = o.id and a.client_key = $2)
+            ) >= least(5, greatest(1, c.max_uses / 2)) as full
+       from private.event_promo_codes c
+      where c.id = $1 and c.max_uses is not null`,
+    [codeId, clientKey, ownOrderId],
+  );
+  return row?.full === true;
+}
+
+/**
  * What a ticket type costs with the code (before the booking fee), or null
  * when the code isn't for it or doesn't make it cheaper. Never a seated one:
  * codes don't work with reserved seating.
