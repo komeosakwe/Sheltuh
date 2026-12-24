@@ -11,7 +11,7 @@ import {
   HOST_SALE_UNCERTAIN,
   mayHaveBeenDelivered,
 } from "@/lib/server/email-outbox";
-import { HOST_SALE_EMAILS_DAILY, HOST_SALE_LIMITS, QUEUE_HOST_SALES_SQL, queueHostSalesParams } from "@/lib/server/host-sales";
+import { HOST_SALE_EMAILS_DAILY, HOST_SALE_LIMITS, QUEUE_WAITING_SALES, returnSaleAllowance, takeSaleAllowance } from "@/lib/server/host-sales";
 import type { Db } from "@/lib/server/db";
 import { adminSuspendOrganiser } from "@/lib/server/handlers/admin";
 import { runEmailOutboxCron } from "@/lib/server/handlers/email-outbox";
@@ -141,7 +141,9 @@ const later = (interval: string) =>
     [interval],
   );
 
-const queue = () => api.db.query(QUEUE_HOST_SALES_SQL, queueHostSalesParams(50, null));
+async function queue() {
+  for (const { call, params } of QUEUE_WAITING_SALES) await api.db.query(call, params);
+}
 /** Makes the sales recorded so far `interval` older. */
 const age = (interval: string) => api.db.query(`update private.host_sales set sold_at = sold_at - $1::interval`, [interval]);
 const hits = async (bucket: string) =>
@@ -466,10 +468,11 @@ describe("one host's bookings don't hold up another's", () => {
     const toOther = () => api.sendEmail.mock.calls.map(([m]) => m).filter((m) => m.to === other.email).map((m) => m.subject);
     await busyHost(40, 0);
     await queue();
-    // At most 30 of theirs are queued at once.
-    expect(await jobs()).toHaveLength(HOST_SALE_LIMITS.dailyPerHost);
+    // At most 20 of theirs are queued at once, as they're all free.
+    expect(await jobs()).toHaveLength(HOST_SALE_LIMITS.dailyPerHostFree);
 
-    // Straight after the response: that event's own email, not the oldest of the 30 due.
+    // Straight after the response: that event's own email, not the oldest of the 20 due.
+    const own = event;
     event = quiet;
     await pay();
     await api.runDeferred();
@@ -482,13 +485,32 @@ describe("one host's bookings don't hold up another's", () => {
     expect(toOther()).toEqual(["1 ticket sold: Quiet Night", "1 ticket sold: Quieter Night"]);
     expect(toHost().length).toBe(HOST_SALE_DRAIN_MAX_JOBS - 1);
 
-    // Their day's 30, and no more: the rest wait without using an attempt.
+    // Their day's 20 about free bookings, and no more: the rest wait without using an attempt.
     for (let i = 0; i < 4; i++) await cron();
-    expect(toHost()).toHaveLength(HOST_SALE_LIMITS.dailyPerHost);
+    expect(toHost()).toHaveLength(HOST_SALE_LIMITS.dailyPerHostFree);
     const waiting = (await jobs()).filter((j) => j.status === "pending");
-    expect(waiting).toHaveLength(10);
+    expect(waiting).toHaveLength(20);
     expect(waiting.every((j) => j.attempts === 0 && j.secs > 3500)).toBe(true);
-    expect(await hits("host_sale_emails_daily")).toBe(32);
+    expect(await hits("host_sale_emails_daily")).toBe(22);
+
+    // Their own paid sales still go: at once after a payment, and by the cron run.
+    event = own;
+    await pay();
+    await api.runDeferred();
+    expect(toHost().at(-1)!.subject).toBe("1 ticket sold: Neon Static");
+    const second = await publishedEvent(api, host, admin, { title: "Second Room", ticketTypes: TICKETS });
+    await api.runDeferred();
+    await sell(1, second);
+    await cron();
+    expect(toHost().at(-1)!.subject).toBe("1 ticket sold: Second Room");
+  });
+
+  it("a host's paid sales use all 30, free ones only 20 of them", async () => {
+    for (let i = 0; i < HOST_SALE_LIMITS.dailyPerHostFree; i++) expect((await takeSaleAllowance(api.db, host.userId, true)).taken).not.toBeNull();
+    expect(await takeSaleAllowance(api.db, host.userId, true)).toEqual({ taken: null, short: "host" });
+    for (let i = 0; i < 10; i++) expect((await takeSaleAllowance(api.db, host.userId, false)).taken).not.toBeNull();
+    expect(await takeSaleAllowance(api.db, host.userId, false)).toEqual({ taken: null, short: "host" });
+    expect(await hits("host_sale_emails_daily")).toBe(30);
   });
 
   it("free bookings leave room in the day's allowance for paid sales", async () => {
@@ -503,6 +525,82 @@ describe("one host's bookings don't hold up another's", () => {
     await cron();
     expect(toHost().map((m) => m.subject)).toEqual(["1 ticket sold: Neon Static"]);
     expect((await jobs()).map((j) => j.status).sort()).toEqual(["pending", "sent"]);
+  });
+});
+
+describe("an allowance is only used by an email that may have gone", () => {
+  const BUCKETS = ["host_sale_emails", "host_sale_free_emails", "host_sale_free_emails_daily", "host_sale_emails_daily"];
+  const used = () => Promise.all(BUCKETS.map(hits));
+  /** Every counter at `n`, as if that many had gone out today. */
+  async function goneToday(n: number) {
+    for (const bucket of BUCKETS.slice(0, 2)) {
+      await api.db.query(`insert into private.rate_limits (user_id, bucket, window_started_at, hits) values ($1, $2, now() - interval '1 hour', $3)`, [host.userId, bucket, n]);
+    }
+    for (const bucket of BUCKETS.slice(2)) {
+      await api.db.query(`insert into private.platform_rate_limits (bucket, window_started_at, hits) values ($1, now() - interval '1 hour', $2)`, [bucket, n]);
+    }
+  }
+  beforeEach(async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    event = await publish({ title: "Free Night", ticketTypes: FREE });
+    await goneToday(5);
+    await bookFree(1, event);
+  });
+
+  it("sent: one from each", async () => {
+    await cron();
+    expect(toHost()).toHaveLength(1);
+    expect(await used()).toEqual([6, 6, 6, 6]);
+  });
+
+  it("refused: that one is given back, and no other", async () => {
+    api.sendEmail.mockRejectedValueOnce(new Error("451 later"));
+    await cron();
+    expect(await used()).toEqual([5, 5, 5, 5]);
+  });
+
+  it("it may have been delivered: not given back", async () => {
+    api.sendEmail.mockRejectedValueOnce(Object.assign(new Error("Timeout"), { code: "ETIMEDOUT", command: "CONN" }));
+    await cron();
+    expect(await used()).toEqual([6, 6, 6, 6]);
+  });
+
+  it("held back just before sending (a refund, say): given back", async () => {
+    const racing = new TestApi({
+      query: async (text, params) => (text.includes("start_host_sale_email") ? ([{ ok: false }] as never) : api.db.query(text, params)),
+    });
+    await cron(racing);
+    expect(racing.sendEmail).not.toHaveBeenCalled();
+    expect(await used()).toEqual([5, 5, 5, 5]);
+  });
+
+  it("the platform's is used up: the host's two aren't touched", async () => {
+    await api.db.query(`update private.platform_rate_limits set hits = $1 where bucket = 'host_sale_emails_daily'`, [HOST_SALE_EMAILS_DAILY.all]);
+    await cron();
+    expect(await used()).toEqual([5, 5, 5, HOST_SALE_EMAILS_DAILY.all]);
+  });
+
+  it("given back to a full counter that has turned others away, it makes room for one", async () => {
+    await api.db.query(`update private.rate_limits set hits = 29 where bucket = 'host_sale_emails'`);
+    const { taken } = await takeSaleAllowance(api.db, host.userId, false);
+    expect((await takeSaleAllowance(api.db, host.userId, false)).taken).toBeNull();
+    await returnSaleAllowance(api.db, taken!);
+    expect((await takeSaleAllowance(api.db, host.userId, false)).taken).not.toBeNull();
+    expect((await takeSaleAllowance(api.db, host.userId, false)).taken).toBeNull();
+  });
+
+  it("a counter that has started a new day since isn't touched, nor another host's, and a failure is only logged", async () => {
+    const { taken } = await takeSaleAllowance(api.db, host.userId, true);
+    const other = await api.signUp();
+    await takeSaleAllowance(api.db, other.userId, true);
+    await api.db.query(`update private.rate_limits set window_started_at = now() + interval '1 second' where user_id = $1`, [host.userId]);
+    const before = await api.db.query(`select user_id::text, bucket, hits from private.rate_limits where bucket like 'host_sale%' order by 1, 2`);
+    await returnSaleAllowance(api.db, taken!);
+    expect(await api.db.query(`select user_id::text, bucket, hits from private.rate_limits where bucket like 'host_sale%' order by 1, 2`)).toEqual(before);
+    expect((await used()).slice(2)).toEqual([6, 6]);
+    await returnSaleAllowance({ query: () => Promise.reject(Object.assign(new Error("x"), { code: "57014" })) }, taken!);
+    expect(console.error).toHaveBeenLastCalledWith("Host sale emails: an unused place in the day's allowance wasn't given back (SQLSTATE 57014).");
   });
 });
 
@@ -864,6 +962,42 @@ describe("retries and leases: at most once per sale", () => {
     await later("1 day");
     await cron();
     expect(api.sendEmail).toHaveBeenCalledTimes(7);
+  });
+
+  it("delivered by the fifth attempt, whose worker died; the sixth can't claim: the next email doesn't repeat those sales", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await sell(2);
+    await queue();
+    await api.db.query(`update private.email_outbox set attempts = 4 where kind = 'host_sale'`);
+    /** The database, except that calling `name` fails. */
+    const failing = (name: string) =>
+      new TestApi({ query: async (text, params) => (text.includes(name) ? Promise.reject(new Error("connection lost")) : api.db.query(text, params)) });
+    const fifth = failing("finish_email_job");
+    await cron(fifth);
+    expect(toHost(fifth)).toHaveLength(1);
+    await later("3 minutes"); // its lease runs out
+    const sixth = failing("claim_host_sales");
+    await cron(sixth);
+    expect(sixth.sendEmail).not.toHaveBeenCalled();
+    expect(await jobs()).toMatchObject([{ status: "failed", attempts: 6 }]);
+    expect((await sales()).every((s) => s.started && s.job_id !== null)).toBe(true);
+    await sell(1);
+    await cron();
+    expect(toHost().map((m) => m.subject)).toEqual(["1 ticket sold: Neon Static"]);
+  });
+
+  it("an error on the last attempt after claiming, before sending: the next email covers those sales", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await sell(2);
+    await queue();
+    await api.db.query(`update private.email_outbox set attempts = 5 where kind = 'host_sale'`);
+    const failing = new TestApi({
+      query: async (text, params) => (text.includes("take_host_sale_allowance") ? Promise.reject(new Error("connection lost")) : api.db.query(text, params)),
+    });
+    await cron(failing);
+    await sell(1);
+    await cron();
+    expect(toHost().map((m) => m.subject)).toEqual(["3 tickets sold: Neon Static"]);
   });
 
   it("an uncertain last attempt keeps its sales out of the next email", async () => {

@@ -5696,11 +5696,14 @@ link to the event's Orders tab. It never names a buyer or an order.
   than **48 hours** old is never emailed.
 - **Limits** (`HOST_SALE_LIMITS`, `HOST_SALE_EMAILS_DAILY`). Per event,
   **10 in any 24 hours**; the tenth says so, and the next covers everything
-  since. Per host, **30 in 24 hours**, and hosts take turns in the queue. For
+  since. Per host, **30 in 24 hours**, of which up to 20 about free bookings
+  only (the same numbers bound what's queued for a host at once), and hosts
+  take turns in the queue. For
   the platform, **200 a day**, of which up to 100 about free bookings only:
   all email shares one mailbox, and buyers' tickets come first. Over the
   host's or the platform's, a job waits an hour without using an attempt, and
-  sales made meanwhile join it. The admins get one ops alert a day when the
+  sales made meanwhile join it. An email known not to have been delivered
+  gives its place back (`returnSaleAllowance`). The admins get one ops alert a day when the
   platform's runs out (`raiseOpsNotice`).
 - **After every buyer's email.** A run leases `host_sale` jobs last, after
   tickets, reminders and organisers' messages, at most 20 a run.
