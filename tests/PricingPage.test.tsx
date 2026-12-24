@@ -89,6 +89,11 @@ describe("/pricing", () => {
       "Planned, not available yet",
       "Planned, not available yet",
     ]);
+    expect(cells("Promo codes")).toEqual([
+      "Available now",
+      "Planned, not available yet",
+      "Planned, not available yet",
+    ]);
     expect(cells("Returning buyers")).toEqual(["Not included", "Planned, not available yet", "Ask us"]);
     expect(cells("Team logins with roles")).toEqual(["Not included", "Not included", "Planned, not available yet"]);
     for (const row of within(table).getAllByRole("row")) {
