@@ -4197,7 +4197,9 @@ another distance band or, with a saved state, another state. It folds /events,
 events, the event page's rows and the search suggestions. The map has one pin
 per place (`onePerPlace`). Saved events, past events and link addresses are
 still by date. The card says "5 dates" or "2 cities"
-(`datesLabel`); the event page lists them (`components/events/EventDates.tsx`).
+(`datesLabel`). The event page shows the date on screen as one card, which
+opens the others under it as links (`components/events/EventDates.tsx`, a
+native disclosure); it starts open when that date is sold out or has ended.
 The feed's "Load more" reads past pages that hold only other dates of what's
 shown (at most 10 a press). The demo's sample events are all one-offs, so
 nothing groups there.
