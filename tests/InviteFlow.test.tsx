@@ -322,8 +322,10 @@ describe("/invite: Create account", () => {
     value.verifyInvite.mockRejectedValueOnce(new AuthApiError("Email link is invalid or has expired", 403, "otp_expired"));
     await fillPassword();
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
       "The sign-up link we made for you expired before it could be used. Press Create account to try again.",
+      ),
     );
     expect(value.setNewPassword).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
@@ -341,8 +343,10 @@ describe("/invite: Create account", () => {
     );
     await fillPassword();
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
       "Your account is set up, but its password wasn’t saved: Password is known to be weak and easy to guess. Choose a different password, then press Save password.",
+      ),
     );
     const password = screen.getByLabelText("Password");
     await waitFor(() => expect(password).toHaveFocus());
@@ -367,8 +371,10 @@ describe("/invite: Create account", () => {
     value.setNewPassword.mockRejectedValueOnce(new OtherSessionsSignOutError(new AuthApiError("Server error", 500, "unexpected_failure")));
     await fillPassword();
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Your password was saved, but we couldn’t sign out your other sessions. Press Save password to try again.");
+    const alert = screen.getByRole("alert");
+    await waitFor(() =>
+      expect(alert).toHaveTextContent("Your password was saved, but we couldn’t sign out your other sessions. Press Save password to try again."),
+    );
     expect(alert).not.toHaveTextContent("wasn’t saved");
     expect(screen.getByLabelText("Password")).not.toHaveAttribute("aria-invalid");
 
