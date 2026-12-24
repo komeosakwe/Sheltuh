@@ -213,7 +213,24 @@ describe("/privacy — Usage analytics", () => {
   it("is listed among the service providers", () => {
     render(<PrivacyPage />);
     expect(screen.getByRole("heading", { name: "Who we share it with" }).closest("section")).toHaveTextContent(
-      "payments, usage analytics and sending email",
+      "payments, usage analytics, error reports and sending email",
     );
+  });
+});
+
+describe("/privacy — Error reports", () => {
+  it("is linkable as #error-reports, names Sentry and where the reports are kept, and says what's left out", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Error reports" }).closest("section");
+    if (!section) throw new Error("Error reports section not rendered");
+    expect(section).toHaveAttribute("id", "error-reports");
+    expect(section).toHaveTextContent("we send a report to Sentry");
+    expect(section).toHaveTextContent("It doesn’t record your screen or what you type.");
+    expect(section).toHaveTextContent("we take out cookies, web address parameters, and the email addresses, codes and order numbers we can recognise");
+    // The project's "Prevent Storing of IP Addresses" and region (docs/DEPLOYMENT.md, "Error tracking (Sentry)").
+    expect(section).toHaveTextContent("is set not to keep it");
+    expect(section).toHaveTextContent("stored in Germany");
+    // The browser's Sentry doesn't follow the analytics opt-out (instrumentation-client.ts).
+    expect(section).toHaveTextContent("opting out of usage analytics doesn’t turn them off");
   });
 });
