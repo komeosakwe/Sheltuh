@@ -350,7 +350,8 @@ test.describe("Save and Share on the first screen with a going count, at 390×84
     await mockApi(page);
     await page.route(/\/api\/events\/[^/]+\/going$/, (route) => route.fulfill({ json: { count: 42, countHidden: false, closed: false } }));
     await page.goto("/events/laneway-projections-after-dark");
-    const row = page.getByRole("region", { name: "Who’s going?" });
+    // Named "Who’s going:" and its visible first line (the count).
+    const row = page.getByRole("region", { name: "Who’s going: 42 going" });
     await expect(row).toBeVisible({ timeout: 30_000 });
     await expect(row).toContainText("42 going");
     const bar = await page.locator("[data-buy-bar]").boundingBox();
@@ -374,8 +375,9 @@ test.describe("Save and Share on the first screen with a going count, at 390×84
     expect(actionsBox.y + actionsBox.height).toBeLessThanOrEqual(h1Box.y);
     expect(factsBox.y).toBeGreaterThanOrEqual(organiserBox.y + organiserBox.height);
     expect(rowBox.y).toBeGreaterThanOrEqual(factsBox.y + factsBox.height);
-    // Its button is the rules' Secondary M: 48px.
-    expect((await row.getByRole("link").last().boundingBox())?.height).toBe(48);
+    // Just the faces and the count (owner, 24 Dec 2026): one 48px row with nothing to press.
+    expect(Math.round(rowBox.height)).toBe(48);
+    await expect(row.getByRole("link")).toHaveCount(0);
     await noSidewaysScroll(page);
   });
 });

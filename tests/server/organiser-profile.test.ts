@@ -60,6 +60,8 @@ const PUBLIC_EVENT_KEYS = [
   "timeZone",
   // Venue location: only when the event has one (the fixture's events do: a manual pin).
   "location",
+  // Who's Going's switch: always sent.
+  "whosGoingShown",
 ].sort();
 
 function profile(organiserId: string) {

@@ -253,6 +253,11 @@ export interface SheltuhEvent {
   /** The event's other dates (EventGroup). Live events only, absent when there are none (and in the demo). */
   group?: EventGroup;
   /**
+   * False when the host has switched Who's Going off (PublicEvent.whosGoingShown): the cards leave their
+   * going row out. Absent means shown (the demo's events, and older payloads).
+   */
+  whosGoingShown?: boolean;
+  /**
    * The Host card's extras (live event pages only, from GET /events/slug/{slug};
    * never on list events): the organiser's website, their social links (https
    * URLs built by the server) and a short excerpt of their bio. Each is absent

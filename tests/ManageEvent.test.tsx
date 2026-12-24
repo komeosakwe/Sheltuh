@@ -132,6 +132,8 @@ describe("Manage event — More ⋯", () => {
     expect(menu.getByRole("menuitem", { name: "Copy event link" })).toHaveAttribute("aria-disabled", "true");
     expect(menu.getByRole("menuitem", { name: "Duplicate event" })).toBeInTheDocument();
     expect(menu.getByRole("menuitem", { name: /Download attendee list/ })).toHaveTextContent("CSV");
+    // Links can be made before launch, so a draft has a way to them (its Insights tab is off).
+    expect(menu.getByRole("menuitem", { name: "Tracking links" })).toHaveAttribute("href", "/dashboard/events/evt-1/analytics#links");
     // No public page yet: no poster QR code either.
     expect(menu.queryByRole("menuitem", { name: "QR code" })).toBeNull();
   });
@@ -162,10 +164,12 @@ describe("Manage event — More ⋯", () => {
 describe("Manage event — settings", () => {
   it("draws each setting as a button with its value, opening the Settings panel", () => {
     renderManage({ status: "published", ticketingMode: "sheltuh" });
-    const visibility = screen.getByRole("button", { name: "Who can find this event? Public" });
-    expect(visibility).toHaveAttribute("aria-controls", "panel-settings");
-    fireEvent.click(visibility);
+    const fee = screen.getByRole("button", { name: /^Booking fee / });
+    expect(fee).toHaveAttribute("aria-controls", "panel-settings");
+    fireEvent.click(fee);
     expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    // Every event is public: there is no setting to show for it (owner decision, December 2026).
+    expect(screen.queryByText("Who can find this event?")).toBeNull();
   });
 
   it("a live event's Tickets value opens its tickets panel", () => {

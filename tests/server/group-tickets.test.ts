@@ -571,8 +571,8 @@ describe("each person's ticket says which person of the group it is", () => {
     expect(email.text).toContain("Ticket 1 of 5 · General admission — Entry code:");
     expect(email.text).toContain("Ticket 2 of 5 · Group of 4 (1 of 4) — Entry code:");
     expect(email.text).toContain("Ticket 5 of 5 · Group of 4 (4 of 4) — Entry code:");
-    expect(email.html).toContain(">Group of 4 (3 of 4)</p>");
-    expect(email.html).toContain(">General admission</p>");
+    expect(email.html).toContain(">Group of 4 (3 of 4)</div>");
+    expect(email.html).toContain(">General admission</div>");
     expect(email.html).not.toContain("General admission (");
   });
 

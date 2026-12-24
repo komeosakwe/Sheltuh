@@ -429,6 +429,8 @@ describe("public reads", () => {
       "refundPolicy",
       // The fixture's venue pin (a GA event's payload is otherwise unchanged).
       "location",
+      // Who's Going's switch: always sent.
+      "whosGoingShown",
       // The Organiser card, on this route only (the fixture's organiser has a website and a bio, no socials).
       "organiserWebsiteUrl",
       "organiserBio",
