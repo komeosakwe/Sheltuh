@@ -158,6 +158,7 @@ describe("Footer", () => {
       ["All events", "/events"],
       ["Nearby", "/map"],
       ["For organisers", "/organisers/apply"],
+      ["Pricing", "/pricing"],
     ]);
     // The frames' two, then the legal links (Privacy Act, ACL: reachable from every page), as its links.
     expect(links("Our company")).toEqual([
