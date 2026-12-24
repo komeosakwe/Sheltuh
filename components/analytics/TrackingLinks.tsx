@@ -80,6 +80,11 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
     };
   }, [eventId, getToken, attempt]);
 
+  // Opened from the event's More menu (…/analytics#links): the page loads first, so the browser found nothing to go to.
+  useEffect(() => {
+    if (window.location.hash === "#links") document.getElementById("links")?.scrollIntoView({ block: "start" });
+  }, []);
+
   // Moves focus once the DOM it points at has rendered.
   useEffect(() => {
     const target = pendingFocus.current;
