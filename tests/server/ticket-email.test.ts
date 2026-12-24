@@ -269,7 +269,7 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
       ".pf{padding-left:6px!important;padding-right:6px!important}",
       ".tt{font-size:22px!important;line-height:26px!important}",
       // The Bootzy headline image steps down to its phone width (×40/52), never up.
-      ".kd207{width:159px!important;height:auto!important}",
+      ".kd217{width:167px!important;height:auto!important}",
       // The wallet badges (48 high) shrink only if the phone is narrower than the pair.
       ".wb{max-width:100%!important;height:auto!important}",
     ]) {
@@ -301,7 +301,7 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
 
   it("one h1 (the Bootzy headline image, with its words as alt text), and h2s for the ticket, Order summary and Going with friends?", () => {
     expect(email.html.match(/<h1/g)).toHaveLength(1);
-    expect(email.html).toMatch(/<h1 style="margin:0"><img class="kdi kd207" src="https:\/\/sheltuh\.com\.au\/email\/display\/youre-in\.png" width="207" height="52" alt="You’re in\."[^>]*><\/h1>/);
+    expect(email.html).toMatch(/<h1 style="margin:0"><img class="kdi kd217" src="https:\/\/sheltuh\.com\.au\/email\/display\/youre-in\.png" width="217" height="52" alt="You’re in\."[^>]*><\/h1>/);
     expect([...email.html.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((m) => m[1])).toEqual(["HERE &#38; NOW", "Order summary", "Going with friends?"]);
   });
 

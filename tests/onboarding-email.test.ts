@@ -171,7 +171,7 @@ describe("layout rules (the Front page layout)", () => {
     expect(html.match(/<td align="center" bgcolor="#ff4800"/g)).toHaveLength(1);
     expect(html).toMatch(/<td align="center" bgcolor="#ff4800"[^>]*><a [^>]*style="[^"]*color:#000000/);
     expect(html.match(/<h1 /g)).toHaveLength(1);
-    expect(html).toMatch(/<h1 style="margin:0"><img class="kdi kd391" src="https:\/\/sheltuh\.test\/email\/display\/find-your-place\.png" width="391" height="102" alt="Find your place\. Find your people\."/);
+    expect(html).toMatch(/<h1 style="margin:0"><img class="kdi kd409" src="https:\/\/sheltuh\.test\/email\/display\/find-your-place\.png" width="409" height="102" alt="Find your place\. Find your people\."/);
     expect(html).toMatch(/font-size:28px;line-height:32px;font-weight:500;color:#ff4800">01<\/td>/);
     const allowed = new Set<string>(Object.values(KIT));
     for (const m of html.matchAll(/(?:bgcolor="|color:\s*|solid\s+)(#[0-9a-f]{3,8}\b)/gi)) expect(allowed).toContain(m[1].toLowerCase());

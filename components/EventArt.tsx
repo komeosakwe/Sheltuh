@@ -357,6 +357,7 @@ export default function EventArt({
           textAnchor="middle"
           fontSize="95"
           fontFamily="var(--face-display)"
+          letterSpacing="var(--display-tracking)"
           fill="#ffffff"
           opacity="0.08"
         >

@@ -18,7 +18,8 @@
  * Bands: the phrase repeated on three rows, offset, cropped to 600 wide
  * (d3's `band()`); the ticket stub's "ADMIT ONE" strip is one row at 40/38.
  * Rerun when a line changes. Uses Playwright's Chromium (a dev dependency);
- * nothing is fetched: the font is app/fonts/bootzy/Bootzy-Regular.woff2.
+ * nothing is fetched: the font is app/fonts/bootzy/Bootzy-Regular.woff2. The
+ * letter spacing is the site's --display-tracking (app/globals.css).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -28,6 +29,9 @@ const root = process.cwd();
 const PINNED_CHROMIUM = "/opt/pw-browsers/chromium";
 const SCALE = 2;
 const font = readFileSync(path.join(root, "app/fonts/bootzy/Bootzy-Regular.woff2")).toString("base64");
+/** Every Bootzy line's letter spacing, from its one source. */
+const tracking = /--display-tracking:\s*([^;]+);/.exec(readFileSync(path.join(root, "app/globals.css"), "utf8"))?.[1];
+if (!tracking) throw new Error("app/globals.css has no --display-tracking.");
 
 /** Headlines: the name, the lines as drawn (capitals; `|` breaks a line), and the alt text in plain words. */
 const HEADLINES: ReadonlyArray<[string, string, string]> = [
@@ -65,7 +69,7 @@ const BAND_WIDTH = 600;
 
 function shell(body: string): string {
   return `<!DOCTYPE html><html><head><style>@font-face{font-family:B;src:url(data:font/woff2;base64,${font}) format('woff2')}
-html,body{margin:0;padding:0}#x{display:inline-block;font-family:B;font-weight:400;letter-spacing:0;font-synthesis:none}</style></head><body>${body}</body></html>`;
+html,body{margin:0;padding:0}#x{display:inline-block;font-family:B;font-weight:400;letter-spacing:${tracking};font-synthesis:none}</style></head><body>${body}</body></html>`;
 }
 
 interface Out {

@@ -33,7 +33,8 @@ export default function OrganisersHero() {
         <div className="px-4 py-12 md:px-8 md:py-16 lg:grid lg:grid-cols-2 lg:items-center lg:gap-12 lg:py-16 lg:pr-4 lg:pl-16">
           <div className="min-w-0">
             <Strap label={ORGANISERS_EYEBROW} rule={false} className="text-signal" />
-            <h1 id="organisers-title" className="mt-6 display-l break-words">
+            {/* On phones the h1 runs 12px into the panel's right padding, so "Your community." (368px) stays on one line at 390. */}
+            <h1 id="organisers-title" className="mt-6 display-l break-words max-md:-mr-3">
               <span className="block">{first}</span> <span className="block">{second}</span>
             </h1>
             <p className="mt-6 body-l font-medium">{ORGANISERS_LEDE}</p>
