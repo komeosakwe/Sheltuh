@@ -19,6 +19,7 @@ import { buildFreeConfirmationEmail, freeOrderConfirmLink } from "../free-confir
 import { HttpError, PRIVATE_NO_STORE, readJson, tooManyRequests, windowSeconds } from "../http";
 import { raiseOpsNotice } from "../ops-notice";
 import { orderReference } from "../order-reference";
+import { promoCodeBusyAtConfirm } from "../promo-codes";
 import type { Handler } from "../route";
 import { issueTickets } from "../ticket-issuance";
 import type { CheckoutResult, EventRecord, IssuedTicket, OrderLineItem, SeatErrorDetails, TicketSeat } from "../types";
@@ -612,8 +613,11 @@ async function sendFreeConfirmation(
  * `alreadyConfirmed: true`.
  * 400 malformed token; 404 unknown; 410 expired (confirmed or not); 409 sold
  * out, the address already has its free tickets for the event, a ticket
- * type is no longer free, or the event has ended (nothing issued: a link
- * confirmed after the end issues no tickets).
+ * type is no longer free, the promo code that made it free has ended or been
+ * turned off, or the event has ended (nothing issued: a link
+ * confirmed after the end issues no tickets). 409 `promo_code_busy` while
+ * that code has no use left: nothing issued, and the link still works, as a
+ * use may come back.
  */
 export const confirmFreeOrder: Handler = async (req, _params, deps) => {
   const body = await readJson(req);
@@ -656,6 +660,10 @@ export const confirmFreeOrder: Handler = async (req, _params, deps) => {
       throw new HttpError(409, EVENT_ENDED);
     case "no_longer_free":
       throw new HttpError(409, "These tickets aren't free any more. Book again from the event page.");
+    case "promo_code_unavailable":
+      throw new HttpError(409, "The promo code on this booking has ended. Book again from the event page.");
+    case "promo_code_used_up":
+      throw promoCodeBusyAtConfirm();
     case "unavailable":
       throw new HttpError(409, "This booking couldn't be completed. Book again from the event page.");
     default:
