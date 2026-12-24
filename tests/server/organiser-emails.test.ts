@@ -260,7 +260,7 @@ describe("A5 after your event (built, not sent yet)", () => {
 
   it("nothing scanned at the door is Not scanned, never 0 checked in", () => {
     const { html, text } = a5(0.0871, 0);
-    expect(visible(html)).toContain("– Not scanned");
+    expect(visible(html)).toContain("Not scanned –");
     expect(text).not.toContain("Checked in");
   });
 
