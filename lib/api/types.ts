@@ -1997,8 +1997,13 @@ export interface EmailOutboxHealth {
  * - `manual_refund_required`: an automatic refund couldn't be requested (no
  *   payment on record, `details.reason` `no_payment_intent`), or the app's
  *   payment intent succeeded for one of our orders without being the one
- *   recorded on it (`unrecorded_payment_intent`, its id on the exception):
- *   refund it in the Stripe dashboard.
+ *   recorded on it (`unrecorded_payment_intent`, its id on the exception),
+ *   or Stripe refused it, or it didn't go through (`refund_refused`,
+ *   `refund_unconfirmed`, `refund_not_repeated`): refund it, only in the
+ *   Stripe dashboard. Or a payment found without its webhook event that
+ *   needs a person first, nothing issued (`event_ended`, `payment_disputed`,
+ *   `payment_unchecked`). Resolving one ends automatic refunds of that
+ *   payment: any refund after that is made in Stripe by hand.
  * - `amount_mismatch`: Stripe reported a paid Checkout Session whose amount
  *   or currency isn't the order's stored total in AUD. No tickets were
  *   issued, the order was marked `failed` and the payment refunded in full
@@ -2014,6 +2019,10 @@ export interface EmailOutboxHealth {
  *   itself: reverse it in the Stripe dashboard (docs/supabase-setup.md,
  *   "Reversing a transfer after a late refund"), then resolve the exception.
  *   Always `urgent`.
+ * - `payment_dispute`: a buyer's bank disputed the payment. Answer it in the
+ *   Stripe dashboard by its date (the order isn't changed). Resolved
+ *   automatically if it's won; if it's lost, resolve it once settled with
+ *   the organiser. Always `urgent`.
  */
 export type PaymentExceptionKind =
   | "refund_not_completed"
@@ -2021,7 +2030,8 @@ export type PaymentExceptionKind =
   | "manual_refund_required"
   | "amount_mismatch"
   | "transfer_failed"
-  | "transfer_reversal_required";
+  | "transfer_reversal_required"
+  | "payment_dispute";
 
 export type PaymentExceptionStatus = "open" | "resolved";
 
@@ -2042,8 +2052,8 @@ export interface AdminPaymentException {
   status: PaymentExceptionStatus;
   /**
    * Needs a person first: a `refund_not_completed` whose order was voided (the
-   * buyer has neither tickets nor their money), or any `amount_mismatch` or
-   * `transfer_reversal_required`.
+   * buyer has neither tickets nor their money), or any `amount_mismatch`,
+   * `transfer_reversal_required` or `payment_dispute`.
    */
   urgent: boolean;
   /** Unset while the payment isn't matched to an order yet. */
@@ -2085,8 +2095,14 @@ export interface PaymentExceptionDetails {
   transferAmountCents?: number;
   /** `amount_mismatch`: what Stripe's session says was charged (amount_total), in `currency`'s minor unit. */
   amountChargedCents?: number;
-  /** `amount_mismatch`: the session's currency, lower case as Stripe sends it ("aud"). */
+  /** `amount_mismatch` / `payment_dispute`: the charge's currency, lower case as Stripe sends it ("aud"). */
   currency?: string;
+  /** `payment_dispute`: what the buyer's bank disputes, in `currency`'s minor unit. */
+  disputeAmountCents?: number;
+  /** `payment_dispute`: Stripe's status, e.g. `needs_response`, `won`, `lost`. */
+  disputeStatus?: string;
+  /** `payment_dispute`: Stripe's reason, e.g. `fraudulent`. */
+  disputeReason?: string;
   /**
    * Historical only: a `partial_refund` resolved by the tickets-only rule of
    * 20261110000200_support_ticket_refund.sql (at least the total less the

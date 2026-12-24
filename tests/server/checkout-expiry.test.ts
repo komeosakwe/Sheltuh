@@ -155,6 +155,24 @@ const notFound = () =>
 const notExpirable = () =>
   new Stripe.errors.StripeInvalidRequestError({ message: "Only Checkout Sessions with a status of open can be expired.", type: "invalid_request_error" });
 
+describe("the payment page when Stripe can't answer", () => {
+  it.each([
+    ["can't be reached", () => stripeDown()],
+    ["fails itself", () => new Stripe.errors.StripeAPIError({ message: "oops", type: "api_error", statusCode: 500 })],
+  ])("%s: 503 with a code and Retry-After, the order untouched, and the next read opens it", async (_name, failure) => {
+    const { orderId } = await gaOrder();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    api.stripe.checkout.sessions.retrieve.mockRejectedValueOnce(failure());
+    const res = await payment(orderId);
+    expect([res.status, res.body.code]).toEqual([503, "payment_provider_unavailable"]);
+    expect(res.body.error).toContain("payment provider");
+    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(warn.mock.calls.flat().join(" ")).not.toContain(orderId);
+    expect((await order(orderId)).status).toBe("pending");
+    expect((await payment(orderId)).status).toBe(200);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // The timings
 // ---------------------------------------------------------------------------

@@ -51,6 +51,7 @@ const HEADLINES: ReadonlyArray<[string, string, string]> = [
   ["more-than-tickets", "MORE THAN|TICKETS.", "More than tickets."],
   ["thats-a-wrap", "THAT’S A WRAP.", "That’s a wrap."],
   ["great-to-meet-you", "GREAT TO|MEET YOU.", "Great to meet you."],
+  ["not-reserved", "TICKETS|NOT RESERVED.", "Tickets not reserved."],
 ];
 
 /** Bands: the name, the phrase, its alt text, the size (d3: 56 for an announcement, 60 for the welcome). */

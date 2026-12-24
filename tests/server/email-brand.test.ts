@@ -19,6 +19,7 @@ import { buildInviteEmail } from "@/lib/server/invite-email";
 import { buildCheckoutSurgeAlertEmail, buildOpsAlertEmail } from "@/lib/server/ops-alert-email";
 import { buildTicketEmail } from "@/lib/server/ticket-email";
 import type { EventRecord, OrderLineItem, OrderRecord, TicketSeat } from "@/lib/server/types";
+import { buildOrderNotReservedEmail } from "@/lib/server/order-refund-email";
 import { buildWaitlistAvailableEmail, buildWaitlistConfirmationEmail } from "@/lib/server/waitlist-email";
 
 // Every email is built on one layout, the 1120 email kit
@@ -79,6 +80,13 @@ const emails: Record<string, () => EmailMessage> = {
   freeConfirmationSeated: () =>
     buildFreeConfirmationEmail("fan@example.com", event, lineItems, `${site}/checkout/confirm#token=x`, 24, [seat]),
   waitlistConfirmation: () => buildWaitlistConfirmationEmail("fan@example.com", event, `${site}/waitlist/confirm#token=x`, 24),
+  orderNotReserved: () =>
+    buildOrderNotReservedEmail(
+      "fan@example.com",
+      { orderId: "ord_0a1b2c3d4e5f60718293a4b5", eventTitle: event.title, totalCents: 6460 },
+      { ...event, slug: "neon-static", status: "published" },
+      site,
+    ),
   waitlistAvailable: () =>
     buildWaitlistAvailableEmail("fan@example.com", event, `${site}/events/neon-static#tickets`, `${site}/waitlist/leave#token=x`),
   followerOne: () => follower(1, [event]),
@@ -197,6 +205,7 @@ const KIT_EMAILS: Record<string, "customer" | "organiser"> = {
   freeConfirmation: "customer",
   freeConfirmationSeated: "customer",
   waitlistConfirmation: "customer",
+  orderNotReserved: "customer",
   waitlistAvailable: "customer",
   followerOne: "customer",
   followerMany: "customer",

@@ -47,6 +47,16 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# Database exports: they hold personal information (docs/runbooks.md)
+*.dump
+*.dump.*
+*.pgdump
+*.backup
+*.sql.gz
+*.sql.zip
+*.sql.gpg
+/sheltuh-backups/
+
 # Supabase CLI local state
 supabase/.temp/
 

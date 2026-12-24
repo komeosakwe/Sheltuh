@@ -2,12 +2,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { MAX_FREE_TICKETS_PER_ORDER } from "@/lib/api/types";
 import type { Caller } from "../auth";
 import { pgConstraint, pgErrorCode, PG_UNIQUE_VIOLATION } from "../db";
+import { overClientLimits, reachedClientLimit } from "../client-limits";
 import type { Deps } from "../deps";
 import type { EmailMessage } from "../email";
 import { redactForLog } from "../email-address";
 import { sendTicketEmailSoon } from "../email-outbox";
 import { buildFreeConfirmationEmail, freeOrderConfirmLink } from "../free-confirmation-email";
 import { HttpError, PRIVATE_NO_STORE, readJson, tooManyRequests, windowSeconds } from "../http";
+import { raiseOpsNotice } from "../ops-notice";
 import { orderReference } from "../order-reference";
 import type { Handler } from "../route";
 import { issueTickets } from "../ticket-issuance";
@@ -35,6 +37,16 @@ export const FREE_LIMITS = {
    */
   platformHourly: { hits: 60, window: "1 hour" },
   platformDaily: { hits: 400, window: "24 hours" },
+  /**
+   * Guest bookings per visitor (their keyed IP address, ../client-limits.ts),
+   * so one can't use up the platform's whole day. A door is the case it must
+   * never stop: a queue on the venue's Wi-Fi, or on one phone network, is one
+   * address. So there's no hourly limit (the platform's own hour, everyone's,
+   * is reached first), and a day's is five of those hours in a row, more
+   * than one evening can use. Only bookings sent a link count. Members
+   * booking with their own email aren't counted.
+   */
+  perClient: [{ bucket: "free_guest_bookings:day", hits: 300, window: "24 hours" }],
   confirmHours: 24,
 } as const;
 
@@ -90,6 +102,26 @@ export async function assertFreeTicketsPerOrder(deps: Deps, lineItems: OrderLine
 const SOLD_OUT = "Those tickets just ran out.";
 const LINK_NOT_FOUND = "This link isn't valid. Check it's the whole link from your email.";
 const PERSON_LIMIT = `You can have up to ${FREE_LIMITS.perPersonPerEvent} free tickets for this event, and this email address already has them.`;
+
+const CLIENT_LIMIT = "There have been a lot of free bookings from your connection. Sign in to book now, or try again later.";
+
+/** A platform cap is spent (either one). A member booking with their own email needs no confirmation email, so isn't limited by it. */
+const FREE_BUSY = "Free bookings are busy right now. Sign in to book now, or try again later.";
+
+/** Tells the admins that guests everywhere are being turned away: at most one email per cap's own window. */
+async function raiseCapReached(deps: Deps, cap: "hour" | "day"): Promise<void> {
+  const { hits, window } = cap === "hour" ? FREE_LIMITS.platformHourly : FREE_LIMITS.platformDaily;
+  await raiseOpsNotice(deps, `free-bookings-${cap}`, window, {
+    title: "Guests can't book free tickets right now",
+    lead: `The site has reached its limit of confirmation emails for free bookings: ${hits} in ${cap === "hour" ? "an hour" : "24 hours"}, across all events.`,
+    facts: ["Affects: guests booking free tickets", "Not affected: people signed in and booking with their own email, and paid tickets"],
+    todo: [
+      `It clears by itself within ${cap === "hour" ? "the hour" : "24 hours"}. If an event is on now, tell its organiser that guests can sign in to book.`,
+      "If it's a busy event rather than something odd, the limits can be raised (FREE_LIMITS in the code), within what the email provider allows a day.",
+    ],
+    raisedAt: new Date(),
+  });
+}
 
 interface FreeOrderInput {
   event: EventRecord;
@@ -165,6 +197,12 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
     }
   }
 
+  // The same answer whatever the address, so it says nothing about one.
+  const over = await reachedClientLimit(req, deps, FREE_LIMITS.perClient, "A guest free booking");
+  if (over) {
+    throw tooManyRequests(CLIENT_LIMIT, windowSeconds(over.window), undefined, { code: "client_rate_limited" });
+  }
+
   const token = randomBytes(32).toString("base64url");
   const [{ result }] = await deps.db.query<{ result: string }>(
     seats
@@ -201,11 +239,17 @@ export async function createFreeOrder(req: Request, deps: Deps, input: FreeOrder
     case "address_limited":
       return Response.json(sent, { status: 202, headers: PRIVATE_NO_STORE });
     case "platform_limited":
+      await raiseCapReached(deps, "hour");
+      throw new HttpError(503, FREE_BUSY);
     case "platform_daily_limited":
-      throw new HttpError(503, "Free bookings are busy right now. Try again in a few minutes.");
+      await raiseCapReached(deps, "day");
+      throw new HttpError(503, FREE_BUSY);
     default:
       throw new Error(`Unexpected request_free_order result: ${result}`);
   }
+  // Counted only for a link that's about to be sent: a refusal, or one address asked for over and over, costs a
+  // shared connection nothing.
+  await overClientLimits(req, deps, FREE_LIMITS.perClient, "A guest free booking");
 
   // Sent after the response, so a real link's 202 takes as long as an address-limited one (no SMTP round
   // trip to time). Nobody can confirm a link that never arrived: a failed send drops the order (it holds nothing).

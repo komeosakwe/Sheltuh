@@ -166,3 +166,20 @@ export async function reportEmailQueueOverdue(overdue: EmailQueueOverdue, defer?
   });
   flushSoon(Sentry, defer);
 }
+
+/**
+ * Reports something an admin should look at (lib/server/ops-notice.ts) as one
+ * Sentry issue per `key`. A fixed title only: no reference, amount or address.
+ * Never throws.
+ */
+export async function reportOpsNotice(key: string, title: string, defer?: Deps["defer"]): Promise<void> {
+  const Sentry = await startedSentry();
+  if (!Sentry) return;
+  Sentry.withScope((scope) => {
+    scope.setLevel("error");
+    scope.setFingerprint(["ops-notice", key]);
+    scope.setTag("alert", key);
+    Sentry.captureMessage(title);
+  });
+  flushSoon(Sentry, defer);
+}

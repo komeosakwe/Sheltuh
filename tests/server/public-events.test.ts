@@ -8,9 +8,11 @@ import {
   listPublicEvents,
   PUBLIC_EVENT_CACHE_CONTROL,
   PUBLIC_EVENTS_CACHE_CONTROL,
+  SEARCH_RATE_LIMIT,
 } from "@/lib/server/handlers/public-events";
 import { getPublicOrganiserProfile } from "@/lib/server/handlers/public-organisers";
-import { TestApi } from "./helpers/api";
+import { clientKey } from "@/lib/server/client-key";
+import { TestApi, WEBHOOK_SECRET } from "./helpers/api";
 import { approvedOrganiser, draftEvent, publishedEvent, setUpPayouts, signUpAdmin, withoutHostCard } from "./helpers/fixtures";
 import { goingMember, member, suspend } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
@@ -159,6 +161,22 @@ describe("public feed filters and paging", () => {
     expect(titles(await api.call(listPublicEvents, { query: { q: "no such thing" } }))).toEqual([]);
     expect(titles(await api.call(listPublicEvents, { query: { q: "%" } }))).toEqual([]);
     expect(titles(await api.call(listPublicEvents, { query: { q: "draw_ng" } }))).toEqual([]);
+  });
+
+  it("limits one visitor's searches, not browsing or anyone else's", async () => {
+    const search = (ip: string, query: Record<string, string> = { q: "drawing" }) =>
+      api.call(listPublicEvents, { query, headers: { "x-forwarded-for": ip } });
+    await api.db.query(
+      `insert into private.client_rate_limits (client_key, bucket, window_started_at, hits) values ($1, $2, now(), $3)`,
+      [clientKey("203.0.113.7", WEBHOOK_SECRET), SEARCH_RATE_LIMIT.bucket, SEARCH_RATE_LIMIT.hits - 1],
+    );
+    expect((await search("203.0.113.7")).status).toBe(200);
+    const refused = await search("203.0.113.7");
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("60");
+    expect(refused.headers.get("cache-control")).toBe("private, no-store");
+    expect((await search("203.0.113.7", {})).status).toBe(200);
+    expect((await search("198.51.100.20")).status).toBe(200);
   });
 
   it("filters by category, price and start date", async () => {

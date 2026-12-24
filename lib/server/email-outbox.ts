@@ -24,6 +24,7 @@ import { buildMemberWelcomeEmail, buildOrganiserNextStepsEmail, buildOrganiserWe
 import { buildCheckoutSurgeAlertEmail, buildOpsAlertEmail } from "./ops-alert-email";
 import { changeLogMissing } from "./order-email-view";
 import { orderReference } from "./order-reference";
+import { buildOrderNotReservedEmail } from "./order-refund-email";
 import { EVENT_SELECT, ORDER_SELECT, paymentExceptionDetails, paymentExceptionUrgent, toEvent, toOrder } from "./records";
 import { buildTicketEmail } from "./ticket-email";
 import {
@@ -33,7 +34,7 @@ import {
   buildTransferTicketEmail,
 } from "./ticket-transfer-email";
 import { hashTransferToken, newTransferToken } from "./transfer-token";
-import type { TicketSeat } from "./types";
+import type { OrderRecord, TicketSeat } from "./types";
 import { buildWaitlistAvailableEmail, waitlistEventLink, waitlistLeaveLink } from "./waitlist-email";
 
 /**
@@ -45,6 +46,8 @@ import { buildWaitlistAvailableEmail, waitlistEventLink, waitlistLeaveLink } fro
  * 20261118000000_event_reminders.sql, 20261118000100_ticket_holder_messages.sql).
  * Eleven kinds of job:
  * - `ticket_email`: private.fulfil_order queues one when an order becomes paid.
+ *   For a paid order that couldn't be fulfilled, queueNotReservedEmail queues
+ *   it instead, and it says so (./order-refund-email.ts).
  * - `waitlist_available`: private.notify_waitlist queues one per person told
  *   that tickets are available again (docs/architecture.md, "Waitlist").
  * - `organiser_new_events`: private.notify_followers queues one per follower
@@ -189,15 +192,16 @@ type Outcome =
  * nothing; the job, pending again, then goes to the new address. What's left
  * is the moment between this read and the provider accepting the message: a
  * change committed then can't stop it (the in-flight case, as for a message
- * the provider already has). One primary-key read of each.
+ * the provider already has). One primary-key read of each. `statuses`: the
+ * order's, for the message that isn't its tickets (deliverNotReservedEmail).
  */
-async function stillToSend(deps: Deps, job: ClaimedJob, to: string): Promise<boolean> {
+async function stillToSend(deps: Deps, job: ClaimedJob, to: string, statuses: readonly string[] = ["paid"]): Promise<boolean> {
   const [row] = await deps.db.query<{ ok: boolean }>(
     `select exists (
        select 1 from private.email_outbox j join public.orders o on o.id = j.order_id
         where j.id = $1::bigint and j.status = 'sending' and j.lease_token = $2::uuid
-          and j.lease_expires_at > clock_timestamp() and o.status = 'paid' and o.buyer_email = $3) as ok`,
-    [String(job.job_id), job.job_lease_token, to],
+          and j.lease_expires_at > clock_timestamp() and o.status::text = any($4::text[]) and o.buyer_email = $3) as ok`,
+    [String(job.job_id), job.job_lease_token, to, statuses],
   );
   return row?.ok === true;
 }
@@ -236,11 +240,53 @@ async function ticketEmailBuyerName(deps: Deps, orderId: string): Promise<string
   }
 }
 
+/**
+ * The order's one email when it was paid for but nothing could be issued
+ * (buildOrderNotReservedEmail). Not for a paid order refunded since: it had
+ * its tickets (their rows are kept).
+ */
+async function deliverNotReservedEmail(deps: Deps, job: ClaimedJob, order: OrderRecord): Promise<Outcome> {
+  const [issued] = await deps.db.query(`select 1 from public.tickets where order_id = $1 limit 1`, [order.orderId]);
+  if (issued) return { sent: false, error: "the order isn't paid", permanent: true };
+  if (!order.buyerEmail) return { sent: false, error: "the order has no email address", permanent: true };
+  const event = await findEventById(deps.db, order.eventId, { log: false });
+  const message = buildOrderNotReservedEmail(order.buyerEmail, order, event, deps.siteUrl());
+  if (!(await stillToSend(deps, job, message.to, ["oversold_refund_required", "refunded"]))) {
+    return { sent: false, error: TICKET_EMAIL_TAKEN_BACK, permanent: false, deferSeconds: TICKET_EMAIL_TAKEN_BACK_RETRY_SECONDS };
+  }
+  await deps.sendEmail(message);
+  return { sent: true };
+}
+
+/**
+ * Queues the buyer's "couldn't reserve your tickets" email for an order that
+ * was charged but not fulfilled, and sends it after the response: once,
+ * however often its event is redelivered (one ticket_email per order). The
+ * refund goes ahead whether or not this works.
+ */
+export async function queueNotReservedEmail(deps: Deps, orderId: string): Promise<void> {
+  try {
+    const queued = await deps.db.query(
+      `insert into private.email_outbox (kind, order_id)
+       select 'ticket_email', o.id from public.orders o
+        where o.id = $1 and o.status = 'oversold_refund_required' and o.buyer_email is not null
+       on conflict (order_id, kind) do nothing
+       returning id`,
+      [orderId],
+    );
+    if (queued.length > 0) sendTicketEmailSoon(deps, orderId);
+  } catch (err) {
+    const why = err instanceof Error ? redactForLog(err.message) : "unknown error";
+    console.error(`Order ${orderReference(orderId)}: the email about its refund couldn't be queued: ${why}`);
+  }
+}
+
 /** Builds and sends one order's ticket email (`job`'s), only while stillToSend. Never throws. */
 async function deliverTicketEmail(deps: Deps, job: ClaimedJob, orderId: string): Promise<Outcome> {
   try {
     const [row] = await deps.db.query(`${ORDER_SELECT} where o.id = $1`, [orderId]);
     const order = row ? toOrder(row) : undefined;
+    if (order?.status === "oversold_refund_required" || order?.status === "refunded") return await deliverNotReservedEmail(deps, job, order);
     // Not something to retry: nothing will change by itself.
     if (!order || order.status !== "paid") return { sent: false, error: "the order isn't paid", permanent: true };
     if (!order.buyerEmail) return { sent: false, error: "the order has no email address", permanent: true };

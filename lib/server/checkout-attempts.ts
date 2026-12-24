@@ -744,6 +744,22 @@ export function stripeOutcomeUnknown(err: unknown): boolean {
   return type === "StripeConnectionError" || type === "StripeRateLimitError" || statusCode === 409;
 }
 
+/** Stripe couldn't be reached, was limiting us or failed itself: nothing about the payment is known, and trying again soon can work. */
+export function stripeUnavailable(err: unknown): boolean {
+  return stripeOutcomeUnknown(err) || (typeof err === "object" && err !== null && (err as { type?: unknown }).type === "StripeAPIError");
+}
+
+/** The buyer's 503 for it. Never says whether they've been charged: only Stripe knows. */
+export function paymentProviderUnavailable(): HttpError {
+  return new HttpError(
+    503,
+    "We couldn't reach our payment provider. Try again in a moment.",
+    undefined,
+    { code: "payment_provider_unavailable" },
+    { "retry-after": String(CHECKOUT_ATTEMPT.retryAfterSeconds) },
+  );
+}
+
 async function failAttempt(db: Db, checkout: PaidCheckout, lease: string, release: boolean) {
   try {
     await db.query(`select private.fail_checkout_attempt($1, $2::uuid, $3::uuid, $4)`, [
@@ -902,13 +918,7 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
       console.warn(
         `Checkout for order ${orderReference(orderId)}: Stripe didn't answer; ${release ? "released, its seats freed" : "kept for a retry with the same key"}.`,
       );
-      throw new HttpError(
-        503,
-        "We couldn't reach our payment provider. Try again in a moment.",
-        undefined,
-        { code: "payment_provider_unavailable" },
-        { "retry-after": String(CHECKOUT_ATTEMPT.retryAfterSeconds) },
-      );
+      throw paymentProviderUnavailable();
     }
     // Nobody can pay for this order: release it (and its seats) now, so a retry makes a new one.
     await failAttempt(db, checkout, lease, true);

@@ -22,6 +22,11 @@ export async function takeKeyedLimit(db: Db, key: string, limit: KeyedLimit): Pr
   return row.allowed;
 }
 
+/** Forgets the window's hits on a counter: for a turn (a limit of 1) taken for work that then wasn't done. */
+export async function giveBackKeyedLimit(db: Db, key: string, limit: KeyedLimit): Promise<void> {
+  await db.query(`delete from private.client_rate_limits where client_key = $1 and bucket = $2`, [key, limit.bucket]);
+}
+
 /**
  * The secret rate-limit keys are salted with, or undefined when it isn't
  * configured (logged, naming only the limits skipped): the caller fails open.
@@ -55,4 +60,51 @@ export async function takeClientLimit(
     return true;
   }
   return takeKeyedLimit(deps.db, clientKey(ip, secret), limit);
+}
+
+/**
+ * The first of the client's `limits` that's used up, or null, without a hit:
+ * for a limit that counts only what was accepted (overClientLimits, after).
+ * Requests at once can each pass before any is counted, so it may be
+ * overshot by as many: what mustn't be is bounded where it's written (the
+ * platform's own caps). Fails open as takeClientLimit does.
+ */
+export async function reachedClientLimit(
+  req: Request,
+  deps: Deps,
+  limits: readonly KeyedLimit[],
+  what: string,
+): Promise<KeyedLimit | null> {
+  const secret = rateLimitSecret(deps, `${what}: the per-client limits were skipped`);
+  const ip = clientIp(req);
+  if (!secret || !ip) return null;
+  for (const limit of limits) {
+    const [used] = await deps.db.query(
+      `select 1 from private.client_rate_limits
+        where client_key = $1 and bucket = $2 and hits >= $3 and window_started_at > now() - $4::interval`,
+      [clientKey(ip, secret), limit.bucket, limit.hits, limit.window],
+    );
+    if (used) return limit;
+  }
+  return null;
+}
+
+/**
+ * One hit on each of the client's `limits` in turn: the first it's over, or
+ * null when it's within them all. For the anonymous forms that send an email
+ * to whoever is typed in (guest free bookings, the waitlist): the site's own
+ * caps are for everyone together, these stop one visitor using them up.
+ * Fails open as takeClientLimit does.
+ */
+export async function overClientLimits(
+  req: Request,
+  deps: Deps,
+  limits: readonly KeyedLimit[],
+  what: string,
+): Promise<KeyedLimit | null> {
+  const secret = rateLimitSecret(deps, `${what}: the per-client limits were skipped`);
+  for (const limit of limits) {
+    if (!(await takeClientLimit(req, deps, secret, limit, what))) return limit;
+  }
+  return null;
 }
