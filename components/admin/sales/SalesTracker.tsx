@@ -26,6 +26,7 @@ import {
 import { actionErrorText } from "../action-error";
 import { adminButtonClass, adminCardClass, AdminSearch, adminTextButtonClass, T } from "../admin-ui";
 import SalesAddSheet from "./SalesAddSheet";
+import SalesMailBar from "./SalesMailBar";
 import SalesPersonSheet from "./SalesPersonSheet";
 import SalesTargetsSheet from "./SalesTargetsSheet";
 import { dueText, stepText } from "./sales-text";
@@ -66,6 +67,17 @@ export default function SalesTracker() {
       cancelled = true;
     };
   }, [attempt, getAccessToken]);
+
+  // Back from Gmail in another tab: what was sent or answered meanwhile. Not under an open sheet, which may hold a half-written email.
+  const watching = open === null;
+  useEffect(() => {
+    if (!watching) return;
+    const refresh = () => {
+      if (document.visibilityState === "visible") setAttempt((n) => n + 1);
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, [watching]);
 
   const logs = useMemo(() => logByPerson(board?.log ?? []), [board]);
 
@@ -132,6 +144,8 @@ export default function SalesTracker() {
           Change targets
         </button>
       </div>
+
+      <SalesMailBar board={board} today={today} onChanged={() => setAttempt((n) => n + 1)} />
 
       <div role="status" className="empty:hidden">
         {status && <Notice tone={status.error ? "danger" : "info"}>{status.text}</Notice>}

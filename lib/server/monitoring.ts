@@ -113,6 +113,7 @@ export const CRON_MONITORS = {
   emailOutbox: { slug: "email-outbox", path: "/api/cron/email-outbox", schedule: "*/5 * * * *", checkinMargin: 5, maxRuntime: 3 },
   payouts: { slug: "payouts", path: "/api/cron/payouts", schedule: "30 * * * *", checkinMargin: 10, maxRuntime: 3 },
   checkoutExpiry: { slug: "checkout-expiry", path: "/api/cron/checkout-expiry", schedule: "*/2 * * * *", checkinMargin: 3, maxRuntime: 3 },
+  salesMail: { slug: "sales-mail", path: "/api/cron/sales-mail", schedule: "*/10 * * * *", checkinMargin: 5, maxRuntime: 3 },
 } as const satisfies Record<string, CronMonitor>;
 
 /**

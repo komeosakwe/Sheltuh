@@ -60,6 +60,33 @@ export interface SalesBoard {
   /** Oldest first. */
   log: SalesLogEntry[];
   targets: SalesTargets;
+  /** The Gmail link; left out while it's switched off. */
+  mail?: SalesMailStatus;
+}
+
+export interface SalesMailbox {
+  id: string;
+  email: string;
+  /** `reconnect`: Google stopped accepting it. `failed`: the last check didn't finish, and is tried again. */
+  problem: "reconnect" | "failed" | null;
+  checkedAt: string | null;
+}
+
+/** Someone we emailed about sales who isn't in the tracker. */
+export interface SalesFound {
+  id: string;
+  email: string;
+  name: string;
+  org: string;
+  track: SalesTrack;
+  summary: string;
+}
+
+export interface SalesMailStatus {
+  /** Whether Claude sorts replies and looks for sales emails. */
+  sorting: boolean;
+  mailboxes: SalesMailbox[];
+  found: SalesFound[];
 }
 
 /** The fields an admin can set on a person. */
@@ -182,6 +209,21 @@ export function trackSummary(board: Pick<SalesBoard, "people" | "log">, track: S
   summary.due.sort((a, b) => rank(a) - rank(b) || byDay(a, b));
   summary.later.sort(byDay);
   return summary;
+}
+
+/** Sales emails sent today and this week (Monday to Sunday, Melbourne), and this week's replies. */
+export function emailCounts(log: readonly SalesLogEntry[], today: string): { today: number; week: number; replies: number } {
+  const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const counts = { today: 0, week: 0, replies: 0 };
+  for (const entry of log) {
+    const day = salesDay(entry.createdAt);
+    if (day < monday || day > today) continue;
+    if (entry.kind === "reply") counts.replies += 1;
+    if (entry.kind !== "email") continue;
+    counts.week += 1;
+    if (day === today) counts.today += 1;
+  }
+  return counts;
 }
 
 /** Text still holding a [gap] to fill in. */

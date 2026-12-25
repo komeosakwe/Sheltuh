@@ -17,6 +17,7 @@ import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
 import { fail } from "../validation";
+import { salesMailStatus } from "./sales-mail";
 
 /**
  * The sales tracker (docs/architecture.md, "Sales tracker"): admins only, and
@@ -100,18 +101,21 @@ async function readPerson(db: Db, personId: string): Promise<SalesPerson> {
   return toIso(row);
 }
 
-/** GET /api/admin/sales — everyone in the tracker, everything logged, and the daily targets. */
-export const adminGetSales: Handler = async (req, _params, { db, verifyAccessToken }) => {
-  await requireAdmin(req, verifyAccessToken);
-  const [people, log, targets] = await Promise.all([
+/** GET /api/admin/sales — everyone in the tracker, everything logged, the daily targets, and the Gmail link when it's on. */
+export const adminGetSales: Handler = async (req, _params, deps) => {
+  const { db } = deps;
+  await requireAdmin(req, deps.verifyAccessToken);
+  const [people, log, targets, mail] = await Promise.all([
     db.query<SalesPerson>(`select ${PERSON_COLUMNS} from private.sales_people order by created_at, id`),
-    db.query<SalesLogEntry>(`select ${LOG_COLUMNS} from private.sales_log order by created_at, id`),
+    db.query<SalesLogEntry>(`select ${LOG_COLUMNS} from private.sales_log where not removed order by created_at, id`),
     db.query<{ track: keyof SalesTargets; per_day: number }>(`select track, per_day from private.sales_targets`),
+    salesMailStatus(deps),
   ]);
   const board: SalesBoard = {
     people: people.map(toIso),
     log: log.map(toIso),
     targets: { host: 0, sponsor: 0, funding: 0, ...Object.fromEntries(targets.map((row) => [row.track, row.per_day])) },
+    mail,
   };
   return okPrivate(board);
 };
@@ -175,9 +179,16 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = async (req,
 };
 
 /** DELETE /api/admin/sales/people/[personId] — the person and everything logged about them. Already gone is fine. */
-export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
+export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken, salesMail }) => {
   await requireAdmin(req, verifyAccessToken);
-  if (isUuid(personId)) await db.query(`delete from private.sales_people where id = $1`, [personId]);
+  const [person] = isUuid(personId)
+    ? await db.query<{ email: string }>(`delete from private.sales_people where id = $1 returning email`, [personId])
+    : [];
+  const mail = salesMail();
+  // Or the next check would offer them again.
+  if (person?.email && mail) {
+    await db.query(`insert into private.sales_found (address_hash, state) values ($1, 'done') on conflict (address_hash) do nothing`, [mail.hash(person.email)]);
+  }
   return noContentPrivate();
 };
 
@@ -198,6 +209,18 @@ export const adminLogSales: Handler<{ personId: string }> = async (req, { person
   if (kind === "note" && !note) fail({ note: "Write a note." });
   const before = await readPerson(db, personId);
   if (before.doNotContact && kind !== "reply" && kind !== "note") throw new HttpError(409, "They asked us not to contact them.");
+  if (kind === "email" || kind === "reply") {
+    // Gmail got there first: the same email isn't counted twice.
+    const [read] = await db.query<SalesLogEntry>(
+      `update private.sales_log set note = case when $3 <> '' then $3 else note end, unsorted = unsorted and $3 = ''
+        where id = (select id from private.sales_log
+                     where person_id = $1 and kind = $2 and mail_key is not null and not removed and created_at > now() - interval '12 hours'
+                     order by created_at desc limit 1)
+       returning ${LOG_COLUMNS}`,
+      [personId, kind, note],
+    );
+    if (read) return createdPrivate({ entry: toIso(read), person: before });
+  }
   const [row] = await db.query<SalesLogEntry>(
     `with moved as (
        update private.sales_people
@@ -220,10 +243,16 @@ export const adminLogSales: Handler<{ personId: string }> = async (req, { person
   return createdPrivate({ entry: toIso(row), person: await readPerson(db, personId) });
 };
 
-/** DELETE /api/admin/sales/log/[entryId] — something logged by mistake. The person's stage stays. */
+/** DELETE /api/admin/sales/log/[entryId] — something logged by mistake. The person's stage stays. One read from Gmail is hidden, or it would come back. */
 export const adminDeleteSalesLog: Handler<{ entryId: string }> = async (req, { entryId }, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
-  if (isUuid(entryId)) await db.query(`delete from private.sales_log where id = $1`, [entryId]);
+  if (isUuid(entryId)) {
+    await db.query(
+      `with hidden as (update private.sales_log set removed = true, note = '', unsorted = false where id = $1 and mail_key is not null)
+       delete from private.sales_log where id = $1 and mail_key is null`,
+      [entryId],
+    );
+  }
   return noContentPrivate();
 };
 

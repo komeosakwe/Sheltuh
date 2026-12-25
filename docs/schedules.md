@@ -19,6 +19,7 @@ winter than in its summer. The conversions below were checked with
 | `GET /api/cron/email-outbox` | `*/5 * * * *` (every 5 minutes) | every 5 min | every 5 min | Sends due outbox emails: retries of failed ticket emails, waitlist emails and follower emails that weren't sent straight after the request that queued them, follower emails held back by the one-a-day limit, and organisers' messages to ticket holders that weren't sent straight away. First it **queues the day-before event reminders** (`private.queue_event_reminders`): each run queues a reminder for every ticket holder of an event that starts today (3 hours or more away) or tomorrow in its own time zone, once per person per event; tomorrow's events wait for 8 am in the event's zone (`EVENT_REMINDER_FROM_HOUR`, below). After the drain it checks for overdue jobs and reports them to Sentry ("Email queue overdue"), then refreshes Trending. **Needs Vercel Pro.** |
 | `GET /api/cron/payouts` | `30 * * * *` (hourly, at half past) | every hour | every hour | Sends the organisers' shares that are due, for orders made with `DELAYED_PAYOUTS=1`: 2 days after the event ended (`lib/server/order-transfers.ts`, docs/architecture.md "Delayed payouts"). With nothing due, or the switch off, it does nothing. **Needs Vercel Pro.** |
 | `GET /api/cron/checkout-expiry` | `*/2 * * * *` (every 2 minutes) | every 2 min | every 2 min | Closes card checkouts whose 15-minute pay deadline has passed: expires each one's Stripe session (or cancels the app's payment intent: the only bound on one, which never expires itself), then fails the order and releases its seats (docs/architecture.md, "Checkout pay deadline", "App checkout"). At most 50 a run; with nothing overdue it's one indexed claim. **Needs Vercel Pro** (Hobby refuses a deploy with a cron more often than daily). |
+| `GET /api/cron/sales-mail` | `*/10 * * * *` (every 10 minutes) | every 10 min | every 10 min | Reads the sales team's linked Gmail into the sales tracker (docs/architecture.md, "Sales tracker: Gmail"). Does nothing until the link is set up. **Needs Vercel Pro.** |
 
 The email outbox's run also rebuilds the home page's Trending snapshot
 (`private.refresh_trending()`) and sweeps stale event-clip objects, after it
@@ -28,11 +29,12 @@ minutes old. Trending used to be its own cron, `GET /api/cron/trending` at
 The trending route still works when called with the secret, but nothing
 schedules it.
 
-All three routes (and `/api/cron/trending`, when called) need `CRON_SECRET` in Vercel; Vercel sends it as
+All four routes (and `/api/cron/trending`, when called) need `CRON_SECRET` in Vercel; Vercel sends it as
 `Authorization: Bearer …`, and without it the routes refuse every call
 (`lib/server/cron-auth.ts`). Each run's result shows under Vercel → Project →
 Settings → Cron Jobs. With `SENTRY_DSN` set, each run also checks in with
-Sentry Crons (monitors `email-outbox`, `payouts`, `checkout-expiry`;
+Sentry Crons (monitors `email-outbox`, `payouts`, `checkout-expiry`,
+`sales-mail`;
 `lib/server/monitoring.ts` `CRON_MONITORS`, kept in step with `vercel.json` by
 `tests/cron-config.test.ts`): a run that is missed, fails or runs too long
 becomes a Sentry issue after two in a row (docs/DEPLOYMENT.md, "Error tracking

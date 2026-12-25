@@ -9,6 +9,24 @@ export async function getSales(getToken: GetToken) {
 
 export type NewSalesPerson = { track: SalesTrack } & Partial<Pick<SalesPersonInput, "name" | "org" | "email" | "link" | "emailSource" | "notes">>;
 
+/** Google's page to allow reading a mailbox. */
+export async function startSalesMailbox(getToken: GetToken) {
+  return apiFetch<{ url: string }>("/admin/sales/mailboxes/start", { method: "POST", token: await getToken() });
+}
+
+export async function connectSalesMailbox(code: string, state: string, getToken: GetToken) {
+  return apiFetch<{ email: string }>("/admin/sales/mailboxes", { method: "POST", body: { code, state }, token: await getToken() });
+}
+
+export async function disconnectSalesMailbox(mailboxId: string, getToken: GetToken) {
+  return apiFetch<void>(`/admin/sales/mailboxes/${encodeURIComponent(mailboxId)}`, { method: "DELETE", token: await getToken() });
+}
+
+/** Adds someone Claude found to a column, or (null) says they aren't sales. */
+export async function answerSalesFound(foundId: string, track: SalesTrack | null, getToken: GetToken) {
+  return apiFetch<void>(`/admin/sales/found/${encodeURIComponent(foundId)}`, { method: "POST", body: { track }, token: await getToken() });
+}
+
 /** Adds them all or none. Anyone whose email is already there is skipped. */
 export async function addSalesPeople(people: NewSalesPerson[], getToken: GetToken) {
   return apiFetch<{ people: SalesPerson[]; skipped: number }>("/admin/sales/people", {

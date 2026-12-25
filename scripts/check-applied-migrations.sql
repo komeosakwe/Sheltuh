@@ -416,6 +416,12 @@ select version, file, coalesce(applied, false) as applied
     ('20261229000200', 'sales_crm',
       to_regclass('private.sales_people') is not null
       and to_regclass('private.sales_log') is not null
-      and to_regclass('private.sales_targets') is not null)
+      and to_regclass('private.sales_targets') is not null),
+    ('20261229000300', 'sales_mail',
+      to_regclass('private.sales_mailboxes') is not null
+      and to_regclass('private.sales_mail_checks') is not null
+      and to_regclass('private.sales_found') is not null
+      and exists (select 1 from fn where proname = 'log_sales_mail')
+      and exists (select 1 from fn where proname = 'sort_sales_reply'))
   ) as m(version, file, applied)
  order by version;

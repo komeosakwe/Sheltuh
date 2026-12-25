@@ -9,6 +9,8 @@ import { PRO_PRICE_CENTS } from "@/lib/plans";
 import type { EmailMessage } from "@/lib/server/email";
 import type { MailDomainAnswer } from "@/lib/server/mail-domain";
 import { PlacesUnavailableError, type GooglePlace, type PlaceSuggestion, type Places } from "@/lib/server/places";
+import type { SalesClaude } from "@/lib/server/sales-claude";
+import type { SalesMail } from "@/lib/server/sales-mail";
 import type { AppleWalletConfig, GoogleWalletConfig } from "@/lib/server/wallet/config";
 import { runHandler, type Handler } from "@/lib/server/route";
 
@@ -686,6 +688,9 @@ export class TestApi {
   appleWallet: AppleWalletConfig | undefined;
   /** Google Places; undefined to simulate GOOGLE_MAPS_API_KEY being unset. */
   places: FakePlaces | undefined = new FakePlaces();
+  /** The sales tracker's Gmail link and Claude; undefined (the default) to simulate them switched off. */
+  salesMail: SalesMail | undefined;
+  salesClaude: SalesClaude | undefined;
   /** EMAIL_DOMAIN_CHECKS as Deps reports it: on unless a test turns it off. */
   emailDomainChecks = true;
   /**
@@ -740,6 +745,8 @@ export class TestApi {
       googleWallet: () => this.googleWallet,
       appleWallet: async () => this.appleWallet,
       places: () => this.places,
+      salesMail: () => this.salesMail,
+      salesClaude: () => this.salesClaude,
       emailDomainChecks: () => this.emailDomainChecks,
       mailDomain: async (domain) => {
         this.mailDomainLookups.push(domain);

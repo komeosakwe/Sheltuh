@@ -18,11 +18,12 @@ const vercel = JSON.parse(readFileSync(path.join(root, "vercel.json"), "utf8")) 
 const schedules = Object.fromEntries(vercel.crons.map((cron) => [cron.path, cron.schedule]));
 
 describe("vercel.json crons", () => {
-  it("runs the email queue every 5 minutes, payouts hourly and checkout expiry every 2 minutes", () => {
+  it("runs the email queue every 5 minutes, payouts hourly, checkout expiry every 2 minutes and the sales mailboxes every 10", () => {
     expect(schedules).toEqual({
       "/api/cron/email-outbox": "*/5 * * * *",
       "/api/cron/payouts": "30 * * * *",
       "/api/cron/checkout-expiry": "*/2 * * * *",
+      "/api/cron/sales-mail": "*/10 * * * *",
     });
   });
 

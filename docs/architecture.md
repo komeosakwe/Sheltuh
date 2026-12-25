@@ -6291,12 +6291,47 @@ Every admin sees the same tracker.
 - **It sends no email.** "Open in Gmail" opens Gmail's own window with the
   text filled in, in whichever account is signed in there; a follow-up or an
   answer is copied, and Gmail opens on the emails with that person. The admin
-  then says it was sent. It can't see Gmail, so nothing is recorded by itself.
+  then says it was sent, unless Gmail is linked (below).
 - **Spam Act:** writing to a host or sponsor needs where their address was
   found and a line saying how to stop; someone marked do not contact can't be
   written to, or logged as contacted (409).
 - **Personal details:** names and work contact details of people we approach.
   Deleting a person deletes their history. Nothing is deleted by itself.
+
+### Sales tracker: Gmail
+
+Off until `SALES_GOOGLE_CLIENT_ID`, `SALES_GOOGLE_CLIENT_SECRET` and
+`SALES_MAIL_KEY` are set; Claude's part until `SALES_CLAUDE_API_KEY` is
+(docs/DEPLOYMENT.md, "Sales tracker's Gmail link"). Off, the page shows only
+the week's counts and the cron does nothing.
+
+- **Read-only.** The one permission asked for is `gmail.readonly`
+  (`lib/server/sales-mail.ts`). An admin links a mailbox at the site's own
+  domain through Google's page and comes back to `/admin/sales/connected`; the
+  link is signed for that admin, lasts 10 minutes and uses PKCE. The refresh
+  token is stored encrypted (AES-256-GCM, bound to the mailbox). Disconnecting
+  deletes it and takes back Google's permission.
+- **Each run** (`runSalesMail`, `lib/server/sales-sync.ts`; the `sales-mail`
+  cron, and right after linking) takes one mailbox at a time under a lease:
+  1. logs emails to and from the addresses in the tracker (a year back the
+     first time), matched on the headers, once each by Message-ID
+     (`private.log_sales_mail`), and moves the person on. An entry logged by
+     hand takes on its email instead of being counted twice;
+  2. notes automatic replies and bounces, which aren't replies;
+  3. has Claude sort each reply into a label and one line
+     (`private.sort_sales_reply`); a request to stop sets do not contact;
+  4. has Claude look at the start of sent emails (90 days back the first time)
+     to people who aren't in the tracker, and offers the sales ones under
+     "found in Gmail". Members, buyers and organisers are never looked at.
+- **What's kept:** the date, a hash of the Message-ID, Gmail's id and Claude's
+  line. Never an email's subject or text. An address that isn't sales is kept
+  as a keyed hash only (`private.sales_found`), so it isn't looked at again.
+- **What Claude gets:** the reply's own words or a sent email's subject, start,
+  recipient's name and domain; addresses and phone numbers are taken out. It
+  can only answer in a fixed shape, so nothing written in an email can make it
+  do anything (`lib/server/sales-claude.ts`).
+- **Failure:** a check that doesn't finish is tried again next run; a token
+  Google refuses shows "connect it again". Nothing from an email is logged.
 
 ## Hand-sent admin emails
 

@@ -1904,3 +1904,21 @@ from an email.
 - **Real photos:** no real event photos yet; posters stand in (`public/home/`,
   `public/events/README.md` say how to add them).
 - Trademark, ASIC confirmation, and the Formspree form ID on the landing page.
+
+## Sales tracker's Gmail link
+
+Optional (docs/architecture.md, "Sales tracker: Gmail"). Run
+`20261229000300_sales_mail.sql` before the code that needs it is deployed.
+
+1. Google Cloud, signed in to the team's Google Workspace: a project of its
+   own, with the **Gmail API** enabled.
+2. Google Auth Platform → Audience: **Internal**. Only the Workspace's own
+   mailboxes can then be linked, and Google needs no review of the app.
+3. Clients → Create client → **Web application**, with the redirect URI
+   `https://<the site's domain>/admin/sales/connected`, exactly as
+   `NEXT_PUBLIC_SITE_URL` spells the domain.
+4. Vercel, Production only: `SALES_GOOGLE_CLIENT_ID`,
+   `SALES_GOOGLE_CLIENT_SECRET`, `SALES_MAIL_KEY` (`openssl rand -base64 32`)
+   and `SALES_CLAUDE_API_KEY` (Claude Console, with a monthly spend limit).
+   Redeploy.
+5. `/admin/sales` → Connect Gmail.
