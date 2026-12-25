@@ -221,7 +221,7 @@ export function comparison(ids: string[]) {
   };
 }
 
-const PRICE = 1900;
+const PRICE = 3500;
 const billing = (available: boolean, canManage: boolean) => ({ available, canManage, priceCents: PRICE });
 export const PLANS = {
   free: { plan: "free", access: null, subscription: null, billing: billing(false, false) },

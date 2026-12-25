@@ -71,7 +71,7 @@ describe("without Pro", () => {
   it("on offer: one line about Pro", async () => {
     api.getMyPlan.mockResolvedValue(PLANS.offered);
     show();
-    expect(await screen.findByText(/Compare your events side by side with Pro, A\$19 a month\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Compare your events side by side with Pro, A\$35 a month\./)).toBeInTheDocument();
     expect(api.getAnalyticsOverview).not.toHaveBeenCalled();
   });
 });

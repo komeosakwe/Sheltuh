@@ -40,7 +40,7 @@ test.describe("a host with nothing switched on", () => {
         await page.goto(path);
         await expect(page.locator("main h1").first()).toBeVisible();
         await expect(page.getByRole("progressbar")).toHaveCount(0);
-        await expect(page.locator("main")).not.toContainText(/\bPro\b|A\$19 a month/);
+        await expect(page.locator("main")).not.toContainText(/\bPro\b|A\$35 a month/);
         await expect(page.locator("[data-pro-insights], [data-pro-note], [data-plan-settings], [data-plan-pointer]")).toHaveCount(0);
         await expect(page.locator('main a[href$="/dashboard/pro"], main a[href*="/compare"]')).toHaveCount(0);
       }
@@ -112,7 +112,7 @@ test.describe("/dashboard/pro", () => {
       route.fulfill({ contentType: "text/html", body: "<h1>Stripe</h1>" }),
     );
     await page.goto("/dashboard/pro");
-    await expect(page.getByText("Pro is A$19 a month.")).toBeVisible();
+    await expect(page.getByText("Pro is A$35 a month.")).toBeVisible();
     await page.getByRole("button", { name: "Get Pro" }).click();
     await expect(page).toHaveURL(new RegExp(`${STRIPE}checkout$`));
 
