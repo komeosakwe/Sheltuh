@@ -24,6 +24,7 @@ export const ADMIN_SUB_NAV: SubNavLink[] = [
   { href: "/admin/payouts", label: "Payouts", area: "payouts" },
   { href: "/admin/trending", label: "Trending" },
   { href: "/admin/invites", label: "Invites" },
+  { href: "/admin/sales", label: "Sales" },
 ];
 
 /** Creating an event for an organiser: Events' "New event" button and the Overview's "Create an event" lead here. */
