@@ -22,7 +22,7 @@ const MEDIA = "aspect-[335/185]";
 const CARD = "rounded-[1.5rem] border border-surface-border bg-card p-2";
 
 /** A meta line: at most two lines, so a venue is readable on a narrow card, then an ellipsis (the whole line is still the text read). */
-const META = "mono-s line-clamp-2 min-w-0 break-words text-muted @min-[13rem]:mono-m";
+const META = "card-meta line-clamp-2 min-w-0 break-words";
 
 const META_ICON = "size-4 shrink-0 text-foreground @min-[13rem]:mt-0.5";
 

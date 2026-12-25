@@ -118,7 +118,7 @@ test("the cards' meta line is Instrument Sans as written, never in capitals; so 
   for (const line of [meta, where]) {
     expect(await line.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Instrument Sans", /);
     expect(await line.evaluate((el) => getComputedStyle(el).textTransform)).toBe("none");
-    expect(await line.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("400");
+    expect(await line.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("500");
     expect(await line.evaluate((el) => getComputedStyle(el).fontVariantNumeric)).toBe("tabular-nums");
   }
   expect(await card.locator("h3").evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(BOOTZY);

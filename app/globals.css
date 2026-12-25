@@ -1378,6 +1378,22 @@ h4 {
     line-height: 2.25rem;
   }
 }
+/* The card's date and place (owner, 25 Dec 2026: thin grey 14 was hard to read): black, medium, with a little
+   air between letters and words. 12 on a narrow card, then 14. */
+@utility card-meta {
+  font-family: var(--face-sans);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  word-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  @container (width >= 13rem) {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+}
 @utility banner-title-display {
   font-family: var(--face-display);
   font-weight: var(--display-weight);

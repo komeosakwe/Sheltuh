@@ -84,7 +84,7 @@ export default function GoingRow({
       {going ? (
         <span className="min-w-0 truncate tabular-nums">{going.count} going</span>
       ) : (
-        <span className="min-w-0 truncate font-medium text-muted">{GOING_EMPTY_LABEL}</span>
+        <span className={`min-w-0 truncate font-medium ${boxed ? "" : "text-muted"}`.trim()}>{GOING_EMPTY_LABEL}</span>
       )}
       {boxed && (
         <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="ml-auto hidden size-4 shrink-0 @min-[13rem]:block">

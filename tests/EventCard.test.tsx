@@ -142,7 +142,7 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
     expect(text.children[1].className).not.toMatch(/uppercase/);
     // When (beside a calendar), then where (beside a pin): decorative icons, Instrument Sans, two lines at most.
     for (const line of [meta(container), where(container) as HTMLElement]) {
-      expect(line).toHaveClass("mono-s", "line-clamp-2", "break-words", "text-muted");
+      expect(line).toHaveClass("card-meta", "line-clamp-2", "break-words");
       expect(line.className).not.toMatch(/uppercase|font-mono/);
       expect(line.previousElementSibling?.tagName).toBe("svg");
       expect(line.previousElementSibling).toHaveAttribute("aria-hidden", "true");
