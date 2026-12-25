@@ -48,6 +48,10 @@ describe("next.config headers", () => {
     },
   );
 
+  it("keeps the sales tracker's Gmail link (/admin/sales/connected?code=…, a one-time code) out of Referers and search indexes", async () => {
+    expect(await headersFor("/admin/sales/connected")).toEqual({ "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" });
+  });
+
   it("keeps the OAuth callback (/auth/callback?code=…, a one-time sign-in code) out of Referers and search indexes", async () => {
     expect(await headersFor("/auth/:path*")).toEqual({ "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" });
   });
@@ -94,6 +98,7 @@ describe("next.config headers", () => {
       "/organisers/join",
       "/tickets/accept",
       "/tickets/received/:path*",
+      "/admin/sales/connected",
       "/auth/:path*",
       "/search",
       "/vendor/zxing-wasm/:path*",
