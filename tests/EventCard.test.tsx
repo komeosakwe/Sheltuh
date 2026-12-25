@@ -142,7 +142,7 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
     expect(text.children[1].className).not.toMatch(/uppercase/);
     // When (beside a calendar), then where (beside a pin): decorative icons, Instrument Sans, two lines at most.
     for (const line of [meta(container), where(container) as HTMLElement]) {
-      expect(line).toHaveClass("card-meta", "line-clamp-2", "break-words");
+      expect(line).toHaveClass("card-meta", "line-clamp-3", "@min-[13rem]:line-clamp-2", "break-words");
       expect(line.className).not.toMatch(/uppercase|font-mono/);
       expect(line.previousElementSibling?.tagName).toBe("svg");
       expect(line.previousElementSibling).toHaveAttribute("aria-hidden", "true");
@@ -198,12 +198,12 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
     expect(whereText(noVenue.container)).toBe("Carlton, VIC");
   });
 
-  // A venue is readable on a narrow card: two lines at most, breaking anywhere, so it never scrolls the page sideways.
-  it("keeps each meta line to plain text, two lines at most", () => {
+  // a venue is readable on a narrow card: three lines at most there, two on a wider one, breaking anywhere, so it never scrolls the page sideways.
+  it("keeps each meta line to plain text, three lines at most on a narrow card and two on a wider one", () => {
     const { container } = render(<EventCard event={event} mode="live" />);
     for (const line of [meta(container), where(container) as HTMLElement]) {
       expect(line.children).toHaveLength(0);
-      expect(line).toHaveClass("line-clamp-2", "break-words");
+      expect(line).toHaveClass("line-clamp-3", "@min-[13rem]:line-clamp-2", "break-words");
     }
     expect(meta(container).textContent).toBe("Sun 18 Oct · 7pm");
     expect(where(container)?.textContent).toBe("Carlton, VIC\u00a0· The Conservatory");

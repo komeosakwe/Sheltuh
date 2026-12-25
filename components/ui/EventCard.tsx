@@ -21,10 +21,10 @@ const MEDIA = "aspect-[335/185]";
 /** The card itself: white (grey-900 in Dark), radius 24 around the photo's 16, a soft shadow (the owner's choice for this card, 25 Dec 2026); in Dark, where a shadow can't be seen, a 1px edge. */
 const CARD = "rounded-[1.5rem] border border-transparent bg-card p-2 shadow-[0_2px_14px_rgb(0_0_0/0.12)] dark:border-surface-border dark:shadow-none";
 
-/** A meta line: at most two lines, so a venue is readable on a narrow card, then an ellipsis (the whole line is still the text read). */
-const META = "card-meta line-clamp-2 min-w-0 break-words";
+/** A meta line: at most two lines (three on a narrow card, so its venue is readable in full), then an ellipsis (the whole line is still the text read). */
+const META = "card-meta line-clamp-3 min-w-0 break-words @min-[13rem]:line-clamp-2";
 
-const META_ICON = "size-4 shrink-0 text-foreground @min-[13rem]:mt-0.5";
+const META_ICON = "mt-0.5 size-3.5 shrink-0 text-foreground @min-[13rem]:size-4";
 
 /**
  * The card's two meta lines, as written in Instrument Sans: when (cardWhenParts: "Sat 14 Nov · 5pm")
@@ -33,14 +33,14 @@ const META_ICON = "size-4 shrink-0 text-foreground @min-[13rem]:mt-0.5";
 function MetaLines({ when, where }: { when: string[]; where: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <div className="flex min-w-0 items-start gap-2">
+      <div className="flex min-w-0 items-start gap-1.5 @min-[13rem]:gap-2">
         <CalendarIcon className={META_ICON} />
         <p data-card-meta="" className={META}>
           {when.join(" · ")}
         </p>
       </div>
       {where && (
-        <div className="flex min-w-0 items-start gap-2">
+        <div className="flex min-w-0 items-start gap-1.5 @min-[13rem]:gap-2">
           <PinIcon className={META_ICON} />
           <p data-card-where="" className={META}>
             {/* The dot stays with the place, so a second line never starts with it. */}
