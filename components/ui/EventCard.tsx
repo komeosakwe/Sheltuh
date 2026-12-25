@@ -8,7 +8,7 @@ import GoingRow from "@/components/ui/GoingRow";
 import { goingFillerSource } from "@/lib/going-display";
 import SoonTag from "@/components/ui/SoonTag";
 import { isApiConfigured } from "@/lib/api/client";
-import { cardGoing, cardGoingFaces, cardHasGoingRow, cardState, cardWhenParts, cardWhereLabel, categoryLabel, signalLabel } from "@/lib/event-card";
+import { cardGoingFaces, cardHasGoingRow, cardRowGoing, cardState, cardWhenParts, cardWhereLabel, categoryLabel, signalLabel } from "@/lib/event-card";
 import { cardTitle, datesLabel } from "@/lib/event-group";
 import { soonFields } from "@/lib/soon";
 import type { TrendingSignal } from "@/lib/home-sections";
@@ -146,7 +146,7 @@ export default function EventCard({
   const external = event.ticketingMode === "external";
   const state = cardState(event, now);
   const qualifier = signal ? signalLabel(signal, external) : null;
-  const going = cardGoing(event, mode, signal);
+  const going = cardRowGoing(event, mode, signal);
   const faces = cardGoingFaces(event, going).map((name) => ({ name }));
   // No "Free" tag: the price label says "Free" already.
   const stateTag =
@@ -233,7 +233,7 @@ export default function EventCard({
         className={`mt-auto flex min-h-14 flex-col justify-end gap-2 pt-4 @3xs:flex-row @3xs:items-center @3xs:justify-between ${look.foot}`.trim()}
       >
         {/* Who's going, always (never empty: the filler squares and "Who’s going?"), but no question once it's
-            over, for an event ticketed elsewhere, or when the host switched Who's Going off (cardHasGoingRow). */}
+            over, or when the host switched Who's Going off (cardHasGoingRow). */}
         {cardHasGoingRow(event, state, going) && <GoingRow going={going} faces={faces} source={goingFillerSource(event)} />}
         <CardPrice event={event} now={now} variant="tag" className="shrink-0 self-end @3xs:ml-auto @3xs:self-auto" />
       </div>

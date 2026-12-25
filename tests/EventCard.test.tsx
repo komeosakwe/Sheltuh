@@ -612,14 +612,22 @@ describe("EventCard attendance and qualifiers", () => {
     expect(container.querySelector("[data-card-going]")).toBeNull();
   });
 
-  it("external: no going row at all, not even 'Who’s going?' (an event ticketed elsewhere has no Who's Going)", () => {
-    for (const mode of ["live", "demo"] as const) {
-      const { container } = render(<EventCard event={external} mode={mode} />);
-      expect(container.querySelector("[data-card-going-empty]")).toBeNull();
-      expect(container.querySelector("[data-card-going]")).toBeNull();
-      expect(container.querySelector("[data-going-filler]")).toBeNull();
-      cleanup();
-    }
+  it("external: the row like every other card, 'Who’s going?' or its own count from three, never faces", () => {
+    const row = render(<EventCard event={external} mode="live" />).container;
+    expect(row.querySelector("[data-card-going-empty]")).toHaveTextContent(/^Who’s going\?$/);
+    expect(row.querySelectorAll("[data-going-filler]")).toHaveLength(3);
+    cleanup();
+    const counted = render(<EventCard event={{ ...external, goingCount: 12 }} mode="live" />).container;
+    expect(counted.querySelector("[data-card-going]")).toHaveTextContent(/^12 going$/);
+    expect(counted.querySelector("[data-card-face]")).toBeNull();
+    cleanup();
+    const few = render(<EventCard event={{ ...external, goingCount: 2 }} mode="live" />).container;
+    expect(few.querySelector("[data-card-going-empty]")).not.toBeNull();
+    expect(screen.queryByText(/\d+ going/)).toBeNull();
+    cleanup();
+    // Over: nothing to ask.
+    vi.setSystemTime(new Date("2100-01-01T00:00:00.000Z"));
+    expect(render(<EventCard event={external} mode="live" />).container.querySelector("[data-card-going-empty]")).toBeNull();
   });
 
   it("Who's Going switched off by the host (whosGoingShown: false): no going row at all, demo or live, count or not", () => {
@@ -652,8 +660,8 @@ describe("EventCard attendance and qualifiers", () => {
     expect(container.querySelector("[data-card-going-empty]")).toHaveTextContent(/^Who’s going\?$/);
   });
 
-  it("external: never a count, demo included; a going signal reads 'Popular'", () => {
-    const { container } = render(<EventCard event={external} mode="demo" signal={{ kind: "going", count: 14 }} />);
+  it("external: a going signal reads 'Popular', and its number never shows (the row has the event's own count)", () => {
+    const { container } = render(<EventCard event={external} mode="live" signal={{ kind: "going", count: 14 }} />);
     expect(screen.queryByText(/\d+ going/)).toBeNull();
     expect(container.querySelector("[data-card-going]")).toBeNull();
     expect(tags(container)).toEqual(["Live music", "Popular"]);

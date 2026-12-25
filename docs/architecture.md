@@ -4973,9 +4973,9 @@ signal. Not for Sheltüh-ticketed events, which keep the real Who's Going.
 - **UI.** `components/ExternalGoing.tsx` sits where Who's Going sits on a
   Sheltüh event (tickets, About, "Who's going", Location, Refunds). Signed
   out, "I'm going" links to sign-in with `next` back to the event. The demo
-  shows a sample count and a disabled button. The web's event cards show no
-  count for an external event (their going signal comes from the trending
-  snapshot, which has none for them; the feed's `goingCount` is for the app).
+  shows a sample count and a disabled button. The web's event cards have the
+  same going row as every other event's (owner, 25 Dec 2026): the feed's
+  `goingCount` from three, else "Who's going?" (`cardRowGoing`), never faces.
 - **Privacy Policy wording needed before go-live** (owner/legal to add; the
   legal pages are not edited here): that tapping "I'm going" on an event
   whose tickets are sold elsewhere records the member's account against

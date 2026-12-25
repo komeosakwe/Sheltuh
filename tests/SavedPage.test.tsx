@@ -169,16 +169,15 @@ describe("/saved — live", () => {
     expect(within(upcoming).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Free Outside"]);
   });
 
-  it("no going row on a saved event sold on another site; one on an event ticketed here", async () => {
+  it("a going row on every saved event still to come, sold on another site or here", async () => {
     const outside: FavouriteEvent = { ...fav("x", "Outside", "future"), ticketingMode: "external", externalFree: true, ticketTypes: [] };
     live([outside, fav("h", "Here", "future")]);
     renderSaved();
     const upcoming = await screen.findByRole("region", { name: "Coming up" });
     const cardOf = (title: string) => within(upcoming).getByRole("heading", { level: 3, name: title }).parentElement as HTMLElement;
     const goingRow = "[data-card-going], [data-card-going-empty]";
-    expect(cardOf("Outside").querySelector(goingRow)).toBeNull();
-    expect(cardOf("Outside").querySelector("[data-going-filler]")).toBeNull();
-    // Ticketed here: the row (a count, or the filler and "Who’s going?").
+    // The row: a count, or the filler and "Who’s going?".
+    expect(cardOf("Outside").querySelector(goingRow)).not.toBeNull();
     expect(cardOf("Here").querySelector(goingRow)).not.toBeNull();
   });
 
