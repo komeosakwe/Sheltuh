@@ -6292,7 +6292,7 @@ Every admin sees the same tracker.
   text filled in, in whichever account is signed in there; a follow-up or an
   answer is copied, and Gmail opens on the emails with that person. The admin
   then says it was sent, unless Gmail is linked (below).
-- **Spam Act:** writing to a host or sponsor needs where their address was
+- **Spam Act:** writing to anyone needs where their address was
   found and a line saying how to stop; someone marked do not contact can't be
   written to, or logged as contacted (409).
 - **Personal details:** names and work contact details of people we approach.

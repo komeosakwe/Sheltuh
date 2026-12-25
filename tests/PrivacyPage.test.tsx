@@ -252,3 +252,16 @@ describe("/privacy — Sales contacts", () => {
     expect(within(sharing).getByRole("link", { name: "sales emails" })).toHaveAttribute("href", "#sales-contacts");
   });
 });
+
+describe("/privacy — Marketing email", () => {
+  it("needs agreement, except for work emails to publicly listed business addresses, and always has a way out", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Marketing email" }).closest("section");
+    if (!section) throw new Error("Marketing email section not rendered");
+    expect(section).toHaveTextContent("We’ll only send you marketing email if you’ve agreed to it.");
+    expect(section).toHaveTextContent(
+      "we may email a publicly listed business address about hosting, sponsoring or funding, where it relates to that person’s work",
+    );
+    expect(section).toHaveTextContent("Every message will have a way to opt out.");
+  });
+});

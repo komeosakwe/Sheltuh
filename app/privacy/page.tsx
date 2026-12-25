@@ -334,8 +334,10 @@ export default function PrivacyPage() {
       </ContentSection>
       <ContentSection title="Marketing email">
         <p>
-          We’ll only send you marketing email if you’ve agreed to it, and every message will have a
-          way to unsubscribe. Ticket and account emails are not marketing.
+          We’ll only send you marketing email if you’ve agreed to it. The exception is businesses: we
+          may email a publicly listed business address about hosting, sponsoring or funding, where it
+          relates to that person’s work. Every message will have a way to opt out. Ticket and account
+          emails are not marketing.
         </p>
       </ContentSection>
       <ContentSection title="Your choices">
