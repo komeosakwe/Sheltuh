@@ -220,7 +220,7 @@ export default function EventCard({
         <SaveButton
           event={{ id: event.id, title: event.title, slug: event.slug }}
           variant="overlay"
-          className="absolute top-0 right-0 z-10 md:top-1 md:right-1"
+          className="absolute top-0 right-0 z-10 lg-fine:top-1 lg-fine:right-1"
         />
       )}
       {/* The foot: mt-auto pins it to the bottom of an equal-height card. Not z-10: the price label

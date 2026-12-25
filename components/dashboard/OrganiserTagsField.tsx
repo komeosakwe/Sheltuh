@@ -312,7 +312,7 @@ export default function OrganiserTagsField({ organiser }: { organiser: Organiser
             })}
           </div>
           {serverErrors.list && (
-            <p id="tags-list-error" className="text-sm text-danger">
+            <p id="tags-list-error" className="text-sm text-danger error-icon">
               {serverErrors.list}
             </p>
           )}
@@ -378,7 +378,7 @@ export default function OrganiserTagsField({ organiser }: { organiser: Organiser
                   {length} / {CUSTOM_TAG_MAX_LENGTH}
                 </p>
                 {error && (
-                  <p id={`${id}-error`} className="text-sm text-danger">
+                  <p id={`${id}-error`} className="text-sm text-danger error-icon">
                     {error}
                   </p>
                 )}
@@ -406,12 +406,12 @@ export default function OrganiserTagsField({ organiser }: { organiser: Organiser
             </div>
           )}
           {serverErrors.own && (
-            <p id="tags-own-error" className="text-sm text-danger">
+            <p id="tags-own-error" className="text-sm text-danger error-icon">
               {serverErrors.own}
             </p>
           )}
           {/* Always in the page, so it's announced as the count goes over; empty, it takes no room. */}
-          <p id="tags-too-many" aria-live="polite" className="text-sm text-danger empty:sr-only">
+          <p id="tags-too-many" aria-live="polite" className="text-sm text-danger error-icon empty:sr-only">
             {tooMany ? TAG_SET_ERRORS.tooMany : ""}
           </p>
         </div>
@@ -431,7 +431,7 @@ export default function OrganiserTagsField({ organiser }: { organiser: Organiser
           </div>
         )}
         {submitError && !sessionExpired && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-sm text-danger error-icon">
             {submitError}
           </p>
         )}

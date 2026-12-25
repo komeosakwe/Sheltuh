@@ -371,7 +371,7 @@ async function expectCopyrightLine(page: Page, contentLeft: number) {
       const css = getComputedStyle(el);
       return [/^"IBM Plex Mono", /.test(css.fontFamily), css.fontSize, css.color, el.closest("nav") === null, el.parentElement?.lastElementChild === el];
     }),
-  ).toEqual([true, "12px", "rgb(163, 163, 163)", true, true]);
+  ).toEqual([true, "12px", "rgb(163, 160, 154)", true, true]);
 }
 for (const width of [320, 375, 768]) {
   test.describe(`footer at ${width}px`, () => {
@@ -482,9 +482,10 @@ test.describe("footer at 1280px", () => {
       expect(Math.round(boxes[i].y)).toBe(Math.round(boxes[0].y));
       expect(Math.round(boxes[i].x - (boxes[i - 1].x + boxes[i - 1].width))).toBe(64);
     }
-    // Contact Sheltüh's three 40px icons, 8 apart, end at the content's right edge (64 in from 1280px).
+    // Contact Sheltüh's three 44px icons (brand-supplement.md §1.4), 8 apart, end at the content's right edge (64 in
+    // from 1280px).
     const last = boxes[boxes.length - 1];
-    expect(Math.round(last.width)).toBe(136);
+    expect(Math.round(last.width)).toBe(148);
     expect(Math.round(last.x + last.width)).toBe(1280 - 64);
     const help = footer.getByRole("link", { name: "Help & FAQs" });
     expect(await help.evaluate((el) => getComputedStyle(el).fontSize)).toBe("14px");

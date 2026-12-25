@@ -569,7 +569,7 @@ function OfferControls({
         </Button>
       )}
       {error && (
-        <p role="alert" className="body-s text-danger">
+        <p role="alert" className="body-s text-danger error-icon">
           {error}
         </p>
       )}

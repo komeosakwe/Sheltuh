@@ -77,7 +77,7 @@ export default function AuthField({
         inputEl
       )}
       {error && (
-        <p id={errorId} className="text-sm text-danger">
+        <p id={errorId} className="text-sm text-danger error-icon">
           {error}
         </p>
       )}

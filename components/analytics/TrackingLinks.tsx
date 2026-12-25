@@ -370,7 +370,7 @@ function LinkCell({
             className={`${fieldClass} sm:w-64`}
             ref={(el) => el?.select()}
           />
-          <span role="alert" className="text-xs text-danger">
+          <span role="alert" className="text-xs text-danger error-icon">
             Couldn&rsquo;t copy. The link is selected, so copy it yourself.
           </span>
         </>

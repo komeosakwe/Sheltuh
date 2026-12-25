@@ -203,7 +203,7 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
           className="border border-foreground bg-transparent px-3 py-2 text-foreground"
         />
         {errors.displayName && (
-          <p id="displayName-error" className="text-sm text-danger">
+          <p id="displayName-error" className="text-sm text-danger error-icon">
             {errors.displayName}
           </p>
         )}
@@ -225,7 +225,7 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
           className="border border-foreground bg-transparent px-3 py-2 text-foreground"
         />
         {errors.contactEmail && (
-          <p id="contactEmail-error" className="text-sm text-danger">
+          <p id="contactEmail-error" className="text-sm text-danger error-icon">
             {errors.contactEmail}
           </p>
         )}
@@ -247,7 +247,7 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
           {PUBLIC_NOTE}
         </p>
         {errors.description && (
-          <p id="description-error" className="text-sm text-danger">
+          <p id="description-error" className="text-sm text-danger error-icon">
             {errors.description}
           </p>
         )}
@@ -276,7 +276,7 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
           ))}
         </div>
         {errors.categories && (
-          <p id={`${ID_PREFIX}-categories-error`} className="text-sm text-danger">
+          <p id={`${ID_PREFIX}-categories-error`} className="text-sm text-danger error-icon">
             {errors.categories}
           </p>
         )}
@@ -299,7 +299,7 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
           className="border border-foreground bg-transparent px-3 py-2 text-foreground"
         />
         {errors.websiteUrl && (
-          <p id="websiteUrl-error" className="text-sm text-danger">
+          <p id="websiteUrl-error" className="text-sm text-danger error-icon">
             {errors.websiteUrl}
           </p>
         )}
@@ -347,7 +347,7 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
         </div>
       )}
       {submitError && !sessionExpired && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-danger error-icon">
           {submitError}
         </p>
       )}

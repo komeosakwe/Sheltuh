@@ -333,7 +333,7 @@ function Events({ organiser }: { organiser: OrganiserRecord }) {
                   {more.loading ? "Loading…" : "Load more"}
                 </DashButton>
                 {more.error && (
-                  <p role="alert" className="body-s text-danger">
+                  <p role="alert" className="body-s text-danger error-icon">
                     {more.error}
                   </p>
                 )}

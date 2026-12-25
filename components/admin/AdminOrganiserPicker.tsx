@@ -178,12 +178,12 @@ export default function AdminOrganiserPicker({ getToken, value, onChange, error 
           </p>
         )}
         {error && (
-          <p id="organiserId-error" className="text-sm text-danger">
+          <p id="organiserId-error" className="text-sm text-danger error-icon">
             {error}
           </p>
         )}
         {loadError && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-sm text-danger error-icon">
             {loadError}
           </p>
         )}
@@ -256,7 +256,7 @@ function NewPlatformOrganiser({
       </label>
       {input}
       {errors[id] && (
-        <p id={`${id}-error`} className="text-sm text-danger">
+        <p id={`${id}-error`} className="text-sm text-danger error-icon">
           {errors[id]}
         </p>
       )}
@@ -327,7 +327,7 @@ function NewPlatformOrganiser({
           ))}
         </div>
         {errors["new-organiser-categories"] && (
-          <p id="new-organiser-categories-error" className="text-sm text-danger">
+          <p id="new-organiser-categories-error" className="text-sm text-danger error-icon">
             {errors["new-organiser-categories"]}
           </p>
         )}
@@ -347,7 +347,7 @@ function NewPlatformOrganiser({
         />,
       )}
       {formError && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-danger error-icon">
           {formError}
         </p>
       )}

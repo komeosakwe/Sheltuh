@@ -48,34 +48,34 @@ export const light: Palette = {
   surface: "#f2f1ee",
   surfaceBorder: "#e5e3de",
   foreground: "#000000",
-  muted: "#5c5c5c",
+  muted: "#5c5a55",
   hover: "#fffae7",
-  disabled: "#a3a3a3",
+  disabled: "#a3a09a",
   accent: "#000000",
   accentForeground: "#ffffff",
-  danger: "#b3261e",
+  danger: "#b0103a",
   dangerForeground: "#ffffff",
 };
 
 /** Dark (`[data-theme="dark"]`). */
 export const dark: Palette = {
   background: "#000000",
-  card: "#141414",
-  surface: "#1f1f1f",
-  surfaceBorder: "#333333",
+  card: "#141413",
+  surface: "#1f1e1c",
+  surfaceBorder: "#353330",
   foreground: "#ffffff",
-  muted: "#a3a3a3",
-  hover: "#1a1a1a",
-  disabled: "#5c5c5c",
+  muted: "#a3a09a",
+  hover: "#1f1e1c",
+  disabled: "#5c5a55",
   accent: "#ffffff",
   accentForeground: "#000000",
-  danger: "#ff6b5e",
+  danger: "#ff7a90",
   dangerForeground: "#000000",
 };
 
 /**
- * The door's ink surface for dark venues (`[data-door]`), whatever the phone's theme. `disabled` and `hover` aren't
- * re-scoped on the web's door, so they keep Dark's values.
+ * The door's ink surface for dark venues (`[data-door]`), whatever the phone's theme. The web's door pins its own
+ * `hover` and `disabled` too, so the warm greys of Light and Dark (brand-supplement.md §2) never reach it.
  */
 export const door: Palette = {
   background: "#0b0b0b",

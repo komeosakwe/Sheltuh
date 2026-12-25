@@ -14,17 +14,15 @@ import { sampleEvents } from "@/lib/sample-events";
  *     (no backdrop-filter anywhere on the slide);
  * (b) pixels: with the words, the ticket action, the controls and the slogan hidden (the shade and the photo stay),
  *     each slide is screenshotted, and each line's contrast is worked out from its words' own computed colours (read
- *     before they're hidden, so a change that stops the title and facts being white, or the category being Signal
- *     Orange, is caught) against every pixel behind it, the lowest counting: at least 4.5:1, or 3:1 for the title
- *     while its rendered size makes it large text (titleMin), for the white title and facts. A line with no
- *     screenshot pixels behind it (moved out of the slide) fails rather than passing unmeasured. The orange category
- *     is measured and its worst printed, but not asserted: Signal Orange (#ff4800) is at most 6:1 even on pure black,
- *     and over the demo's photos it falls under 4.5:1 on some slides (3 Dec 2026: about 3.8–4.3:1 at 320–1280px), a
- *     known gap waiting on the owner's call (the frames' orange category vs white, or a stronger shade).
+ *     before they're hidden, so a change that stops the category, title and facts being white is caught) against
+ *     every pixel behind it, the lowest counting: at least 4.5:1, or 3:1 for the title while its rendered size makes
+ *     it large text (titleMin). A line with no screenshot pixels behind it (moved out of the slide) fails rather than
+ *     passing unmeasured. The category was Signal Orange until the brand supplement (brand-supplement.md §1.1,
+ *     approved 15 Dec 2026): small orange text fell under 4.5:1 over the shade, so it's white like the facts, and
+ *     asserted like them.
  * Both again with a long title forced onto two lines on every event slide (the title's clamp), so the words start higher.
- * (c) the worst case, the photo swapped for pure white: the white 12–14px facts line and the title still hold their
- *     minimums from the shade alone. The orange category is measured and reported there too: on a white photo it's
- *     under 4.5:1 at every width (about 2.5:1 at 320px to 4.0:1 at 1440px, 3 Dec 2026).
+ * (c) the worst case, the photo swapped for pure white: the white 12–14px category and facts lines and the title still
+ *     hold their minimums from the shade alone.
  * The worst value per width is printed, and attached to the report.
  */
 
@@ -39,8 +37,8 @@ const LONG_TITLE =
 type Kind = "category" | "title" | "facts";
 /** WCAG 1.4.3: 4.5:1, or 3:1 for large text (titleMin). */
 const MIN: Record<Kind, number> = { category: 4.5, title: 4.5, facts: 4.5 };
-/** The words' colours as the frames draw them: the category Signal Orange (#ff4800), the title and facts white. */
-const INK: Record<Kind, Rgba> = { category: [255, 72, 0, 1], title: [255, 255, 255, 1], facts: [255, 255, 255, 1] };
+/** The words' colours: all white (the category was the frames' Signal Orange until brand-supplement.md §1.1). */
+const INK: Record<Kind, Rgba> = { category: [255, 255, 255, 1], title: [255, 255, 255, 1], facts: [255, 255, 255, 1] };
 /**
  * The title's minimum from its rendered size: 3:1 only while it's large text (WCAG: at least 18pt, 24px, or 14pt,
  * about 18.67px, and bold), else 4.5:1, so a smaller or lighter title can't pass at 3:1.
@@ -267,8 +265,8 @@ for (const width of WIDTHS) {
             expect(measured.lines.filter((line) => line.kind === kind).length, `${name}: ${kind} has a line`).toBeGreaterThan(0);
           }
           if (forced) expect(measured.titleLines, `${name}: the forced title wraps`).toBe(2);
-          // The title and facts are white (the ink scope) and the category Signal Orange, as computed: the contrast
-          // below is from these colours, whatever they are.
+          // The category, title and facts are white (the ink scope), as computed: the contrast below is from these
+          // colours, whatever they are.
           for (const kind of Object.keys(MIN) as Kind[]) {
             expect(measured.inks[kind].length, `${name}: ${kind} has a text colour`).toBeGreaterThan(0);
             for (const ink of measured.inks[kind]) expect(ink, `${name}: ${kind}'s colour`).toEqual(INK[kind]);
@@ -283,10 +281,7 @@ for (const width of WIDTHS) {
           for (const { kind, rect } of measured.lines) {
             const ratio = worstIn(image, rect, measured.inks[kind]);
             if (ratio < worst[kind].ratio) worst[kind] = { ratio, slide: name };
-            // The orange category is measured and reported, not asserted (see the note at the top: a known gap).
-            if (kind !== "category") {
-              expect(ratio, `${name}: ${kind} line at ${Math.round(rect.y)}px (at least ${min[kind]}:1)`).toBeGreaterThanOrEqual(min[kind]);
-            }
+            expect(ratio, `${name}: ${kind} line at ${Math.round(rect.y)}px (at least ${min[kind]}:1)`).toBeGreaterThanOrEqual(min[kind]);
           }
         }
 
@@ -298,8 +293,8 @@ for (const width of WIDTHS) {
       });
     }
 
-    // (c) The shade alone, over a pure white photo: the white facts and the title hold; the category is reported.
-    test("over a pure white photo, the white facts and the title still hold; the orange category is measured", async ({ page }, testInfo) => {
+    // (c) The shade alone, over a pure white photo: the white category and facts and the title hold.
+    test("over a pure white photo, the white category and facts and the title still hold", async ({ page }, testInfo) => {
       test.setTimeout(180_000);
       await page.clock.install({ time: SAMPLES_UPCOMING_AT });
       await page.goto("/");
@@ -316,6 +311,7 @@ for (const width of WIDTHS) {
       const summary = `${width}px on white: ` + (Object.keys(worst) as Kind[]).map((kind) => `${kind} ${worst[kind].toFixed(2)}:1`).join(", ");
       console.log(summary);
       testInfo.annotations.push({ type: "contrast on a white photo", description: summary });
+      expect(worst.category, `the white category line on white (at least ${min.category}:1)`).toBeGreaterThanOrEqual(min.category);
       expect(worst.facts, `the white facts line on white (at least ${min.facts}:1)`).toBeGreaterThanOrEqual(min.facts);
       expect(worst.title, `the title on white (at least ${min.title}:1)`).toBeGreaterThanOrEqual(min.title);
     });

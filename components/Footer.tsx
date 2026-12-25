@@ -67,21 +67,21 @@ function GroupLink({ link }: { link: FooterLink }) {
   );
 }
 
-/** A 40px tile with a 26px icon (the frames' 28px icon frame), 8 apart (Latte: light grey on black; hover, an orange icon on a dark tile). */
+/** A 44px tile (brand-supplement.md §1.4) with a 26px icon (the frames' 28px icon frame), 8 apart (Latte: light grey on black; hover, an orange icon on a dark tile). */
 const contactClass =
-  "flex size-10 items-center justify-center rounded-control text-footer-icon hover:bg-surface hover:text-signal";
+  "flex size-11 items-center justify-center rounded-control text-footer-icon hover:bg-surface hover:text-signal";
 
 /**
  * The site footer, one component on every page, as Latte's FINAL 1201 "Site footer" (769:12532) and "Site footer ·
  * Mobile" (769:12591) draw it: an ink section (data-surface="ink" re-skins everything inside it), black in both
  * themes, 48 above and below. The brand block (gap 8): the orange wordmark, 151 × 34 in a 44 box at every width
- * (decorative); the campaign line "Where is ÜR Sheltüh?" (Label/Nav 18 Medium, heard as "Where is your Sheltüh?");
+ * (decorative); the campaign line "Where is ÜR Sheltüh?" (Label/Nav 18 Medium, heard as "Where is your Sheltuh?");
  * the quiet install action where the browser offers one; and the Light / Dark switch (footer only). Below 1024px
  * (16 each side), 24 below it, Fan support, Explore and Our company side by side, spread across the width (long
  * labels wrap at 320px), then, 24 below, Contact Sheltüh. From 1024px (64 each side from 1280px), one row: the brand
  * block takes the free width and the four columns sit at the right, each as wide as its words, 64 apart. Column
- * labels are Mono/S #a3a3a3; links Body/S (14/1.3) 8 apart. Contact Sheltüh: LinkedIn, Instagram (lib/contact.ts,
- * opening in a new tab) and email, each a line icon (26px in the 28px frame) named for screen readers. The frames have
+ * labels are Mono/S grey-400 (--footer-label); links Body/S (14/1.3) 8 apart. Contact Sheltüh: LinkedIn, Instagram (lib/contact.ts,
+ * opening in a new tab) and email, each a line icon (26px in the 28px frame) in a 44px tile, named for screen readers. The frames have
  * no legal row; the legal links (Privacy Act, ACL) are Our company's last links. Then, 48 below at every width, the
  * "© {year} Sheltüh" line on its own, quietly in the column labels' Mono/S grey (the owner's call: not in the 1201
  * frames, and no legal row with it, no rule above it). The year is the render's: a statically built page shows its
@@ -101,7 +101,7 @@ export default function Footer() {
             {/* Latte's 151 × 44 logo box draws the mark 151 × 34, 2 from its top. */}
             <Wordmark className="mt-0.5 mb-2 block h-8.5 w-auto text-signal" />
             <p data-campaign-line="" className="label-header">
-              <BrandU spoken="Where is your Sheltüh?">Where is ÜR Sheltüh?</BrandU>
+              <BrandU spoken="Where is your Sheltuh?">Where is ÜR Sheltüh?</BrandU>
             </p>
             {/* A quiet secondary action under the campaign line, only where the browser can install the app. */}
             <InstallPrompt />
@@ -132,7 +132,7 @@ export default function Footer() {
                     href={social.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label={`Sheltüh on ${social.name} (opens in a new tab)`}
+                    aria-label={`Sheltuh on ${social.name} (opens in a new tab)`}
                     className={contactClass}
                   >
                     <FooterContactIcon kind={social.network} />

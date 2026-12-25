@@ -174,7 +174,7 @@ export default function LayoutPicker({
             </Field>
           </div>
           {error && (
-            <p id={errorId} role="alert" className="mt-2 text-sm text-danger">
+            <p id={errorId} role="alert" className="mt-2 text-sm text-danger error-icon">
               {error}
             </p>
           )}

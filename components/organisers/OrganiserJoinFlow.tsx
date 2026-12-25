@@ -546,7 +546,7 @@ function JoinForm({
               Buyers see this on your events. Changing it later needs us.
             </p>
             {errors.displayName && (
-              <p id={`${NAME_ID}-error`} className="text-sm text-danger">
+              <p id={`${NAME_ID}-error`} className="text-sm text-danger error-icon">
                 {errors.displayName}
               </p>
             )}
@@ -575,7 +575,7 @@ function JoinForm({
               ))}
             </div>
             {errors.categories && (
-              <p id="organiser-join-categories-error" className="text-sm text-danger">
+              <p id="organiser-join-categories-error" className="text-sm text-danger error-icon">
                 {errors.categories}
               </p>
             )}

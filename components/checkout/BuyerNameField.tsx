@@ -72,7 +72,7 @@ export default function BuyerNameField({
         </p>
       )}
       {error && (
-        <p id={errorId} role="alert" className="text-sm text-danger">
+        <p id={errorId} role="alert" className="text-sm text-danger error-icon">
           {error}
         </p>
       )}

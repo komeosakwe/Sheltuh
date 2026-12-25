@@ -77,7 +77,7 @@ export default function BeforeYouGoFields({
           className={INPUT_CLASS}
         />
         {error && (
-          <p id={errorId} className="text-sm text-danger">
+          <p id={errorId} className="text-sm text-danger error-icon">
             {error}
           </p>
         )}
@@ -93,7 +93,7 @@ export default function BeforeYouGoFields({
           {BEFORE_YOU_GO_HINT}
         </p>
         {groupError && (
-          <p id={BEFORE_YOU_GO_GROUP_ERROR_ID} className="text-sm text-danger">
+          <p id={BEFORE_YOU_GO_GROUP_ERROR_ID} className="text-sm text-danger error-icon">
             {groupError}
           </p>
         )}

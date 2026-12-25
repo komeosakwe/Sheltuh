@@ -129,7 +129,7 @@ test("the cards' meta line is Instrument Sans as written, never in capitals; so 
 });
 
 test("the brand headlines on /events and /map are Bootzy; an ordinary page title is Instrument Sans", async ({ page }) => {
-  const expected: Record<string, string> = { "/events": "What’s on.", "/map": "Sheltüh near you." };
+  const expected: Record<string, string> = { "/events": "What’s on.", "/map": "Sheltuh near you." };
   for (const [path, name] of Object.entries(expected)) {
     await page.goto(path);
     const h1 = page.getByRole("heading", { level: 1 });

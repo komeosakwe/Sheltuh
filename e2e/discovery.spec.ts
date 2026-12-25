@@ -103,7 +103,7 @@ for (const vp of VIEWPORTS) {
       await page.goto("/map");
       await expect(page).toHaveTitle("Nearby — Sheltüh");
       const h1 = page.getByRole("heading", { level: 1 });
-      await expect(h1).toHaveAccessibleName("Sheltüh near you.");
+      await expect(h1).toHaveAccessibleName("Sheltuh near you.");
       await expect(h1).toContainText("near you.", { ignoreCase: true });
 
       const group = page.getByRole("group", { name: "Show events as" });

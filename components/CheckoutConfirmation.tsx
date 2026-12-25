@@ -448,7 +448,7 @@ export default function CheckoutConfirmation() {
   if (state.status === "error") {
     return (
       <StateMessage headingRef={headingRef} title="Something went wrong">
-        <p role="alert" className="max-w-md text-sm text-danger">
+        <p role="alert" className="max-w-md text-sm text-danger error-icon">
           {state.message}
         </p>
       </StateMessage>

@@ -36,7 +36,7 @@ function renderLogo(onActivate?: () => void) {
       <span>Wordmark</span>
     </HomeLogoLink>,
   );
-  return screen.getByRole("link", { name: "Sheltüh home" });
+  return screen.getByRole("link", { name: "Sheltuh home" });
 }
 
 describe("HomeLogoLink", () => {

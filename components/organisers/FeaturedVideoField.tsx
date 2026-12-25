@@ -73,7 +73,7 @@ export default function FeaturedVideoField({
         A YouTube or Vimeo link.
       </p>
       {error && (
-        <p id={errorId} className="text-sm text-danger">
+        <p id={errorId} className="text-sm text-danger error-icon">
           {error}
         </p>
       )}
