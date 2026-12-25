@@ -1374,6 +1374,19 @@ h4 {
     line-height: 1.625rem;
   }
 }
+/* An event card's date and place (owner, 25 Dec 2026: thin grey 12 was hard to read): medium, 13 on a narrow
+   card and 14 from a 16rem one, by the card's own width (EventCard's @container). */
+@utility card-meta {
+  font-family: var(--face-sans);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  @container (width >= 16rem) {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+}
 @utility banner-title-display {
   font-family: var(--face-display);
   font-weight: var(--display-weight);
