@@ -29,7 +29,7 @@ async function open(page: Page, who: "signed-out" | "host" = "signed-out") {
   await page.route("**/supabase-mock/**", (route) => route.fulfill({ status: 200, json: {} }));
   await page.route("**/api/**", (route) => {
     if (who === "host" && new URL(route.request().url()).pathname === "/api/organisers/me") {
-      return route.fulfill({ json: { organiserId: "org-1", displayName: "Latte", status: "approved" } });
+      return route.fulfill({ json: { organiserId: "org-1", displayName: "Latte", status: "approved", logoUrl: "/api/organisers/org-1/logo?v=1" } });
     }
     return route.fulfill({ status: 404, json: { error: "not mocked in e2e" } });
   });

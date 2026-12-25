@@ -225,7 +225,7 @@ export default function OrganiserJoinFlow() {
       return {
         id: "picture",
         title: "Add your profile picture",
-        intro: `${joined.displayName} is an approved organiser. Add your logo, or a photo of you: buyers see it on your profile and event pages, and you need one before you can publish an event.`,
+        intro: `${joined.displayName} is an approved organiser. Add your logo, or a photo of you: buyers see it on your profile and event pages, and you need one to use your dashboard.`,
         body: <PictureStep organiser={freshApproved} onContinue={() => router.push(JOINED_PATH)} />,
       };
     }
@@ -614,8 +614,8 @@ function JoinForm({
 /**
  * After joining, for an organiser without a profile picture: the picture field (saved as soon as it's chosen), and
  * Continue to the dashboard, which waits for one: pressed without, the field says so (PICTURE_REQUIRED) and its
- * picker takes focus, so the error is read with it. "I'll add it later" goes on without one (the dashboard's banner
- * asks for it, and publishing or submitting an event is refused until it's added). A sign-in from the field comes
+ * picker takes focus, so the error is read with it. There's no way round it: the dashboard asks for one too
+ * (OrganiserShell). A sign-in from the field comes
  * back to the Profile page's field (this page has done its work by then).
  */
 function PictureStep({ organiser, onContinue }: { organiser: OrganiserRecord; onContinue: () => void }) {
@@ -637,18 +637,9 @@ function PictureStep({ organiser, onContinue }: { organiser: OrganiserRecord; on
   return (
     <div data-join-picture="" className="flex flex-col gap-6">
       <OrganiserLogoField organiser={organiser} error={error} returnTo={ADD_LOGO_HREF} />
-      <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
-        <Button variant="solid" size="lg" onClick={next} className="w-full sm:w-auto">
-          Continue to your dashboard
-        </Button>
-        <Link
-          href={JOINED_PATH}
-          data-join-picture-later=""
-          className="inline-flex min-h-11 items-center justify-center text-sm underline underline-offset-4 hover:decoration-2"
-        >
-          I&rsquo;ll add it later
-        </Link>
-      </div>
+      <Button variant="solid" size="lg" onClick={next} className="w-full sm:w-auto sm:self-start">
+        Continue to your dashboard
+      </Button>
     </div>
   );
 }

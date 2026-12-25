@@ -251,10 +251,8 @@ for (const vp of [
       await noSidewaysScroll(page);
       const next = page.getByRole("button", { name: "Continue to your dashboard" });
       await minHeight(page, next);
-      // Not a dead end: a way on without one (the dashboard's banner and the publish refusal still ask for it).
-      const later = page.getByRole("link", { name: "I’ll add it later" });
-      await expect(later).toHaveAttribute("href", "/dashboard?welcome=organiser");
-      await minHeight(page, later);
+      // No way round it.
+      await expect(page.getByRole("link", { name: /later/i })).toHaveCount(0);
       await next.click();
       await expect(page.getByText("Add a profile picture to continue.")).toBeVisible();
       await expect(page.locator("#organiser-logo")).toBeFocused();

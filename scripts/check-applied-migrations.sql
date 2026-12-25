@@ -410,6 +410,8 @@ select version, file, coalesce(applied, false) as applied
       to_regclass('private.host_plans') is not null
       and to_regclass('private.host_plan_comps') is not null
       and exists (select 1 from fn where proname = 'grant_host_plan_comp')
-      and exists (select 1 from fn where proname = 'end_host_plan_comp'))
+      and exists (select 1 from fn where proname = 'end_host_plan_comp')),
+    ('20261229000100', 'admin_add_organiser_logo',
+      exists (select 1 from fn where proname = 'admin_add_organiser_logo'))
   ) as m(version, file, applied)
  order by version;

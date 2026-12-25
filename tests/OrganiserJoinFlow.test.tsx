@@ -217,13 +217,13 @@ describe("/organisers/join signed in", () => {
 
     const heading = await screen.findByRole("heading", { level: 1, name: "Add your profile picture" });
     await waitFor(() => expect(heading).toHaveFocus());
-    expect(screen.getByText(/you need one before you can publish an event/)).toBeInTheDocument();
+    expect(screen.getByText(/you need one to use your dashboard/)).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(push).not.toHaveBeenCalled();
     const picker = screen.getByLabelText(/^Profile picture or logo/, { selector: "input" });
     expect(picker).toBeRequired();
-    // Not a dead end: a secondary way on without one (the dashboard's banner and the publish refusal still ask).
-    expect(screen.getByRole("link", { name: "I’ll add it later" })).toHaveAttribute("href", JOINED_PATH);
+    // No way round it.
+    expect(screen.queryByRole("link", { name: /later/i })).toBeNull();
 
     // Continue without one: said by the field, the picker focused and described by it; still here.
     fireEvent.click(screen.getByRole("button", { name: "Continue to your dashboard" }));
