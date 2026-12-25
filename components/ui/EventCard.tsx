@@ -18,8 +18,8 @@ import { CARD_PHOTO_SIZES } from "@/lib/responsive-image";
 /** The image box, the owner's card (25 Dec 2026): 335 by 185 at every width. */
 const MEDIA = "aspect-[335/185]";
 
-/** The card itself: white (grey-900 in Dark), radius 24 around the photo's 16, a hairline edge (our elevation is a 1px border, never a shadow). */
-const CARD = "rounded-[1.5rem] border border-surface-border bg-card p-2";
+/** The card itself: white (grey-900 in Dark), radius 24 around the photo's 16, a soft shadow (the owner's choice for this card, 25 Dec 2026); in Dark, where a shadow can't be seen, a 1px edge. */
+const CARD = "rounded-[1.5rem] border border-transparent bg-card p-2 shadow-[0_2px_14px_rgb(0_0_0/0.12)] dark:border-surface-border dark:shadow-none";
 
 /** A meta line: at most two lines, so a venue is readable on a narrow card, then an ellipsis (the whole line is still the text read). */
 const META = "card-meta line-clamp-2 min-w-0 break-words";
@@ -80,8 +80,8 @@ function PinIcon({ className }: { className: string }) {
  * reading order: the photo or poster, inset 8px, with the Save heart on its top-right; the tags (the
  * category in its tint, the "soon" tag when it's close, "🔥 Tonight" (components/ui/SoonTag.tsx), then
  * any state: "Sold out", "Ended", "Reserved seating", or a trending qualifier, then "5 dates" or
- * "2 cities" for an event with other dates; no "Free" tag, since the price says it); the title (Bootzy,
- * as entered, at most two lines); when, beside a calendar, and where, beside a pin (each at most two
+ * "2 cities" for an event with other dates; no "Free" tag, since the price says it); the title (Instrument
+ * Sans Bold, as entered, at most two lines); when, beside a calendar, and where, beside a pin (each at most two
  * lines); who's going, a full-width row with an arrow; and the price, a full-width orange bar. The
  * type steps up with the card's own width, so a narrow card on the phone grid is the same card,
  * smaller. No ticket button and no "By {organiser}": the card opens the event, where both are.
@@ -162,7 +162,7 @@ export default function EventCard({
       {/* The container the type and the foot size themselves by: everything under the photo. */}
       <div className="@container flex min-w-0 grow flex-col px-1 pt-3 pb-1 md:px-2 md:pb-2">
         <div className="flex min-w-0 flex-col gap-2">
-          <p data-card-tags="" className="flex min-w-0 flex-wrap gap-2">
+          <p data-card-tags="" className="flex min-w-0 flex-wrap gap-2 [&_[data-tag]]:font-semibold!">
             <CategoryTag tone={event.category}>{categoryLabel(event)}</CategoryTag>
             {/* "🔥 Tomorrow" when it's close (lib/soon.ts), from the browser's clock once it has hydrated. */}
             <SoonTag event={soonFields(event)} />
@@ -173,7 +173,7 @@ export default function EventCard({
             ))}
           </p>
           {/* The card's one link, named by the title alone (the rest is read as the text around it). */}
-          <h3 data-card-title="" className="card-title-display line-clamp-2 break-words">
+          <h3 data-card-title="" className="card-title line-clamp-2 break-words">
             <Link
               href={href}
               data-card-link=""
@@ -186,7 +186,7 @@ export default function EventCard({
         </div>
         {/* The foot: mt-auto pins it to the bottom of an equal-height card. Not z-10: it's under the card's
             link, so a tap on it opens the event. */}
-        <div data-card-foot="" className="mt-auto flex flex-col gap-2 pt-3 @min-[13rem]:pt-4">
+        <div data-card-foot="" className="mt-auto flex flex-col gap-2 pt-3 @min-[13rem]:gap-3 @min-[13rem]:pt-4">
           {/* Who's going, always (never empty: the filler squares and "Who’s going?"), but no question once it's
               over, or when the host switched Who's Going off (cardHasGoingRow). */}
           {cardHasGoingRow(event, state, going) && <GoingRow going={going} faces={faces} source={goingFillerSource(event)} boxed />}

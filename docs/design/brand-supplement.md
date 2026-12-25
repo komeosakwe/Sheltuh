@@ -232,7 +232,7 @@ Inputs follow `fieldClass` (`components/ui/Field.tsx`) and the base layer in `gl
 1. Dark is the ink palette over the whole page: a black page, grey-900 cards, grey-800 surfaces, grey-700 dividers, white text and grey-400 muted text.
 2. **Signal orange never changes,** and text on orange is always black, in both themes.
 3. Cream is never a Dark surface. It stays only where it's an object, the same in both themes: the ticket paper (`--ticket-paper`) and the avatar placeholder.
-4. Elevation is a 1px border, never a shadow or a lighter tone alone. Ink sections on a Dark page get a 1px white rule.
+4. Elevation is a 1px border, never a shadow or a lighter tone alone. *One exception: the event card has a soft shadow in Light, and a 1px border in Dark (owner, 25 Dec 2026).* Ink sections on a Dark page get a 1px white rule.
 5. State colours swap to their Dark values (§2.2), and keep their icons.
 6. Photos are never dimmed or filtered. Emails, print, the map canvas and the QR stay Light.
 7. Logos and marks go white or orange on black, never grey.

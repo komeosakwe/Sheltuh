@@ -121,8 +121,8 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
   it("the owner's card (25 Dec 2026): the inset image, the tags, the title and two meta lines with icons; then who's going and the price, full width", () => {
     const { container } = render(<EventCard event={event} mode="demo" />);
     const root = cardRoot(container);
-    // A white card with a hairline edge, the photo inset 8px at radius 16 inside its 24.
-    expect(root).toHaveClass("bg-card", "border", "border-surface-border", "rounded-[1.5rem]", "p-2");
+    // A white card with a soft shadow (a 1px edge in Dark), the photo inset 8px at radius 16 inside its 24.
+    expect(root).toHaveClass("bg-card", "shadow-[0_2px_14px_rgb(0_0_0/0.12)]", "dark:border-surface-border", "dark:shadow-none", "rounded-[1.5rem]", "p-2");
     const media = root.firstElementChild as HTMLElement;
     expect(media).toHaveAttribute("data-card-media");
     expect(media).toHaveClass("rounded-card", "overflow-hidden");
@@ -136,9 +136,9 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
       "Glasshouse Sessions",
       "Sun 18 Oct · 7pmCarlton, VIC · The Conservatory",
     ]);
-    // The title: Bootzy, as entered, at most two lines.
+    // The title: Instrument Sans Bold, as entered, at most two lines.
     expect(text.children[1].tagName).toBe("H3");
-    expect(text.children[1]).toHaveClass("card-title-display", "line-clamp-2", "break-words");
+    expect(text.children[1]).toHaveClass("card-title", "line-clamp-2", "break-words");
     expect(text.children[1].className).not.toMatch(/uppercase/);
     // When (beside a calendar), then where (beside a pin): decorative icons, Instrument Sans, two lines at most.
     for (const line of [meta(container), where(container) as HTMLElement]) {
@@ -282,7 +282,7 @@ describe("EventCard: one link, with Save beside it and the price label inside it
     const root = cardRoot(container);
     expect(cardLink(event)).toHaveClass("underline", "decoration-transparent", "group-hover/card:decoration-current", "focus-visible:decoration-current", "motion-safe:duration-200");
     const everything = [root, ...root.querySelectorAll("*")].map((el) => el.getAttribute("class") ?? "").join(" ");
-    expect(everything).not.toMatch(/translate-y|scale-\[|:scale-|shadow-/);
+    expect(everything).not.toMatch(/translate-y|scale-\[|:scale-|hover[^ ]*:shadow-/);
   });
 
   it("rings the card for keyboard focus (the link's own ring is dropped where :has() works)", () => {

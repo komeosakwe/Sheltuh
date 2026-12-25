@@ -115,11 +115,11 @@ describe("Bootzy's letter spacing: +2% everywhere on the site", () => {
   });
 
   it("is what every Bootzy rule in globals.css sets, at every width", () => {
-    // The drawer, the ticket, the event titles, the home's cards and banner, the QR sign and the display styles.
+    // The drawer, the ticket, the event titles, the home's banner, the QR sign and the display styles.
     expect(bootzyClasses).toEqual(
       expect.arrayContaining([
         "font-display", "display-xl", "display-l", "display-m", "title-lg", "label-menu", "ticket-title",
-        "event-title", "card-title-display", "banner-title-display", "qr-sign-title",
+        "event-title", "banner-title-display", "qr-sign-title",
       ]),
     );
     for (const rule of bootzyRules) expect(letterSpacings(rule.body), rule.selector).toEqual([TRACKING]);

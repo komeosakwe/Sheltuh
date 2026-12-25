@@ -32,7 +32,7 @@ export default function PriceTag({
     <span
       data-price-tag={tone}
       className={`label-button max-w-full items-center rounded-control px-2 py-2 tabular-nums ${
-        fullWidth ? "flex min-h-11 w-full justify-center text-center @min-[13rem]:min-h-12" : "inline-flex min-h-10"
+        fullWidth ? "flex min-h-11 w-full justify-center text-center font-bold! @min-[13rem]:min-h-12 @min-[19rem]:text-[1.0625rem]!" : "inline-flex min-h-10"
       } ${look} ${className}`.trim()}
     >
       {children}
