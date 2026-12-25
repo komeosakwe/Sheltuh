@@ -10,7 +10,7 @@ import { ApiError } from "@/lib/api/client";
 import { downloadPayoutStatement, getMyPayouts } from "@/lib/api/organisers";
 import type { OrganiserPayoutEvent, OrganiserPayouts } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { formatEventDateShort } from "@/lib/format";
+import { formatAud, formatEventDateShort } from "@/lib/format";
 import { DELAYED_PAYOUTS_COPY, PARTIAL_REFUNDS_COPY } from "@/lib/payouts-copy";
 
 const PAGE_SIZE = 20;
@@ -22,14 +22,6 @@ type LoadState =
 
 function errorText(err: unknown, fallback: string) {
   return err instanceof ApiError && err.status >= 400 && err.status < 500 ? err.message : fallback;
-}
-
-const WHOLE = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0 });
-const WITH_CENTS = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-/** "A$6,234", "A$45.50": the frame's amounts, grouped, with cents only when there are some. */
-export function payoutAmount(cents: number): string {
-  return `A$${(cents % 100 === 0 ? WHOLE : WITH_CENTS).format(cents / 100)}`;
 }
 
 /** A row's state in the frame's words: Scheduled (due later), Processing (due, not sent yet), Paid. */
@@ -48,7 +40,7 @@ function rowState(item: OrganiserPayoutEvent, now: number): RowState {
 function partsLine(item: OrganiserPayoutEvent, state: RowState): string | null {
   const paid = item.paidOutCents + item.sentCents;
   if (paid === 0 || item.pendingCents === 0) return null;
-  return `${payoutAmount(paid)} paid · ${payoutAmount(item.pendingCents)} ${state.label.toLowerCase()}`;
+  return `${formatAud(paid)} paid · ${formatAud(item.pendingCents)} ${state.label.toLowerCase()}`;
 }
 
 /** The soonest due date among the loaded pending shares, and the events they're from. */
@@ -171,7 +163,7 @@ export default function PayoutsEarnings({ account, payoutsEnabled }: { account?:
           </h2>
           {ready && (
             <>
-              <p className="dash-h2 tabular-nums">{payoutAmount(pendingCents)}</p>
+              <p className="dash-h2 tabular-nums">{formatAud(pendingCents)}</p>
               {nextLine && <p className="dash-mono-m break-words">{nextLine}</p>}
             </>
           )}
@@ -236,12 +228,12 @@ export default function PayoutsEarnings({ account, payoutsEnabled }: { account?:
                       <div className="dash-body-s flex items-start justify-between gap-4 font-medium">
                         <h3 className="dash-body-s min-w-0 font-medium break-words">{item.title || "Untitled event"}</h3>
                         <p className="shrink-0 tabular-nums">
-                          {payoutAmount(item.paidOutCents + item.sentCents + item.pendingCents)}
+                          {formatAud(item.paidOutCents + item.sentCents + item.pendingCents)}
                         </p>
                       </div>
                       {item.beforeRefundsCents !== undefined && (
                         <p className="dash-body-s text-muted">
-                          Gross {payoutAmount(item.beforeRefundsCents)} · Refunds {payoutAmount(item.refundedCents ?? 0)}
+                          Gross {formatAud(item.beforeRefundsCents)} · Refunds {formatAud(item.refundedCents ?? 0)}
                         </p>
                       )}
                       {parts && <p className="dash-body-s text-muted">{parts}</p>}
@@ -321,7 +313,7 @@ function Total({ label, cents, tag }: { label: string; cents: number; tag: strin
   return (
     <div data-tag={tag} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-card p-4">
       <dt className="dash-body-s">{label}</dt>
-      <dd className="text-lg leading-[1.2] font-bold tabular-nums">{payoutAmount(cents)}</dd>
+      <dd className="text-lg leading-[1.2] font-bold tabular-nums">{formatAud(cents)}</dd>
     </div>
   );
 }

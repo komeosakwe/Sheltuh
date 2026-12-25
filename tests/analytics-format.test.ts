@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   addDays,
   daysInRange,
-  formatAudExact,
   formatChange,
   formatConversion,
   formatCount,
@@ -20,19 +19,6 @@ describe("formatCount", () => {
     expect(formatCount(1204)).toBe("1,204");
     expect(formatCount(12480)).toBe("12,480");
     expect(formatCount(1_250_000)).toBe("1,250,000");
-  });
-});
-
-describe("formatAudExact", () => {
-  it("always shows cents, grouped, unlike formatAud", () => {
-    expect(formatAudExact(0)).toBe("A$0.00");
-    expect(formatAudExact(3200)).toBe("A$32.00");
-    expect(formatAudExact(120450)).toBe("A$1,204.50");
-    expect(formatAudExact(5)).toBe("A$0.05");
-  });
-
-  it("uses a real minus sign for negatives", () => {
-    expect(formatAudExact(-1200)).toBe("−A$12.00");
   });
 });
 

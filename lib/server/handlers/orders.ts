@@ -51,6 +51,7 @@ import { parseCheckoutSeats } from "../seat-map-input";
 import { raiseOpsNotice } from "../ops-notice";
 import { ORDER_ID_PATTERN, orderReference } from "../order-reference";
 import { payoutsSchemaMissing } from "../payout-schema";
+import { handleSubscriptionEvent, isSubscriptionEvent } from "../pro-billing";
 import { CUSTOMER_ORDER_SELECT, eventPlaceOf, ORDER_SELECT, toCustomerOrder, toOrder } from "../records";
 import type { Handler } from "../route";
 import { webhookModeAction } from "../stripe-keys";
@@ -1525,7 +1526,8 @@ function verifiedEvent(deps: Deps, rawBody: string, signature: string): (Stripe.
  * in full. An event of the other Stripe mode (test or live) settles nothing
  * (refuseOtherMode). A connected account's own events settle nothing either:
  * its `account.updated` refreshes that host's payout status
- * (syncConnectedAccount, ./organisers.ts).
+ * (syncConnectedAccount, ./organisers.ts). Nor does a host's Pro subscription
+ * (handleSubscriptionEvent, ../pro-billing.ts), whose payments name no order.
  */
 export const stripeWebhook: Handler = async (req, _params, deps) => {
   const signature = req.headers.get("stripe-signature");
@@ -1572,6 +1574,12 @@ export const stripeWebhook: Handler = async (req, _params, deps) => {
     return received;
   }
 
+  // A host's Pro subscription (../pro-billing.ts): never about an order.
+  if (isSubscriptionEvent(event.type)) {
+    await handleSubscriptionEvent(deps, event);
+    return received;
+  }
+
   // The native app's payment sheet: its payment intent's own events (handlePaymentIntentEvent).
   if (event.type === "payment_intent.succeeded" || event.type === "payment_intent.canceled") {
     await handlePaymentIntentEvent(deps, event, event.type, event.data.object as Stripe.PaymentIntent);
@@ -1585,6 +1593,8 @@ export const stripeWebhook: Handler = async (req, _params, deps) => {
   if (!isPaymentEvent && !isFailureEvent) return received;
 
   const session = event.data.object as Stripe.Checkout.Session;
+  // Pro's checkout: its subscription's own events say what came of it.
+  if (session.mode === "subscription") return received;
   const orderId = session.client_reference_id;
   const order = orderId ? await findOrder(deps.db, orderId) : undefined;
   if (!order) return received;

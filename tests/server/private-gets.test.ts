@@ -35,6 +35,7 @@ import { adminListPaymentExceptions } from "@/lib/server/handlers/payment-except
 import { runCheckoutExpiryCron } from "@/lib/server/handlers/checkout-expiry";
 import { getPayoutAccount } from "@/lib/server/handlers/payout-account";
 import { adminListTransfers, getMyPayouts, runPayoutsCron } from "@/lib/server/handlers/payouts";
+import { adminGetHostPlan, getMyPlan } from "@/lib/server/handlers/host-plan";
 import { getMyProfile, putMyProfile } from "@/lib/server/handlers/profiles";
 import { listPromoCodes } from "@/lib/server/handlers/promo-codes";
 import { adminListReports } from "@/lib/server/handlers/reports";
@@ -97,6 +98,8 @@ const PRIVATE_GETS: Case[] = [
   { name: "adminListEmailJobs", handler: h(adminListEmailJobs), as: asAdmin },
   { name: "adminListEmailTemplates", handler: h(adminListEmailTemplates), as: asAdmin },
   { name: "adminEmailOutboxHealth", handler: h(adminEmailOutboxHealth), as: asAdmin },
+  { name: "adminGetHostPlan", handler: h(adminGetHostPlan), as: asAdmin, params: () => ({ organiserId: organiser.organiserId }) },
+  { name: "getMyPlan", handler: h(getMyPlan), as: asOrganiser },
   { name: "adminListEvents", handler: h(adminListEvents), as: asAdmin },
   { name: "adminGetEvent", handler: h(adminGetEvent), as: asAdmin, params: event },
   { name: "adminGetEventCuration", handler: h(adminGetEventCuration), as: asAdmin, params: event },
@@ -211,6 +214,8 @@ const COVERED_ELSEWHERE: Record<string, string> = {
   getAppleWalletPass: "wallet-passes.test.ts (a paid order and wallet keys)",
   getGoogleWalletPass: "wallet-passes.test.ts (a paid order and wallet keys)",
   getReceivedTicket: "ticket-transfers.test.ts (a ticket the caller accepted)",
+  getEventInsights: "insights.test.ts (a host with Pro)",
+  compareEvents: "insights.test.ts (a host with Pro; needs ?events)",
   getMyPayoutStatement: "order-transfers.test.ts (needs ?year; a `private, no-store` CSV attachment)",
 };
 

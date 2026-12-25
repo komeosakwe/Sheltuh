@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
 import { withNext } from "@/lib/safe-next-path";
 import { LoadingState } from "@/components/ui/ProgressLoader";
+import PlanPointer from "@/components/pro/PlanPointer";
 
 /**
  * The dashboard's copy for someone without an approved organiser application.
@@ -111,6 +112,7 @@ export default function AnalyticsGate({
       <>
         {heading}
         <NotApprovedOrganiser status={organiser?.status === "approved" ? undefined : organiser?.status} need={need} />
+        {organiser && <PlanPointer className="mt-4" />}
       </>
     );
   }

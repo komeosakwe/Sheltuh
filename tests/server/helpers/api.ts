@@ -5,6 +5,7 @@ import { AuthAdminError, type AuthAdmin } from "@/lib/server/auth-admin";
 import { ClipStorageError, type ClipStorage } from "@/lib/server/clip-storage";
 import type { Db } from "@/lib/server/db";
 import type { Deps } from "@/lib/server/deps";
+import { PRO_PRICE_CENTS } from "@/lib/plans";
 import type { EmailMessage } from "@/lib/server/email";
 import type { MailDomainAnswer } from "@/lib/server/mail-domain";
 import { PlacesUnavailableError, type GooglePlace, type PlaceSuggestion, type Places } from "@/lib/server/places";
@@ -129,6 +130,7 @@ export function fakePaymentIntent(
  * (paymentIntents.create) carries.
  */
 export type FakeIntent = ReturnType<typeof fakePaymentIntent> & {
+  customer?: string | null;
   amount?: number;
   amount_received?: number;
   currency?: string;
@@ -167,6 +169,20 @@ function noSuchIntent(id: string) {
   });
 }
 
+/** A host's Pro subscription as Stripe has it: what the app reads of one. */
+export interface FakeSubscription {
+  id: string;
+  object: "subscription";
+  customer: string;
+  status: string;
+  created: number;
+  cancel_at: number | null;
+  cancel_at_period_end: boolean;
+  ended_at: number | null;
+  metadata: Record<string, string>;
+  items: { data: { current_period_end: number }[] };
+}
+
 export function createFakeStripe() {
   // Payment intents the payouts job can read (set with payments.set) or the app's checkout made (paymentIntents.create),
   // and the transfers Stripe has made.
@@ -176,7 +192,66 @@ export function createFakeStripe() {
   let intentsMade = 0;
   const madeTransfers: FakeTransfer[] = [];
   const byIdempotencyKey = new Map<string, FakeTransfer>();
+  // Hosts' Pro subscriptions: a customer per idempotency key, and the subscriptions a test puts on them.
+  const customers = new Map<string, { id: string; deleted?: true; params?: unknown }>();
+  const customersByKey = new Map<string, string>();
+  const subscriptions: FakeSubscription[] = [];
+  // What Stripe answers about a customer that isn't there; one that was deleted can still be retrieved, as `deleted`.
+  const noSuchCustomer = () =>
+    new Stripe.errors.StripeInvalidRequestError({ message: "No such customer", type: "invalid_request_error", code: "resource_missing", statusCode: 404 });
   return {
+    /** Every subscription Stripe has, on any customer: a test changes them, then sends an event. */
+    planSubscriptions: subscriptions,
+    planCustomers: customers,
+    customers: {
+      create: vi.fn(async (params: Record<string, unknown>, options?: { idempotencyKey?: string }) => {
+        const key = options?.idempotencyKey ?? crypto.randomUUID();
+        const id = customersByKey.get(key) ?? `cus_test_${customers.size + 1}`;
+        customersByKey.set(key, id);
+        if (!customers.has(id)) customers.set(id, { id, params });
+        return { id, object: "customer" };
+      }),
+      retrieve: vi.fn(async (...args: [id: string, params?: unknown, options?: unknown]) => {
+        const customer = customers.get(args[0]);
+        if (!customer) throw noSuchCustomer();
+        return { ...customer, object: "customer" };
+      }),
+    },
+    subscriptions: {
+      // Stripe's list: the customer's, newest first; `status: "all"` includes the cancelled ones.
+      list: vi.fn(async (params: { customer: string; status?: string }, ...options: unknown[]) => {
+        void options;
+        if (customers.get(params.customer)?.deleted) throw noSuchCustomer();
+        return {
+          object: "list",
+          has_more: false,
+          data: subscriptions
+            .filter((s) => s.customer === params.customer && (params.status === "all" || s.status !== "canceled"))
+            .sort((a, b) => b.created - a.created)
+            .map((s) => structuredClone(s)),
+        };
+      }),
+    },
+    prices: {
+      retrieve: vi.fn(async (...args: [id: string, params?: unknown, options?: unknown]) => ({
+        id: args[0],
+        object: "price",
+        active: true,
+        currency: "aud",
+        unit_amount: PRO_PRICE_CENTS as number,
+        tax_behavior: "unspecified",
+        recurring: { interval: "month", interval_count: 1, usage_type: "licensed" },
+      })),
+    },
+    billingPortal: {
+      sessions: {
+        create: vi.fn(async (params: { customer: string; return_url: string }, ...options: unknown[]) => {
+          void options;
+          if (customers.get(params.customer)?.deleted) throw noSuchCustomer();
+          return { id: "bps_test_1", object: "billing_portal.session", url: `https://billing.stripe.test/${params.customer}` };
+        }),
+      },
+    },
     payments: {
       intents,
       set(paymentIntentId: string, options: Parameters<typeof fakePaymentIntent>[1]) {
@@ -302,6 +377,8 @@ export function createFakeStripe() {
     accountLinks: { create: vi.fn().mockResolvedValue({ url: "https://connect.stripe.test/onboard" }) },
     checkout: {
       sessions: {
+        // None open, unless a test says so.
+        list: vi.fn().mockResolvedValue({ object: "list", has_more: false, data: [] }),
         create: vi.fn().mockResolvedValue(embeddedSession("cs_test_1")),
         expire: vi.fn().mockResolvedValue({ id: "cs_test_1", status: "expired" }),
         // An open embedded session, an hour from expiring.
@@ -593,6 +670,8 @@ export class TestApi {
   testPaymentsAllowed = true;
   /** DELAYED_PAYOUTS as Deps reports it: false (today's destination charges) unless a test turns it on. */
   delayedPayouts = false;
+  /** Selling Pro (PRO_BILLING, STRIPE_PRO_PRICE_ID); undefined (the default): off. */
+  proBilling: { priceId: string } | undefined;
   /** Event clips' Storage; undefined to simulate SUPABASE_CLIP_STORAGE_KEY being unset. */
   clipStorage: FakeClipStorage | undefined = new FakeClipStorage();
   /** Supabase Auth's admin API for invites; undefined to simulate SUPABASE_ADMIN_INVITE_KEY being unset. */
@@ -653,6 +732,7 @@ export class TestApi {
       },
       cronSecret: () => this.cronSecret,
       delayedPayouts: () => this.delayedPayouts,
+      proBilling: () => this.proBilling,
       clipStorage: () => this.clipStorage,
       authAdmin: () => this.authAdmin,
       adminNotifyEmails: () => this.adminNotifyEmails,

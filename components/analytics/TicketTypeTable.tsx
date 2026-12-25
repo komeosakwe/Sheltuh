@@ -1,5 +1,6 @@
 import { Panel } from "@/components/ui/Section";
-import { formatAudExact, formatCount } from "@/lib/analytics-format";
+import { formatCount } from "@/lib/analytics-format";
+import { formatAudExact } from "@/lib/format";
 import type { MoneyTotals, TicketTypeSales } from "@/lib/api/types";
 import DataTable from "./DataTable";
 

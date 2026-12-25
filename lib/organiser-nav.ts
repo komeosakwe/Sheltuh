@@ -48,6 +48,8 @@ export const ORGANISER_NAV: OrganiserNavLink[] = [
 
 /** An event's report belongs to Analytics (its back link is "← Analytics"). */
 const EVENT_ANALYTICS_PATH = /^\/dashboard\/events\/[^/]+\/analytics\/?$/;
+/** The host's plan is reached from Settings. */
+const PLAN_PATH = /^\/dashboard\/pro\/?$/;
 
 /**
  * Organiser pages that are their own full-screen surface, with their own way back, so no frame
@@ -64,13 +66,14 @@ export function isFullScreenOrganiserPath(pathname: string): boolean {
 
 /**
  * The place a dashboard page belongs to: the Overview for /dashboard itself; Payouts, Analytics and
- * Profile for their own pages (an event's report is in Analytics); and Events for the list and
+ * Profile for their own pages (an event's report is in Analytics, the host's plan in Settings); and Events for the list and
  * everything about one event (new, edit, orders). Null outside the dashboard.
  */
 export function organiserSectionFor(pathname: string): OrganiserNavKey | null {
   if (pathname !== OVERVIEW_HREF && !pathname.startsWith(`${OVERVIEW_HREF}/`)) return null;
   if (pathname === OVERVIEW_HREF || pathname === `${OVERVIEW_HREF}/`) return "overview";
   if (EVENT_ANALYTICS_PATH.test(pathname)) return "analytics";
+  if (PLAN_PATH.test(pathname)) return "profile";
   const match = ORGANISER_NAV.find(
     (link) => link.href !== OVERVIEW_HREF && (pathname === link.href || pathname.startsWith(`${link.href}/`)),
   );
