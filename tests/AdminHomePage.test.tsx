@@ -119,6 +119,7 @@ describe("Admin hub", () => {
       "/admin/payouts",
       "/admin/trending",
       "/admin/campaign-links",
+      "/admin/sales",
       "/admin/events?status=published&view=door",
     ]);
     expect(within(manage).getByRole("link", { name: "Door check-in 2 events in the next 24 hours" })).toHaveAccessibleDescription(

@@ -1,0 +1,247 @@
+import {
+  MAX_PASTED_PEOPLE,
+  SALES_LOG_KINDS,
+  SALES_STAGES,
+  SALES_TRACKS,
+  type SalesBoard,
+  type SalesLogEntry,
+  type SalesLogKind,
+  type SalesPerson,
+  type SalesPersonInput,
+  type SalesTargets,
+} from "@/lib/sales";
+import { requireAdmin } from "../auth";
+import { PG_CHECK_VIOLATION, PG_UNIQUE_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
+import { isPlainEmailAddress } from "../email-address";
+import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from "../http";
+import { isUuid } from "../pagination";
+import type { Handler } from "../route";
+import { fail } from "../validation";
+
+/**
+ * The sales tracker (docs/architecture.md, "Sales tracker"): admins only, and
+ * shared between them. Nothing here emails anyone. Every response is
+ * `private, no-store`; people's details are never logged.
+ */
+const NOT_FOUND = "That person isn’t in the tracker any more.";
+const EMAIL_TAKEN = "Someone with this email is already in the tracker.";
+
+const PERSON_COLUMNS = `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
+  email_source as "emailSource", notes, do_not_contact as "doNotContact", created_at as "createdAt"`;
+const LOG_COLUMNS = `id, person_id as "personId", kind, note, created_at as "createdAt"`;
+
+const toIso = <T extends { createdAt: string | Date }>(row: T) => ({ ...row, createdAt: new Date(row.createdAt).toISOString() });
+
+const TEXT_FIELDS = { name: 200, org: 200, link: 500, nextStep: 200, emailSource: 500, notes: 5000 } as const;
+const COLUMNS: Record<keyof SalesPersonInput, string> = {
+  name: "name",
+  org: "org",
+  email: "email",
+  link: "link",
+  track: "track",
+  stage: "stage",
+  nextStep: "next_step",
+  nextDate: "next_date",
+  emailSource: "email_source",
+  notes: "notes",
+  doNotContact: "do_not_contact",
+};
+
+function isRealDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+/** The person fields a body sets, checked. Fields it leaves out aren't changed. */
+function parsePerson(body: Record<string, unknown>): Partial<SalesPersonInput> {
+  const errors: Record<string, string> = {};
+  const person: Partial<SalesPersonInput> = {};
+  for (const [field, max] of Object.entries(TEXT_FIELDS) as [keyof typeof TEXT_FIELDS, number][]) {
+    const value = body[field];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || value.includes("\0")) errors[field] = "Enter text.";
+    else if ([...value.trim()].length > max) errors[field] = `Must be ${max} characters or fewer.`;
+    else person[field] = value.trim();
+  }
+  if (body.email !== undefined) {
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : null;
+    if (email === null || (email && !isPlainEmailAddress(email))) errors.email = "Enter a valid email address.";
+    else person.email = email;
+  }
+  if (body.track !== undefined) {
+    const track = SALES_TRACKS.find((value) => value === body.track);
+    if (track) person.track = track;
+    else errors.track = "Choose hosts, sponsors or funding.";
+  }
+  if (body.stage !== undefined) {
+    const stage = SALES_STAGES.find((value) => value === body.stage);
+    if (stage) person.stage = stage;
+    else errors.stage = "Choose a stage.";
+  }
+  if (body.nextDate !== undefined) {
+    if (body.nextDate === null || body.nextDate === "") person.nextDate = null;
+    else if (typeof body.nextDate === "string" && isRealDay(body.nextDate)) person.nextDate = body.nextDate;
+    else errors.nextDate = "Choose a date.";
+  }
+  if (body.doNotContact !== undefined) {
+    if (typeof body.doNotContact === "boolean") person.doNotContact = body.doNotContact;
+    else errors.doNotContact = "Choose yes or no.";
+  }
+  if (Object.keys(errors).length > 0) fail(errors);
+  return person;
+}
+
+async function readPerson(db: Db, personId: string): Promise<SalesPerson> {
+  const [row] = isUuid(personId)
+    ? await db.query<SalesPerson>(`select ${PERSON_COLUMNS} from private.sales_people where id = $1`, [personId])
+    : [];
+  if (!row) throw new HttpError(404, NOT_FOUND);
+  return toIso(row);
+}
+
+/** GET /api/admin/sales — everyone in the tracker, everything logged, and the daily targets. */
+export const adminGetSales: Handler = async (req, _params, { db, verifyAccessToken }) => {
+  await requireAdmin(req, verifyAccessToken);
+  const [people, log, targets] = await Promise.all([
+    db.query<SalesPerson>(`select ${PERSON_COLUMNS} from private.sales_people order by created_at, id`),
+    db.query<SalesLogEntry>(`select ${LOG_COLUMNS} from private.sales_log order by created_at, id`),
+    db.query<{ track: keyof SalesTargets; per_day: number }>(`select track, per_day from private.sales_targets`),
+  ]);
+  const board: SalesBoard = {
+    people: people.map(toIso),
+    log: log.map(toIso),
+    targets: { host: 0, sponsor: 0, funding: 0, ...Object.fromEntries(targets.map((row) => [row.track, row.per_day])) },
+  };
+  return okPrivate(board);
+};
+
+/**
+ * POST /api/admin/sales/people {people: [...]} — adds 1 to 300 people, all or
+ * none. Anyone whose email is already there is left as they are and counted in
+ * `skipped`. 400 with the first problem, naming its line.
+ */
+export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAccessToken }) => {
+  const admin = await requireAdmin(req, verifyAccessToken);
+  const body = await readJson(req);
+  const list = body.people;
+  if (!Array.isArray(list) || list.length === 0) fail({ people: "Add at least one person." });
+  if (list.length > MAX_PASTED_PEOPLE) fail({ people: `Add at most ${MAX_PASTED_PEOPLE} at a time.` });
+  const rows = list.map((item: unknown, index) => {
+    const at = list.length > 1 ? `Line ${index + 1}: ` : "";
+    if (typeof item !== "object" || item === null) fail({ people: `${at}Enter a name, business or email.` });
+    let person: Partial<SalesPersonInput>;
+    try {
+      person = parsePerson(item as Record<string, unknown>);
+    } catch (err) {
+      if (list.length > 1 && err instanceof HttpError && err.fieldErrors) fail({ people: at + Object.values(err.fieldErrors)[0] });
+      throw err;
+    }
+    if (!person.track) fail({ track: "Choose hosts, sponsors or funding." });
+    if (!person.name && !person.org && !person.email) fail({ people: `${at}Enter a name, business or email.` });
+    return person;
+  });
+  const added = await db.query<SalesPerson>(
+    `insert into private.sales_people (name, org, email, link, track, email_source, notes, created_by)
+     select coalesce(p.name, ''), coalesce(p.org, ''), coalesce(p.email, ''), coalesce(p.link, ''), p.track,
+            coalesce(p."emailSource", ''), coalesce(p.notes, ''), $2
+       from jsonb_to_recordset($1::text::jsonb) as p(name text, org text, email text, link text, track text, "emailSource" text, notes text)
+     on conflict (email) where email <> '' do nothing
+     returning ${PERSON_COLUMNS}`,
+    [JSON.stringify(rows), admin.userId],
+  );
+  return createdPrivate({ people: added.map(toIso), skipped: rows.length - added.length });
+};
+
+/** PATCH /api/admin/sales/people/[personId] — changes only the fields sent. 404; 409 when another person has the email. */
+export const adminUpdateSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
+  await requireAdmin(req, verifyAccessToken);
+  const person = parsePerson(await readJson(req));
+  await readPerson(db, personId);
+  const fields = Object.keys(person) as (keyof SalesPersonInput)[];
+  if (fields.length > 0) {
+    try {
+      await db.query(
+        `update private.sales_people set ${fields.map((field, i) => `${COLUMNS[field]} = $${i + 2}`).join(", ")}, updated_at = now() where id = $1`,
+        [personId, ...fields.map((field) => person[field])],
+      );
+    } catch (err) {
+      if (pgErrorCode(err) === PG_UNIQUE_VIOLATION) throw new HttpError(409, EMAIL_TAKEN, { email: EMAIL_TAKEN });
+      if (pgErrorCode(err) === PG_CHECK_VIOLATION && pgConstraint(err) === "sales_people_named") fail({ org: "Enter a name, business or email." });
+      throw err;
+    }
+  }
+  return okPrivate(await readPerson(db, personId));
+};
+
+/** DELETE /api/admin/sales/people/[personId] — the person and everything logged about them. Already gone is fine. */
+export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
+  await requireAdmin(req, verifyAccessToken);
+  if (isUuid(personId)) await db.query(`delete from private.sales_people where id = $1`, [personId]);
+  return noContentPrivate();
+};
+
+/**
+ * POST /api/admin/sales/people/[personId]/log {kind, note?} — what happened.
+ * Contacting someone, or hearing from them, moves them on (never back) and
+ * clears the date set for it, in one statement. 409 for contacting someone
+ * marked do not contact.
+ */
+export const adminLogSales: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
+  const admin = await requireAdmin(req, verifyAccessToken);
+  const body = await readJson(req);
+  const kind = SALES_LOG_KINDS.find((value): value is SalesLogKind => value === body.kind);
+  if (!kind) fail({ kind: "Choose what happened." });
+  const note = body.note === undefined ? "" : typeof body.note === "string" && !body.note.includes("\0") ? body.note.trim() : null;
+  if (note === null) fail({ note: "Enter text." });
+  if ([...note].length > 1000) fail({ note: "Must be 1000 characters or fewer." });
+  if (kind === "note" && !note) fail({ note: "Write a note." });
+  const before = await readPerson(db, personId);
+  if (before.doNotContact && kind !== "reply" && kind !== "note") throw new HttpError(409, "They asked us not to contact them.");
+  const [row] = await db.query<SalesLogEntry>(
+    `with moved as (
+       update private.sales_people
+          set stage = case
+                when $2 in ('reply', 'meeting') and stage in ('todo', 'contacted') then 'talking'
+                when $2 in ('email', 'call', 'message') and stage = 'todo' then 'contacted'
+                else stage end,
+              next_date = case when $2 = 'note' then next_date end,
+              next_step = case when $2 = 'note' then next_step else '' end,
+              updated_at = now()
+        where id = $1
+       returning id
+     )
+     insert into private.sales_log (person_id, kind, note, created_by)
+     select id, $2, $3, $4 from moved
+     returning ${LOG_COLUMNS}`,
+    [personId, kind, note, admin.userId],
+  );
+  if (!row) throw new HttpError(404, NOT_FOUND);
+  return createdPrivate({ entry: toIso(row), person: await readPerson(db, personId) });
+};
+
+/** DELETE /api/admin/sales/log/[entryId] — something logged by mistake. The person's stage stays. */
+export const adminDeleteSalesLog: Handler<{ entryId: string }> = async (req, { entryId }, { db, verifyAccessToken }) => {
+  await requireAdmin(req, verifyAccessToken);
+  if (isUuid(entryId)) await db.query(`delete from private.sales_log where id = $1`, [entryId]);
+  return noContentPrivate();
+};
+
+/** PATCH /api/admin/sales/targets {host, sponsor, funding} — new people to contact a day, 0 to 99 each. */
+export const adminSetSalesTargets: Handler = async (req, _params, { db, verifyAccessToken }) => {
+  await requireAdmin(req, verifyAccessToken);
+  const body = await readJson(req);
+  const errors: Record<string, string> = {};
+  for (const track of SALES_TRACKS) {
+    const value = body[track];
+    if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 99) errors[track] = "Enter a whole number from 0 to 99.";
+  }
+  if (Object.keys(errors).length > 0) fail(errors);
+  const targets = { host: body.host, sponsor: body.sponsor, funding: body.funding } as SalesTargets;
+  await db.query(
+    `insert into private.sales_targets (track, per_day) values ('host', $1), ('sponsor', $2), ('funding', $3)
+     on conflict (track) do update set per_day = excluded.per_day`,
+    [targets.host, targets.sponsor, targets.funding],
+  );
+  return okPrivate(targets);
+};

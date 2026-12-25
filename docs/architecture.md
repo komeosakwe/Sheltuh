@@ -6271,6 +6271,30 @@ link to the event's Orders tab. It never names a buyer or an order.
   Sales recorded meanwhile are only emailed if the app is back within 48
   hours of them.
 
+## Sales tracker
+
+`/admin/sales` (`components/admin/sales/`, `lib/sales.ts`): who the team is
+talking to about selling tickets, sponsoring or funding. Three columns, each
+with the day's target, the one person to contact next, and who comes after.
+Every admin sees the same tracker.
+
+- **Tables** (`20261229000200_sales_crm.sql`): `private.sales_people`,
+  `private.sales_log` (what happened, by hand) and `private.sales_targets`.
+  RLS on, no grants; read and written only by `/api/admin/sales*`
+  (`lib/server/handlers/sales.ts`), which `requireAdmin` guards.
+- **What's next** is worked out, not stored (`nextStep`): a reply or a date
+  someone set first, then a follow-up on day 4 and day 11, then stop. A day's
+  target counts people first contacted that day in Melbourne, once each.
+- **It sends no email.** "Open in Gmail" opens Gmail's own window with the
+  text filled in, in whichever account is signed in there; a follow-up or an
+  answer is copied, and Gmail opens on the emails with that person. The admin
+  then says it was sent. It can't see Gmail, so nothing is recorded by itself.
+- **Spam Act:** writing to a host or sponsor needs where their address was
+  found and a line saying how to stop; someone marked do not contact can't be
+  written to, or logged as contacted (409).
+- **Personal details:** names and work contact details of people we approach.
+  Deleting a person deletes their history. Nothing is deleted by itself.
+
 ## Hand-sent admin emails
 
 `/admin/emails/send` (linked from Emails and the admin hub): an admin picks a
