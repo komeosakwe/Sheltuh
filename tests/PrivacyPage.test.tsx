@@ -213,7 +213,7 @@ describe("/privacy — Usage analytics", () => {
   it("is listed among the service providers", () => {
     render(<PrivacyPage />);
     expect(screen.getByRole("heading", { name: "Who we share it with" }).closest("section")).toHaveTextContent(
-      "payments, usage analytics, error reports and sending email",
+      "payments, usage analytics, error reports, sending email and sorting our sales emails",
     );
   });
 });
@@ -232,5 +232,23 @@ describe("/privacy — Error reports", () => {
     expect(section).toHaveTextContent("stored in Germany");
     // The browser's Sentry doesn't follow the analytics opt-out (instrumentation-client.ts).
     expect(section).toHaveTextContent("opting out of usage analytics doesn’t turn them off");
+  });
+});
+
+describe("/privacy — Sales contacts", () => {
+  it("is linkable as #sales-contacts, pointed to from our providers, and says what we keep and what Claude reads", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Sales contacts" }).closest("section");
+    if (!section) throw new Error("Sales contacts section not rendered");
+    expect(section).toHaveAttribute("id", "sales-contacts");
+    expect(section).toHaveTextContent("your name, business, contact details, and a short history of when we emailed and what you said");
+    expect(section).toHaveTextContent("We use Claude, an AI service made by Anthropic, to sort those emails.");
+    expect(section).toHaveTextContent("reads your replies, and the subject and opening lines of emails we send");
+    expect(section).toHaveTextContent("stores this in the United States and may process it in other countries");
+    expect(section).toHaveTextContent("We never use this for tickets, orders or messages on Sheltüh. If you ask us to stop, we stop.");
+    const sharing = screen.getByRole("heading", { name: "Who we share it with" }).closest("section");
+    if (!sharing) throw new Error("Sharing section not rendered");
+    expect(sharing).toHaveTextContent("error reports, sending email and sorting our sales emails.");
+    expect(within(sharing).getByRole("link", { name: "sales emails" })).toHaveAttribute("href", "#sales-contacts");
   });
 });

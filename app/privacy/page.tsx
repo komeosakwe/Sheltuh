@@ -304,10 +304,30 @@ export default function PrivacyPage() {
           off.
         </p>
       </ContentSection>
+      <ContentSection title="Sales contacts" id="sales-contacts">
+        {/* Keep this true to lib/server/sales-sync.ts and sales-claude.ts (docs/architecture.md, "Sales tracker: Gmail"). */}
+        <p>
+          If we contact you about hosting, sponsoring or funding, we keep your name, business, contact
+          details, and a short history of when we emailed and what you said. We get these from you,
+          from public sources such as your website, or from emails between us.
+        </p>
+        <p>
+          We use <strong>Claude</strong>, an AI service made by Anthropic, to sort those emails. It
+          reads your replies, and the subject and opening lines of emails we send, and writes a
+          one-line summary. We take out the email addresses and phone numbers we can recognise first.
+          Anthropic stores this in the United States and may process it in other countries.
+        </p>
+        <p>
+          We never use this for tickets, orders or messages on Sheltüh. If you ask us to stop, we
+          stop. To see, correct or delete what we hold, email{" "}
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+        </p>
+      </ContentSection>
       <ContentSection title="Who we share it with">
         <p>
           We use service providers to run Sheltüh — for hosting, sign-in, our database (located in Sydney),
-          payments, usage analytics, error reports and sending email. They only handle data on our behalf. Organisers see
+          payments, usage analytics, error reports, sending email and sorting our{" "}
+          <a href="#sales-contacts">sales emails</a>. They only handle data on our behalf. Organisers see
           who bought tickets to their own events (see{" "}
           <a href="#organiser-orders">What organisers see</a>). We don’t sell your personal information.
         </p>
