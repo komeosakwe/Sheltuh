@@ -269,6 +269,7 @@ export async function signedInHost(page: Page, answers: Answers = {}, { status =
     ownerUserId: "u1",
     organiserId: "org-1",
     displayName: "Night Market",
+    logoUrl: "/api/organisers/org-1/logo?v=1",
     contactEmail: "hello@nightmarket.example",
     description: "Stalls and bands.",
     categories: ["live-music"],
