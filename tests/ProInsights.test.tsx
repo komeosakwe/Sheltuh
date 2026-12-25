@@ -74,7 +74,7 @@ describe("Pro insights — who sees them", () => {
   it("they could buy it: one line with the price, and no request for the reports", async () => {
     api.getMyPlan.mockResolvedValue(PLANS.offered);
     show();
-    expect(await screen.findByText(/with Pro, A\$19 a month\./)).toBeInTheDocument();
+    expect(await screen.findByText(/with Pro, A\$35 a month\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "About Pro" })).toHaveAttribute("href", "/dashboard/pro");
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
     expect(api.getEventInsights).not.toHaveBeenCalled();
