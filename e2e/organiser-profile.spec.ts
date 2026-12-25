@@ -245,6 +245,7 @@ for (const width of [1024, 1440]) {
                 description: "",
                 categories: ["live-music"],
                 status: "approved",
+                logoUrl: "/api/organisers/org-1/logo?v=1",
                 createdAt: "2026-03-01T00:00:00.000Z",
                 updatedAt: "2026-03-01T00:00:00.000Z",
               },

@@ -538,6 +538,33 @@ export async function adminRemoveFeaturedVideo(organiserId: string, reason: stri
 }
 
 /**
+ * Adds an approved organiser's first logo: the image as-is, as
+ * uploadOrganiserLogo sends it (logged on their organiser log as an edit by
+ * the Sheltüh team). ApiError 400 (`fieldErrors.logo`), 404, 409 (they have
+ * one, or aren't approved), 413, 429, 503.
+ */
+export async function adminAddOrganiserLogo(organiserId: string, image: Blob, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<AdminOrganiserRecord>(`/admin/organisers/${encodeURIComponent(organiserId)}/logo`, {
+    method: "POST",
+    body: image,
+    token,
+  });
+}
+
+/**
+ * Emails an approved organiser without a logo to add one, once per call.
+ * ApiError 404, 409 (they have one, aren't approved, or have no account), 429, 503 (not sent).
+ */
+export async function adminEmailForPicture(organiserId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<{ sent: true }>(`/admin/organisers/${encodeURIComponent(organiserId)}/picture-email`, {
+    method: "POST",
+    token,
+  });
+}
+
+/**
  * Removes an organiser's logo, with a reason (logged on their organiser log
  * as an edit by the Sheltüh team). Unchanged, and nothing logged, without a
  * logo. ApiError 400 (reason), 404.

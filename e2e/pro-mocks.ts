@@ -316,6 +316,7 @@ export const adminRecord = (overrides: Record<string, unknown> = {}) => ({
   description: "Stalls and bands.",
   categories: ["live-music"],
   status: "approved",
+  logoUrl: "/api/organisers/org-1/logo?v=1",
   createdAt: iso(NOW - 400 * DAY),
   updatedAt: iso(NOW - 20 * DAY),
   recentEdits: [],
