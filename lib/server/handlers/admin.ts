@@ -7,6 +7,7 @@ import { parseMessageText } from "../message-input";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
 import { ADMIN_PAYOUTS_REQUIRED, payoutsRefused } from "../payouts-refusal";
 import { payoutsSchemaMissing } from "../payout-schema";
+import { closeProCheckouts } from "../pro-billing";
 import { ADMIN_EVENT_SELECT, ADMIN_ORGANISER_SELECT, adminEventSelect, toAdminEvent, toAdminOrganiser } from "../records";
 import type { Handler } from "../route";
 import { orBeforeTicketHolds } from "../ticket-holds";
@@ -229,6 +230,8 @@ export const adminSuspendOrganiser: Handler<{ organiserId: string }> = async (re
   }
   // Their published events are down: their cached pages must not keep showing them.
   if (row.events_unpublished > 0) deps.revalidateEventPages();
+  // They can't start paying for Pro now. A subscription they have is left as it is.
+  deps.defer(() => closeProCheckouts(deps, organiserId));
   const result: SuspendOrganiserResult = {
     organiser: (await findAdminOrganiser(deps.db, organiserId))!,
     eventsUnpublished: row.events_unpublished,

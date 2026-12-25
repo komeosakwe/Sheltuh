@@ -222,6 +222,21 @@ describe("EventAnalytics — report", () => {
     expect(screen.queryByText(/Door check-ins/)).toBeNull();
   });
 
+  it.each([
+    ["ended, few scanned", 2, "2026-10-23T12:00:00.000Z", true],
+    ["ended, enough scanned", 129, "2026-10-23T12:00:00.000Z", false],
+    ["not ended yet", 2, "2027-10-23T12:00:00.000Z", false],
+  ])("attendance, %s: whether it says it isn't the turnout", async (_, checkedIn, endsAt, shown) => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-24T00:00:00.000Z"));
+    const report = eventReport({ attendance: { checkedIn, ticketsSold: 240, byTicketType: [] } });
+    api.getEventAnalytics.mockResolvedValue({ ...report, event: { ...report.event, endsAt } });
+    renderEvent();
+    const panel = await screen.findByRole("region", { name: "At the door" });
+    const line = within(panel).queryByText("Most tickets weren’t scanned, so this may not be the turnout.");
+    if (shown) expect(line).toBeInTheDocument();
+    else expect(line).toBeNull();
+  });
+
   it("attendance null (nothing sold yet): says so, no numbers", async () => {
     api.getEventAnalytics.mockResolvedValue(eventReport({ attendance: null }));
     renderEvent();

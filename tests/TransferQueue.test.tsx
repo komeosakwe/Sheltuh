@@ -110,7 +110,7 @@ describe("TransferQueue", () => {
 
     await screen.findByText("Owed to organisers", { selector: "dt" });
     expect(stat("Owed to organisers")).toHaveTextContent(
-      /^Owed to organisersA\$1234\.50Last run .*: 3 sent, 1 retrying, 1 failed \(5 picked up\)$/,
+      /^Owed to organisersA\$1,234\.50Last run .*: 3 sent, 1 retrying, 1 failed \(5 picked up\)$/,
     );
     expect(stat("Failed")).toHaveTextContent(/^Failed1Retry or cancel them below$/);
     expect(stat("Held")).toHaveTextContent(/^Held2Release or cancel them below$/);
@@ -205,7 +205,7 @@ describe("TransferQueue", () => {
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel transfer" }));
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Order #7C1F2E0A: Neon Static" })).toBeNull());
     expect(adminTransferAction).toHaveBeenCalledWith("11", "cancel", expect.any(Function));
-    expect(stat("Owed to organisers")).toHaveTextContent(/^Owed to organisersA\$1189Last run/);
+    expect(stat("Owed to organisers")).toHaveTextContent(/^Owed to organisersA\$1,189Last run/);
     expect(screen.getByRole("button", { name: "Cancelled · 4" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("It’s moved out of this list.");
     await waitFor(() => expect(screen.getByRole("heading", { name: "Order #8D2A3B1C: Late Bloom" })).toHaveFocus());

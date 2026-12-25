@@ -1563,6 +1563,9 @@ behaviours aren't covered by the automated tests):
      sheet, and a payment intent still payable at the pay deadline is
      cancelled). Web checkouts' own payment intents also send these
      events; the webhook ignores them.
+   - Only when Pro goes on sale (`DEPLOYMENT.md`, "Selling Pro"):
+     `customer.subscription.created`, `customer.subscription.updated` and
+     `customer.subscription.deleted` too.
    - Its signing secret (`whsec_…`) → `STRIPE_WEBHOOK_SECRET`
    - A second endpoint for hosts' accounts: the same URL, listening to
      **Connected accounts** (not "Your account"), event `account.updated`

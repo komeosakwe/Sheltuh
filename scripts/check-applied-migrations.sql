@@ -406,6 +406,11 @@ select version, file, coalesce(applied, false) as applied
       and to_regclass('private.checkout_attempts_order_idx') is not null
       and exists (select 1 from fn where proname = 'create_promo_code')
       and exists (select 1 from fn where proname = 'confirm_free_order' and prosrc like '%promo_code_used_up%')),
+    ('20261229000000', 'host_plans',
+      to_regclass('private.host_plans') is not null
+      and to_regclass('private.host_plan_comps') is not null
+      and exists (select 1 from fn where proname = 'grant_host_plan_comp')
+      and exists (select 1 from fn where proname = 'end_host_plan_comp')),
     ('20261230000000', 'ga_ticket_holds',
       to_regclass('private.ticket_holds') is not null
       and exists (select 1 from fn where proname = 'create_ga_order')

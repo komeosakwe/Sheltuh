@@ -29,7 +29,11 @@ vi.mock("@/lib/auth/useOrganiser", () => ({
 let frame: DetectedCode[] = [];
 const detect = vi.fn(async () => frame);
 const loadQrDetector = vi.fn();
-vi.mock("@/lib/check-in/detector", () => ({ loadQrDetector: () => loadQrDetector() }));
+const dropQrDetector = vi.fn();
+vi.mock("@/lib/check-in/detector", () => ({
+  loadQrDetector: () => loadQrDetector(),
+  dropQrDetector: (...a: unknown[]) => dropQrDetector(...a),
+}));
 
 /** A 640×480 frame; the slot has no layout in jsdom, so the reticle is 336px square in the middle. */
 const CENTRE = { x: 270, y: 190, width: 100, height: 100 };
@@ -37,18 +41,40 @@ const CORNER = { x: 0, y: 0, width: 80, height: 80 };
 const qr = (rawValue: string, boundingBox = CENTRE): DetectedCode[] => [{ rawValue, boundingBox }];
 
 interface FakeTrack {
+  readyState: MediaStreamTrackState;
+  muted: boolean;
   stop: ReturnType<typeof vi.fn>;
   getCapabilities: () => object;
   applyConstraints: ReturnType<typeof vi.fn>;
+  addEventListener: EventTarget["addEventListener"];
+  removeEventListener: EventTarget["removeEventListener"];
+  /** The phone gives the camera back. */
+  unmute: () => void;
 }
 let track: FakeTrack;
 let getUserMedia: ReturnType<typeof vi.fn>;
 let wakeLockSentinel: { released: boolean; release: ReturnType<typeof vi.fn> };
 let visibility: DocumentVisibilityState = "visible";
 let uuid = 0;
+/** The fake video: whether it has a picture, is paused, and its clock (null: it moves with the test's). */
+let video: { readyState: number; paused: boolean; clock: number | null };
 
 function fakeStream(capabilities: object = {}) {
-  track = { stop: vi.fn(), getCapabilities: () => capabilities, applyConstraints: vi.fn(async () => undefined) };
+  const events = new EventTarget();
+  const made: FakeTrack = {
+    readyState: "live",
+    muted: false,
+    stop: vi.fn(),
+    getCapabilities: () => capabilities,
+    applyConstraints: vi.fn(async () => undefined),
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    unmute: () => {
+      made.muted = false;
+      events.dispatchEvent(new Event("unmute"));
+    },
+  };
+  track = made;
   return { getTracks: () => [track], getVideoTracks: () => [track] };
 }
 
@@ -64,10 +90,11 @@ beforeAll(() => {
       sources.set(this, value);
     },
   });
-  Object.defineProperty(HTMLMediaElement.prototype, "readyState", { configurable: true, get: () => 4 });
+  Object.defineProperty(HTMLMediaElement.prototype, "readyState", { configurable: true, get: () => video.readyState });
+  Object.defineProperty(HTMLMediaElement.prototype, "paused", { configurable: true, get: () => video.paused });
+  Object.defineProperty(HTMLMediaElement.prototype, "currentTime", { configurable: true, get: () => video.clock ?? Date.now() / 1000 });
   Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", { configurable: true, get: () => 640 });
   Object.defineProperty(HTMLVideoElement.prototype, "videoHeight", { configurable: true, get: () => 480 });
-  HTMLMediaElement.prototype.play = () => Promise.resolve();
 });
 
 beforeEach(() => {
@@ -76,7 +103,10 @@ beforeEach(() => {
   api.getCheckInSummary.mockResolvedValue(summary());
   stubBrowser();
   frame = [];
-  detect.mockClear();
+  video = { readyState: 4, paused: false, clock: null };
+  HTMLMediaElement.prototype.play = () => Promise.resolve();
+  detect.mockReset().mockImplementation(async () => frame);
+  dropQrDetector.mockReset();
   loadQrDetector.mockReset().mockResolvedValue({ kind: "wasm", detect });
   getUserMedia = vi.fn(async () => fakeStream());
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
@@ -261,6 +291,8 @@ describe("camera problems", () => {
     expect(screen.getByTestId("status-announcer")).toHaveTextContent(
       "The scanner couldn’t load. Check your connection and try again, or type codes below.",
     );
+    // Try again gets a new reader, not the broken one.
+    expect(dropQrDetector).toHaveBeenCalledTimes(1);
   });
 
   it("unsupported browser (no camera API): explains, never offers Start", async () => {
@@ -276,6 +308,341 @@ describe("camera problems", () => {
     await renderPage();
     expect(within(slot()).getByRole("heading", { name: "The camera needs a secure connection" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start camera" })).toBeNull();
+  });
+});
+
+/**
+ * The scanner must never look live when it can't scan. Each case once left
+ * "Stop camera" showing over a camera that would never scan again.
+ */
+describe("a scanner that silently stops", () => {
+  const never = () => new Promise<never>(() => {});
+  const looksLive = () => screen.queryByRole("button", { name: "Stop camera" }) !== null;
+  const stopped = () => within(slot()).queryByRole("heading", { name: "The scanner stopped" });
+  const STOPPED = "The scanner stopped. Tickets aren’t being scanned. Resume the camera, or type codes below. If it stops again, reload this page.";
+
+  /** Time going by in steps, so every state on the way is rendered (one long act would batch them). */
+  async function pass(ms: number) {
+    for (let left = ms; left > 0; left -= 500) await advance(Math.min(left, 500));
+  }
+
+  /** Stops the running camera's picture one way. */
+  const STOPS: [string, () => void][] = [
+    ["its track ends", () => void (track.readyState = "ended")],
+    ["the video is paused", () => void (video.paused = true)],
+    ["the picture freezes", () => void (video.clock = 1)],
+    ["the picture goes", () => void (video.readyState = 0)],
+  ];
+
+  it.each(STOPS)("%s: restarts itself once, says so, and scans again", async (_, stop) => {
+    api.checkInTicket.mockResolvedValue(admitted);
+    await renderPage();
+    await startCamera();
+    await pass(5000);
+    const first = track;
+    stop();
+    getUserMedia.mockImplementation(async () => {
+      video = { readyState: 4, paused: false, clock: null };
+      return fakeStream();
+    });
+    await pass(10_000);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(first.stop).toHaveBeenCalled();
+    expect(screen.getByTestId("status-announcer")).toHaveTextContent("Camera on. Hold the ticket’s QR code inside the frame.");
+    expect(screen.getByRole("button", { name: "Stop camera" })).toHaveFocus();
+    await show(qr("SH1:7KQM-2HXD"));
+    expect(resultOf()).toBe("admit");
+  });
+
+  it.each(STOPS)("%s and the restart doesn't help: a problem state, announced and focused, and Resume camera starts it", async (_, stop) => {
+    await renderPage();
+    await startCamera();
+    await pass(5000);
+    stop();
+    getUserMedia.mockImplementation(async () => {
+      const stream = fakeStream();
+      video = { readyState: 4, paused: false, clock: null };
+      setTimeout(stop, 1500);
+      return stream;
+    });
+    await pass(25_000);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(looksLive()).toBe(false);
+    expect(stopped()).toHaveFocus();
+    expect(screen.getByTestId("status-announcer")).toHaveTextContent(STOPPED);
+    expect(track.stop).toHaveBeenCalled();
+    video = { readyState: 4, paused: false, clock: null };
+    getUserMedia.mockImplementation(async () => fakeStream());
+    fireEvent.click(within(slot()).getByRole("button", { name: "Resume camera" }));
+    await advance(1000);
+    expect(looksLive()).toBe(true);
+  });
+
+  it("the browser won't restart the camera without a tap: offers the tap, not the blocked-camera steps", async () => {
+    await renderPage();
+    await startCamera();
+    getUserMedia.mockRejectedValue(new DOMException("x", "NotAllowedError"));
+    track.readyState = "ended";
+    await pass(1100);
+    expect(stopped()).toBeInTheDocument();
+    expect(within(slot()).getByRole("button", { name: "Resume camera" })).toBeInTheDocument();
+  });
+
+  it("a decode that never finishes: restarts with a new reader, and scans again", async () => {
+    api.checkInTicket.mockResolvedValue(admitted);
+    detect.mockImplementationOnce(never);
+    await renderPage();
+    await startCamera();
+    await pass(17_000);
+    expect(dropQrDetector).toHaveBeenCalledTimes(1);
+    expect(loadQrDetector).toHaveBeenCalledTimes(2);
+    await show(qr("SH1:7KQM-2HXD"));
+    expect(resultOf()).toBe("admit");
+  });
+
+  it("every decode never finishes: ends in the problem state", async () => {
+    detect.mockImplementation(never);
+    await renderPage();
+    await startCamera();
+    await pass(35_000);
+    expect(looksLive()).toBe(false);
+    expect(stopped()).toBeInTheDocument();
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+  });
+
+  it("a late answer from a reader that was given up on admits no one and sends nothing", async () => {
+    const late = deferred<DetectedCode[]>();
+    detect.mockImplementationOnce(() => late.promise);
+    await renderPage();
+    await startCamera();
+    await pass(17_000);
+    late.resolve(qr("SH1:7KQM-2HXD"));
+    await advance(1000);
+    expect(api.checkInTicket).not.toHaveBeenCalled();
+    expect(resultOf()).toBeNull();
+  });
+
+  it("hours apart, each stall gets its own restart", async () => {
+    await renderPage();
+    await startCamera();
+    for (let i = 2; i <= 4; i += 1) {
+      await pass(200_000);
+      track.readyState = "ended";
+      await pass(1100);
+      expect(getUserMedia).toHaveBeenCalledTimes(i);
+      expect(looksLive()).toBe(true);
+    }
+  });
+
+  it("the camera never answers: says it didn't start, and a late camera is turned off", async () => {
+    const late = deferred<ReturnType<typeof fakeStream>>();
+    getUserMedia.mockReturnValue(late.promise);
+    await renderPage();
+    await startCamera();
+    await pass(29_000);
+    expect(within(slot()).getByRole("button", { name: "Starting…" })).toBeInTheDocument();
+    await pass(2000);
+    expect(within(slot()).getByRole("heading", { name: "The camera didn’t start" })).toHaveFocus();
+    expect(within(slot()).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    late.resolve(fakeStream());
+    await advance();
+    expect(track.stop).toHaveBeenCalled();
+  });
+
+  it("play() never settling doesn't leave it starting for ever", async () => {
+    HTMLMediaElement.prototype.play = never;
+    await renderPage();
+    await startCamera();
+    await pass(6000);
+    expect(looksLive()).toBe(true);
+  });
+
+  describe("interrupted by the phone (a call, another app)", () => {
+    async function interrupt() {
+      await renderPage();
+      await startCamera();
+      await pass(5000);
+      track.muted = true;
+      await pass(10_000);
+    }
+
+    it("says it stopped without asking for the camera again, then goes on when the phone gives it back", async () => {
+      api.checkInTicket.mockResolvedValue(admitted);
+      await interrupt();
+      expect(looksLive()).toBe(false);
+      expect(stopped()).toHaveFocus();
+      expect(screen.getByTestId("status-announcer")).toHaveTextContent(STOPPED);
+      await show(qr("SH1:7KQM-2HXD"));
+      expect(api.checkInTicket).not.toHaveBeenCalled();
+      await pass(60_000);
+      act(() => track.unmute());
+      await advance(1000);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(looksLive()).toBe(true);
+      expect(screen.getByTestId("status-announcer")).toHaveTextContent("Camera on.");
+      await show(qr("SH1:7KQM-2HXD"));
+      expect(resultOf()).toBe("admit");
+      expect(api.checkInTicket).toHaveBeenCalledTimes(1);
+      // Watched again too.
+      track.muted = true;
+      await pass(20_000);
+      expect(looksLive()).toBe(false);
+    });
+
+    it("Resume camera starts a new one, and the old one coming back changes nothing", async () => {
+      await interrupt();
+      const old = track;
+      fireEvent.click(within(slot()).getByRole("button", { name: "Resume camera" }));
+      await advance(1000);
+      expect(old.stop).toHaveBeenCalled();
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByRole("button", { name: "Stop camera" }));
+      await advance();
+      act(() => old.unmute());
+      await advance(1000);
+      expect(looksLive()).toBe(false);
+    });
+
+    it("the page is left meanwhile: the camera is let go", async () => {
+      await interrupt();
+      visibility = "hidden";
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      expect(track.stop).toHaveBeenCalled();
+      act(() => track.unmute());
+      await advance(1000);
+      expect(looksLive()).toBe(false);
+    });
+  });
+
+  it("a restart puts the torch back on", async () => {
+    getUserMedia.mockImplementation(async () => fakeStream({ torch: true }));
+    await renderPage();
+    await startCamera();
+    fireEvent.click(screen.getByRole("button", { name: "Torch" }));
+    await advance();
+    track.readyState = "ended";
+    await pass(3000);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(track.applyConstraints).toHaveBeenCalledWith({ advanced: [{ torch: true }] });
+    expect(screen.getByRole("button", { name: "Torch" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  describe("false alarms", () => {
+    async function staysLive(ms: number) {
+      await pass(ms);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(looksLive()).toBe(true);
+    }
+
+    it("a slow reader (12 seconds a decode) still scans, and is never restarted", async () => {
+      api.checkInTicket.mockResolvedValue(admitted);
+      detect.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(frame), 12_000)));
+      await renderPage();
+      await startCamera();
+      await staysLive(60_000);
+      frame = qr("SH1:7KQM-2HXD");
+      await staysLive(25_000);
+      expect(api.checkInTicket).toHaveBeenCalled();
+    });
+
+    it("a phone the reader blocks for longer than any limit isn't mistaken for a stopped one", async () => {
+      detect.mockImplementation(async () => {
+        // The page can't run anything meanwhile: the clock jumps, no check runs.
+        vi.setSystemTime(Date.now() + 20_000);
+        return frame;
+      });
+      await renderPage();
+      await startCamera();
+      await staysLive(30_000);
+    });
+
+    it("a camera slow to show its first picture, or muted for a few seconds", async () => {
+      video.readyState = 0;
+      await renderPage();
+      await startCamera();
+      await staysLive(6000);
+      video.readyState = 4;
+      await staysLive(5000);
+      track.muted = true;
+      await staysLive(6000);
+      track.muted = false;
+      await staysLive(20_000);
+    });
+
+    it("a browser whose video clock never moves", async () => {
+      video.clock = 0;
+      await renderPage();
+      await startCamera();
+      await staysLive(60_000);
+    });
+
+    it("no new frames while the picture is scrolled away or under a result, then a stall once it's back", async () => {
+      api.checkInTicket.mockRejectedValue(new ApiError(0, "x"));
+      await renderPage();
+      await startCamera();
+      await show(qr("SH1:7KQM-2HXD"));
+      expect(resultOf()).toBe("hold");
+      video.clock = 1;
+      await pass(60_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      fireEvent.click(within(slot()).getByRole("button", { name: "Scan another" }));
+      const away = vi.spyOn(slot(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, -600, 300, 300));
+      await pass(60_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      away.mockRestore();
+      await pass(10_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("where the browser reports each frame", () => {
+    let onFrame: (() => void) | null = null;
+    beforeEach(() => {
+      onFrame = null;
+      Object.defineProperty(HTMLVideoElement.prototype, "requestVideoFrameCallback", {
+        configurable: true,
+        value: (callback: () => void) => {
+          onFrame = callback;
+          return 1;
+        },
+      });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(HTMLVideoElement.prototype, "requestVideoFrameCallback");
+    });
+    /** `seconds` of a camera giving one frame a second. */
+    async function frames(seconds: number) {
+      for (let i = 0; i < seconds; i += 1) {
+        onFrame?.();
+        await advance(1000);
+      }
+    }
+
+    it("frozen though the video's clock runs on (Safari's does): restarts", async () => {
+      await renderPage();
+      await startCamera();
+      await frames(30);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      await pass(10_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+    });
+
+    it("a browser that reports a frame or two, then no more, while the picture still moves: goes by the clock", async () => {
+      await renderPage();
+      await startCamera();
+      await frames(2);
+      await pass(60_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(looksLive()).toBe(true);
+    });
+
+    it("a browser that has the callback but never calls it: goes by the clock instead", async () => {
+      await renderPage();
+      await startCamera();
+      await pass(60_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(looksLive()).toBe(true);
+    });
   });
 });
 
