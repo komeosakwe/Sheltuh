@@ -66,7 +66,7 @@ describe("heart placements", () => {
     expect(link.compareDocumentPosition(heart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Over the photo's corner: its 32px mark 8px in at every width (a 48px target, and 40px from 1024px with a fine
     // pointer: brand-supplement.md §1.4).
-    expect(heart).toHaveClass("absolute", "top-0", "right-0", "lg-fine:top-1", "lg-fine:right-1");
+    expect(heart).toHaveClass("absolute", "top-2", "right-2", "lg-fine:top-3", "lg-fine:right-3");
     expect(container.firstElementChild).toHaveClass("relative");
   });
 

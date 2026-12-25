@@ -162,26 +162,24 @@ for (const vp of VIEWPORTS) {
       expect(all.length).toBeGreaterThan(3);
       expect(new Set(all).size).toBe(all.length);
 
-      // The grid: its columns, each card at its width, and every card's foot (who's going, the price) on one line.
+      // The grid: its columns, each card at its width, and every card's foot: who's going, then the price, each the card's width.
       const grid = page.getByRole("list", { name: "All events", exact: true });
       const columns = await grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").map(parseFloat));
       expect(columns).toHaveLength(vp.columns);
       for (const width of columns) expect(width).toBeCloseTo(vp.card, 0);
-      // A row, and laid out as one: every child shares the first one's line (a wrapped row would pass the first check alone).
       const feet = await grid.locator("[data-card-foot]").evaluateAll((els) =>
         els.map((el) => {
           const boxes = Array.from(el.children)
             .map((child) => child.getBoundingClientRect())
             .filter((box) => box.width > 0 && box.height > 0);
-          const [first] = boxes;
           return {
-            direction: getComputedStyle(el).flexDirection,
-            oneLine: boxes.every((box) => box.top < first.bottom && box.bottom > first.top),
+            stacked: boxes.every((box, i) => i === 0 || box.top >= boxes[i - 1].bottom),
+            fullWidth: boxes.every((box) => Math.abs(box.width - el.getBoundingClientRect().width) < 1),
           };
         }),
       );
       expect(feet.length).toBeGreaterThan(0);
-      for (const foot of feet) expect(foot).toEqual({ direction: "row", oneLine: true });
+      for (const foot of feet) expect(foot).toEqual({ stacked: true, fullWidth: true });
 
       expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
     });

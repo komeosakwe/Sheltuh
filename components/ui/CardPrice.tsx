@@ -25,6 +25,7 @@ export default function CardPrice({
   amountClassName = "font-semibold",
   now,
   variant = "line",
+  fullWidth = false,
 }: {
   event: SheltuhEvent;
   className?: string;
@@ -32,14 +33,16 @@ export default function CardPrice({
   amountClassName?: string;
   now?: Date;
   variant?: "line" | "tag";
+  /** The tag across the card (the event card). */
+  fullWidth?: boolean;
 }) {
   if (variant === "tag") {
     if ((now && hasEnded(event, now)) || isSoldOut(event)) return null;
     const amount = formatCardPriceLabel(event);
     return amount ? (
-      <PriceTag className={className}>{amount}</PriceTag>
+      <PriceTag fullWidth={fullWidth} className={className}>{amount}</PriceTag>
     ) : (
-      <PriceTag tone="neutral" className={className}>
+      <PriceTag tone="neutral" fullWidth={fullWidth} className={className}>
         {NO_TICKETS_LABEL}
       </PriceTag>
     );

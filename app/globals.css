@@ -1359,21 +1359,7 @@ h4 {
 /* The home page's event names in the brand's display face (owner, 19 Dec 2026: "the names of the events on the main
    page in Bootzy"): Bootzy Regular, as entered (never upper-cased by CSS: Round 2 §1.7), a touch larger than the
    card styles they replace, since Bootzy sets small; the banner keeps Figma's sizes (20/24/32px, 953:7388).
-   Only the home's cards (EventCard titleFace="display") and its featured banner; every other page keeps Instrument
-   Sans. Long names wrap (break-words) and clamp at two lines where the Instrument Sans ones did. */
-@utility event-title-display {
-  font-family: var(--face-display);
-  font-weight: var(--display-weight);
-  letter-spacing: var(--display-tracking);
-  font-synthesis-weight: none;
-  text-transform: none;
-  font-size: 1.25rem;
-  line-height: 1.5rem;
-  @media (width >= 48rem) {
-    font-size: 1.375rem;
-    line-height: 1.625rem;
-  }
-}
+   Only the home's featured banner (banner-title-display): the event cards' names are Instrument Sans (card-title). Long names wrap (break-words) and clamp at two lines where the Instrument Sans ones did. */
 @utility banner-title-display {
   font-family: var(--face-display);
   font-weight: var(--display-weight);
@@ -1387,6 +1373,39 @@ h4 {
   }
   @media (width >= 80rem) {
     font-size: 2rem;
+  }
+}
+/* An event card's name (owner, 25 Dec 2026: "3 is best"): Instrument Sans Bold, sized by the card's own width
+   (EventCard's @container), so a big card's name is big wherever it sits. */
+@utility card-title {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-size: 1.25rem;
+  line-height: 1.5rem;
+  @container (width >= 13rem) {
+    font-size: 1.5rem;
+    line-height: 1.75rem;
+  }
+  @container (width >= 19rem) {
+    font-size: 2rem;
+    line-height: 2.25rem;
+  }
+}
+/* The card's date and place (owner, 25 Dec 2026: thin grey 14 was hard to read): black, medium, 13 on a narrow
+   card, then 14 with a little air between letters and words. */
+@utility card-meta {
+  font-family: var(--face-sans);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  @container (width >= 13rem) {
+    font-size: 0.875rem;
+    letter-spacing: 0.01em;
+    word-spacing: 0.06em;
+    line-height: 1.25rem;
   }
 }
 @utility banner-meta {
