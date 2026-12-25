@@ -151,12 +151,11 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
         "Carlton, VIC · The Conservatory",
       ]);
       expect(text.children[1].tagName).toBe("H3");
-      // The title is Heading/H4, at most two lines; the meta lines are Mono/M, secondary, as written (never in capitals).
+      // The title is Heading/H4, at most two lines; the meta lines are black, medium, as written (never in capitals).
       expect(text.children[1]).toHaveClass("heading-h4", "line-clamp-2", "break-words");
-      // Each one line, cut short if it doesn't fit: Mono/S on a narrow card, Mono/M from a 16rem one. Instrument
-      // Sans (mono-* are sans in name only), never font-mono.
+      // Three lines at most, so the whole time and venue show (owner, 25 Dec 2026). Instrument Sans, never font-mono.
       for (const line of [meta(container), where(container)]) {
-        expect(line).toHaveClass("mono-s", "@3xs:mono-m", "truncate", "text-muted");
+        expect(line).toHaveClass("card-meta", "line-clamp-3", "break-words", "text-foreground");
         expect(line?.className).not.toMatch(/uppercase|font-mono/);
       }
       // The foot: who's going (decorative faces, then the count), then the all-inclusive price label (the amount alone).
@@ -209,15 +208,15 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
     expect(whereText(noVenue.container)).toBe("Carlton, VIC");
   });
 
-  // Visual QA (PR 1): each line never wraps, so a narrow card never scrolls the page sideways.
-  it("keeps each meta line to one plain line of text, never wrapped (it's cut short instead)", () => {
+  // Visual QA (PR 1): a long word breaks, so a narrow card never scrolls the page sideways.
+  it("keeps each meta line to plain text, three lines at most", () => {
     const { container } = render(<EventCard event={event} mode="live" />);
     for (const line of [meta(container), where(container) as HTMLElement]) {
       expect(line.children).toHaveLength(0);
-      expect(line).toHaveClass("truncate");
+      expect(line).toHaveClass("line-clamp-3", "break-words");
     }
     expect(meta(container).textContent).toBe("Sun 18 Oct · 7pm");
-    expect(where(container)?.textContent).toBe("Carlton, VIC · The Conservatory");
+    expect(where(container)?.textContent).toBe("Carlton, VIC\u00a0· The Conservatory");
   });
 
   it("names a zone outside Melbourne's with the time (visual QA)", () => {

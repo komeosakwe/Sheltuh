@@ -18,15 +18,15 @@ import { CARD_PHOTO_SIZES } from "@/lib/responsive-image";
 /** The image box: 2:1 at every width (Round 2 §1.5), radius 16 (the rules' card anatomy). */
 const MEDIA = "aspect-[2/1]";
 
-/** A meta line: one line, cut short with an ellipsis when it doesn't fit (the whole line is still the text read). */
-const META = "mono-s truncate text-muted @3xs:mono-m";
+/** A meta line: black and medium, three lines at most, so the whole time and venue show on a phone card (owner, 25 Dec 2026: the grey line, cut short, was hard to read). */
+const META = "card-meta line-clamp-3 break-words text-balance text-foreground";
 
 /**
  * The card's two meta lines (Round 2 §1.5), as written in Instrument Sans (owner decision, 13 Nov
- * 2026; mono-* are Instrument Sans with tabular figures): when (cardWhenParts: "Sat 14 Nov · 5pm",
+ * 2026; card-meta is Instrument Sans with tabular figures): when (cardWhenParts: "Sat 14 Nov · 5pm",
  * kept by the owner's amendment) and where (cardWhereLabel: "Northcote, VIC · Northcote Theatre").
- * Mono/S on a narrow card and Mono/M from a 16rem card (the 264px cards at 1280–1439px and the 272px
- * cream cards on /community included), so a narrow card never scrolls sideways.
+ * 13 on a narrow card and 14 from a 16rem card (the 264px cards at 1280–1439px and the 272px cream
+ * cards on /community included); a long word breaks, so a narrow card never scrolls sideways.
  */
 function MetaLines({ when, where }: { when: string[]; where: string }) {
   // One block, the two lines touching (the owner's spacing fix, 21 Dec 2026).
@@ -37,7 +37,8 @@ function MetaLines({ when, where }: { when: string[]; where: string }) {
       </p>
       {where && (
         <p data-card-where="" className={META}>
-          {where}
+          {/* The dot stays with the place, so a second line never starts with it. */}
+          {where.replaceAll(" · ", "\u00a0· ")}
         </p>
       )}
     </div>
