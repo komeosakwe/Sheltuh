@@ -6,6 +6,8 @@ export interface DataColumn {
   key: string;
   label: string;
   numeric?: boolean;
+  /** Shown in the table's header in place of the label (a link, two lines). Phones show the label. */
+  header?: ReactNode;
 }
 
 export interface DataRow {
@@ -93,7 +95,7 @@ export default function DataTable({
                   scope="col"
                   className={`eyebrow pr-4 pb-3 align-bottom text-muted last:pr-0 ${column.numeric ? "text-right" : "text-left"}`}
                 >
-                  {column.label}
+                  {column.header ?? column.label}
                 </th>
               ))}
             </tr>

@@ -142,6 +142,8 @@ describe("organiser nav places", () => {
     expect(organiserSectionFor("/dashboard/events/evt-1/qr/sign")).toBe("events");
     expect(organiserSectionFor("/dashboard/payouts")).toBe("payouts");
     expect(organiserSectionFor("/dashboard/profile")).toBe("profile");
+    expect(organiserSectionFor("/dashboard/pro")).toBe("profile");
+    expect(organiserSectionFor("/dashboard/promo")).toBe("events");
     expect(organiserSectionFor("/dashboard/analytics")).toBe("analytics");
     expect(organiserSectionFor("/dashboard/attendees")).toBe("attendees");
     expect(organiserSectionFor("/dashboard/events/x/analytics")).toBe("analytics");

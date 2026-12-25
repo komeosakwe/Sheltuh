@@ -148,7 +148,8 @@ describe("You’re in.", () => {
     expect(Date.now() - from).toBeGreaterThan(YOURE_IN_MS - 700);
     // The same dialog all along: focus never left it.
     expect(screen.getByRole("dialog", SHARE)).toBe(dialog);
-    expect(within(dialog).getByRole("heading", SHARE)).toHaveFocus();
+    // A timer brought it, so on a slow machine the words can be there a moment before the effect that moves focus has run.
+    await waitFor(() => expect(within(dialog).getByRole("heading", SHARE)).toHaveFocus());
   });
 
   it.each([

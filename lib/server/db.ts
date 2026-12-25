@@ -128,7 +128,7 @@ export const CANCEL_GRACE_SECONDS = 5;
 
 /**
  * At most `max` of the given tasks run at once; the rest wait their turn, in order.
- * Exported for its test.
+ * Also how one report keeps from taking every connection (handlers/insights.ts).
  */
 export function concurrencyLimit(max: number) {
   let active = 0;

@@ -21,6 +21,7 @@ export const ORGANISER_FIELD_LABELS: Record<OrganiserLogField, string> = {
   cover: "Cover photo",
   profileTags: "Profile categories",
   customTags: "Own words",
+  proAccess: "Free Pro access",
   status: "Status",
 };
 
@@ -34,6 +35,7 @@ export const ORGANISER_FIELD_ORDER: readonly OrganiserLogField[] = [
   "cover",
   "profileTags",
   "customTags",
+  "proAccess",
   "status",
 ];
 
@@ -77,6 +79,13 @@ export function formatLoggedCustomTags(value: string): string {
     .join(", ");
 }
 
+/** A logged last day ("2027-03-31") as "Until 31 March 2027"; anything unexpected as stored. */
+function formatLoggedLastDay(value: string): string {
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null;
+  if (!at || Number.isNaN(at.getTime())) return value;
+  return `Until ${at.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`;
+}
+
 /**
  * The words for a logged value that has no text of its own, or null when it
  * has some: profile chips not chosen yet (null: their profile shows their
@@ -108,7 +117,8 @@ const STATUS_LABELS: Record<string, string> = {
  * "rejected" reads "Suspended"), a video as its link ("YouTube: https://…"),
  * a logo or cover as when it was uploaded ("Uploaded Fri 25 Sep, 8:05 pm"),
  * profile chips from the list as their labels ("Live music, Art"), own words
- * in quotes ("“Late night”, “Queer joy”"), anything else as stored.
+ * in quotes ("“Late night”, “Queer joy”"), free Pro access as its last day,
+ * anything else as stored.
  */
 export function formatOrganiserFieldValue(
   field: OrganiserLogField,
@@ -123,6 +133,7 @@ export function formatOrganiserFieldValue(
   if (field === "logo" || field === "cover") return formatLoggedLogo(value);
   if (field === "profileTags") return formatLoggedProfileTags(value);
   if (field === "customTags") return formatLoggedCustomTags(value);
+  if (field === "proAccess") return formatLoggedLastDay(value);
   if (!isSocialHandleField(field)) return value;
   const prefix = SOCIAL_HANDLE_FIELDS.find((f) => f.field === field)?.prefix ?? "";
   return `${prefix}${value}`;

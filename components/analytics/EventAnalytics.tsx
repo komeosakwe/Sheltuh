@@ -14,7 +14,7 @@ import {
   getEventAnalytics,
 } from "@/lib/api/analytics";
 import type { GetToken } from "@/lib/api/client";
-import type { EventAnalytics as Report } from "@/lib/api/types";
+import type { AnalyticsEventSummary, EventAnalytics as Report } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { eventZone, formatAudExact, formatEventDateShort } from "@/lib/format";
 import AnalyticsGate, { NotApprovedOrganiser } from "./AnalyticsGate";
@@ -34,6 +34,7 @@ import TrackingLinkStatsTable from "./TrackingLinkStatsTable";
 import TrafficSources from "./TrafficSources";
 import { useAnalyticsRange } from "./useAnalyticsRange";
 import Waitlist from "./Waitlist";
+import ProInsights, { ProInsightsJump } from "./pro/ProInsights";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import Strap from "@/components/ui/Strap";
 
@@ -59,7 +60,7 @@ function AdminEventReport({ eventId }: { eventId: string }) {
   return <EventReport eventId={eventId} getToken={getAccessToken} scope="admin" />;
 }
 
-function BackLinks({ eventId, scope }: { eventId: string; scope: AnalyticsScope }) {
+function BackLinks({ eventId, scope, event }: { eventId: string; scope: AnalyticsScope; event?: AnalyticsEventSummary }) {
   if (scope === "admin") {
     return (
       <nav aria-label="Event" className="mb-6 flex flex-wrap gap-x-6">
@@ -80,6 +81,7 @@ function BackLinks({ eventId, scope }: { eventId: string; scope: AnalyticsScope 
       <Link href={`/dashboard/${encodeURIComponent(eventId)}`} className={backLinkClass}>
         Edit event
       </Link>
+      {event && <ProInsightsJump event={event} />}
     </nav>
   );
 }
@@ -145,7 +147,7 @@ function EventReport({
 
   return (
     <>
-      <BackLinks eventId={eventId} scope={scope} />
+      <BackLinks eventId={eventId} scope={scope} event={error ? undefined : event} />
       <header className="mb-10 flex flex-col gap-6 sm:mb-14 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex max-w-3xl flex-col gap-3">
           <Strap label="Event analytics" rule={false} />
@@ -201,6 +203,7 @@ function EventReport({
           <>
             {controls}
             <ReportBody data={data} range={range} busy={loading || stale} admin={admin} />
+            {!admin && <ProInsights event={data.event} getToken={getToken} />}
           </>
         )}
 

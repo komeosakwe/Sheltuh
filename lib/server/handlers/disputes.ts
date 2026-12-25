@@ -4,6 +4,7 @@ import type { Deps } from "../deps";
 import { emailOpsNoticeOnce } from "../ops-notice";
 import { minorUnits, type OpsNotice } from "../ops-alert-email";
 import { orderReference } from "../order-reference";
+import { isHostPlanPayment } from "../pro-billing";
 import { emailWeekdayTime } from "../ticket-email";
 
 /**
@@ -15,7 +16,8 @@ import { emailWeekdayTime } from "../ticket-email";
  * work, and nothing is refunded or taken from the organiser.
  * A payment no order has on record may be one that was never settled
  * (`payment_disputed`, ./orders.ts), which nothing settles by itself even if
- * it's won: the email says to look for it.
+ * it's won: the email says to look for it. A host's payment for Pro has no
+ * order either, and its email says so instead.
  */
 
 export type DisputeEventType = "charge.dispute.created" | "charge.dispute.closed";
@@ -35,9 +37,12 @@ const wasWon = (event: Stripe.Event, dispute: Stripe.Dispute) =>
 /** How long an event that was emailed is remembered (as long as the counters are kept): a repeat within it sends nothing more. */
 const REMEMBER = "1 day";
 
+const disputedPayment = (dispute: Stripe.Dispute) =>
+  typeof dispute.payment_intent === "string" ? dispute.payment_intent : dispute.payment_intent?.id;
+
 /** The dispute's order, by its payment. */
 async function disputedOrder(deps: Deps, dispute: Stripe.Dispute): Promise<{ id: string; status: string } | undefined> {
-  const paymentIntentId = typeof dispute.payment_intent === "string" ? dispute.payment_intent : dispute.payment_intent?.id;
+  const paymentIntentId = disputedPayment(dispute);
   if (!paymentIntentId) return undefined;
   const [order] = await deps.db.query<{ id: string; status: string }>(
     `select id, status::text as status from public.orders where stripe_payment_intent_id = $1`,
@@ -52,7 +57,7 @@ async function disputedOrder(deps: Deps, dispute: Stripe.Dispute): Promise<{ id:
  * Without 20261226000000_payment_disputes.sql only the email is sent.
  */
 async function recordDispute(deps: Deps, event: Stripe.Event, dispute: Stripe.Dispute, order: { id: string; status: string }) {
-  const paymentIntentId = typeof dispute.payment_intent === "string" ? dispute.payment_intent : dispute.payment_intent?.id;
+  const paymentIntentId = disputedPayment(dispute);
   const details = {
     disputeStatus: shortCode(dispute.status),
     disputeReason: shortCode(dispute.reason),
@@ -121,6 +126,28 @@ function disputeNotice(event: Stripe.Event, dispute: Stripe.Dispute, order: { id
   };
 }
 
+/** The same for a host's payment for Pro: no order, buyer or tickets are involved. */
+function planDisputeNotice(event: Stripe.Event, dispute: Stripe.Dispute): OpsNotice {
+  const { facts, title, ...notice } = disputeNotice(event, dispute, undefined);
+  const closed = event.type === "charge.dispute.closed";
+  return {
+    ...notice,
+    title: closed ? title : "A host's Pro payment was disputed",
+    facts: ["Payment: a host's Pro subscription, not a ticket order", ...facts.slice(1)],
+    lead: closed
+      ? wasWon(event, dispute)
+        ? "The host's payment for Pro stands."
+        : "The host keeps the disputed payment for Pro, and Stripe's dispute fee is ours."
+      : "A host asked their bank to reverse a payment for Pro. It has to be answered in Stripe by the date below, or it's lost.",
+    todo: closed
+      ? ["In Stripe (Customers), check whether the host's subscription should carry on."]
+      : [
+          "Answer it in Stripe (Payments, Disputes). If the host meant to cancel, accept it and cancel their subscription there.",
+          "Don't refund the payment as well: Stripe has usually taken the money back already.",
+        ],
+  };
+}
+
 /**
  * `charge.dispute.created` / `.closed`: emailed to the admins once each. A
  * dispute has a deadline, so a failed email is thrown: the webhook answers
@@ -131,7 +158,9 @@ export async function handleDispute(deps: Deps, event: Stripe.Event): Promise<vo
   const dispute = event.data.object as Stripe.Dispute;
   const order = await disputedOrder(deps, dispute);
   if (order) await recordDispute(deps, event, dispute, order);
-  const notice = disputeNotice(event, dispute, order);
-  console.error(`${notice.title}: order ${order ? orderReference(order.id) : "unknown"}.`);
+  const paymentIntentId = disputedPayment(dispute);
+  const forPlan = !order && paymentIntentId !== undefined && (await isHostPlanPayment(deps, paymentIntentId));
+  const notice = forPlan ? planDisputeNotice(event, dispute) : disputeNotice(event, dispute, order);
+  console.error(`${notice.title}: ${forPlan ? "a Pro subscription" : `order ${order ? orderReference(order.id) : "unknown"}`}.`);
   await emailOpsNoticeOnce(deps, `dispute:${event.id}`.slice(0, 50), REMEMBER, notice, "payment-dispute");
 }
