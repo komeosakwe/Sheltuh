@@ -108,6 +108,7 @@ async function signedInOrganiser(page: Page, event = eventRecord()): Promise<See
           description: "Warehouse nights.",
           categories: ["live-music"],
           status: "approved",
+          logoUrl: "/api/organisers/org-1/logo?v=1",
           createdAt: new Date(now - 200 * DAY).toISOString(),
           updatedAt: new Date(now - 2 * DAY).toISOString(),
           payoutsEnabled: true,

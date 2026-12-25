@@ -17,6 +17,8 @@ const adminListOrganisers = vi.fn();
 const adminApproveOrganiser = vi.fn();
 const adminRejectOrganiser = vi.fn();
 const adminSuspendOrganiser = vi.fn();
+const adminAddOrganiserLogo = vi.fn();
+const adminEmailForPicture = vi.fn();
 const adminRemoveOrganiserLogo = vi.fn();
 const adminRemoveOrganiserCover = vi.fn();
 const adminRemoveOrganiserTags = vi.fn();
@@ -28,6 +30,8 @@ vi.mock("@/lib/api/admin", () => ({
   adminRejectOrganiser: (...args: unknown[]) => adminRejectOrganiser(...args),
   adminSuspendOrganiser: (...args: unknown[]) => adminSuspendOrganiser(...args),
   adminRemoveFeaturedVideo: vi.fn(),
+  adminAddOrganiserLogo: (...args: unknown[]) => adminAddOrganiserLogo(...args),
+  adminEmailForPicture: (...args: unknown[]) => adminEmailForPicture(...args),
   adminRemoveOrganiserLogo: (...args: unknown[]) => adminRemoveOrganiserLogo(...args),
   adminRemoveOrganiserCover: (...args: unknown[]) => adminRemoveOrganiserCover(...args),
   adminRemoveOrganiserTags: (...args: unknown[]) => adminRemoveOrganiserTags(...args),
@@ -37,6 +41,11 @@ const fetchOrganiserCover = vi.fn();
 vi.mock("@/lib/api/organisers", () => ({
   fetchOrganiserLogo: (...args: unknown[]) => fetchOrganiserLogo(...args),
   fetchOrganiserCover: (...args: unknown[]) => fetchOrganiserCover(...args),
+}));
+
+vi.mock("@/lib/image", async (original) => ({
+  ...(await original<typeof import("@/lib/image")>()),
+  prepareEventImage: async (file: File) => file,
 }));
 
 // jsdom has no modal dialogs: give <dialog> what a browser would.
@@ -57,6 +66,8 @@ beforeEach(() => {
   adminApproveOrganiser.mockReset();
   adminRejectOrganiser.mockReset();
   adminSuspendOrganiser.mockReset();
+  adminAddOrganiserLogo.mockReset();
+  adminEmailForPicture.mockReset();
   adminRemoveOrganiserLogo.mockReset();
   adminRemoveOrganiserCover.mockReset();
   adminRemoveOrganiserTags.mockReset();
@@ -960,9 +971,9 @@ describe("Admin organisers: logo", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Org a1" })).toHaveFocus());
     const updated = articleOf("Org a1");
     expect(within(updated).queryByRole("button", { name: "Remove logo…" })).toBeNull();
-    // The profile's Logo row is gone (the log below still names the field).
+    // The picture is gone, and the row offers to add one.
     expect(within(updated).queryByRole("img", { name: "Org a1’s logo" })).toBeNull();
-    expect(within(updated.querySelector("dl")!).queryByText("Logo", { selector: "dt" })).toBeNull();
+    expect(updated.querySelector("dl")).toHaveTextContent("No picture yet");
     expect(within(updated).getByText("Edit by the Sheltüh team")).toBeInTheDocument();
   });
 
@@ -981,6 +992,59 @@ describe("Admin organisers: logo", () => {
     fireEvent.click(within(article).getByRole("button", { name: "Remove logo" }));
     expect(await within(article).findByRole("alert")).toHaveTextContent("Couldn’t remove the logo. Try again.");
     expect(within(article).getByRole("img", { name: "Org a1’s logo" })).toBeInTheDocument();
+  });
+});
+
+describe("Admin organisers: adding a picture", () => {
+  const png = () => new File(["png"], "logo.png", { type: "image/png" });
+
+  it("an approved host without one: Add picture sends the file, says so and shows it", async () => {
+    adminAddOrganiserLogo.mockResolvedValue(organiser("a1", { logoUrl: "/api/organisers/a1/logo?v=2" }));
+    listing("approved", [organiser("a1")]);
+    await showApproved();
+    expect(articleOf("Org a1")).toHaveTextContent("No picture yet");
+    const file = png();
+    fireEvent.change(within(articleOf("Org a1")).getByLabelText("Picture for Org a1"), { target: { files: [file] } });
+    await waitFor(() => expect(adminAddOrganiserLogo).toHaveBeenCalledWith("a1", file, expect.any(Function)));
+    await waitFor(() => expect(actionStatus()).toHaveTextContent("Added Org a1’s picture."));
+    expect(await within(articleOf("Org a1")).findByRole("img", { name: "Org a1’s logo" })).toBeInTheDocument();
+    expect(within(articleOf("Org a1")).queryByRole("button", { name: "Add picture" })).toBeNull();
+  });
+
+  it("refuses another kind of file before sending, and shows the API's refusal in place", async () => {
+    listing("approved", [organiser("a1")]);
+    await showApproved();
+    const input = within(articleOf("Org a1")).getByLabelText("Picture for Org a1");
+    fireEvent.change(input, { target: { files: [new File(["x"], "a.pdf", { type: "application/pdf" })] } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose a JPEG, PNG or WebP image.");
+    expect(adminAddOrganiserLogo).not.toHaveBeenCalled();
+    adminAddOrganiserLogo.mockRejectedValue(new ApiError(409, "They already have a picture. Remove it first to change it."));
+    fireEvent.change(input, { target: { files: [png()] } });
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("They already have a picture."));
+    expect(within(articleOf("Org a1")).getByRole("button", { name: "Add picture" })).toBeEnabled();
+  });
+
+  it("Email them to add one: sent once, said so; a failure is shown and can be tried again", async () => {
+    adminEmailForPicture.mockRejectedValueOnce(new ApiError(503, "The email wasn’t sent.")).mockResolvedValueOnce({ sent: true });
+    listing("approved", [organiser("a1"), organiser("a2", { ownerUserId: undefined })]);
+    await showApproved();
+    const article = articleOf("Org a1");
+    fireEvent.click(within(article).getByRole("button", { name: "Email them to add one" }));
+    expect(await within(article).findByRole("alert")).toHaveTextContent("The email wasn’t sent.");
+    fireEvent.click(within(article).getByRole("button", { name: "Email them to add one" }));
+    expect(await within(article).findByText("Email sent to a1@example.com.")).toBeInTheDocument();
+    expect(adminEmailForPicture).toHaveBeenCalledWith("a1", expect.any(Function));
+    expect(within(article).queryByRole("button", { name: "Email them to add one" })).toBeNull();
+    // A host we run ourselves has no account: only the picture can be added.
+    expect(within(articleOf("Org a2")).queryByRole("button", { name: "Email them to add one" })).toBeNull();
+    expect(within(articleOf("Org a2")).getByRole("button", { name: "Add picture" })).toBeInTheDocument();
+  });
+
+  it("isn't offered before approval, or to a host with a picture", async () => {
+    listing("pending", [organiser("p1", { status: "pending" })]);
+    renderQueue();
+    await screen.findByRole("heading", { name: "Org p1" });
+    expect(screen.queryByRole("button", { name: "Add picture" })).toBeNull();
   });
 });
 

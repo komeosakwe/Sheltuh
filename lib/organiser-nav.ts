@@ -64,6 +64,16 @@ export function isFullScreenOrganiserPath(pathname: string): boolean {
   return FULL_SCREEN_PATH.test(pathname) || NEW_EVENT_PATH.test(pathname);
 }
 
+const NO_PICTURE_NEEDED_PATH = /^\/dashboard\/([^/]+\/check-in|profile)\/?$/;
+
+/**
+ * Whether a dashboard page waits for the organiser's profile picture (PictureRequired): all of them but the door
+ * scanner, which never keeps guests waiting, and the Profile page, whose own field adds it.
+ */
+export function pathNeedsPicture(pathname: string): boolean {
+  return !NO_PICTURE_NEEDED_PATH.test(pathname);
+}
+
 /**
  * The place a dashboard page belongs to: the Overview for /dashboard itself; Payouts, Analytics and
  * Profile for their own pages (an event's report is in Analytics, the host's plan in Settings); and Events for the list and

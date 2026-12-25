@@ -411,6 +411,8 @@ select version, file, coalesce(applied, false) as applied
       and to_regclass('private.host_plan_comps') is not null
       and exists (select 1 from fn where proname = 'grant_host_plan_comp')
       and exists (select 1 from fn where proname = 'end_host_plan_comp')),
+    ('20261229000100', 'admin_add_organiser_logo',
+      exists (select 1 from fn where proname = 'admin_add_organiser_logo')),
     ('20261229000200', 'sales_crm',
       to_regclass('private.sales_people') is not null
       and to_regclass('private.sales_log') is not null
