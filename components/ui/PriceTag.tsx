@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 /**
  * An event card's price label (the rules' Cards board): Signal Orange with a
- * black label (6.18:1), radius 8, 40px tall, Label/Button (a longer label,
+ * black label (6.18:1), radius 8, 40px tall (`fullWidth`, the event card's: across the card, 44px or 48px), Label/Button (a longer label,
  * "Tickets coming soon", may wrap rather than overflow a narrow card). It's a label, never a control:
  * no link, no button, no tab stop, no hover of its own. On a card it sits
  * inside the card's stretched link, so a tap on it opens the event like
@@ -16,10 +16,12 @@ import type { ReactNode } from "react";
 export default function PriceTag({
   children,
   tone = "signal",
+  fullWidth = false,
   className = "",
 }: {
   children: ReactNode;
   tone?: "signal" | "neutral";
+  fullWidth?: boolean;
   className?: string;
 }) {
   const look =
@@ -29,7 +31,9 @@ export default function PriceTag({
   return (
     <span
       data-price-tag={tone}
-      className={`label-button inline-flex min-h-10 max-w-full items-center rounded-control px-2 py-2 tabular-nums ${look} ${className}`.trim()}
+      className={`label-button max-w-full items-center rounded-control px-2 py-2 tabular-nums ${
+        fullWidth ? "flex min-h-11 w-full justify-center text-center @min-[13rem]:min-h-12" : "inline-flex min-h-10"
+      } ${look} ${className}`.trim()}
     >
       {children}
     </span>

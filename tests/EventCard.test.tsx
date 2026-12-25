@@ -11,10 +11,10 @@ import { FakeAuthProvider, fakeAuthValue } from "./test-utils/fakeAuth";
 
 /*
  * The one event card (the redesign rules' Cards board): its
- * anatomy and reading order (the 2:1 image, the tags, the title, the two
- * meta lines (when, then where), then who's going and the price label), the one
+ * anatomy and reading order (the image, the tags, the title, the two meta
+ * lines (when, then where), then who's going and the price), the one
  * stretched link with Save outside it and the price label inside it (never a
- * control), the hover panel, every ticket state from real data (each with its
+ * control), the focus ring, every ticket state from real data (each with its
  * own `data-card-state`), and going counts that are real or (in the demo)
  * labelled samples, with faces only in the demo.
  */
@@ -118,61 +118,50 @@ const whereText = (container: HTMLElement) => plain(where(container)?.textConten
 const priceTag = (container: HTMLElement) => container.querySelector<HTMLElement>("[data-price-tag]");
 
 describe("EventCard anatomy (the rules' Cards board)", () => {
-  it("the 2:1 image (no date chip: owner, 13 Nov), then the tags, the title and two meta lines; going and the price label in the foot", () => {
-      const { container } = render(<EventCard event={event} mode="demo" />);
-      const root = cardRoot(container);
-      // The first child is the (decorative) hover panel; the media follows.
-      const hover = root.firstElementChild as HTMLElement;
-      expect(hover).toHaveAttribute("data-card-hover");
-      expect(hover).toHaveAttribute("aria-hidden", "true");
-      const media = hover.nextElementSibling as HTMLElement;
-      expect(media).toHaveAttribute("data-card-media");
-      // A 2:1 image (Round 2 §1.5) at radius 16 and nothing else on it.
-      expect(media).toHaveClass("rounded-card", "overflow-hidden");
-      expect(media.children).toHaveLength(1);
-      expect(media.firstElementChild).toHaveAttribute("aria-hidden", "true");
-      expect(media.firstElementChild).toHaveClass("aspect-[2/1]");
-      expect(media.firstElementChild?.className).not.toMatch(/aspect-square|aspect-\[4\/3\]/);
-      expect(container.querySelector("[data-date-chip]")).toBeNull();
-      const text = media.nextElementSibling as HTMLElement;
-      // The tags, the title and the meta lines 4px apart, the two meta lines touching (the owner's spacing fix, 21 Dec 2026).
-      expect(text).toHaveClass("flex", "flex-col", "gap-1", "pt-4");
-      expect(text.className).not.toMatch(/(?:^|\s)gap-2(?:\s|$)/);
-      expect(Array.from(text.children).map((el) => plain(el.textContent))).toEqual([
-        "Live music",
-        "Glasshouse Sessions",
-        "Sun 18 Oct · 7pmCarlton, VIC · The Conservatory",
-      ]);
-      // Round 2 §1.5: when (the date and time, kept by the owner's amendment), then where (location · venue), one block.
-      const metaBlock = text.children[2] as HTMLElement;
-      expect(metaBlock.className).not.toMatch(/gap-|space-y-/);
-      expect(Array.from(metaBlock.children).map((el) => plain(el.textContent))).toEqual([
-        "Sun 18 Oct · 7pm",
-        "Carlton, VIC · The Conservatory",
-      ]);
-      expect(text.children[1].tagName).toBe("H3");
-      // The title is Heading/H4, at most two lines; the meta lines are Mono/M, secondary, as written (never in capitals).
-      expect(text.children[1]).toHaveClass("heading-h4", "line-clamp-2", "break-words");
-      // Each one line, cut short if it doesn't fit: Mono/S on a narrow card, Mono/M from a 16rem one. Instrument
-      // Sans (mono-* are sans in name only), never font-mono.
-      for (const line of [meta(container), where(container)]) {
-        expect(line).toHaveClass("mono-s", "@3xs:mono-m", "truncate", "text-muted");
-        expect(line?.className).not.toMatch(/uppercase|font-mono/);
-      }
-      // The foot: who's going (decorative faces, then the count), then the all-inclusive price label (the amount alone).
-      const [going, price] = Array.from(foot(container).children);
-      expect(going).toHaveAttribute("data-card-going");
-      expect(price).toHaveClass("shrink-0", "@3xs:ml-auto");
-      // No "(sample)" on the card: the demo banner says it's sample data.
-      expect(going.lastElementChild?.textContent).toBe(`${getSampleGoing(event.id).count} going`);
-      expect(price).toHaveAttribute("data-price-tag");
-      expect(price.textContent).toBe("From A$37.60");
-      // No description, no ticket button, no "By organiser".
-      expect(root).not.toHaveTextContent("Acoustic sets");
-      expect(screen.queryByRole("link", { name: /for Glasshouse Sessions$/ })).toBeNull();
-      expect(root).not.toHaveTextContent(/By Northside Noise/);
-    },
-  );
+  it("the owner's card (25 Dec 2026): the inset image, the tags, the title and two meta lines with icons; then who's going and the price, full width", () => {
+    const { container } = render(<EventCard event={event} mode="demo" />);
+    const root = cardRoot(container);
+    // A white card with a hairline edge, the photo inset 8px at radius 16 inside its 24.
+    expect(root).toHaveClass("bg-card", "border", "border-surface-border", "rounded-[1.5rem]", "p-2");
+    const media = root.firstElementChild as HTMLElement;
+    expect(media).toHaveAttribute("data-card-media");
+    expect(media).toHaveClass("rounded-card", "overflow-hidden");
+    expect(media.children).toHaveLength(1);
+    expect(media.firstElementChild).toHaveAttribute("aria-hidden", "true");
+    expect(media.firstElementChild).toHaveClass("aspect-[335/185]");
+    expect(container.querySelector("[data-date-chip]")).toBeNull();
+    const text = (media.nextElementSibling as HTMLElement).firstElementChild as HTMLElement;
+    expect(Array.from(text.children).map((el) => plain(el.textContent))).toEqual([
+      "Live music",
+      "Glasshouse Sessions",
+      "Sun 18 Oct · 7pmCarlton, VIC · The Conservatory",
+    ]);
+    // The title: Bootzy, as entered, at most two lines.
+    expect(text.children[1].tagName).toBe("H3");
+    expect(text.children[1]).toHaveClass("card-title-display", "line-clamp-2", "break-words");
+    expect(text.children[1].className).not.toMatch(/uppercase/);
+    // When (beside a calendar), then where (beside a pin): decorative icons, Instrument Sans, two lines at most.
+    for (const line of [meta(container), where(container) as HTMLElement]) {
+      expect(line).toHaveClass("mono-s", "line-clamp-2", "break-words", "text-muted");
+      expect(line.className).not.toMatch(/uppercase|font-mono/);
+      expect(line.previousElementSibling?.tagName).toBe("svg");
+      expect(line.previousElementSibling).toHaveAttribute("aria-hidden", "true");
+    }
+    // The foot: who's going (decorative faces, the count, an arrow), then the all-inclusive price across the card.
+    const [going, price] = Array.from(foot(container).children);
+    expect(going).toHaveAttribute("data-card-going");
+    expect(going).toHaveClass("bg-surface", "rounded-control");
+    // No "(sample)" on the card: the demo banner says it's sample data.
+    expect(going.textContent).toBe(`${getSampleGoing(event.id).count} going`);
+    expect(going.lastElementChild?.tagName).toBe("svg");
+    expect(price).toHaveAttribute("data-price-tag");
+    expect(price).toHaveClass("w-full", "justify-center");
+    expect(price.textContent).toBe("From A$37.60");
+    // No description, no ticket button, no "By organiser".
+    expect(root).not.toHaveTextContent("Acoustic sets");
+    expect(screen.queryByRole("link", { name: /for Glasshouse Sessions$/ })).toBeNull();
+    expect(root).not.toHaveTextContent(/By Northside Noise/);
+  });
 
   // Owner brief (29 Oct 2026): the card's link is named by the title alone, so a list of links reads
   // as titles. The tags, date, place, going count and price are the text around it, still on the card.
@@ -209,15 +198,15 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
     expect(whereText(noVenue.container)).toBe("Carlton, VIC");
   });
 
-  // Visual QA (PR 1): each line never wraps, so a narrow card never scrolls the page sideways.
-  it("keeps each meta line to one plain line of text, never wrapped (it's cut short instead)", () => {
+  // A venue is readable on a narrow card: two lines at most, breaking anywhere, so it never scrolls the page sideways.
+  it("keeps each meta line to plain text, two lines at most", () => {
     const { container } = render(<EventCard event={event} mode="live" />);
     for (const line of [meta(container), where(container) as HTMLElement]) {
       expect(line.children).toHaveLength(0);
-      expect(line).toHaveClass("truncate");
+      expect(line).toHaveClass("line-clamp-2", "break-words");
     }
     expect(meta(container).textContent).toBe("Sun 18 Oct · 7pm");
-    expect(where(container)?.textContent).toBe("Carlton, VIC · The Conservatory");
+    expect(where(container)?.textContent).toBe("Carlton, VIC\u00a0· The Conservatory");
   });
 
   it("names a zone outside Melbourne's with the time (visual QA)", () => {
@@ -250,16 +239,16 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
 });
 
 describe("EventCard: one link, with Save beside it and the price label inside it", () => {
-  it("stretches the title's link over the card and its hover margin; Save sits above it, outside it", () => {
+  it("stretches the title's link over the card; Save sits above it, outside it", () => {
     const { container } = withHearts(<EventCard event={event} />);
     const root = cardRoot(container);
     const link = cardLink(event);
     expect(link).toHaveAttribute("data-card-link");
-    expect(link).toHaveClass("after:absolute", "after:-inset-1.5", "md:after:-inset-4");
+    expect(link).toHaveClass("after:absolute", "after:inset-0");
     expect(root).toHaveClass("relative", "isolate");
     const save = screen.getByRole("button", { name: "Save Glasshouse Sessions" });
     expect(link.contains(save)).toBe(false);
-    expect(save).toHaveClass("absolute", "top-0", "right-0", "z-10");
+    expect(save).toHaveClass("absolute", "top-2", "right-2", "z-10");
     // Nothing interactive inside the link, and no other link or button on the card.
     expect(link.querySelector("a, button")).toBeNull();
     expect(screen.getAllByRole("link")).toEqual([link]);
@@ -288,44 +277,21 @@ describe("EventCard: one link, with Save beside it and the price label inside it
     expect(focusable).toEqual([cardLink(event), screen.getByRole("button", { name: "Save Glasshouse Sessions" })]);
   });
 
-  // The rules: hover fills cream and underlines the title over 200ms; no lift, no shadow, no scale.
-  it("hovers with the cream panel and a title underline, eased over 200ms, and never lifts or scales", () => {
+  it("hovers and focuses with a title underline, eased over 200ms, and never lifts or scales", () => {
     const { container } = render(<EventCard event={event} mode="live" />);
     const root = cardRoot(container);
-    const hover = root.querySelector("[data-card-hover]") as HTMLElement;
-    expect(hover).toHaveClass(
-      "absolute",
-      // 6px out on phones (rails' cards are 12px apart, so it never meets a neighbour), 16px from 768px.
-      "-inset-1.5",
-      "md:-inset-4",
-      "-z-10",
-      "pointer-events-none",
-      "rounded-card",
-      "bg-hover",
-      "opacity-0",
-      "group-hover/card:opacity-100",
-      "motion-safe:duration-200",
-      "motion-safe:ease-out",
-    );
-    expect(cardLink(event)).toHaveClass("underline", "decoration-transparent", "group-hover/card:decoration-current");
+    expect(cardLink(event)).toHaveClass("underline", "decoration-transparent", "group-hover/card:decoration-current", "focus-visible:decoration-current", "motion-safe:duration-200");
     const everything = [root, ...root.querySelectorAll("*")].map((el) => el.getAttribute("class") ?? "").join(" ");
     expect(everything).not.toMatch(/translate-y|scale-\[|:scale-|shadow-/);
   });
 
-  it("rings the hover panel for keyboard focus (the link's own ring is dropped where :has() works)", () => {
+  it("rings the card for keyboard focus (the link's own ring is dropped where :has() works)", () => {
     const { container } = render(<EventCard event={event} mode="live" />);
-    expect(container.querySelector("[data-card-hover]")).toHaveClass(
-      "outline-foreground",
-      "group-has-[[data-card-link]:focus-visible]/card:outline-2",
-      "group-has-[[data-card-link]:focus-visible]/card:opacity-100",
+    expect(cardRoot(container)).toHaveClass(
+      "has-[[data-card-link]:focus-visible]:outline-2",
+      "has-[[data-card-link]:focus-visible]:outline-offset-3",
+      "has-[[data-card-link]:focus-visible]:outline-foreground",
     );
-  });
-
-  // Round 2 §1.5: every hover state has a keyboard equivalent and touch press feedback.
-  it("underlines the title for keyboard focus too, and shows the cream panel on a touch press", () => {
-    const { container } = render(<EventCard event={event} mode="live" />);
-    expect(cardLink(event)).toHaveClass("focus-visible:decoration-current");
-    expect(container.querySelector("[data-card-hover]")).toHaveClass("group-has-[[data-card-link]:active]/card:opacity-100");
   });
 
   // Round 2 §1.5 and the designer's note: card hover (or keyboard focus on its link) turns the price label black with
@@ -365,18 +331,11 @@ describe("EventCard: the feet line up across sibling cards (owner feedback, 22 O
   it("a flex column whose foot is pushed to the bottom with mt-auto", () => {
     const { container } = render(<EventCard event={event} mode="live" />);
     const root = cardRoot(container);
-    expect(root).toHaveClass("flex", "flex-col", "@container");
-    // One line from a 16rem card (going left, price right); stacked on a narrower one, the price on the
-    // right under who's going, the same on every card of the row.
-    expect(foot(container)).toHaveClass("mt-auto", "flex", "flex-col", "justify-end", "pt-4", "@3xs:flex-row", "@3xs:items-center", "@3xs:justify-between");
-    expect(root.lastElementChild).toBe(foot(container));
-    expect(priceTag(container)).toHaveClass("self-end", "@3xs:ml-auto", "@3xs:self-auto");
-  });
-
-  it("keeps a price label's room when there's none (sold out), so this card's foot sits level with its neighbours'", () => {
-    const { container } = render(<EventCard event={soldOut} mode="live" />);
-    expect(priceTag(container)).toBeNull();
-    expect(foot(container)).toHaveClass("min-h-14");
+    expect(root).toHaveClass("flex", "flex-col");
+    // The part under the photo fills the card, and the foot sits at its end.
+    expect(foot(container)).toHaveClass("mt-auto", "flex", "flex-col");
+    expect(foot(container).parentElement).toHaveClass("@container", "grow", "flex", "flex-col");
+    expect(foot(container).parentElement?.lastElementChild).toBe(foot(container));
   });
 });
 
@@ -390,87 +349,23 @@ describe("EventCard variants", () => {
     expect(eager.container.querySelector("img")).toHaveAttribute("loading", "eager");
   });
 
-  it("title face: Instrument Sans Heading/H4 by default; Bootzy, as entered, with titleFace=display (the home's cards)", () => {
-    const { container } = render(<EventCard event={event} mode="live" />);
-    expect(container.querySelector("h3")).toHaveClass("heading-h4", "line-clamp-2", "break-words");
-    expect(container.querySelector("h3")).not.toHaveClass("event-title-display");
-    cleanup();
-    const display = render(<EventCard event={event} mode="live" titleFace="display" />);
-    const title = display.container.querySelector("h3");
-    expect(title).toHaveClass("event-title-display", "line-clamp-2", "break-words");
-    expect(title).not.toHaveClass("heading-h4");
-    // Still the card's one link, named by the title as entered (never upper-cased: Round 2 §1.7).
-    expect((title as HTMLElement).className).not.toMatch(/uppercase/);
-    expect(within(title as HTMLElement).getByRole("link", { name: event.title })).toBeInTheDocument();
-  });
-
   it("grid: fills its cell", () => {
     const { container } = render(<EventCard event={event} mode="live" />);
     expect(cardRoot(container)).toHaveClass("w-full");
   });
 
-  it("placeholder: the card's full width, the 2:1 image box and three flat bars, hidden from screen readers", () => {
+  it("placeholder: the card's full width, the image box and three flat bars, hidden from screen readers", () => {
     {
       const { container, unmount } = render(<EventCardPlaceholder />);
       const root = container.firstElementChild as HTMLElement;
       expect(root).toHaveAttribute("aria-hidden", "true");
       expect(root).toHaveClass("w-full");
-      expect(root.querySelector(".aspect-\\[2\\/1\\].bg-surface")).not.toBeNull();
+      expect(root.querySelector(".aspect-\\[335\\/185\\].bg-surface")).not.toBeNull();
       expect(root.querySelector(".aspect-square")).toBeNull();
-      expect(root.querySelectorAll(".pt-4 > .bg-surface")).toHaveLength(3);
+      expect(root.querySelectorAll(".pt-3 > .bg-surface")).toHaveLength(3);
       expect(root.innerHTML).not.toMatch(/animate/);
       unmount();
     }
-  });
-});
-
-// Round 2 §1.5: on a cream panel (/community's Local discovery) a cream hover can't be seen, so the card is
-// white with the 1.5px black stroke and turns surface grey on hover, keyboard focus or a press.
-describe("EventCard on cream (surface=\"cream\")", () => {
-  it("is an outlined white card that greys on hover, keyboard focus and press, with its ring on the card", () => {
-    const { container } = render(<EventCard event={event} mode="live" surface="cream" />);
-    const root = cardRoot(container);
-    expect(root).toHaveAttribute("data-card-surface", "cream");
-    expect(root).toHaveClass(
-      "bg-card",
-      "border-control",
-      "border-foreground",
-      "rounded-card",
-      "hover:bg-surface",
-      "has-[[data-card-link]:focus-visible]:bg-surface",
-      "has-[[data-card-link]:focus-visible]:outline-2",
-      "has-[[data-card-link]:focus-visible]:outline-offset-3",
-      "has-[[data-card-link]:focus-visible]:outline-foreground",
-      "has-[[data-card-link]:active]:bg-surface",
-    );
-    // No cream panel: the card's own fill is the hover.
-    expect(container.querySelector("[data-card-hover]")).toBeNull();
-  });
-
-  it("stretches its link over the card exactly (not past the stroke), with the same title underline and price inversion", () => {
-    const { container } = render(<EventCard event={event} mode="live" surface="cream" />);
-    const link = cardLink(event);
-    expect(link).toHaveClass("after:absolute", "after:inset-0", "group-hover/card:decoration-current", "focus-visible:decoration-current");
-    expect(link.className).not.toMatch(/after:-inset/);
-    expect(priceTag(container)).toHaveClass("group-hover/card:bg-ink", "group-has-[[data-card-link]:focus-visible]/card:bg-ink");
-  });
-
-  it("rounds the image's top corners inside the stroke, and pads the text and the foot 16px", () => {
-    const { container } = render(<EventCard event={event} mode="live" surface="cream" />);
-    const media = container.querySelector("[data-card-media]") as HTMLElement;
-    expect(media).toHaveClass("rounded-b-none", "rounded-t-[calc(var(--radius-card)-var(--stroke-control))]");
-    expect(media.firstElementChild).toHaveClass("aspect-[2/1]");
-    expect(media.nextElementSibling).toHaveClass("px-4", "pt-4");
-    expect(foot(container)).toHaveClass("px-4", "pb-4");
-  });
-
-  it("is the default card by default: no stroke, the cream panel, and the link's hover margin", () => {
-    const { container } = render(<EventCard event={event} mode="live" />);
-    const root = cardRoot(container);
-    expect(root).toHaveAttribute("data-card-surface", "default");
-    expect(root.className).not.toMatch(/border-control|bg-card|hover:bg-surface/);
-    expect(container.querySelector("[data-card-hover]")).not.toBeNull();
-    expect(foot(container).className).not.toMatch(/px-4|pb-4/);
   });
 });
 
@@ -483,7 +378,7 @@ describe("EventCard media: organiser artwork", () => {
     });
   }
 
-  it("grid: a portrait poster is shown whole in the 2:1 box, on a blurred copy of itself", () => {
+  it("grid: a portrait poster is shown whole in the box, on a blurred copy of itself", () => {
     const { container } = render(<EventCard event={{ ...event, imageUrl: "/poster.jpg" }} mode="live" />);
     const img = container.querySelector("img");
     if (!img) throw new Error("no photo");

@@ -121,7 +121,7 @@ test("the cards' meta line is Instrument Sans as written, never in capitals; so 
     expect(await line.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("400");
     expect(await line.evaluate((el) => getComputedStyle(el).fontVariantNumeric)).toBe("tabular-nums");
   }
-  expect(await card.locator("h3").evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Instrument Sans", /);
+  expect(await card.locator("h3").evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(BOOTZY);
   // The price is a label inside the card's one link, never its own tab stop.
   const price = card.locator("[data-price-tag]");
   await expect(price).toHaveText(/^A\$/);

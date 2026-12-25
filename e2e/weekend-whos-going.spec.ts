@@ -223,7 +223,7 @@ test.describe("This weekend at 390×844", () => {
     await link.focus();
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
-    expect(await first.locator("[data-card-hover]").evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
+    expect(await first.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
     expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
 
     await link.click();

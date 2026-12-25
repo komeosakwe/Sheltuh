@@ -22,8 +22,8 @@ const serverNull = () => null;
 
 /**
  * "Local discovery" (the proposal's panel, redesign PR 3): its title and line, then the soonest
- * upcoming events as a sideways row of the one EventCard on cream (`surface="cream"`, Round 2 §1.5:
- * outlined white cards, 272px each, so a card's foot stays on one line), the saved suburb's state first (read in the browser, never sent; as the home), and
+ * upcoming events as a sideways row of the one EventCard (white cards on
+ * the cream, 272px each), the saved suburb's state first (read in the browser, never sent; as the home), and
  * "See events on Nearby". An event with several dates is one card. A cream panel (--hover), as tall as the panel beside it. While loading, placeholders; on failure, the error with Try again; with
  * nothing upcoming, a line saying so.
  */
@@ -75,7 +75,7 @@ export default function LocalDiscovery({ className = "" }: { className?: string 
             {events.map((event) => (
               // 272px, so the card stays at least 16rem inside its stroke and its foot keeps to one line.
               <li key={event.id} className="flex w-68 shrink-0 snap-start">
-                <EventCard event={event} mode={mode} now={state.now} surface="cream" />
+                <EventCard event={event} mode={mode} now={state.now} />
               </li>
             ))}
           </ul>

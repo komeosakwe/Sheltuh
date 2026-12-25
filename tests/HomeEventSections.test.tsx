@@ -102,8 +102,8 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(within(banner).getByRole("heading", { level: 1 })).toHaveAccessibleName("Find your next thing.");
     expect(carousel()).toBeNull();
     const grid = container.querySelector("[data-home-grid-loading][aria-hidden='true']");
-    // The card's 2:1 image box (Round 2 §1.5); one placeholder below 768px, where the grid is one column.
-    expect(grid?.querySelectorAll(".aspect-\\[2\\/1\\]")).toHaveLength(4);
+    // The card's image box; one placeholder below 768px, where the grid is one column.
+    expect(grid?.querySelectorAll(".aspect-\\[335\\/185\\]")).toHaveLength(4);
     expect(Array.from(grid?.querySelectorAll("[aria-hidden='true'].w-full") ?? []).filter((el) => el.classList.contains("max-md:hidden"))).toHaveLength(3);
     expect(screen.getByRole("group", { name: "Browse by category" })).toBeInTheDocument();
     expect(container.querySelectorAll("[data-card-link]")).toHaveLength(0);
@@ -148,7 +148,7 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(weekend.querySelectorAll("[data-event-card]").length).toBeGreaterThan(0);
     // The home's event names are in Bootzy (owner, 19 Dec 2026): every card's title here, and All events' too.
     for (const card of document.querySelectorAll("[data-event-card]")) {
-      expect(card.querySelector("h3")).toHaveClass("event-title-display");
+      expect(card.querySelector("h3")).toHaveClass("card-title-display");
     }
     expect(document.querySelector("[data-banner-link]")?.closest("h3")).toHaveClass("banner-title-display");
     expect(within(weekend).getByText("Fri 23 – Sun 25 Oct")).toBeInTheDocument();

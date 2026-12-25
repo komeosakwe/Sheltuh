@@ -119,7 +119,7 @@ describe("Bootzy's letter spacing: +2% everywhere on the site", () => {
     expect(bootzyClasses).toEqual(
       expect.arrayContaining([
         "font-display", "display-xl", "display-l", "display-m", "title-lg", "label-menu", "ticket-title",
-        "event-title", "event-title-display", "banner-title-display", "qr-sign-title",
+        "event-title", "card-title-display", "banner-title-display", "qr-sign-title",
       ]),
     );
     for (const rule of bootzyRules) expect(letterSpacings(rule.body), rule.selector).toEqual([TRACKING]);
