@@ -205,7 +205,8 @@ export default function SalesTracker() {
         onClose={() => setOpen(null)}
         onPerson={putPerson}
         onLogged={(entry, next) => {
-          change((b) => ({ ...b, log: [...b.log, entry], people: b.people.map((p) => (p.id === next.id ? next : p)) }));
+          // Gmail may have shown it already: the same entry is replaced, not added.
+          change((b) => ({ ...b, log: [...b.log.filter((e) => e.id !== entry.id), entry], people: b.people.map((p) => (p.id === next.id ? next : p)) }));
         }}
         onLogRemoved={(entryId) => change((b) => ({ ...b, log: b.log.filter((entry) => entry.id !== entryId) }))}
         onSent={(next) => {
