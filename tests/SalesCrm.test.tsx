@@ -44,11 +44,15 @@ afterEach(() => {
 
 const filter = (name: string) => screen.getByRole("combobox", { name });
 const next = () => document.querySelector("[data-sales-next]");
-/** What a mock answers with, once `land` is called. */
+/** What a mock answers with, once `land` is called, or fails with, once `fail` is. */
 function pending<T>() {
   let land: (value: T) => void = () => {};
-  const answered = new Promise<T>((done) => (land = done));
-  return { answered, land: (value: T) => act(async () => land(value)) };
+  let fail: (err: Error) => void = () => {};
+  const answered = new Promise<T>((done, failed) => {
+    land = done;
+    fail = failed;
+  });
+  return { answered, land: (value: T) => act(async () => land(value)), fail: (err: Error) => act(async () => fail(err)) };
 }
 const comeBack = () => act(async () => void document.dispatchEvent(new Event("visibilitychange")));
 
@@ -263,6 +267,208 @@ describe("working through Today", () => {
       await land();
       await toast("Saved.");
       expect(screen.getByRole("searchbox")).toHaveFocus();
+    });
+  });
+
+  describe("when a save fails after its record has closed", () => {
+    const DUE = someone("Art Club", { stage: "talking", nextDate: "2027-01-20", nextStep: "Call them", activity: { ...tried("2027-01-10"), ...replied("2027-01-19") } });
+    const offline = new Error("offline");
+    const again = "Try again from their record.";
+    const discard = () => press("Discard");
+    /** Opens Art Club, does `steps`, closes it, and only then fails. */
+    const failLate = async (mock: ReturnType<typeof vi.fn>, steps: () => Promise<void>, { err = offline, who = REPLY, typed = false } = {}) => {
+      answer([who, QUIET, NEW]);
+      await showSales("?view=list");
+      await press("Art Club");
+      await settle();
+      const { answered, fail } = pending<never>();
+      mock.mockReturnValueOnce(answered);
+      await steps();
+      expect(mock).toHaveBeenCalledTimes(1);
+      await press("Close");
+      if (typed) await discard();
+      await settle();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      await fail(err);
+    };
+    const move = async (to: string | RegExp) => {
+      await press("Move");
+      await press(to);
+    };
+    const reason = (name: string) => act(async () => void fireEvent.click(screen.getByRole("radio", { name })));
+
+    it.each<[string, () => Promise<void>, string, { typed?: boolean; who?: SalesCard }?]>([
+      ["They replied", () => press("They replied"), "“They replied” wasn’t saved."],
+      ["I called", () => press("I called"), "“I called” wasn’t saved."],
+      ["I messaged", () => press("I messaged"), "“I messaged” wasn’t saved."],
+      ["We met", () => press("We met"), "“We met” wasn’t saved."],
+      [
+        "a note",
+        async () => {
+          type("Add a note (optional)", "Asked about dates");
+          await press("Just a note");
+        },
+        "the note wasn’t saved.",
+        { typed: true },
+      ],
+      [
+        "an email they sent",
+        async () => {
+          vi.stubGlobal("open", vi.fn());
+          await press("Reply");
+          type("Email", "An answer. Reply stop and I won’t write.");
+          await press("Copy and open Gmail");
+          await press("I’ve sent it");
+        },
+        "“I’ve sent it” wasn’t saved.",
+      ],
+    ])("says a log wasn't saved: %s", async (_name, steps, what, options) => {
+      await failLate(api.logSales, steps, options);
+      expect(screen.getByRole("alert")).toHaveTextContent(`Art Club: ${what} ${again}`);
+    });
+
+    it.each<[string, () => Promise<void>, string, { typed?: boolean; who?: SalesCard }?]>([
+      ["being asked to stop", () => press("They asked us to stop"), "“They asked us to stop” wasn’t saved and they can still be contacted."],
+      [
+        "a reminder",
+        async () => {
+          await press("Set a reminder");
+          type("Remind us on", "2027-02-01");
+          await press("Save reminder");
+        },
+        "the reminder wasn’t saved.",
+        { typed: true },
+      ],
+      ["an account", () => press("Unlink"), "their account wasn’t unlinked.", { who: { ...REPLY, organiserId: "org-1", account: { name: "Art Club Events", approved: true, liveEvents: 0, ticketsSold: 0, nextEventOn: null } } }],
+      ["a reminder that's done", () => press("Done with the reminder"), "the reminder is still there.", { who: DUE }],
+      [
+        "details",
+        async () => {
+          await press("Edit details");
+          await settle();
+          type("Phone", "0400 000 000");
+          await press("Save");
+        },
+        "what you changed in their details wasn’t saved.",
+        { typed: true },
+      ],
+      [
+        "a move",
+        async () => {
+          await move("Event agreed");
+          await press("Cancel");
+        },
+        "they weren’t moved to Event agreed.",
+      ],
+      [
+        "closing them",
+        async () => {
+          await move(/^Closed/);
+          await reason("No reply");
+          await press("Mark as closed");
+          await press("Cancel");
+        },
+        "they weren’t closed.",
+      ],
+    ])("says a change wasn't saved: %s", async (_name, steps, what, options) => {
+      await failLate(api.updateSalesPerson, steps, options);
+      expect(screen.getByRole("alert")).toHaveTextContent(`Art Club: ${what} ${again}`);
+    });
+
+    it("says they've been marked when only the note with it wasn't saved", async () => {
+      await failLate(
+        api.logSales,
+        async () => {
+          type("Add a note (optional)", "Rang to say no");
+          await press("They asked us to stop");
+        },
+        { typed: true },
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent(`Art Club: the note wasn’t saved, but they won’t be contacted again. ${again}`);
+    });
+
+    it("says something logged wasn't removed, or they weren't deleted", async () => {
+      const { entry } = logged(REPLY, "call");
+      const removeTwice = async () => {
+        await press(/^Remove/);
+        await press(/^Press again/);
+      };
+      answer([REPLY]);
+      api.getSalesRecord.mockResolvedValue({ person: REPLY, log: [entry], moves: [], marks: [] });
+      await showSales("?view=list");
+      await press("Art Club");
+      const removal = pending<never>();
+      api.deleteSalesLog.mockReturnValueOnce(removal.answered);
+      await removeTwice();
+      await press("Close");
+      await press("Art Club");
+      await press("Edit details");
+      const deletion = pending<never>();
+      api.deleteSalesPerson.mockReturnValueOnce(deletion.answered);
+      await press("Delete");
+      await press(/^Press again to delete them/);
+      await press("Close");
+      await removal.fail(offline);
+      await deletion.fail(offline);
+      // Both are kept.
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent(`Art Club: what you removed from their history is still there. ${again}`);
+      expect(alert).toHaveTextContent(`Art Club: they weren’t deleted. ${again}`);
+    });
+
+    it("says why, when it isn't only that it failed", async () => {
+      await failLate(api.updateSalesPerson, () => press("They asked us to stop"), { err: new ApiError(409, "x", undefined, { code: "person_changed" }) });
+      expect(screen.getByRole("alert")).toHaveTextContent("Someone else changed Art Club just now, so “They asked us to stop” wasn’t saved and they can still be contacted.");
+      cleanup();
+      api.logSales.mockReset();
+      await failLate(api.logSales, () => press("I called"), { err: new ApiError(404, "Not found") });
+      // Once, with their name.
+      expect(screen.getByRole("alert")).toHaveTextContent("Art Club isn’t in sales any more, so “I called” wasn’t saved.");
+    });
+
+    it("stays on every view until it's dismissed", async () => {
+      await failLate(api.logSales, () => press("I called"));
+      for (const view of ["Pipeline", "Numbers", "Today"]) {
+        await act(async () => void fireEvent.click(screen.getByRole("link", { name: view })));
+        expect(screen.getByRole("alert")).toHaveTextContent("Art Club: “I called” wasn’t saved.");
+      }
+      await press(/^Old Hall/);
+      await press("Close");
+      expect(screen.getByRole("alert")).toHaveTextContent("Art Club: “I called” wasn’t saved.");
+      await press("Dismiss");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("link", { name: "Today" })).toHaveFocus();
+    });
+
+    it("keeps it off someone else's record, and in their own while that's open", async () => {
+      await showSales();
+      const { answered, fail } = pending<never>();
+      api.logSales.mockReturnValueOnce(answered);
+      await press("Open their record");
+      await press("I called");
+      await press("Close");
+      await press(/^Old Hall/);
+      await fail(offline);
+      expect(within(screen.getByRole("dialog", { name: "Old Hall" })).queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("alert")).toHaveTextContent("Art Club: “I called” wasn’t saved.");
+      await press("Dismiss");
+      api.logSales.mockRejectedValueOnce(offline);
+      await press("I called");
+      expect(within(screen.getByRole("dialog", { name: "Old Hall" })).getByRole("alert")).toHaveTextContent("Couldn’t save that. Try again.");
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+    });
+
+    it("says a step taken on Today wasn't saved once they're in another view", async () => {
+      const spent = someone("Old Hall", { track: "venue", stage: "contacted", activity: tried("2026-12-01", "2026-12-05", "2026-12-12") });
+      answer([spent]);
+      await showSales();
+      const { answered, fail } = pending<never>();
+      api.updateSalesPerson.mockReturnValueOnce(answered);
+      await press(/^Mark as closed/);
+      await act(async () => void fireEvent.click(screen.getByRole("link", { name: "List" })));
+      await fail(offline);
+      expect(screen.getByRole("alert")).toHaveTextContent(`Old Hall: they weren’t closed. ${again}`);
     });
   });
 

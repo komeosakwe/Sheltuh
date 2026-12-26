@@ -21,6 +21,7 @@ import { useTyped, type OnTyped } from "./SalesDiscard";
 import SalesField, { fieldProps } from "./SalesField";
 import { DayChoices } from "./sales-parts";
 import { addMonths, datedText, salesErrorText, shortName } from "./sales-text";
+import { useUnsaved, type OnUnsaved } from "./useUnsaved";
 
 interface MoveProps {
   person: SalesCard;
@@ -28,6 +29,8 @@ interface MoveProps {
   save: (person: SalesCard, changes: Partial<SalesPersonInput>) => Promise<SalesCard>;
   /** Saved: the sheet's job is done. `said`: what happened, in a sentence. */
   onMoved: (person: SalesCard, said: string) => void;
+  /** Not saved, and the sheet has closed. */
+  onUnsaved: OnUnsaved;
   /** Why they're being closed is half-typed. */
   onTyped: OnTyped;
 }
@@ -83,9 +86,10 @@ export default function SalesMoveSheet({
 
 const rowClass = `-mx-3 flex min-h-12 items-center justify-between gap-4 rounded-control px-3 py-3 text-left ${T.label}`;
 
-function Stages({ person, save, onMoved, onCloseThem }: Omit<MoveProps, "onTyped"> & { onCloseThem: () => void }) {
+function Stages({ person, save, onMoved, onUnsaved, onCloseThem }: Omit<MoveProps, "onTyped"> & { onCloseThem: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const unsaved = useUnsaved(person, onUnsaved);
   const now = columnOf(person);
   const current = (label: string) => (
     <p className={`${rowClass} text-muted`}>
@@ -101,6 +105,7 @@ function Stages({ person, save, onMoved, onCloseThem }: Omit<MoveProps, "onTyped
     try {
       onMoved(await save(person, placeOf(key)), `${shortName(person)} moved to ${label}.`);
     } catch (err) {
+      if (unsaved(`they weren’t moved to ${label}`, err)) return;
       setError(salesErrorText(err, "Couldn’t save that. Try again."));
       setBusy(false);
     }
@@ -147,7 +152,7 @@ const reasonOf = ({ stage, closeReason, closeNote, doNotContact }: SalesCard): R
   stage !== "closed" ? "" : closeReason === "other" && closeNote === STOPPED && doNotContact ? "stopped" : closeReason;
 
 /** Why they're closed, and for "Not now", when to ask again. For someone closed already, what was said then, to put right. */
-function CloseForm({ person, today, save, onMoved, onTyped, onBack }: MoveProps & { onBack: (() => void) | null }) {
+function CloseForm({ person, today, save, onMoved, onUnsaved, onTyped, onBack }: MoveProps & { onBack: (() => void) | null }) {
   const already = person.stage === "closed";
   const [reason, setReason] = useState<Reason>(() => reasonOf(person));
   const [askAgainOn, setAskAgainOn] = useState(person.askAgainOn ?? "");
@@ -155,6 +160,7 @@ function CloseForm({ person, today, save, onMoved, onTyped, onBack }: MoveProps 
   const [errors, setErrors] = useState<{ reason?: string; day?: string; note?: string }>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const unsaved = useUnsaved(person, onUnsaved);
   const formRef = useRef<HTMLFormElement>(null);
   const saidBefore = person.closeReason === "other" ? person.closeNote : "";
   useTyped("close", reason === "other" && closeNote.trim() !== "" && closeNote.trim() !== saidBefore, onTyped);
@@ -187,6 +193,8 @@ function CloseForm({ person, today, save, onMoved, onTyped, onBack }: MoveProps 
       const closed = already ? "Saved." : reason === "not_now" ? "Marked as closed." : `${shortName(person)} marked as closed.`;
       onMoved(saved, reason === "not_now" ? `${closed} We’ll remind you on ${datedText(askAgainOn, today)}.` : reason === "stopped" ? `${closed} We won’t contact them again.` : closed);
     } catch (err) {
+      const what = already ? "why they’re closed wasn’t saved" : "they weren’t closed";
+      if (unsaved(reason === "stopped" ? `${what} and they can still be contacted` : what, err)) return;
       setError(salesErrorText(err, "Couldn’t save that. Try again."));
       setBusy(false);
     }

@@ -28,7 +28,8 @@ import { useTyped, type OnTyped } from "./SalesDiscard";
 import SalesField, { fieldProps } from "./SalesField";
 import SalesSelect from "./SalesSelect";
 import { EmailText, NeedsYou } from "./sales-parts";
-import { datedText, dollarsText, linkHref, phoneHref, salesErrorText } from "./sales-text";
+import { datedText, dollarsText, isGone, linkHref, phoneHref, salesErrorText } from "./sales-text";
+import { useUnsaved, type OnUnsaved } from "./useUnsaved";
 
 const MONTH = new Intl.DateTimeFormat("en-AU", { month: "long", year: "numeric", timeZone: "UTC" });
 const LIST = new Intl.ListFormat("en-AU", { type: "conjunction" });
@@ -46,6 +47,7 @@ interface Props {
   onEditing: (editing: "all" | null) => void;
   save: Save;
   onSaid: (text: string) => void;
+  onUnsaved: OnUnsaved;
   onTyped: OnTyped;
   onDelete: (person: SalesCard) => Promise<void>;
 }
@@ -270,7 +272,7 @@ function monthOptions(today: string, current: string): string[] {
  */
 type Touched = Partial<Record<Field, { typed: string; was: string }>>;
 
-function DetailsForm({ person, today, admins, names, startAt, save, onTyped, onDone, onCancel, onDelete }: Omit<Props, "editing" | "onEditing" | "onSaid"> & { startAt: "all" | "email"; onDone: () => void; onCancel: () => void }) {
+function DetailsForm({ person, today, admins, names, startAt, save, onUnsaved, onTyped, onDone, onCancel, onDelete }: Omit<Props, "editing" | "onEditing" | "onSaid"> & { startAt: "all" | "email"; onDone: () => void; onCancel: () => void }) {
   const [touched, setTouched] = useState<Touched>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -280,6 +282,7 @@ function DetailsForm({ person, today, admins, names, startAt, save, onTyped, onD
   const [sureDelete, setSureDelete] = useState(false);
   /** The other person's changes they've been told about, or whatever a refused save has just loaded: saving again keeps theirs. */
   const [told, setTold] = useState("");
+  const unsaved = useUnsaved(person, onUnsaved);
   const formRef = useRef<HTMLFormElement>(null);
 
   // After the drawer has put focus on its ✕, when it opens with this.
@@ -336,6 +339,7 @@ function DetailsForm({ person, today, admins, names, startAt, save, onTyped, onD
       await save(person, changes);
       onDone();
     } catch (err) {
+      if (unsaved("what you changed in their details wasn’t saved", err)) return;
       setBusy(false);
       // What they changed shows beside each field, once it's been loaded.
       if (isPersonChanged(err)) return stopForClash("any");
@@ -359,6 +363,8 @@ function DetailsForm({ person, today, admins, names, startAt, save, onTyped, onD
     try {
       await onDelete(person);
     } catch (err) {
+      // The page has said it when someone else deleted them.
+      if (!isGone(err) && unsaved("they weren’t deleted", err)) return;
       setError(salesErrorText(err, "Couldn’t delete them. Try again."));
       setBusy(false);
     }

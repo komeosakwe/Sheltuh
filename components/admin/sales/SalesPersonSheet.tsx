@@ -30,6 +30,7 @@ import SalesField, { fieldProps } from "./SalesField";
 import SalesHistory from "./SalesHistory";
 import { DayChoices, StepWords } from "./sales-parts";
 import { addMonths, closedText, contactName, GONE, isGone, linkHref, phoneHref, salesErrorText, shortName } from "./sales-text";
+import { useUnsaved, type OnUnsaved } from "./useUnsaved";
 
 const FAILED = "Couldn’t save that. Try again.";
 
@@ -45,6 +46,8 @@ export interface SalesRecordProps {
   /** What the last change did ("Saved."). The page's toast is behind the drawer. */
   said: string;
   onSaid: (text: string) => void;
+  /** Something wasn't saved, and this has closed. */
+  onUnsaved: OnUnsaved;
   save: (person: SalesCard, changes: Partial<SalesPersonInput>) => Promise<SalesCard>;
   log: (person: SalesCard, kind: SalesLogKind, note: string) => Promise<SalesCard>;
   /** Their record as it was just loaded. */
@@ -96,7 +99,7 @@ export default function SalesPersonSheet({
   );
 }
 
-function PersonRecord({ person, today, admins, names, ready, revision, said, onSaid: onPageSaid, save, log, onLoaded, onRemoved, onGone, onMove, onStep, onTyped, draftOf, onDraft, onDelete }: SalesRecordProps) {
+function PersonRecord({ person, today, admins, names, ready, revision, said, onSaid: onPageSaid, onUnsaved, save, log, onLoaded, onRemoved, onGone, onMove, onStep, onTyped, draftOf, onDraft, onDelete }: SalesRecordProps) {
   const { getAccessToken } = useAuth();
   const phone = useIsPhone();
   const { id } = person;
@@ -130,7 +133,7 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
     };
   }, [id, revision, attempt, getAccessToken]);
 
-  /** False once it has closed: what's saved after that isn't said, or taken as saved, in whoever's record is open by then. */
+  /** False once it has closed: what's saved after that isn't said, or taken as saved, in whoever's record is open by then. What isn't saved, the page says. */
   const isOpen = useRef(true);
   useEffect(() => {
     isOpen.current = true;
@@ -181,6 +184,7 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
               person={person}
               today={today}
               ready={ready}
+              onUnsaved={onUnsaved}
               save={save}
               log={log}
               finish={finish}
@@ -190,7 +194,7 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
               onAddEmail={() => setEditing("email")}
             />
           )}
-          <WhatHappened person={person} said={said} onSaid={onSaid} save={save} log={log} finish={finish} onTyped={onTyped} />
+          <WhatHappened person={person} said={said} onSaid={onSaid} onUnsaved={onUnsaved} save={save} log={log} finish={finish} onTyped={onTyped} />
           <SalesHistory
             log={record?.log ?? null}
             moves={record?.moves ?? []}
@@ -205,7 +209,10 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
               try {
                 await deleteSalesLog(entry.id, getAccessToken);
               } catch (err) {
-                return salesErrorText(err, "Couldn’t remove that. Try again.");
+                if (isOpen.current) return salesErrorText(err, "Couldn’t remove that. Try again.");
+                // Already gone is what was asked for.
+                if (!isGone(err)) onUnsaved(person, "what you removed from their history is still there", err);
+                return null;
               }
               setRecord((current) => current && { ...current, log: current.log.filter((other) => other.id !== entry.id) });
               onSaid("Removed.");
@@ -215,7 +222,7 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
           />
         </div>
         <div className="flex min-w-0 flex-col gap-6">
-          <SalesDetails person={person} today={today} admins={admins} names={names} editing={editing} onEditing={setEditing} save={save} onSaid={onSaid} onTyped={onTyped} onDelete={onDelete} />
+          <SalesDetails person={person} today={today} admins={admins} names={names} editing={editing} onEditing={setEditing} save={save} onSaid={onSaid} onUnsaved={onUnsaved} onTyped={onTyped} onDelete={onDelete} />
           {(person.track === "host" || person.track === "venue") && (
             <SalesAccount
               person={person}
@@ -224,7 +231,9 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
                 try {
                   await save(person, { organiserId });
                 } catch (err) {
-                  return salesErrorText(err, FAILED);
+                  if (isOpen.current) return salesErrorText(err, FAILED);
+                  onUnsaved(person, organiserId ? "their account wasn’t linked" : "their account wasn’t unlinked", err);
+                  return null;
                 }
                 onSaid(organiserId ? "Linked." : "Unlinked.");
                 return null;
@@ -245,6 +254,7 @@ function NextBox({
   person,
   today,
   ready,
+  onUnsaved,
   save,
   log,
   finish,
@@ -252,13 +262,14 @@ function NextBox({
   draftOf,
   onDraft,
   onAddEmail,
-}: Pick<SalesRecordProps, "person" | "today" | "ready" | "save" | "log" | "onTyped" | "draftOf" | "onDraft"> & { finish: Finish; onAddEmail: () => void }) {
+}: Pick<SalesRecordProps, "person" | "today" | "ready" | "onUnsaved" | "save" | "log" | "onTyped" | "draftOf" | "onDraft"> & { finish: Finish; onAddEmail: () => void }) {
   // "You said to ask again now" isn't so until that day: the reason they're closed says when.
   const step = stepFor(person, today);
   const task = step && (person.stage !== "closed" || step.from <= today) ? step : null;
   const [mode, setMode] = useState<"writing" | "reminder" | null>(() => (ready && person.email && (task?.action === "write" || task?.action === "reply") ? "writing" : null));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const unsaved = useUnsaved(person, onUnsaved);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [swapped, setSwapped] = useState(0);
   /** Swaps the buttons for the email, or the email or the reminder for the buttons. What had focus goes, so it's put on "Next". */
@@ -277,8 +288,8 @@ function NextBox({
     return () => cancelAnimationFrame(frame);
   }, [opensWriting]);
 
-  /** Saves, then says so or shows why not. True when it was saved. */
-  async function run(action: () => Promise<SalesCard>, { done = true, part }: { done?: boolean; part?: TypedPart } = {}): Promise<boolean> {
+  /** Saves, then says so or shows why not: here, or on the page with `what` ("the reminder wasn’t saved") once this has closed. True when it was saved. */
+  async function run(action: () => Promise<SalesCard>, what: string, { done = true, part }: { done?: boolean; part?: TypedPart } = {}): Promise<boolean> {
     if (busy) return false;
     setBusy(true);
     setError(null);
@@ -290,18 +301,18 @@ function NextBox({
       }
       return true;
     } catch (err) {
-      setError(salesErrorText(err, FAILED));
+      if (!unsaved(what, err)) setError(salesErrorText(err, FAILED));
       return false;
     } finally {
       setBusy(false);
     }
   }
-  const change = (changes: Partial<SalesPersonInput>, part?: TypedPart) => run(() => save(person, changes), { part });
+  const change = (changes: Partial<SalesPersonInput>, what: string, part?: TypedPart) => run(() => save(person, changes), what, { part });
 
   const write = person.email ? () => swap("writing") : null;
   const button = task && stepButton(person, task, today, { write, onAddEmail, change });
   const reminderDue = person.nextDate !== null && person.nextDate <= today;
-  const clear = { nextDate: null, nextStep: "" };
+  const clear = () => change({ nextDate: null, nextStep: "" }, "the reminder is still there");
 
   return (
     <section aria-labelledby="sales-next" className="flex min-w-0 flex-col gap-4 rounded-card border border-foreground p-4">
@@ -325,8 +336,8 @@ function NextBox({
           kept={draftOf(person.id)}
           onDraft={(draft) => onDraft(person.id, draft)}
           onTyped={onTyped}
-          onSource={(emailSource) => run(() => save(person, { emailSource }), { done: false })}
-          onSent={() => run(() => log(person, "email", ""), { part: "email" })}
+          onSource={(emailSource) => run(() => save(person, { emailSource }), "where you found their email wasn’t saved", { done: false })}
+          onSent={() => run(() => log(person, "email", ""), "“I’ve sent it” wasn’t saved", { part: "email" })}
         />
       ) : (
         button && (
@@ -351,7 +362,7 @@ function NextBox({
         )
       )}
       {reminderDue && mode === null && (
-        <button type="button" aria-label="Done with the reminder" aria-disabled={busy || undefined} className={adminButtonClass("outline")} onClick={() => change(clear)}>
+        <button type="button" aria-label="Done with the reminder" aria-disabled={busy || undefined} className={adminButtonClass("outline")} onClick={clear}>
           Done
         </button>
       )}
@@ -362,7 +373,7 @@ function NextBox({
           today={today}
           busy={busy}
           onTyped={onTyped}
-          onSave={(nextDate, nextStep) => change({ nextDate, nextStep }, "reminder")}
+          onSave={(nextDate, nextStep) => change({ nextDate, nextStep }, "the reminder wasn’t saved", "reminder")}
           onCancel={() => swap(null)}
         />
       ) : (
@@ -384,7 +395,7 @@ function NextBox({
                   Change
                 </button>
                 {!reminderDue && (
-                  <button type="button" aria-disabled={busy || undefined} aria-label="Remove reminder" className={`${adminTextButtonClass} aria-disabled:opacity-50`} onClick={() => change(clear)}>
+                  <button type="button" aria-disabled={busy || undefined} aria-label="Remove reminder" className={`${adminTextButtonClass} aria-disabled:opacity-50`} onClick={clear}>
                     Remove
                   </button>
                 )}
@@ -407,15 +418,15 @@ function stepButton(
   person: SalesCard,
   task: SalesTask,
   today: string,
-  { write, onAddEmail, change }: { write: (() => void) | null; onAddEmail: () => void; change: (changes: Partial<SalesPersonInput>) => void },
+  { write, onAddEmail, change }: { write: (() => void) | null; onAddEmail: () => void; change: (changes: Partial<SalesPersonInput>, what: string) => void },
 ): StepButton | null {
   if (task.from > today) return null;
   switch (task.action) {
     case "close":
-      return { words: task.what, act: () => change({ ...placeOf("closed"), closeReason: "no_reply" }) };
+      return { words: task.what, act: () => change({ ...placeOf("closed"), closeReason: "no_reply" }, "they weren’t closed") };
     case "move": {
       const { to } = task;
-      return to ? { words: task.what, act: () => change(placeOf(to)) } : null;
+      return to ? { words: task.what, act: () => change(placeOf(to), `they weren’t moved to ${columnLabel(person.track, to)}`) } : null;
     }
     // "Open" is what the button outside says: here it's open.
     case "step":
@@ -511,10 +522,11 @@ const HAPPENED: { kind: Exclude<SalesLogKind, "email">; words: string }[] = [
 ];
 
 /** One press logs it (§7.3). Someone who asked us to stop can only write to us, or have a note made. */
-function WhatHappened({ person, said, onSaid, save, log, finish, onTyped }: Pick<SalesRecordProps, "person" | "said" | "onSaid" | "save" | "log" | "onTyped"> & { finish: Finish }) {
+function WhatHappened({ person, said, onSaid, onUnsaved, save, log, finish, onTyped }: Pick<SalesRecordProps, "person" | "said" | "onSaid" | "onUnsaved" | "save" | "log" | "onTyped"> & { finish: Finish }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text?: string; field?: string } | null>(null);
+  const unsaved = useUnsaved(person, onUnsaved);
   const noteRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [stopped, setStopped] = useState(0);
@@ -541,7 +553,8 @@ function WhatHappened({ person, said, onSaid, save, log, finish, onTyped }: Pick
       if (kind === "note") onSaid("Saved.");
       else finish(after, "Saved.", "note");
     } catch (err) {
-      setError({ text: salesErrorText(err, FAILED) });
+      const words = kinds.find((one) => one.kind === kind)?.words;
+      if (!unsaved(kind === "note" ? "the note wasn’t saved" : `“${words}” wasn’t saved`, err)) setError({ text: salesErrorText(err, FAILED) });
     } finally {
       setBusy(false);
     }
@@ -560,6 +573,7 @@ function WhatHappened({ person, said, onSaid, save, log, finish, onTyped }: Pick
         try {
           after = await log(after, "note", note.trim());
         } catch (err) {
+          if (unsaved("the note wasn’t saved, but they won’t be contacted again", err)) return;
           onSaid(`${shortName(person)} won’t be contacted again.`);
           setError({ text: salesErrorText(err, "Couldn’t save the note. Try again.") });
           return;
@@ -568,7 +582,7 @@ function WhatHappened({ person, said, onSaid, save, log, finish, onTyped }: Pick
       }
       finish(after, `${shortName(person)} won’t be contacted again.`, "note");
     } catch (err) {
-      setError({ text: salesErrorText(err, FAILED) });
+      if (!unsaved("“They asked us to stop” wasn’t saved and they can still be contacted", err)) setError({ text: salesErrorText(err, FAILED) });
     } finally {
       setBusy(false);
     }

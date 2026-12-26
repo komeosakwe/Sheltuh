@@ -113,6 +113,7 @@ It never changes the targets or Numbers, which are for the whole team.
 | Saved | `Toast`: short and past tense, once the dialog that did it has closed, or screen readers miss it. A name over 40 letters is cut with "…". While the record is open, a polite status line inside it instead: the page's toast is behind the drawer and can't be read out |
 | Saving | Buttons are `aria-disabled`, never `disabled`, so they keep focus |
 | Couldn't save | Never a toast (it carries a tick). `Notice` danger beside the thing that failed |
+| Couldn't save, and its record or sheet has closed | `Notice` danger, `role="alert"`, above every view and in sight while the page scrolls: who, what wasn't saved and why, like "Art Club: “I called” wasn’t saved. Try again from their record." It stays, with any others, until **Dismiss** (underlined) |
 | Half-typed | Closing a record with details, a note or a reminder half-typed, the Add people sheet with anything in it, or the closing sheet with another reason typed, asks first: "Discard what you’ve typed?", "It hasn’t been saved.", **Discard** (outline) and **Keep typing** (underlined). An email being written isn't asked about: it's kept for that person until it's sent or the page is left. If they reply first, the answer starts afresh, with **Use your earlier draft** (underlined) under it |
 
 Refresh when the browser tab comes back into view, as now. Not while a drawer or sheet is open, or while a card is being dragged. After something is logged or removed, everyone is loaded again when the record closes, so the week's emails and replies are right.
@@ -524,7 +525,7 @@ Totals only. No buyer names, emails or orders.
 
 | State | What shows |
 | --- | --- |
-| Couldn't save | `Notice` danger beside the part that failed. Typed text stays |
+| Couldn't save | `Notice` danger beside the part that failed. Typed text stays. If the record has closed, the page says it (§3.4) |
 | Someone else deleted them | `Notice` danger: "This person isn’t in sales any more.", and only ✕ |
 | Long name | Wraps. ✕ stays at the top right |
 | Long email or link | Wraps anywhere (`[overflow-wrap:anywhere]`) |

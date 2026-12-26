@@ -42,8 +42,9 @@ import SalesPipeline, { type MoveOrigin } from "./SalesPipeline";
 import SalesTargetsSheet from "./SalesTargetsSheet";
 import SalesToday from "./SalesToday";
 import { listFilters, listParams, type ListFilters } from "./sales-list";
-import { adminNames, clockText, GONE, isGone, salesErrorText, shortName } from "./sales-text";
+import { adminNames, clockText, GONE, isGone, salesErrorText, shortName, unsavedText } from "./sales-text";
 import { here, replaceAddress, useBackEntry } from "./useBackEntry";
+import type { OnUnsaved } from "./useUnsaved";
 
 const PATH = "/admin/sales";
 const VIEWS = [
@@ -165,6 +166,8 @@ export default function SalesCrm() {
   const [dropped, setDropped] = useState<ReadonlyMap<string, SalesColumnKey>>(new Map());
   /** A drop that wasn't saved, or someone who's gone: said above the view. */
   const [problem, setProblem] = useState<string | null>(null);
+  /** What wasn't saved after the record or sheet it was in had closed: said on every view until it's dismissed. */
+  const [unsaved, setUnsaved] = useState<readonly string[]>([]);
   const [dragging, setDragging] = useState(false);
   /** Whose one-press step is being saved, and whose wasn't. */
   const [stepping, setStepping] = useState<string | null>(null);
@@ -400,6 +403,11 @@ export default function SalesCrm() {
       setFocusOn({ first: NEXT, ifLost: true });
     }
   };
+  const onUnsaved: OnUnsaved = (person, what, err) => {
+    setUnsaved((current) => [...current, unsavedText(person, what, err)]);
+    // This says who's gone.
+    if (isGone(err)) setProblem((current) => (current === GONE ? null : current));
+  };
   /** Said once whatever's closing has closed. */
   // A shortened name at the end has its own dots.
   const say = (text: string) => void setTimeout(() => toast.show(text.replace(/…\.$/, "…")), TOAST_DELAY_MS);
@@ -476,6 +484,8 @@ export default function SalesCrm() {
     } catch (err) {
       // Gone is already said (markGone).
       if (isGone(err)) return;
+      // Another view: it's said on Today's card otherwise, and going back there clears that.
+      if (live.current.view !== "today") return onUnsaved(person, task.to ? `they weren’t moved to ${columnLabel(person.track, task.to)}` : "they weren’t closed", err);
       const name = shortName(person);
       setFailedStep({
         id: person.id,
@@ -730,6 +740,30 @@ export default function SalesCrm() {
         </ul>
       </nav>
 
+      {unsaved.length > 0 && (
+        // In sight wherever the page is scrolled to: whoever pressed it has gone on.
+        <div className="sticky top-[calc(var(--header-h)+env(safe-area-inset-top))] z-20 flex flex-col items-start gap-1 bg-background py-2">
+          <Notice tone="danger" role="alert">
+            {unsaved.map((text, index) => (
+              <p key={index} className="break-words">
+                {text}
+              </p>
+            ))}
+          </Notice>
+          <button
+            type="button"
+            className={`${adminTextButtonClass} -ml-1`}
+            onClick={() => {
+              setUnsaved([]);
+              // This button goes. The page stays where it's scrolled to.
+              document.querySelector<HTMLElement>(`[data-sales-view="${view}"]`)?.focus({ preventScroll: true });
+            }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {crm && loadError && (
         <div className="flex flex-col items-start gap-1">
           <Notice tone="danger" role="alert">{`Couldn’t refresh. This is from ${clockText(loadedAt)}.`}</Notice>
@@ -768,6 +802,7 @@ export default function SalesCrm() {
             onClose={stopMoving}
             mayLeave={mayLeaveMove}
             onTyped={onTyped}
+            onUnsaved={onUnsaved}
             onMoved={(after, text) => beingMoved && moved(beingMoved, after, text)}
           />
           <SalesPersonSheet
@@ -780,6 +815,7 @@ export default function SalesCrm() {
             revision={revision}
             said={said}
             onSaid={setSaid}
+            onUnsaved={onUnsaved}
             save={save}
             log={log}
             onLoaded={(loaded) => putPeople([loaded])}
@@ -796,7 +832,12 @@ export default function SalesCrm() {
             draftOf={(id) => drafts.current.get(id)}
             onDraft={(id, draft) => void (draft ? drafts.current.set(id, draft) : drafts.current.delete(id))}
             onDelete={async (target) => {
-              await deleteSalesPerson(target.id, getAccessToken);
+              try {
+                await deleteSalesPerson(target.id, getAccessToken);
+              } catch (err) {
+                if (isGone(err)) markGone(target.id);
+                throw err;
+              }
               remove(target.id);
               drafts.current.delete(target.id);
               const { open: record, view: onScreen } = live.current;

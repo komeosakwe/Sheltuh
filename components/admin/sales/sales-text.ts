@@ -155,3 +155,11 @@ export function salesErrorText(err: unknown, fallback: string): string {
   }
   return actionErrorText(err, fallback);
 }
+
+/** The same once their record has closed: who it was, `what` ("the reminder wasn’t saved") and why. */
+export function unsavedText(person: SalesCard, what: string, err: unknown): string {
+  const name = shortName(person);
+  if (isPersonChanged(err)) return `Someone else changed ${name} just now, so ${what}. Try again from their record.`;
+  if (isGone(err)) return `${name} isn’t in sales any more, so ${what}.`;
+  return `${name}: ${what}. ${salesErrorText(err, "Try again from their record.")}`;
+}
