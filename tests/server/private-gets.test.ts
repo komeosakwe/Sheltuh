@@ -40,7 +40,8 @@ import { getMyProfile, putMyProfile } from "@/lib/server/handlers/profiles";
 import { listPromoCodes } from "@/lib/server/handlers/promo-codes";
 import { adminListReports } from "@/lib/server/handlers/reports";
 import { getSaleEmails } from "@/lib/server/handlers/sale-emails";
-import { adminGetSales } from "@/lib/server/handlers/sales";
+import { adminAddSalesPeople, adminGetSales } from "@/lib/server/handlers/sales";
+import { adminGetSalesCrm, adminGetSalesPerson } from "@/lib/server/handlers/sales-board";
 import { runSalesMailCron } from "@/lib/server/handlers/sales-mail";
 import { listTrackingLinks } from "@/lib/server/handlers/tracking-links";
 import { adminGetEventCuration, runTrendingCron } from "@/lib/server/handlers/trending";
@@ -66,6 +67,7 @@ let organiser: { token: string; userId: string; organiserId: string };
 let member: { token: string; userId: string };
 let eventId: string;
 let profileId: string;
+let salesPersonId: string;
 
 beforeAll(async () => {
   const testDb = await createTestDb();
@@ -82,6 +84,8 @@ beforeAll(async () => {
   });
   if (profile.status !== 200 && profile.status !== 201) throw new Error(`putMyProfile failed: ${JSON.stringify(profile.body)}`);
   profileId = profile.body.profileId;
+  const sales = await api.call(adminAddSalesPeople, { token: admin.token, method: "POST", body: { people: [{ track: "host", org: "Night Market" }] } });
+  salesPersonId = sales.body.people[0].id;
 }, 120_000);
 
 type Case = { name: string; handler: Handler<Record<string, string>>; as: () => string; params?: () => Record<string, string> };
@@ -112,6 +116,8 @@ const PRIVATE_GETS: Case[] = [
   { name: "adminGetMemberProfile", handler: h(adminGetMemberProfile), as: asAdmin, params: () => ({ profileId }) },
   { name: "adminListReports", handler: h(adminListReports), as: asAdmin },
   { name: "adminGetSales", handler: h(adminGetSales), as: asAdmin },
+  { name: "adminGetSalesCrm", handler: h(adminGetSalesCrm), as: asAdmin },
+  { name: "adminGetSalesPerson", handler: h(adminGetSalesPerson), as: asAdmin, params: () => ({ personId: salesPersonId }) },
   { name: "adminSummary", handler: h(adminSummary), as: asAdmin },
   { name: "adminListTransfers", handler: h(adminListTransfers), as: asAdmin },
   // Cron

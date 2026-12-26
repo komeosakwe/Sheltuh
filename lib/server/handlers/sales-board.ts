@@ -1,0 +1,208 @@
+import {
+  columnIndex,
+  columnOf,
+  isOutreach,
+  SALES_LOG_KINDS,
+  salesDay,
+  type SalesAdmin,
+  type SalesCard,
+  type SalesColumnKey,
+  type SalesCrm,
+  type SalesLogEntry,
+  type SalesLogKind,
+  type SalesMove,
+  type SalesPerson,
+  type SalesRecord,
+  type SalesTargets,
+} from "@/lib/sales";
+import { requireAdmin } from "../auth";
+import type { Db } from "../db";
+import { HttpError, okPrivate } from "../http";
+import { isUuid } from "../pagination";
+import type { Handler } from "../route";
+import { withSalesPipeline } from "../sales-pipeline";
+import { salesMailStatus } from "./sales-mail";
+
+/**
+ * What the sales views read (docs/architecture.md, "Sales tracker"): everyone
+ * as a card, and one person with their history. Admins only. Someone's account
+ * on Sheltüh is totals from `organisers`, `events` and `ticket_types`: orders
+ * and buyers are never read here.
+ */
+export const NOT_FOUND = "That person isn’t in the tracker any more.";
+
+export const PERSON_COLUMNS = `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
+  email_source as "emailSource", notes, do_not_contact as "doNotContact", created_at as "createdAt",
+  step, close_reason as "closeReason", close_note as "closeNote", to_char(ask_again_on, 'YYYY-MM-DD') as "askAgainOn", phone, owner_id as "ownerId",
+  source, coalesce(event_type::text, '') as "eventType", event_month as "eventMonth", expected_tickets as "expectedTickets",
+  ticket_price_cents as "ticketPriceCents", value_cents as "valueCents", to_char(deadline, 'YYYY-MM-DD') as "deadline", organiser_id as "organiserId"`;
+
+/** What an admin (`u`, and their profile `pr`) is called: their profile's name, or one made from their email address, which is never sent. */
+const NAME = `coalesce(pr.display_name, nullif(btrim(initcap(regexp_replace(split_part(u.email, '@', 1), '[^[:alnum:]]+', ' ', 'g'))), ''), 'Admin')`;
+const nameOf = (id: string) => `(select ${NAME} from auth.users u left join public.profiles pr on pr.user_id = u.id where u.id = ${id})`;
+
+export const LOG_COLUMNS = `id, person_id as "personId", kind, note, created_at as "createdAt", left(mail_key, 16) as "emailKey", ${nameOf("sales_log.created_by")} as by`;
+
+/** Admin accounts that can sign in, as adminReviewRecipients (../email-outbox.ts) finds them. */
+const ADMINS = `u.raw_app_meta_data ->> 'role' = 'admin' and u.email is not null and u.email_confirmed_at is not null
+  and (u.banned_until is null or u.banned_until <= now()) and u.deleted_at is null`;
+
+export const toIso = <T extends { createdAt: string | Date }>(row: T) => ({ ...row, createdAt: iso(row.createdAt) });
+const iso = (at: string | Date) => new Date(at).toISOString();
+
+const OUTREACH = SALES_LOG_KINDS.filter(isOutreach).map((kind) => `'${kind}'`).join(", ");
+
+interface CardRow {
+  tries: number;
+  emails: number;
+  first_try: Date | null;
+  last_try: Date | null;
+  first_contact: Date | null;
+  replied: boolean;
+  talked: boolean;
+  latest_kind: Exclude<SalesLogKind, "note"> | null;
+  latest_note: string | null;
+  latest_at: Date | null;
+  stage_at: Date | null;
+  started_at: Date | null;
+  been: SalesColumnKey[] | null;
+  account_name: string | null;
+  account_approved: boolean;
+  live_events: number;
+  tickets_sold: number;
+  next_event_on: string | null;
+}
+
+/** Whether a move's column counts as reached. Gmail's move to Talking is undone by removing its reply, or finding it was automatic. */
+const counts = (stage: string, step: string) => `(${stage} <> 'closed' and (${stage} <> 'talking' or ${step} <> '' or v.moved_by is not null or a.talked))`;
+
+const cardSql = (where: string) => `
+  with p as (select ${PERSON_COLUMNS} from private.sales_people ${where})
+  select p.*, a.*, l.kind as latest_kind, l.note as latest_note, l.created_at as latest_at, m.*,
+         o.display_name as account_name, o.status = 'approved' as account_approved, e.live_events, e.tickets_sold, e.next_event_on
+    from p
+    cross join lateral (
+      select count(*) filter (where kind in (${OUTREACH}))::int as tries, count(*) filter (where kind = 'email')::int as emails,
+             min(created_at) filter (where kind in (${OUTREACH})) as first_try, max(created_at) filter (where kind in (${OUTREACH})) as last_try,
+             min(created_at) filter (where kind <> 'note') as first_contact,
+             coalesce(bool_or(kind = 'reply'), false) as replied, coalesce(bool_or(kind in ('reply', 'meeting')), false) as talked
+        from private.sales_log where person_id = p.id and not removed
+    ) a
+    left join lateral (
+      select kind, note, created_at from private.sales_log
+       where person_id = p.id and not removed and kind <> 'note' order by created_at desc, id desc limit 1
+    ) l on true
+    cross join lateral (
+      select max(v.moved_at) filter (where v.track = p.track and v.stage = p.stage and v.step = p.step) as stage_at,
+             min(v.moved_at) filter (where v.from_stage in ('todo', 'closed') and v.stage in ('contacted', 'talking', 'won')
+                                       and (v.back_at is null or v.moved_at > v.back_at)) as started_at,
+             array_agg(distinct coalesce(nullif(v.step, ''), v.stage)) filter (where v.track = p.track and ${counts("v.stage", "v.step")})
+               -- Where they already were when moves began to be recorded.
+               || array_agg(coalesce(nullif(v.from_step, ''), v.from_stage)) filter (where v.n = 1 and v.from_track = p.track and ${counts("v.from_stage", "v.from_step")}) as been
+        from (select *, max(moved_at) filter (where stage = 'todo') over () as back_at, row_number() over (order by moved_at, id) as n
+                from private.sales_moves where person_id = p.id) v
+    ) m
+    left join public.organisers o on o.id = p."organiserId"
+    cross join lateral (
+      select count(*) filter (where x.live)::int as live_events, coalesce(sum(x.sold), 0)::int as tickets_sold,
+             to_char((array_agg(x.starts_at at time zone x.time_zone order by x.starts_at) filter (where x.live))[1], 'YYYY-MM-DD') as next_event_on
+        from (select ev.status = 'published' and ev.ends_at > now() as live, ev.starts_at, ev.time_zone,
+                     (select sum(t.quantity_sold) from public.ticket_types t where t.event_id = ev.id) as sold
+                from public.events ev where ev.organiser_id = o.id) x
+    ) e
+   order by p."createdAt", p.id`;
+
+function toCard(row: SalesPerson & CardRow): SalesCard {
+  const {
+    tries, emails, first_try, last_try, first_contact, replied, talked, latest_kind, latest_note, latest_at, stage_at, started_at, been,
+    account_name, account_approved, live_events, tickets_sold, next_event_on, ...person
+  } = row;
+  // Moved past To contact with nothing logged by that day: whoever moved them had been in touch.
+  const moved = started_at && person.stage !== "todo" && !(first_contact && salesDay(first_contact) <= salesDay(started_at)) ? [started_at] : [];
+  const contacted = [...moved, ...(first_try && last_try ? [first_try, last_try] : [])].map((at) => new Date(at).getTime());
+  const reached = [
+    ...(been ?? []),
+    ...(person.stage === "closed" ? [] : [columnOf(person)]),
+    ...(contacted.length > 0 ? (["contacted"] as const) : []),
+    ...(talked ? (["talking"] as const) : []),
+  ].reduce<SalesColumnKey>((far, key) => (columnIndex(person.track, key) > columnIndex(person.track, far) ? key : far), "todo");
+  return {
+    ...toIso(person),
+    activity: {
+      tries: tries + moved.length,
+      emails,
+      contactedAt: contacted.length > 0 ? iso(new Date(Math.min(...contacted))) : null,
+      lastTryAt: contacted.length > 0 ? iso(new Date(Math.max(...contacted))) : null,
+      replied,
+      latest: latest_kind && latest_at ? { kind: latest_kind, note: latest_note ?? "", at: iso(latest_at) } : null,
+      reached,
+      stageAt: stage_at && iso(stage_at),
+    },
+    account:
+      account_name === null
+        ? null
+        : { name: account_name, approved: account_approved, liveEvents: live_events, ticketsSold: tickets_sold, nextEventOn: next_event_on },
+  };
+}
+
+/** Everyone, oldest first; or these people, in this order, without any who are gone. */
+export async function salesCards(db: Db, ids?: readonly string[]): Promise<SalesCard[]> {
+  if (!ids) return (await db.query<SalesPerson & CardRow>(cardSql(""))).map(toCard);
+  const rows = await db.query<SalesPerson & CardRow>(cardSql("where id = any($1::uuid[])"), [ids]);
+  const cards = new Map(rows.map((row) => [row.id, toCard(row)]));
+  return ids.flatMap((id) => cards.get(id) ?? []);
+}
+
+/** 404 when they aren't there. */
+export async function salesCard(db: Db, personId: string): Promise<SalesCard> {
+  const [card] = isUuid(personId) ? await salesCards(db, [personId.toLowerCase()]) : [];
+  if (!card) throw new HttpError(404, NOT_FOUND);
+  return card;
+}
+
+export async function salesTargets(db: Db): Promise<SalesTargets> {
+  const rows = await db.query<{ track: keyof SalesTargets; per_day: number }>(`select track, per_day from private.sales_targets`);
+  return { host: 0, venue: 0, sponsor: 0, funding: 0, ...Object.fromEntries(rows.map((row) => [row.track, row.per_day])) };
+}
+
+export async function isSalesAdmin(db: Db, userId: string): Promise<boolean> {
+  return (await db.query(`select 1 from auth.users u where u.id = $1 and ${ADMINS}`, [userId])).length > 0;
+}
+
+/** GET /api/admin/sales/board — what the four views share: everyone without their history, the admins, targets, the week's emails, and the Gmail link when it's on. */
+export const adminGetSalesCrm: Handler = withSalesPipeline(async (req, _params, deps) => {
+  const { db } = deps;
+  const admin = await requireAdmin(req, deps.verifyAccessToken);
+  const [people, admins, targets, [emails], mail] = await Promise.all([
+    salesCards(db),
+    db.query<SalesAdmin>(
+      `select u.id, ${NAME} as name from auth.users u left join public.profiles pr on pr.user_id = u.id where ${ADMINS} order by name, u.id`,
+    ),
+    salesTargets(db),
+    // An email to several people is an entry for each, with one key.
+    db.query<SalesCrm["emails"]>(
+      `select count(distinct coalesce(mail_key, id::text)) filter (where kind = 'email')::int as week, count(*) filter (where kind = 'reply')::int as replies
+         from private.sales_log
+        where not removed and created_at >= date_trunc('week', now() at time zone 'Australia/Melbourne') at time zone 'Australia/Melbourne'`,
+    ),
+    salesMailStatus(deps),
+  ]);
+  const crm: SalesCrm = { me: admin.userId, admins, people, targets, emails, mail };
+  return okPrivate(crm);
+});
+
+/** GET /api/admin/sales/people/[personId] — one person, everything logged about them and every move, oldest first. 404. */
+export const adminGetSalesPerson: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
+  await requireAdmin(req, verifyAccessToken);
+  const person = await salesCard(db, personId);
+  const [log, moves] = await Promise.all([
+    db.query<SalesLogEntry>(`select ${LOG_COLUMNS} from private.sales_log where person_id = $1 and not removed order by created_at, id`, [person.id]),
+    db.query<Omit<SalesMove, "at"> & { at: Date }>(
+      `select id, track, stage, step, close_reason as "closeReason", close_note as "closeNote", moved_at as at, ${nameOf("sales_moves.moved_by")} as by
+         from private.sales_moves where person_id = $1 order by moved_at, id`,
+      [person.id],
+    ),
+  ]);
+  const record: SalesRecord = { person, log: log.map(toIso), moves: moves.map((move) => ({ ...move, at: iso(move.at) })) };
+  return okPrivate(record);
+});

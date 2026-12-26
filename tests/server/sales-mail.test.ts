@@ -302,7 +302,7 @@ describe("reading emails", () => {
     const closed = await add("closed@night.test");
     const dated = await add("dated@night.test", { org: "Dated" });
     const change = (id: string, body: object) => api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: id }, body });
-    await change(closed.id, { stage: "closed" });
+    await change(closed.id, { stage: "closed", closeReason: "no_fit" });
     await change(dated.id, { nextDate: "2027-02-01", nextStep: "Call" });
     google.mails = [...wroteTo("closed@night.test"), theirs("closed@night.test", Date.now() + 1000), ours("dated@night.test", Date.now() - HOUR)];
     await connect();
@@ -812,7 +812,7 @@ describe("newsletters", () => {
     "with %s don't open someone closed again",
     async (header, value) => {
       const person = await add("closed@night.test");
-      await api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: person.id }, body: { stage: "closed" } });
+      await api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: person.id }, body: { stage: "closed", closeReason: "no_fit" } });
       google.mails = [...wroteTo("closed@night.test"), theirs("closed@night.test", Date.now() + 1000, { headers: { [header]: value } })];
       await connect();
       await run();

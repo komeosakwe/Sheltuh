@@ -1905,6 +1905,15 @@ from an email.
   `public/events/README.md` say how to add them).
 - Trademark, ASIC confirmation, and the Formspree form ID on the landing page.
 
+## Sales pipeline
+
+Run `20261229000500_sales_pipeline.sql` **before** deploying the code that uses
+it, after `20261229000400_sales_mail_privacy.sql`: without it the sales page and
+its API answer 503. The code live before it carries on unchanged once it's run,
+and everyone in the tracker keeps their details and history
+(docs/architecture.md, "Sales tracker"). Once anyone is under venues, don't roll
+back to a build from before venues: its sales page can't show them.
+
 ## Sales tracker's Gmail link
 
 Optional (docs/architecture.md, "Sales tracker: Gmail"). Run

@@ -1,5 +1,7 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/lib/server/db";
+import { adminAddSalesPeople, adminGetSales, adminLogSales, adminSetSalesTargets, adminUpdateSalesPerson } from "@/lib/server/handlers/sales";
+import { adminGetSalesCrm, adminGetSalesPerson } from "@/lib/server/handlers/sales-board";
 import { TestApi } from "./helpers/api";
 import { signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
@@ -17,10 +19,12 @@ const NEW_COLUMNS = {
 };
 
 let db: Db;
-let alex: { userId: string };
+let alex: { userId: string; token: string };
 let sam: { userId: string };
 let before: { people: Record<string, unknown>[]; log: unknown[]; targets: unknown[]; found: unknown[] };
 let after: typeof before;
+/** What the new code answers without the migration: [status, error] each. */
+let early: [number, string | undefined][];
 const ids: Record<string, string> = {};
 
 const snapshot = async (): Promise<typeof before> => ({
@@ -78,6 +82,7 @@ const oldLog = (name: string, kind: string, by: string) =>
   );
 
 beforeAll(async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   const testDb = await createTestDb({ without: MIGRATION });
   db = testDb.db;
   const api = new TestApi(db);
@@ -98,10 +103,35 @@ beforeAll(async () => {
   await oldUpdate("stop", "do_not_contact", true);
   await db.query(`update private.sales_people set updated_at = created_at - interval '3 days'`);
   await db.query(`insert into private.sales_found (address_hash, state, email, track) values (repeat('b', 64), 'offered', 'found@old.test', 'sponsor')`);
+  const as = { token: alex.token };
+  const params = { personId: ids.todo };
+  const calls = [
+    await api.call(adminGetSalesCrm, as),
+    await api.call(adminGetSales, as),
+    await api.call(adminGetSalesPerson, { ...as, params }),
+    await api.call(adminAddSalesPeople, { ...as, method: "POST", body: { people: [{ track: "host", org: "Too early" }] } }),
+    await api.call(adminUpdateSalesPerson, { ...as, method: "PATCH", params, body: { notes: "Too early" } }),
+    await api.call(adminLogSales, { ...as, method: "POST", params, body: { kind: "email" } }),
+    await api.call(adminSetSalesTargets, { ...as, method: "PATCH", body: { venue: 3 } }),
+  ];
+  early = calls.map(({ status, body }) => [status, body.error]);
   before = await snapshot();
   await testDb.applyMissing();
   after = await snapshot();
 }, 120_000);
+
+afterAll(() => {
+  vi.restoreAllMocks();
+});
+
+describe("the new code without it", () => {
+  it("says the database has to be updated first, and saves nothing", () => {
+    expect(early).toEqual(early.map(() => [503, "Sales can’t be used until the database is updated."]));
+    expect(before.people).toHaveLength(6);
+    expect(before.log).toHaveLength(2);
+    expect(before.targets).toHaveLength(3);
+  });
+});
 
 describe("what was there", () => {
   it("keeps every person's values, updated_at included, and makes them whoever's added them", () => {

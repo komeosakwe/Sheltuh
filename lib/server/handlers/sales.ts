@@ -1,23 +1,31 @@
 import {
+  columnIndex,
   MAX_PASTED_PEOPLE,
+  SALES_CLOSE_REASONS,
   SALES_LOG_KINDS,
+  SALES_SOURCES,
   SALES_STAGES,
+  SALES_STEPS,
   SALES_TRACKS,
+  salesDay,
   type SalesBoard,
+  type SalesCard,
   type SalesLogEntry,
   type SalesLogKind,
   type SalesPerson,
   type SalesPersonInput,
-  type SalesTargets,
 } from "@/lib/sales";
+import { EVENT_CATEGORIES } from "@/lib/types";
 import { requireAdmin } from "../auth";
 import { PG_CHECK_VIOLATION, PG_UNIQUE_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
 import { isPlainEmailAddress } from "../email-address";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from "../http";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
+import { withSalesPipeline } from "../sales-pipeline";
 import { salesPrivacyMissing } from "../sales-privacy";
 import { fail } from "../validation";
+import { isSalesAdmin, LOG_COLUMNS, PERSON_COLUMNS, salesCard, salesCards, salesTargets, toIso } from "./sales-board";
 import { salesMailStatus } from "./sales-mail";
 
 /**
@@ -25,51 +33,73 @@ import { salesMailStatus } from "./sales-mail";
  * shared between them. Nothing here emails anyone. Every response is
  * `private, no-store`; people's details are never logged.
  */
-const NOT_FOUND = "That person isn’t in the tracker any more.";
 const EMAIL_TAKEN = "Someone with this email is already in the tracker.";
 const STOPPED = "They asked us not to contact them, so they can’t be added.";
 
-const PERSON_COLUMNS = `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
-  email_source as "emailSource", notes, do_not_contact as "doNotContact", created_at as "createdAt",
-  step, close_reason as "closeReason", close_note as "closeNote", to_char(ask_again_on, 'YYYY-MM-DD') as "askAgainOn", phone, owner_id as "ownerId",
-  source, coalesce(event_type::text, '') as "eventType", event_month as "eventMonth", expected_tickets as "expectedTickets",
-  ticket_price_cents as "ticketPriceCents", value_cents as "valueCents", to_char(deadline, 'YYYY-MM-DD') as "deadline", organiser_id as "organiserId"`;
-/** An admin's name: the one on their profile, or else made from their email address, which is never sent. */
-const ADMIN_NAME = `select coalesce(max(pr.display_name), nullif(btrim(initcap(regexp_replace(split_part(max(u.email), '@', 1), '[^[:alnum:]]+', ' ', 'g'))), ''), 'Admin')
-  from auth.users u left join public.profiles pr on pr.user_id = u.id where u.id = `;
-const LOG_COLUMNS = `id, person_id as "personId", kind, note, created_at as "createdAt", left(mail_key, 16) as "emailKey",
-  case when sales_log.created_by is not null then (${ADMIN_NAME}sales_log.created_by) end as by`;
+const CHANGED = "Someone else changed this person. Look again before you save.";
+const DO_NOT_CONTACT = "They asked us not to contact them.";
 
-const toIso = <T extends { createdAt: string | Date }>(row: T) => ({ ...row, createdAt: new Date(row.createdAt).toISOString() });
+const TEXT_FIELDS = { name: 200, org: 200, link: 500, nextStep: 200, emailSource: 500, notes: 5000, phone: 50, closeNote: 200 } as const;
+/** The values each of these can have, and what to say to any other. */
+const CHOICES = {
+  track: [SALES_TRACKS, "Choose hosts, venues, sponsors or funding."],
+  stage: [SALES_STAGES, "Choose a stage."],
+  step: [SALES_STEPS, "Choose a stage."],
+  closeReason: [SALES_CLOSE_REASONS, "Choose a reason."],
+  source: [SALES_SOURCES, "Choose how you found them."],
+  eventType: [["", ...EVENT_CATEGORIES.map(({ value }) => value)], "Choose a type of event."],
+} as const satisfies Partial<Record<keyof SalesPersonInput, readonly [readonly string[], string]>>;
+const DAY_FIELDS = ["nextDate", "askAgainOn", "deadline"] as const;
+/** Whole numbers from 0 to this, or null. Money is in cents. */
+const NUMBER_FIELDS = {
+  expectedTickets: [1_000_000, "Enter a whole number up to 1,000,000."],
+  ticketPriceCents: [10_000_000, "Enter a price from A$0 to A$100,000."],
+  valueCents: [2_000_000_000, "Enter an amount from A$0 to A$20,000,000."],
+} as const;
+const ID_FIELDS = { ownerId: "Choose an admin.", organiserId: "Choose an approved organiser." } as const;
 
-const TEXT_FIELDS = { name: 200, org: 200, link: 500, nextStep: 200, emailSource: 500, notes: 5000 } as const;
-const COLUMNS: Record<keyof SalesPersonInput, string> = {
-  name: "name",
-  org: "org",
-  email: "email",
-  link: "link",
-  track: "track",
-  stage: "stage",
-  nextStep: "next_step",
-  nextDate: "next_date",
-  emailSource: "email_source",
-  notes: "notes",
-  doNotContact: "do_not_contact",
-  step: "step",
-  closeReason: "close_reason",
-  closeNote: "close_note",
-  askAgainOn: "ask_again_on",
-  phone: "phone",
-  ownerId: "owner_id",
-  source: "source",
-  eventType: "event_type",
-  eventMonth: "event_month",
-  expectedTickets: "expected_tickets",
-  ticketPriceCents: "ticket_price_cents",
-  valueCents: "value_cents",
-  deadline: "deadline",
-  organiserId: "organiser_id",
+/** Each field's column, and its type when it isn't text. */
+const COLUMNS: Record<keyof SalesPersonInput, readonly [column: string, type?: string]> = {
+  name: ["name"],
+  org: ["org"],
+  email: ["email"],
+  link: ["link"],
+  track: ["track"],
+  stage: ["stage"],
+  nextStep: ["next_step"],
+  nextDate: ["next_date", "date"],
+  emailSource: ["email_source"],
+  notes: ["notes"],
+  doNotContact: ["do_not_contact", "boolean"],
+  step: ["step"],
+  closeReason: ["close_reason"],
+  closeNote: ["close_note"],
+  askAgainOn: ["ask_again_on", "date"],
+  phone: ["phone"],
+  ownerId: ["owner_id", "uuid"],
+  source: ["source"],
+  eventType: ["event_type", "public.event_category"],
+  eventMonth: ["event_month"],
+  expectedTickets: ["expected_tickets", "integer"],
+  ticketPriceCents: ["ticket_price_cents", "integer"],
+  valueCents: ["value_cents", "integer"],
+  deadline: ["deadline", "date"],
+  organiserId: ["organiser_id", "uuid"],
 };
+const FIELDS = Object.keys(COLUMNS) as (keyof SalesPersonInput)[];
+/** Sent as text whatever it is, so both drivers read it alike. "" and null are both no type of event. */
+const param = (field: keyof SalesPersonInput, n: number) => {
+  const type = COLUMNS[field][1];
+  return type ? `nullif($${n}::text, '')::${type}` : `$${n}::text`;
+};
+const asText = (value: SalesPersonInput[keyof SalesPersonInput] | undefined) => (value === null || value === undefined ? null : String(value));
+
+/**
+ * Gmail compares an email's time with `updated_at` to tell whether we've done
+ * something since: only what an email could undo moves it. Any other change
+ * would hide a reply that hasn't been read yet.
+ */
+const TIMED_FIELDS: ReadonlySet<keyof SalesPersonInput> = new Set(["stage", "step", "closeReason", "closeNote", "askAgainOn", "nextStep", "nextDate", "email"]);
 
 function isRealDay(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -93,20 +123,40 @@ function parsePerson(body: Record<string, unknown>): Partial<SalesPersonInput> {
     if (email === null || (email && !isPlainEmailAddress(email))) errors.email = "Enter a valid email address.";
     else person.email = email;
   }
-  if (body.track !== undefined) {
-    const track = SALES_TRACKS.find((value) => value === body.track);
-    if (track) person.track = track;
-    else errors.track = "Choose hosts, venues, sponsors or funding.";
+  const set = <K extends keyof SalesPersonInput>(field: K, value: SalesPersonInput[K]) => {
+    person[field] = value;
+  };
+  for (const field of Object.keys(CHOICES) as (keyof typeof CHOICES)[]) {
+    if (body[field] === undefined) continue;
+    const [values, message] = CHOICES[field];
+    const value = (values as readonly string[]).find((choice) => choice === body[field]);
+    if (value === undefined) errors[field] = message;
+    else set(field, value as SalesPersonInput[typeof field]);
   }
-  if (body.stage !== undefined) {
-    const stage = SALES_STAGES.find((value) => value === body.stage);
-    if (stage) person.stage = stage;
-    else errors.stage = "Choose a stage.";
+  for (const field of DAY_FIELDS) {
+    const value = body[field];
+    if (value === undefined) continue;
+    if (value === null || value === "") person[field] = null;
+    else if (typeof value === "string" && isRealDay(value)) person[field] = value;
+    else errors[field] = "Choose a date.";
   }
-  if (body.nextDate !== undefined) {
-    if (body.nextDate === null || body.nextDate === "") person.nextDate = null;
-    else if (typeof body.nextDate === "string" && isRealDay(body.nextDate)) person.nextDate = body.nextDate;
-    else errors.nextDate = "Choose a date.";
+  for (const field of Object.keys(NUMBER_FIELDS) as (keyof typeof NUMBER_FIELDS)[]) {
+    const value = body[field];
+    if (value === undefined) continue;
+    const [max, message] = NUMBER_FIELDS[field];
+    if (value === null || (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= max)) person[field] = value;
+    else errors[field] = message;
+  }
+  for (const field of Object.keys(ID_FIELDS) as (keyof typeof ID_FIELDS)[]) {
+    const value = body[field];
+    if (value === undefined) continue;
+    if (value === null) person[field] = null;
+    else if (typeof value === "string" && isUuid(value)) person[field] = value.toLowerCase();
+    else errors[field] = ID_FIELDS[field];
+  }
+  if (body.eventMonth !== undefined) {
+    if (typeof body.eventMonth === "string" && /^(\d{4}-(0[1-9]|1[0-2]))?$/.test(body.eventMonth)) person.eventMonth = body.eventMonth;
+    else errors.eventMonth = "Choose a month.";
   }
   if (body.doNotContact !== undefined) {
     if (typeof body.doNotContact === "boolean") person.doNotContact = body.doNotContact;
@@ -116,12 +166,13 @@ function parsePerson(body: Record<string, unknown>): Partial<SalesPersonInput> {
   return person;
 }
 
-async function readPerson(db: Db, personId: string): Promise<SalesPerson> {
-  const [row] = isUuid(personId)
-    ? await db.query<SalesPerson>(`select ${PERSON_COLUMNS} from private.sales_people where id = $1`, [personId])
-    : [];
-  if (!row) throw new HttpError(404, NOT_FOUND);
-  return toIso(row);
+/** What the fields being changed showed on the caller's screen, as they were sent: stored text is compared exactly. */
+function parseWas(value: unknown): Partial<SalesPersonInput> {
+  if (value === undefined) return {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) fail({ was: "Load this person again." });
+  const sent = value as Record<string, unknown>;
+  const was = parsePerson(sent);
+  return Object.fromEntries(Object.entries(was).map(([field, parsed]) => [field, typeof parsed === "string" ? sent[field] : parsed]));
 }
 
 /** Which of these addresses belong to someone who asked us to stop and was then deleted. None before the migration: nobody was remembered. */
@@ -142,19 +193,14 @@ async function stoppedAmong(db: Db, emails: (string | undefined)[]): Promise<Rea
   }
 }
 
-export async function readTargets(db: Db): Promise<SalesTargets> {
-  const rows = await db.query<{ track: keyof SalesTargets; per_day: number }>(`select track, per_day from private.sales_targets`);
-  return { host: 0, venue: 0, sponsor: 0, funding: 0, ...Object.fromEntries(rows.map((row) => [row.track, row.per_day])) };
-}
-
-/** GET /api/admin/sales — everyone in the tracker, everything logged, the daily targets, and the Gmail link when it's on. */
-export const adminGetSales: Handler = async (req, _params, deps) => {
+/** GET /api/admin/sales — for the three-column page and tabs still open on it: everyone, everything logged, the daily targets, and the Gmail link when it's on. */
+export const adminGetSales: Handler = withSalesPipeline(async (req, _params, deps) => {
   const { db } = deps;
   await requireAdmin(req, deps.verifyAccessToken);
   const [people, log, targets, mail] = await Promise.all([
     db.query<SalesPerson>(`select ${PERSON_COLUMNS} from private.sales_people order by created_at, id`),
     db.query<SalesLogEntry>(`select ${LOG_COLUMNS} from private.sales_log where not removed order by created_at, id`),
-    readTargets(db),
+    salesTargets(db),
     salesMailStatus(deps),
   ]);
   const board: SalesBoard = {
@@ -164,16 +210,16 @@ export const adminGetSales: Handler = async (req, _params, deps) => {
     mail,
   };
   return okPrivate(board);
-};
+});
 
 /**
  * POST /api/admin/sales/people {people: [...]} — adds 1 to 300 people, all or
  * none. Anyone whose email is already there is left as they are and counted in
  * `skipped`. 400 with the first problem, naming its line. Someone who asked us
  * to stop and was then deleted isn't added: 409 on their own, left out of a
- * list and counted in `stopped`.
+ * list and counted in `stopped`. They belong to whoever adds them.
  */
-export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAccessToken }) => {
+export const adminAddSalesPeople: Handler = withSalesPipeline(async (req, _params, { db, verifyAccessToken }) => {
   const admin = await requireAdmin(req, verifyAccessToken);
   const body = await readJson(req);
   const list = body.people;
@@ -196,39 +242,104 @@ export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAcc
   const stopped = await stoppedAmong(db, rows.map((row) => row.email));
   const allowed = rows.filter((row) => !row.email || !stopped.has(row.email));
   if (rows.length === 1 && allowed.length === 0) throw new HttpError(409, STOPPED, { email: STOPPED });
-  const added = await db.query<SalesPerson>(
-    `insert into private.sales_people (name, org, email, link, track, email_source, notes, created_by)
+  const added = await db.query<{ id: string }>(
+    `insert into private.sales_people (name, org, email, link, track, email_source, notes, source, created_by)
      select coalesce(p.name, ''), coalesce(p.org, ''), coalesce(p.email, ''), coalesce(p.link, ''), p.track,
-            coalesce(p."emailSource", ''), coalesce(p.notes, ''), $2
-       from jsonb_to_recordset($1::text::jsonb) as p(name text, org text, email text, link text, track text, "emailSource" text, notes text)
+            coalesce(p."emailSource", ''), coalesce(p.notes, ''), coalesce(p.source, ''), $2
+       from jsonb_to_recordset($1::text::jsonb) as p(name text, org text, email text, link text, track text, "emailSource" text, notes text, source text)
      on conflict (email) where email <> '' do nothing
-     returning ${PERSON_COLUMNS}`,
+     returning id`,
     [JSON.stringify(allowed), admin.userId],
   );
-  return createdPrivate({ people: added.map(toIso), skipped: allowed.length - added.length, stopped: rows.length - allowed.length });
-};
+  const people = await salesCards(db, added.map((row) => row.id));
+  return createdPrivate({ people, skipped: allowed.length - added.length, stopped: rows.length - allowed.length });
+});
 
-/** PATCH /api/admin/sales/people/[personId] — changes only the fields sent. 404; 409 when another person has the email. */
-export const adminUpdateSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
-  await requireAdmin(req, verifyAccessToken);
-  const person = parsePerson(await readJson(req));
-  const before = await readPerson(db, personId);
-  if (person.email !== before.email && (await stoppedAmong(db, [person.email])).size > 0) throw new HttpError(409, STOPPED, { email: STOPPED });
-  const fields = Object.keys(person) as (keyof SalesPersonInput)[];
-  if (fields.length > 0) {
-    try {
-      await db.query(
-        `update private.sales_people set ${fields.map((field, i) => `${COLUMNS[field]} = $${i + 2}`).join(", ")}, updated_at = now() where id = $1`,
-        [personId, ...fields.map((field) => person[field])],
-      );
-    } catch (err) {
-      if (pgErrorCode(err) === PG_UNIQUE_VIOLATION) throw new HttpError(409, EMAIL_TAKEN, { email: EMAIL_TAKEN });
-      if (pgErrorCode(err) === PG_CHECK_VIOLATION && pgConstraint(err) === "sales_people_named") fail({ org: "Enter a name, business or email." });
-      throw err;
-    }
+/**
+ * What else has to change, or be checked, given who they are now. Closing
+ * takes a reason, "not now" a day to ask again and "other" a note, and clears
+ * the reminder.
+ */
+function completeChanges(before: SalesCard, given: Partial<SalesPersonInput>): Partial<SalesPersonInput> {
+  const changes = { ...given };
+  const after = { ...before, ...changes };
+  if (changes.step && (after.stage !== "talking" || columnIndex(after.track, changes.step) < 0)) fail({ step: "Choose a stage." });
+
+  const closing = (["closeReason", "closeNote", "askAgainOn"] as const).some((field) => changes[field] !== undefined && changes[field] !== before[field]);
+  if (after.stage !== "closed") {
+    if (closing && (changes.closeReason || changes.closeNote || changes.askAgainOn)) fail({ stage: "Only someone closed has a reason." });
+    return changes;
   }
-  return okPrivate(await readPerson(db, personId));
-};
+  const justClosed = before.stage !== "closed";
+  if (!justClosed && !closing) return changes;
+  if (!after.closeReason) fail({ closeReason: "Choose a reason." });
+  if (after.closeReason !== before.closeReason) changes.closeNote ??= "";
+  if (after.closeReason !== "not_now") changes.askAgainOn = null;
+  else if (!after.askAgainOn || (after.askAgainOn !== before.askAgainOn && after.askAgainOn <= salesDay(Date.now()))) {
+    fail({ askAgainOn: "Choose a date after today." });
+  }
+  if (after.closeReason === "other" && !(changes.closeNote ?? after.closeNote)) fail({ closeNote: "Say what happened." });
+  return justClosed ? { ...changes, nextStep: "", nextDate: null } : changes;
+}
+
+/**
+ * PATCH /api/admin/sales/people/[personId] {...fields, was?} — changes only the
+ * fields sent. `was` is what they showed on the caller's screen: if any has
+ * changed since, nothing is saved (409, code `person_changed`), unless it
+ * already says what was asked for. 404; 409 when another person has the email
+ * or they asked us to stop. An owner must be an admin and a linked organiser approved.
+ */
+export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
+  const admin = await requireAdmin(req, verifyAccessToken);
+  const body = await readJson(req);
+  const given = parsePerson(body);
+  const was = parseWas(body.was);
+  const before = await salesCard(db, personId);
+  const changed = () => new HttpError(409, CHANGED, undefined, { code: "person_changed" });
+  const saved = (person: SalesCard) => FIELDS.every((field) => given[field] === undefined || given[field] === person[field]);
+  if (FIELDS.some((field) => was[field] !== undefined && was[field] !== before[field])) {
+    // A save whose answer got lost, sent again.
+    if (saved(before)) return okPrivate(before);
+    throw changed();
+  }
+  const changes = completeChanges(before, given);
+  if (changes.email !== undefined && changes.email !== before.email && (await stoppedAmong(db, [changes.email])).size > 0) {
+    throw new HttpError(409, STOPPED, { email: STOPPED });
+  }
+  if (changes.ownerId && changes.ownerId !== before.ownerId && !(await isSalesAdmin(db, changes.ownerId))) fail({ ownerId: ID_FIELDS.ownerId });
+  if (changes.organiserId && changes.organiserId !== before.organiserId) {
+    const approved = await db.query(`select 1 from public.organisers where id = $1 and status = 'approved'`, [changes.organiserId]);
+    if (approved.length === 0) fail({ organiserId: ID_FIELDS.organiserId });
+  }
+
+  const fields = FIELDS.filter((field) => changes[field] !== undefined);
+  if (fields.length === 0) return okPrivate(before);
+  const seen = FIELDS.filter((field) => was[field] !== undefined);
+  const timed = fields.flatMap((field, i) => (TIMED_FIELDS.has(field) ? [`${COLUMNS[field][0]} is distinct from ${param(field, i + 3)}`] : []));
+  try {
+    const rows = await db.query(
+      `update private.sales_people
+          set ${fields.map((field, i) => `${COLUMNS[field][0]} = ${param(field, i + 3)}`).join(", ")}, moved_by = $2::uuid
+              ${timed.length > 0 ? `, updated_at = case when ${timed.join(" or ")} then now() else updated_at end` : ""}
+        where id = $1 ${seen.map((field, i) => `and ${COLUMNS[field][0]} is not distinct from ${param(field, fields.length + i + 3)}`).join(" ")}
+       returning id`,
+      [before.id, admin.userId, ...fields.map((field) => asText(changes[field])), ...seen.map((field) => asText(was[field]))],
+    );
+    const now = await salesCard(db, personId);
+    // Changed between reading and saving. (Gone is the 404 above.)
+    if (rows.length === 0 && !saved(now)) throw changed();
+    return okPrivate(now);
+  } catch (err) {
+    if (pgErrorCode(err) === PG_UNIQUE_VIOLATION) throw new HttpError(409, EMAIL_TAKEN, { email: EMAIL_TAKEN });
+    if (pgErrorCode(err) === PG_CHECK_VIOLATION) {
+      const broken = pgConstraint(err);
+      if (broken === "sales_people_named") fail({ org: "Enter a name, business or email." });
+      // It added up when it was checked, so they've changed since.
+      if (broken === "sales_people_closing_check") throw changed();
+    }
+    throw err;
+  }
+});
 
 /**
  * DELETE /api/admin/sales/people/[personId] — the person and everything logged
@@ -256,13 +367,22 @@ export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req,
   return noContentPrivate();
 };
 
+/** The stage someone is in once `$2` has happened: on, never back. */
+const STAGE_AFTER = `case
+  -- Someone closed who writes back, or meets us, is someone to answer.
+  when $2 in ('reply', 'meeting') and stage in ('todo', 'contacted', 'closed') then 'talking'
+  when $2 in ('email', 'call', 'message') and stage = 'todo' then 'contacted'
+  -- "Not now" lasts until the day they said, as in private.log_sales_mail.
+  when $2 in ('email', 'call', 'message') and stage = 'closed' and ask_again_on <= (now() at time zone 'Australia/Melbourne')::date then 'contacted'
+  else stage end`;
+
 /**
  * POST /api/admin/sales/people/[personId]/log {kind, note?} — what happened.
  * Contacting someone, or hearing from them, moves them on (never back) and
  * clears the date set for it, in one statement. 409 for contacting someone
  * marked do not contact.
  */
-export const adminLogSales: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
+export const adminLogSales: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
   const admin = await requireAdmin(req, verifyAccessToken);
   const body = await readJson(req);
   const kind = SALES_LOG_KINDS.find((value): value is SalesLogKind => value === body.kind);
@@ -271,41 +391,40 @@ export const adminLogSales: Handler<{ personId: string }> = async (req, { person
   if (note === null) fail({ note: "Enter text." });
   if ([...note].length > 1000) fail({ note: "Must be 1000 characters or fewer." });
   if (kind === "note" && !note) fail({ note: "Write a note." });
-  const before = await readPerson(db, personId);
-  if (before.doNotContact && kind !== "reply" && kind !== "note") throw new HttpError(409, "They asked us not to contact them.");
-  if (kind === "email" || kind === "reply") {
-    // Gmail got there first: the same email isn't counted twice.
+  const before = await salesCard(db, personId);
+  // Gmail got there first: the same email isn't counted twice. A reply it read before they were closed isn't this one.
+  if (kind === "email" || (kind === "reply" && before.stage !== "closed")) {
     const [read] = await db.query<SalesLogEntry>(
       `update private.sales_log set note = case when $3 <> '' then $3 else note end, unsorted = unsorted and $3 = ''
-        where id = (select id from private.sales_log
-                     where person_id = $1 and kind = $2 and mail_key is not null and not removed and created_at > now() - interval '12 hours'
-                     order by created_at desc limit 1)
+        where id = (select l.id from private.sales_log l join private.sales_people p on p.id = l.person_id
+                     where l.person_id = $1 and l.kind = $2 and l.mail_key is not null and not l.removed and l.created_at > now() - interval '12 hours'
+                       and (not p.do_not_contact or $2 = 'reply')
+                     order by l.created_at desc limit 1)
        returning ${LOG_COLUMNS}`,
-      [personId, kind, note],
+      [before.id, kind, note],
     );
-    if (read) return createdPrivate({ entry: toIso(read), person: before });
+    if (read) return createdPrivate({ entry: toIso(read), person: await salesCard(db, personId) });
   }
   const [row] = await db.query<SalesLogEntry>(
     `with moved as (
        update private.sales_people
-          set stage = case
-                when $2 in ('reply', 'meeting') and stage in ('todo', 'contacted') then 'talking'
-                when $2 in ('email', 'call', 'message') and stage = 'todo' then 'contacted'
-                else stage end,
+          set stage = ${STAGE_AFTER},
               next_date = case when $2 = 'note' then next_date end,
               next_step = case when $2 = 'note' then next_step else '' end,
-              updated_at = now()
-        where id = $1
+              updated_at = case when ${STAGE_AFTER} <> stage or ($2 <> 'note' and (next_date is not null or next_step <> '')) then now() else updated_at end,
+              moved_by = $4
+        where id = $1 and (not do_not_contact or $2 in ('reply', 'note'))
        returning id
      )
      insert into private.sales_log (person_id, kind, note, created_by)
      select id, $2, $3, $4 from moved
      returning ${LOG_COLUMNS}`,
-    [personId, kind, note, admin.userId],
+    [before.id, kind, note, admin.userId],
   );
-  if (!row) throw new HttpError(404, NOT_FOUND);
-  return createdPrivate({ entry: toIso(row), person: await readPerson(db, personId) });
-};
+  const person = await salesCard(db, personId);
+  if (!row) throw new HttpError(409, DO_NOT_CONTACT);
+  return createdPrivate({ entry: toIso(row), person });
+});
 
 /** DELETE /api/admin/sales/log/[entryId] — something logged by mistake. The person's stage stays. One read from Gmail is hidden, or it would come back. */
 export const adminDeleteSalesLog: Handler<{ entryId: string }> = async (req, { entryId }, { db, verifyAccessToken }) => {
@@ -321,7 +440,7 @@ export const adminDeleteSalesLog: Handler<{ entryId: string }> = async (req, { e
 };
 
 /** PATCH /api/admin/sales/targets {host?, venue?, sponsor?, funding?} — new people to contact a day, 0 to 99 each. Tracks left out keep theirs; answers with all of them. */
-export const adminSetSalesTargets: Handler = async (req, _params, { db, verifyAccessToken }) => {
+export const adminSetSalesTargets: Handler = withSalesPipeline(async (req, _params, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
   const body = await readJson(req);
   const errors: Record<string, string> = {};
@@ -338,5 +457,5 @@ export const adminSetSalesTargets: Handler = async (req, _params, { db, verifyAc
       [given, given.map((track) => body[track])],
     );
   }
-  return okPrivate(await readTargets(db));
-};
+  return okPrivate(await salesTargets(db));
+});

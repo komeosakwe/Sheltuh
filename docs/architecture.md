@@ -6295,6 +6295,38 @@ Every admin sees the same tracker.
 - **Spam Act:** writing to anyone needs where their address was
   found and a line saying how to stop; someone marked do not contact can't be
   written to, or logged as contacted (409).
+- **The pipeline** (`20261229000500_sales_pipeline.sql`; design:
+  `docs/design/sales-crm.md`). Four tracks (`host`, `venue`, `sponsor`,
+  `funding`), each with its own columns (`TRACK_COLUMNS`, `lib/sales.ts`). A
+  column is one of the five stages or, inside `talking`, a `step`: send
+  `placeOf(column)` to move someone there. The rules for what's next
+  (`stepFor`), today's queue, the board and the numbers are pure functions in
+  the same file; a host's value is worked out from `lib/fees.ts`, never stored.
+- **A trigger** (`private.sales_people_rules`) runs on every write, whoever
+  makes it. It clears a step the column has no place for and the closing
+  details of someone open, gives a new person to whoever added them and an
+  unowned one to whoever first contacts them, and records each change of track,
+  stage or step in `private.sales_moves`. Who did it travels in
+  `sales_people.moved_by`, which is always emptied again: a query is one
+  statement (`lib/server/db.ts`), so nothing else could carry it. Null in
+  `sales_moves` means Gmail did it.
+- **Its API** (`/api/admin/sales`, admins only, `private, no-store`):
+  `GET board` is everyone as a card, with what's been done summed up
+  (`SalesActivity`) but no history; `GET people/{id}` adds their log and moves;
+  `PATCH people/{id}` takes `was`, what the changed fields showed on screen, and
+  saves nothing if one has changed since (409, `code: "person_changed"`).
+  Closing needs a reason, "not now" a later day, and "other" a note. A linked
+  organiser account shows totals from `organisers`, `events` and
+  `ticket_types`: orders and buyers are never read.
+- **`updated_at`** is what Gmail compares an email's time with, so only a change
+  an email could undo moves it: stage, closing, reminder and address
+  (`TIMED_FIELDS`, `lib/server/handlers/sales.ts`). Moving it for a note would
+  hide a reply that hasn't been read yet.
+- **Someone closed** opens again when they reply or we meet, logged by hand or
+  read from Gmail. Our own email, call or message opens only someone who said
+  "not now", from the day they said.
+- **Without that migration** the page and its API answer 503. Emails with people
+  in the tracker are still logged. Run the SQL before deploying the code.
 - **Personal details:** names and work contact details of people we approach.
   Deleting a person (`private.delete_sales_person`) deletes their history and
   any offer of them from Gmail. Nothing is deleted by itself.
