@@ -105,6 +105,16 @@ describe("a card", () => {
     expect((await crm()).emails).toEqual({ week: 1, replies: 0 });
   });
 
+  it("counts one email to several people once in the week, and for each of them", async () => {
+    const people = [await addOne(), await addOne({ org: "Paper Club", email: "hi@paper.test" })];
+    for (const { id } of people) {
+      await api.db.query(`select private.log_sales_mail($1, 'email', $2, null, 'shared', now())`, [id, "a".repeat(64)]);
+    }
+    const board = await crm();
+    expect(board.emails.week).toBe(1);
+    expect(board.people.map((person) => person.activity.emails)).toEqual([1, 1]);
+  });
+
   it("counts being moved past To contact as being contacted, unless something was logged by that day", async () => {
     const { id } = await addOne();
     const moved = (await update(id, { stage: "contacted" })).body as SalesCard;

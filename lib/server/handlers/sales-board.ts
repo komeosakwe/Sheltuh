@@ -29,7 +29,7 @@ import { salesMailStatus } from "./sales-mail";
  * on Sheltüh is totals from `organisers`, `events` and `ticket_types`: orders
  * and buyers are never read here.
  */
-export const NOT_FOUND = "That person isn’t in the tracker any more.";
+export const NOT_FOUND = "That person isn’t in sales any more.";
 
 export const PERSON_COLUMNS = `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
   email_source as "emailSource", notes, do_not_contact as "doNotContact", created_at as "createdAt",

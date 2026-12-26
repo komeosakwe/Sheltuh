@@ -320,7 +320,8 @@ export default function PrivacyPage() {
         <p>
           We never use this for tickets, orders or messages on Sheltüh. If you ask us to stop, we
           stop. To see, correct or delete what we hold, email{" "}
-          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. If we delete your details, we
+          keep only a scrambled copy of your address, so we don&rsquo;t contact you again.
         </p>
       </ContentSection>
       <ContentSection title="Who we share it with">

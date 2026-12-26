@@ -119,7 +119,7 @@ describe("people", () => {
     const other = await addOne({ org: "Other", email: "other@night.test" });
     const res = await update(other.id, { email: "HI@night.test" });
     expect(res.status).toBe(409);
-    expect(res.body.fieldErrors?.email).toMatch(/already in the tracker/);
+    expect(res.body.fieldErrors?.email).toMatch(/already in sales/);
   });
 
   it("deletes a person with their history", async () => {
@@ -155,6 +155,58 @@ describe("people", () => {
     const other = await addOne({ org: "Other", email: "other@night.test" });
     expect((await update(other.id, { email: "hi@night.test" })).status).toBe(409);
     expect((await update(other.id, { org: "Renamed" })).status).toBe(200);
+  });
+});
+
+describe("someone who asked us to stop, whose address is changed", () => {
+  const STOPPED = "They asked us not to contact them, so they can’t be added.";
+  const remove = (personId: string) => api.call(adminDeleteSalesPerson, { token: admin.token, method: "DELETE", params: { personId } });
+
+  it.each([{ email: "new@night.test" }, { email: "new@night.test", doNotContact: false }, { email: "", org: "Night Market" }])(
+    "is remembered by the old one (%o)",
+    async (change) => {
+      const person = await addOne();
+      await update(person.id, { doNotContact: true });
+      expect((await update(person.id, change)).status).toBe(200);
+      expect((await add([{ track: "host", email: "hi@night.test" }])).body.error).toBe(STOPPED);
+      expect(JSON.stringify(await api.db.query(`select * from private.sales_found`))).not.toContain("night.test");
+    },
+  );
+
+  it("is remembered by the old one when both are saved at once", async () => {
+    const person = await addOne();
+    expect((await update(person.id, { doNotContact: true, email: "new@night.test" })).status).toBe(200);
+    expect((await add([{ track: "host", email: "hi@night.test" }])).body.error).toBe(STOPPED);
+  });
+
+  it("nothing is remembered when the change is refused, or they never asked", async () => {
+    const [stopped, other] = [await addOne(), await addOne({ org: "Other", email: "other@night.test" })];
+    await update(stopped.id, { doNotContact: true });
+    expect((await update(stopped.id, { email: "other@night.test" })).status).toBe(409);
+    expect((await update(other.id, { email: "moved@night.test" })).status).toBe(200);
+    expect(await api.db.query(`select 1 from private.sales_found`)).toEqual([]);
+  });
+
+  it("can have a mistake put right, but not be contacted at the old address", async () => {
+    const person = await addOne();
+    await update(person.id, { doNotContact: true });
+    await update(person.id, { email: "typo@night.test" });
+    expect((await update(person.id, { email: "hi@night.test" })).status).toBe(200);
+    expect((await update(person.id, { doNotContact: false })).status).toBe(409);
+    expect((await update(person.id, { notes: "Rang them" })).status).toBe(200);
+  });
+
+  it("is one person however their Gmail address is written", async () => {
+    const person = await addOne({ email: "sam.lee@gmail.com" });
+    await update(person.id, { doNotContact: true });
+    // The same mailbox: nothing to remember yet.
+    await update(person.id, { email: "samlee@gmail.com" });
+    expect(await api.db.query(`select 1 from private.sales_found`)).toEqual([]);
+    await remove(person.id);
+    for (const email of ["sam.lee@gmail.com", "S.amlee@googlemail.com", "samlee+events@gmail.com"]) {
+      expect((await add([{ track: "host", email }])).status, email).toBe(409);
+    }
+    expect((await add([{ track: "host", email: "sam.lee@night.test" }])).status).toBe(201);
   });
 });
 

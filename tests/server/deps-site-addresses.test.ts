@@ -12,8 +12,9 @@ it("are where the site's emails and support come from, not the account that send
   vi.stubEnv("DATABASE_URL", "postgres://nobody:none@127.0.0.1:1/none");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:1");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "placeholder");
-  vi.stubEnv("SMTP_USER", "sam@sheltuh.test");
+  vi.stubEnv("SMTP_USER", " Sam@sheltuh.test");
   vi.stubEnv("EMAIL_FROM", "Sheltüh <Tickets@sheltuh.test>");
   const { getDeps } = await import("@/lib/server/deps");
   expect(getDeps().siteAddresses()).toEqual(["tickets@sheltuh.test", SUPPORT_EMAIL]);
+  expect(getDeps().smtpLogin()).toBe("sam@sheltuh.test");
 });

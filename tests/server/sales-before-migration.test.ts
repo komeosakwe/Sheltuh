@@ -57,7 +57,10 @@ describe("before the migration", () => {
 
   it("someone who asked us to stop isn't deleted, as that couldn't be remembered", async () => {
     await update(stopped, { doNotContact: true });
-    expect((await remove(stopped)).status).toBe(503);
+    expect((await remove(stopped)).status).toBe(409);
+    // Nor is their address changed: the old one couldn't be either.
+    expect((await update(stopped, { email: "else@night.test", doNotContact: false })).status).toBe(409);
+    expect((await update(stopped, { email: "c@night.test", notes: "Rang them" })).status).toBe(200);
     expect(await people()).toContain("c@night.test");
   });
 

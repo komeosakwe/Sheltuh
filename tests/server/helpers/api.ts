@@ -693,6 +693,8 @@ export class TestApi {
   salesClaude: SalesClaude | undefined;
   /** The addresses the site's own emails and support come from. */
   siteAddresses: string[] = [];
+  /** The account that sends the site's emails (SMTP_USER), when it's one the tests link. */
+  smtpLogin: string | undefined;
   /** EMAIL_DOMAIN_CHECKS as Deps reports it: on unless a test turns it off. */
   emailDomainChecks = true;
   /**
@@ -750,6 +752,7 @@ export class TestApi {
       salesMail: () => this.salesMail,
       salesClaude: () => this.salesClaude,
       siteAddresses: () => this.siteAddresses,
+      smtpLogin: () => this.smtpLogin,
       emailDomainChecks: () => this.emailDomainChecks,
       mailDomain: async (domain) => {
         this.mailDomainLookups.push(domain);

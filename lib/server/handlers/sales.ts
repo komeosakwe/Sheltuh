@@ -23,7 +23,7 @@ import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
 import { withSalesPipeline } from "../sales-pipeline";
-import { salesPrivacyMissing } from "../sales-privacy";
+import { salesPrivacyMissing, stoppedAreRemembered } from "../sales-privacy";
 import { fail } from "../validation";
 import { isSalesAdmin, LOG_COLUMNS, PERSON_COLUMNS, salesCard, salesCards, salesTargets, toIso } from "./sales-board";
 import { salesMailStatus } from "./sales-mail";
@@ -33,8 +33,9 @@ import { salesMailStatus } from "./sales-mail";
  * shared between them. Nothing here emails anyone. Every response is
  * `private, no-store`; people's details are never logged.
  */
-const EMAIL_TAKEN = "Someone with this email is already in the tracker.";
+const EMAIL_TAKEN = "Someone with this email is already in sales.";
 const STOPPED = "They asked us not to contact them, so they can’t be added.";
+const CANT_REMEMBER = "Someone who asked us to stop can’t be deleted, or their email changed, until the database is updated.";
 
 const CHANGED = "Someone else changed this person. Look again before you save.";
 const DO_NOT_CONTACT = "They asked us not to contact them.";
@@ -286,8 +287,12 @@ function completeChanges(before: SalesCard, given: Partial<SalesPersonInput>): P
  * PATCH /api/admin/sales/people/[personId] {...fields, was?} — changes only the
  * fields sent. `was` is what they showed on the caller's screen: if any has
  * changed since, nothing is saved (409, code `person_changed`), unless it
- * already says what was asked for. 404; 409 when another person has the email
- * or they asked us to stop. An owner must be an admin and a linked organiser approved.
+ * already says what was asked for. 404; 409 when another person has the email,
+ * or when it's one that asked us to stop and they'd no longer be marked so. The
+ * old email of someone marked do not contact, before or by this change, is
+ * remembered as stopped by the database (a trigger, in the same transaction);
+ * before that migration it can't be changed: 409. An owner must be an admin and
+ * a linked organiser approved.
  */
 export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
   const admin = await requireAdmin(req, verifyAccessToken);
@@ -303,8 +308,11 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
     throw changed();
   }
   const changes = completeChanges(before, given);
-  if (changes.email !== undefined && changes.email !== before.email && (await stoppedAmong(db, [changes.email])).size > 0) {
-    throw new HttpError(409, STOPPED, { email: STOPPED });
+  const email = changes.email ?? before.email;
+  if ((before.doNotContact || changes.doNotContact) && before.email && email !== before.email && !(await stoppedAreRemembered(db))) throw new HttpError(409, CANT_REMEMBER);
+  const mayContact = !(changes.doNotContact ?? before.doNotContact);
+  if (mayContact && (email !== before.email || before.doNotContact) && (await stoppedAmong(db, [email])).size > 0) {
+    throw new HttpError(409, DO_NOT_CONTACT, { email: DO_NOT_CONTACT });
   }
   if (changes.ownerId && changes.ownerId !== before.ownerId && !(await isSalesAdmin(db, changes.ownerId))) fail({ ownerId: ID_FIELDS.ownerId });
   if (changes.organiserId && changes.organiserId !== before.organiserId) {
@@ -346,7 +354,7 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
  * about them (private.delete_sales_person). Already gone is fine. Only a hash
  * of their address stays: enough not to offer them again, or let them be added
  * again if they asked us to stop. Before the migration nothing can be kept, so
- * someone who asked us to stop isn't deleted: 503.
+ * someone who asked us to stop isn't deleted: 409.
  */
 export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
@@ -362,7 +370,7 @@ export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req,
       [personId],
     );
     const [kept] = await db.query(`select 1 from private.sales_people where id = $1`, [personId]);
-    if (kept) throw new HttpError(503, "Someone who asked us to stop can’t be deleted until the database is updated.");
+    if (kept) throw new HttpError(409, CANT_REMEMBER);
   }
   return noContentPrivate();
 };

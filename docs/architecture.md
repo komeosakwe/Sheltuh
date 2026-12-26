@@ -6277,9 +6277,10 @@ link to the event's Orders tab. It never names a buyer or an order.
 ## Sales tracker
 
 `/admin/sales` (`components/admin/sales/`, `lib/sales.ts`): who the team is
-talking to about selling tickets, sponsoring or funding. Three columns, each
-with the day's target, the one person to contact next, and who comes after.
-Every admin sees the same tracker.
+talking to about selling tickets, hosting events in their venue, sponsoring or
+funding. Four views, kept in the address: Today (the day's targets and one
+queue, most urgent first), Pipeline (a board for each track), List (search and
+filters) and Numbers. Every admin sees the same people.
 
 - **Tables** (`20261229000200_sales_crm.sql`): `private.sales_people`,
   `private.sales_log` (what happened, by hand) and `private.sales_targets`.
@@ -6334,15 +6335,18 @@ Every admin sees the same tracker.
   `private.sales_found` (`20261229000400_sales_mail_privacy.sql`), so Gmail
   doesn't offer them again. If they were marked do not contact it's marked
   `stopped`, and adding that address again is refused (409), or skipped and
-  counted in a pasted list. The hash is keyed
-  with a random key the migration made (`private.sales_hash_key`): it works
+  counted in a pasted list. So is their old address when it's changed or
+  cleared, by a trigger (`sales_people_address_changed`), also when the same
+  change unticks do not contact. It's a hash of `private.email_key`, so one
+  Gmail address written with other dots or a `+tag` is the same person. It's
+  keyed with a random key the migration made (`private.sales_hash_key`): it works
   with the Gmail link off and no setting changes it. Never delete that row, or
   everyone who asked us to stop is forgotten. If one of them asks us to write
   after all: `delete from private.sales_found where address_hash =
   private.sales_address_hash('<their address>')`. Until that migration is
   applied the tracker works as before with the Gmail link off
   (`salesPrivacyMissing`), but someone marked do not contact can't be deleted
-  (503), as nothing would remember them.
+  or have their address changed (409), as nothing would remember them.
 
 ### Sales tracker: Gmail
 
@@ -6357,7 +6361,8 @@ the week's counts and the cron does nothing.
   (never one of the site's own, `Deps.siteAddresses`: `EMAIL_FROM` and the
   support address. Those are refused, and one that becomes one stops being
   read. The account in `SMTP_USER` can be a person's own with those as aliases,
-  so it can be linked, and the site's mail in it is left alone as below); the
+  so it can be linked, and the site's mail in it is left alone as below;
+  `Deps.smtpLogin`); the
   link is signed for that admin, lasts 10 minutes and uses PKCE. The refresh
   token is stored encrypted (AES-256-GCM, bound to the mailbox). Disconnecting
   deletes it with the people only found in that mailbox, and takes back
@@ -6370,11 +6375,17 @@ the week's counts and the cron does nothing.
   - mail from someone this mailbox hasn't written to before. That's per
     mailbox: write to someone and have them answer in the same one. Someone who
     writes first is logged by hand;
-  - for Claude, replies from people won or marked do not contact (logged, never
-    opened), and, when looking for new people, answers to someone else's email.
+  - in the mailbox that is `SMTP_USER`, everything sent that wasn't written in
+    Gmail itself (a Message-ID at `mail.gmail.com`), and its bounces: the
+    site's older emails aren't marked automatic, and Gmail can put the
+    mailbox's own address in their From;
+  - for Claude, replies from people won, marked do not contact or at an
+    organiser's contact or sign-in address (logged, never opened), and, when looking for new people, answers to someone else's email.
 
   Known limits: a sender is who Gmail delivered the email as from (bounces only
-  count from Google's own address); and an out-of-office reply without the
+  count from Google's own address, and for someone this mailbox wrote to);
+  sales emails sent from the `SMTP_USER` mailbox with another mail app aren't
+  counted, as they look like the site's; and an out-of-office reply without the
   usual headers counts as a reply until Claude sorts it.
 - **Each run** (`runSalesMail`, `lib/server/sales-sync.ts`; the `sales-mail`
   cron, and right after linking) takes one mailbox at a time under a lease:
@@ -6391,8 +6402,8 @@ the week's counts and the cron does nothing.
      given what they wrote, above or below the quoted email, or all of it when
      that leaves nothing. Its line is kept without links, codes, addresses and
      phone numbers;
-  4. has Claude look at the start of sent emails (90 days back the first time)
-     to one person who isn't in the tracker, and offers the sales ones under
+  4. has Claude look at the start of sent emails (90 days back the first time,
+     or from when it was linked for the `SMTP_USER` mailbox) to one person who isn't in the tracker, and offers the sales ones under
      "found in Gmail". Members, buyers and organisers are never looked at.
      Someone added from there has their emails read straight away.
 - **A lot of mail** is read the oldest first, in stretches of at most 100

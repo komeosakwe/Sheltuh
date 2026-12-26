@@ -246,6 +246,9 @@ describe("/privacy — Sales contacts", () => {
     expect(section).toHaveTextContent("reads your replies, and the subject and opening lines of emails we send");
     expect(section).toHaveTextContent("stores this in the United States and may process it in other countries");
     expect(section).toHaveTextContent("We never use this for tickets, orders or messages on Sheltüh. If you ask us to stop, we stop.");
+    expect(section).toHaveTextContent(
+      "If we delete your details, we keep only a scrambled copy of your address, so we don’t contact you again.",
+    );
     const sharing = screen.getByRole("heading", { name: "Who we share it with" }).closest("section");
     if (!sharing) throw new Error("Sharing section not rendered");
     expect(sharing).toHaveTextContent("error reports, sending email and sorting our sales emails.");

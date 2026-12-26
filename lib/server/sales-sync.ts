@@ -50,6 +50,10 @@ export const STALE_MAILBOX = `(problem is distinct from 'reconnect' and (checked
 /** SQL: Claude hasn't been able to sort a mailbox's emails for over an hour. */
 export const SORTING_DOWN = `(problem is distinct from 'reconnect' and sorting_failed_since < now() - interval '1 hour')`;
 
+/** SQL: every address an organiser gave us or signs in with, as private.email_key. Their mail can be about orders. */
+const ORGANISER_KEYS = `select private.email_key(contact_email) as key from public.organisers
+  union select private.email_key(u.email) from public.organisers o join auth.users u on u.id = o.owner_user_id where u.email is not null`;
+
 /** How a sorted reply starts in the history. */
 const LABEL_WORDS: Record<ReplyLabel, string> = {
   interested: "Interested",
@@ -114,6 +118,7 @@ interface Box {
   checked_at: Date | null;
   searched_at: Date | null;
   sorting_failed_since: Date | null;
+  connected_at: Date;
 }
 
 /** Runs over every linked mailbox, the one that has waited longest first. Does nothing while the link is off, or its migration isn't applied. */
@@ -140,7 +145,7 @@ async function readMailboxes(deps: Deps, run: SalesMailRun): Promise<void> {
     const [box] = await deps.db.query<Box>(
       `update private.sales_mailboxes set leased_until = now() + interval '3 minutes'
         where id = $1 and (leased_until is null or leased_until <= now())
-       returning id, email, refresh_token_encrypted as token, checked_at, searched_at, sorting_failed_since`,
+       returning id, email, refresh_token_encrypted as token, checked_at, searched_at, sorting_failed_since, connected_at`,
       [id],
     );
     if (!box) continue;
@@ -197,6 +202,8 @@ class MailboxReader {
   private readonly wroteAt = new Map<string, number>();
   private readonly askedAbout = new Set<string>();
   private readonly site: readonly string[];
+  /** This mailbox also sends the site's emails (SMTP_USER). */
+  private readonly sendsForSite: boolean;
 
   constructor(
     private readonly deps: Deps,
@@ -207,6 +214,7 @@ class MailboxReader {
     private readonly run: SalesMailRun,
   ) {
     this.site = deps.siteAddresses();
+    this.sendsForSite = deps.smtpLogin() === box.email;
   }
 
   private get outOfTime() {
@@ -283,9 +291,13 @@ class MailboxReader {
     return !mail.sent && !mail.to.includes(this.box.email) && mail.to.some((address) => this.site.includes(address));
   }
 
-  /** An email someone here wrote, rather than the site. */
+  /**
+   * An email someone here wrote, rather than the site. In the mailbox the site
+   * sends through, only one written in Gmail itself: the site's older emails
+   * have no mark, and Gmail can put the mailbox's own address in their From.
+   */
   private isOurs(mail: MailSummary): boolean {
-    return mail.sent && !mail.automatic && !this.isSiteMail(mail);
+    return mail.sent && !mail.automatic && !this.isSiteMail(mail) && (mail.typed || !this.sendsForSite);
   }
 
   /**
@@ -405,11 +417,16 @@ class MailboxReader {
     return this.readSince("from:mailer-daemon", since, async (mails) => {
       for (const mail of mails) {
         if (mail.sent || !BOUNCES_FROM.includes(mail.from) || mail.failed.length === 0) continue;
-        const people = await this.deps.db.query<{ id: string }>(
-          `select id from private.sales_people where email <> '' and email = any($1::text[])`,
+        const people = await this.deps.db.query<{ id: string; email: string }>(
+          `select id, email from private.sales_people where email <> '' and email = any($1::text[])`,
           [mail.failed],
         );
-        for (const person of people) await this.log(person.id, "bounce", mail);
+        for (const person of people) {
+          // Of something we wrote them: the site's emails can bounce here too.
+          const wrote = await this.wroteBefore(person.email, mail.at);
+          if (wrote === null) return false;
+          if (wrote) await this.log(person.id, "bounce", mail);
+        }
       }
       return true;
     });
@@ -436,11 +453,12 @@ class MailboxReader {
   async sortReplies() {
     const claude = this.deps.salesClaude();
     if (!claude) return;
-    const entries = await this.deps.db.query<{ id: string; gmail_id: string }>(
-      // Not from someone won, who may be writing about their event, or who asked us to stop.
-      `select l.id, l.gmail_id from private.sales_log l join private.sales_people p on p.id = l.person_id
+    const entries = await this.deps.db.query<{ id: string; gmail_id: string; email: string }>(
+      // Not from someone won or an organiser, who may be writing about their event, or who asked us to stop.
+      `select l.id, l.gmail_id, p.email from private.sales_log l join private.sales_people p on p.id = l.person_id
         where l.unsorted and not l.removed and l.mailbox_id = $1 and l.sort_tries < ${MAX_SORT_TRIES}
           and p.stage <> 'won' and not p.do_not_contact
+          and not exists (select 1 from (${ORGANISER_KEYS}) o where o.key = private.email_key(p.email))
         order by l.created_at desc limit $2`,
       [this.box.id, SALES_MAIL_RUN.replies],
     );
@@ -452,7 +470,10 @@ class MailboxReader {
       // Counted before it's opened: one that stops the whole run is given up on too.
       await this.deps.db.query(`update private.sales_log set sort_tries = sort_tries + 1 where id = $1`, [entry.id]);
       try {
-        const text = await twice(() => this.mailbox.text(entry.gmail_id));
+        // From an address they've since changed: whose it is now wasn't looked up, so it stays closed.
+        const mail = this.summaries.get(entry.gmail_id) ?? (await twice(() => this.mailbox.summary(entry.gmail_id)));
+        if (mail && mail.from !== entry.email) return;
+        const text = mail && (await twice(() => this.mailbox.text(entry.gmail_id)));
         if (text) {
           this.claudeCalls += 1;
           answer = await claude.sortReply(text);
@@ -493,7 +514,10 @@ class MailboxReader {
   async findSales() {
     const claude = this.deps.salesClaude();
     if (!claude || this.claudeDown) return;
-    const since = this.box.searched_at ? Number(this.box.searched_at) - OVERLAP_MS : Date.now() - FIRST_LOOK_DAYS.sent * 86_400_000;
+    const [searched, linked] = [this.box.searched_at && Number(this.box.searched_at), Number(this.box.connected_at)];
+    let since = searched ? searched - OVERLAP_MS : Date.now() - FIRST_LOOK_DAYS.sent * 86_400_000;
+    // Its sent mail from before it was linked is mostly the site's. Linking it again doesn't skip what was sent in between.
+    if (this.sendsForSite) since = Math.max(since, searched ? Math.min(searched, linked) : linked);
     let left: number = SALES_MAIL_RUN.found;
     // One at a time after a run Claude failed in: a batch that takes it too long can't then use up every run.
     const size = this.box.sorting_failed_since ? 1 : BATCH;
@@ -522,11 +546,12 @@ class MailboxReader {
     }
     if (first.size === 0) return [];
     const skip = await this.deps.db.query<{ address: string }>(
-      `select email as address from private.sales_people where email = any($1::text[])
+      `with e as (select email, private.email_key(email) as key from unnest($1::text[]) as e(email))
+       select e.email as address from e
+        where e.key in (select private.email_key(email) from private.sales_people where email <> '' union ${ORGANISER_KEYS})
        union select lower(email) from auth.users where lower(email) = any($1::text[])
        union select lower(buyer_email) from public.orders where lower(buyer_email) = any($1::text[])
-       union select lower(contact_email) from public.organisers where lower(contact_email) = any($1::text[])
-       union select e.email from unnest($1::text[]) as e(email) join private.sales_found f on f.address_hash = private.sales_address_hash(e.email)`,
+       union select e.email from e join private.sales_found f on f.address_hash = private.sales_address_hash(e.email)`,
       [[...first.keys()]],
     );
     for (const { address } of skip) first.delete(address);
