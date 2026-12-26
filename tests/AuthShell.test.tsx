@@ -212,11 +212,12 @@ describe("Find my tickets' destination", () => {
   });
 
   it("Help's How do I delete my account? links to the delete page and names the app's way", () => {
+    vi.stubEnv("ACCOUNT_DELETION", "1");
     const { container } = render(<HelpPage />);
     const section = container.querySelector<HTMLElement>("#delete-account");
     if (!section) throw new Error("no #delete-account");
     expect(within(section).getByRole("heading", { level: 2 })).toHaveTextContent("How do I delete my account?");
     expect(within(section).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
-    expect(section).toHaveTextContent("in the Sheltüh app open Me, then the menu (⋯), Account and Delete account");
+    expect(section).toHaveTextContent("If you have the Sheltüh app, you can also open Me, then the menu (⋯), Account and Delete account");
   });
 });

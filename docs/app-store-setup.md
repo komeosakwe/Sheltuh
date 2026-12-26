@@ -159,7 +159,7 @@ These come from the app's code, so recheck them whenever the app changes. `PRIVA
 | Profile photo and cover photo, if you add them | Your profile | Other members, only if you make your profile visible |
 | Profile bio, interests and links (Instagram, Spotify and up to 3 others), if you add them | Your profile | Other members, only if you make your profile visible |
 | The name and email of someone you send a ticket to | Emailing them the offer | They see your name. Once they accept, the event's host can see their name and email |
-| Saved events, followed hosts, "I'm going" | Those features | Others see only totals, unless you're shown on Who's going: then other ticket holders with a profile see your display name for that event |
+| Saved events, followed hosts, "I'm going" | Those features | Others see only totals, unless you're shown on Who's going: then other members with a profile see your display name for that event |
 | Reports you send about a person or an event | Safety | Sheltüh's team only. The host isn't told who reported |
 | Ticket codes scanned, undo reasons, who checked in and when (hosts) | The door | The event's host |
 | Words you search for | Finding events | Nobody. Recent searches stay on the phone |
@@ -265,7 +265,7 @@ If the build offers Continue with Apple and Google, add:
 ## 7. Account deletion and people's safety
 
 1. **Deleting an account is in the app.** Me → Account → Delete account, and signed out from Welcome → About and legal. It says what's deleted and what's kept, confirms it's really the person, then deletes. Apple's guideline 5.1.1(v) requires it.
-2. **On the web:** `https://sheltuh.com.au/account/delete`, for Google's Data safety form. On 22 December 2026 it was still a **404 on the live site**: deploy the website's account deletion **before** submitting.
+2. **On the web:** `https://sheltuh.com.au/account/delete`, for Google's Data safety form. On 22 December 2026 it was still a **404 on the live site**: deploy the website's account deletion **before** submitting, with `ACCOUNT_DELETION=1` (it's off until you set it).
 3. **Apple sign-in and deletion.** Apple requires an app with Sign in with Apple to revoke the account's Apple authorisation when it's deleted. The code does it, and needs its Vercel values (`supabase-setup.md`, "Account deletion"). Test it on a real iPhone before a build offers Apple sign-in.
 4. **Content from users.** Apple's guideline 1.2 asks for a way to report, a way to block, a published contact, and action on reports. The app has report and block on every person's profile, and a report on every event (its menu, and a ticket's menu). **Someone has to read the reports**: `supabase-setup.md` says how to work the queue. Aim to act within 24 hours.
 
@@ -367,7 +367,7 @@ If the build offers Continue with Apple and Google, add:
 - **Android permissions.** After the first build, check the final permission list in Play Console's App bundle explorer. Expect CAMERA, INTERNET, ACCESS_NETWORK_STATE, VIBRATE, ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION (the map, only while the app is open) and maybe biometric ones from secure storage. **No photo or storage permission** (READ_MEDIA_IMAGES, READ_EXTERNAL_STORAGE): Edit profile uses the system photo picker, which needs none.
 - **Target API.** Google requires API 36 from 31 August 2026. Confirmed: the build targets 36.
 - **The server first.** The app uses parts of the website's API that aren't live yet. Deploy the website from the same code, with its migrations, before submitting the app.
-- **Account deletion is live.** `https://sheltuh.com.au/account/delete` loads, and Me → Account → Delete account works in the build you submit.
+- **Account deletion is on.** Set `ACCOUNT_DELETION=1` in Vercel and redeploy, once the checks in `DEPLOYMENT.md` pass and before the store build: it's off until then, and Apple requires it. `https://sheltuh.com.au/account/delete` loads, and Me → Account → Delete account works in the build you submit.
 - **App payments are on.** `APP_PAYMENT_SHEET=1` and the Stripe webhook events (`DEPLOYMENT.md`). Without them the app sends buyers to the website to pay.
 
 ## Questions for counsel

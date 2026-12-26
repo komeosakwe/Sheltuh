@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { adminGetTicketHolds, adminListEvents, adminListOrganisers, adminSummary } from "@/lib/server/handlers/admin";
 import { adminListEmailTemplates } from "@/lib/server/handlers/admin-email-templates";
 import { adminGetEvent } from "@/lib/server/handlers/admin-authoring";
@@ -77,7 +77,12 @@ let member: { token: string; userId: string };
 let eventId: string;
 let profileId: string;
 
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
 beforeAll(async () => {
+  vi.stubEnv("ACCOUNT_DELETION", "1");
   const testDb = await createTestDb();
   api = new TestApi(testDb.db);
   await testDb.reset();

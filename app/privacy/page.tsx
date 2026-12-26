@@ -5,10 +5,13 @@ import { DELETED_WITH_ACCOUNT, HOST_REPLY_DAYS, KEPT_AFTER_DELETION, SALES_RECOR
 import { DETAILS_VISIBLE_MONTHS } from "@/lib/buyer-details";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { CHECK_IN_LOG_MONTHS } from "@/lib/retention";
+import { accountDeletionEnabled } from "@/lib/server/account-deletion-flag";
 
 export const metadata: Metadata = { title: "Privacy Policy — Sheltüh" };
 
 export default function PrivacyPage() {
+  // Off, support deletes accounts (lib/server/account-deletion-flag.ts).
+  const selfServe = accountDeletionEnabled();
   return (
     <ContentPage
       eyebrow="Legal"
@@ -419,16 +422,26 @@ export default function PrivacyPage() {
       </ContentSection>
       <ContentSection title="Deleting your account" id="account-deletion">
         <p>
-          You can delete your account yourself: in the Sheltüh app, open Me, then the menu (⋯),
-          Account and Delete account; on
-          the web, go to <Link href="/account/delete">Delete your account</Link> (Settings, then
-          Delete your account). You&rsquo;ll sign in again to confirm it&rsquo;s you. If you host
-          events, you can&rsquo;t delete it yourself, because ticket buyers and payouts come first:
-          request deletion on the same page, and we&rsquo;ll reply within {HOST_REPLY_DAYS} days about
-          closing your host page and account. {SALES_RECORDS_KEPT} Can&rsquo;t sign in? Email{" "}
-          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> from the address on your account.
+          {selfServe ? (
+            <>
+              You can delete your account yourself: on the web, go to{" "}
+              <Link href="/account/delete">Delete your account</Link> (Settings, then Delete your account). If you
+              have the Sheltüh app, you can also open Me, then the menu (⋯), Account and Delete account. You&rsquo;ll
+              sign in again to confirm it&rsquo;s you. If you host events, you can&rsquo;t delete it yourself, because
+              ticket buyers and payouts come first: request deletion on the same page, and we&rsquo;ll reply within{" "}
+              {HOST_REPLY_DAYS} days about closing your host page and account. {SALES_RECORDS_KEPT} Can&rsquo;t sign
+              in? Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> from the address on your account.
+            </>
+          ) : (
+            <>
+              To have your account deleted, email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> from the
+              address on it. We&rsquo;ll confirm it&rsquo;s you, then delete it. If you host events, ticket buyers and
+              payouts come first: we&rsquo;ll reply within {HOST_REPLY_DAYS} days about closing your host page and
+              account. {SALES_RECORDS_KEPT}
+            </>
+          )}
         </p>
-        <p>What&rsquo;s deleted straight away:</p>
+        <p>{selfServe ? "What’s deleted straight away:" : "What’s deleted:"}</p>
         <ul>
           {DELETED_WITH_ACCOUNT.map((item) => (
             <li key={item}>{item}</li>
@@ -451,7 +464,7 @@ export default function PrivacyPage() {
       <ContentSection title="Your choices">
         <p>
           You can ask to access or correct the personal information we hold about you by emailing{" "}
-          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>, and delete your account yourself
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>, and {selfServe ? "delete your account yourself" : "ask us to delete your account"}{" "}
           (see <a href="#account-deletion">Deleting your account</a>). We handle personal
           information in line with the Privacy Act 1988 (Cth) and the Australian Privacy Principles.
         </p>

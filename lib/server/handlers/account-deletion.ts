@@ -1,5 +1,6 @@
 import { DELETE_ACCOUNT_CONFIRM, RECENT_SIGN_IN_MINUTES } from "@/lib/account-deletion";
 import { SUPPORT_EMAIL } from "@/lib/contact";
+import { accountDeletionEnabled } from "../account-deletion-flag";
 import { APPLE_AUTHORIZATION_CODE_PATTERN, isAppleConfigProblem, type AppleSignIn } from "../apple-sign-in";
 import { requireCaller, type Caller } from "../auth";
 import { PG_FOREIGN_KEY_VIOLATION, PG_RESTRICT_VIOLATION, pgErrorCode, type Db } from "../db";
@@ -69,12 +70,13 @@ export const ACCOUNT_DELETION_REQUEST_RATE_LIMIT = { bucket: "account_deletion_r
 const accountDeletionReady = tablesReady("private.account_deletions", "private.account_deletion_requests");
 
 /**
- * 503 `account_deletion_unavailable` until both migrations are applied:
+ * 503 `account_deletion_unavailable` while ACCOUNT_DELETION is off
+ * (../account-deletion-flag.ts) and until both migrations are applied:
  * nothing is read or changed, and the person is sent to support, who delete
  * accounts by hand meanwhile. Checked after the sign-in on every route here.
  */
 async function requireAccountDeletion(db: Db): Promise<void> {
-  if (await accountDeletionReady(db)) return;
+  if (accountDeletionEnabled() && (await accountDeletionReady(db))) return;
   throw new HttpError(503, `You can't delete your account here yet. Email ${SUPPORT_EMAIL} to have it deleted.`, undefined, {
     code: "account_deletion_unavailable",
   });
@@ -101,7 +103,7 @@ const isoOf = (value: Date | string): string => new Date(value).toISOString();
  * GET /api/me/account-deletion — signed in (no verified email needed: what
  * deleting your own account does is never gated on verification). 200
  * AccountDeletionState, `private, no-store`; 401 signed out; 503
- * `account_deletion_unavailable` before the migrations (as every route here).
+ * `account_deletion_unavailable` while switched off or before the migrations (as every route here).
  *
  * One statement. `mode`: `admin` for an admin (the token's app_metadata, the
  * rule private.delete_account applies), else `host` when support has to

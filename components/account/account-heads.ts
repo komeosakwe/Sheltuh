@@ -9,7 +9,7 @@ export const SAVED_HEAD = { title: "Saved", intro: "Events you’ve saved for la
 /** /account/delete signed out (the Google Play deletion URL) and in the demo: the public explainer. */
 export const DELETE_PUBLIC_HEAD = {
   title: "Delete your Sheltüh account",
-  intro: "How to delete your account in the Sheltüh app or on sheltuh.com.au, and what happens to your information.",
+  intro: "How to delete your account, and what happens to your information.",
 } as const;
 /** /account/delete signed in, in every state but deleted. */
 export const DELETE_HEAD = { title: "Delete your account", intro: "What’s deleted, what’s kept, and how to do it." } as const;

@@ -64,6 +64,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
+  vi.stubEnv("ACCOUNT_DELETION", "1");
   vi.stubEnv("NEXT_PUBLIC_TICKET_TRANSFERS", "1");
   vi.spyOn(console, "info").mockImplementation(() => {});
   world = await transferWorld(api);

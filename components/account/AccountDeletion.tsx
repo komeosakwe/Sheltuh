@@ -59,8 +59,10 @@ function Deleted({ account, live }: { account: DeletionAccount; live: DeletionAc
  * Google account in "Sign in in a new tab") never turns the page into theirs, already confirmed. Only "Continue as
  * this account" moves it to them, and only the person's own sign-out lets it go. Once deleted, this device is
  * signed out of that account and the page says so, and keeps saying so.
+ * `selfServe`: ACCOUNT_DELETION is on (lib/server/account-deletion-flag.ts). Off, the explainer sends people to
+ * support; signed in, the API's 503 does (MemberDeletion).
  */
-export default function AccountDeletion() {
+export default function AccountDeletion({ selfServe }: { selfServe: boolean }) {
   const auth = useAuth();
   const { signOutThisDevice } = auth;
   const live: DeletionAccount | null =
@@ -87,7 +89,7 @@ export default function AccountDeletion() {
 
   let content: ReactNode;
   if (deleted) content = <Deleted account={deleted} live={live} />;
-  else if (!auth.configured) content = <PublicDeletionExplainer demo />;
+  else if (!auth.configured) content = <PublicDeletionExplainer selfServe={selfServe} demo />;
   else if (account) {
     content = (
       <MemberDeletion
@@ -111,6 +113,6 @@ export default function AccountDeletion() {
         <LoadingState text="Loading your account…" />
       </>
     );
-  } else content = <PublicDeletionExplainer />;
+  } else content = <PublicDeletionExplainer selfServe={selfServe} />;
   return <DeletionColumn>{content}</DeletionColumn>;
 }

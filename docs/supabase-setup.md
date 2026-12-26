@@ -1458,7 +1458,8 @@ where website_url ~* '^http://' or website_url ~ '^[A-Za-z]+://[^/?#]*@';
 ### Account deletion
 
 Members delete their own accounts (docs/architecture.md, "Account
-deletion"): `private.delete_account` deletes the `auth.users` row in SQL,
+deletion") once `ACCOUNT_DELETION=1` is set in Vercel (off by default;
+`docs/DEPLOYMENT.md` says when). Until then they email support. `private.delete_account` deletes the `auth.users` row in SQL,
 after withdrawing the account's confirmed email from organisers
 (`withdraw_buyer_details`, above) and logging the account id in
 `private.account_deletions`. Only that exact confirmed address is withdrawn:

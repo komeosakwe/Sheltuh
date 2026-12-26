@@ -71,10 +71,10 @@ const HOST_MODE: AccountDeletionState = {
 };
 const ADMIN_MODE: AccountDeletionState = { ...DELETE_MODE, mode: "admin" };
 
-function renderPage(auth: AuthContextValue = fakeAuthValue(MIA)) {
+function renderPage(auth: AuthContextValue = fakeAuthValue(MIA), selfServe = true) {
   const result = render(
     <FakeAuthProvider value={auth}>
-      <AccountDeletion />
+      <AccountDeletion selfServe={selfServe} />
     </FakeAuthProvider>,
   );
   return {
@@ -82,7 +82,7 @@ function renderPage(auth: AuthContextValue = fakeAuthValue(MIA)) {
     rerenderWith: (next: AuthContextValue) =>
       result.rerender(
         <FakeAuthProvider value={next}>
-          <AccountDeletion />
+          <AccountDeletion selfServe={selfServe} />
         </FakeAuthProvider>,
       ),
   };
@@ -112,7 +112,7 @@ describe("/account/delete signed out (State A) and in the demo", () => {
     const how = screen.getByRole("heading", { name: "How to delete it" }).closest("section");
     if (!how) throw new Error("no How section");
     expect(within(how).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "In the Sheltüh app: sign in, open Me, then the menu (⋯), Account and Delete account.",
+      "If you have the Sheltüh app: sign in there, open Me, then the menu (⋯), Account and Delete account.",
       "On the web: sign in, then go to Settings and choose Delete your account. It brings you back here.",
       "You’ll sign in again to confirm it’s you, then confirm the deletion.",
     ]);
@@ -128,6 +128,25 @@ describe("/account/delete signed out (State A) and in the demo", () => {
       "mailto:support@sheltuh.com.au",
     );
     expect(screen.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", "/privacy#account-deletion");
+    expect(getAccountDeletion).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["signed out", { status: "signed-out", email: undefined }],
+    ["in the demo", { configured: false, status: "signed-out", email: undefined }],
+  ] as const)("deletion switched off, %s: support does it, with no Sign in, steps or promise to do it here", (_name, auth) => {
+    renderPage(fakeAuthValue(auth), false);
+    const how = screen.getByRole("heading", { name: "How to delete it" }).closest("section");
+    if (!how) throw new Error("no How section");
+    expect(how).toHaveTextContent("Email support@sheltuh.com.au from the address on your account. We’ll confirm it’s you, then delete it.");
+    expect(within(how).getByRole("link")).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
+    expect(within(how).queryAllByRole("listitem")).toHaveLength(0);
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+    expect(listItems("What’s deleted")).toEqual([...DELETED_WITH_ACCOUNT]);
+    expect(listItems("What’s kept, and for how long")).toEqual([...KEPT_AFTER_DELETION]);
+    const main = document.body.textContent ?? "";
+    expect(main).toContain("Run a host page? Email us too. Ticket buyers and payouts come first, so we’ll reply within 30 days about closing it.");
+    expect(main).not.toMatch(/deleted straight away|request deletion|the Sheltüh app|Can’t sign in/);
     expect(getAccountDeletion).not.toHaveBeenCalled();
   });
 

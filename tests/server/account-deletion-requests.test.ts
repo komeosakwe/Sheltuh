@@ -38,11 +38,13 @@ beforeAll(async () => {
 beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
+  vi.stubEnv("ACCOUNT_DELETION", "1");
   vi.spyOn(console, "info").mockImplementation(() => {});
   admin = await signUpAdmin(api);
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -472,6 +474,28 @@ describe("POST /api/me/account-deletion/cancel", () => {
 // ---------------------------------------------------------------------------
 // The table's rules, and the deletion closing a request
 // ---------------------------------------------------------------------------
+
+describe("switched off (ACCOUNT_DELETION unset, or anything but 1)", () => {
+  it.each([undefined, "", "0", "true"])("%j: every route refuses a member and a host, and nothing changes", async (value) => {
+    const h = await stripeOnlyHost();
+    const member = await api.signUp();
+    expect((await request(h.token)).status).toBe(200);
+    vi.stubEnv("ACCOUNT_DELETION", value);
+    for (const token of [member.token, h.token]) {
+      const answers = [
+        await api.call(getAccountDeletion, { token }),
+        await api.call(deleteMe, { token, method: "DELETE", body: { confirm: DELETE_ACCOUNT_CONFIRM } }),
+        await request(token),
+        await cancel(token),
+      ];
+      expect(answers.map((r) => [r.status, r.body.code])).toEqual(answers.map(() => [503, "account_deletion_unavailable"]));
+      expect(answers[1].body.error).toContain("support@sheltuh.com.au");
+    }
+    expect((await api.call(getAccountDeletion, {})).status).toBe(401);
+    expect(await api.db.query(`select 1 from auth.users where id = any($1)`, [[member.userId, h.userId]])).toHaveLength(2);
+    expect((await requestsOf(h.userId)).map((r) => r.status)).toEqual(["open"]);
+  });
+});
 
 describe("the requests table", () => {
   it("one open request per account, and an open request names its account", async () => {

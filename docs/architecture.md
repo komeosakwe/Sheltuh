@@ -2475,8 +2475,7 @@ Stripe's PaymentSheet and are kept for compatibility: the app sends
   (`fieldErrors.paymentUi` too), thrown by `parsePaymentUi` after its 400
   for an invalid value and before anything is written or Stripe is called:
   no order, hold, checkout attempt, rate-limit hit or Stripe object. A
-  checkout without `paymentUi` (the web's, and the app's own web checkout,
-  `mobile/src/fan/checkout/options.ts` `opensWeb: true`) is unaffected.
+  checkout without `paymentUi` (the web's) is unaffected.
   The app therefore sends `paymentUi` only with something to pay: a free
   basket goes without it, so free tickets are booked in the app whatever
   the switch says. For a paid one the app says it can't take the payment
@@ -2846,10 +2845,10 @@ Stripe's PaymentSheet and are kept for compatibility: the app sends
   `livemode` isn't the mode of `STRIPE_SECRET_KEY` (`sk_live_` /
   `rk_live_`: live; `Deps.stripeKeyMode`). With a secret key whose mode
   can't be told, nothing is checked (the deploy can't call Stripe anyway).
-- **Decline counts aren't deduplicated.** Stripe can deliver one event
-  twice (and redelivers after a non-2xx; we answer 200): a duplicate counts
-  as a second decline. It errs towards closing a checkout early, and the
-  buyer starts another.
+- **A decline is counted once.** Stripe can deliver one event twice (and
+  redelivers after a non-2xx): its event id, hashed, is claimed for a day
+  (`countDeclineOnce`), and given back if counting it fails, so the
+  redelivery after our 500 counts.
 - **Orphan payment intents whose id we never learnt.** When Stripe didn't
   answer the create call (timeout, connection error, 409, rate limit), it
   may still have made the payment intent. A general admission order is
@@ -8473,6 +8472,26 @@ unchanged.
   complete is never closed by the pay deadline: Stripe already has that
   payment.)
 
+## Old app versions
+
+The website is always the latest; a phone's app may be months old. With
+`APP_MIN_VERSION` set (server-only, e.g. `1.2.0`; unset, or not a version, is
+no minimum), `runHandler` (`lib/server/route.ts`, so every API route) answers
+426 `app_update_required` to an app version before it, with nothing read or
+changed (`refuseOldApp`, `lib/server/app-min-version.ts`). The version comes
+from the app's own user-agent (`Sheltuh-app/1.0.0 (ios)`), so the website,
+webhooks and scheduled jobs are never affected. The app shows a full screen
+with a store button (`mobile/src/app-update/`) until it's next opened: the
+answer's `storeUrl` (`lib/door-app.ts` `APP_STORE_LINKS`), or, before those
+are set, Google Play's listing or an App Store search.
+
+- Raise it only once the new version is live in both stores, and never while
+  a door is open: Door check-in stops too, offline let-ins included. Those
+  stay on the phone and sync after the update.
+- The CDN's copy of a public answer can still reach an old app for up to a
+  minute; its next request is refused.
+- It isn't a security control: anyone can send any user-agent.
+
 ## Account deletion
 
 A member deletes their own account straight away, in one database call
@@ -8486,10 +8505,15 @@ revocation" below). Other
 devices' sessions stop working on their next API call (`verifyAccessToken`
 asks Supabase Auth, which no longer knows the user).
 
-- **Deploy order.** Both migrations first. Until they're applied
-  (`accountDeletionReady`), every route here answers 503
-  `account_deletion_unavailable`, nothing read or changed, and the delete
-  page shows "Contact support" with the support email instead.
+- **Off by default, and deploy order.** `ACCOUNT_DELETION=1`
+  (`lib/server/account-deletion-flag.ts`) turns deletion on, after
+  `docs/DEPLOYMENT.md`'s checks and before the store build. Off, or until
+  both migrations are applied (`accountDeletionReady`), every route here
+  answers 503 `account_deletion_unavailable`, nothing read or changed, and
+  the delete page (signed in) shows "Contact support" with the support email
+  instead, as the app does. Signed out, the delete page, `/help` and
+  `/privacy` read the switch when they're built, and send people to support
+  too.
 - **Not knowing.** After no answer or a 5xx the deletion may have gone
   through, so the delete page asks Supabase Auth whether the account is gone
   and otherwise says it can't tell. "Nothing was deleted" is said only for a

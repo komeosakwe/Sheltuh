@@ -73,19 +73,23 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
         `private.purge_account_deletions`, file 72): schedule it
         (`docs/supabase-setup.md`).
 
-      **Run them before you merge.** Merging deploys the app, and these four
-      files aren't on the live database yet. Event pages and checkout work
-      without them, but:
+      **Run them before you merge.** Merging deploys the app, and it uses
+      these six files. Event pages and checkout work without them, but:
       - `20261230000000_ga_ticket_holds.sql`: no tickets are held during
         checkout until it's applied.
       - `20261231000000_event_interest.sql`: the ticketless "I'm going" is
         closed until it's applied.
       - `20261231000200_account_deletion.sql` and
         `20261231000300_account_deletion_requests.sql`: deleting an account
-        and the delete page answer 503 without them.
+        answers 503 without them, whatever `ACCOUNT_DELETION` is (below).
+      - `20261231000400_member_social.sql`: the privacy switches, following
+        members and their activity are closed until it's applied.
+      - `20261231000500_profile_extras_event_reports.sql`: profile covers,
+        interests and links, and reporting an event, are closed until it's
+        applied.
 
-      The app that's live now works with all four applied, so apply them
-      first, run the check above, then merge.
+      The app that's live now works with all six applied, so apply them
+      first, run the check above (it says which are already in), then merge.
 
       Then run every file that's missing, in filename order, one SQL Editor
       query per file (or `npx supabase db push`), up to and including the
@@ -775,7 +779,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
            where f.action not in ('c', 'n', 'd')
            order by 1, 3;
           -- auth.users: expect exactly one row: organisers, auth.users, organisers_owner_user_id_fkey, r
-          -- public.organisers: expect exactly two: events (events_organiser_id_fkey, r), orders (orders_organiser_id_fkey, r)
+          -- public.organisers: expect exactly three: events (events_organiser_id_fkey, r), orders (orders_organiser_id_fkey, r), private.host_plans (host_plans_organiser_id_fkey, r)
           ```
 
           `false`, or any other row (an older project's
@@ -2152,8 +2156,17 @@ from an email.
       scan the pass's QR at `/dashboard/{event}/check-in`, and check a
       refunded order's ticket page shows no wallet buttons.
 
-- [ ] **Account deletion: the token's sign-in time (BLOCKING: don't launch
-      account deletion until every line passes).** `DELETE /api/me` needs
+- [ ] **Account deletion is off until you turn it on: `ACCOUNT_DELETION`.**
+      Leave it unset in Vercel (Production) for the merge. While it's off,
+      every deletion route answers 503, and the website, the app, `/help`
+      and `/privacy` send people to support. Once the check below passes, and
+      **before the store build of the app** (Apple requires deleting an
+      account in the app), set `ACCOUNT_DELETION=1` for Production and
+      redeploy. Then `/account/delete` signed out shows Sign in instead of
+      the support email. To run the check before that, set it on a Preview
+      deployment (against the test project).
+- [ ] **Account deletion: the token's sign-in time (BLOCKING: don't turn
+      `ACCOUNT_DELETION` on in Production until every line passes).** `DELETE /api/me` needs
       this session to have signed in within 10 minutes, read from the
       access token's `amr` (docs/architecture.md, "Account deletion"); the
       tests only use tokens shaped the way we expect Supabase's to be.

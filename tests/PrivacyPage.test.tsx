@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PrivacyPage from "@/app/privacy/page";
 import { DETAILS_VISIBLE_MONTHS } from "@/lib/buyer-details";
 
@@ -269,6 +269,9 @@ describe("/privacy — Error reports", () => {
 });
 
 describe("/privacy — Deleting your account", () => {
+  beforeEach(() => vi.stubEnv("ACCOUNT_DELETION", "1"));
+  afterEach(() => vi.unstubAllEnvs());
+
   it("is linkable as #account-deletion, says how, and lists what's deleted and kept from the shared copy", async () => {
     const { DELETED_WITH_ACCOUNT, KEPT_AFTER_DELETION } = await import("@/lib/account-deletion");
     render(<PrivacyPage />);
@@ -276,7 +279,7 @@ describe("/privacy — Deleting your account", () => {
     if (!section) throw new Error("Deleting your account section not rendered");
     expect(section).toHaveAttribute("id", "account-deletion");
     expect(within(section).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
-    expect(section).toHaveTextContent("in the Sheltüh app, open Me, then the menu (⋯), Account and Delete account");
+    expect(section).toHaveTextContent("If you have the Sheltüh app, you can also open Me, then the menu (⋯), Account and Delete account.");
     expect(section).toHaveTextContent(
       "we’ll reply within 30 days about closing your host page and account. Some records of sales must be kept by law.",
     );
@@ -299,6 +302,20 @@ describe("/privacy — Deleting your account", () => {
     }
     const choices = screen.getByRole("heading", { name: "Your choices" }).closest("section");
     expect(choices).not.toHaveTextContent("or to delete your account, by emailing");
+    expect(choices).toHaveTextContent("and delete your account yourself (see Deleting your account)");
+  });
+
+  it("switched off (the default): support deletes it, and nothing says you can do it yourself", () => {
+    vi.stubEnv("ACCOUNT_DELETION", undefined);
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Deleting your account" }).closest("section");
+    if (!section) throw new Error("Deleting your account section not rendered");
+    expect(section).toHaveTextContent("To have your account deleted, email support@sheltuh.com.au from the address on it. We’ll confirm it’s you, then delete it.");
+    expect(section).toHaveTextContent("What’s deleted:");
+    expect(section).not.toHaveTextContent(/yourself|request deletion|deleted straight away/);
+    expect(screen.getByRole("heading", { name: "Your choices" }).closest("section")).toHaveTextContent(
+      "and ask us to delete your account (see Deleting your account)",
+    );
   });
 });
 

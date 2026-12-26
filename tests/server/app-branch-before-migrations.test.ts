@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   cancelAccountDeletion,
   deleteMe,
@@ -44,7 +44,12 @@ let ada: GoingMember;
 let ben: GoingMember;
 let profileId: string;
 
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
 beforeAll(async () => {
+  vi.stubEnv("ACCOUNT_DELETION", "1"); // On: what's refused here is the missing migrations.
   const testDb = await createTestDb({ without: MISSING });
   applyMissing = testDb.applyMissing;
   api = new TestApi(testDb.db);
