@@ -68,7 +68,9 @@ for (const vp of [
       // The page is a server component (OrganiserProfileView → EventCard → GoingRow): GoingRow's square
       // classes once came from a "use client" module, which a server component can't dot into (the
       // squares rendered with "undefined" classes, or the page threw). The server's own HTML is checked.
-      for (const organiser of ["small-hours-theatre", "static-collective"]) {
+      // Both organisers' events are weeks into the sample schedule, so never over: Static Collective's is on the first
+      // Friday, and has no card from that night until the schedule moves on on Monday.
+      for (const organiser of ["small-hours-theatre", "loose-tongue-collective"]) {
         const response = await page.request.get(`/organisers/${organiser}`);
         expect(response.status()).toBe(200);
         const html = await response.text();
@@ -77,8 +79,8 @@ for (const vp of [
       }
 
       const checkNoApiCalls = noApiCalls(page);
-      await page.goto("/organisers/static-collective");
-      await expect(page.getByRole("heading", { level: 1, name: "Static Collective" })).toBeVisible({ timeout: 60_000 });
+      await page.goto("/organisers/loose-tongue-collective");
+      await expect(page.getByRole("heading", { level: 1, name: "Loose Tongue Collective" })).toBeVisible({ timeout: 60_000 });
       const cards = page.locator("[data-card-state]");
       expect(await cards.count()).toBeGreaterThan(0);
       for (const card of await cards.all()) {
