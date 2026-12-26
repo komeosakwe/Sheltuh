@@ -237,6 +237,17 @@ describe("Tickets list", () => {
 describe("Ticket", () => {
   afterEach(() => jest.useRealTimers());
 
+  it("writes an order over A$999 with commas (H2)", async () => {
+    chooseTicket("acct-1", ITEM);
+    mockRequest.mockResolvedValue({ ...ORDER, subtotalCents: 209_000, buyerFeeCents: 126_400, totalCents: 335_400 });
+    await render(wrap(<TicketScreen cache={memoryCache()} />, fakeAuth(SIGNED_IN)));
+    await fireEvent.press(await screen.findByRole("button", { name: "More" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Order details" }));
+    expect(screen.getByLabelText("2 × General, A$2,090.00")).toBeTruthy();
+    expect(screen.getByLabelText("Booking fee, A$1,264.00")).toBeTruthy();
+    expect(screen.getByLabelText("Total, A$3,354.00")).toBeTruthy();
+  });
+
   it("with nothing chosen (restored here), goes to the list", async () => {
     await render(wrap(<TicketScreen cache={memoryCache()} />, fakeAuth(SIGNED_IN)));
     expect(mockRouter.replace).toHaveBeenCalledWith("/tickets");
