@@ -81,9 +81,11 @@ interface Answers {
   profile?: () => unknown;
   /** The host's upcoming events (GET /organisers/{id}/profile), or a function that throws. */
   hostEvents?: PublicEvent[] | (() => never);
+  /** A page of the category's upcoming events (GET /events, for Similar nearby), or a function (throw to fail). */
+  similar?: PublicEvent[] | ((path: string) => { items: PublicEvent[]; nextCursor?: string });
 }
 
-function route({ event, going = OPEN_GOING, mine, interest, profile, hostEvents = [] }: Answers) {
+function route({ event, going = OPEN_GOING, mine, interest, profile, hostEvents = [], similar = [] }: Answers) {
   return (path: string, options: RequestOptions = {}) => {
     if (path === "/profiles/me" && options.method === "PUT") return profile ? profile() : {};
     if (path.endsWith("/interested/me")) {
@@ -103,6 +105,7 @@ function route({ event, going = OPEN_GOING, mine, interest, profile, hostEvents 
     }
     if (path === `/organisers/${HOST_ID}/follow`) return { following: options.method === "POST" };
     if (path.endsWith("/favourite")) return { favourited: options.method === "PUT" };
+    if (path.startsWith("/events?")) return typeof similar === "function" ? similar(path) : { items: similar };
     if (path.startsWith("/events/slug/")) return typeof event === "function" ? event() : event;
     if (path.endsWith("/going") || path.endsWith("/external-going")) return typeof going === "function" ? going() : going;
     if (path.endsWith("/view") || path.endsWith("/outbound")) return undefined;
@@ -1547,10 +1550,10 @@ describe("the event page", () => {
       expect(screen.queryByText(/^Next one/)).toBeNull();
     });
 
-    it("an event still to come doesn't read the host's page", async () => {
+    it("reads the host's page once, for everything on the page that uses it", async () => {
       await openEvent(publicEvent(1, { title: "Here & Now" }));
       await screen.findByRole("header", { name: "Here & Now" });
-      expect(paths()).not.toContain(`/organisers/${HOST_ID}/profile`);
+      expect(paths().filter((path) => path === `/organisers/${HOST_ID}/profile`)).toHaveLength(1);
     });
 
     it("counts an external event's tap before opening its host's ticket site", async () => {

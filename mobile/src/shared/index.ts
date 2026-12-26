@@ -328,6 +328,9 @@ export {
   type BeforeYouGoPart,
   type BeforeYouGoRowError,
 } from "@/lib/before-you-go";
+export { ageTagLabel } from "@/lib/age-tag";
+export { playlistProviderName, type EventSection } from "@/lib/event-sections";
+export { EVENT_ROW_MAX, moreFromOrganiser, similarNearby } from "@/lib/similar-events";
 export { containsEmailAddress, containsWebAddress } from "@/lib/contact-detail";
 export { normaliseTicketNote, TICKET_NOTE_LABEL, TICKET_NOTE_MAX_LENGTH, ticketNoteLength, validateTicketNote } from "@/lib/ticket-note";
 export {

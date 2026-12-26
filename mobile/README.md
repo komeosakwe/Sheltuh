@@ -159,7 +159,9 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
   in-memory copy an event page shows at once), `filters.ts` (When, Price and Scene: what the API filters and what
   the phone checks), `useEventFeed`, `useEvent`, `checkout-link.ts` (where Get tickets goes, with a tracking
   link's `?ref=`), and the components: `EventCard`, `EventRow`, `SceneFilters`, `DayStrip`, `BuyBar`,
-  `EventImage`, `CategoryTag`, `EventExtraPhotos` (the page's More photos). `checkout/`: the checkout, a promo code
+  `EventImage`, `CategoryTag`, `EventExtraPhotos` (the page's More photos), `EventSections` (the host's
+  links, lineup, playlist and own sections, in their order), `EventHost` (their bio and links) and `MoreEvents` (More from
+  the host, Similar nearby). `checkout/`: the checkout, a promo code
   (`usePromoCode.ts`: checked with the server, which prices the order again), and what follows it (`YoureGoing`: "You’re
   in.", then the story card in `StoryFrame`; `done-share.ts`). `member/`: a signed-in fan's saved events and followed hosts (`MemberProvider`,
   `useMember`, the sign-in prompt), and Saved's hosts. `account/`: the settings pages (Edit profile's photo and cover: `pick-image.ts` opens the system's

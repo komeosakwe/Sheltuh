@@ -1,42 +1,21 @@
 import { useRouter } from "expo-router";
 import { useMemo, type ReactNode } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StyleSheet, View } from "react-native";
 import type { ApiClient } from "~/api/client";
-import { EventTile, TileCard } from "~/fan/EventTile";
+import { TileCard } from "~/fan/EventTile";
 import { FeedFooter, RowPlaceholders } from "~/fan/FeedParts";
 import type { BeenToTicket } from "~/fan/member/been-to-tickets";
+import { TileGrid, useTileWidth } from "~/fan/TileGrid";
 import type { PagedList } from "~/fan/usePagedList";
 import { adaptPublicEvent, assignPoster, eventZone, formatEventDateShort, type PublicEvent } from "~/shared";
 import { space } from "~/theme/tokens";
 import { StateMessage } from "~/ui/StateMessage";
 
-function useTileWidth(): number {
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  return (Math.min(width - insets.left - insets.right, 560 + space(4)) - space(4) - space(2)) / 2;
-}
-
-/** App v8's two columns of event tiles, 16 apart (G3, U1). */
+/** An API list's events as the grid of tiles (G3, U1). */
 export function EventGrid({ api, events, now }: { api: ApiClient; events: readonly PublicEvent[]; now: Date }) {
   const router = useRouter();
   const adapted = useMemo(() => events.map(adaptPublicEvent), [events]);
-  const tileWidth = useTileWidth();
-  return (
-    <View style={styles.grid}>
-      {adapted.map((event) => (
-        <View key={event.id} style={{ width: tileWidth }}>
-          <EventTile
-            event={event}
-            imageUri={api.assetUrl(event.imageUrl)}
-            logoUri={api.assetUrl(event.organiserLogoThumbUrl)}
-            now={now}
-            onPress={() => router.push({ pathname: "/events/[slug]", params: { slug: event.slug } })}
-          />
-        </View>
-      ))}
-    </View>
-  );
+  return <TileGrid assetUrl={api.assetUrl} events={adapted} now={now} onEvent={(event) => router.push({ pathname: "/events/[slug]", params: { slug: event.slug } })} />;
 }
 
 /** A Been to list (Me's, or another member's), a page at a time. `empty`: what an empty one says. */

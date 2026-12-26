@@ -42,6 +42,14 @@ describe("the event cache", () => {
     expect(cache.get("event-1")).toMatchObject({ detail: false, event: { soldOut: true, organiserBio: "From the event's own page." } });
   });
 
+  it("keeps an older detail's sections and extra photos, which a list never sends", () => {
+    const sections = [{ type: "custom" as const, title: "The room", body: "Two floors." }];
+    const extraPhotos = [{ photoId: "p1", url: "/api/event-photos/p1" }];
+    cache.setDetail(adaptPublicEvent(publicEvent(1, { sections, extraPhotos })), now);
+    cache.seedFromList([adaptPublicEvent(publicEvent(1))], now + 60_000);
+    expect(cache.get("event-1")).toMatchObject({ detail: false, event: { sections, extraPhotos } });
+  });
+
   it("lets a newer list replace an older detail's other fields, even ones the list leaves out", () => {
     cache.setDetail(
       adaptPublicEvent(

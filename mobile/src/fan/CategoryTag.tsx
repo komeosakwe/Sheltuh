@@ -37,8 +37,8 @@ export function stateTags(event: SheltuhEvent, now: Date): string[] {
   return [];
 }
 
-/** The category tag then the state tags, in a wrapping row. */
-export function EventTags({ event, now }: { event: SheltuhEvent; now: Date }) {
+/** The category tag, the state tags, then on the event page (`age`) the short age tag ("18+"), in a wrapping row. */
+export function EventTags({ event, now, age }: { event: SheltuhEvent; now: Date; age?: string | null }) {
   return (
     <View style={styles.row}>
       <CategoryTag label={categoryLabel(event)} tone={TONES[event.category] ?? "neutral"} />
@@ -46,6 +46,7 @@ export function EventTags({ event, now }: { event: SheltuhEvent; now: Date }) {
       {stateTags(event, now).filter((label) => label !== "Ended").map((label) => (
         <CategoryTag key={label} label={label} tone="neutral" />
       ))}
+      {age ? <CategoryTag label={age} tone="neutral" /> : null}
     </View>
   );
 }

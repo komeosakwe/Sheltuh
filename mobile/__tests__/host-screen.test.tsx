@@ -190,14 +190,14 @@ describe("the host page", () => {
     expect(await screen.findByText("24 events · 1,200 followers · Member since Mar\u00a02026")).toBeTruthy();
   });
 
-  it("links only https addresses, the website first, opening in the in-app browser", async () => {
+  it("links only https addresses, the website last, opening in the in-app browser", async () => {
     const links = {
       websiteUrl: "https://herenow.example",
       socialLinks: { instagram: "https://instagram.com/herenow", tiktok: "http://tiktok.com/@herenow", x: "javascript:alert(1)" },
     };
     expect(hostLinks(links)).toEqual([
-      { label: "Website", detail: "herenow.example", url: "https://herenow.example" },
       { label: "Instagram", detail: "@herenow", url: "https://instagram.com/herenow" },
+      { label: "Website", detail: "herenow.example", url: "https://herenow.example" },
     ]);
     await openHost(profile(links));
     await openAbout();
@@ -221,7 +221,6 @@ describe("the host page", () => {
       linkedin: "https://www.linkedin.com/company/here-now",
     };
     expect(hostLinks({ websiteUrl: "https://www.HereNow.example/about?x=1", socialLinks }).map(({ label, detail }) => [label, detail])).toEqual([
-      ["Website", "herenow.example"],
       ["Instagram", "@here.now"],
       ["TikTok", "@herenow"],
       ["Spotify", null],
@@ -230,6 +229,7 @@ describe("the host page", () => {
       ["Facebook", "facebook.com/herenowcollective"],
       ["X", "@herenow"],
       ["LinkedIn", "linkedin.com/company/here-now"],
+      ["Website", "herenow.example"],
     ]);
     expect(hostLinks({ websiteUrl: undefined, socialLinks: { youtube: "https://youtube.com/@here%20now" } })[0]?.detail).toBe("@here now");
     expect(hostLinks({ websiteUrl: undefined, socialLinks: { instagram: "https://instagram.com/%E0%A4%A" } })[0]?.detail).toBeNull();

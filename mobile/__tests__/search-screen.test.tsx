@@ -6,7 +6,7 @@ import SearchScreen from "~/app/(fan)/(tabs)/search";
 import { eventCache } from "~/fan/event-cache";
 import { createRecentSearches, type RecentSearches } from "~/fan/recent-searches";
 import { PRICE_OPEN_STOP } from "~/fan/filters";
-import { requestSearchFocus } from "~/fan/search-focus";
+import { requestSearchFocus, requestSearchScene } from "~/fan/search-focus";
 import { DEBOUNCE_MS } from "~/fan/useSearch";
 import { PaletteScope } from "~/theme/palette";
 import { brand, dark, figma, radius, strokeControl } from "~/theme/tokens";
@@ -391,6 +391,22 @@ describe("Search", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.queryByTestId("search-results")).toBeNull();
     expect(screen.getByRole("button", { name: "Filters" }).props.accessibilityValue).toEqual({ text: "none" });
+  });
+
+  it("shows a scene's events when an event page's See all asks for them, in place of the last search", async () => {
+    mockApi = fakeApi(route({ search: () => ({ items: [publicEvent(1, { title: "Zine fair" })] }) }));
+    await show();
+    await fireEvent.changeText(field(), "zine");
+    await fireEvent(field(), "submitEditing");
+    await screen.findByText("Zine fair");
+    requestSearchScene("live-music");
+    await refocus();
+    expect(lastQuery()).toEqual({ upcoming: "1", category: "live-music", limit: "20" });
+    expect(field().props.value).toBe("");
+    // Once: coming back later leaves what's there.
+    const calls = mockApi.calls.length;
+    await refocus();
+    expect(mockApi.calls).toHaveLength(calls);
   });
 
   it("strokes the field 1.5pt white at rest (App v8's hairline fails WCAG 1.4.11), and 2pt orange while it's focused", async () => {

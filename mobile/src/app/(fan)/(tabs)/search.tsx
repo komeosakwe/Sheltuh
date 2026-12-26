@@ -7,7 +7,7 @@ import { useNow } from "~/ui/useNow";
 import { activeFilterChips } from "~/fan/FilterChips";
 import { filtersKey, hasFilters, NO_FILTERS, type EventFilters } from "~/fan/filters";
 import { SceneFilters } from "~/fan/SceneFilters";
-import { takeSearchFocusRequest } from "~/fan/search-focus";
+import { takeSearchFocusRequest, takeSearchSceneRequest } from "~/fan/search-focus";
 import { suggestionGroups, type HostSuggestion } from "~/fan/search-groups";
 import { SearchField } from "~/fan/SearchField";
 import { SearchResults } from "~/fan/SearchResults";
@@ -63,6 +63,19 @@ export default function SearchScreen() {
       if (!takeSearchFocusRequest()) return;
       const frame = requestAnimationFrame(() => input.current?.focus());
       return () => cancelAnimationFrame(frame);
+    }, []),
+  );
+
+  // An event page's "See all" (Similar nearby): that scene's events, as the web's link, with nothing else set.
+  useFocusEffect(
+    useCallback(() => {
+      const category = takeSearchSceneRequest();
+      if (!category) return;
+      setFilters({ ...NO_FILTERS, category });
+      setText("");
+      setSearched("");
+      setEdited(false);
+      setFocused(false);
     }, []),
   );
 

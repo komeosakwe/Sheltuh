@@ -20,9 +20,10 @@ export function refundLine(event: SheltuhEvent, now: Date): string | null {
   return refundTermsLine(event.refundPolicy ?? DEFAULT_REFUND_POLICY, event.refundDays, event.startsAt, { timeZone: eventZone(event.timeZone), now });
 }
 
-/** The section's rows: the host's "Before you go" rows as they wrote them, then Refunds. Only rows with data. */
+/** The section's rows: the host's "Before you go" rows as they wrote them, the age restriction, then Refunds. Only rows with data. */
 export function goodToKnowRows(event: SheltuhEvent, now: Date): GoodToKnowRow[] {
   const rows = (event.beforeYouGo ?? []).filter((row) => row.label.trim() && row.value.trim());
+  if (event.ageRestriction) rows.push({ label: "Age restriction", value: event.ageRestriction });
   const refunds = refundLine(event, now);
   return refunds ? [...rows, { label: "Refunds", value: refunds }] : rows;
 }

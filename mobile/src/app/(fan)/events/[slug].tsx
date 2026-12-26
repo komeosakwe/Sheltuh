@@ -17,9 +17,12 @@ import { EventMenu } from "~/fan/EventMenu";
 import { FanHeader } from "~/fan/FanHeader";
 import { GoingPrompt } from "~/fan/GoingPrompt";
 import { useMember } from "~/fan/member/MemberProvider";
+import { MoreEvents } from "~/fan/MoreEvents";
+import { soonestOther, useSimilarNearby } from "~/fan/more-events";
 import { WhosGoingSheet } from "~/fan/people/WhosGoingSheet";
 import { RefreshNotice } from "~/fan/FeedParts";
 import { SaveButton } from "~/fan/SaveButton";
+import { requestSearchScene } from "~/fan/search-focus";
 import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { trackingRefs } from "~/fan/tracking-refs";
 import { useEvent } from "~/fan/useEvent";
@@ -27,7 +30,7 @@ import { ticketPanel } from "~/fan/ticket-panel";
 import { useGoing } from "~/fan/useGoing";
 import { useImGoing } from "~/fan/useImGoing";
 import { useMissedOut } from "~/fan/useMissedOut";
-import { useNextOne } from "~/fan/useNextOne";
+import { useOrganiserProfile } from "~/fan/useOrganiserProfile";
 import { goesToSeatPage, hasEnded, parseTrackingRef } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
@@ -71,7 +74,11 @@ export default function EventScreen() {
   const [menu, setMenu] = useState(false);
   const menuButton = useRef<PressableInstance>(null);
   const ended = event !== null && hasEnded(event, now);
-  const nextOne = useNextOne(api, ended ? event : null);
+  // One read of the host's public page: the facts on their card, "More from", and an ended event's "Next one".
+  const { state: host, reload: reloadHost } = useOrganiserProfile(api, event?.organiserId ?? "");
+  const profile = host.status === "ready" ? host.profile : null;
+  const nextOne = ended && event && profile ? soonestOther(profile.upcomingEvents, event, now) : null;
+  const similar = useSimilarNearby(api, event);
   const missedOut = useMissedOut(api, ended && member.signedIn ? event : null);
   const bar = useRef<EventActionBarHandle>(null);
   const askGoing = (opener: RefObject<HostInstance | null>) => {
@@ -142,6 +149,11 @@ export default function EventScreen() {
     </>
   ) : undefined;
 
+  // Opened from this host's page: back to it, rather than another copy on top.
+  const openHost = (organiserId: string) => {
+    if (!backTo("organisers/[organiserId]", { organiserId })) router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } });
+  };
+
   return (
     <View style={[styles.fill, { backgroundColor: palette.background }]}>
       <FanHeader
@@ -184,9 +196,23 @@ export default function EventScreen() {
                 onDate={(date) => {
                   if (!backTo("events/[slug]", { slug: date })) router.push({ pathname: "/events/[slug]", params: { slug: date } });
                 }}
-                // Opened from this host's page: back to it, rather than another copy on top.
-                onHost={(organiserId) => {
-                  if (!backTo("organisers/[organiserId]", { organiserId })) router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } });
+                hostFacts={profile}
+                onHost={openHost}
+              />
+              <MoreEvents
+                key={event.id}
+                event={event}
+                now={now}
+                assetUrl={(path) => api?.assetUrl(path)}
+                host={host}
+                onRetryHost={reloadHost}
+                similar={similar.state}
+                onRetrySimilar={similar.retry}
+                onEvent={(other) => router.push({ pathname: "/events/[slug]", params: { slug: other.slug } })}
+                onSeeHost={() => event.organiserId && openHost(event.organiserId)}
+                onSeeCategory={() => {
+                  requestSearchScene(event.category);
+                  router.dismissTo("/search");
                 }}
               />
             </View>

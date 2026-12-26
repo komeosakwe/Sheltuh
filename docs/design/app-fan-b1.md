@@ -794,6 +794,12 @@ FanHeader (6.1) with **Share, then Save** at the right (B1's order). Then a `Scr
 10. 32 gap. **Location**: Pressable card, `minHeight` 72, padding 16, radius 16, 1.5 `foreground` stroke: venue
     name `itemTitle`, address `metaM` `muted`, `chevronRight`. Label "Location, {venue lines}", hint "Opens
     location options". Opens the location sheet. Hidden when there's nothing to route to.
+    Between About and Location, as on the web: the host's **sections** in their order (Links, Lineup, Playlist, their
+    own; `EventSections`), then More photos. A heading in About's type, then ruled rows (name `fBodyM`, detail `fMono`
+    at the right, under the name at large text), "Listen on {site} →", or the host's text. A section with nothing in it
+    isn't there. Links open in the in-app browser. An age restriction is a neutral tag by the category and a row in
+    Good to know. After Location: **Host** (`EventHost`), only with a bio or a link, then **More from {host}** and
+    **Similar nearby** (`MoreEvents`): at most four event tiles each, list rows at large text.
 11. Bottom padding 24: the buy panel is laid out below the `ScrollView`, never over it, so nothing hides behind
     it at any height or text size.
 

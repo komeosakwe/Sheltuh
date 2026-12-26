@@ -104,18 +104,18 @@ export function socialHandle(network: keyof OrganiserSocialLinks, url: string): 
 }
 
 /**
- * The host's links that may open: https only, the website first, then each network in order. The website opens
+ * The host's links that may open: https only, each network in order (Instagram first), then the website, as on the web. The website opens
  * only with a plain ASCII host, so where it goes is always shown beside it.
  */
 export function hostLinks(profile: Pick<HostProfile, "websiteUrl" | "socialLinks">): HostLink[] {
   const links: HostLink[] = [];
-  if (isHttpsLink(profile.websiteUrl)) {
-    const host = websiteHost(profile.websiteUrl);
-    if (host) links.push({ label: "Website", detail: host, url: profile.websiteUrl });
-  }
   for (const [network, label] of SOCIAL_LABELS) {
     const url = profile.socialLinks?.[network];
     if (isHttpsLink(url)) links.push({ label, detail: socialHandle(network, url), url });
+  }
+  if (isHttpsLink(profile.websiteUrl)) {
+    const host = websiteHost(profile.websiteUrl);
+    if (host) links.push({ label: "Website", detail: host, url: profile.websiteUrl });
   }
   return links;
 }

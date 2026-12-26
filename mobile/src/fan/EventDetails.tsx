@@ -1,7 +1,7 @@
 import { useState, type ReactNode, type RefObject } from "react";
 import { Pressable, StyleSheet, View, type HostInstance } from "react-native";
 import { isUuid } from "~/api/ids";
-import { categoryLabel, eventZone, formatEventPageLastEntry, hasEnded, type SheltuhEvent } from "~/shared";
+import { ageTagLabel, categoryLabel, eventZone, formatEventPageLastEntry, hasEnded, type SheltuhEvent } from "~/shared";
 import { brand, radius, space } from "~/theme/tokens";
 import type { GoingVia } from "~/api/going";
 import { AppText } from "~/ui/AppText";
@@ -11,7 +11,9 @@ import { GOING_EMPTY_LABEL, GOING_YOU_LABEL, goingLabel, holdersGoingLabel, sayi
 import { EventTags, stateTags } from "./CategoryTag";
 import { EventDates } from "./EventDates";
 import { EventExtraPhotos } from "./EventExtraPhotos";
+import { EventHost, type HostFacts } from "./EventHost";
 import { EventImage } from "./EventImage";
+import { EventSections } from "./EventSections";
 import { feedMetaLine } from "./figma-labels";
 import { GoingButton } from "./GoingButton";
 import { GoingTiles } from "./GoingTiles";
@@ -41,6 +43,8 @@ interface Props {
   onGoingRow?: (opener: RefObject<HostInstance | null>) => void;
   /** Over, and this account had no ticket to it. */
   missedOut?: boolean;
+  /** What the host's public profile adds to their card; null until it's read, or when it can't be. */
+  hostFacts?: HostFacts | null;
   /** The going row's left side, for focus to come back to. */
   goingRowRef?: RefObject<HostInstance | null>;
 }
@@ -48,12 +52,12 @@ interface Props {
 /**
  * The event page's content (App v8 E1, E2, G1), top to bottom as it's read: the photo (358 by 288 at a 390 width, radius 8, dimmed
  * with "You missed out" on it once it's over); then, 16 apart: the type's tag with Save and Share, over the two dots and the title in Bootzy,
- * over when and where (mono); "Choose a date" for an event with several (EventDates); the host row; who's going; About, four lines until More; the extra photos, when it has any; Location. More also opens Good to
+ * over when and where (mono); "Choose a date" for an event with several (EventDates); the host row; who's going; About, four lines until More; the host's own sections, in their order, then the extra photos, when it has any; Location; more about the host. More also opens Good to
  * know (what the host wrote, and the refund terms). The tickets are in the action bar's sheet (E3), not on the page. The going row is always
  * there and never blank: the brand tiles (GoingTiles) and what can honestly be said (goingRowLines) on the left, the
  * Going button on the right.
  */
-export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onDate, actions, onGoingRow, goingRowRef, missedOut = false }: Props) {
+export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onDate, actions, onGoingRow, goingRowRef, missedOut = false, hostFacts = null }: Props) {
   const large = useLargeText();
   const zone = eventZone(event.timeZone);
   const ended = hasEnded(event, now);
@@ -61,7 +65,9 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onD
   const hostId = event.organiserId && isUuid(event.organiserId) ? event.organiserId : null;
   const hostName = event.organiserName.trim();
   const description = event.description.trim();
-  const tags = [categoryLabel(event), ...stateTags(event, now)].filter(Boolean).join(" · ");
+  const age = ageTagLabel(event.ageRestriction);
+  const tags = [categoryLabel(event), ...stateTags(event, now), age ? `Age restriction: ${age}` : ""].filter(Boolean).join(" · ");
+  const soft = ended || imGoing?.going ? "muted" : "light";
   const meta = feedMetaLine(event, now);
   const [whole, setWhole] = useState(false);
   const more = goodToKnowRows(event, now).length > 0 || isLongText(description);
@@ -85,7 +91,7 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onD
         <View style={styles.titleBlock}>
           <View style={styles.metaRow}>
             <View style={styles.tagRow} accessible accessibilityLabel={tags}>
-              <EventTags event={event} now={now} />
+              <EventTags event={event} now={now} age={age} />
             </View>
             {actions ? <View style={styles.actions}>{actions}</View> : null}
           </View>
@@ -162,7 +168,7 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onD
                 <AppText variant={ended ? "fH4" : "fTitleAbout"} accessibilityRole="header">
                   About
                 </AppText>
-                <AboutText text={event.description} soft={ended || imGoing?.going ? "muted" : "light"} lines={whole ? undefined : ABOUT_LINES} />
+                <AboutText text={event.description} soft={soft} lines={whole ? undefined : ABOUT_LINES} />
               </>
             ) : null}
             {whole ? (
@@ -186,8 +192,10 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onD
             ) : null}
           </View>
         ) : null}
+        <EventSections sections={event.sections} soft={soft} />
         <EventExtraPhotos photos={event.extraPhotos} title={event.title} assetUrl={assetUrl} />
         {location ? <LocationCard location={location} /> : null}
+        <EventHost event={event} logoUri={assetUrl(event.organiserLogoThumbUrl)} facts={hostFacts} onOpen={hostId ? () => onHost(hostId) : undefined} />
       </View>
     </>
   );
