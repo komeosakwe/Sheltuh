@@ -523,6 +523,31 @@ describe("asking us to stop, while the reply is being read", () => {
     expect(await people()).toEqual([]);
   });
 
+  it.each([[1, 0], [2, 1]])("a stop the database ended as a deadlock is tried once more (ended %i×, mailboxes failed: %i)", async (times, failed) => {
+    const db = api.db;
+    const { id } = await add(FROM);
+    google.mails = [...wroteTo(FROM), theirs(FROM, Date.now() - HOUR, { text: "Please stop emailing me" })];
+    claude.sortReply.mockImplementation(async () => {
+      await db.query(`update private.sales_people set email = 'new@night.test' where id = $1`, [id]);
+      return { label: "stop", summary: "Asked for no more emails" };
+    });
+    await connect();
+    let tries = 0;
+    api = new TestApi({
+      query: async <T,>(text: string, params?: unknown[], options?: Parameters<typeof db.query>[2]) => {
+        if (text.includes("stop_sales_address") && ++tries <= times) throw Object.assign(new Error("deadlock detected"), { code: "40P01" });
+        return db.query<T>(text, params, options);
+      },
+    });
+    api.salesMail = createSalesMail(ENV, google.fetch);
+    api.salesClaude = claude;
+    const result = await run();
+    api = new TestApi(db);
+    expect([tries, result.failed]).toEqual([2, failed]);
+    const kept = await db.query(`select 1 from private.sales_found where stopped and address_hash = private.sales_address_hash($1)`, [FROM]);
+    expect([await people(), kept.length]).toEqual([[{ email: "new@night.test", do_not_contact: failed === 0 }], 1 - failed]);
+  });
+
   it("they're given another address: they're marked, and the one that wrote is remembered", async () => {
     expect(await reads((id) => change(id, { email: "new@night.test" }))).toEqual({ status: 409, skipped: undefined });
     expect(await people()).toEqual([{ email: "new@night.test", do_not_contact: true }]);

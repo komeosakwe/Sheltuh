@@ -311,7 +311,10 @@ set search_path = ''
 as $$
 begin
   -- The second time, once anyone being given the address has been saved: until
-  -- then nobody has it. No row is held while waiting, so it can't deadlock.
+  -- then nobody has it. No row is held while waiting for them. Remembering it
+  -- then waits for an offer of the address that's being accepted, which can be
+  -- waiting for this: Postgres ends one of the two, and lib/server/sales-sync.ts
+  -- tries this again.
   for i in 1..2 loop
     update private.sales_people set do_not_contact = true, updated_at = now()
      where email <> '' and private.email_key(email) = private.email_key(p_email);

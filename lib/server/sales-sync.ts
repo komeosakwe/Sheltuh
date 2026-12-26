@@ -1,3 +1,4 @@
+import { pgErrorCode } from "./db";
 import type { Deps } from "./deps";
 import { isPlainEmailAddress } from "./email-address";
 import { reportOpsNotice } from "./monitoring";
@@ -29,6 +30,7 @@ const MAX_BAD = 3;
 const RETRY_AFTER_MS = 500;
 /** Who Gmail's own bounces are from. */
 const BOUNCES_FROM = ["mailer-daemon@googlemail.com", "mailer-daemon@google.com"];
+const PG_DEADLOCK = "40P01";
 /** Gmail can be a little late listing an email. */
 const OVERLAP_MS = 60 * 60_000;
 /** The most Claude is asked in a run, for one mailbox: halving batches that fail adds up. */
@@ -525,11 +527,17 @@ class MailboxReader {
 
   /**
    * Remembers who wrote it, before their person is marked: they may have been
-   * given another address, or deleted, while Claude was reading.
+   * given another address, or deleted, while Claude was reading. Tried once
+   * more when it and an offer of the address being accepted waited for each
+   * other: by then that's saved.
    */
   private async stopAddress(address: string) {
+    const stop = () => this.deps.db.query(`select private.stop_sales_address($1)`, [address]);
     try {
-      await this.deps.db.query(`select private.stop_sales_address($1)`, [address]);
+      await stop().catch((err: unknown) => {
+        if (pgErrorCode(err) !== PG_DEADLOCK) throw err;
+        return stop();
+      });
     } catch (err) {
       // Without that migration only the person is marked, as before it.
       if (!(await salesPipelineMissing(this.deps.db, err))) throw err;
