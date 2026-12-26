@@ -78,6 +78,25 @@ describe("event drafts", () => {
     expect(second.slug).toMatch(/^neon-static-[0-9a-f]{6}$/);
   });
 
+  it("creates an event whose long title's slug would be cut at a word break (never a trailing hyphen)", async () => {
+    // 79 letters, a space, more words: cut at 80, the hyphenated slug ended in
+    // "-", which events_slug_check refused (a 500).
+    const title = `${"a".repeat(79)} and then some more words`;
+    const res = await api.call(createEventDraft, { token: organiser.token, body: eventInput({ title }) });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ title, slug: "a".repeat(79) });
+    // The same title again gets the suffixed slug, which is valid too.
+    const again = await api.call(createEventDraft, { token: organiser.token, body: eventInput({ title }) });
+    expect(again.status).toBe(201);
+    expect(again.body.slug).toMatch(new RegExp(`^${"a".repeat(79)}-[0-9a-f]{6}$`));
+  });
+
+  it("gives a title with no letters or digits the slug \"event\"", async () => {
+    const res = await api.call(createEventDraft, { token: organiser.token, body: eventInput({ title: "!!! 🎉 ???" }) });
+    expect(res.status).toBe(201);
+    expect(res.body.slug).toBe("event");
+  });
+
   it("rejects invalid input with field errors", async () => {
     const res = await api.call(createEventDraft, {
       token: organiser.token,

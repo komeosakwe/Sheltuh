@@ -318,14 +318,21 @@ export function requireTicketTypes(
   return result;
 }
 
+/**
+ * A title as lowercase words joined by single hyphens, at most 80 characters:
+ * the events.slug format (events_slug_check). The end is trimmed after the
+ * cut, so a cut that lands on a word break can't leave a trailing "-". Empty when
+ * the title has no letters or digits: withUniqueSlug falls back to "event".
+ */
 export function slugify(title: string): string {
   return title
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
+    .replace(/^-+/, "")
+    .slice(0, 80)
+    .replace(/-+$/, "");
 }
 
 const FOCUS_MESSAGE = "Focus must be two whole numbers from 0 to 100.";

@@ -284,6 +284,15 @@ describe("POST /admin/events", () => {
     expect((await api.call(getPublicEventBySlug, { params: { slug: res.body.slug } })).status).toBe(200);
   });
 
+  it("publishes a long title whose slug is cut at a word break, with no trailing hyphen", async () => {
+    // Cut at 80, the hyphenated slug ended in "-": events_slug_check refused it (a 500).
+    const title = `${"a".repeat(79)} and then some more words`;
+    const res = await createEvent({ ...eventInput({ title }), organiserId: organiser.organiserId, publish: true });
+    expect(res.status).toBe(201);
+    expect(res.body.slug).toBe("a".repeat(79));
+    expect((await api.call(getPublicEventBySlug, { params: { slug: res.body.slug } })).status).toBe(200);
+  });
+
   it("creates an external event for a platform-managed organiser", async () => {
     const platformId = await platformOrganiser();
     const res = await createEvent({
