@@ -4,9 +4,7 @@ import {
   DELETED_WITH_ACCOUNT,
   deletedWithAccount,
   deletedWithHostAccount,
-  HOST_DELETION_DAYS,
   HOST_KEPT_ITEM,
-  HOST_REPLY_DAYS,
   KEPT_AFTER_DELETION,
   keptAfterDeletion,
   ORGANISER_APPLICATION_ITEM,
@@ -77,7 +75,6 @@ describe("account deletion copy", () => {
     expect(HOST_KEPT_ITEM).toMatch(/until we’ve replied to you about closing them/);
     expect(HOST_KEPT_ITEM).toContain(SALES_RECORDS_KEPT);
     expect(HOST_KEPT_ITEM).not.toMatch(/We close them|\d+ days/);
-    expect(HOST_DELETION_DAYS).toBe(HOST_REPLY_DAYS);
   });
 
   // A host's page (support closes the account) leaves out the organiser-application line and adds HOST_KEPT_ITEM.

@@ -307,7 +307,9 @@ Head: h1 "Delete your account", intro "What's deleted, what's kept, and how to d
 | 409 `admin_account` | Refetch, State H | State H's h2 |
 | 429 | Error line: "Too many tries. Try again in {m} minutes." when `Retry-After` is present (rounded up), otherwise "Too many tries. Wait an hour, then try again." | stays on Yes, delete |
 | 503 `try_again` | Error line: "Your account was busy with something else, so nothing was deleted. Try again in a few seconds." | stays |
-| 400 or other 5xx | Error line: "Couldn't delete your account. Nothing was deleted. Try again." | stays |
+| 503 `account_deletion_unavailable` | Error line: "You can't delete your account here yet, so nothing was deleted. To have it deleted, email {SUPPORT_EMAIL}." | stays |
+| Any other 5xx | Whether the account is gone is checked: gone is State E. Otherwise: "Something went wrong, so we can't tell whether your account was deleted. Reload this page to check, or email {SUPPORT_EMAIL}." | stays |
+| 400 | Error line: "Couldn't delete your account. Nothing was deleted. Try again." | stays |
 | Network failure or timeout | Error line: "Couldn't reach Sheltüh, so we can't tell whether your account was deleted. Check your connection, then try again." | stays |
 
   Error line: `<p id="delete-account-error" role="alert">`, `body-s text-danger`, the 20px alert icon before it (8
@@ -503,7 +505,10 @@ Accounts with `email` only (every account today) see exactly the password step b
        heading, then the line is said. 409: the mode reloads (without holding the busy state); focus to its
        heading, then "This account has a host page, so you can't delete it yourself. Request deletion below." or
        "Admin accounts can't be deleted here.".
-     - **No clear answer** (no connection, the timeout, a cut-off or non-JSON answer, a 502, 504 or 524) or a
+     - **503 `account_deletion_unavailable`**: "You can't delete your account in the app yet, so nothing was deleted.
+       Email us to have it deleted.", with the support email under it. On loading the screen: "Delete your account by
+       email" instead of everything else.
+     - **No clear answer** (no connection, the timeout, a cut-off or non-JSON answer, any other 5xx) or a
        **401**: never read from the app's own token refresh. Supabase Auth is asked (`getUser`) with the token that
        sent the DELETE (the confirmation's throwaway session, else the app's, as held in memory: no refresh):
        - `user_not_found` → it was deleted: **Deleted** as for a 204;
@@ -513,7 +518,8 @@ Accounts with `email` only (every account today) see exactly the password step b
          with "You've been signed out. Sign in again to delete your account." (focus to the title);
        - the account is there: after a 401 → step 5 again with that line; after no answer → "Couldn't reach
          Sheltüh, so we can't tell whether your account was deleted. Check your connection, then try again." (it
-         may still be going through: never "wasn't deleted");
+         may still be going through: never "wasn't deleted"), or after a 5xx "Something went wrong, so we can't tell
+         whether your account was deleted. Try again to check, or email us." with the support email under it;
        - no answer from Supabase Auth either → that same line.
      - After that line, a provider's sheet (Apple's, Google's) doesn't open again until Supabase Auth has been asked
        (a sign-in for a deleted account would make a new one): gone → **Deleted**; no answer → the line again.
@@ -558,7 +564,7 @@ screen doesn't leave on its own.
 **Host mode.** As the web's State F, in app type: "Your host page: {host}", the two paragraphs, the lists with
 `HOST_KEPT_ITEM`, then `Button danger` "Request deletion" (busy "Sending…", success announces "Request sent."), or,
 once requested, a left-ruled block (as the tickets block) with `itemTitle` "Deletion requested on {date}" and `body`
-"We'll finish by {date}. Until then your account and host page work as normal.", then `Button outline` "Cancel
+"We'll reply by {date}. Until then your account and host page work as normal.", then `Button outline` "Cancel
 request" (busy "Cancelling…", announces "Request cancelled."). Errors as web. A 503 `try_again` says "Couldn't send (or cancel) your
 request just now. Try again in a few seconds."
 

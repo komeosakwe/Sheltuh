@@ -1,6 +1,6 @@
 import type { AccountDeletionError } from "~/api/account";
 import type { OAuthProvider } from "~/auth/social-sign-in";
-import { HOST_DELETION_DAYS, PLATFORM_TIME_ZONE, RECENT_SIGN_IN_MINUTES, SUPPORT_EMAIL } from "~/shared";
+import { formatLongDate, formatLongDateAfterDays, HOST_REPLY_DAYS, RECENT_SIGN_IN_MINUTES, SALES_RECORDS_KEPT, SUPPORT_EMAIL } from "~/shared";
 
 /**
  * The delete screen's words and choices (docs/design/account-deletion.md §5.6, §7), apart from the lists, which
@@ -57,9 +57,9 @@ export const NO_API = "This build has no Sheltüh address to load your account f
 /** A load that failed on Sheltüh's side without saying why (a 5xx, or an error page that isn't JSON). */
 export const LOAD_SERVER_FAILED = "Something went wrong on Sheltüh’s side. Try again in a moment.";
 
-/** A server from before accounts could be deleted here: support does it (as for anyone who can't sign in). */
+/** A server that can't delete accounts yet (503 `account_deletion_unavailable`, or no such route): support does it. */
 export const BY_EMAIL_TITLE = "Delete your account by email";
-export const BY_EMAIL_BODY = "You can’t delete your account in the app yet. Email us from the address you signed up with and we’ll delete it.";
+export const BY_EMAIL_BODY = "You can’t delete your account in the app yet. Email us from the address you signed up with to have it deleted.";
 
 export const CONFIRM_HEADING = "Confirm it’s you";
 export const DELETE_HEADING = "Delete your account";
@@ -130,18 +130,18 @@ export function upcomingNote(email: string): string {
   return `They stay valid. Their QR codes were ${to}. Once your account is deleted you can’t see them in the app, so keep those emails.`;
 }
 
-/** Host mode (State F): support closes a host's account, on the host's request (POST /api/me/account-deletion). */
+/** Host mode (State F): support replies about closing a host's page and account (POST /api/me/account-deletion), as on the web. */
 export function hostHeading(name: string | undefined): string {
   return name ? `Your host page: ${name}` : "Your host page";
 }
-export const HOST_WHY = "Because you host on Sheltüh, we close your account for you. That way ticket buyers, refunds and payouts are looked after first.";
+export const HOST_WHY = "Because you host on Sheltüh, you can’t delete your account yourself. That way ticket buyers, refunds and payouts are looked after first.";
 /** `email` empty: none to name (NO_EMAIL's case). */
 export function hostHow(name: string | undefined, email: string): string {
   const page = name || "your host page";
-  const told = email ? `email ${email}` : "email you";
-  return `We’ll close ${page} and delete your account within ${HOST_DELETION_DAYS} days of your request, and ${told} when it’s done. If you have upcoming events with tickets sold, we’ll contact you first about them.`;
+  const reply = email ? `reply to ${email}` : "reply";
+  return `We’ll ${reply} within ${HOST_REPLY_DAYS} days of your request about closing ${page} and your account. ${SALES_RECORDS_KEPT} If you have upcoming events with tickets sold, we’ll ask you about them first.`;
 }
-export const HOST_DELETED_HEADING = "What we’ll delete";
+export const HOST_DELETED_HEADING = "What goes when your account is closed";
 export const HOST_CAN_CANCEL = "You can cancel the request until we start.";
 export const HOST_EMAIL_INSTEAD = "Prefer to email us?";
 export const HOST_REFUSED = "This account has a host page, so you can’t delete it yourself. Request deletion below.";
@@ -154,27 +154,24 @@ export const REQUEST_FAILED = "Couldn’t send your request. Try again.";
 export const CANCEL_FAILED = "Couldn’t cancel your request. Try again.";
 /** A 503 `try_again` (support is working on the request right now; nothing changed). */
 export const REQUEST_TRY_AGAIN = "Couldn’t send your request just now. Try again in a few seconds.";
+/** A 429 for a request: the allowance is new requests a day. */
+export const REQUEST_TOO_MANY = "Too many tries. Try again tomorrow.";
+/** A 503 `account_deletion_unavailable` for a request or its cancel: this server can't take either yet. */
+export const REQUEST_UNAVAILABLE = `You can’t do this in the app yet. Email ${SUPPORT_EMAIL} instead.`;
 export const CANCEL_TRY_AGAIN = "Couldn’t cancel your request just now. Try again in a few seconds.";
 /** Delete mode with a request still open (support has closed the host page, not yet the account). */
 export const OPEN_REQUEST_HEADING = "Your deletion request";
 export const OPEN_REQUEST_NOTE = "Your host page is closed, so you can also delete your account yourself, below.";
 
-/** A day, in Melbourne: "9 December 2026". */
-function longDate(at: Date): string {
-  return new Intl.DateTimeFormat("en-AU", { timeZone: PLATFORM_TIME_ZONE, day: "numeric", month: "long", year: "numeric" }).format(at);
-}
-
 /**
- * The requested block's two lines, from `requestedAt` (ISO 8601): when it was made, and when it'll be done by.
+ * The requested block's two lines, from `requestedAt` (ISO 8601): when it was made, and when we'll reply by.
  * `hostPage` false: support has closed it already, so only the account is left.
  */
 export function requestedLines(requestedAt: string, hostPage = true): { title: string; body: string } {
-  const at = new Date(requestedAt);
-  const by = new Date(at.getTime() + HOST_DELETION_DAYS * 24 * 60 * 60 * 1000);
   const meanwhile = hostPage ? "Until then your account and host page work as normal." : "Until then your account works as normal.";
   return {
-    title: `Deletion requested on ${longDate(at)}`,
-    body: `We’ll finish by ${longDate(by)}. ${meanwhile}`,
+    title: `Deletion requested on ${formatLongDate(requestedAt)}`,
+    body: `We’ll reply by ${formatLongDateAfterDays(requestedAt, HOST_REPLY_DAYS)}. ${meanwhile}`,
   };
 }
 
@@ -198,7 +195,7 @@ export const DELETED_APPLE =
 export const DELETED_APPLE_ASKED =
   "We’ve asked Apple to remove Sheltüh from Sign in with Apple. If it’s still listed in your Apple Account settings, you can remove it there.";
 
-/** The deletion didn't happen, and nothing changed. */
+/** The API refused the deletion outright (a 400, say): nothing changed. Never after a 5xx or no answer. */
 export const NOT_DELETED = "Couldn’t delete your account. Nothing was deleted. Try again.";
 /** The Apple path failed: another way to confirm (the account has a password). */
 export const USE_PASSWORD_INSTEAD = "Use your password instead";
@@ -211,7 +208,29 @@ export const APPLE_FALLBACK_SUPPORT = "Still stuck?";
 export const MAYBE_DELETED =
   "Couldn’t reach Sheltüh, so we can’t tell whether your account was deleted. Check your connection, then try again.";
 
-/** The error line for a refused deletion that the screen doesn't answer by changing step (429, 503, 400, 5xx). */
+/**
+ * A 5xx, whose deletion may have gone through (Supabase Auth didn't say it had). Trying again finds out: a deleted
+ * account's try is a 401, and Supabase Auth is asked again. Shown with the support email (offersSupport).
+ */
+export const UNSURE_DELETED = "Something went wrong, so we can’t tell whether your account was deleted. Try again to check, or email us.";
+
+/** A 503 `account_deletion_unavailable` once the screen had loaded. Shown with the support email (offersSupport). */
+export const DELETION_UNAVAILABLE = "You can’t delete your account in the app yet, so nothing was deleted. Email us to have it deleted.";
+
+/** The error lines that say to email us: the support email goes under them. */
+export function offersSupport(line: string | null): boolean {
+  return line === UNSURE_DELETED || line === DELETION_UNAVAILABLE;
+}
+
+/** What to say after no clear answer (`status` 0: none at all; else the 5xx it was), the account not known to be gone. */
+export function unclearLine(status: number): string {
+  return status >= 500 ? UNSURE_DELETED : MAYBE_DELETED;
+}
+
+/** Step 5's line after no clear answer, when the confirmation can't be used again. */
+export const UNSURE_CONFIRM = "We can’t tell whether your account was deleted. Confirm it’s you again to check.";
+
+/** The error line for a refused deletion that the screen doesn't answer by changing step (429, 503, 400). */
 export function deleteFailureLine(error: Pick<AccountDeletionError, "kind" | "retryAfterMs">): string {
   if (error.kind === "rate-limited") {
     if (error.retryAfterMs === null) return "Too many tries. Wait an hour, then try again.";
@@ -219,6 +238,7 @@ export function deleteFailureLine(error: Pick<AccountDeletionError, "kind" | "re
     return `Too many tries. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
   }
   if (error.kind === "try-again") return "Your account was busy with something else, so nothing was deleted. Try again in a few seconds.";
+  if (error.kind === "unavailable") return DELETION_UNAVAILABLE;
   return NOT_DELETED;
 }
 

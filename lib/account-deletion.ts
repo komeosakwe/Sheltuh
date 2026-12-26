@@ -22,9 +22,6 @@ export const RECENT_SIGN_IN_MINUTES = 10;
  */
 export const HOST_REPLY_DAYS = 30;
 
-/** HOST_REPLY_DAYS under the name the app still imports. The same reply, not a deletion date. */
-export const HOST_DELETION_DAYS = HOST_REPLY_DAYS;
-
 /** Why a host's account isn't simply deleted: said wherever a host asks for it. */
 export const SALES_RECORDS_KEPT = "Some records of sales must be kept by law.";
 

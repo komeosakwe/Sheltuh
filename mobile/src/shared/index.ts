@@ -151,6 +151,8 @@ export {
   formatEventPageWhen,
   formatEventTime,
   formatEventWhen,
+  formatLongDate,
+  formatLongDateAfterDays,
   formatLongWeekdayDate,
   formatMessageTime,
   zoneSuffix,
@@ -391,12 +393,13 @@ export {
   DELETED_WITH_ACCOUNT,
   deletedWithAccount,
   deletedWithHostAccount,
-  HOST_DELETION_DAYS,
   HOST_KEPT_ITEM,
+  HOST_REPLY_DAYS,
   KEPT_AFTER_DELETION,
   keptAfterDeletion,
   ORGANISER_APPLICATION_ITEM,
   RECENT_SIGN_IN_MINUTES,
+  SALES_RECORDS_KEPT,
 } from "@/lib/account-deletion";
 export { SUPPORT_EMAIL } from "@/lib/contact";
 export { DISPLAY_NAME_MAX, endSentence, validateDisplayName } from "@/lib/display-name";

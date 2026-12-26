@@ -21,6 +21,8 @@ import {
   MAYBE_DELETED,
   NOT_DELETED,
   staleLine,
+  unclearLine,
+  UNSURE_CONFIRM,
   type ConfirmMethod,
 } from "./words";
 
@@ -35,8 +37,9 @@ export interface Deleted {
   cleanupFailed: boolean;
 }
 
-/** Why step 5 is back, said above its intro: a 403 or the minutes ran out, a refused confirmation (401), the app left. */
-export type ConfirmNotice = "stale" | "refused" | "left";
+/** Why step 5 is back, said above its intro: a 403 or the minutes ran out, a refused confirmation (401), the app left,
+ * or no clear answer to a deletion whose confirmation can't be used again. */
+export type ConfirmNotice = "stale" | "refused" | "left" | "unsure";
 
 /** The steps' state for one account (`account`: whose; another account starts afresh). */
 export interface Flow {
@@ -229,24 +232,25 @@ export function useDeleteFlow({ api, userId, email, providers, reload, onSignedO
 
   /** Step 5 again, saying why (focus to its heading, then the line); on the Apple path, its error line. */
   const confirmAgain = useCallback(
-    (why: "stale" | "refused", method: ConfirmMethod) => {
+    (why: "stale" | "refused" | "unsure", method: ConfirmMethod, status = 0) => {
       if (method.kind === "apple") {
-        setFlow({ confirmed: false, error: NOT_DELETED });
+        setFlow({ confirmed: false, error: why === "unsure" ? unclearLine(status) : NOT_DELETED });
         return;
       }
       setFlow({ confirmed: false, notice: why, error: null });
-      const say = why === "stale" ? staleLine({ google: method.kind === "confirm" && method.google }) : CONFIRM_REFUSED;
+      const say = why === "stale" ? staleLine({ google: method.kind === "confirm" && method.google }) : why === "unsure" ? UNSURE_CONFIRM : CONFIRM_REFUSED;
       requestFocus({ target: "confirm", say });
     },
     [requestFocus, setFlow],
   );
 
   /**
-   * After no answer or a 401: what Supabase Auth says about the account, asked with the token that sent the deletion
+   * After no clear answer (none, or a 5xx) or a 401: what Supabase Auth says about the account, asked with the token that sent the deletion
    * (the held re-authentication's, else the app's). Only "no such user" is a deletion.
    */
   const unclear = useCallback(
-    async (kind: "no-answer" | "signed-out", sender: Reauthentication | undefined, method: ConfirmMethod, appleCodeSent: boolean) => {
+    async (failure: AccountDeletionError, sender: Reauthentication | undefined, method: ConfirmMethod, appleCodeSent: boolean) => {
+      const noAnswer = failure.kind === "no-answer";
       const check: AccountCheck = sender ? await sender.checkAccount() : await auth.checkAccount();
       if (check === "deleted") {
         await finishDeleted(appleCodeSent);
@@ -254,9 +258,9 @@ export function useDeleteFlow({ api, userId, email, providers, reload, onSignedO
       }
       // Apple's code is spent; leaving (mid-deletion) ends any re-authentication too.
       if (held.current?.apple || !mounted.current) dropReauth();
-      if (check === "unknown" || (check === "exists" && kind === "no-answer")) {
+      if (check === "unknown" || (check === "exists" && noAnswer)) {
         // No answer either, or still there just now with the deletion perhaps still going through.
-        setFlow({ error: MAYBE_DELETED, maybeDeleted: { appleCodeSent } });
+        setFlow({ error: noAnswer ? unclearLine(failure.status) : MAYBE_DELETED, maybeDeleted: { appleCodeSent } });
         return;
       }
       dropReauth();
@@ -269,7 +273,11 @@ export function useDeleteFlow({ api, userId, email, providers, reload, onSignedO
       // checkAccount when it was the sender) may still be good, and then it's step 5 again.
       const session = sender ? await auth.recheckSession() : "signed-out";
       if (session === "signed-out") onSignedOut();
-      else if (session === "signed-in") confirmAgain("refused", method);
+      else if (noAnswer) {
+        // Still no clear answer to the deletion, which may have gone through (or be going through) all the same.
+        setFlow({ maybeDeleted: { appleCodeSent } });
+        confirmAgain("unsure", method, failure.status);
+      } else if (session === "signed-in") confirmAgain("refused", method);
       else setDeleteError(NOT_DELETED);
     },
     [auth, confirmAgain, dropReauth, finishDeleted, onSignedOut, setDeleteError, setFlow],
@@ -278,10 +286,10 @@ export function useDeleteFlow({ api, userId, email, providers, reload, onSignedO
   /** A deletion that didn't happen (or may have): what it said, and what's done with the re-authentication. */
   const refused = useCallback(
     async (error: unknown, sender: Reauthentication | undefined, method: ConfirmMethod, appleCodeSent: boolean) => {
-      const failure = error instanceof AccountDeletionError ? error : new AccountDeletionError("failed", String(error), 0);
+      const failure = error instanceof AccountDeletionError ? error : new AccountDeletionError("no-answer", String(error), 0);
       if (failure.kind === "no-answer" || failure.kind === "signed-out") {
         // Asked before anything is ended: ending the throwaway session would make its token useless for the check.
-        await unclear(failure.kind, sender, method, appleCodeSent);
+        await unclear(failure, sender, method, appleCodeSent);
         return;
       }
       if (held.current?.apple || !mounted.current) dropReauth();

@@ -91,9 +91,11 @@ describe("the account deletion API", () => {
     [409, {}, "failed"],
     [429, {}, "rate-limited"],
     [503, { code: "try_again" }, "try-again"],
-    [503, {}, "failed"],
+    [503, { code: "account_deletion_unavailable" }, "unavailable"],
+    [503, {}, "no-answer"],
     [400, { code: "confirm_required" }, "failed"],
-    [500, {}, "failed"],
+    [500, {}, "no-answer"],
+    [502, {}, "no-answer"],
   ] as const)("reads a %i %j as %s", async (status, extra, kind) => {
     const { api } = client(async () => json(status, { error: "No.", ...extra }));
     await expect(deleteAccount(api)).rejects.toMatchObject({ name: "AccountDeletionError", kind, status });
@@ -122,6 +124,7 @@ describe("the account deletion API", () => {
       [409, { code: "admin_account" }, "admin"],
       [429, {}, "rate-limited"],
       [503, { code: "try_again" }, "try-again"],
+      [503, { code: "account_deletion_unavailable" }, "unavailable"],
       [401, {}, "signed-out"],
     ] as const;
     for (const [status, extra, kind] of refusals) {
@@ -150,11 +153,11 @@ describe("the account deletion API", () => {
     await expect(deleteAccount(other.api)).rejects.toMatchObject({ kind: "no-answer", status });
   });
 
-  it("keeps a 401 as signed out and a 429 as rate-limited, body or not; the API's own 500 is a failure", async () => {
+  it("keeps a 401 as signed out and a 429 as rate-limited, body or not; the API's own 500 is no clear answer", async () => {
     const page = (status: number) => async () => new Response("nope", { status, headers: { "content-type": "text/plain" } });
     await expect(deleteAccount(client(page(401)).api)).rejects.toMatchObject({ kind: "signed-out" });
     await expect(deleteAccount(client(page(429)).api)).rejects.toMatchObject({ kind: "rate-limited" });
-    await expect(deleteAccount(client(async () => json(500, { error: "Boom." })).api)).rejects.toMatchObject({ kind: "failed", bodyMissing: false });
+    await expect(deleteAccount(client(async () => json(500, { error: "Boom." })).api)).rejects.toMatchObject({ kind: "no-answer", bodyMissing: false });
   });
 
   it("keeps a 429's Retry-After", async () => {

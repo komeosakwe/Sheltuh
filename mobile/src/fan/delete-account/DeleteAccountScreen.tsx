@@ -65,6 +65,7 @@ import {
   NO_EMAIL,
   NO_MAIL_APP,
   noMethodLine,
+  offersSupport,
   passwordFallback,
   REQUEST_CANCELLED,
   RESET_QUESTION,
@@ -75,6 +76,7 @@ import {
   SUPPORT_LINK,
   SUPPORT_MAILTO,
   UNCONFIGURED_LINE,
+  UNSURE_CONFIRM,
   USE_PASSWORD_INSTEAD,
   type ConfirmMethod,
 } from "./words";
@@ -309,7 +311,8 @@ export function DeleteAccountScreen() {
     );
   }
 
-  if (load.status === "error" && load.error.bodyMissing && load.error.status === 404) {
+  // This server can't delete accounts yet: it says so, or it's from before the route.
+  if (load.status === "error" && (load.error.kind === "unavailable" || (load.error.bodyMissing && load.error.status === 404))) {
     return (
       <>
         {header}
@@ -432,7 +435,9 @@ export function DeleteAccountScreen() {
         ? CONFIRM_REFUSED
         : notice === "left"
           ? LEFT_APP_LINE
-          : null;
+          : notice === "unsure"
+            ? UNSURE_CONFIRM
+            : null;
 
   /** The Apple path failed, and the account has a password: step 5 instead (that deletion can't revoke Apple). */
   const usePasswordInstead = () => {
@@ -507,6 +512,7 @@ export function DeleteAccountScreen() {
               <View style={deleteError ? styles.errorUnder : null}>
                 <ErrorLine message={deleteError} testID="delete-error" />
               </View>
+              {offersSupport(deleteError) && !deleting && (step !== "apple" || fallback) ? supportLink : null}
               {step === "apple" && deleteError && !deleting ? (
                 fallback ? (
                   <TextLink label={USE_PASSWORD_INSTEAD} role="button" onPress={usePasswordInstead} />

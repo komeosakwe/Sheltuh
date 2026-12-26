@@ -25,9 +25,11 @@ import { isRecord } from "./json";
  * - `delete-instead`: 409 `delete_instead` (a host's request, from an account that isn't a host any more);
  * - `rate-limited`: 429, `retryAfterMs` when the server said;
  * - `try-again`: 503 `try_again`, the account was busy (nothing changed);
- * - `no-answer`: no answer from the API itself (no connection, the timeout, a cut-off answer, a gateway's 502, 504
- *   or 524, any error without the API's JSON body): it may or may not have happened;
- * - `failed`: anything else the API said itself (a 400, its own 500): nothing changed.
+ * - `unavailable`: 503 `account_deletion_unavailable`, this server can't delete accounts yet, so support does
+ *   (nothing changed);
+ * - `no-answer`: no clear answer (no connection, the timeout, a cut-off answer, any other 5xx, the API's own or a
+ *   gateway's, any error without the API's JSON body): it may or may not have happened;
+ * - `failed`: anything else the API said itself (a 400): nothing changed.
  */
 export type AccountDeletionErrorKind =
   | "signed-out"
@@ -37,6 +39,7 @@ export type AccountDeletionErrorKind =
   | "delete-instead"
   | "rate-limited"
   | "try-again"
+  | "unavailable"
   | "no-answer"
   | "failed";
 
@@ -67,25 +70,24 @@ function deleteCodeOf(error: ApiError): DeleteAccountErrorCode | AccountDeletion
     case "admin_account":
     case "delete_instead":
     case "try_again":
+    case "account_deletion_unavailable":
       return code;
     default:
       return undefined;
   }
 }
 
-/**
- * Gateway timeouts and bad gateways (Vercel's 502 and 504, Cloudflare's 524): the route may have run (and deleted)
- * with its answer lost on the way, so they're no answer.
- */
-const GATEWAY_STATUSES: readonly number[] = [502, 504, 524];
-
 /** The kind of an API error, from its status and DELETE /api/me's code. */
 export function accountDeletionErrorKind(error: ApiError): AccountDeletionErrorKind {
   const code = deleteCodeOf(error);
   if (error.status === 401) return "signed-out";
   if (error.status === 429) return "rate-limited";
-  // Not the API's own answer (no JSON error body, or a gateway's): it can't say nothing happened.
-  if (error.bodyMissing || GATEWAY_STATUSES.includes(error.status)) return "no-answer";
+  // Not the API's own answer (no JSON error body): it can't say nothing happened.
+  if (error.bodyMissing) return "no-answer";
+  if (error.status === 503 && code === "try_again") return "try-again";
+  if (error.status === 503 && code === "account_deletion_unavailable") return "unavailable";
+  // Any other 5xx, the API's own or a gateway's: the route may have run (and deleted) before it went wrong.
+  if (error.status >= 500) return "no-answer";
   switch (error.status) {
     case 0:
       return "no-answer";
@@ -93,8 +95,6 @@ export function accountDeletionErrorKind(error: ApiError): AccountDeletionErrorK
       return code === "recent_sign_in_required" ? "recent-sign-in" : "failed";
     case 409:
       return code === "admin_account" ? "admin" : code === "host_account" ? "host" : code === "delete_instead" ? "delete-instead" : "failed";
-    case 503:
-      return code === "try_again" ? "try-again" : "failed";
     default:
       return "failed";
   }

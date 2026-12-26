@@ -23,7 +23,9 @@ import {
   HOST_REFUSED,
   SUPPORT_DELETES,
   LEFT_APP_LINE,
+  BY_EMAIL_BODY,
   BY_EMAIL_TITLE,
+  DELETION_UNAVAILABLE,
   SUPPORT_LINK,
   SUPPORT_MAILTO,
   LOAD_SERVER_FAILED,
@@ -35,9 +37,13 @@ import {
   REQUEST_CANCELLED,
   REQUEST_FAILED,
   REQUEST_SENT,
+  REQUEST_TOO_MANY,
   REQUEST_TRY_AGAIN,
+  REQUEST_UNAVAILABLE,
   SIGNED_OUT_BY_SERVER,
   UNCONFIGURED_LINE,
+  UNSURE_CONFIRM,
+  UNSURE_DELETED,
 } from "~/fan/delete-account/words";
 import {
   deletedWithAccount,
@@ -414,7 +420,7 @@ describe("Delete account", () => {
       [new ApiError(429, "Too many.", undefined, {}, null), "Too many tries. Wait an hour, then try again."],
       [new ApiError(503, "Busy.", undefined, { code: "try_again" }, 5000), "Your account was busy with something else, so nothing was deleted. Try again in a few seconds."],
       [new ApiError(400, "Type DELETE.", undefined, { code: "confirm_required" }), NOT_DELETED],
-      [new ApiError(500, "Boom."), NOT_DELETED],
+      [new ApiError(503, "Not yet.", undefined, { code: "account_deletion_unavailable" }), DELETION_UNAVAILABLE],
     ])("says a refused deletion (%s) under the button, and stays", async (error, line) => {
       api(deletionState({ recentSignIn: true }), () => {
         throw error;
@@ -565,7 +571,7 @@ describe("Delete account", () => {
   });
 
   describe("host and admin modes", () => {
-    it("a host is told support closes it within the days, with what we'll delete and what's kept, and no delete button", async () => {
+    it("a host is told we reply within the days, with what goes and what's kept, and no delete button", async () => {
       const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
       api(deletionState({ mode: "host", host: { name: "Night Owls", requestedAt: null }, upcoming: { bought: 1, received: 0 } }));
       await renderScreen(signedIn());
@@ -574,10 +580,10 @@ describe("Delete account", () => {
       expect(screen.getByText("Bought: 1 event")).toBeTruthy();
       expect(
         screen.getByText(
-          "We’ll close Night Owls and delete your account within 30 days of your request, and email fan@example.com when it’s done. If you have upcoming events with tickets sold, we’ll contact you first about them.",
+          "We’ll reply to fan@example.com within 30 days of your request about closing Night Owls and your account. Some records of sales must be kept by law. If you have upcoming events with tickets sold, we’ll ask you about them first.",
         ),
       ).toBeTruthy();
-      expect(screen.getByRole("header", { name: "What we’ll delete" })).toBeTruthy();
+      expect(screen.getByRole("header", { name: "What goes when your account is closed" })).toBeTruthy();
       expect(screen.queryByRole("header", { name: "What’s deleted straight away" })).toBeNull();
       for (const item of deletedWithHostAccount(true)) expect(screen.getByText(item)).toBeTruthy();
       expect(screen.queryByText(ORGANISER_APPLICATION_ITEM)).toBeNull();
@@ -589,7 +595,7 @@ describe("Delete account", () => {
       expect(openURL).toHaveBeenCalledWith(MAILTO);
     });
 
-    it("Request deletion sends the request, shows when it'll be done by, and Cancel request takes it back", async () => {
+    it("Request deletion sends the request, shows when we'll reply by, and Cancel request takes it back", async () => {
       const requestedAt = "2026-12-09T03:00:00.000Z";
       const client = api(deletionState({ mode: "host", host: { name: "Night Owls", requestedAt: null } }), undefined, (path) => ({
         requestedAt: path.endsWith("/cancel") ? null : requestedAt,
@@ -597,7 +603,7 @@ describe("Delete account", () => {
       await renderScreen(signedIn());
       await press("Request deletion");
       expect(await screen.findByText("Deletion requested on 9 December 2026")).toBeTruthy();
-      expect(screen.getByText("We’ll finish by 8 January 2027. Until then your account and host page work as normal.")).toBeTruthy();
+      expect(screen.getByText("We’ll reply by 8 January 2027. Until then your account and host page work as normal.")).toBeTruthy();
       expect(client.calls.filter((call) => call.options.method === "POST").map((call) => call.path)).toEqual(["/me/account-deletion"]);
       await waitFor(() => expect(announceQueued).toHaveBeenCalledWith(REQUEST_SENT, { queue: true }));
       expect(focus.mock.calls.length).toBeGreaterThan(0);
@@ -622,7 +628,8 @@ describe("Delete account", () => {
     });
 
     it.each([
-      [new ApiError(429, "Too many.", undefined, {}, 120_000), "Too many tries. Try again in 2 minutes."],
+      [new ApiError(429, "Too many.", undefined, {}, 120_000), REQUEST_TOO_MANY],
+      [new ApiError(503, "Not yet.", undefined, { code: "account_deletion_unavailable" }), REQUEST_UNAVAILABLE],
       [new ApiError(503, "Busy.", undefined, { code: "try_again" }, 5000), REQUEST_TRY_AGAIN],
       [new ApiError(0, OFFLINE_MESSAGE), REQUEST_FAILED],
       [new ApiError(500, "Boom."), REQUEST_FAILED],
@@ -658,7 +665,7 @@ describe("Delete account", () => {
       expect(await screen.findByRole("header", { name: OPEN_REQUEST_HEADING })).toBeTruthy();
       expect(screen.getByText(OPEN_REQUEST_NOTE)).toBeTruthy();
       expect(screen.getByText("Deletion requested on 9 December 2026")).toBeTruthy();
-      expect(screen.getByText("We’ll finish by 8 January 2027. Until then your account works as normal.")).toBeTruthy();
+      expect(screen.getByText("We’ll reply by 8 January 2027. Until then your account works as normal.")).toBeTruthy();
       // The usual deletion is there too, below it.
       expect(screen.getByRole("header", { name: "Confirm it’s you" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Request deletion" })).toBeNull();
@@ -873,6 +880,22 @@ describe("Delete account", () => {
       else expect(await screen.findByText(CONFIRM_REFUSED)).toBeTruthy();
       expect(reauth.end).toHaveBeenCalledTimes(1);
       expect(handle.auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it("on a 500 with the confirmed session refused, asks to confirm again without saying nothing was deleted", async () => {
+      const reauth = fakeReauth("fresh-token", { checkAccount: jest.fn(async (): Promise<AccountCheck> => "signed-out") });
+      api(deletionState(), () => {
+        throw new ApiError(500, "Boom.");
+      });
+      const recheckSession = jest.fn(async () => "signed-in" as const);
+      await renderScreen(signedIn(), { reauthenticate: jest.fn(async () => reauth), recheckSession });
+      await fireEvent.changeText(await screen.findByLabelText(/^Password/), "Secret123");
+      await press("Confirm");
+      await screen.findByRole("button", { name: "Delete account" });
+      await deleteAndConfirm(alert);
+      expect(await screen.findByText(UNSURE_CONFIRM)).toBeTruthy();
+      expect(screen.queryByText(CONFIRM_REFUSED)).toBeNull();
+      expect(screen.queryByText(/nothing was deleted/i)).toBeNull();
     });
 
     it("sends nothing when the account changed while the Alert was open, ending the old confirmation", async () => {
@@ -1183,16 +1206,47 @@ describe("Delete account", () => {
       expect(mockRouter.back).toHaveBeenCalled();
     });
 
-    it.each([502, 504, 524])("asks Supabase Auth after a gateway's %i, never saying nothing was deleted", async (status) => {
+    it.each([
+      [500, false],
+      [503, false],
+      [502, true],
+      [504, true],
+      [524, true],
+    ])("asks Supabase Auth after a %i (a gateway's: %s), never saying nothing was deleted, with a way to email support", async (status, gateway) => {
       api(deletionState({ recentSignIn: true }), () => {
-        throw new ApiError(status, `Request failed (${status}).`, undefined, undefined, null, true);
+        throw new ApiError(status, `Request failed (${status}).`, undefined, undefined, null, gateway);
       });
       const handle = await renderScreen(signedIn());
       await screen.findByRole("button", { name: "Delete account" });
       await deleteAndConfirm(alert);
-      expect(await screen.findByText(MAYBE_DELETED)).toBeTruthy();
+      expect(await screen.findByText(UNSURE_DELETED)).toBeTruthy();
       expect(handle.auth.checkAccount).toHaveBeenCalledTimes(1);
-      expect(screen.queryByText(NOT_DELETED)).toBeNull();
+      expect(screen.queryByText(/nothing was deleted/i)).toBeNull();
+      expect(screen.getByRole("link", { name: SUPPORT_LINK })).toBeTruthy();
+    });
+
+    it("after a 500 and Supabase Auth saying there's no such user, it was deleted", async () => {
+      api(deletionState({ recentSignIn: true }), () => {
+        throw new ApiError(500, "Boom.");
+      });
+      const handle = await renderScreen(signedIn(), { checkAccount: jest.fn(async (): Promise<AccountCheck> => "deleted") });
+      await screen.findByRole("button", { name: "Delete account" });
+      await deleteAndConfirm(alert);
+      expect(await screen.findByRole("header", { name: DELETED_TITLE })).toBeTruthy();
+      expect(handle.auth.signOut).toHaveBeenCalledTimes(1);
+    });
+
+    it("on a server that says it can't delete accounts yet, says to email support, for a host too", async () => {
+      const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+      api(() => {
+        throw new ApiError(503, "You can't delete your account here yet.", undefined, { code: "account_deletion_unavailable" });
+      });
+      await renderScreen(signedIn());
+      expect(await screen.findByRole("header", { name: BY_EMAIL_TITLE })).toBeTruthy();
+      expect(screen.getByText(BY_EMAIL_BODY)).toBeTruthy();
+      expect(BY_EMAIL_BODY).not.toMatch(/we’ll delete/);
+      await fireEvent.press(screen.getByRole("button", { name: SUPPORT_LINK }));
+      expect(openURL).toHaveBeenCalledWith(SUPPORT_MAILTO);
     });
 
     it("says a load that wasn't the API's answer in plain words", async () => {

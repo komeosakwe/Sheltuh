@@ -12,7 +12,6 @@ import { ErrorLine, RuledBlock, Section } from "./parts";
 import {
   CANCEL_FAILED,
   CANCEL_TRY_AGAIN,
-  deleteFailureLine,
   HOST_CAN_CANCEL,
   HOST_EMAIL_INSTEAD,
   HOST_WHY,
@@ -23,7 +22,9 @@ import {
   REQUEST_CANCELLED,
   REQUEST_FAILED,
   REQUEST_SENT,
+  REQUEST_TOO_MANY,
   REQUEST_TRY_AGAIN,
+  REQUEST_UNAVAILABLE,
   requestedLines,
   SUPPORT_LINK,
 } from "./words";
@@ -94,7 +95,8 @@ function useHostRequest(
         return;
       }
       if (!live.current) return;
-      if (failure.kind === "rate-limited") setError(deleteFailureLine(failure));
+      if (failure.kind === "rate-limited") setError(REQUEST_TOO_MANY);
+      else if (failure.kind === "unavailable") setError(REQUEST_UNAVAILABLE);
       else if (failure.kind === "try-again") setError(kind === "request" ? REQUEST_TRY_AGAIN : CANCEL_TRY_AGAIN);
       else setError(failed);
     } finally {
@@ -106,7 +108,7 @@ function useHostRequest(
   return { busy, error, send };
 }
 
-/** An open request: a ruled block (focusable as one) with when it was made and will be done by, then Cancel request. */
+/** An open request: a ruled block (focusable as one) with when it was made and when we'll reply by, then Cancel request. */
 function RequestedBlock({
   requestedAt,
   hostPage,
@@ -137,9 +139,9 @@ function RequestedBlock({
 }
 
 /**
- * Host mode's own section (docs/design/account-deletion.md §5.6 "Host mode", the web's State F): why support closes a
- * host's account, then "Request deletion" (POST /api/me/account-deletion; no Alert first, it can be cancelled), or,
- * once requested, when it was and will be done by, and "Cancel request". Each result is said after focus moves to
+ * Host mode's own section (docs/design/account-deletion.md §5.6 "Host mode", the web's State F): why a host can't delete
+ * their own account and when support replies, then "Request deletion" (POST /api/me/account-deletion; no Alert first, it can be cancelled), or,
+ * once requested, when it was and when we'll reply by, and "Cancel request". Each result is said after focus moves to
  * what replaced the button. Emailing support stays as a fallback.
  */
 export function HostSection({ api, host, requestedAt, email, headingRef, onChanged, onRefused, onEmailSupport }: Props) {
