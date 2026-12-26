@@ -53,8 +53,10 @@ function errorAction(err: unknown): Action {
           ...(seats.eventSlug ? { seatsHref: `/events/${encodeURIComponent(seats.eventSlug)}/seats` } : {}),
         };
       }
-      // The booking's promo code has no use left just now, but one may come back: the same link can be tried again.
-      const retry = checkoutErrorCode(err) === "promo_code_busy";
+      // The booking's promo code has no use left just now, or its tickets are in other people's checkouts, but they
+      // may come back: the same link can be tried again.
+      const code = checkoutErrorCode(err);
+      const retry = code === "promo_code_busy" || code === "tickets_held";
       return { status: "error", title: "We couldn’t issue these tickets", message: err.message, retry };
     }
   }

@@ -27,12 +27,19 @@ const createCheckoutSession = vi.fn();
 vi.mock("@/lib/api/orders", () => ({
   createCheckoutSession: (...args: unknown[]) => createCheckoutSession(...args),
 }));
+// Back from the payment page releases the held tickets through the cancel route (lib/seating/pending-checkout.ts).
+const cancelPendingOrder = vi.fn();
+vi.mock("@/lib/api/seating", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/seating")>()),
+  cancelPendingOrder: (...args: unknown[]) => cancelPendingOrder(...args),
+}));
 
 afterEach(() => {
   cleanup();
   track.mockReset();
   rememberCheckoutStarted.mockReset();
   createCheckoutSession.mockReset();
+  cancelPendingOrder.mockReset();
   window.sessionStorage.clear();
 });
 
@@ -1072,6 +1079,68 @@ describe("TicketSelector: sequential release (a tier waiting for the one above)"
   });
 });
 
+describe("TicketSelector: a refusal about what's left reads the event again", () => {
+  /** neon-static with its first ticket type as given. */
+  const having = (first: Partial<SheltuhEvent["ticketTypes"][number]>) => {
+    const event = live("neon-static");
+    return { ...event, ticketTypes: event.ticketTypes.map((t, i) => (i === 0 ? { ...t, soldOut: false, ...first } : t)) };
+  };
+  const refusal = (code: string, message: string) => new ApiError(409, message, undefined, { code });
+  /** Two of the first ticket type, and Checkout. */
+  function askForTwo() {
+    const more = screen.getByRole("button", { name: "Increase quantity for General admission" });
+    fireEvent.click(more);
+    fireEvent.click(more);
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+  }
+
+  it("tickets_held: what's left now shows, the message stays, and one press down can be booked", async () => {
+    const message = 'Only 1 of "General admission" left right now (others are in people\'s baskets). Choose fewer, or try again in a few minutes.';
+    createCheckoutSession.mockRejectedValueOnce(refusal("tickets_held", message));
+    const onTicketsReleased = vi.fn(async () => true);
+    const { rerender } = render(<TicketSelector event={having({ remaining: 5 })} onTicketsReleased={onTicketsReleased} />);
+    askForTwo();
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(onTicketsReleased).toHaveBeenCalledTimes(1);
+
+    rerender(<TicketSelector event={having({ remaining: 1 })} onTicketsReleased={onTicketsReleased} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByText("Only 1 left.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Decrease quantity for General admission" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    await waitFor(() => expect(createCheckoutSession).toHaveBeenCalledTimes(2));
+    expect(createCheckoutSession.mock.calls[1][1]).toEqual([expect.objectContaining({ quantity: 1 })]);
+  });
+
+  it("ticket_locked: the ticket that isn't on sale leaves the order, which its row could no longer take out", async () => {
+    const message = '"General admission" opens after "Early bird" sells out.';
+    createCheckoutSession.mockRejectedValueOnce(refusal("ticket_locked", message));
+    const onTicketsReleased = vi.fn(async () => true);
+    const { rerender } = render(<TicketSelector event={having({})} onTicketsReleased={onTicketsReleased} />);
+    askForTwo();
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(onTicketsReleased).toHaveBeenCalledTimes(1);
+
+    rerender(<TicketSelector event={having({ opensAfter: { ticketTypeId: "early", name: "Early bird" } })} onTicketsReleased={onTicketsReleased} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByText("Opens after Early bird")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Decrease quantity for General admission" })).toBeNull();
+    expect(screen.getByText("Choose tickets to continue.")).toBeInTheDocument();
+    expect(screen.getByText("General admission: no longer on sale, so it was taken out of your order.")).toHaveAttribute("role", "status");
+  });
+
+  it("any other refusal doesn't", async () => {
+    createCheckoutSession.mockRejectedValueOnce(refusal("checkout_in_progress", "Your checkout is still opening."));
+    const onTicketsReleased = vi.fn(async () => true);
+    render(<TicketSelector event={having({})} onTicketsReleased={onTicketsReleased} />);
+    askForTwo();
+    await screen.findByRole("alert");
+    expect(onTicketsReleased).not.toHaveBeenCalled();
+  });
+});
+
 describe("TicketSelector: group tickets", () => {
   /** Singles at A$35 and a "Group of 4" at A$120, both buyer-pays: the owner's example (A$37.60 x 4 = A$150.40 against A$127.70). */
   function groupEvent(overrides: Partial<SheltuhEvent["ticketTypes"][number]> = {}): SheltuhEvent {
@@ -1273,5 +1342,190 @@ describe("TicketSelector (buyer name)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Use your name, not an email or a link.");
     await waitFor(() => expect(name).toHaveFocus());
     expect(name).toHaveAttribute("aria-invalid", "true");
+  });
+});
+
+describe("TicketSelector: Back from the payment page releases the held tickets", () => {
+  const ORDER = `ord_${"c".repeat(32)}`;
+  const KEY = "sheltuh:pending-checkout";
+  const RELEASED = "You left the payment page, so the tickets held for you have been released. You weren’t charged.";
+  const stored = () => JSON.parse(window.sessionStorage.getItem(KEY) ?? "null") as { orderId: string; slug: string } | null;
+  const storeOrder = () => window.sessionStorage.setItem(KEY, JSON.stringify({ orderId: ORDER, slug: "neon-static", at: Date.now(), held: true }));
+
+  it("a paid checkout whose tickets are held stores its order for this tab before leaving for the payment page", async () => {
+    createCheckoutSession.mockResolvedValue({ url: `/checkout/pay?order=${ORDER}`, orderId: ORDER, ticketsHeld: true });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    await waitFor(() => expect(rememberCheckoutStarted).toHaveBeenCalledTimes(1));
+    expect(stored()).toMatchObject({ orderId: ORDER, slug: "neon-static", held: true });
+    // Nothing was stored before it, so nothing was released.
+    expect(cancelPendingOrder).not.toHaveBeenCalled();
+    quiet.mockRestore();
+  });
+
+  it("a paid checkout that holds nothing (no holds on the server's database, or over the cap) stores nothing", async () => {
+    createCheckoutSession.mockResolvedValue({ url: `/checkout/pay?order=${ORDER}`, orderId: ORDER });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    await waitFor(() => expect(rememberCheckoutStarted).toHaveBeenCalledTimes(1));
+    expect(stored()).toBeNull();
+    quiet.mockRestore();
+  });
+
+  it("a free booking stores nothing (it holds nothing)", async () => {
+    createCheckoutSession.mockResolvedValue({ status: "confirmation_sent", expiresInHours: 24 });
+    render(<TicketSelector event={live("brunswick-zine-fair")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for Free entry" }));
+    fireEvent.change(screen.getByLabelText("Email for your tickets"), { target: { value: "fan@example.com" } });
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));
+    await screen.findByRole("heading", { name: "Check your inbox" });
+    expect(stored()).toBeNull();
+  });
+
+  it("coming back (a fresh load): the stored checkout is cancelled once, and the panel says the tickets were released", async () => {
+    storeOrder();
+    cancelPendingOrder.mockResolvedValue({ status: "released" });
+    render(<TicketSelector event={live("neon-static")} />);
+    // Said in the panel's one status region, and shown under Checkout.
+    const said = await screen.findAllByText(RELEASED);
+    expect(said.map((element) => element.getAttribute("role"))).toEqual(["status", null]);
+    expect(cancelPendingOrder).toHaveBeenCalledTimes(1);
+    expect(cancelPendingOrder).toHaveBeenCalledWith(ORDER);
+    expect(stored()).toBeNull();
+  });
+
+  it("restored from the back/forward cache: released on pageshow", async () => {
+    cancelPendingOrder.mockResolvedValue({ status: "released" });
+    render(<TicketSelector event={live("neon-static")} />);
+    await act(async () => {});
+    expect(cancelPendingOrder).not.toHaveBeenCalled();
+    storeOrder();
+    await act(async () => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    expect(await screen.findAllByText(RELEASED)).toHaveLength(2);
+    expect(cancelPendingOrder).toHaveBeenCalledWith(ORDER);
+  });
+
+  it("paid meanwhile: nothing to release, nothing said", async () => {
+    storeOrder();
+    cancelPendingOrder.mockResolvedValue({ status: "paid" });
+    render(<TicketSelector event={live("neon-static")} />);
+    await waitFor(() => expect(stored()).toBeNull());
+    expect(screen.queryByText(RELEASED)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a release that fails is said, kept, and tried again before Checkout; failing again doesn't stop the new order", async () => {
+    storeOrder();
+    cancelPendingOrder.mockRejectedValueOnce(new ApiError(503, "Stripe is busy"));
+    render(<TicketSelector event={live("neon-static")} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t release the tickets from your last checkout. We’ll retry at Checkout, and they’re released within 20 minutes anyway. You weren’t charged.",
+    );
+    expect(stored()).toMatchObject({ orderId: ORDER });
+
+    // Checkout: it fails again, and there aren't enough other tickets. They're the buyer's own, and it says so.
+    cancelPendingOrder.mockRejectedValueOnce(new ApiError(503, "Stripe is busy"));
+    createCheckoutSession.mockRejectedValueOnce(
+      new ApiError(409, "The rest are in other people's baskets right now.", undefined, { code: "tickets_held" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Your last checkout is still holding its tickets, and there aren’t enough others left. Try Checkout again in a moment;",
+      ),
+    );
+    expect(createCheckoutSession).toHaveBeenCalledTimes(1);
+    expect(stored()).toMatchObject({ orderId: ORDER });
+    expect(screen.getByRole("button", { name: "Checkout" })).not.toHaveAttribute("aria-disabled", "true");
+
+    // Checkout again: released first, then the new order, which replaces the stored one.
+    const next = `ord_${"d".repeat(32)}`;
+    cancelPendingOrder.mockResolvedValueOnce({ status: "released" });
+    createCheckoutSession.mockResolvedValue({ url: `/checkout/pay?order=${next}`, orderId: next, ticketsHeld: true });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    await waitFor(() => expect(createCheckoutSession).toHaveBeenCalledTimes(2));
+    expect(cancelPendingOrder).toHaveBeenCalledTimes(3);
+    expect(cancelPendingOrder.mock.invocationCallOrder[2]).toBeLessThan(createCheckoutSession.mock.invocationCallOrder[1]);
+    await waitFor(() => expect(stored()).toMatchObject({ orderId: next }));
+    quiet.mockRestore();
+  });
+
+  const BASKETS = "The rest are in other people's baskets. Try again in a few minutes.";
+  /** The event with its first ticket type all held (`remaining` 0, not sold out), or with `remaining` left. */
+  const withLeft = (remaining: number) => {
+    const event = live("neon-static");
+    return { ...event, ticketTypes: event.ticketTypes.map((t, i) => (i === 0 ? { ...t, remaining, soldOut: false } : t)) };
+  };
+
+  it("what's left is read again before it says the tickets were released, so it never says both", async () => {
+    storeOrder();
+    cancelPendingOrder.mockResolvedValue({ status: "released" });
+    let refreshed: (ok: boolean) => void = () => {};
+    const onTicketsReleased = vi.fn(() => new Promise<boolean>((resolve) => (refreshed = resolve)));
+    const { rerender } = render(<TicketSelector event={withLeft(0)} onTicketsReleased={onTicketsReleased} />);
+    await waitFor(() => expect(onTicketsReleased).toHaveBeenCalledTimes(1));
+    expect(screen.getAllByText(BASKETS, { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.queryByText(RELEASED)).toBeNull();
+
+    rerender(<TicketSelector event={withLeft(2)} onTicketsReleased={onTicketsReleased} />);
+    await act(async () => refreshed(true));
+    expect(screen.getAllByText(RELEASED)).toHaveLength(2);
+    expect(screen.queryByText(BASKETS, { exact: false })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
+    expect(screen.getByRole("button", { name: "Checkout" })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("what's left couldn't be read again: still not both", async () => {
+    storeOrder();
+    cancelPendingOrder.mockResolvedValue({ status: "released" });
+    const onTicketsReleased = vi.fn(async () => false);
+    render(<TicketSelector event={withLeft(0)} onTicketsReleased={onTicketsReleased} />);
+    await waitFor(() => expect(onTicketsReleased).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(screen.queryByText(RELEASED)).toBeNull();
+    expect(screen.getAllByText(BASKETS, { exact: false }).length).toBeGreaterThan(0);
+  });
+
+  it("an older message goes when a later release works", async () => {
+    storeOrder();
+    cancelPendingOrder.mockRejectedValueOnce(new ApiError(503, "Stripe is busy")).mockResolvedValueOnce({ status: "released" });
+    render(<TicketSelector event={live("neon-static")} />);
+    await screen.findByRole("alert");
+    await act(async () => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    expect(await screen.findAllByText(RELEASED)).toHaveLength(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("tickets really in other people's baskets: the server's own words", async () => {
+    createCheckoutSession.mockRejectedValueOnce(
+      new ApiError(409, "The rest are in other people's baskets right now.", undefined, { code: "tickets_held" }),
+    );
+    render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The rest are in other people's baskets right now.");
+  });
+
+  it("a stored checkout that holds no tickets (a promo code's use) isn't released just by coming back", async () => {
+    window.sessionStorage.setItem(KEY, JSON.stringify({ orderId: ORDER, slug: "neon-static", at: Date.now() }));
+    render(<TicketSelector event={live("neon-static")} />);
+    await act(async () => {});
+    expect(cancelPendingOrder).not.toHaveBeenCalled();
+    expect(stored()).toMatchObject({ orderId: ORDER });
   });
 });

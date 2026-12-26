@@ -17,8 +17,9 @@ import { socialInsertParts } from "../organiser-input";
 import { isUuid } from "../pagination";
 import { ADMIN_EVENT_ONE_SELECT, ADMIN_ORGANISER_SELECT, toAdminEvent, toAdminOrganiser } from "../records";
 import type { Handler } from "../route";
+import { orBeforeTicketHolds } from "../ticket-holds";
 import { MAX_TICKETING_REASON_LENGTH } from "../ticketing-input";
-import type { AdminEventRecord } from "../types";
+import type { AdminEventRecord, TicketTypeBelowHeld } from "../types";
 import { EXPECTED_UPDATED_AT_MESSAGE, fail, parseFocusQuery, parseImageDisplayBody, parseOptionalExpectedUpdatedAt } from "../validation";
 import { readEventImageWithSizes } from "./event-images";
 import {
@@ -359,8 +360,43 @@ export const adminUpdateEvent: Handler<{ eventId: string }> = async (req, { even
   sendPublishEmailsSoon(deps);
   // Any status: a published event's cached page shows the old details, and a publish makes one public.
   deps.revalidateEventPages();
-  return okPrivate(await requireAdminEvent(db, eventId));
+  const belowHeld = current ? await cutBelowHeld(db, eventId, current, edit) : [];
+  return okPrivate({
+    ...(await requireAdminEvent(db, eventId)),
+    ...(belowHeld.length > 0 ? { belowHeld } : {}),
+  } satisfies AdminEventRecord);
 };
+
+/**
+ * The ticket types a saved edit cut to fewer than are sold plus held in
+ * checkouts now (AdminEventRecord.belowHeld), so the admin knows some of those
+ * buyers will be refunded. The edit is saved: a failed read says nothing here,
+ * and is logged.
+ */
+async function cutBelowHeld(db: Db, eventId: string, before: AdminEventRecord, edit: EventInput): Promise<TicketTypeBelowHeld[]> {
+  const were = new Map(before.ticketTypes.map((t) => [t.id, t.quantityAvailable]));
+  const cut = edit.ticketTypes.filter((t) => t.quantityAvailable < (were.get(t.id) ?? 0)).map((t) => t.id);
+  if (cut.length === 0) return [];
+  try {
+    return await orBeforeTicketHolds(
+      db,
+      () =>
+        db.query<TicketTypeBelowHeld>(
+          `select x.id as "ticketTypeId", x.name, x.quantity_available as "quantityAvailable", x.quantity_sold as sold, x.held
+             from (select t.id, t.name, t.position, t.quantity_available, t.quantity_sold,
+                          private.ticket_type_held(t.event_id, t.id) as held
+                     from public.ticket_types t where t.event_id = $1 and t.id = any($2::text[])) x
+            where x.held > 0 and x.quantity_sold + x.held > x.quantity_available
+            order by x.position`,
+          [eventId, cut],
+        ),
+      async () => [],
+    );
+  } catch (err) {
+    console.error(`Admin edit: couldn't check held tickets (${err instanceof Error ? err.name : "unknown error"}).`);
+    return [];
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Photos

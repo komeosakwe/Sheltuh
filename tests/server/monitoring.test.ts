@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Deps } from "@/lib/server/deps";
 import { HttpError } from "@/lib/server/http";
 import { CRON_MONITORS, reportEmailQueueOverdue, withCronMonitor } from "@/lib/server/monitoring";
+import { raiseOpsNotice } from "@/lib/server/ops-notice";
 import { isReportedHttpError, runHandler, type Handler } from "@/lib/server/route";
 
 /**
@@ -178,5 +179,34 @@ describe("reportEmailQueueOverdue", () => {
     sentry.started = false;
     await reportEmailQueueOverdue({ transactional: 2, bulk: 0, oldestSeconds: 1800 }, deps.defer);
     expect(sentry.captureMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("raiseOpsNotice", () => {
+  const notice = { title: "Something to look at", lead: "It repeats.", facts: [], todo: [], raisedAt: new Date() };
+  /** A turn once, then none until the window ends. */
+  const turns = (...answers: (boolean | Error)[]) => {
+    const query = vi.fn(async () => {
+      const allowed = answers.shift();
+      if (allowed instanceof Error) throw allowed;
+      return [{ allowed }];
+    });
+    return { ...deps, db: { query } } as unknown as Deps;
+  };
+
+  it("something that repeats is told to Sentry once per window, and logged each time", async () => {
+    const repeating = turns(true, false, false, true);
+    for (let i = 0; i < 3; i++) await raiseOpsNotice(repeating, "ticket-holds-1", "1 hour", notice);
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
+    expect(sentry.captureMessage).toHaveBeenCalledWith("Something to look at");
+    expect(sentry.scope.setFingerprint).toHaveBeenCalledWith(["ops-notice", "ticket-holds-1"]);
+    expect(console.error).toHaveBeenCalledTimes(3);
+    await raiseOpsNotice(repeating, "ticket-holds-1", "1 hour", notice);
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("when the window can't be read (the database is down) Sentry is still told", async () => {
+    await raiseOpsNotice(turns(new Error("connection refused")), "ticket-holds-1", "1 hour", notice);
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
   });
 });

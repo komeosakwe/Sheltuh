@@ -32,6 +32,7 @@ import {
 } from "@/lib/checkout-pay";
 import { rememberSharePrompt } from "@/lib/share-prompt";
 import { preloadStripe } from "@/lib/stripe/browser";
+import { rememberHeldCheckout, rememberPendingCheckout } from "@/lib/seating/pending-checkout";
 import { isStripeConfigured } from "@/lib/stripe/config";
 import CheckoutCountdown from "./CheckoutCountdown";
 import EmbeddedPaymentForm from "./EmbeddedPaymentForm";
@@ -380,14 +381,27 @@ function PaymentFlow({ orderId }: { orderId: string }) {
         );
       case "open": {
         const { payment } = state;
+        // Back releases what's held: the page it goes to (the seat page, or the event's ticket selector) cancels
+        // the order this tab stored before coming here. Stored again here, for a payment page opened on its own.
+        const slug = payment.eventSlug;
+        const remember = payment.seated ? rememberPendingCheckout : payment.ticketsHeld ? rememberHeldCheckout : undefined;
+        const releaseOnBack = slug && remember ? () => remember(orderId, slug) : undefined;
+        const heldUntil = `held until ${formatHoldDeadline(payment.expiresAt, payment.eventTimeZone, payment.eventState)}. Going back releases them.`;
         return (
           <PayLayout
-            header={<PayHeader back={back} headingRef={headingRef} />}
+            header={<PayHeader back={back} headingRef={headingRef} onBack={releaseOnBack} />}
             summary={<OrderPaymentSummary summary={payment} />}
             hold={
+              // Seats, or general admission tickets, which are held as seats are (docs/architecture.md, "General
+              // admission holds") unless the server says they aren't; nothing is said when it doesn't say.
               payment.seated ? (
                 <p className="text-xs text-muted">
-                  Your seats are held until {formatHoldDeadline(payment.expiresAt, payment.eventTimeZone, payment.eventState)}. Going back releases them.
+                  Your seats are {heldUntil}
+                  {payment.ticketsHeld === false && " Your other tickets aren’t held: they go to whoever pays first."}
+                </p>
+              ) : payment.ticketsHeld !== undefined ? (
+                <p className="text-xs text-muted">
+                  {payment.ticketsHeld ? `Your tickets are ${heldUntil}` : "These tickets aren’t held for you: they go to whoever pays first."}
                 </p>
               ) : null
             }
@@ -444,18 +458,20 @@ function PayLayout({ header, summary, hold, form }: { header: ReactNode; summary
   );
 }
 
-/** Back link and the h1. */
+/** Back link and the h1. `onBack`: run as Back is pressed, before it navigates. */
 function PayHeader({
   back,
   headingRef,
+  onBack,
 }: {
   back?: CheckoutLinkTarget;
   headingRef?: Ref<HTMLHeadingElement>;
+  onBack?: () => void;
 }) {
   return (
     <div className="flex max-w-2xl flex-col gap-3">
       {back ? (
-        <Link href={back.href} className="inline-flex min-h-11 w-fit items-center gap-2 text-sm text-foreground underline underline-offset-4">
+        <Link href={back.href} onClick={onBack} className="inline-flex min-h-11 w-fit items-center gap-2 text-sm text-foreground underline underline-offset-4">
           <ArrowLeftIcon />
           {back.label}
         </Link>

@@ -136,9 +136,11 @@ describe("FreeOrderConfirm", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("a promo code with no use left just now: the server's words, and the same link can be tried again", async () => {
-    const words = "This promo code has no uses left right now, so nothing was booked.";
-    confirmFreeOrder.mockRejectedValue(new ApiError(409, words, undefined, { code: "promo_code_busy" }));
+  it.each([
+    ["a promo code with no use left just now", "promo_code_busy", "This promo code has no uses left right now, so nothing was booked."],
+    ["the last tickets in other people's baskets", "tickets_held", "The last of these tickets are in other people's baskets right now."],
+  ])("%s: the server's words, and the same link can be tried again", async (_, code, words) => {
+    confirmFreeOrder.mockRejectedValue(new ApiError(409, words, undefined, { code }));
     render(<FreeOrderConfirm />);
     fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
     const heading = await screen.findByRole("heading", { name: "We couldn’t issue these tickets" });

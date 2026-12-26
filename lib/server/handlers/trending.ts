@@ -6,8 +6,9 @@ import { withEventGroups } from "../event-groups";
 import { HttpError, okPrivate, readJson } from "../http";
 import { parseMessageText } from "../message-input";
 import { isUuid } from "../pagination";
-import { eventSelectWith, toPublicEventFromRow } from "../records";
+import { eventSelectWith, TICKET_LEFT_COLUMN, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
+import { queryWithTicketsLeft } from "../ticket-holds";
 import { fail } from "../validation";
 import { sweepEventClipsSoon } from "./event-clips";
 import { OPEN as WHOS_GOING_OPEN, SUSPENDED_ATTENDEE } from "./going";
@@ -56,8 +57,10 @@ const EVENT_NOT_FOUND = "Event not found.";
  * hours), else "popular".
  */
 export const getTrendingEvents: Handler = async (req, _params, deps) => {
-  const rows = await deps.db.query(
-    `${eventSelectWith(`${WHOS_GOING_OPEN} as going_open,
+  const rows = await queryWithTicketsLeft(
+    deps.db,
+    `${eventSelectWith(`${TICKET_LEFT_COLUMN},
+         ${WHOS_GOING_OPEN} as going_open,
          (select count(*)::int from public.event_attendees a
            where a.event_id = e.id and not ${SUSPENDED_ATTENDEE}) as going_count,
          -- Its first approval (event_moderation_log_event_idx, oldest first: it comes before any live edit).
@@ -67,6 +70,7 @@ export const getTrendingEvents: Handler = async (req, _params, deps) => {
      where e.status = 'published' and o.status = 'approved' and e.ends_at > now()
        and not exists (select 1 from private.event_curation c where c.event_id = e.id and c.excluded)
      order by s.rank`,
+    [],
   );
   const now = Date.now();
   const items: TrendingEvent[] =

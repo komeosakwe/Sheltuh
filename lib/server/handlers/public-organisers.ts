@@ -2,8 +2,9 @@ import { PROFILE_PAST_EVENT_LIMIT } from "@/lib/organiser-profile";
 import { withEventGroups } from "../event-groups";
 import { HttpError, okPublic } from "../http";
 import { isUuid } from "../pagination";
-import { EVENT_SELECT, findPublicOrganiserRow, toPublicEventFromRow, toPublicOrganiserProfile } from "../records";
+import { EVENT_SELECT, PUBLIC_EVENT_SELECT, findPublicOrganiserRow, toPublicEventFromRow, toPublicOrganiserProfile } from "../records";
 import type { Handler } from "../route";
+import { queryWithTicketsLeft } from "../ticket-holds";
 import { PUBLIC_EVENTS_CACHE_CONTROL } from "./public-events";
 
 /** Most upcoming events a profile lists (lib/similar-events.ts ORGANISER_PROFILE_EVENT_LIMIT says "24+ upcoming"). */
@@ -33,8 +34,9 @@ export const getPublicOrganiserProfile: Handler<{ organiserId: string }> = async
   // One instant for both queries, so an event ending between them can't be
   // listed twice or not at all.
   const now = new Date().toISOString();
-  const upcoming = await db.query(
-    `${EVENT_SELECT} where e.organiser_id = $1 and e.status = 'published' and e.ends_at > $2::timestamptz
+  const upcoming = await queryWithTicketsLeft(
+    db,
+    `${PUBLIC_EVENT_SELECT} where e.organiser_id = $1 and e.status = 'published' and e.ends_at > $2::timestamptz
      order by e.starts_at, e.id limit $3`,
     [organiserId, now, PROFILE_EVENT_LIMIT],
   );

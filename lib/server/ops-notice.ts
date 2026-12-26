@@ -24,20 +24,27 @@ export async function emailOpsNotice(deps: Deps, notice: OpsNotice): Promise<boo
 /**
  * Raises `notice` at most once per `window` for its `key` (a fixed label, at
  * most 50 characters), after the response. For something that repeats until
- * it's put right: every occurrence is logged, the email isn't repeated. A
- * failed email gives the turn back, so the next occurrence tries again.
+ * it's put right: every occurrence is logged; Sentry and the email are told
+ * once per window. A failed email gives the turn back, so the next occurrence
+ * tries both again; if the turn can't be taken (the database), Sentry is told.
  * Never throws: the caller's own answer matters more than the alert.
  */
 export async function raiseOpsNotice(deps: Deps, key: string, window: RateWindow, notice: OpsNotice): Promise<void> {
   console.error(`Ops alert: ${notice.title}.`);
   const bucket = `ops_notice:${key}`;
   try {
-    await reportOpsNotice(key, notice.title, deps.defer);
-    const [{ allowed }] = await deps.db.query<{ allowed: boolean }>(
-      `select private.take_platform_rate_limit($1, 1, $2::interval) as allowed`,
-      [bucket, window],
-    );
+    let allowed: boolean;
+    try {
+      [{ allowed }] = await deps.db.query<{ allowed: boolean }>(
+        `select private.take_platform_rate_limit($1, 1, $2::interval) as allowed`,
+        [bucket, window],
+      );
+    } catch (err) {
+      await reportOpsNotice(key, notice.title, deps.defer);
+      throw err;
+    }
     if (!allowed) return;
+    await reportOpsNotice(key, notice.title, deps.defer);
     deps.defer(async () => {
       try {
         await emailOpsNotice(deps, notice);

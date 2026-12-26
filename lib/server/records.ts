@@ -389,11 +389,23 @@ const EVENT_COLUMNS = `
          ), '[]'::json) as ticket_types,
          (select json_build_object('version', m.version, 'seatCount', m.seat_count)
             from public.event_seat_maps m where m.event_id = e.id) as seating,
-         -- What's left per ticket type: the public shape's soldOut / remaining
-         -- (toPublicEventFromRow; the public sees at most "10 or fewer"), and
-         -- EventRecord.ticketsSold (organiser and admin only, ticketsSoldOf).
+         -- What's left per ticket type: the public shape's soldOut (toPublicEventFromRow), and
+         -- EventRecord.ticketsSold (organiser and admin only, ticketsSoldOf). Sales only.
          (select json_object_agg(t.id, greatest(t.quantity_available - t.quantity_sold, 0))
             from public.ticket_types t where t.event_id = e.id) as ticket_remaining`;
+
+/**
+ * What a buyer can have right now, per ticket type: what's unsold less other
+ * checkouts' live holds (private.ticket_type_held; general admission holds,
+ * 20261230000000_ga_ticket_holds.sql). The public shape's low-stock
+ * `remaining` (the public sees at most "10 or fewer"). Only in the public
+ * reads (PUBLIC_EVENT_SELECT, the feed, EVENT_DETAIL_SELECT), which all go
+ * through queryWithTicketsLeft (./ticket-holds.ts): it copes without the
+ * migration.
+ */
+export const TICKET_LEFT_COLUMN = `(select json_object_agg(t.id, greatest(t.quantity_available - t.quantity_sold
+                                                - private.ticket_type_held(t.event_id, t.id), 0))
+            from public.ticket_types t where t.event_id = e.id) as ticket_left`;
 
 /**
  * The most moderation log entries a single-event read returns (the newest:
@@ -431,8 +443,11 @@ const RECENT_LOG_COLUMN = `coalesce((
              from (select l.id, l.action, l.actor_id, l.created_at, l.reason, l.details
                      from public.event_moderation_log l
                     -- Admin curation of trending ('curated') stays out: editorial, admins
-                    -- only (GET /admin/events/{id}/curation).
-                    where l.event_id = e.id and l.action <> 'curated'
+                    -- only (GET /admin/events/{id}/curation). So does an admin's release of
+                    -- the event's ticket holds ('holds_released'): an ops action, audited
+                    -- in the log but not part of the event's history. (As text: the enum
+                    -- has no 'holds_released' before 20261230000000_ga_ticket_holds.sql.)
+                    where l.event_id = e.id and l.action::text not in ('curated', 'holds_released')
                     order by l.id desc
                     limit ${EVENT_LOG_LIMIT}) r
          ), '[]'::json) as moderation_log`;
@@ -511,6 +526,9 @@ export const EVENT_ONE_SELECT_WITHOUT_LOG = `
 export const eventSelectWith = (extraColumns: string) => `
   select ${EVENT_COLUMNS},
          ${extraColumns}${EVENT_FROM}`;
+
+/** EVENT_SELECT for the public's lists: with what a buyer can have right now. Read it through queryWithTicketsLeft (./ticket-holds.ts). */
+export const PUBLIC_EVENT_SELECT = eventSelectWith(TICKET_LEFT_COLUMN);
 
 /**
  * EVENT_SELECT plus whether the organiser is platform-managed (no owner
@@ -654,7 +672,7 @@ const EVENT_HOST_COLUMNS = ["website_url", "description"]
 
 /** EVENT_SELECT plus the Organiser card's columns, the sections and the extra photos (toPublicEventDetailFromRow). */
 export const EVENT_DETAIL_SELECT = eventSelectWith(
-  `${EVENT_HOST_COLUMNS},\n         ${EVENT_SINGLE_COLUMNS},\n         ${EXTRA_PHOTOS_COLUMN}`,
+  `${EVENT_HOST_COLUMNS},\n         ${EVENT_SINGLE_COLUMNS},\n         ${EXTRA_PHOTOS_COLUMN},\n         ${TICKET_LEFT_COLUMN}`,
 );
 
 const bioSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
@@ -972,16 +990,32 @@ export function toAdminEvent(row: Row): AdminEventRecord {
 }
 
 /**
- * A public ticket type: whether it's sold out, and how many are left only
- * when that's REMAINING_SHOWN_AT_MOST or fewer (never an exact large stock).
- * A group ticket shows it up to MAX_PEOPLE_PER_TYPE people (the most one order
- * can take), so the selector never offers more groups than are left.
+ * A public ticket type: whether it's sold out (`remaining`: sales only), and
+ * how many a buyer can have right now (`left`: less other checkouts' live
+ * holds; `remaining` when not read), exactly only when the UNSOLD stock is
+ * REMAINING_SHOWN_AT_MOST or fewer, as before holds: what's free beside the
+ * holds of a large stock would give the stock (and, through it, sales) away
+ * to anyone who knows how many they hold. Above it, `remaining` is sent only
+ * as 0, when every unsold ticket (or all but less than one group) is in
+ * other people's baskets; otherwise not at all. So a ticket type whose last
+ * tickets are all held is `remaining: 0` without `soldOut`: they may come back
+ * when those checkouts end. A group ticket shows it up to MAX_PEOPLE_PER_TYPE
+ * people (the most one order can take), so the selector never offers more
+ * groups than are left.
  * A ticket type missing from `remaining` (none read) counts as on sale.
  */
-function toPublicTicketType(ticket: TicketTypeInput, remaining: Record<string, number> | null | undefined): PublicTicketType {
-  const left = remaining?.[ticket.id];
-  if (left === undefined) return { ...ticket, soldOut: false };
-  return { ...ticket, soldOut: left <= 0, ...(left <= remainingShownAtMost(admitsOf(ticket)) ? { remaining: Math.max(left, 0) } : {}) };
+function toPublicTicketType(
+  ticket: TicketTypeInput,
+  remaining: Record<string, number> | null | undefined,
+  left: Record<string, number> | null | undefined,
+): PublicTicketType {
+  const unsold = remaining?.[ticket.id];
+  if (unsold === undefined) return { ...ticket, soldOut: false };
+  const now = Math.max(Math.min(left?.[ticket.id] ?? unsold, unsold), 0);
+  const admits = admitsOf(ticket);
+  // Above the threshold: 0 when not one ticket (group) can be had beside the holds, else nothing.
+  const shown = unsold <= remainingShownAtMost(admits) ? now : now < admits ? 0 : undefined;
+  return { ...ticket, soldOut: unsold <= 0, ...(shown !== undefined ? { remaining: shown } : {}) };
 }
 
 /**
@@ -989,7 +1023,11 @@ function toPublicTicketType(ticket: TicketTypeInput, remaining: Record<string, n
  * plus what's left of each ticket type. Every public route maps rows with this.
  */
 export function toPublicEventFromRow(row: Row): PublicEvent {
-  return toPublicEvent(toEvent(row), row.ticket_remaining as Record<string, number> | null);
+  return toPublicEvent(
+    toEvent(row),
+    row.ticket_remaining as Record<string, number> | null,
+    row.ticket_left as Record<string, number> | null | undefined,
+  );
 }
 
 /** A section with its own keys only (the public shape copies, never passes through). */
@@ -1011,12 +1049,17 @@ function copySection(section: EventSection): EventSection {
 
 /**
  * The only event fields the public (unauthenticated) routes may expose.
- * `remaining` (ticket type id → tickets left, as EVENT_SELECT's
- * ticket_remaining reads it) drives `soldOut` and the low-stock `remaining`.
+ * `remaining` (ticket type id → tickets unsold, as EVENT_SELECT's
+ * ticket_remaining reads it) drives `soldOut`; `left` (less other checkouts'
+ * live holds, ticket_left; `remaining` when absent) the low-stock `remaining`.
  */
-export function toPublicEvent(event: EventRecord, remaining?: Record<string, number> | null): PublicEvent {
+export function toPublicEvent(
+  event: EventRecord,
+  remaining?: Record<string, number> | null,
+  left?: Record<string, number> | null,
+): PublicEvent {
   const external = event.ticketingMode === "external";
-  const ticketTypes = event.ticketTypes.map((ticket) => toPublicTicketType(ticket, remaining));
+  const ticketTypes = event.ticketTypes.map((ticket) => toPublicTicketType(ticket, remaining, left));
   return {
     organiserId: event.organiserId,
     eventId: event.eventId,

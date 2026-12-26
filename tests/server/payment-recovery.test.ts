@@ -8,7 +8,7 @@ import { RECOVERY_STRIPE_REQUEST, retryStuckRefunds, settleUnreportedPayments } 
 import { orderReference } from "@/lib/server/order-reference";
 import type { EventRecord } from "@/lib/server/types";
 import { CRON_SECRET, embeddedSession, fakePaymentIntent, OPS_ALERT_EMAIL, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
-import { approvedOrganiser, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, enablePayouts, lapseTicketHolds, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 // Payments nobody comes back to by themselves (docs/architecture.md, "Payment
@@ -70,9 +70,14 @@ async function deliver(orderId: string, paymentIntent: string) {
   return api.send(stripeWebhook, stripeWebhookRequest({ id: `evt_${paymentIntent}`, type: "checkout.session.completed", data: { object } }));
 }
 
-/** Two orders for the last ticket: the second is charged but can't be fulfilled once its payment arrives. */
+/**
+ * Two orders for the last ticket: the second is charged but can't be fulfilled once its payment arrives. (Its hold on
+ * the ticket lapsed before it was paid, so the first could be made: general admission holds.)
+ */
 async function lastTicketTwice() {
-  const [first, second] = [await checkout(), await checkout()];
+  const second = await checkout();
+  await lapseTicketHolds(api, { orderId: second });
+  const first = await checkout();
   expect((await deliver(first, "pi_first")).status).toBe(200);
   return second;
 }
@@ -359,10 +364,11 @@ describe("an automatic refund that never got through", () => {
   });
 
   it("leaves paid orders, and failed orders nobody paid for, alone", async () => {
-    const first = await checkout();
+    // Failed before the other is made: it holds the last ticket until then (general admission holds).
     const failed = await checkout();
-    await deliver(first, "pi_first");
     await api.db.query(`update public.orders set status = 'failed' where id = $1`, [failed]);
+    const first = await checkout();
+    await deliver(first, "pi_first");
     for (const id of [first, failed]) await age(id, "3 hours");
     await cron();
     expect(api.stripe.refunds.create).not.toHaveBeenCalled();

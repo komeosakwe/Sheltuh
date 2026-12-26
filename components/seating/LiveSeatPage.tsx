@@ -113,6 +113,22 @@ export default function LiveSeatPage({ slug }: { slug: string }) {
     })();
   }, [slug]);
 
+  // A checkout refused because the general admission tickets on sale have changed: the event is read again, past the
+  // CDN's copy from before, in place (the map, the seats chosen and the message stay). With another map version it's
+  // left to the availability poll, which reloads the two together (reloadMap).
+  const refreshTickets = useCallback(() => {
+    (async () => {
+      try {
+        const event = adaptPublicEvent(await getPublicEventBySlug(slug, { fresh: crypto.randomUUID() }));
+        setState((prev) =>
+          prev.status === "ready" && prev.event.id === event.id && event.seating?.version === prev.map.version ? { ...prev, event } : prev,
+        );
+      } catch {
+        // Keep the page as it is: the refusal's message says what to do.
+      }
+    })();
+  }, [slug]);
+
   if (state.status === "loading") return <SeatPickerLoading />;
   if (state.status === "not-found") return <NotFoundMessage />;
   if (state.status === "no-map") {
@@ -163,6 +179,7 @@ export default function LiveSeatPage({ slug }: { slug: string }) {
         initialUnavailable={state.unavailable}
         poll={{}}
         onMapStale={reloadMap}
+        onTicketsChanged={refreshTickets}
       />
     </>
   );

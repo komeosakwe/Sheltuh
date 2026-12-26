@@ -430,6 +430,24 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from col where attrelid = to_regclass('private.sales_mailboxes') and attname = 'sorting_failed_since')
       and exists (select 1 from fn where proname = 'sales_address_hash')
       and exists (select 1 from fn where proname = 'delete_sales_person')
-      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_address_changed'))
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_address_changed')),
+    ('20261230000000', 'ga_ticket_holds',
+      to_regclass('private.ticket_holds') is not null
+      and exists (select 1 from fn where proname = 'create_ga_order')
+      and exists (select 1 from fn where proname = 'hold_seats' and prosrc like '%hold_order_tickets%')
+      and exists (select 1 from fn where proname = 'fulfil_order_detailed' and prosrc like '%ticket_type_held%')
+      and exists (select 1 from fn where proname = 'confirm_free_order' and prosrc like '%tickets_held%')
+      and exists (select 1 from pg_trigger where tgname = 'orders_release_ticket_holds')
+      and exists (select 1 from fn where proname = 'hold_order_tickets' and prosrc like '%unheld%')
+      and exists (select 1 from fn where proname = 'purge_operational_data' and prosrc like '%private.ticket_holds%')
+      and to_regclass('private.ticket_hold_log') is not null
+      and to_regclass('private.ticket_hold_stops') is not null
+      and to_regclass('private.ticket_hold_watch') is not null
+      and exists (select 1 from fn where proname = 'extend_order_hold')
+      and exists (select 1 from pg_trigger where tgname = 'orders_extend_ticket_holds')
+      and exists (select 1 from fn where proname = 'ticket_type_locks' and prosrc like '%ticket_type_held%')
+      and exists (select 1 from fn where proname = 'watch_ticket_holds')
+      and exists (select 1 from fn where proname = 'admin_release_ticket_holds')
+      and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released'))
   ) as m(version, file, applied)
  order by version;

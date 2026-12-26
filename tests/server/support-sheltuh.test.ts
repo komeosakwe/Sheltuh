@@ -1284,8 +1284,11 @@ describe("the database", () => {
         where n.nspname = 'private' and p.proname = 'hold_seats'`,
     );
     expect(fn.forms).toBe(1);
-    // p_buyer_name (20261122000000_order_buyer_details.sql) follows p_support_cents; both default.
-    expect(fn.args).toMatch(/p_cap_share numeric, p_support_cents integer, p_buyer_name text, OUT result text/);
+    // p_buyer_name (20261122000000_order_buyer_details.sql) follows p_support_cents; then p_hold_tickets, p_client_key
+    // and p_limits (20261230000000_ga_ticket_holds.sql). All default.
+    expect(fn.args).toMatch(
+      /p_cap_share numeric, p_support_cents integer, p_buyer_name text, p_hold_tickets boolean, p_client_key text, p_limits jsonb, OUT result text/,
+    );
 
     const { event, map } = await seatedEvent(api, organiser, admin);
     const orderId = `ord_${crypto.randomUUID().replace(/-/g, "")}`;

@@ -60,6 +60,7 @@ function openPayment(msLeft = 15 * 60_000) {
     venueName: sample!.venueName,
     suburb: sample!.suburb,
     seated: false,
+    ticketsHeld: true,
     lines: [{ ticketTypeName: "General admission", quantity: 1, unitTotalCents: 3230, lineTotalCents: 3230, buyerPaysFee: true }],
     subtotalCents: 3000,
     buyerFeeCents: 230,
@@ -71,6 +72,8 @@ interface Seen {
   checkouts: unknown[];
   /** Every /api request as "METHOD /path". */
   calls: string[];
+  /** The cancel route's calls (Back from the payment page releases the held tickets). */
+  cancels: string[];
 }
 
 interface MockOptions {
@@ -83,7 +86,7 @@ interface MockOptions {
 
 async function mockApi(page: Page, { orderPending = false, paymentGate, payment }: MockOptions = {}): Promise<Seen> {
   let paymentCalls = 0;
-  const seen: Seen = { checkouts: [], calls: [] };
+  const seen: Seen = { checkouts: [], calls: [], cancels: [] };
   const pub = asPublic();
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -93,12 +96,16 @@ async function mockApi(page: Page, { orderPending = false, paymentGate, payment 
     if (url.pathname === `/api/events/${pub.eventId}/checkout` && request.method() === "POST") {
       seen.checkouts.push(request.postDataJSON());
       // As the API answers now: our own payment page, not Stripe's.
-      return route.fulfill({ status: 201, json: { url: `/checkout/pay?order=${ORDER_ID}`, orderId: ORDER_ID } });
+      return route.fulfill({ status: 201, json: { url: `/checkout/pay?order=${ORDER_ID}`, orderId: ORDER_ID, ticketsHeld: true } });
     }
     if (url.pathname === `/api/orders/by-session/${ORDER_ID}/payment` && request.method() === "GET") {
       if (paymentGate) await paymentGate;
       paymentCalls += 1;
       return route.fulfill({ json: payment ? payment(paymentCalls) : openPayment(), headers: { "cache-control": "private, no-store" } });
+    }
+    if (url.pathname === `/api/orders/by-session/${ORDER_ID}/cancel` && request.method() === "POST") {
+      seen.cancels.push(url.pathname);
+      return route.fulfill({ json: { status: "released" } });
     }
     if (url.pathname === `/api/orders/by-session/${ORDER_ID}` && request.method() === "GET" && orderPending) {
       return route.fulfill({ json: { status: "pending" } });
@@ -108,6 +115,11 @@ async function mockApi(page: Page, { orderPending = false, paymentGate, payment 
     return route.fulfill({ status: 404, json: { error: "not mocked in e2e" } });
   });
   return seen;
+}
+
+/** The ticket selector's visible note that the held tickets were released (the panel's status says it too). */
+function releasedNote(page: Page) {
+  return page.locator('#tickets p:not([role="status"])', { hasText: "You left the payment page, so the tickets held for you have been released." });
 }
 
 async function noSidewaysScroll(page: Page) {
@@ -148,6 +160,7 @@ test.describe("general admission at 1280×900", () => {
     await expect(summary.locator("[data-order-total]")).toHaveText("A$32.30");
     await expect(summary).toContainText("Includes A$2.30 in booking fees.");
     await expect(page.getByRole("link", { name: "Back to the event" })).toHaveAttribute("href", `/events/${sample!.slug}`);
+    await expect(page.getByText(/^Your tickets are held until .+ Melbourne time\. Going back releases them\.$/)).toBeVisible();
     // Under the form (the footer has its own links too).
     const legal = page.getByText(/^By paying you agree to the Purchase Terms/);
     await expect(legal.getByRole("link", { name: "Purchase Terms" })).toHaveAttribute("href", "/purchase-terms");
@@ -167,10 +180,30 @@ test.describe("general admission at 1280×900", () => {
       `POST /api/events/${sample!.id}/checkout`,
     ]);
 
-    // The browser's Back: the event page's Checkout works again (not stuck on "Opening checkout…").
+    // The browser's Back: the event page's Checkout works again (not stuck on "Opening checkout…"), and the
+    // tickets this checkout held are released at once (the cancel route), not left held for 20 minutes.
+    expect(seen.cancels).toEqual([]);
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`/events/${sample!.slug}$`));
     await expect(page.locator("#tickets").getByRole("button", { name: "Opening checkout…" })).toHaveCount(0, { timeout: 30_000 });
+    await expect(releasedNote(page)).toBeVisible({
+      timeout: 30_000,
+    });
+    expect(seen.cancels).toEqual([`/api/orders/by-session/${ORDER_ID}/cancel`]);
+  });
+
+  test("the payment page's Back to the event releases the held tickets", async ({ page }) => {
+    await stubStripeJs(page);
+    const seen = await mockApi(page);
+    await page.goto(`/checkout/pay?order=${ORDER_ID}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Pay for your tickets" })).toBeVisible({ timeout: 30_000 });
+    expect(seen.cancels).toEqual([]);
+    await page.getByRole("link", { name: "Back to the event" }).click();
+    await expect(page).toHaveURL(new RegExp(`/events/${sample!.slug}$`));
+    await expect(releasedNote(page)).toBeVisible({
+      timeout: 30_000,
+    });
+    expect(seen.cancels).toEqual([`/api/orders/by-session/${ORDER_ID}/cancel`]);
   });
 
   test("the page is sent with no-referrer and noindex (the order id is a credential)", async ({ page }) => {

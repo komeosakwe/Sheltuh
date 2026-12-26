@@ -4,7 +4,7 @@ import { createCheckout, getOrderBySession, stripeWebhook } from "@/lib/server/h
 import { orderReference } from "@/lib/server/order-reference";
 import type { EventRecord } from "@/lib/server/types";
 import { embeddedSession, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
-import { approvedOrganiser, enablePayouts, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, enablePayouts, insertOrder, lapseTicketHolds, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 // charge.refunded: a refund made outside the app (usually the Stripe
@@ -362,12 +362,15 @@ describe("refund.updated / refund.failed for a refund made outside Sheltüh (no 
 
 describe("the oversold refund path is unchanged", () => {
   async function oversold(refundStatus: "succeeded" | "pending") {
-    // The single VIP goes to whoever pays first; the second payment is refunded by the webhook.
+    // The single VIP goes to whoever pays first; the second payment is refunded by the webhook. Each checkout's
+    // hold lapses first (holds refuse the second checkout otherwise): the refund is the backstop for late payments.
     const first = await checkout([{ ticketTypeId: "vip", quantity: 1 }]);
+    await lapseTicketHolds(api, { orderId: first });
     const second = await checkout([
       { ticketTypeId: "ga", quantity: 1 },
       { ticketTypeId: "vip", quantity: 1 },
     ]);
+    await lapseTicketHolds(api, { orderId: second });
     await api.send(stripeWebhook, completed(first, "pi_first"));
     api.stripe.refunds.create.mockResolvedValueOnce({ id: "re_auto", status: refundStatus });
     await api.send(stripeWebhook, completed(second, "pi_second"));
@@ -527,8 +530,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("concurrency (real Postgres only
       { ticketTypeId: "vip", quantity: 1 },
     ];
     const refunded = await checkout(both);
+    // Its checkout's hold lapses first (holds refuse the second checkout otherwise): the second order paying
+    // late is exactly what this race is about.
+    await lapseTicketHolds(api, { orderId: refunded });
     // Wants the only VIP, which order A holds until its refund commits.
     const waiting = await checkout(both);
+    await lapseTicketHolds(api, { orderId: waiting });
     await api.send(stripeWebhook, completed(refunded, "pi_a"));
     expect(await sold()).toEqual({ ga: 1, vip: 1 });
     const [one, two] = connections();

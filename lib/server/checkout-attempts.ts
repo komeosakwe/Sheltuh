@@ -6,6 +6,7 @@ import { calculateBookingFeeCents } from "@/lib/fees";
 import { formatSeatLine } from "@/lib/seating/format";
 import { SUPPORT_LABEL } from "@/lib/support";
 import { clientIp, clientKey } from "./client-key";
+import { giveBackOneHit } from "./client-limits";
 import type { Db } from "./db";
 import type { Deps } from "./deps";
 import { sendOpsAlertsSoon } from "./email-outbox";
@@ -13,6 +14,7 @@ import { HttpError, PRIVATE_NO_STORE, createdPrivate } from "./http";
 import { orderAccessSecret, orderAccessToken } from "./order-access";
 import { orderReference } from "./order-reference";
 import { payoutsSchemaMissing } from "./payout-schema";
+import { orBeforeTicketHolds, TICKETS_HELD_CODE } from "./ticket-holds";
 import type { CheckoutResult, EventRecord, OrderLineItem, TicketSeat } from "./types";
 
 /**
@@ -305,6 +307,44 @@ function checkoutResult(url: string, orderId: string, holdExpiresAt: string | Da
   };
 }
 
+/**
+ * Whether general admission tickets are held for the order now (an order's are held all or none): for a replay or a
+ * reused order, whose holds an earlier request made. A client that lost the first answer still has to know, to
+ * release them when the buyer goes Back. False before the holds' migration.
+ */
+async function hasLiveTicketHold(db: Db, orderId: string): Promise<boolean> {
+  return orBeforeTicketHolds(
+    db,
+    async () => {
+      const [row] = await db.query<{ held: boolean }>(
+        `select exists (select 1 from private.ticket_holds h where h.order_id = $1 and h.expires_at > now()) as held`,
+        [orderId],
+      );
+      return row.held;
+    },
+    async () => false,
+  );
+}
+
+/**
+ * Gives back the hit each of the client's checkout limits took for this attempt (private.take_checkout_attempt and
+ * take_seat_hold_attempt: the same buckets), leaving the event's own surge count. Best effort: the caller's refusal
+ * matters more.
+ */
+async function giveBackCheckoutLimits(db: Db, checkout: PaidCheckout): Promise<void> {
+  if (!checkout.client.key) return;
+  const { eventId } = checkout.event;
+  const buckets =
+    checkout.kind === "seated"
+      ? [`seat_holds:${eventId}`, "seat_holds"]
+      : [...(checkout.limits.minute ? ["paid_checkouts"] : []), `checkouts:${eventId}`, "checkouts"];
+  try {
+    for (const bucket of buckets) await giveBackOneHit(db, checkout.client.key, { bucket });
+  } catch (err) {
+    console.error(`Checkout: couldn't give back a refused checkout's limits (${err instanceof Error ? err.name : "unknown error"}).`);
+  }
+}
+
 function inProgress(retryAfterSeconds: number | null): HttpError {
   const seconds = Math.max(1, Math.min(retryAfterSeconds ?? CHECKOUT_ATTEMPT.retryAfterSeconds, CHECKOUT_ATTEMPT.retryAfterSeconds));
   return new HttpError(
@@ -360,17 +400,21 @@ export function replayAccessSecret(deps: Deps, client: RequestClient): string | 
  * client with a key only ever reaches the client that started the attempt,
  * `other_client` being a 409), or an error. Undefined for `retry` (go ahead).
  */
-export function settledAttemptResponse(
+export async function settledAttemptResponse(
+  db: Db,
   row: Omit<AttemptRow, "state"> & { state: string },
   accessSecret: string | undefined,
-): Response | undefined {
+): Promise<Response | undefined> {
   switch (row.state) {
     case "replay": {
       if (!row.session_url || !row.order_id) throw new Error("A replayed checkout attempt has no order or session.");
-      return Response.json(checkoutResult(row.session_url, row.order_id, row.hold_expires_at, accessSecret), {
-        status: 200,
-        headers: { ...PRIVATE_NO_STORE, "idempotent-replayed": "true" },
-      });
+      // Seated (it has a seat hold): the seats' hold covers it, as in the answer that made it.
+      const ticketsHeld = !row.hold_expires_at && (await hasLiveTicketHold(db, row.order_id));
+      const result: CheckoutResult = {
+        ...checkoutResult(row.session_url, row.order_id, row.hold_expires_at, accessSecret),
+        ...(ticketsHeld ? { ticketsHeld } : {}),
+      };
+      return Response.json(result, { status: 200, headers: { ...PRIVATE_NO_STORE, "idempotent-replayed": "true" } });
     }
     case "in_progress":
       throw inProgress(row.retry_after_seconds);
@@ -461,8 +505,11 @@ export interface PaidCheckout {
    * always paid the way it was first made for.
    */
   paymentUi: CheckoutPaymentUi | null;
-  /** Makes pending order `orderId` (and, seated, its holds): throws on a refusal, having written nothing. */
-  createOrder(orderId: string): Promise<void>;
+  /**
+   * Makes pending order `orderId` and its holds: throws on a refusal, having written nothing. `ticketsHeld`: whether
+   * a general admission order's tickets are held for it (CheckoutResult.ticketsHeld).
+   */
+  createOrder(orderId: string): Promise<{ ticketsHeld: boolean } | void>;
   /** The 429 for a refused per-client limit: the per-minute one, or one of the per-window ones. */
   limitError(limit: "minute" | "window"): HttpError;
 }
@@ -865,7 +912,8 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
     case "client_all_limit":
       throw checkout.limitError("window");
     default: {
-      const settled = settledAttemptResponse(
+      const settled = await settledAttemptResponse(
+        db,
         {
           state: begun.result,
           order_id: begun.attempt_order_id,
@@ -886,10 +934,13 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
     await failAttempt(db, checkout, lease, false);
     throw new Error("begin_checkout_attempt said create without an order id.");
   }
-  if (!begun.reused) {
+  let ticketsHeld = false;
+  if (begun.reused) {
+    ticketsHeld = checkout.kind === "ga" && (await hasLiveTicketHold(db, orderId));
+  } else {
     // The order exists before Stripe does, so no payment can ever arrive without an order to attach it to.
     try {
-      await checkout.createOrder(orderId);
+      ticketsHeld = (await checkout.createOrder(orderId))?.ticketsHeld ?? false;
       // Decided once, here, while the order is still pending (the database refuses a change afterwards), and
       // before any session exists: with the switch off nothing is written, and the order is a destination
       // order exactly as before. A reused order (a retry after a failed try) keeps what it was made with.
@@ -906,6 +957,9 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
       }
     } catch (err) {
       await failAttempt(db, checkout, lease, false);
+      // Refused because the tickets are in other people's checkouts: nothing was made, and trying again in a few
+      // minutes is what the buyer is told to do, so it doesn't use up their connection's checkouts.
+      if (err instanceof HttpError && err.details?.code === TICKETS_HELD_CODE) await giveBackCheckoutLimits(db, checkout);
       throw err;
     }
   }
@@ -937,8 +991,10 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
     made = await createStripePayment(deps, orderId, stripeParams);
   } catch (err) {
     if (stripeOutcomeUnknown(err)) {
-      // General admission: keep the order (it holds nothing) for a retry with the same key: the same Stripe
-      // idempotency key then returns the session if this call made one. Seated: release the order and its
+      // General admission: keep the order (and its ticket holds, private.ticket_holds) for a retry with the same
+      // key, which reuses it within gaReuseWithin, well inside the hold: the same Stripe idempotency key then
+      // returns the session if this call made one. Not retried, it's released by the next attempt with the key,
+      // the sweeper or its pay deadline, and its holds with it. Seated: release the order and its
       // holds now. The client never got the order id, so nothing else could release them before they lapse
       // (SEAT_HOLD.holdMinutes), and a retry with the same key holds the seats again under a new order. A session
       // or payment intent Stripe may have made for the released order is never shown to anyone (the payment page
@@ -988,13 +1044,16 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
     throw CHECKOUT_EXPIRED();
   }
   if (finished.result !== "open") throw inProgress(null);
+  // Recording the session gave the tickets their full hold; read back, so the answer never promises one that had ended.
+  if (ticketsHeld) ticketsHeld = await hasLiveTicketHold(db, orderId);
   // The order id goes back only to the client that made the order (it's in the payment page's URL and Stripe's
   // return URL anyway), so the page can cancel it if the buyer goes Back: never cached.
   // With the order access token: only this answer (and a replay to this client) ever carries it. A reused order
   // (a retry of an attempt that failed, with the same Idempotency-Key) is a replay too: one bound to no client
   // (no client key) can be retried by anyone else without one, so it gets the token only as a replay would.
   const accessSecret = begun.reused ? replayAccessSecret(deps, checkout.client) : orderAccessSecret(deps);
-  return createdPrivate(
-    checkoutResult(url, orderId, checkout.kind === "seated" ? order.hold_expires_at : null, accessSecret),
-  );
+  return createdPrivate({
+    ...checkoutResult(url, orderId, checkout.kind === "seated" ? order.hold_expires_at : null, accessSecret),
+    ...(ticketsHeld ? { ticketsHeld } : {}),
+  } satisfies CheckoutResult);
 }

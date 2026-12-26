@@ -448,6 +448,20 @@ describe("EventEditor (admin) — editing", () => {
     expect(updateEventDraft).not.toHaveBeenCalled();
   });
 
+  it("says so when the save left fewer tickets than are sold and held, until the next save", async () => {
+    const belowHeld = [{ ticketTypeId: "ga", name: "General admission", quantityAvailable: 10, sold: 7, held: 5 }];
+    adminUpdateEvent.mockResolvedValueOnce({ ...EVENT, belowHeld }).mockResolvedValueOnce(EVENT);
+    renderEditor({ initial: EVENT });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Saved, but some buyers paying now may miss out.");
+    expect(alert).toHaveTextContent("General admission: 10 available, with 7 sold and 5 held in checkouts.");
+    expect(alert).toHaveTextContent("the others are refunded in full");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(adminUpdateEvent).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
   it("publishes a draft when asked", async () => {
     adminUpdateEvent.mockResolvedValue({ ...EVENT, status: "published" });
     renderEditor({ initial: { ...EVENT, status: "draft", ticketingLocked: false } });

@@ -18,7 +18,7 @@ import { checkoutErrorCode } from "@/lib/api/checkout-attempt";
 import { ApiError, isApiConfigured } from "@/lib/api/client";
 import { rememberCheckoutStarted, track } from "@/lib/analytics";
 import { createCheckoutSession } from "@/lib/api/orders";
-import { MAX_FREE_TICKETS_PER_ORDER, type PromoCodeLookup } from "@/lib/api/types";
+import { MAX_FREE_TICKETS_PER_ORDER, SEAT_HOLD, type PromoCodeLookup } from "@/lib/api/types";
 import { buyerNameError } from "@/lib/buyer-details";
 import { buyerEmailError, emailSuggestionOf } from "@/lib/buyer-email";
 import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
@@ -26,7 +26,7 @@ import { calculateOrderSummary, describeBookingFee, describeBookingFeeNote, sumO
 import { formatAud, formatAudExact } from "@/lib/format";
 import { formatTicketHeadline, getTicketBuyerTotalCents, isSoldOut, pricedTicketTypes } from "@/lib/pricing";
 import { clampFreeTickets, promoDiscountCents, withPromoPrices } from "@/lib/promo-basket";
-import { peekPendingCheckout, releasePendingCheckout, rememberPendingCheckout } from "@/lib/seating/pending-checkout";
+import { peekPendingCheckout, releasePendingCheckout, rememberHeldCheckout, rememberPendingCheckout } from "@/lib/seating/pending-checkout";
 import { rememberSharePrompt } from "@/lib/share-prompt";
 import { admitsOf, groupSavingLabel, groupTicketsLabel, isGroupTicket, peopleFor } from "@/lib/ticket-groups";
 import {
@@ -37,6 +37,8 @@ import {
   ownLimit,
   ownLimitHint,
   stepperLimit,
+  stillBookable,
+  takenOutText,
   type Quantities,
 } from "@/lib/ticket-limits";
 import {
@@ -53,6 +55,13 @@ import { getTrackingRef } from "@/lib/tracking-ref";
 import type { SheltuhEvent, TicketType } from "@/lib/types";
 
 const NAME_FIELD_ID = "buyer-name";
+
+/** Back from the payment page: the tickets the checkout held are free again (lib/seating/pending-checkout.ts). */
+const TICKETS_RELEASED = "You left the payment page, so the tickets held for you have been released. You weren’t charged.";
+/** …the release couldn't be done yet: it's tried again at Checkout, and the hold lapses anyway. */
+const TICKETS_RELEASE_FAILED = `Couldn’t release the tickets from your last checkout. We’ll retry at Checkout, and they’re released within ${SEAT_HOLD.holdMinutes} minutes anyway. You weren’t charged.`;
+/** …it failed again at Checkout, and without them there weren't enough tickets left for the new one. */
+const TICKETS_STILL_HELD = `Your last checkout is still holding its tickets, and there aren’t enough others left. Try Checkout again in a moment; they’re released within ${SEAT_HOLD.holdMinutes} minutes anyway. You weren’t charged.`;
 /** The email was edited while this tab's last checkout was being released: nothing was sent. */
 const EMAIL_CHANGED_AT_CHECKOUT = "Your email changed while we were getting your checkout ready. Check it, then press Checkout again.";
 /**
@@ -79,8 +88,17 @@ function orderTotalCents(ticketTypes: TicketType[], quantities: Quantities): num
  * The general admission ticket selector. Never sells a seated tier (reserved
  * seating): those are only bought by choosing seats on the seat page, so
  * they're left out here even if an event with a seat map reaches it.
+ * `onTicketsReleased`: this buyer's own held tickets were just released, or a
+ * checkout was refused because what's on sale has changed, so the event
+ * should be read again; false when it couldn't be.
  */
-export default function TicketSelector({ event }: { event: SheltuhEvent }) {
+export default function TicketSelector({
+  event,
+  onTicketsReleased,
+}: {
+  event: SheltuhEvent;
+  onTicketsReleased?: () => Promise<boolean>;
+}) {
   // Without a promo code: only the code's box, the Tickets lines and the discount line are about these prices.
   const fullPriceTypes = useMemo(() => event.ticketTypes.filter((ticket) => !ticket.seated), [event.ticketTypes]);
   // The promo code in use, with the server's prices for it, so every figure below follows (components/checkout/usePromoCode.ts).
@@ -88,8 +106,12 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   const promoBox = usePromoCode(event);
   const ticketTypes = useMemo(() => withPromoPrices(fullPriceTypes, promo), [fullPriceTypes, promo]);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
+  // The event read again under the choice: a ticket type that can't be booked any more leaves it, said in the status.
+  const [shownTypes, setShownTypes] = useState(fullPriceTypes);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Back from the payment page: the held tickets were released (shown under Checkout, said in the panel's status).
+  const [releasedNote, setReleasedNote] = useState<string | null>(null);
   // The panel's one live region: each change to the selection, and why a
   // stepper at its limit didn't change it (brand-direction-one.md §6.9).
   const [announcement, setAnnouncement] = useState("");
@@ -139,6 +161,20 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   // The API's refusal of the amount (400 fieldErrors.supportCents), shown by the chips.
   const [supportServerError, setSupportServerError] = useState<string | null>(null);
   const supportInputRef = useRef<HTMLInputElement>(null);
+  if (shownTypes !== fullPriceTypes) {
+    setShownTypes(fullPriceTypes);
+    const { selection, gone } = stillBookable(fullPriceTypes, quantities);
+    if (gone.length > 0) {
+      setQuantities(selection);
+      setAnnouncement(takenOutText(gone));
+      // Support Sheltüh is for paid orders only: with no paid ticket left it goes, as when the buyer takes them out.
+      if (!fullPriceTypes.some((t) => t.priceCents > 0 && (selection[t.id] ?? 0) > 0)) {
+        setSupport(NO_SUPPORT);
+        setRevealSupportError(false);
+        setSupportServerError(null);
+      }
+    }
+  }
   // The event page's phone buy bar (null where there's none): once it exists, it is the phone's one Checkout.
   const setBuyBar = useSetBuyBar();
   // True from the press until the checkout has an answer: a second tap (the bar's or the panel's) in the
@@ -168,6 +204,52 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
     window.addEventListener("pageshow", onPageShow);
     return () => window.removeEventListener("pageshow", onPageShow);
   }, []);
+
+  const latest = useRef({ onTicketsReleased, ticketTypes: fullPriceTypes });
+  useEffect(() => {
+    latest.current = { onTicketsReleased, ticketTypes: fullPriceTypes };
+  });
+  // Back from the payment page (its "Back to the event" link, or the browser's Back: a page restored from
+  // the back/forward cache, or loaded afresh): release the tickets the checkout this tab started holds, rather
+  // than leave them held for the full SEAT_HOLD.holdMinutes, as the seat page does for seats. A release that
+  // fails is kept and tried again at the next chance: the next pageshow, a reload, or pressing Checkout.
+  const releasePending = useCallback(async () => {
+    if (!peekPendingCheckout()?.held) return;
+    const outcome = await releasePendingCheckout();
+    if (outcome.kind === "failed") {
+      setReleasedNote(null);
+      setError(TICKETS_RELEASE_FAILED);
+      return;
+    }
+    // Paid or being confirmed meanwhile: nothing was held for nothing, so nothing to say.
+    if (outcome.kind !== "done" || outcome.status !== "released") return;
+    // What's left may count those tickets as held: read again first, so the note never stands beside "the rest are in
+    // other people's baskets" about the buyer's own.
+    const refreshed = (await latest.current.onTicketsReleased?.()) ?? false;
+    // They pressed Checkout meanwhile: that speaks for itself now.
+    if (submitting.current) return;
+    // An earlier message here (a release that failed, a refused checkout) is out of date.
+    setError(null);
+    if (!refreshed && latest.current.ticketTypes.some((t) => t.remaining === 0 && t.soldOut !== true)) return;
+    setReleasedNote(TICKETS_RELEASED);
+    setAnnouncement(TICKETS_RELEASED);
+  }, []);
+  useEffect(() => {
+    if (!isApiConfigured) return;
+    let disposed = false;
+    // Deferred, so the effect body itself never sets state.
+    queueMicrotask(() => {
+      if (!disposed) void releasePending();
+    });
+    function onPageShow(event: PageTransitionEvent) {
+      if (event.persisted) void releasePending();
+    }
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      disposed = true;
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [releasePending]);
 
   // An email error (ours or the API's) puts focus on the field it's about,
   // after the message is in the field's description.
@@ -375,6 +457,7 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   async function handleCheckout() {
     if (!event.organiserId || submitting.current) return;
     setError(null);
+    setReleasedNote(null);
     setEmailError(null);
     setEmailSuggestion(null);
     setNameError(null);
@@ -407,10 +490,14 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
     if (isEmptyOther(support)) setSupport(NO_SUPPORT);
     submitting.current = true;
     setLoading(true);
-    // This tab's last checkout with a code, if the buyer came back from paying: it holds a use of the code (perhaps
-    // the last). A release that fails doesn't stop this one. (Nothing stored: no wait at all.)
-    if (peekPendingCheckout()?.slug === event.slug) {
-      await releasePendingCheckout();
+    // This tab's last checkout, if the buyer came back from paying: it may still hold its tickets (a release on
+    // coming back failed), or a use of the code (perhaps the last). A release that fails doesn't stop this one.
+    // (Nothing stored: no wait at all.)
+    let stillHeld = false;
+    const pending = peekPendingCheckout();
+    if (pending && (pending.held || pending.slug === event.slug)) {
+      const release = await releasePendingCheckout();
+      stillHeld = pending.held === true && release.kind === "failed";
       // The address was edited while that was under way: nothing is sent with the old one.
       if (!stillSentEmail()) {
         submitting.current = false;
@@ -448,7 +535,9 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
         free: freeBooking,
       });
       if ("url" in result) {
-        if (promoCode && result.orderId) rememberPendingCheckout(result.orderId, event.slug);
+        // Its tickets are held (or a use of the code is): coming Back releases them.
+        if (result.orderId && result.ticketsHeld) rememberHeldCheckout(result.orderId, event.slug);
+        else if (promoCode && result.orderId) rememberPendingCheckout(result.orderId, event.slug);
         rememberCheckoutStarted(result);
         rememberSharePrompt(result);
         window.location.href = result.url;
@@ -461,13 +550,20 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
       submitting.current = false;
       setLoading(false);
     } catch (err) {
-      if (promoCode && checkoutErrorCode(err) === "promo_code_invalid") {
+      // What's on sale isn't what this page shows: read again (past the shared copy) beside the message, so the
+      // buyer isn't left choosing the same tickets again.
+      const code = checkoutErrorCode(err);
+      if (code === "tickets_held" || code === "ticket_locked") void onTicketsReleased?.();
+      if (promoCode && code === "promo_code_invalid") {
         // Off it comes, at full prices again: the buyer sees the new total before pressing Checkout themselves.
         setPromo(null);
         promoBox.refused();
       } else if (promoCode && promoCodeMessage(err)) {
         // Not refused for good: the code and the basket stay, to try again or to take the code off.
         promoBox.heldUp(`${promoCodeMessage(err)} ${PROMO_TEXT.goWithout}`);
+      } else if (stillHeld && code === "tickets_held") {
+        // The buyer's own tickets, not "other people's".
+        setError(TICKETS_STILL_HELD);
       } else if (err instanceof ApiError && err.fieldErrors) {
         // The email has its own field; anything else (such as too many free
         // tickets in `lineItems`) has no field to highlight, so it's said in
@@ -1014,6 +1110,7 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
                     : "Checkout"}
               </Button>
               {feeNote}
+              {releasedNote && <p className="mt-3 text-sm text-foreground">{releasedNote}</p>}
               {error && (
                 <div ref={errorRef} className="mt-3">
                   <Notice tone="danger" role="alert">

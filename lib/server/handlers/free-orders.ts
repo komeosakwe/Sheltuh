@@ -143,6 +143,9 @@ export async function assertFreeTicketsPerOrder(deps: Deps, lineItems: OrderLine
 }
 
 const SOLD_OUT = "Those tickets just ran out.";
+/** A guest's link while other people's checkouts hold the tickets: the booking is kept, as they may come back. */
+const TICKETS_HELD_AT_CONFIRM =
+  "The last of these tickets are in other people's baskets right now, so nothing was booked. Try this link again in a few minutes: any they don't buy come back.";
 const LINK_NOT_FOUND = "This link isn't valid. Check it's the whole link from your email.";
 const PERSON_LIMIT = `You can have up to ${FREE_LIMITS.perPersonPerEvent} free tickets for this event, and this email address already has them.`;
 
@@ -189,7 +192,7 @@ export async function answerFromAttempt(
   attempt: PeekedAttempt,
   { key, client }: CheckoutKey,
 ): Promise<Response | undefined> {
-  const settled = (state: string) => settledAttemptResponse({ ...attempt, state }, replayAccessSecret(deps, client));
+  const settled = (state: string) => settledAttemptResponse(deps.db, { ...attempt, state }, replayAccessSecret(deps, client));
   if (!attempt.free_answer) return settled(attempt.state);
   if (!attempt.same_basket) return settled("mismatch");
   if (attempt.free_answer === "confirmation_sent") {
@@ -616,8 +619,9 @@ async function sendFreeConfirmation(
  * type is no longer free, the promo code that made it free has ended or been
  * turned off, or the event has ended (nothing issued: a link
  * confirmed after the end issues no tickets). 409 `promo_code_busy` while
- * that code has no use left: nothing issued, and the link still works, as a
- * use may come back.
+ * that code has no use left, and `tickets_held` while the last tickets are in
+ * other people's checkouts (general admission holds): nothing issued, and the
+ * link still works, as they may come back.
  */
 export const confirmFreeOrder: Handler = async (req, _params, deps) => {
   const body = await readJson(req);
@@ -664,6 +668,8 @@ export const confirmFreeOrder: Handler = async (req, _params, deps) => {
       throw new HttpError(409, "The promo code on this booking has ended. Book again from the event page.");
     case "promo_code_used_up":
       throw promoCodeBusyAtConfirm();
+    case "tickets_held":
+      throw new HttpError(409, TICKETS_HELD_AT_CONFIRM, undefined, { code: "tickets_held" });
     case "unavailable":
       throw new HttpError(409, "This booking couldn't be completed. Book again from the event page.");
     default:
