@@ -346,22 +346,8 @@ describe("seat page: checkout (§5.11)", () => {
     expect(container.querySelector('[data-seat="N-A1"]')).toHaveAttribute("data-state", "unavailable");
   });
 
-  it("too many seats held from this connection: the server's words, nothing removed", async () => {
-    const held = "Your connection already has a lot of seats held in checkouts.";
-    createSeatedCheckout.mockRejectedValue(new ApiError(429, held, { seats: held }, { code: "hold_cap", seatIds: ["N-A1"] }));
-    renderPicker({ event: live, mode: "live" });
-    showList();
-    fireEvent.click(within(row("North, Row A")).getByRole("checkbox", { name: /^Seat 1, / }));
-    await act(async () => {
-      typeName();
-      fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
-    });
-    expect(await screen.findByRole("alert")).toHaveTextContent(held);
-    expect(screen.getByRole("button", { name: "Remove North, Row A, Seat 1" })).toBeInTheDocument();
-  });
-
   it("too many people checking out: a calm alert, nothing removed", async () => {
-    createSeatedCheckout.mockRejectedValue(new ApiError(429, "Busy.", { seats: "Busy." }, { code: "rate_limited", seatIds: ["N-A1"] }));
+    createSeatedCheckout.mockRejectedValue(new ApiError(429, "Busy.", { seats: "Busy." }, { code: "hold_cap", seatIds: ["N-A1"] }));
     renderPicker({ event: live, mode: "live" });
     showList();
     fireEvent.click(within(row("North, Row A")).getByRole("checkbox", { name: /^Seat 1, / }));

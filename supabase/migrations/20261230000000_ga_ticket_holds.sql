@@ -68,9 +68,7 @@
 --     type), before its seats are locked. Without it (the previous app
 --     version's call) it behaves exactly as before. The out columns
 --     ticket_type_id and tickets_held are new, so the old signature is
---     dropped. The cap on held seats is each client's own when its key is
---     given (private.seat_hold_clients: whose hold is whose), so one client
---     at it no longer stops everyone; without a key it counts everyone's.
+--     dropped.
 --   * private.ticket_type_locks, redefined (as 20261117000000_ticket_release_lock.sql):
 --     a ticket type that opens after the one above it opens when nothing of
 --     that one is free to buy: sold out, or all that's unsold in live holds (a
@@ -173,7 +171,7 @@
 -- 20261122000000_order_buyer_details.sql (drop the new signature first) and
 -- private.purge_operational_data from 20261203000000_ticket_transfers.sql
 -- (drop it first: its out columns differ); then drop private.ticket_type_held,
--- private.ticket_hold_log, private.seat_hold_clients and private.ticket_holds (live holds are lost: their
+-- private.ticket_hold_log and private.ticket_holds (live holds are lost: their
 -- orders can still pay, and are fulfilled if the tickets are still there, else
 -- refunded, as before this file).
 
@@ -244,17 +242,6 @@ create index ticket_hold_log_client_idx on private.ticket_hold_log (event_id, cl
 alter table private.ticket_hold_log enable row level security;
 revoke all on private.ticket_hold_log from public, anon, authenticated;
 
--- Which client holds a pending order's seats (public.event_seats.hold_order_id),
--- for private.hold_seats' cap on what one client holds. Goes with the order's
--- other holds when it leaves pending; none when the API had no client key.
-create table private.seat_hold_clients (
-  order_id text primary key references public.orders (id) on delete cascade,
-  client_key text not null check (client_key ~ '^[0-9a-f]{64}$')
-);
-
-alter table private.seat_hold_clients enable row level security;
-revoke all on private.seat_hold_clients from public, anon, authenticated;
-
 -- An event whose new orders hold no general admission tickets until
 -- stopped_until (private.admin_release_ticket_holds; the event's moderation
 -- log says who and why).
@@ -292,7 +279,6 @@ set search_path = ''
 as $$
 begin
   delete from private.ticket_holds h where h.order_id = new.id;
-  delete from private.seat_hold_clients c where c.order_id = new.id;
   if new.status <> 'failed' or new.stripe_checkout_session_id is null then
     delete from private.ticket_hold_log l where l.order_id = new.id;
   end if;
@@ -536,7 +522,6 @@ begin
   if p_paid then
     v_key := null;
     delete from private.ticket_hold_log l where l.order_id = p_order_id;
-    delete from private.seat_hold_clients c where c.order_id = p_order_id;
   end if;
 
   if p_paid or v_rows > 0 then
@@ -686,9 +671,6 @@ drop function private.hold_seats(text, uuid, uuid, text, jsonb, integer, integer
 -- previous app version's call): exactly as before, tickets_held null. No short
 -- first hold: a seated order whose Stripe call fails is released at once,
 -- seats and tickets together (lib/server/checkout-attempts.ts).
--- The held-seat cap (p_cap_min, p_cap_share) is on the seats p_client_key
--- holds, so one client at it doesn't stop anyone else (whose client is known
--- from private.seat_hold_clients); with a null key, on everyone's, as before.
 create function private.hold_seats(
   p_order_id text, p_event_id uuid, p_organiser_id uuid, p_event_title text, p_line_items jsonb,
   p_subtotal_cents integer, p_buyer_fee_cents integer, p_total_cents integer, p_application_fee_cents integer,
@@ -773,14 +755,11 @@ begin
       raise exception 'lines and seats differ' using errcode = 'SH422';
     end if;
 
-    -- Anti-hoarding: seats this client holds right now (unexpired; everyone's
-    -- without a client key), against the larger of p_cap_min and p_cap_share
-    -- of the unblocked seats (the seated tiers' capacity). Exact: every hold is
-    -- made under the event's seat lock.
+    -- Anti-hoarding: seats held right now (unexpired), against the larger of
+    -- p_cap_min and p_cap_share of the unblocked seats (the seated tiers'
+    -- capacity).
     select count(*)::integer into v_held from public.event_seats s
-     where s.event_id = p_event_id and s.hold_order_id is not null and s.hold_expires_at > now()
-       and (p_client_key is null or exists (select 1 from private.seat_hold_clients c
-                                             where c.order_id = s.hold_order_id and c.client_key = p_client_key));
+     where s.event_id = p_event_id and s.hold_order_id is not null and s.hold_expires_at > now();
     select coalesce(sum(t.quantity_available), 0)::integer into v_sellable
       from public.ticket_types t where t.event_id = p_event_id and t.seated;
     if v_held + cardinality(p_seat_ids) > greatest(p_cap_min, floor(v_sellable * p_cap_share)::integer) then
@@ -795,9 +774,6 @@ begin
     update public.event_seats s
        set hold_order_id = p_order_id, hold_expires_at = now() + p_hold
      where s.event_id = p_event_id and s.id = any(p_seat_ids);
-    if p_client_key is not null then
-      insert into private.seat_hold_clients (order_id, client_key) values (p_order_id, p_client_key);
-    end if;
     hold_expires_at := now() + p_hold;
     result := 'held';
   exception

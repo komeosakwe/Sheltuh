@@ -172,67 +172,6 @@ describe("per-client hold attempts", () => {
     expect(eventWide.hits).toBe(2);
   });
 
-  // 40 seats: the cap is 20 (the larger of 20 or 30%).
-  const capHall = async () =>
-    (
-      await seatedEvent(api, organiser, admin, {
-        rows: [
-          { label: "A", tier: "prem", seats: 20 },
-          { label: "B", tier: "std", seats: 20 },
-        ],
-        overrides: { title: "Cap Hall" },
-      })
-    ).event;
-  const seats = (row: string, from: number, n = 10) => Array.from({ length: n }, (_, i) => `${row}${from + i}`);
-
-  it("the held-seat cap is each client's own: one at it is refused, others can still buy, and nothing is held twice", async () => {
-    const hall = await capHall();
-    const first = [await hold(seats("A", 1), { ip: IP, on: hall }), await hold(seats("A", 11), { ip: IP, on: hall })];
-    expect(first.map((r) => r.status)).toEqual([201, 201]);
-    const over = await hold(["B1"], { ip: IP, on: hall });
-    expect([over.status, over.body.code]).toEqual([429, "hold_cap"]);
-    expect(over.body.error).toBe(
-      "Your connection already has a lot of seats held in checkouts. Finish one, go Back from it, or try again in about 20 minutes.",
-    );
-
-    // Someone else: a seat that's held is still held, any other is theirs, up to the same cap.
-    const taken = await hold(["A1"], { ip: OTHER_IP, on: hall });
-    expect([taken.status, taken.body.code, taken.body.seatIds]).toEqual([409, "seats_unavailable", ["A1"]]);
-    const second = [await hold(seats("B", 1), { ip: OTHER_IP, on: hall }), await hold(seats("B", 11), { ip: OTHER_IP, on: hall })];
-    expect(second.map((r) => r.status)).toEqual([201, 201]);
-    const holders = await api.db.query<{ id: string; n: number }>(
-      `select hold_order_id as id, count(*)::int as n from public.event_seats where event_id = $1 and hold_order_id is not null group by 1`,
-      [hall.eventId],
-    );
-    expect(Object.fromEntries(holders.map((h) => [h.id, h.n]))).toEqual(
-      Object.fromEntries([...first, ...second].map((r) => [r.body.orderId, 10])),
-    );
-
-    // Going Back gives the room back, and the client's key goes with the hold.
-    expect((await cancel(first[0].body.orderId)).body.status).toBe("released");
-    expect(await api.db.query(`select 1 from private.seat_hold_clients where order_id = $1`, [first[0].body.orderId])).toEqual([]);
-    expect((await hold(["A1"], { ip: IP, on: hall })).status).toBe(201);
-  });
-
-  it("the cap counts live holds only: a lapsed one makes room", async () => {
-    const hall = await capHall();
-    for (const from of [1, 11]) expect((await hold(seats("A", from), { ip: IP, on: hall })).status).toBe(201);
-    await api.db.query(`update public.event_seats set hold_expires_at = now() - interval '1 second' where event_id = $1 and id = 'A1'`, [
-      hall.eventId,
-    ]);
-    expect((await hold(["B1"], { ip: IP, on: hall })).status).toBe(201);
-    expect((await hold(["B2"], { ip: IP, on: hall })).body.code).toBe("hold_cap");
-  });
-
-  it("without a client address the cap counts everyone's seats, as it did", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const hall = await capHall();
-    for (const from of [1, 11]) expect((await hold(seats("A", from), { ip: IP, on: hall })).status).toBe(201);
-    const over = await hold(["B1"], { on: hall });
-    expect([over.status, over.body.code]).toEqual([429, "hold_cap"]);
-    expect(over.body.error).toMatch(/^A lot of people are checking out/);
-  });
-
   it("60 attempts in all, across events: then a 429 for any event, keeping no hit on the event's bucket", async () => {
     const key = clientKey(IP, WEBHOOK_SECRET);
     await api.db.query(
