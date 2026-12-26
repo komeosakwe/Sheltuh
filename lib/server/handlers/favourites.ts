@@ -2,8 +2,8 @@ import { MAX_FAVOURITES, type FavouriteEvent, type FavouriteIds, type FavouriteS
 import { requireCaller } from "../auth";
 import { HttpError, okPrivate } from "../http";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
-import { EVENT_SELECT, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
+import { FEED_EVENT_SELECT, feedItemOf } from "./public-events";
 
 /**
  * Favourites (docs/architecture.md, "Favourites"): a signed-in member's
@@ -31,13 +31,13 @@ export const listFavourites: Handler = async (req, _params, { db, verifyAccessTo
       limit $2 offset $3`,
     [caller.userId, limit + 1, offset],
   );
-  // One query for the whole page's events, not one per favourite.
+  // One query for the whole page's events, their going counts included (as in the feed), not one per favourite.
   const events = page.length
-    ? await db.query(`${EVENT_SELECT} where e.id = any($1::uuid[]) and e.status = 'published'`, [
+    ? await db.query(`${FEED_EVENT_SELECT} where e.id = any($1::uuid[]) and e.status = 'published'`, [
         page.map((f) => f.event_id),
       ])
     : [];
-  const byId = new Map(events.map((row) => [row.id as string, toPublicEventFromRow(row)]));
+  const byId = new Map(events.map((row) => [row.id as string, feedItemOf(row)]));
 
   const items: FavouriteEvent[] = [];
   for (const f of page) {

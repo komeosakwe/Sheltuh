@@ -3695,7 +3695,9 @@ Who sees what:
   that below 3 people: `count` is then 0 with `countHidden: true`, so 0, 1
   and 2 look the same. The feed (`GET /events`) carries the same count as an
   item's `goingCount`, only from 3 and only while open (absent otherwise), up
-  to the feed's CDN window (about 3 minutes) behind. The same response
+  to the feed's CDN window (about 3 minutes) behind. So do an organiser
+  profile's `upcomingEvents` and `GET /favourites`, by the same SQL
+  (`FEED_EVENT_SELECT`, `feedItemOf`). The event page's response
   carries `interestedCount`, the ticketless "I'm going" taps (see
   "Interested (going without a ticket)").
 - Verified members with a profile that isn't suspended see display names,

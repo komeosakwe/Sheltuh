@@ -6,6 +6,8 @@ import { deleteFavourite, listFavouriteIds, listFavourites, putFavourite } from 
 import type { EventRecord } from "@/lib/server/types";
 import { TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, publishedEvent, removeOrganiserLogo, signUpAdmin } from "./helpers/fixtures";
+import { going, goingItems, setUpGoing, tapped } from "./helpers/going-count";
+import { suspend } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
 let api: TestApi;
@@ -335,5 +337,42 @@ describe("deletion", () => {
     expect(await rows(a.userId)).toEqual([]);
     await api.db.query(`delete from public.events where id = $1`, [second.eventId]);
     expect(await rows(b.userId)).toEqual([{ event_id: event.eventId }]);
+  });
+});
+
+describe("goingCount on Saved (counted as the feed counts it)", () => {
+  it("is each event's opted-in count from 3, in one query, with nothing about who", async () => {
+    const m = await api.signUp();
+    const { few, open, off, external, ended } = await setUpGoing(api, organiser, admin);
+    for (const e of [few, open, off, external, ended]) expect((await put(m.token, e)).status).toBe(200);
+    // Saving, and tapping "I'm going" without a ticket, isn't opting in.
+    for (let i = 0; i < 3; i++) await put((await api.signUp()).token, few);
+    await tapped(api, few.eventId, 3);
+
+    const real = api.db.query.bind(api.db);
+    const queries: string[] = [];
+    api.db.query = (async (text: string, args?: unknown[]) => {
+      queries.push(text);
+      return real(text, args);
+    }) as typeof api.db.query;
+    const res = await list(m.token).finally(() => {
+      api.db.query = real;
+    });
+    expect(queries.filter((text) => text.includes("going_count"))).toHaveLength(1);
+    expect(queries).toHaveLength(2);
+    expect(goingItems(res.body.items)).toEqual({ Few: undefined, Open: 4, Off: undefined, External: 3, Ended: undefined });
+    expect(JSON.stringify(res.body)).not.toMatch(/attendee|displayName|photoUrl|going_count/);
+  });
+
+  it("leaves suspended members out, and goes when that's under 3", async () => {
+    const m = await api.signUp();
+    const members = await going(api, event.eventId, 4);
+    await put(m.token);
+    const count = async () => (await list(m.token)).body.items[0].goingCount;
+    expect(await count()).toBe(4);
+    await suspend(api, members[0]);
+    expect(await count()).toBe(3);
+    await suspend(api, members[1]);
+    expect((await list(m.token)).body.items[0]).not.toHaveProperty("goingCount");
   });
 });

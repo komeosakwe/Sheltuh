@@ -80,12 +80,14 @@ export interface PublicEvent {
    */
   organiserLogoThumbUrl?: string;
   /**
-   * How many people are going, only on the feed (GET /events; never on the
-   * event page, favourites, trending's `event` or other lists) and only when
+   * How many people are going, only on the feed (GET /events), an organiser
+   * profile's `upcomingEvents` and favourites (never on the event page,
+   * trending's `event` or other lists) and only when
    * it's at least GOING_COUNT_THRESHOLD (3): Who's Going's count while it's
    * open (members who aren't suspended), or for an external event that hasn't
    * ended, its "I'm going" taps. Absent otherwise (never 0, never a smaller
-   * number). As fresh as the feed's CDN window (about 3 minutes).
+   * number). As fresh as the feed's CDN window (about 3 minutes); favourites
+   * aren't cached.
    */
   goingCount?: number;
   /**

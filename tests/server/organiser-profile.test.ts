@@ -8,6 +8,8 @@ import { getPublicOrganiserProfile, PROFILE_EVENT_LIMIT } from "@/lib/server/han
 import { PROFILE_PAST_EVENT_LIMIT } from "@/lib/organiser-profile";
 import { TestApi } from "./helpers/api";
 import { application, approvedOrganiser, draftEvent, publishedEvent, removeOrganiserLogo, signUpAdmin } from "./helpers/fixtures";
+import { going, goingItems, setUpGoing, tapped } from "./helpers/going-count";
+import { suspend } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
 let api: TestApi;
@@ -578,5 +580,40 @@ describe("GET /organisers/{organiserId}/profile", () => {
     const res = await profile(event.body.organiserId);
     expect(res.status).toBe(200);
     expect(res.body.displayName).toBe(event.body.organiserName);
+  });
+});
+
+describe("goingCount on a profile's upcoming events (counted as the feed counts it)", () => {
+  it("is each event's opted-in count from 3, in the list's own query, with nothing about who; past events have none", async () => {
+    const organiser = await approvedOrganiser(api, admin);
+    const { few } = await setUpGoing(api, organiser, admin);
+    // Tapping "I'm going" without a ticket isn't opting in.
+    await tapped(api, few.eventId, 3);
+
+    const real = api.db.query.bind(api.db);
+    const queries: string[] = [];
+    api.db.query = (async (text: string, args?: unknown[]) => {
+      queries.push(text);
+      return real(text, args);
+    }) as typeof api.db.query;
+    const res = await profile(organiser.organiserId).finally(() => {
+      api.db.query = real;
+    });
+    expect(queries.filter((text) => text.includes("going_count"))).toHaveLength(1);
+    expect(goingItems(res.body.upcomingEvents)).toEqual({ Few: undefined, Open: 4, Off: undefined, External: 3 });
+    expect(goingItems(res.body.recentEvents)).toEqual({ Ended: undefined });
+    expect(JSON.stringify(res.body)).not.toMatch(/attendee|photoUrl|going_count/);
+  });
+
+  it("leaves suspended members out, and goes when that's under 3", async () => {
+    const organiser = await approvedOrganiser(api, admin);
+    const event = await publishedEvent(api, organiser, admin);
+    const members = await going(api, event.eventId, 4);
+    const count = async () => (await profile(organiser.organiserId)).body.upcomingEvents[0].goingCount;
+    expect(await count()).toBe(4);
+    await suspend(api, members[0]);
+    expect(await count()).toBe(3);
+    await suspend(api, members[1]);
+    expect((await profile(organiser.organiserId)).body.upcomingEvents[0]).not.toHaveProperty("goingCount");
   });
 });

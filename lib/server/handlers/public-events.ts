@@ -42,7 +42,7 @@ export const PUBLIC_EVENT_CACHE_CONTROL = "public, max-age=0, s-maxage=15, stale
  *   evaluates only the branch it takes).
  * A correlated subquery in the page's one statement, like EVENT_SELECT's own
  * per-event columns: no extra round trip per event or per page. Below
- * GOING_COUNT_THRESHOLD it's dropped in feedItemOf, so the feed never says
+ * GOING_COUNT_THRESHOLD it's dropped in feedItemOf, so no list ever says
  * how few. Never the ticketless "I'm going" taps (private.event_interest,
  * going.ts INTERESTED_COUNT): they must not feed the feed or its order.
  */
@@ -54,15 +54,18 @@ const FEED_GOING_COUNT = `case
              select count(*)::int from private.external_event_going g where g.event_id = e.id)
          end as going_count`;
 
-/** The feed's select: EVENT_SELECT plus FEED_GOING_COUNT. */
-const FEED_EVENT_SELECT = eventSelectWith(FEED_GOING_COUNT);
+/**
+ * The feed's select: EVENT_SELECT plus FEED_GOING_COUNT. Also for the other lists of event cards that show who's
+ * going (an organiser profile's upcoming events, Saved), so all count alike; read their rows with feedItemOf.
+ */
+export const FEED_EVENT_SELECT = eventSelectWith(FEED_GOING_COUNT);
 
 /**
  * A feed row's public shape: the event plus `goingCount`, only when there is
  * one to show and it's at least GOING_COUNT_THRESHOLD (absent otherwise:
  * never 0, never a count below the threshold).
  */
-function feedItemOf(row: Record<string, unknown>): PublicEvent {
+export function feedItemOf(row: Record<string, unknown>): PublicEvent {
   const event = toPublicEventFromRow(row);
   const count = row.going_count;
   return typeof count === "number" && count >= GOING_COUNT_THRESHOLD ? { ...event, goingCount: count } : event;

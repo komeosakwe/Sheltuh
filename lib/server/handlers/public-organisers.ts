@@ -4,7 +4,7 @@ import { HttpError, okPublic } from "../http";
 import { isUuid } from "../pagination";
 import { EVENT_SELECT, findPublicOrganiserRow, toPublicEventFromRow, toPublicOrganiserProfile } from "../records";
 import type { Handler } from "../route";
-import { PUBLIC_EVENTS_CACHE_CONTROL } from "./public-events";
+import { FEED_EVENT_SELECT, feedItemOf, PUBLIC_EVENTS_CACHE_CONTROL } from "./public-events";
 
 /** Most upcoming events a profile lists (lib/similar-events.ts ORGANISER_PROFILE_EVENT_LIMIT says "24+ upcoming"). */
 export const PROFILE_EVENT_LIMIT = 24;
@@ -34,7 +34,8 @@ export const getPublicOrganiserProfile: Handler<{ organiserId: string }> = async
   // listed twice or not at all.
   const now = new Date().toISOString();
   const upcoming = await db.query(
-    `${EVENT_SELECT} where e.organiser_id = $1 and e.status = 'published' and e.ends_at > $2::timestamptz
+    // Each with its going count, as in the feed (never below the threshold), in this one query.
+    `${FEED_EVENT_SELECT} where e.organiser_id = $1 and e.status = 'published' and e.ends_at > $2::timestamptz
      order by e.starts_at, e.id limit $3`,
     [organiserId, now, PROFILE_EVENT_LIMIT],
   );
@@ -48,7 +49,7 @@ export const getPublicOrganiserProfile: Handler<{ organiserId: string }> = async
     toPublicOrganiserProfile(
       row,
       // Only the upcoming ones say they have other dates: a past one is a record of that night.
-      await withEventGroups(upcoming.map(toPublicEventFromRow), req, deps),
+      await withEventGroups(upcoming.map(feedItemOf), req, deps),
       recent.map(toPublicEventFromRow),
     ),
     PUBLIC_EVENTS_CACHE_CONTROL,
