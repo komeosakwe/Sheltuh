@@ -96,6 +96,18 @@ export function buildSeatModel(eventId: string, record: SeatMapRecord, ticketTyp
   };
 }
 
+/** `model` with the event's ticket types as last read: the same seats, with today's prices and what's on sale. */
+export function withTicketTypes(model: SeatModel, ticketTypes: TicketType[]): SeatModel {
+  const tiers = seatedTiers(ticketTypes, model.template);
+  return {
+    ...model,
+    tiers,
+    tierById: new Map(ticketTypes.map((tier) => [tier.id, tier])),
+    treatments: tierTreatments(tiers),
+    gaTiers: generalAdmissionTiers(ticketTypes, model.template),
+  };
+}
+
 /** What the availability answer means for the map on screen. */
 export type AvailabilityRead =
   | { kind: "ok"; unavailable: ReadonlySet<number> }

@@ -1,6 +1,6 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { useApiClient } from "~/api/useApiClient";
 import { withRef } from "~/fan/checkout-link";
@@ -34,6 +34,14 @@ export default function SeatsRoute() {
   const slug = typeof params.slug === "string" ? params.slug : "";
   const linkRef = parseTrackingRef(params.ref);
   const { state, reload } = useEvent(api, slug);
+  // Back from the checkout over it: read the event again, quietly, for what's on sale now (as the event page does).
+  const focusedBefore = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (focusedBefore.current) reload({ silent: true });
+      focusedBefore.current = true;
+    }, [reload]),
+  );
   const nowMs = useNow();
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const eventId = state.status === "ready" ? state.event.id : null;

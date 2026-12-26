@@ -21,6 +21,7 @@ import { WAITLIST_NOTE } from "~/fan/checkout/WaitlistAction";
 import { CHOOSE_AT_CHECKOUT } from "~/fan/ticket-panel";
 import { whenLine } from "~/fan/figma-labels";
 import { trackingRefs } from "~/fan/tracking-refs";
+import { FRESH_FOR_MS, saleChanged } from "~/fan/sale-changed";
 import { TICKETS_IN_BASKETS } from "~/fan/tickets-held";
 import { adaptPublicEvent, formatAud, FREE_TICKETS_LIMIT_TEXT, getTicketBuyerTotalCents, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent, type PublicOrganiserProfile } from "~/shared";
 import { brand, dark, fanLook, figma, radius, type FanLook } from "~/theme/tokens";
@@ -51,6 +52,7 @@ jest.mock("expo-router", () => {
     },
   };
 });
+jest.mock("expo-crypto", () => ({ ...jest.requireActual("expo-crypto"), randomUUID: () => "a-new-id" }));
 jest.mock("expo-web-browser", () => ({
   openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })),
   WebBrowserResultType: { DISMISS: "dismiss" },
@@ -1346,7 +1348,10 @@ describe("the event page", () => {
   });
 
   describe("Get tickets", () => {
-    beforeEach(() => checkoutDraft.clear());
+    beforeEach(() => {
+      checkoutDraft.clear();
+      saleChanged.clearAll();
+    });
 
     it("opens the app's own checkout with the chosen tickets (no browser), then reads the event again on the way back", async () => {
       await openEvent(publicEvent(1, { slug: "here-and-now", ticketTypes: [ticket({ id: "t1", name: "Early", priceCents: 2300 })] }));
@@ -1362,6 +1367,30 @@ describe("the event page", () => {
       await act(async () => mockFocus.current?.());
       expect(paths().filter((path) => path.startsWith("/events/slug/"))).toEqual(["/events/slug/here-and-now", "/events/slug/here-and-now"]);
       expect(screen.queryByLabelText("Loading event")).toBeNull();
+    });
+
+    it("back from a checkout refused as what's on sale had changed, reads past the shared copy and lowers the choice", async () => {
+      let remaining: number | undefined;
+      await openEvent(() => {
+        const early = ticket({ id: "t1", name: "Early", priceCents: 2300 });
+        return publicEvent(1, { slug: "here-and-now", ticketTypes: [remaining === undefined ? early : { ...early, remaining }] });
+      });
+      const panel = await buyPanel();
+      await fireEvent.press(panel.getByRole("button", { name: /^Add one Early/ }));
+      await fireEvent.press(panel.getByRole("button", { name: /^Add one Early/ }));
+      expect(panel.getByRole("button", { name: "Checkout · A$74.64" })).toBeTruthy();
+
+      saleChanged.mark("here-and-now");
+      remaining = 1;
+      await act(async () => mockFocus.current?.());
+      await act(async () => undefined);
+      expect(paths().filter((path) => path.startsWith("/events/slug/"))[1]).toMatch(/^\/events\/slug\/here-and-now\?fresh=a-new-id$/);
+      expect((await buyPanel()).getByRole("button", { name: "Checkout · A$24.88" })).toBeTruthy();
+
+      // A minute on, the shared copy is from after the change: read as usual again.
+      jest.setSystemTime(Date.now() + FRESH_FOR_MS);
+      await act(async () => mockFocus.current?.());
+      expect(paths().filter((path) => path.startsWith("/events/slug/"))[2]).toBe("/events/slug/here-and-now");
     });
 
     it("closes the Tickets sheet first, then opens the checkout once, and is ready again after it", async () => {

@@ -2326,6 +2326,12 @@ pay instead of being charged and refunded.
   page shows what can be booked now. A ticket type that isn't on sale any
   more leaves the order, which its row could no longer take out
   (`stillBookable`, `lib/ticket-limits.ts`).
+  The app's checkout shows the server's words with "Change tickets", and
+  Pay stays for another try. For a minute after a refusal, or after a
+  checkout that made an order closes (once its cancel has answered), the
+  event page and the seat picker read the event with `?fresh=`
+  (`mobile/src/fan/sale-changed.ts`); a choice that no longer fits is
+  lowered, and said.
 - **What buyers see.** Public `remaining` subtracts live holds, but is an
   exact number only when the UNSOLD stock is at most the usual threshold
   (`REMAINING_SHOWN_AT_MOST`, 10; a group ticket's `MAX_PEOPLE_PER_TYPE`

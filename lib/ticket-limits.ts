@@ -3,7 +3,7 @@
  * ticket selector and the seat page's general admission steppers (a mixed
  * event). The checkout API enforces the same numbers.
  */
-import { MAX_FREE_TICKETS_PER_ORDER } from "./checkout-window";
+import { CHECKOUT_HOLD_MINUTES, MAX_FREE_TICKETS_PER_ORDER } from "./checkout-window";
 import { admitsOf, groupsIn } from "./ticket-groups";
 import type { TicketType } from "./types";
 
@@ -52,6 +52,9 @@ export function ownLimit(ticket: TicketType): number {
  * (general admission holds, at most 20 minutes each). Any they don't buy come back.
  */
 export const TICKETS_IN_BASKETS_TEXT = "The rest are in other people's baskets. Try again in a few minutes.";
+
+/** `tickets_held` while the buyer's own last checkout couldn't be released: theirs, not "other people's". */
+export const TICKETS_STILL_HELD = `Your last checkout is still holding its tickets, and there aren’t enough others left. Try Checkout again in a moment; they’re released within ${CHECKOUT_HOLD_MINUTES} minutes anyway. You weren’t charged.`;
 
 export function ownLimitHint(ticket: TicketType): string {
   const group = admitsOf(ticket) > 1;

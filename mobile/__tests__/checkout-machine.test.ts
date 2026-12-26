@@ -249,11 +249,13 @@ describe("checkoutReducer", () => {
     expect(after.notice?.text).toBe("Too many tries. Wait a minute, then try again. You haven’t been charged.");
   });
 
+  const HELD = 'Only 1 of "Early" left right now (others are in people\'s baskets). Choose fewer, or try again in a few minutes.';
+
   it("tickets held in other people's checkouts offer Change tickets; Stripe busy keeps the open order (and Pay)", () => {
-    expect(run(START, { type: "failure", failure: { kind: "held" } })).toMatchObject({
+    expect(run(START, { type: "failure", failure: { kind: "held", message: HELD } })).toMatchObject({
       phase: "details",
       changeTickets: true,
-      notice: { kind: "held", text: "The rest are in other people’s baskets. Try again in a few minutes.", tone: "foreground" },
+      notice: { kind: "held", text: HELD, tone: "foreground" },
     });
     const busy = run(START, CREATED, START, { type: "failure", failure: { kind: "busy", retryAfterMs: 5_000 } });
     expect(busy).toMatchObject({
@@ -327,8 +329,11 @@ describe("classifyFailure", () => {
     expect(classifyFailure(api(503, { code: "payment_provider_unavailable" }), { hasOrder: true })).toEqual({ kind: "busy", retryAfterMs: null });
   });
 
-  it("409 tickets_held (general admission holds) is held, not sold out", () => {
-    expect(classifyFailure(api(409, { code: "tickets_held", error: "The rest are in people's baskets." }), { hasOrder: false })).toEqual({ kind: "held" });
+  it.each([
+    ["tickets_held", "The rest are in people's baskets."],
+    ["ticket_locked", '"Second" opens after "First" sells out.'],
+  ])("409 %s is not sold out: the server's own words", (code, error) => {
+    expect(classifyFailure(api(409, { code, error }), { hasOrder: false })).toEqual({ kind: "held", message: error });
   });
 
   it("refused tickets are stock (joined), a refused name is the field's, a refused email is said", () => {

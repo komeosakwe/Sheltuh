@@ -207,10 +207,11 @@ export {
   ownLimitHint,
   remainingUnits,
   stepperLimit,
+  TICKETS_STILL_HELD,
   type Quantities,
   type StepperLimit,
 } from "@/lib/ticket-limits";
-export { CHECKOUT_PAY_MINUTES, MAX_FREE_TICKETS_PER_ORDER } from "@/lib/checkout-window";
+export { CHECKOUT_HOLD_MINUTES, CHECKOUT_PAY_MINUTES, MAX_FREE_TICKETS_PER_ORDER } from "@/lib/checkout-window";
 export {
   clockOffsetMs,
   COUNTDOWN_TIME_UP_ANNOUNCEMENT,

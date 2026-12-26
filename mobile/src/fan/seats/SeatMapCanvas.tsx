@@ -102,16 +102,16 @@ export function SeatMapCanvas({ model, unavailable, selected, onSeat, reducedMot
   };
 
   // The whole map fitted on first layout and for a new map; a new canvas size keeps the view within range.
-  const fittedFor = useRef<SeatModel | null>(null);
+  const fittedFor = useRef<SeatModel["template"] | null>(null);
   useEffect(() => {
     if (!canvas) return;
-    if (fittedFor.current !== model) {
-      fittedFor.current = model;
+    if (fittedFor.current !== model.template) {
+      fittedFor.current = model.template;
       setView(fitView(mapBounds(map), canvas));
       return;
     }
     setView((previous) => (previous ? clampView(previous, map, canvas) : fitView(mapBounds(map), canvas)));
-  }, [canvas, map, model]);
+  }, [canvas, map, model.template]);
 
   // A new settled view is drawn with the transform back at identity (in the same commit, so nothing jumps).
   useLayoutEffect(() => {

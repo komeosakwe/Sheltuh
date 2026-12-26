@@ -13,12 +13,13 @@ import { applePayEnv, applePayMerchantId, stripeEnv, stripePublishableKey } from
 import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { FAN_SIGN_IN, useMember } from "~/fan/member/MemberProvider";
 import { CONFIRM_EMAIL_TO_BUY } from "~/fan/member/member-words";
+import { saleChanged } from "~/fan/sale-changed";
 import { deviceTicketsCache } from "~/fan/tickets/device";
 import { ADDED, addYourselfFailure } from "~/fan/people/AddYourself";
 import { itemKey, orderView } from "~/fan/tickets/ticket-view";
 import { chooseTicket } from "~/fan/tickets/tickets-store";
 import { seatCheckout, seatReturnFromCancel, seatReturnFromError, seatReturnFromOutcome, type SeatCheckoutReturn } from "~/fan/seats/handoff";
-import { buyerNameError, publicEventUrl, type CancelOrderResult, type CheckoutResult, type CustomerOrder, type MyTicketOrderItem } from "~/shared";
+import { buyerNameError, publicEventUrl, TICKETS_STILL_HELD, type CancelOrderResult, type CheckoutResult, type CustomerOrder, type MyTicketOrderItem } from "~/shared";
 import { announceQueued, focusOn } from "~/ui/announce";
 import { siteUrl } from "~/ui/legal";
 import {
@@ -280,10 +281,12 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   const forgetPending = useCallback((orderId: string) => void devicePendingPayments().remove(orderId).catch(() => undefined), []);
 
   const leave = useCallback(() => {
+    // An order was made: what it held is free again (once its cancel has answered), or it's bought.
+    if (latest.current.orderId !== null) saleChanged.mark(draft.event.slug, checkoutReleases.settled(eventId));
     checkoutDraft.clear();
     if (router.canGoBack()) router.back();
     else router.replace("/");
-  }, [router]);
+  }, [router, draft.event.slug, eventId]);
 
   const ensureStripe = useCallback(async (): Promise<StripeModule | null> => {
     stripe.current ??= await loadStripeModule();
@@ -411,7 +414,12 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         dispatch({ type: "promo_removed", figures: draftFigures({ ...draft, promo: undefined }) });
         return;
       }
-      const classified = classifyFailure(err, { hasOrder: latest.current.orderId !== null });
+      const refusal = classifyFailure(err, { hasOrder: latest.current.orderId !== null });
+      // What's on sale has changed: the event is read again, past any shared copy, as the buyer goes back to it.
+      if (refusal.kind === "held") saleChanged.mark(draft.event.slug);
+      // The buyer's own last checkout still has them, not "other people's" (the web's words).
+      const ownHold = refusal.kind === "held" && checkoutErrorCode(err) === "tickets_held" && checkoutReleases.stillHeld(eventId);
+      const classified: Failure = ownHold ? { kind: "held", message: TICKETS_STILL_HELD } : refusal;
       // Still busy after the screen's own tries: said, and left to the buyer's next press.
       const failure: Failure =
         classified.kind === "busy" && autoPays.current >= BUSY_RETRY.autoPays ? { kind: "error", message: PAYMENT_STILL_BUSY } : classified;

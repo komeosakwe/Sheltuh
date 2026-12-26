@@ -1,8 +1,10 @@
+import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiClient } from "~/api/client";
 import { getEventBySlug, isEventSlug, NotFoundError } from "~/api/events";
 import type { SheltuhEvent } from "~/shared";
 import { eventCache } from "./event-cache";
+import { saleChanged } from "./sale-changed";
 import { isAbort, loadErrorMessage, NO_API_MESSAGE } from "./load-errors";
 
 export type EventState =
@@ -53,12 +55,20 @@ export function useEvent(api: ApiClient | null, slug: string): EventLoad {
   useEffect(() => {
     if (!api || !isEventSlug(slug)) return;
     const cached = eventCache.get(slug);
-    if (attempt === 0 && cached && !eventCache.isStale(cached)) return;
+    // What's on sale has just changed (sale-changed.ts): read past every shared copy, once any checkout has let go.
+    const changed = saleChanged.recently(slug);
+    if (attempt === 0 && cached && !eventCache.isStale(cached) && !changed) return;
     const controller = new AbortController();
-    const startedAt = Date.now();
+    let startedAt = Date.now();
     // The first read behind a cached copy is quiet (spec §6.3): offline, the copy just stays, with no notice.
     const silent = attempt === 0 || silentRead.current;
-    getEventBySlug(api, slug, controller.signal).then(
+    const read = async () => {
+      if (!changed) return getEventBySlug(api, slug, controller.signal);
+      await saleChanged.settled(slug);
+      startedAt = Date.now();
+      return getEventBySlug(api, slug, controller.signal, randomUUID());
+    };
+    read().then(
       (event) => {
         if (controller.signal.aborted) return;
         eventCache.setDetail(event, startedAt);

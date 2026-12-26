@@ -1,4 +1,4 @@
-import type { PromoCodeLookup, Quantities } from "~/shared";
+import { CHECKOUT_HOLD_MINUTES, type PromoCodeLookup, type Quantities } from "~/shared";
 
 /**
  * Each event's ticket selection for the rest of the run of the app, in memory only (docs/design/app-fan-b4.md §5.2):
@@ -43,20 +43,30 @@ export const checkoutPromos = {
  * code, which could be the last of either: the same buyer's next code check or checkout waits for it to let go.
  */
 const releasing = new Map<string, Promise<void>>();
+/** When a cancel last failed, by event: its order still holds its tickets, until the hold lapses. */
+const unreleased = new Map<string, number>();
 /** The longest it's waited for: past that the server's own answer is the one to give. */
 export const RELEASE_WAIT_MS = 8_000;
 
 export const checkoutReleases = {
   /** `cancel`: the cancel under way. How it ends doesn't matter here. */
   add(eventId: string, cancel: Promise<unknown>): void {
+    unreleased.delete(eventId);
     const settled: Promise<void> = cancel.then(
       () => undefined,
-      () => undefined,
+      () => {
+        unreleased.set(eventId, Date.now());
+      },
     );
     releasing.set(eventId, settled);
     void settled.then(() => {
       if (releasing.get(eventId) === settled) releasing.delete(eventId);
     });
+  },
+  /** Whether the buyer's own last checkout still holds its tickets: its cancel failed, or hasn't answered yet. */
+  stillHeld(eventId: string): boolean {
+    const failedAt = unreleased.get(eventId);
+    return releasing.has(eventId) || (failedAt !== undefined && Date.now() - failedAt < CHECKOUT_HOLD_MINUTES * 60_000);
   },
   async settled(eventId: string): Promise<void> {
     const pending = releasing.get(eventId);

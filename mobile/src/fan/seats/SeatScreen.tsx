@@ -34,6 +34,7 @@ import {
   chosenSeats,
   dropTaken,
   EMPTY_SUMMARY,
+  clampGa,
   gaCap,
   holdCopy,
   keepSeatsOnNewMap,
@@ -140,6 +141,19 @@ export function SeatScreen({ api, event, now, onBack, onContinue, onOpenWeb }: P
     const result = keepSeatsOnNewMap(previous.byId, model, latest.current.selectedIds);
     setSelectedIds(result.selectedIds);
     if (result.message) show({ text: result.message, alert: false });
+  }, [model, show]);
+
+  // The event read again: general admission beside the seats that can't all be booked any more is lowered, and said.
+  const latestGa = useRef(gaQuantities);
+  useEffect(() => {
+    latestGa.current = gaQuantities;
+  });
+  useEffect(() => {
+    if (!model) return;
+    const result = clampGa(model, latest.current.selectedIds, latestGa.current);
+    if (!result.message) return;
+    setGaQuantities(result.quantities);
+    show({ text: result.message, alert: false });
   }, [model, show]);
 
   // Back from checkout: how it ended (handoff.ts). Taken seats leave; a changed map reloads; the rest is said. Read

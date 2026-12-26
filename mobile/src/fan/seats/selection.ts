@@ -1,4 +1,5 @@
 import {
+  CHECKOUT_HOLD_MINUTES,
   CHECKOUT_PAY_MINUTES,
   formatAud,
   formatSeatLine,
@@ -6,6 +7,7 @@ import {
   MAX_FREE_TICKETS_PER_ORDER,
   MAX_SEATS_PER_ORDER,
   ownLimit,
+  opensWhenText,
   ownLimitHint,
   seatOrderSummary,
   sortSeats,
@@ -16,6 +18,7 @@ import {
   type SeatKind,
   type TicketType,
 } from "~/shared";
+import { loweredWords } from "../checkout/selection";
 import { TICKETS_IN_BASKETS, ticketsHeld } from "../tickets-held";
 import { isSeatUnavailable, tierPrice, type SeatModel } from "./model";
 
@@ -29,7 +32,7 @@ import { isSeatUnavailable, tierPrice, type SeatModel } from "./model";
  */
 
 /** How long a paid checkout's seats are held at most (the web's SEAT_HOLD.holdMinutes: the pay deadline plus 5). */
-export const SEAT_HOLD_MINUTES = CHECKOUT_PAY_MINUTES + 5;
+export const SEAT_HOLD_MINUTES = CHECKOUT_HOLD_MINUTES;
 
 export const LIMIT_MESSAGE = `That’s ${MAX_SEATS_PER_ORDER} seats, the most for one order. Remove one to choose another.`;
 export const FREE_CAP_MESSAGE = `Up to ${MAX_FREE_TICKETS_PER_ORDER} free tickets per booking.`;
@@ -182,12 +185,36 @@ export function gaCap(
   selectedIds: readonly string[],
   quantities: Quantities,
 ): { cap: number; reason: string } {
-  if (ticket.soldOut === true || ticket.opensAfter) return { cap: 0, reason: "Sold out." };
+  if (ticket.soldOut === true) return { cap: 0, reason: "Sold out." };
+  const opens = opensWhenText(ticket);
+  if (opens) return { cap: 0, reason: `${opens}.` };
   if (ticketsHeld(ticket)) return { cap: 0, reason: TICKETS_IN_BASKETS };
   const own = ownLimit(ticket);
   if (ticket.priceCents !== 0) return { cap: own, reason: ownLimitHint(ticket) };
   const room = MAX_FREE_TICKETS_PER_ORDER - (freeTicketsChosen(model, selectedIds, quantities) - (quantities[ticket.id] ?? 0));
   return room < own ? { cap: Math.max(room, 0), reason: FREE_CAP_MESSAGE } : { cap: own, reason: ownLimitHint(ticket) };
+}
+
+/**
+ * The general admission chosen, held to the event's limits when it's read again (a checkout refused as what's on sale
+ * had changed): each type within its cap, with the event page's words for each count that went down (useSelection).
+ */
+export function clampGa(
+  model: Pick<SeatModel, "byId" | "tierById" | "gaTiers">,
+  selectedIds: readonly string[],
+  quantities: Quantities,
+): { quantities: Quantities; message: string | null } {
+  const next: Quantities = {};
+  const lowered: string[] = [];
+  for (const ticket of model.gaTiers) {
+    const wanted = quantities[ticket.id] ?? 0;
+    if (wanted <= 0) continue;
+    const { cap, reason } = gaCap(model, ticket, selectedIds, next);
+    const count = Math.min(wanted, Math.max(cap, 0));
+    if (count > 0) next[ticket.id] = count;
+    if (count < wanted) lowered.push(loweredWords({ ticket, count, reason }));
+  }
+  return { quantities: next, message: lowered.length > 0 ? lowered.join(" ") : null };
 }
 
 /** A general admission stepper press: the new quantities (null when nothing changed) and what to say. */

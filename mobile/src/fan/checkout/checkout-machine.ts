@@ -14,7 +14,6 @@ import {
   PAYMENT_UNKNOWN_NOTICE,
   RATE_LIMITED_NOTICE,
   SIGN_IN_NOTICE,
-  TICKETS_HELD_NOTICE,
   failedNotice,
   paymentBackNotice,
   stockNotice,
@@ -116,8 +115,11 @@ export type Failure =
   | { kind: "card_payments_off" }
   | { kind: "unavailable" }
   | { kind: "stock"; message: string }
-  /** 409 `tickets_held`: enough are unsold, but the rest are in other people's checkouts (general admission holds). */
-  | { kind: "held" }
+  /**
+   * What's on sale isn't what the buyer chose from, in the server's words: 409 `tickets_held` (enough are unsold, but
+   * the rest are in other people's checkouts: general admission holds) or `ticket_locked` (it opens after another).
+   */
+  | { kind: "held"; message: string }
   /**
    * 503 `payment_provider_unavailable` on the order's payment read (or its cancel): Stripe's busy. Nothing changed;
    * the screen asks again after `retryAfterMs` (the server's Retry-After), and Pay stays.
@@ -383,7 +385,7 @@ function applyFailure(state: CheckoutState, failure: Failure): CheckoutState {
     case "stock":
       return { ...withNotice(state, { kind: "stock", text: stockNotice(failure.message), tone: "danger" }), changeTickets: true };
     case "held":
-      return { ...withNotice(state, { kind: "held", text: TICKETS_HELD_NOTICE, tone: "foreground" }), changeTickets: true };
+      return { ...withNotice(state, { kind: "held", text: failure.message, tone: "foreground" }), changeTickets: true };
     case "busy":
       return withNotice(state, { kind: "busy", text: PAYMENT_BUSY_NOTICE, tone: "foreground" });
     case "maybe_booked":
@@ -414,7 +416,8 @@ const BUYER_FIELDS = new Set(["buyerName", "buyerEmail", "paymentUi", "trackingC
  * `fieldErrors.paymentUi` is the server's switch for paying in the app (APP_PAYMENT_SHEET off): said, with the
  * website's checkout offered. Any other 503 without a code is card payments not configured; `payment_provider_unavailable` (Stripe
  * didn't answer) is worth another press, or with an order, `busy`: asked again after the server's Retry-After. A 409
- * `tickets_held` is general admission holds: try again in a few minutes, or change the tickets.
+ * `tickets_held` (general admission holds) or `ticket_locked` keeps the server's words, which say what to do: try again in
+ * a few minutes, or change the tickets.
  */
 export function classifyFailure(err: unknown, { hasOrder }: { hasOrder: boolean }): Failure {
   if (!(err instanceof ApiError)) {
@@ -442,7 +445,7 @@ export function classifyFailure(err: unknown, { hasOrder }: { hasOrder: boolean 
       return { kind: "card_payments_off" };
   }
   if (err.status === 409 && (code === "checkout_other_client" || code === "checkout_expired")) return { kind: "new_attempt" };
-  if (err.status === 409 && code === "tickets_held") return { kind: "held" };
+  if (err.status === 409 && (code === "tickets_held" || code === "ticket_locked")) return { kind: "held", message: err.message };
   if (fields.buyerName) return { kind: "name", message: fields.buyerName };
   const ticketMessages = Object.entries(fields)
     .filter(([field]) => !BUYER_FIELDS.has(field))

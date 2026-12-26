@@ -2,7 +2,7 @@ import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
 import type { EventExtraPhoto } from "@/lib/event-extra-photos";
 import type { EventSection, EventSectionInput } from "@/lib/event-sections";
-import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
+import { CHECKOUT_HOLD_MINUTES, CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import type { DoorScans } from "@/lib/door-scans";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import type { TicketingMode } from "@/lib/ticketing";
@@ -4109,7 +4109,7 @@ export { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
  * (seconds after it on the payment page, within the sweeper's 2 minutes
  * otherwise), so they only lapse by themselves if both of those failed.
  */
-export const SEAT_HOLD = { holdMinutes: CHECKOUT_PAY_MINUTES + 5, stripeMinutes: CHECKOUT_PAY_MINUTES } as const;
+export const SEAT_HOLD = { holdMinutes: CHECKOUT_HOLD_MINUTES, stripeMinutes: CHECKOUT_PAY_MINUTES } as const;
 
 /**
  * GET /api/events/{eventId}/seat-map[?v=version]. Public once the event is

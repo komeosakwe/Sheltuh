@@ -40,6 +40,7 @@ import {
   stepperLimit,
   stillBookable,
   takenOutText,
+  TICKETS_STILL_HELD,
   type Quantities,
 } from "@/lib/ticket-limits";
 import {
@@ -61,8 +62,6 @@ const NAME_FIELD_ID = "buyer-name";
 const TICKETS_RELEASED = "You left the payment page, so the tickets held for you have been released. You weren’t charged.";
 /** …the release couldn't be done yet: it's tried again at Checkout, and the hold lapses anyway. */
 const TICKETS_RELEASE_FAILED = `Couldn’t release the tickets from your last checkout. We’ll retry at Checkout, and they’re released within ${SEAT_HOLD.holdMinutes} minutes anyway. You weren’t charged.`;
-/** …it failed again at Checkout, and without them there weren't enough tickets left for the new one. */
-const TICKETS_STILL_HELD = `Your last checkout is still holding its tickets, and there aren’t enough others left. Try Checkout again in a moment; they’re released within ${SEAT_HOLD.holdMinutes} minutes anyway. You weren’t charged.`;
 /** The email was edited while this tab's last checkout was being released: nothing was sent. */
 const EMAIL_CHANGED_AT_CHECKOUT = "Your email changed while we were getting your checkout ready. Check it, then press Checkout again.";
 /**

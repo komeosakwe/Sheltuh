@@ -9,9 +9,10 @@ import { cancelCheckout, getCheckoutPayment, getMyTickets, getOrder, startChecko
 import { ApiError, SignInNotRenewedError, type ApiClient } from "~/api/client";
 import { AuthContext, type AuthState } from "~/auth/AuthProvider";
 import { applePayEnv, stripeEnv } from "~/config/env";
+import { saleChanged } from "~/fan/sale-changed";
 import { checkoutDraft, openNativeCheckout } from "~/fan/checkout/checkout-draft";
 import { CheckoutScreen, CONFIRM_POLL, SEAT_RELEASE_WAIT_MS } from "~/fan/checkout/CheckoutScreen";
-import { checkoutPromos, checkoutSelections } from "~/fan/checkout/checkout-store";
+import { checkoutPromos, checkoutReleases, checkoutSelections } from "~/fan/checkout/checkout-store";
 import { FREE_CHECK } from "~/fan/checkout/free-booking";
 import { createLostBookings } from "~/fan/checkout/lost-bookings";
 import { loadStripeModule, type CardFieldInput, type StripeModule } from "~/fan/checkout/stripe-module";
@@ -20,7 +21,7 @@ import { useStripeRedirects } from "~/fan/checkout/stripe-redirect";
 import { seatCheckout } from "~/fan/seats/handoff";
 import type { TicketsCache } from "~/fan/tickets/tickets-cache";
 import { chosenTicket, clearTicketsStore } from "~/fan/tickets/tickets-store";
-import { adaptPublicEvent, PROMO_TEXT, type CustomerOrder, type MyTicketOrderItem, type OrderPaymentLookup, type PromoCodeLookup, type SheltuhEvent } from "~/shared";
+import { adaptPublicEvent, PROMO_TEXT, TICKETS_STILL_HELD, type CustomerOrder, type MyTicketOrderItem, type OrderPaymentLookup, type PromoCodeLookup, type SheltuhEvent } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
@@ -264,6 +265,7 @@ beforeEach(() => {
   mockRouter.canGoBack.mockReturnValue(true);
   checkoutDraft.clear();
   checkoutSelections.clearAll();
+  saleChanged.clearAll();
   clearTicketsStore();
   stripe = fakeStripe();
   loadStripe.mockResolvedValue(stripe);
@@ -753,17 +755,57 @@ describe("the checkout screen", () => {
   });
 
   describe("general admission holds and a busy payment provider", () => {
-    it("tickets_held: the rest are in other people's baskets, and Change tickets", async () => {
-      start.mockRejectedValueOnce(
-        new ApiError(409, "The rest of the \"Early\" tickets are in other people's baskets right now.", undefined, { code: "tickets_held" }),
-      );
+    it.each([
+      ["tickets_held", "Only 1 of \"Early\" left right now (others are in people's baskets). Choose fewer, or try again in a few minutes."],
+      ["ticket_locked", "\"Early\" opens after \"First\" sells out."],
+    ])("%s: the server's words, the event is read again past the shared copy, and Change tickets or Pay again", async (code, message) => {
+      start.mockRejectedValueOnce(new ApiError(409, message, undefined, { code }));
       await openWith(EVENT, { t1: 2 });
       await show();
       await fillIn();
       await press("Pay A$49.76");
-      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("The rest are in other people’s baskets. Try again in a few minutes."));
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent(message));
+      expect(saleChanged.recently(EVENT.slug)).toBe(true);
+      expect(screen.getByRole("button", { name: "Pay A$49.76" })).toBeEnabled();
       await press("Change tickets");
       expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    });
+
+    it("tickets_held while the buyer's own last checkout couldn't be released: theirs, not other people's", async () => {
+      checkoutReleases.add(EVENT.id, Promise.reject(new Error("offline")));
+      start.mockRejectedValueOnce(new ApiError(409, "The rest are in other people's baskets.", undefined, { code: "tickets_held" }));
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent(TICKETS_STILL_HELD));
+      checkoutReleases.add(EVENT.id, Promise.resolve());
+      await checkoutReleases.settled(EVENT.id);
+      expect(checkoutReleases.stillHeld(EVENT.id)).toBe(false);
+    });
+
+    it("leaving an order that held tickets has the event read again, once they're let go", async () => {
+      stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+      let release: (value: unknown) => void = () => undefined;
+      cancel.mockReturnValueOnce(new Promise((resolve) => (release = resolve)) as never);
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-countdown")).toBeTruthy());
+      await press("Back");
+      expect(saleChanged.recently(EVENT.slug)).toBe(false);
+      await press("Leave");
+      expect(saleChanged.recently(EVENT.slug)).toBe(true);
+      const read = jest.fn();
+      const waiting = saleChanged.settled(EVENT.slug).then(read);
+      await act(async () => undefined);
+      expect(read).not.toHaveBeenCalled();
+      await act(async () => {
+        release({ status: "released", eventTitle: "Neon Static" });
+        await waiting;
+      });
+      expect(read).toHaveBeenCalledTimes(1);
     });
 
     it("Stripe busy on the payment read: says so, keeps Pay, and tries again by itself after Retry-After", async () => {

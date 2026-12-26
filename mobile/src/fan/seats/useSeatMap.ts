@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { ApiError, type ApiClient } from "~/api/client";
 import { getSeatAvailability, getSeatMap } from "~/api/seating";
 import type { SeatMapRecord, SheltuhEvent } from "~/shared";
 import { isAbort, loadErrorMessage, NO_API_MESSAGE } from "../load-errors";
-import { allUnavailable, buildSeatModel, readAvailability, type AvailabilityRead, type SeatModel } from "./model";
+import { allUnavailable, buildSeatModel, readAvailability, type AvailabilityRead, type SeatModel, withTicketTypes } from "./model";
 
 /**
  * Loading the seat map and keeping its availability live (docs/design/seating.md §5.2; the web's LiveSeatPage and its
@@ -122,7 +122,13 @@ export function useSeatMap(api: ApiClient | null, event: SheltuhEvent | null) {
   const setUnavailable = useCallback((unavailable: ReadonlySet<number>) => {
     setState((previous) => (previous.status === "ready" ? { ...previous, unavailable } : previous));
   }, []);
-  return { state, retry, reloadMap, setUnavailable };
+
+  // The event read again (back from a checkout): the same map, with its ticket types as they are now.
+  const loaded = state.status === "ready" ? state.model : null;
+  const ticketTypes = event?.ticketTypes;
+  const model = useMemo(() => (loaded && ticketTypes ? withTicketTypes(loaded, ticketTypes) : loaded), [loaded, ticketTypes]);
+  const shown = useMemo<SeatMapState>(() => (state.status === "ready" && model ? { ...state, model } : state), [state, model]);
+  return { state: shown, retry, reloadMap, setUnavailable };
 }
 
 /**

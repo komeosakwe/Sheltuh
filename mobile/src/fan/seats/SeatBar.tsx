@@ -1,7 +1,7 @@
 import type { Ref } from "react";
 import { Pressable, StyleSheet, View, type PressableInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { formatAud, formatAudExact, formatSeatLine, speakSeatLine, type FlatSeat, type OrderSummary, type Quantities, type TicketType } from "~/shared";
+import { formatAud, formatAudExact, formatSeatLine, opensWhenText, speakSeatLine, type FlatSeat, type OrderSummary, type Quantities, type TicketType } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space, strokeControl, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -171,7 +171,7 @@ export function SeatDetails({ seats, tierById, totals, emptyText, onRemove, gaTi
                 <View style={styles.grow}>
                   <AppText variant="itemTitle">{ticket.name}</AppText>
                   <AppText variant="metaS" tone="muted">
-                    {ticket.soldOut ? "Sold out" : ticketsHeld(ticket) ? TICKETS_IN_BASKETS : `${tierPrice(ticket)} · standing, no seat`}
+                    {ticket.soldOut ? "Sold out" : opensWhenText(ticket) ?? (ticketsHeld(ticket) ? TICKETS_IN_BASKETS : `${tierPrice(ticket)} · standing, no seat`)}
                   </AppText>
                 </View>
                 <QuantityStepper

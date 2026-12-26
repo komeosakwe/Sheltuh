@@ -77,11 +77,11 @@ function notFoundOn404(error: unknown): never {
   throw error;
 }
 
-/** One published event by its slug. */
-export async function getEventBySlug(api: ApiClient, slug: string, signal?: AbortSignal): Promise<SheltuhEvent> {
+/** One published event by its slug. `fresh` (a new id each time) reads it past the CDN's copy, as on the web. */
+export async function getEventBySlug(api: ApiClient, slug: string, signal?: AbortSignal, fresh?: string): Promise<SheltuhEvent> {
   if (!isEventSlug(slug)) throw new NotFoundError();
   try {
-    return adaptPublicEvent(await api.request<PublicEvent>(`/events/slug/${encodeURIComponent(slug)}`, { auth: false, signal }));
+    return adaptPublicEvent(await api.request<PublicEvent>(`/events/slug/${encodeURIComponent(slug)}${fresh ? `?fresh=${encodeURIComponent(fresh)}` : ""}`, { auth: false, signal }));
   } catch (error) {
     return notFoundOn404(error);
   }

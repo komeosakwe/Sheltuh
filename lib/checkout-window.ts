@@ -21,3 +21,6 @@ export const MAX_FREE_TICKETS_PER_ORDER = 4;
  * docs/architecture.md, "Checkout pay deadline".
  */
 export const CHECKOUT_PAY_MINUTES = 15;
+
+/** How long a checkout holds its seats and general admission tickets at most: the pay deadline and 5 minutes over. */
+export const CHECKOUT_HOLD_MINUTES = CHECKOUT_PAY_MINUTES + 5;
