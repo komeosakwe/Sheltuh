@@ -3,6 +3,7 @@ import EventArt from "@/components/EventArt";
 import SaveButton from "@/components/favourites/SaveButton";
 import { ButtonLink } from "@/components/ui/Button";
 import CardPrice from "@/components/ui/CardPrice";
+import EventGoing from "@/components/ui/EventGoing";
 import PlaceLines from "@/components/ui/PlaceLines";
 import { cardDateLabel, categoryLabel } from "@/lib/event-card";
 import { cardTitle, datesLabel } from "@/lib/event-group";
@@ -81,6 +82,7 @@ export default function SwipeScreen({
         </p>
         <PlaceLines event={event} className="text-base leading-6" />
         <CardPrice event={event} now={now} className="mt-1 text-base leading-6 text-paper" />
+        <EventGoing event={event} now={now} onPhoto className="mt-3" />
         <div className="mt-4 flex items-center gap-3">
           <ButtonLink href={`/events/${event.slug}`} variant="signal" size="lg" className="min-w-0 flex-1">
             {/* One inline run inside the button's flex box, so the hidden title keeps its space. */}

@@ -92,6 +92,8 @@ div[data-slide][data-surface=ink] relative isolate flex flex-col justify-end <as
   `event.venueName.trim()`, else `eventPlaceName(event)`. Replace `slideFacts` with this. The CTA keeps
   `cardCta`'s real label (Buy tickets, Free tickets, Choose seats, or Join waitlist as outline) and its
   `aria-label` "`{label}: {title}`".
+- **Who's going (owner, 26 Dec 2026):** the cards' going row under the date and venue, after the content above:
+  "N going" from three, else the filler squares and "Who’s going?".
 - **Buy tickets size:** M (48) below 1440 and L (56) from 1440: `ButtonLink size="md"` plus
   `min-[90rem]:min-h-14 min-[90rem]:px-8` (utilities beat `.btn` in the components layer).
 - **Controls:** dots **plus Pause/Play** (amendment, overruling "dots only"). Delete Prev/Next and `step()`.

@@ -27,13 +27,15 @@ const FACE_FILLS = ["bg-foreground", "bg-signal", "bg-muted"] as const;
  * Who's going off, or no count in a live list), the filler squares (GOING_FILLER) and "Who’s going?": never
  * "0 going". The squares are decorative; the count is read, and the row with no count is hidden from
  * screen readers (there's nothing to say). The demo's counts aren't labelled here: the page's demo banner
- * already says it's sample data.
+ * already says it's sample data. Where the words don't fit beside the squares (320px, large text) they go under them,
+ * never cut off.
  */
 export default function GoingRow({
   going,
   faces,
   source,
   filler = GOING_FILLER,
+  onPhoto = false,
   className = "",
 }: {
   going: CardGoing | null;
@@ -41,6 +43,8 @@ export default function GoingRow({
   /** The event's own photo and host, for the filler squares. */
   source: GoingFillerSource;
   filler?: GoingFiller;
+  /** Over a photo's shade: "Who’s going?" in the full text colour, not muted. */
+  onPhoto?: boolean;
   className?: string;
 }) {
   const shown = going ? faces.slice(0, GOING_TILES) : [];
@@ -50,7 +54,7 @@ export default function GoingRow({
       data-card-going={going ? "" : undefined}
       data-card-going-empty={going ? undefined : ""}
       aria-hidden={going ? undefined : "true"}
-      className={`flex min-w-0 items-center gap-2 text-sm leading-5 font-semibold ${className}`.trim()}
+      className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-5 font-semibold ${className}`.trim()}
     >
       <span aria-hidden="true" data-card-faces="" className="flex shrink-0">
         {shown.map((face, i) => (
@@ -70,9 +74,9 @@ export default function GoingRow({
         <GoingFillerTiles filler={filler} source={source} from={shown.length} size="card" ring={ring} />
       </span>
       {going ? (
-        <span className="min-w-0 truncate tabular-nums">{going.count} going</span>
+        <span className="min-w-0 truncate tabular-nums">{going.count.toLocaleString("en-AU")} going</span>
       ) : (
-        <span className="min-w-0 truncate font-medium text-muted">{GOING_EMPTY_LABEL}</span>
+        <span className={`min-w-0 truncate font-medium ${onPhoto ? "" : "text-muted"}`.trim()}>{GOING_EMPTY_LABEL}</span>
       )}
     </p>
   );

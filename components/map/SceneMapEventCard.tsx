@@ -4,6 +4,7 @@ import EventArt from "@/components/EventArt";
 import QuickBuyLink from "@/components/QuickBuyLink";
 import { buttonClass } from "@/components/ui/Button";
 import CardPrice from "@/components/ui/CardPrice";
+import EventGoing from "@/components/ui/EventGoing";
 import PlaceLines from "@/components/ui/PlaceLines";
 import { categoryLabel, startLabel } from "@/lib/event-card";
 import { datesLabel } from "@/lib/event-group";
@@ -28,7 +29,7 @@ interface SceneMapEventCardProps {
 /**
  * The selected event's summary on the map (§6.15): a white card with a black
  * border; photo first, then category, date, title, venue, the all-inclusive
- * price, then the orange "Buy tickets" and "View event".
+ * price, who's going, then the orange "Buy tickets" and "View event".
  *
  * The sheet takes focus (tabIndex -1) when Locate opens it on a phone, and
  * carries `data-map-sheet`, so globals.css keeps focused things on the page
@@ -44,6 +45,7 @@ export default function SceneMapEventCard({
   findSuburb,
   onShowList,
 }: SceneMapEventCardProps) {
+  const now = new Date();
   const start = startLabel(event);
   const pinned = resolveEventCoordinates(event, findSuburb);
   const locationNote = !pinned
@@ -86,7 +88,7 @@ export default function SceneMapEventCard({
           className={sheet ? "h-20 w-20 shrink-0 overflow-hidden rounded-control" : "aspect-[3/2] w-full"}
         />
         <div className={`min-w-0 ${sheet ? "flex-1 pr-1" : "px-4 pt-3"}`}>
-          <p className="eyebrow text-muted">{[categoryLabel(event), datesLabel(event, new Date())].filter(Boolean).join(" · ")}</p>
+          <p className="eyebrow text-muted">{[categoryLabel(event), datesLabel(event, now)].filter(Boolean).join(" · ")}</p>
           <p className="meta mt-1">
             <span className="whitespace-nowrap">{start.date},</span>{" "}
             <span className="whitespace-nowrap">{start.time}</span>
@@ -102,6 +104,7 @@ export default function SceneMapEventCard({
           </p>
           <PlaceLines event={event} className="text-sm leading-5 text-muted" />
           <CardPrice event={event} className="mt-1 text-sm leading-5" />
+          <EventGoing event={event} now={now} className="mt-2" />
           {locationNote && <p className="mt-1 text-xs leading-4 text-muted">{locationNote}</p>}
         </div>
         {sheet && dismiss}

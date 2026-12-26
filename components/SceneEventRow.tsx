@@ -1,6 +1,7 @@
 import Link from "next/link";
 import EventArt from "@/components/EventArt";
 import QuickBuyLink from "@/components/QuickBuyLink";
+import EventGoing from "@/components/ui/EventGoing";
 import PlaceLines from "@/components/ui/PlaceLines";
 import { categoryLabel, startLabel } from "@/lib/event-card";
 import { cardTitle, datesLabel } from "@/lib/event-group";
@@ -28,7 +29,7 @@ function rowPrice(event: SheltuhEvent): string {
  * A Nearby list row (the proposal's Nearby; the owner's 390 and 768 mocks): the photo, the date in
  * mono, the title (an event with several dates: the name they share; the row's one link, stretched over it, so hover, press and keyboard focus show
  * on the row; an h3), the venue and "Suburb, STATE" (a line each), "Category · 8.3 km", the
- * all-inclusive "From A$5" (on the right of that line below lg), then, from lg, the orange "Buy
+ * all-inclusive "From A$5" (on the right of that line below lg), who's going (EventGoing), then, from lg, the orange "Buy
  * tickets" (48px) and Locate top right (56px), selecting the event on the map. The phone and
  * tablet mocks leave both off: the row opens the event, and the Map view shows where it is.
  * Independent controls, never nested in the link. Selected: a muted fill, a black edge and the
@@ -39,7 +40,8 @@ function rowPrice(event: SheltuhEvent): string {
 export default function SceneEventRow({ event, selected, onLocate, hasLocation, distance, detailsHref }: SceneEventRowProps) {
   const start = startLabel(event);
   // One row for an event with several dates: the others are on its page.
-  const dates = datesLabel(event, new Date());
+  const now = new Date();
+  const dates = datesLabel(event, now);
   return (
     <div
       data-scene-row=""
@@ -105,6 +107,7 @@ export default function SceneEventRow({ event, selected, onLocate, hasLocation, 
             {rowPrice(event)}
           </p>
         </div>
+        <EventGoing event={event} now={now} className="mt-2" />
         <div className="relative z-10 hidden lg:block">
           <QuickBuyLink event={event} tall className="mt-4" />
         </div>

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type FocusEvent, typ
 import EventArt from "@/components/EventArt";
 import { useClipViewer } from "@/components/events/ClipViewer";
 import { ButtonLink } from "@/components/ui/Button";
+import EventGoing from "@/components/ui/EventGoing";
 import { useMotionOk } from "@/components/ui/useMotionOk";
 import { cardCta, categoryLabel, slideFacts } from "@/lib/event-card";
 import { cardTitle, datesLabel } from "@/lib/event-group";
@@ -401,6 +402,7 @@ function EventSlide({ event, now, priority }: { event: SheltuhEvent; now: Date; 
           <p data-slide-facts="" className="banner-meta text-foreground">
             {slideFacts(event, now)}
           </p>
+          <EventGoing event={event} now={now} onPhoto />
         </div>
         {cta && (
           // A sibling of the title's link, raised above its stretch. Named with the event (each slide has one), its
