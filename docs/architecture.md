@@ -6315,7 +6315,8 @@ filters) and Numbers. Every admin sees the same people.
   so removing that entry takes the contact back.
 - **Its API** (`/api/admin/sales`, admins only, `private, no-store`):
   `GET board` is everyone as a card, with what's been done summed up
-  (`SalesActivity`) but no history; `GET people/{id}` adds their log and moves;
+  (`SalesActivity`) but no history; `GET people/{id}` adds their log, moves and
+  `marks` (below);
   `PATCH people/{id}` takes `was`, what the changed fields showed on screen, and
   saves nothing if one has changed since (409, `code: "person_changed"`).
   Closing needs a reason, "not now" a later day, and "other" a note. A linked
@@ -6341,6 +6342,17 @@ filters) and Numbers. Every admin sees the same people.
 - **Without that migration** the page and its API answer 503. Emails with people
   in the tracker are still logged, and a venue found in Gmail is offered as a
   sponsor. Run the SQL before deploying the code.
+- **One inbox is one person**, however its address is written
+  (`private.email_key`): a unique index, `sales_people_inbox_key`. A second one
+  is refused (409), or skipped and counted in a pasted list, and Gmail doesn't
+  offer one either.
+- **Do not contact:** everyone who marks or unmarks someone is kept in
+  `private.sales_marks`, with when, and shown in their record (`marks`; `by` is
+  null when their own email asked). Only a caller whose screen showed the mark
+  can take it off: `was.doNotContact` must be `true`, or it's 409
+  `person_changed`. Nobody who may be contacted can have an address or phone
+  number that asked us to stop (below): `private.sales_people_stopped` checks
+  it in the transaction that saves, so it holds whatever else is being saved.
 - **Personal details:** names and work contact details of people we approach.
   Deleting a person (`private.delete_sales_person`) deletes their history and
   any offer of them from Gmail. Nothing is deleted by itself.
@@ -6350,16 +6362,19 @@ filters) and Numbers. Every admin sees the same people.
   `stopped`, and adding that address again is refused (409), or skipped and
   counted in a pasted list. So is their old address when it's changed or
   cleared, by a trigger (`sales_people_address_changed`), also when the same
-  change unticks do not contact. It's a hash of `private.email_key`, so one
-  Gmail address written with other dots or a `+tag` is the same person. It's
+  change unticks do not contact. The phone number of someone marked is
+  remembered the same way (its digits, with +61 as 0), when they're deleted or
+  it's changed, and refused for anyone else who may be contacted. An address is
+  a hash of `private.email_key`, so one
+  Gmail address written with other dots or a `+tag` is the same person. Both are
   keyed with a random key the migration made (`private.sales_hash_key`): it works
   with the Gmail link off and no setting changes it. Never delete that row, or
   everyone who asked us to stop is forgotten. If one of them asks us to write
   after all: `delete from private.sales_found where address_hash =
-  private.sales_address_hash('<their address>')`. Until that migration is
-  applied the tracker works as before with the Gmail link off
-  (`salesPrivacyMissing`), but someone marked do not contact can't be deleted
-  or have their address changed (409), as nothing would remember them.
+  private.sales_address_hash('<their address>')`, or
+  `private.sales_phone_hash('<their number>')`. `20261229000500` needs that
+  migration and stops, changing nothing, without it. With neither, someone marked
+  do not contact can't be deleted (409), as nothing would remember them.
 
 ### Sales tracker: Gmail
 

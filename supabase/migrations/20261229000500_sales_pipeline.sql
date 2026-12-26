@@ -10,16 +10,41 @@
 --     that was live before this.
 --   * log_sales_mail and sort_sales_reply know about "ask again" and steps, and
 --     put back someone closed whom an automatic reply had opened.
+--   * One inbox, however its address is written (private.email_key), is one
+--     person: a unique index. And nobody who may be contacted can have the
+--     address or phone number of someone who asked us to stop and was deleted,
+--     or gave us another: a trigger, checked in the transaction that saves.
+--   * A phone number is remembered as an address is: a keyed hash.
+--   * private.sales_marks: who marked someone do not contact, or unmarked
+--     them, and when.
+--
+-- Needs 20261229000400. Without it, or when two people share an inbox, it
+-- stops before changing anything and says what to do.
 --
 -- Access model as everywhere: RLS on, no policies, no grants to anon or
--- authenticated. Additive: the live code names its columns, so it carries on
--- unchanged. Every person and entry keeps its values; existing people belong
--- to whoever added them, and no past moves are made up. Runs with or without
--- 20261229000400. Reversible: put back the two functions from 20261229000300,
--- drop the trigger, its function, sales_moves and the added columns (what
--- they hold is lost), and the wider track checks once no venue is left.
+-- authenticated. Additive: the live code names its columns, so it carries on;
+-- adding a second person at one inbox fails there until the deploy. Every
+-- person and entry keeps its values; existing people belong to whoever added
+-- them, and no past moves or marks are made up. Reversible: put back
+-- log_sales_mail and sort_sales_reply from 20261229000300 and
+-- delete_sales_person from 20261229000400, drop the index, the triggers, the
+-- new functions, sales_moves, sales_marks and the added columns (what they
+-- hold is lost), and the wider track checks once no venue is left. Phone
+-- numbers remembered as stopped stay in sales_found, and do nothing there.
 
 set local lock_timeout = '5s';
+
+do $$
+begin
+  if to_regclass('private.sales_hash_key') is null or to_regprocedure('private.keep_sales_address(text, boolean)') is null then
+    raise exception 'Nothing was changed. Run 20261229000400_sales_mail_privacy.sql first, then this again.';
+  end if;
+  if exists (select 1 from private.sales_people where email <> '' group by private.email_key(email) having count(*) > 1) then
+    raise exception 'Nothing was changed. Some people in sales share one inbox, written differently. Delete one of each, or change its email, then run this again. To find them: %',
+      'select private.email_key(email) as inbox, array_agg(email order by created_at) as emails from private.sales_people where email <> '''' group by 1 having count(*) > 1;';
+  end if;
+end;
+$$;
 
 alter table private.sales_targets
   drop constraint sales_targets_track_check,
@@ -64,6 +89,8 @@ alter table private.sales_people
     (stage = 'closed' or (close_reason = '' and close_note = ''))
     and (close_reason = 'not_now') = (ask_again_on is not null)
     and (close_reason <> 'other' or close_note <> ''));
+-- One inbox, one person. sales_people_email_key stays for the code live before this, which names it.
+create unique index sales_people_inbox_key on private.sales_people (private.email_key(email)) where email <> '';
 -- For deleting an account or an organiser.
 create index sales_people_owner_idx on private.sales_people (owner_id) where owner_id is not null;
 create index sales_people_organiser_idx on private.sales_people (organiser_id) where organiser_id is not null;
@@ -93,6 +120,19 @@ create index sales_moves_person_idx on private.sales_moves (person_id, moved_at)
 create index sales_moves_moved_by_idx on private.sales_moves (moved_by) where moved_by is not null;
 alter table private.sales_moves enable row level security;
 revoke all on table private.sales_moves from public, anon, authenticated;
+
+create table private.sales_marks (
+  id uuid primary key default gen_random_uuid(),
+  person_id uuid not null references private.sales_people (id) on delete cascade,
+  do_not_contact boolean not null,
+  -- Null when their email said so, and once the admin's account is gone.
+  marked_by uuid references auth.users (id) on delete set null,
+  marked_at timestamptz not null default now()
+);
+create index sales_marks_person_idx on private.sales_marks (person_id, marked_at);
+create index sales_marks_marked_by_idx on private.sales_marks (marked_by) where marked_by is not null;
+alter table private.sales_marks enable row level security;
+revoke all on table private.sales_marks from public, anon, authenticated;
 
 create function private.sales_people_rules() returns trigger
 language plpgsql
@@ -128,6 +168,9 @@ begin
     insert into private.sales_moves (person_id, from_track, from_stage, from_step, track, stage, step, close_reason, close_note, moved_by, by_hand)
     values (new.id, old.track, old.stage, old.step, new.track, new.stage, new.step, new.close_reason, new.close_note, new.moved_by, new.moved_by is not null);
   end if;
+  if tg_op = 'UPDATE' and new.do_not_contact <> old.do_not_contact then
+    insert into private.sales_marks (person_id, do_not_contact, marked_by) values (new.id, new.do_not_contact, new.moved_by);
+  end if;
   -- Or Gmail's next move would be credited to them.
   new.moved_by := null;
   return new;
@@ -137,6 +180,97 @@ revoke all on function private.sales_people_rules() from public, anon, authentic
 
 create trigger sales_people_rules before insert or update on private.sales_people
   for each row execute function private.sales_people_rules();
+
+-- A phone number however it's written: its digits, +61 as 0. Null without any.
+create function private.sales_phone_key(p_phone text) returns text
+language sql immutable strict
+set search_path = ''
+as $$
+  select nullif(regexp_replace(regexp_replace(p_phone, '[^0-9]', '', 'g'), '^(0011|00)?610?([0-9]{9})$', '0\2'), '');
+$$;
+
+-- Beside the addresses' hashes in private.sales_found, and never one of them.
+create function private.sales_phone_hash(p_phone text) returns text
+language sql stable
+set search_path = ''
+as $$
+  select encode(sha256(k.key || convert_to('tel:' || private.sales_phone_key(p_phone), 'UTF8')), 'hex') from private.sales_hash_key k;
+$$;
+
+create function private.keep_stopped_phone(p_phone text) returns void
+language sql
+set search_path = ''
+as $$
+  insert into private.sales_found (address_hash, state, stopped)
+  select h.hash, 'done', true from (select private.sales_phone_hash(p_phone) as hash) h where h.hash is not null
+  on conflict (address_hash) do update set stopped = true;
+$$;
+
+-- As sales_people_address_changed (20261229000400), for the phone number of
+-- someone who asked us to stop.
+create function private.sales_people_phone_changed() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  perform private.keep_stopped_phone(old.phone);
+  return null;
+end;
+$$;
+create trigger sales_people_phone_changed after update of phone on private.sales_people
+  for each row when ((old.do_not_contact or new.do_not_contact) and private.sales_phone_key(old.phone) is distinct from private.sales_phone_key(new.phone))
+  execute function private.sales_people_phone_changed();
+
+-- As in 20261229000400, and keeps the phone number of someone who asked us to
+-- stop. An offer of them is locked first, as accepting one does.
+create or replace function private.delete_sales_person(p_person_id uuid) returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_person private.sales_people;
+begin
+  perform 1 from private.sales_found f join private.sales_people p on f.address_hash = private.sales_address_hash(p.email)
+   where p.id = p_person_id and p.email <> '' for update of f;
+  delete from private.sales_people where id = p_person_id returning * into v_person;
+  if not found then
+    return;
+  end if;
+  if v_person.email <> '' then
+    perform private.keep_sales_address(v_person.email, v_person.do_not_contact);
+  end if;
+  if v_person.do_not_contact then
+    perform private.keep_stopped_phone(v_person.phone);
+  end if;
+end;
+$$;
+
+-- Someone who may be contacted has a new address or number, or may be from
+-- now: not one that asked us to stop. After the unique index has waited for
+-- anyone else at that inbox, so what they left behind is seen.
+create function private.sales_people_stopped() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_all boolean := tg_op = 'INSERT' or old.do_not_contact;
+begin
+  if new.email <> '' and (v_all or new.email <> old.email)
+     and exists (select 1 from private.sales_found f where f.stopped and f.address_hash = private.sales_address_hash(new.email)) then
+    raise exception 'That address asked us to stop' using errcode = 'check_violation', constraint = 'sales_people_stopped_email';
+  end if;
+  if new.phone <> '' and (v_all or new.phone <> old.phone)
+     and exists (select 1 from private.sales_found f where f.stopped and f.address_hash = private.sales_phone_hash(new.phone)) then
+    raise exception 'That phone number asked us to stop' using errcode = 'check_violation', constraint = 'sales_people_stopped_phone';
+  end if;
+  return null;
+end;
+$$;
+create trigger sales_people_stopped after insert or update of email, phone, do_not_contact on private.sales_people
+  for each row when (not new.do_not_contact) execute function private.sales_people_stopped();
+
+revoke all on function private.sales_phone_key(text), private.sales_phone_hash(text), private.keep_stopped_phone(text),
+  private.sales_people_phone_changed(), private.delete_sales_person(uuid), private.sales_people_stopped() from public, anon, authenticated;
 
 -- As in 20261229000300, and:
 --   * our email to someone closed as "not now" opens them again on or after

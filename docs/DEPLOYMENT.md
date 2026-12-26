@@ -1909,18 +1909,20 @@ from an email.
 
 Run `20261229000500_sales_pipeline.sql` **before** deploying the code that uses
 it, after `20261229000400_sales_mail_privacy.sql`: without it the sales page and
-its API answer 503. The code live before it carries on unchanged once it's run,
-and everyone in the tracker keeps their details and history
-(docs/architecture.md, "Sales tracker"). Once anyone is under venues, don't roll
+its API answer 503. If the other hasn't been run, or two people in the tracker
+share one inbox written two ways, it changes nothing and says what to do first,
+with a query that finds them. The code live before it carries on once it's run
+(adding a second person at one inbox just fails until the deploy), and everyone
+in the tracker keeps their details and history (docs/architecture.md, "Sales
+tracker"). Once anyone is under venues, don't roll
 back to a build from before venues: its sales page can't show them.
 
 ## Sales tracker's Gmail link
 
 Optional (docs/architecture.md, "Sales tracker: Gmail"). Run
 `20261229000300_sales_mail.sql` and `20261229000400_sales_mail_privacy.sql`
-before the code that needs them is deployed. Without the second the tracker
-still works, but the link stays off and someone who asked us to stop can't be
-deleted or have their email changed.
+before the code that needs them is deployed. Without the second the
+link stays off, and the sales pipeline's migration above can't be run.
 
 1. Google Cloud, signed in to the team's Google Workspace: a project of its
    own, with the **Gmail API** enabled.

@@ -10,7 +10,7 @@ import type { Handler } from "../route";
 import { withSalesPipeline } from "../sales-pipeline";
 import { SalesMailError, type SalesMail } from "../sales-mail";
 import { ownDomain, runSalesMail, SORTING_DOWN, STALE_MAILBOX, type SalesMailRun } from "../sales-sync";
-import { salesPrivacyMissing } from "../sales-privacy";
+import { salesPrivacyMissing, STOPPED, stoppedField } from "../sales-privacy";
 import { fail } from "../validation";
 
 /**
@@ -44,7 +44,7 @@ async function readStatus(deps: Pick<Deps, "salesClaude"> & { db: Db }): Promise
     ),
     deps.db.query<SalesMailStatus["found"][number]>(
       `select f.address_hash as id, f.email, f.name, f.org, f.track, f.summary from private.sales_found f
-        where f.state = 'offered' and not exists (select 1 from private.sales_people p where p.email = f.email)
+        where f.state = 'offered' and not exists (select 1 from private.sales_people p where p.email <> '' and private.email_key(p.email) = private.email_key(f.email))
         order by f.created_at desc, f.address_hash limit 100`,
     ),
   ]);
@@ -136,7 +136,7 @@ export const adminDisconnectSalesMailbox: Handler<{ mailboxId: string }> = async
   return okPrivate({ revoked });
 };
 
-/** POST /api/admin/sales/found/[foundId] {track} adds them to the tracker; {track: null} says they aren't sales. Either way they aren't offered again. Someone added has their emails read after the response. */
+/** POST /api/admin/sales/found/[foundId] {track} adds them to the tracker; {track: null} says they aren't sales. Either way they aren't offered again. 409 if they've since asked us to stop and been deleted. Someone added has their emails read after the response. */
 export const adminAnswerSalesFound: Handler<{ foundId: string }> = withSalesPipeline(async (req, { foundId }, deps) => {
   const { db, verifyAccessToken } = deps;
   const admin = await requireAdmin(req, verifyAccessToken);
@@ -150,14 +150,16 @@ export const adminAnswerSalesFound: Handler<{ foundId: string }> = withSalesPipe
      ), added as (
        insert into private.sales_people (name, org, email, track, email_source, created_by)
        select f.name, f.org, f.email, $2, 'We were already emailing them', $3 from f where $2::text is not null
-       on conflict (email) where email <> '' do nothing
+       on conflict do nothing
      ), closed as (
        update private.sales_found s set state = 'done', email = '', name = '', org = '', track = null, summary = '', mailbox_id = null from f where s.address_hash = f.address_hash
        returning 1
      )
      select count(*)::int as done from closed`,
     [foundId, track, admin.userId],
-  );
+  ).catch((err: unknown) => {
+    throw stoppedField(err) ? new HttpError(409, STOPPED) : err;
+  });
   if (!row?.done) throw new HttpError(404, "That one’s already done.");
   if (track) {
     deps.defer(async () => {

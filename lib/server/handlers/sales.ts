@@ -23,7 +23,7 @@ import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
 import { withSalesPipeline } from "../sales-pipeline";
-import { salesPrivacyMissing, stoppedAreRemembered } from "../sales-privacy";
+import { salesPrivacyMissing, STOPPED, stoppedField } from "../sales-privacy";
 import { fail } from "../validation";
 import { isSalesAdmin, LOG_COLUMNS, PERSON_COLUMNS, salesCard, salesCards, salesTargets, toIso } from "./sales-board";
 import { salesMailStatus } from "./sales-mail";
@@ -34,8 +34,7 @@ import { salesMailStatus } from "./sales-mail";
  * `private, no-store`; people's details are never logged.
  */
 const EMAIL_TAKEN = "Someone with this email is already in sales.";
-const STOPPED = "They asked us not to contact them, so they can’t be added.";
-const CANT_REMEMBER = "Someone who asked us to stop can’t be deleted, or their email changed, until the database is updated.";
+const CANT_REMEMBER = "Someone who asked us to stop can’t be deleted until the database is updated.";
 
 const CHANGED = "Someone else changed this person. Look again before you save.";
 const DO_NOT_CONTACT = "They asked us not to contact them.";
@@ -176,22 +175,15 @@ function parseWas(value: unknown): Partial<SalesPersonInput> {
   return Object.fromEntries(Object.entries(was).map(([field, parsed]) => [field, typeof parsed === "string" ? sent[field] : parsed]));
 }
 
-/** Which of these addresses belong to someone who asked us to stop and was then deleted. None before the migration: nobody was remembered. */
+/** Which of these addresses belong to someone who asked us to stop and was then deleted. */
 async function stoppedAmong(db: Db, emails: (string | undefined)[]): Promise<ReadonlySet<string>> {
-  const given = emails.filter(Boolean);
-  if (given.length === 0) return new Set();
-  try {
-    const rows = await db.query<{ email: string }>(
-      `select e.email from unnest($1::text[]) as e(email)
-         join private.sales_found f on f.address_hash = private.sales_address_hash(e.email)
-        where f.stopped`,
-      [given],
-    );
-    return new Set(rows.map((row) => row.email));
-  } catch (err) {
-    if (await salesPrivacyMissing(db, err)) return new Set();
-    throw err;
-  }
+  const rows = await db.query<{ email: string }>(
+    `select e.email from unnest($1::text[]) as e(email)
+       join private.sales_found f on f.address_hash = private.sales_address_hash(e.email)
+      where f.stopped`,
+    [emails.filter(Boolean)],
+  );
+  return new Set(rows.map((row) => row.email));
 }
 
 /**
@@ -219,8 +211,8 @@ export const adminGetSales: Handler = withSalesPipeline(async (req, _params, dep
 
 /**
  * POST /api/admin/sales/people {people: [...]} — adds 1 to 300 people, all or
- * none. Anyone whose email is already there is left as they are and counted in
- * `skipped`. 400 with the first problem, naming its line. Someone who asked us
+ * none. Anyone whose email is already there, however it's written, is left as
+ * they are and counted in `skipped`. 400 with the first problem, naming its line. Someone who asked us
  * to stop and was then deleted isn't added: 409 on their own, left out of a
  * list and counted in `stopped`. They belong to whoever adds them.
  */
@@ -244,20 +236,31 @@ export const adminAddSalesPeople: Handler = withSalesPipeline(async (req, _param
     if (!person.name && !person.org && !person.email) fail({ people: `${at}Enter a name, business or email.` });
     return person;
   });
-  const stopped = await stoppedAmong(db, rows.map((row) => row.email));
-  const allowed = rows.filter((row) => !row.email || !stopped.has(row.email));
-  if (rows.length === 1 && allowed.length === 0) throw new HttpError(409, STOPPED, { email: STOPPED });
-  const added = await db.query<{ id: string }>(
-    `insert into private.sales_people (name, org, email, link, track, email_source, notes, source, created_by)
-     select coalesce(p.name, ''), coalesce(p.org, ''), coalesce(p.email, ''), coalesce(p.link, ''), p.track,
-            coalesce(p."emailSource", ''), coalesce(p.notes, ''), coalesce(p.source, ''), $2
-       from jsonb_to_recordset($1::text::jsonb) as p(name text, org text, email text, link text, track text, "emailSource" text, notes text, source text)
-     on conflict (email) where email <> '' do nothing
-     returning id`,
-    [JSON.stringify(allowed), admin.userId],
-  );
+  const add = async (again: boolean): Promise<{ allowed: number; added: { id: string }[] }> => {
+    const stopped = await stoppedAmong(db, rows.map((row) => row.email));
+    const allowed = rows.filter((row) => !row.email || !stopped.has(row.email));
+    if (rows.length === 1 && allowed.length === 0) throw new HttpError(409, STOPPED, { email: STOPPED });
+    try {
+      const added = await db.query<{ id: string }>(
+        `insert into private.sales_people (name, org, email, link, track, email_source, notes, source, created_by)
+         select coalesce(p.name, ''), coalesce(p.org, ''), coalesce(p.email, ''), coalesce(p.link, ''), p.track,
+                coalesce(p."emailSource", ''), coalesce(p.notes, ''), coalesce(p.source, ''), $2
+           from jsonb_to_recordset($1::text::jsonb) as p(name text, org text, email text, link text, track text, "emailSource" text, notes text, source text)
+         on conflict do nothing
+         returning id`,
+        [JSON.stringify(allowed), admin.userId],
+      );
+      return { allowed: allowed.length, added };
+    } catch (err) {
+      if (!stoppedField(err)) throw err;
+      // One of them was deleted since they were looked up: they're found now.
+      if (again) return add(false);
+      throw new HttpError(409, STOPPED);
+    }
+  };
+  const { allowed, added } = await add(true);
   const people = await salesCards(db, added.map((row) => row.id));
-  return createdPrivate({ people, skipped: allowed.length - added.length, stopped: rows.length - allowed.length });
+  return createdPrivate({ people, skipped: allowed - added.length, stopped: rows.length - allowed });
 });
 
 /**
@@ -291,12 +294,13 @@ function completeChanges(before: SalesCard, given: Partial<SalesPersonInput>): P
  * PATCH /api/admin/sales/people/[personId] {...fields, was?} — changes only the
  * fields sent. `was` is what they showed on the caller's screen: if any has
  * changed since, nothing is saved (409, code `person_changed`), unless it
- * already says what was asked for. 404; 409 when another person has the email,
- * or when it's one that asked us to stop and they'd no longer be marked so. The
- * old email of someone marked do not contact, before or by this change, is
- * remembered as stopped by the database (a trigger, in the same transaction);
- * before that migration it can't be changed: 409. An owner must be an admin and
- * a linked organiser approved.
+ * already says what was asked for. Someone marked do not contact is only
+ * unmarked by a caller whose screen showed the mark (`was.doNotContact`): the
+ * same 409. 404; 409 when another person has that inbox, or when the email or
+ * phone is one that asked us to stop and they'd no longer be marked so. The old
+ * email and phone of someone marked, before or by this change, are remembered
+ * as stopped. The database sees to all of these as it saves. An owner must be
+ * an admin and a linked organiser approved.
  */
 export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
   const admin = await requireAdmin(req, verifyAccessToken);
@@ -312,12 +316,8 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
     throw changed();
   }
   const changes = completeChanges(before, given);
-  const email = changes.email ?? before.email;
-  if ((before.doNotContact || changes.doNotContact) && before.email && email !== before.email && !(await stoppedAreRemembered(db))) throw new HttpError(409, CANT_REMEMBER);
-  const mayContact = !(changes.doNotContact ?? before.doNotContact);
-  if (mayContact && (email !== before.email || before.doNotContact) && (await stoppedAmong(db, [email])).size > 0) {
-    throw new HttpError(409, DO_NOT_CONTACT, { email: DO_NOT_CONTACT });
-  }
+  const unmarksUnseen = changes.doNotContact === false && was.doNotContact === undefined;
+  if (unmarksUnseen && before.doNotContact) throw changed();
   if (changes.ownerId && changes.ownerId !== before.ownerId && !(await isSalesAdmin(db, changes.ownerId))) fail({ ownerId: ID_FIELDS.ownerId });
   if (changes.organiserId && changes.organiserId !== before.organiserId) {
     const approved = await db.query(`select 1 from public.organisers where id = $1 and status = 'approved'`, [changes.organiserId]);
@@ -334,6 +334,7 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
           set ${fields.map((field, i) => `${COLUMNS[field][0]} = ${param(field, i + 3)}`).join(", ")}, moved_by = $2::uuid
               ${timed.length > 0 ? `, updated_at = case when ${timed.join(" or ")} then now() else updated_at end` : ""}
         where id = $1 ${seen.map((field, i) => `and ${COLUMNS[field][0]} is not distinct from ${param(field, fields.length + i + 3)}`).join(" ")}
+              ${unmarksUnseen ? "and not do_not_contact" : ""}
        returning id`,
       [before.id, admin.userId, ...fields.map((field) => asText(changes[field])), ...seen.map((field) => asText(was[field]))],
     );
@@ -343,6 +344,8 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
     return okPrivate(now);
   } catch (err) {
     if (pgErrorCode(err) === PG_UNIQUE_VIOLATION) throw new HttpError(409, EMAIL_TAKEN, { email: EMAIL_TAKEN });
+    const stopped = stoppedField(err);
+    if (stopped) throw new HttpError(409, DO_NOT_CONTACT, { [stopped]: DO_NOT_CONTACT });
     if (pgErrorCode(err) === PG_CHECK_VIOLATION) {
       const broken = pgConstraint(err);
       if (broken === "sales_people_named") fail({ org: "Enter a name, business or email." });
@@ -356,8 +359,8 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
 /**
  * DELETE /api/admin/sales/people/[personId] — the person and everything logged
  * about them (private.delete_sales_person). Already gone is fine. Only a hash
- * of their address stays: enough not to offer them again, or let them be added
- * again if they asked us to stop. Before the migration nothing can be kept, so
+ * of their address stays, and of their phone if they asked us to stop: enough
+ * not to offer them again, or let either be used again if they asked. Before the migration nothing can be kept, so
  * someone who asked us to stop isn't deleted: 409.
  */
 export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {

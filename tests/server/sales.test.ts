@@ -162,7 +162,7 @@ describe("someone who asked us to stop, whose address is changed", () => {
   const STOPPED = "They asked us not to contact them, so they can’t be added.";
   const remove = (personId: string) => api.call(adminDeleteSalesPerson, { token: admin.token, method: "DELETE", params: { personId } });
 
-  it.each([{ email: "new@night.test" }, { email: "new@night.test", doNotContact: false }, { email: "", org: "Night Market" }])(
+  it.each([{ email: "new@night.test" }, { email: "new@night.test", doNotContact: false, was: { doNotContact: true } }, { email: "", org: "Night Market" }])(
     "is remembered by the old one (%o)",
     async (change) => {
       const person = await addOne();
@@ -192,7 +192,10 @@ describe("someone who asked us to stop, whose address is changed", () => {
     await update(person.id, { doNotContact: true });
     await update(person.id, { email: "typo@night.test" });
     expect((await update(person.id, { email: "hi@night.test" })).status).toBe(200);
-    expect((await update(person.id, { doNotContact: false })).status).toBe(409);
+    expect((await update(person.id, { doNotContact: false, was: { doNotContact: true } })).body).toMatchObject({
+      error: "They asked us not to contact them.",
+      fieldErrors: { email: "They asked us not to contact them." },
+    });
     expect((await update(person.id, { notes: "Rang them" })).status).toBe(200);
   });
 

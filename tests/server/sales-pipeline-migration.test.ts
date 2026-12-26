@@ -262,3 +262,20 @@ describe("Gmail's functions", () => {
     expect(await person("proposed")).toMatchObject({ stage: "talking", step: "proposal" });
   });
 });
+
+describe("two people who share an inbox", () => {
+  it("stop it before it changes anything, with how to find them; it runs once one is gone", async () => {
+    const testDb = await createTestDb({ without: MIGRATION });
+    const add = (email: string) => testDb.db.query(`insert into private.sales_people (track, email) values ('host', $1)`, [email]);
+    for (const email of ["sam.lee@gmail.com", "samlee+events@gmail.com", "sam.lee@night.test"]) await add(email);
+    const error = await testDb.applyMissing().then(() => "", (err: Error) => err.message);
+    expect(error).toMatch(/^Nothing was changed\. Some people in sales share one inbox/);
+    expect(error).not.toContain("gmail.com");
+    expect(await testDb.db.query(`select 1 from information_schema.columns where table_name = 'sales_people' and column_name = 'step'`)).toEqual([]);
+    const find = error.slice(error.indexOf("select "));
+    expect(await testDb.db.query(find)).toEqual([{ inbox: "samlee@gmail.com", emails: ["sam.lee@gmail.com", "samlee+events@gmail.com"] }]);
+    await testDb.db.query(`delete from private.sales_people where email = 'samlee+events@gmail.com'`);
+    await testDb.applyMissing();
+    await expect(add("s.amlee@googlemail.com")).rejects.toThrow(/sales_people_inbox_key/);
+  }, 120_000);
+});

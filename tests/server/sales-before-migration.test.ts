@@ -13,17 +13,21 @@ import { CRON_SECRET, TestApi } from "./helpers/api";
 import { signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-/** The sales tracker on a database that doesn't have 20261229000400_sales_mail_privacy.sql yet: it works as before, and nobody who asked us to stop is forgotten. */
+/**
+ * The sales tracker on a database with neither 20261229000400_sales_mail_privacy.sql
+ * nor 20261229000500_sales_pipeline.sql, which needs the first: the page is off,
+ * and nobody who asked us to stop is forgotten.
+ */
 
-const MIGRATION = "20261229000400_sales_mail_privacy.sql";
+const MIGRATIONS = ["20261229000400_sales_mail_privacy.sql", "20261229000500_sales_pipeline.sql"];
 
 let api: TestApi;
-let applyMissing: () => Promise<void>;
+let applyMissing: Awaited<ReturnType<typeof createTestDb>>["applyMissing"];
 let admin: { token: string };
 
 beforeAll(async () => {
   for (const level of ["warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
-  const testDb = await createTestDb({ without: MIGRATION });
+  const testDb = await createTestDb({ without: MIGRATIONS });
   applyMissing = testDb.applyMissing;
   api = new TestApi(testDb.db);
   admin = await signUpAdmin(api);
@@ -36,32 +40,33 @@ const add = (...emails: string[]) =>
   api.call(adminAddSalesPeople, { token: admin.token, method: "POST", body: { people: emails.map((email) => ({ track: "host", email })) } });
 const update = (personId: string, body: object) => api.call(adminUpdateSalesPerson, { token: admin.token, method: "PATCH", params: { personId }, body });
 const remove = (personId: string) => api.call(adminDeleteSalesPerson, { token: admin.token, method: "DELETE", params: { personId } });
-const people = async () => (await api.call(adminGetSales, { token: admin.token })).body.people.map((p: { email: string }) => p.email).sort();
+const people = async () => (await api.db.query<{ email: string }>(`select email from private.sales_people order by email`)).map((p) => p.email);
+let stopped: string;
 
-describe("before the migration", () => {
-  let stopped: string;
-
-  it("people are added, changed, logged and deleted as before", async () => {
-    const added = await add("a@night.test", "b@night.test", "c@night.test");
-    expect([added.status, added.body.people.length, added.body.skipped, added.body.stopped]).toEqual([201, 3, 0, 0]);
-    const [a, b, c] = added.body.people;
-    expect((await update(a.id, { email: "new@night.test" })).body.email).toBe("new@night.test");
-    expect((await api.call(adminLogSales, { token: admin.token, method: "POST", params: { personId: a.id }, body: { kind: "email" } })).status).toBe(201);
+describe("before the migrations", () => {
+  it("adding, changing and logging say the database has to be updated, and save nothing", async () => {
+    const [fine, asked] = await api.db.query<{ id: string }>(
+      `insert into private.sales_people (track, email, do_not_contact) values ('host', 'b@night.test', false), ('host', 'c@night.test', true) returning id`,
+    );
+    stopped = asked.id;
+    const calls = [
+      await add("a@night.test"),
+      await update(stopped, { email: "else@night.test" }),
+      await update(stopped, { doNotContact: false }),
+      await api.call(adminLogSales, { token: admin.token, method: "POST", params: { personId: fine.id }, body: { kind: "email" } }),
+      await api.call(adminGetSales, { token: admin.token }),
+    ];
+    expect(calls.map(({ status }) => status)).toEqual([503, 503, 503, 503, 503]);
+    expect(await people()).toEqual(["b@night.test", "c@night.test"]);
     await api.db.query(`insert into private.sales_found (address_hash, state, email, org, track) values (repeat('a', 64), 'offered', 'b@night.test', 'B', 'host')`);
-    expect((await remove(b.id)).status).toBe(204);
-    expect((await remove(b.id)).status).toBe(204);
+    expect((await remove(fine.id)).status).toBe(204);
+    expect((await remove(fine.id)).status).toBe(204);
     expect(await api.db.query(`select state, email, org from private.sales_found`)).toEqual([{ state: "done", email: "", org: "" }]);
-    expect(await people()).toEqual(["c@night.test", "new@night.test"]);
-    stopped = c.id;
   });
 
   it("someone who asked us to stop isn't deleted, as that couldn't be remembered", async () => {
-    await update(stopped, { doNotContact: true });
     expect((await remove(stopped)).status).toBe(409);
-    // Nor is their address changed: the old one couldn't be either.
-    expect((await update(stopped, { email: "else@night.test", doNotContact: false })).status).toBe(409);
-    expect((await update(stopped, { email: "c@night.test", notes: "Rang them" })).status).toBe(200);
-    expect(await people()).toContain("c@night.test");
+    expect(await people()).toEqual(["c@night.test"]);
   });
 
   it("the Gmail link counts as off", async () => {
@@ -69,7 +74,6 @@ describe("before the migration", () => {
     const google = vi.fn();
     api.salesMail = createSalesMail(env, google);
     await api.db.query(`insert into private.sales_mailboxes (email, refresh_token_encrypted) values ('us@sheltuh.test', 'x')`);
-    expect((await api.call(adminGetSales, { token: admin.token })).body.mail).toBeUndefined();
     const run = await api.call(runSalesMailCron, { headers: { authorization: `Bearer ${CRON_SECRET}` } });
     expect([run.status, run.body.mailboxes]).toEqual([200, 0]);
     expect(google).not.toHaveBeenCalled();
@@ -82,7 +86,12 @@ describe("before the migration", () => {
     await api.db.query(`alter table private.sales_people_away rename to sales_people`);
   });
 
-  it("once it's applied, they can be deleted and are remembered", async () => {
+  it("the pipeline's stops without the other, changing nothing", async () => {
+    await expect(applyMissing([MIGRATIONS[1]])).rejects.toThrow(/Nothing was changed\. Run 20261229000400_sales_mail_privacy\.sql first/);
+    expect(await api.db.query(`select 1 from information_schema.columns where table_name = 'sales_people' and column_name = 'step'`)).toEqual([]);
+  });
+
+  it("once both are applied, they can be deleted and are remembered", async () => {
     await applyMissing();
     expect((await remove(stopped)).status).toBe(204);
     expect((await add("c@night.test")).status).toBe(409);

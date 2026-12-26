@@ -1,6 +1,9 @@
-import { PG_CHECK_VIOLATION, PG_UNDEFINED_COLUMN, PG_UNDEFINED_TABLE, pgErrorCode, type Db } from "./db";
+import { PG_CHECK_VIOLATION, PG_UNDEFINED_COLUMN, PG_UNDEFINED_FUNCTION, PG_UNDEFINED_TABLE, pgErrorCode, type Db } from "./db";
 import { HttpError } from "./http";
 import type { Handler } from "./route";
+
+/** The function is one of 20261229000400's, which the pipeline's migration needs. */
+const MISSING_CODES = [PG_UNDEFINED_TABLE, PG_UNDEFINED_COLUMN, PG_UNDEFINED_FUNCTION, PG_CHECK_VIOLATION];
 
 /**
  * True when the catalogue confirms 20261229000500_sales_pipeline.sql isn't
@@ -8,7 +11,7 @@ import type { Handler } from "./route";
  */
 export async function salesPipelineMissing(db: Db, err: unknown): Promise<boolean> {
   const code = pgErrorCode(err);
-  if (code !== PG_UNDEFINED_TABLE && code !== PG_UNDEFINED_COLUMN && code !== PG_CHECK_VIOLATION) return false;
+  if (!code || !MISSING_CODES.includes(code)) return false;
   try {
     const [row] = await db.query<{ missing: boolean }>(`select to_regclass('private.sales_moves') is null as missing`);
     return row?.missing === true;
@@ -19,8 +22,9 @@ export async function salesPipelineMissing(db: Db, err: unknown): Promise<boolea
 
 /**
  * A handler that reads or writes what that migration adds. Without it there's
- * no pipeline to fall back to: it says so (503), and nothing is saved. Reading
- * Gmail doesn't need it, and carries on.
+ * no pipeline to fall back to: it says so (503), and nothing is saved. The run
+ * that reads Gmail (./sales-sync.ts) carries on without it: it logs and sorts
+ * with the functions from before, and offers a venue as a sponsor.
  */
 export function withSalesPipeline<P extends Record<string, string>>(handler: Handler<P>): Handler<P> {
   return async (req, params, deps) => {
