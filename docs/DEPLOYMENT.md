@@ -1908,7 +1908,9 @@ from an email.
 ## Sales tracker's Gmail link
 
 Optional (docs/architecture.md, "Sales tracker: Gmail"). Run
-`20261229000300_sales_mail.sql` before the code that needs it is deployed.
+`20261229000300_sales_mail.sql` and `20261229000400_sales_mail_privacy.sql`
+before the code that needs them is deployed, link or no link: deleting and
+adding people in the tracker uses the second.
 
 1. Google Cloud, signed in to the team's Google Workspace: a project of its
    own, with the **Gmail API** enabled.
@@ -1921,4 +1923,12 @@ Optional (docs/architecture.md, "Sales tracker: Gmail"). Run
    `SALES_GOOGLE_CLIENT_SECRET`, `SALES_MAIL_KEY` (`openssl rand -base64 32`)
    and `SALES_CLAUDE_API_KEY` (Claude Console, with a monthly spend limit).
    Redeploy.
-5. `/admin/sales` → Connect Gmail.
+5. `/admin/sales` → Connect Gmail. Use a mailbox that people write from: the
+   site's own (`SMTP_USER`, `EMAIL_FROM`, support) are refused. If one of those
+   is only an alias of a person's mailbox, that mailbox can be linked and the
+   alias's mail is left alone. Don't link the one Supabase sends sign-in
+   emails from.
+
+To switch it off, press Disconnect for every mailbox first, then remove the
+settings: without them the site can't take back Google's permission, and
+someone has to remove it at myaccount.google.com/connections.
