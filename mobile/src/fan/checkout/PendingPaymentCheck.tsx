@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import { Alert, AppState } from "react-native";
+import { joinWhosGoing } from "~/api/going";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { deviceTicketsCache } from "~/fan/tickets/device";
@@ -36,7 +37,7 @@ const nothing = () => undefined;
  * A payment the app was closed on (killed behind the bank's app, say): once the account is signed in at launch, each
  * order still on the phone (pending-payments.ts) is looked up and its outcome said, in an alert over whatever's up.
  * One that couldn't be asked about, or is still going through, is asked about again when the app comes back to the
- * front. One still open is never cancelled without asking: the bank's approval may be on its way. Draws nothing.
+ * front. One that was paid with "Show me as going" on joins Who's Going, as the checkout would have. One still open is never cancelled without asking: the bank's approval may be on its way. Draws nothing.
  */
 export function PendingPaymentCheck() {
   const api = useApiClient();
@@ -123,6 +124,9 @@ export function PendingPaymentCheck() {
       say(payment, outcome);
       if (outcome.kind === "done") await cache.writeView(account, `order:${payment.orderId}`, orderView(outcome.order), since).catch(nothing);
       await forget(payment);
+      // Once, and only after it's forgotten, so it never comes back after they've taken it off. Refused or offline, the
+      // tickets are theirs all the same, and the event page still offers it.
+      if (outcome.kind === "done" && payment.showGoing) await joinWhosGoing(api, payment.eventId).catch(nothing);
     };
 
     const run = async () => {

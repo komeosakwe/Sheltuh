@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { HostInstance } from "react-native";
 import { ApiError, SignedOutError, type ApiClient } from "~/api/client";
 import { addYourselfToWhosGoing, getMyGoing, setMyGoing, type GoingVia, type MyGoing } from "~/api/going";
+import { ownGoing } from "~/api/own-going";
 import { hasEnded, type SheltuhEvent } from "~/shared";
 import { announceQueued } from "~/ui/announce";
 import { useMember } from "./member/MemberProvider";
@@ -49,8 +50,10 @@ export interface ImGoing {
   /** The last change failed: said once, and under the button. */
   error: string | null;
   press(opener?: RefObject<HostInstance | null>): void;
-  /** Goes up after each change the server took: the going count reads again. */
+  /** Goes up after each change the server took, and each refresh: the going count reads again. */
   changes: number;
+  /** Reads the account's going again (and so the count), quietly: back from checkout, it may have joined Who's Going. */
+  refresh(): void;
   /** Which going a press changes (the prompt's words depend on it); null until read. */
   via: GoingVia | null;
   /** A Sheltüh-ticketed event's Who's Going is blocked for this account (see MyGoing's `blocked`). */
@@ -74,7 +77,8 @@ export type GoingAsk = "going" | "say" | "ticket" | "profile";
  * on an event sold elsewhere (anyone can say they're going to one) and a tap opens the sign-in prompt, then says
  * going once they've signed in. On a Sheltüh-ticketed event a ticket holder with a profile joins Who's Going, and
  * anyone else signed in says "I'm going" without a ticket (a count, no names); signed out, the button isn't shown
- * there (which one a press would change isn't known until the account's going is read).
+ * there (which one a press would change isn't known until the account's going is read). A refresh that fails keeps
+ * what's shown, and one overtaken by a tap is dropped.
  */
 export function useImGoing(api: ApiClient | null, event: SheltuhEvent | null, now: Date): ImGoing {
   const member = useMember();
@@ -85,30 +89,41 @@ export function useImGoing(api: ApiClient | null, event: SheltuhEvent | null, no
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [changes, setChanges] = useState(0);
+  const [refreshes, setRefreshes] = useState(0);
+  const refresh = useCallback(() => setRefreshes((n) => n + 1), []);
+  const taps = useRef(0);
 
   useEffect(() => {
     if (!api || !id || !member.signedIn || ended) return;
     const controller = new AbortController();
-    getMyGoing(api, { id, ticketingMode: mode }, controller.signal).then(
-      (read) => {
-        if (!controller.signal.aborted) setMine({ id, ...read });
-      },
-      () => {
-        if (!controller.signal.aborted) setMine({ id, going: false, canSet: false, via: mode === "external" ? "external" : "whos", blocked: null });
-      },
-    );
+    const tapsBefore = taps.current;
+    const dropped = () => controller.signal.aborted || taps.current !== tapsBefore;
+    const unread: { id: string } & MyGoing = { id, going: false, canSet: false, via: mode === "external" ? "external" : "whos", blocked: null };
+    ownGoing
+      .settled(id)
+      .then(() => getMyGoing(api, { id, ticketingMode: mode }, controller.signal))
+      .then(
+        (read) => {
+          if (!dropped()) setMine({ id, ...read });
+        },
+        () => {
+          if (!dropped()) setMine((was) => (was && was.id === id ? was : unread));
+        },
+      );
     return () => controller.abort();
-  }, [api, id, mode, member.signedIn, ended]);
+  }, [api, id, mode, member.signedIn, ended, refreshes]);
 
   const current = member.signedIn && mine && mine.id === id ? mine : null;
 
   const change = useCallback(
     (going: boolean, via: GoingVia) => {
       if (!api || !id) return;
+      taps.current += 1;
+      const known = mine?.id === id ? mine : null;
       setBusy(true);
       setError(null);
       setMine((was) => (was && was.id === id ? { ...was, going } : { id, going, canSet: true, via, blocked: null }));
-      setMyGoing(api, { id, ticketingMode: mode }, going, via).then(
+      setMyGoing(api, { id, ticketingMode: mode }, going, via, known).then(
         (read) => {
           setMine({ id, ...read });
           setBusy(false);
@@ -128,7 +143,7 @@ export function useImGoing(api: ApiClient | null, event: SheltuhEvent | null, no
         },
       );
     },
-    [api, id, mode, member],
+    [api, id, mode, member, mine],
   );
 
   const addYourself = useCallback(
@@ -136,6 +151,7 @@ export function useImGoing(api: ApiClient | null, event: SheltuhEvent | null, no
       if (!api || !id) return addYourselfFailure(null);
       try {
         const read = await addYourselfToWhosGoing(api, id, displayName);
+        taps.current += 1;
         setMine({ id, ...read });
         setError(null);
         setChanges((n) => n + 1);
@@ -163,5 +179,5 @@ export function useImGoing(api: ApiClient | null, event: SheltuhEvent | null, no
   const shown = !ended && Boolean(id) && (member.signedIn ? Boolean(current?.canSet) : mode === "external");
   const ask: GoingAsk | null =
     ended || !current ? null : current.going ? "going" : current.canSet ? "say" : mode === "external" ? null : current.blocked;
-  return { shown, going: current?.going ?? false, busy, error, press, changes, ask, via: current?.via ?? null, blocked: current?.blocked ?? null, ticketName: current?.ticketName, addYourself };
+  return { shown, going: current?.going ?? false, busy, error, press, changes: changes + refreshes, refresh, ask, via: current?.via ?? null, blocked: current?.blocked ?? null, ticketName: current?.ticketName, addYourself };
 }

@@ -225,7 +225,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   }, []);
   const [bankCheck, setBankCheck] = useState(false);
   // On by default (owner's decision, as App v8 E4 draws it); the buyer can untick it. Turned off, and locked, when it
-  // can't work (no Who's Going profile, or Who's Going off for the event). Their name and photo go to other ticket holders.
+  // can't work (no Who's Going profile, or Who's Going off for the event). Their name and photo go to other members.
   const [showGoing, setShowGoing] = useState(true);
   const showGoingRef = useRef(true);
   // Whether "Show me as going" can work (read before Pay), and what E5 says when joining Who's Going was refused.
@@ -273,7 +273,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       if (!account || pendingEpoch.current === null) return;
       // Not kept (the keychain or the disk refused): the payment goes on, and Tickets and the email still have it.
       await devicePendingPayments()
-        .save({ orderId, eventId, eventTitle: draft.event.title, account, ...(left ? { left } : {}) }, pendingEpoch.current)
+        .save({ orderId, eventId, eventTitle: draft.event.title, account, ...(left ? { left } : {}), ...(showGoingRef.current ? { showGoing: true } : {}) }, pendingEpoch.current)
         .catch(() => undefined);
     },
     [account, eventId, draft.event.title],

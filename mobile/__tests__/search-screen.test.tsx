@@ -262,6 +262,19 @@ describe("Search", () => {
     expect(screen.getByRole("button", { name: "Clear all filters" })).toBeTruthy();
   });
 
+  it("a host's suggestion opens their page, and remembers the words typed", async () => {
+    const organiserId = "22222222-2222-4222-8222-222222222222";
+    mockApi = fakeApi(route({ search: () => ({ items: [publicEvent(1, { organiserName: "Smart Art House", organiserId })] }) }));
+    await show();
+    await type("smart");
+    await pause();
+    const searches = mockApi.calls.length;
+    await fireEvent.press(await screen.findByRole("button", { name: "Host: Smart Art House" }));
+    expect(mockPush.mock.calls).toEqual([[{ pathname: "/organisers/[organiserId]", params: { organiserId } }]]);
+    expect(mockApi.calls).toHaveLength(searches);
+    expect(await mockRecent.list()).toEqual(["smart"]);
+  });
+
   it("shows results after Search on the keyboard, remembers the words, and says when nothing matches", async () => {
     mockApi = fakeApi(route({ search: (q) => (q === "zine" ? { items: [publicEvent(1, { title: "Zine fair" })] } : { items: [] }) }));
     await show();

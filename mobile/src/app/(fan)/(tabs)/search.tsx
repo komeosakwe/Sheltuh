@@ -107,7 +107,7 @@ export default function SearchScreen() {
     leaveField();
   };
 
-  /** Searches for `words` (submitted, a recent search, a host), remembering them. */
+  /** Searches for `words` (submitted, or a recent search), remembering them. */
   const searchFor = (words: string) => {
     const query = searchTerm(words);
     if (query) recent.add(query);
@@ -155,8 +155,10 @@ export default function SearchScreen() {
     showResults("", next);
   };
 
-  // B1.2 adds the host page; until then a host's suggestion searches for their name, which finds their events.
-  const onHost = (host: HostSuggestion) => searchFor(host.name);
+  const onHost = (host: HostSuggestion) => {
+    if (term) recent.add(term);
+    router.push({ pathname: "/organisers/[organiserId]", params: { organiserId: host.id } });
+  };
 
   const onEvent = (event: SheltuhEvent) => {
     if (mode === "typing" && term) recent.add(term);

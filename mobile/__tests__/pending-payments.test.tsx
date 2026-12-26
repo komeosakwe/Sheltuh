@@ -2,6 +2,7 @@ import { act, render, waitFor } from "@testing-library/react-native";
 import { Alert, AppState, type AlertButton, type AppStateStatus } from "react-native";
 import { cancelCheckout, getCheckoutPayment, getOrder } from "~/api/checkout";
 import { ApiError } from "~/api/client";
+import { joinWhosGoing } from "~/api/going";
 import { AuthContext, type AuthState } from "~/auth/AuthProvider";
 import type { EncryptedStorage } from "~/auth/encrypted-storage";
 import { PENDING_READS } from "~/fan/checkout/check-pending";
@@ -17,6 +18,7 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), Stack: 
 const mockApi = fakeApi(() => undefined);
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
 jest.mock("~/api/checkout", () => ({ ...jest.requireActual("~/api/checkout"), getCheckoutPayment: jest.fn(), getOrder: jest.fn(), cancelCheckout: jest.fn() }));
+jest.mock("~/api/going", () => ({ ...jest.requireActual("~/api/going"), joinWhosGoing: jest.fn() }));
 const mockCache = { epoch: () => 3, writeView: jest.fn(async () => undefined) };
 jest.mock("~/fan/tickets/device", () => ({ deviceTicketsCache: () => mockCache }));
 
@@ -33,6 +35,7 @@ jest.mock("~/fan/checkout/pending-device", () => ({ devicePendingPayments: () =>
 const payment = jest.mocked(getCheckoutPayment);
 const order = jest.mocked(getOrder);
 const cancel = jest.mocked(cancelCheckout);
+const join = jest.mocked(joinWhosGoing);
 const ORDER_ID = `ord_${"c".repeat(32)}`;
 const OTHER_ID = `ord_${"d".repeat(32)}`;
 const record = (extra: Partial<PendingPayment> = {}): PendingPayment => ({ orderId: ORDER_ID, eventId: "event-1", eventTitle: "Neon Static", account: "acct-1", ...extra });
@@ -121,6 +124,26 @@ describe("a payment the app was closed on, at the next launch", () => {
     expect(await kept()).toEqual([]);
     await press("View tickets");
     expect(mockPush).toHaveBeenCalledWith("/tickets");
+  });
+
+  it("paid with Show me as going on: joins Who's Going once, even refused; off, or not paid, never", async () => {
+    payment.mockResolvedValue({ status: "done" });
+    join.mockRejectedValue(new ApiError(409, "Create a profile first."));
+    await launch([record({ showGoing: true }), record({ orderId: OTHER_ID, eventId: "event-2" })]);
+    await waitFor(() => expect(join).toHaveBeenCalledWith(mockApi, "event-1"));
+    await settle();
+    expect(await kept()).toEqual([]);
+    // Back in front, and the next launch: nothing left to join.
+    await act(async () => toFront("active"));
+    await launch([]);
+    await settle();
+    expect(join).toHaveBeenCalledTimes(1);
+
+    payment.mockResolvedValue({ status: "closed", reason: "time_up", eventTitle: "Neon Static", seated: false });
+    await launch([record({ showGoing: true })]);
+    await settle();
+    expect(await kept()).toEqual([]);
+    expect(join).toHaveBeenCalledTimes(1);
   });
 
   it("waits for the sign-in: nothing is asked while offline", async () => {

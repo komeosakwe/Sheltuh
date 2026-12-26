@@ -18,6 +18,8 @@ export interface PendingPayment {
   account: string;
   /** The buyer chose Leave: only said if it was paid after all. */
   left?: boolean;
+  /** "Show me as going" was on at Pay: the buyer joins Who's Going once it's paid (left out: it was off, or an older app's record). */
+  showGoing?: boolean;
 }
 
 export interface PendingPayments {

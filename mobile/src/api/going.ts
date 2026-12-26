@@ -2,6 +2,7 @@ import type { MyExternalGoing, MyGoingStatus, SheltuhEvent } from "~/shared";
 import { NotFoundError } from "./events";
 import { RequestAbortedError, type ApiClient } from "./client";
 import { isUuid } from "./ids";
+import { ownGoing } from "./own-going";
 import { createMyProfile } from "./profile";
 
 /**
@@ -94,18 +95,27 @@ export async function getMyGoing(api: ApiClient, event: GoingEvent, signal?: Abo
 /**
  * Says going (PUT) or not (DELETE), through `via`: an event sold elsewhere is always its external going, whatever
  * `via` says, and a Sheltüh-ticketed one is never (`external` there is the interest). All idempotent. A
- * Sheltüh-ticketed event's answer is read with the other going's own state, so the result is the whole picture.
+ * Sheltüh-ticketed event's answer is read with the other going's own state, so the result is the whole picture. Only
+ * the change itself can fail: when the read after it does, the answer is what was saved, with what was `known` before
+ * about Who's Going.
  */
-export async function setMyGoing(api: ApiClient, event: GoingEvent, going: boolean, via: GoingVia): Promise<MyGoing> {
+export async function setMyGoing(api: ApiClient, event: GoingEvent, going: boolean, via: GoingVia, known?: MyGoing | null): Promise<MyGoing> {
   const id = checkedId(event);
   const method = going ? "PUT" : "DELETE";
-  if (event.ticketingMode === "external") return externalMine(await api.request<MyExternalGoing>(externalPath(id), { method }));
+  if (event.ticketingMode === "external") return externalMine(await ownGoing.change(id, () => api.request<MyExternalGoing>(externalPath(id), { method })));
   if (via === "whos") {
-    const status = await api.request<MyGoingStatus>(whosPath(id), { method });
+    const status = await ownGoing.change(id, () => api.request<MyGoingStatus>(whosPath(id), { method }));
     return sheltuhMine(status, await readInterest(api, id));
   }
-  const interest = await api.request<MyEventInterest>(interestPath(id), { method });
-  return sheltuhMine(await api.request<MyGoingStatus>(whosPath(id)), interest);
+  const interest = await ownGoing.change(id, () => api.request<MyEventInterest>(interestPath(id), { method }));
+  let status: MyGoingStatus;
+  try {
+    status = await api.request<MyGoingStatus>(whosPath(id));
+  } catch {
+    const name = known?.ticketName !== undefined ? { ticketName: known.ticketName } : {};
+    return { going: interest.interested === true, canSet: interest.open === true, via: "interest", blocked: known?.blocked ?? null, ...name };
+  }
+  return sheltuhMine(status, interest);
 }
 
 /** The account's Who's Going status on a Sheltüh-ticketed event (GET /events/{id}/going/me), as the API sends it. */
@@ -121,7 +131,7 @@ export async function getWhosGoingStatus(api: ApiClient, eventId: string, signal
  */
 export async function joinWhosGoing(api: ApiClient, eventId: string): Promise<MyGoingStatus> {
   if (!isUuid(eventId)) throw new NotFoundError();
-  return api.request<MyGoingStatus>(whosPath(eventId), { method: "PUT" });
+  return ownGoing.change(eventId, () => api.request<MyGoingStatus>(whosPath(eventId), { method: "PUT" }));
 }
 
 /**

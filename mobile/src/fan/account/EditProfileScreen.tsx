@@ -281,7 +281,7 @@ function ProfileForm({
       ) : null}
       {isNew ? (
         <AppText variant="fBodyS" tone="muted">
-          Other ticket holders see your name on Who’s going lists you join. Never your email.
+          Sheltüh members can see your name on Who’s going lists you join. Never your email.
         </AppText>
       ) : null}
       <TextField

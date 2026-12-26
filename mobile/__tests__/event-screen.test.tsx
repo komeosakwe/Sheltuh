@@ -3,16 +3,16 @@ import * as WebBrowser from "expo-web-browser";
 import { isValidElement } from "react";
 import { AccessibilityInfo, Alert, AppState, Platform, Share, StyleSheet, type AppStateStatus, type RefreshControlProps } from "react-native";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient, type RequestOptions } from "~/api/client";
+import { joinWhosGoing } from "~/api/going";
+import { ownGoing } from "~/api/own-going";
 import EventScreen from "~/app/(fan)/events/[slug]";
 import HostScreen from "~/app/(fan)/organisers/[organiserId]";
 import type { AuthContextValue } from "~/auth/AuthProvider";
 import { FollowTick } from "~/fan/FollowTick";
 import { viewBeacons } from "~/fan/beacons";
-import { DETAILS_TOGGLE_LABEL, OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
+import { OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
 import { checkoutSelections } from "~/fan/checkout/checkout-store";
 import { checkoutDraft, checkoutOpened } from "~/fan/checkout/checkout-draft";
-import { checkoutLook } from "~/fan/checkout/options";
-import { CHOOSE_AGAIN_ON_WEB } from "~/fan/checkout/selection";
 import { SHEET_GONE_MS } from "~/fan/EventActionBar";
 import { eventCache } from "~/fan/event-cache";
 import { SHARE_FAILED_MESSAGE } from "~/fan/share";
@@ -74,7 +74,7 @@ const OPEN_GOING: GoingSummary = { count: 113, closed: false, countHidden: false
 interface Answers {
   /** The event, or a function (throw to fail; never resolve to stay loading). */
   event: PublicEvent | (() => unknown);
-  going?: GoingSummary | (() => unknown);
+  going?: GoingSummary | ((path: string) => unknown);
   /** The account's own going (GET, PUT, DELETE …/going/me): the answer for a method. */
   mine?: (method: string) => unknown;
   /** The ticketless "I'm going" (GET, PUT, DELETE …/interested/me); none: the route isn't there (an older server). */
@@ -109,7 +109,8 @@ function route({ event, going = OPEN_GOING, mine, interest, profile, hostEvents 
     if (path.endsWith("/favourite")) return { favourited: options.method === "PUT" };
     if (path.startsWith("/events?")) return typeof similar === "function" ? similar(path) : { items: similar };
     if (path.startsWith("/events/slug/")) return typeof event === "function" ? event() : event;
-    if (path.endsWith("/going") || path.endsWith("/external-going")) return typeof going === "function" ? going() : going;
+    // A minute after the account's own change, the count is read past the CDN's copy (?changed=).
+    if (/\/(external-)?going(\?changed=\d+)?$/.test(path)) return typeof going === "function" ? going(path) : going;
     if (path.endsWith("/view") || path.endsWith("/outbound")) return undefined;
     throw new Error(`unexpected ${path}`);
   };
@@ -186,6 +187,7 @@ describe("the event page", () => {
     viewBeacons.clear();
     trackingRefs.clear();
     checkoutSelections.clearAll();
+    ownGoing.clearAll();
     auth = fakeAuth(SIGNED_OUT);
     mockReplace.mockClear();
     mockPush.mockClear();
@@ -681,7 +683,7 @@ describe("the event page", () => {
       await screen.findByRole("button", { name: "I’m going to Here & Now" });
       await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
       const sheet = await prompt();
-      expect(sheet.getByText("Show other ticket holders you’re going.")).toBeTruthy();
+      expect(sheet.getByText("Show Sheltüh members you’re going.")).toBeTruthy();
       await fireEvent.press(sheet.getByRole("button", { name: "I’m going to Here & Now" }));
       expect(await screen.findByRole("button", { name: "Going to Here & Now" })).toBeTruthy();
       expect(calls("/going/me", "PUT")).toHaveLength(1);
@@ -841,7 +843,7 @@ describe("the event page", () => {
       const button = await screen.findByRole("button", { name: "I’m going to Here & Now" });
       // App v8's `App / Going button` off: 32 tall, 16 each side, a 1pt white edge, radius 8.
       expect(StyleSheet.flatten(button.props.style)).toMatchObject({ minHeight: 32, paddingHorizontal: 16, borderWidth: 1, borderRadius: 8 });
-      const counts = () => mockApi.calls.filter((call) => call.path === `/events/${eventId(1)}/external-going`).length;
+      const counts = () => mockApi.calls.filter((call) => call.path.split("?")[0] === `/events/${eventId(1)}/external-going`).length;
       const before = counts();
       await fireEvent.press(button);
       expect(await screen.findByRole("button", { name: "Going to Here & Now" })).toBeTruthy();
@@ -1047,32 +1049,11 @@ describe("the event page", () => {
   });
 
   describe("the buy panel", () => {
-    // The total in the button, as the app's own checkout shows it (the default); "while Checkout opens the web" below
-    // covers the earlier stage, and puts the default back after.
-    afterEach(() => {
-      checkoutLook.opensWeb = false;
-    });
-
-    it("ships with the app's own checkout: the total in the button", () => {
-      expect(checkoutLook.opensWeb).toBe(false);
-    });
-
-    it("while Checkout opens the web, says plain Checkout and that the tickets are chosen again there", async () => {
-      checkoutLook.opensWeb = true;
-      await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Second release", priceCents: 2300 })] }));
-      const panel = await buyPanel();
-      const checkout = panel.getByRole("button", { name: "Checkout" });
-      expect(checkout).toHaveProp("accessibilityHint", "Includes A$1.88 in booking fees. Opens checkout in a browser");
-      expect(panel.queryByRole("button", { name: /Checkout · / })).toBeNull();
-      expect(panel.getByText(CHOOSE_AGAIN_ON_WEB)).toHaveStyle({ color: dark.muted });
-    });
-
-    it("is the Tickets sheet (App v8 E3): the sheet's own heading, no panel head or chevron", async () => {
+    it("is the Tickets sheet (App v8 E3): the sheet's own heading, no second head", async () => {
       await openEvent(publicEvent(1, { title: "Here & Now" }));
       const panel = await buyPanel();
       expect(screen.getByRole("header", { name: "Tickets" })).toBeTruthy();
       expect(panel.queryByRole("header", { name: "Buy tickets" })).toBeNull();
-      expect(panel.queryByRole("button", { name: DETAILS_TOGGLE_LABEL })).toBeNull();
     });
     it("starts a lone ticket type at 1, its total in Checkout and the fee stated once, never price + fee", async () => {
       await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Second release", priceCents: 2300 })] }));
@@ -1393,6 +1374,52 @@ describe("the event page", () => {
       expect(paths().filter((path) => path.startsWith("/events/slug/"))[2]).toBe("/events/slug/here-and-now");
     });
 
+    it("back from the checkout, a buyer who joined Who’s Going isn’t still offered I’m going: both goings are read again", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      // As the CDN: its copy from before the join answers unless it's asked past it.
+      let joined = false;
+      const count = (path: string) => (joined && path.includes("?changed=") ? 114 : 113);
+      await openEvent(publicEvent(1, { title: "Here & Now", ticketTypes: [ticket({ id: "t1", name: "Early", priceCents: 0 })] }), {}, {
+        mine: (method) => {
+          if (method === "PUT") joined = true;
+          return { going: joined, eligible: joined, hasProfile: true };
+        },
+        interest: () => ({ interested: false, open: true }),
+        going: (path) => ({ count: count(path), closed: false, countHidden: false }),
+      });
+      expect(await screen.findByRole("button", { name: "I’m going to Here & Now" })).toBeTruthy();
+      expect(screen.getByText("113 going")).toBeTruthy();
+      await pressInSheet();
+      checkoutOpened();
+      // The checkout's Show me as going, then Done and back here.
+      await joinWhosGoing(mockApi, eventId(1));
+      await act(async () => mockFocus.current?.());
+      await waitFor(() => expect(screen.queryByRole("button", { name: "I’m going to Here & Now" })).toBeNull());
+      expect(await screen.findByText("You + 113 going")).toBeTruthy();
+    });
+
+    it("back from the checkout with no connection, the going shown stays", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      let offline = false;
+      const unlessOffline = <T,>(answer: T): T => {
+        if (offline) throw new ApiError(0, OFFLINE_MESSAGE);
+        return answer;
+      };
+      await openEvent(publicEvent(1, { title: "Here & Now" }), {}, {
+        mine: () => unlessOffline({ going: false, eligible: false, hasProfile: false }),
+        interest: () => unlessOffline({ interested: true, open: true }),
+        going: () => unlessOffline(OPEN_GOING),
+      });
+      expect(await screen.findByText("113 going")).toBeTruthy();
+      const reads = () => paths().filter((path) => path.endsWith("/going/me")).length;
+      const before = reads();
+      offline = true;
+      await act(async () => mockFocus.current?.());
+      await waitFor(() => expect(reads()).toBe(before + 1));
+      expect(screen.getByText("113 going")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "I’m going to Here & Now" })).toBeNull();
+    });
+
     it("closes the Tickets sheet first, then opens the checkout once, and is ready again after it", async () => {
       await openEvent(publicEvent(1, { slug: "here-and-now", ticketTypes: [ticket({ id: "t1", name: "Early", priceCents: 0 })] }));
       await fireEvent.press((await buyPanel()).getByRole("button", { name: "Checkout · Free" }));
@@ -1497,16 +1524,6 @@ describe("the event page", () => {
       const panel = await buyPanel();
       expect(panel.queryByRole("button", { name: /^Choose seats/ })).toBeNull();
       expect(mockPush).not.toHaveBeenCalledWith(expect.objectContaining({ pathname: "/seats/[slug]" }));
-    });
-
-    it("says plain Checkout for a free event while it opens the web (the earlier stage)", async () => {
-      checkoutLook.opensWeb = true;
-      try {
-        await openEvent(publicEvent(1, { ticketTypes: [ticket({ priceCents: 0 })] }));
-        expect((await buyPanel()).getByRole("button", { name: "Checkout" })).toHaveProp("accessibilityHint", "No booking fee. Opens checkout in a browser");
-      } finally {
-        checkoutLook.opensWeb = false;
-      }
     });
 
     it("has no Get tickets and no price once the event has ended", async () => {

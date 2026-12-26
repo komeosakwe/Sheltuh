@@ -65,6 +65,7 @@ export default function EventScreen() {
   const event = state.status === "ready" ? state.event : null;
   const imGoing = useImGoing(api, event, now);
   const going = useGoing(api, event, imGoing.changes);
+  const { refresh: refreshGoing } = imGoing;
   const backTo = useBackTo();
   const member = useMember();
   // The going row's "Are you going too?", and the bar whose tickets it can lead to.
@@ -96,13 +97,17 @@ export default function EventScreen() {
   }, [reload]);
 
   // Back on this page from the checkout (a modal over it, so no AppState change): read the event again, quietly, for
-  // what's left and the going row. Not on the first focus, which the load itself covers.
+  // what's left, and the going: a buyer shown as going has joined Who's Going. Not on the first focus, which the load
+  // itself covers.
   const focusedBefore = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (focusedBefore.current) reload({ silent: true });
+      if (focusedBefore.current) {
+        reload({ silent: true });
+        refreshGoing();
+      }
       focusedBefore.current = true;
-    }, [reload]),
+    }, [reload, refreshGoing]),
   );
 
   // The view, once per event per run of the app (beacons.ts), credited to the link it was opened from.

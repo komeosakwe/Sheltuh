@@ -5,7 +5,7 @@ import { isUuid } from "./ids";
 
 /**
  * The account's own member profile (docs/architecture.md, "Member profiles"; the web's lib/api/profiles.ts), with its
- * token: the name other ticket holders see on Who's Going, a bio, an Instagram username, and whether other members may
+ * token: the name other members see on Who's Going, a bio, an Instagram username, and whether other members may
  * open it, with their photo, cover, interests and links. Failures come back as the client's own ApiError (its `fieldErrors` go on the form's fields).
  */
 

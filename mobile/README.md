@@ -204,7 +204,7 @@ event page and after buying), starting from the name on their ticket (`ticketNam
 18 or older" is never ticked for them, and nothing is shown until they press it.
 
 Search: suggestions after a 300 ms pause from 2 characters; recent searches are stored only on the phone, in the
-cache directory, and a sign-out on purpose (Me's or the door's) clears them.
+cache directory, and go with the session, however it ends (`src/auth/account-data.ts`).
 
 ## Fan accounts
 
@@ -279,8 +279,8 @@ Store and preview builds (never the development build) claim `https://sheltuh.co
 one allowlist (`src/fan/deep-link.ts`, from `src/app/+native-intent.tsx`):
 
 - `/events/{slug}` opens the event page, keeping only a well-formed `?ref=`, which the page passes on to checkout.
-  On Android an event's subpaths (`/seats`, `/calendar.ics`, `/story-card`) open the event page too: App Links
-  can't leave them out. On iOS they, and `?ref=` tracking links, stay on the web.
+- `/events/{slug}/seats` opens the app's seat picker (`(fan)/seats/[slug]`), keeping `?ref=` too. On Android an event's
+  other subpaths (`/calendar.ics`, `/story-card`) open the event page: App Links can't leave them out. On iOS they, and `?ref=` tracking links, stay on the web.
 - `/organisers/{uuid}` opens the host page.
 - Anything else lands on Scene: never the door, sign-in, reset password or the fan's `account/` screens, and never
   another site. A

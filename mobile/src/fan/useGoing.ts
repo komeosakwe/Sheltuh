@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ApiClient } from "~/api/client";
 import { getGoingCount } from "~/api/events";
+import { ownGoing } from "~/api/own-going";
 import type { GoingSummary, SheltuhEvent } from "~/shared";
 
 /**
@@ -39,7 +40,7 @@ export function shownGoingCounts(summary: Pick<GoingSummary, "count" | "closed" 
 /**
  * How many are going to `event` (plan §2.4): Who's Going and the ticketless count for a Sheltüh-ticketed event, the
  * count-only external one for an event sold elsewhere. Read once per event, and again after the account says it's
- * going or not (`changes`). The counts are an extra beside the event's own facts: while they load, or if they can't
+ * going or not, or the page is back from checkout (`changes`): one of those that fails keeps the numbers shown. The counts are an extra beside the event's own facts: while they load, or if they can't
  * be read, there's simply no number (the page's own load says when Sheltüh can't be reached).
  */
 export function useGoing(api: ApiClient | null, event: Pick<SheltuhEvent, "id" | "ticketingMode"> | null, changes = 0): GoingCounts {
@@ -49,14 +50,17 @@ export function useGoing(api: ApiClient | null, event: Pick<SheltuhEvent, "id" |
   useEffect(() => {
     if (!api || !id) return;
     const controller = new AbortController();
-    getGoingCount(api, { id, ticketingMode: mode }, controller.signal).then(
-      (summary) => {
-        if (!controller.signal.aborted) setShown({ id, counts: shownGoingCounts(summary) });
-      },
-      () => {
-        if (!controller.signal.aborted) setShown({ id, counts: NO_GOING_COUNTS });
-      },
-    );
+    ownGoing
+      .settled(id)
+      .then(() => getGoingCount(api, { id, ticketingMode: mode }, controller.signal))
+      .then(
+        (summary) => {
+          if (!controller.signal.aborted) setShown({ id, counts: shownGoingCounts(summary) });
+        },
+        () => {
+          if (!controller.signal.aborted) setShown((was) => (was && was.id === id ? was : { id, counts: NO_GOING_COUNTS }));
+        },
+      );
     return () => controller.abort();
   }, [api, id, mode, changes]);
   return shown && shown.id === id ? shown.counts : NO_GOING_COUNTS;

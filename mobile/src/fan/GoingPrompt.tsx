@@ -40,7 +40,7 @@ export function goingPromptWords(
       }
       return {
         title: GOING_PROMPT_TITLE,
-        body: external ? "Say you’re going and you’ll add to the count." : "Show other ticket holders you’re going.",
+        body: external ? "Say you’re going and you’ll add to the count." : "Show Sheltüh members you’re going.",
         button: "I’m going",
       };
     case "profile":

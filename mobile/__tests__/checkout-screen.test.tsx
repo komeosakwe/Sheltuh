@@ -10,6 +10,7 @@ import { ApiError, SignInNotRenewedError, type ApiClient } from "~/api/client";
 import { AuthContext, type AuthState } from "~/auth/AuthProvider";
 import { applePayEnv, stripeEnv } from "~/config/env";
 import { saleChanged } from "~/fan/sale-changed";
+import { ownGoing } from "~/api/own-going";
 import { checkoutDraft, openNativeCheckout } from "~/fan/checkout/checkout-draft";
 import { CheckoutScreen, CONFIRM_POLL, SEAT_RELEASE_WAIT_MS } from "~/fan/checkout/CheckoutScreen";
 import { checkoutPromos, checkoutReleases, checkoutSelections } from "~/fan/checkout/checkout-store";
@@ -264,6 +265,8 @@ beforeEach(() => {
   myTickets.mockResolvedValue({ items: [], counts: { upcoming: 0, past: 0 } });
   mockRouter.canGoBack.mockReturnValue(true);
   checkoutDraft.clear();
+  // A test that joined Who's Going: the next one reads the count at its own address.
+  ownGoing.clearAll();
   checkoutSelections.clearAll();
   saleChanged.clearAll();
   clearTicketsStore();
@@ -533,7 +536,7 @@ describe("the checkout screen", () => {
     // On by default, and says plainly what it does.
     expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: true });
     expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityHint).toBe(
-      "Your name and photo appear to other ticket holders, who can send you a message request.",
+      "Sheltüh members can see your name and photo. Others who are going can send you a message request.",
     );
     expect(screen.getByRole("header", { name: "Payment" })).toBeTruthy();
     // No Apple Pay merchant in this build: Card only, chosen, with Stripe's field (no postcode: Australia).
@@ -1353,7 +1356,7 @@ describe("the checkout screen", () => {
   }, 15_000);
 
   describe("the order is kept on the phone until it's settled (for a launch after the app was closed on it)", () => {
-    const RECORD = { orderId: ORDER_ID, eventId: EVENT.id, eventTitle: "Neon Static", account: "acct-1" };
+    const RECORD = { orderId: ORDER_ID, eventId: EVENT.id, eventTitle: "Neon Static", account: "acct-1", showGoing: true };
     const pay = async () => {
       await openWith(EVENT, { t1: 2 });
       await show();
@@ -1377,6 +1380,17 @@ describe("the checkout screen", () => {
       await pressing;
       await waitFor(() => expect(screen.getByRole("header", { name: "You’re in." })).toBeTruthy());
       expect(mockPending.remove).toHaveBeenCalledWith(ORDER_ID);
+    });
+
+    it("keeps Show me as going as the buyer left it: off, nothing joins Who's Going at the next launch", async () => {
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await fireEvent.press(screen.getByRole("switch", { name: "Show me as going" }));
+      await press("Pay A$49.76");
+      await waitFor(() => expect(mockPending.save).toHaveBeenCalled());
+      const { showGoing: _on, ...off } = RECORD;
+      expect(mockPending.save).toHaveBeenLastCalledWith(off, 5);
     });
 
     it("kept while the payment is processing", async () => {

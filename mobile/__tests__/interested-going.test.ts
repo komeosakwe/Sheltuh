@@ -82,6 +82,27 @@ describe("the going calls", () => {
     ]);
   });
 
+  it("a change that saved stays saved when the read after it fails; only the change itself can fail", async () => {
+    const api = fakeApi((path, options) => {
+      if (path === `/events/${ID}/going/me`) throw new ApiError(500, "Server error.");
+      return { interested: options.method === "PUT", open: true };
+    });
+    const known = { going: false, canSet: true, via: "interest", blocked: "profile", ticketName: "Mia" } as const;
+    await expect(setMyGoing(api, SHELTUH, true, "interest", known)).resolves.toEqual({ ...known, going: true });
+    await expect(setMyGoing(api, SHELTUH, false, "interest", { ...known, going: true })).resolves.toEqual(known);
+    await expect(setMyGoing(api, SHELTUH, true, "interest")).resolves.toEqual({ going: true, canSet: true, via: "interest", blocked: null });
+    // Who's Going, with the interest unread after it.
+    const whos = fakeApi((path) => {
+      if (path.endsWith("/interested/me")) throw new ApiError(500, "Server error.");
+      return { going: true, eligible: true, hasProfile: true };
+    });
+    await expect(setMyGoing(whos, SHELTUH, true, "whos")).resolves.toMatchObject({ going: true, via: "whos" });
+    const refused = fakeApi(() => {
+      throw new ApiError(429, "Too many requests.");
+    });
+    await expect(setMyGoing(refused, SHELTUH, true, "interest", known)).rejects.toMatchObject({ status: 429 });
+  });
+
   it("an event sold elsewhere is always its external going, whatever the press says", async () => {
     const api = fakeApi(() => ({ going: true, open: true }));
     await setMyGoing(api, EXTERNAL, true, "interest");

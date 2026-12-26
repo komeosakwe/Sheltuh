@@ -1,6 +1,7 @@
 import { checkoutAttempts } from "~/api/checkout";
 import { deviceAccountData } from "~/auth/account-data";
 import { checkoutDraft } from "~/fan/checkout/checkout-draft";
+import { createRecentSearches } from "~/fan/recent-searches";
 import { seatCheckout } from "~/fan/seats/handoff";
 import { chooseTicket, chosenTicket } from "~/fan/tickets/tickets-store";
 import type { MyTicketItem } from "~/shared";
@@ -10,6 +11,13 @@ const mockPending = { wipe: jest.fn(async () => undefined) };
 const mockLost = { wipe: jest.fn(async () => undefined) };
 jest.mock("~/fan/checkout/pending-device", () => ({ devicePendingPayments: () => mockPending, deviceLostBookings: () => mockLost }));
 jest.mock("~/fan/tickets/device", () => ({ deviceTicketsCache: () => mockCache }));
+let mockSearches: string | null = null;
+const mockRecent = createRecentSearches({
+  read: async () => mockSearches,
+  write: async (text) => void (mockSearches = text),
+  remove: async () => void (mockSearches = null),
+});
+jest.mock("~/fan/recent-searches-file", () => ({ deviceRecentSearches: () => mockRecent }));
 
 const ITEM: MyTicketItem = {
   kind: "order",
@@ -35,6 +43,14 @@ describe("the account's data on the phone", () => {
     expect(mockCache.wipe).toHaveBeenCalled();
     expect(mockPending.wipe).toHaveBeenCalled();
     expect(mockLost.wipe).toHaveBeenCalled();
+  });
+
+  it("a wipe clears recent searches: a session that ends by itself doesn't leave them for the next account", async () => {
+    await mockRecent.add("drag bingo");
+    expect(mockSearches).toBe('["drag bingo"]');
+    await deviceAccountData().wipe();
+    expect(await mockRecent.list()).toEqual([]);
+    expect(mockSearches).toBeNull();
   });
 
   it("wipes the orders still being paid even when the Tickets cache's wipe fails, and says it failed", async () => {

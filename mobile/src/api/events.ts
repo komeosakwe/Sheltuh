@@ -10,6 +10,7 @@ import {
 } from "~/shared";
 import { ApiError, type ApiClient } from "./client";
 import { isUuid } from "./ids";
+import { ownGoing } from "./own-going";
 import { capSearchWords } from "./search-words";
 
 /**
@@ -89,7 +90,8 @@ export async function getEventBySlug(api: ApiClient, slug: string, signal?: Abor
 
 /**
  * How many are going: Who's Going for a Sheltüh-ticketed event, the count-only external one for an event sold
- * elsewhere. Show a number only when it isn't `closed` or `countHidden`.
+ * elsewhere. Show a number only when it isn't `closed` or `countHidden`. Read past the CDN's copy just after this
+ * account's own change (own-going.ts).
  */
 export async function getGoingCount(
   api: ApiClient,
@@ -99,7 +101,7 @@ export async function getGoingCount(
   if (!isUuid(event.id)) throw new NotFoundError();
   const path = event.ticketingMode === "external" ? "external-going" : "going";
   try {
-    return await api.request<GoingSummary>(`/events/${event.id}/${path}`, { auth: false, signal });
+    return await api.request<GoingSummary>(ownGoing.countPath(`/events/${event.id}/${path}`, event.id), { auth: false, signal });
   } catch (error) {
     return notFoundOn404(error);
   }

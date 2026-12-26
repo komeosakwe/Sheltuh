@@ -37,7 +37,7 @@ export const PRIVACY_POLICY = "Privacy Policy";
  * (the owner's decision, as E4 draws it); the help line says who sees what, and the buyer can turn it off.
  */
 export const SHOW_GOING_TITLE = "Show me as going";
-export const SHOW_GOING_HELP = "Your name and photo appear to other ticket holders, who can send you a message request.";
+export const SHOW_GOING_HELP = "Sheltüh members can see your name and photo. Others who are going can send you a message request.";
 
 export const PAYMENT = "Payment";
 export const CARD = "Card";
