@@ -16,6 +16,15 @@ const getPublicEventBySlug = vi.fn();
 vi.mock("@/lib/api/public-events", () => ({
   getPublicEventBySlug: (...args: unknown[]) => getPublicEventBySlug(...args),
 }));
+const cancelPendingOrder = vi.fn();
+vi.mock("@/lib/api/seating", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/seating")>()),
+  cancelPendingOrder: (...args: unknown[]) => cancelPendingOrder(...args),
+}));
+vi.mock("@/lib/api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/client")>()),
+  isApiConfigured: true,
+}));
 // The loaded page's own requests (view beacon, Who's Going) aren't what's tested here.
 vi.mock("@/lib/api/analytics", () => ({ recordEventView: vi.fn(), recordOutboundClick: vi.fn() }));
 vi.mock("@/lib/api/going", () => ({
@@ -316,5 +325,35 @@ describe("LiveEventDetails — an event with several dates", () => {
     expect(chosen()).toBe(none);
     // Nor an open list.
     expect(disclosure()).not.toHaveAttribute("open");
+  });
+});
+
+describe("LiveEventDetails: back from the payment page", () => {
+  const ORDER = `ord_${"c".repeat(32)}`;
+
+  it("once this buyer's held tickets are released, reads the event again past the shared copy, in place", async () => {
+    const event = publicEvent("neon-static");
+    const left = (remaining: number) => ({
+      ...event,
+      startsAt: "2099-03-06T09:00:00.000Z",
+      endsAt: "2099-03-06T12:30:00.000Z",
+      ticketTypes: event.ticketTypes.map((t, i) => (i === 0 ? { ...t, remaining, soldOut: false } : t)),
+    });
+    window.sessionStorage.setItem(
+      "sheltuh:pending-checkout",
+      JSON.stringify({ orderId: ORDER, slug: "neon-static", at: Date.now(), held: true }),
+    );
+    cancelPendingOrder.mockResolvedValue({ status: "released" });
+    getPublicEventBySlug.mockResolvedValueOnce(left(0)).mockResolvedValueOnce(left(2));
+    render(<LiveEventDetails slug="neon-static" />);
+
+    await waitFor(() => expect(getPublicEventBySlug).toHaveBeenCalledTimes(2));
+    expect(getPublicEventBySlug.mock.calls[0]).toEqual(["neon-static"]);
+    expect(getPublicEventBySlug.mock.calls[1]).toEqual(["neon-static", { fresh: expect.stringMatching(/^[0-9a-f-]{36}$/) }]);
+    expect(cancelPendingOrder.mock.invocationCallOrder[0]).toBeLessThan(getPublicEventBySlug.mock.invocationCallOrder[1]);
+    expect((await screen.findAllByText(/the tickets held for you have been released/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/in other people's baskets/)).toBeNull();
+    const more = screen.getAllByRole("button", { name: /^Increase quantity for / })[0];
+    expect(more).not.toHaveAttribute("aria-disabled", "true");
   });
 });

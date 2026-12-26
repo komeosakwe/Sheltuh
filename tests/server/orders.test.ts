@@ -212,7 +212,7 @@ describe("paid checkout", () => {
     const orderId = params.client_reference_id;
     expect(orderId).toMatch(/^ord_[0-9a-f]{32}$/);
     // Our payment page, never Stripe's: the client secret is read from GET …/payment.
-    expect(res.body).toStrictEqual({ url: `/checkout/pay?order=${orderId}`, orderId, orderAccess: orderAccessToken(orderId, WEBHOOK_SECRET) });
+    expect(res.body).toStrictEqual({ url: `/checkout/pay?order=${orderId}`, orderId, orderAccess: orderAccessToken(orderId, WEBHOOK_SECRET), ticketsHeld: true });
     expect(params.payment_intent_data).toEqual({
       application_fee_amount: 990,
       transfer_data: { destination: "acct_test_1" },

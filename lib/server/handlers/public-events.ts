@@ -3,8 +3,9 @@ import { queryWithExtraPhotos } from "../event-extra-photos";
 import { withEventGroupDates, withEventGroups } from "../event-groups";
 import { HttpError, okPrivate, okPublic, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
-import { EVENT_DETAIL_SELECT, eventSelectWith, toPublicEventDetailFromRow, toPublicEventFromRow } from "../records";
+import { EVENT_DETAIL_SELECT, eventSelectWith, TICKET_LEFT_COLUMN, toPublicEventDetailFromRow, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
+import { queryWithTicketsLeft } from "../ticket-holds";
 import { EVENT_CATEGORIES, type EventCategory, type PublicEvent } from "../types";
 import { upcomingPageQuery } from "../upcoming-page";
 import { GOING_COUNT_THRESHOLD, OPEN as WHOS_GOING_OPEN, SUSPENDED_ATTENDEE } from "./going";
@@ -55,11 +56,12 @@ export const FEED_GOING_COUNT = `case
          end as going_count`;
 
 /**
- * The feed's select: EVENT_SELECT plus FEED_GOING_COUNT. Also for the other lists of event cards that show who's
- * going (an organiser profile's upcoming events, followed organisers' events, a member profile's, Saved; trending adds
- * FEED_GOING_COUNT to its own select), so all count alike; read their rows with feedItemOf.
+ * The feed's select: PUBLIC_EVENT_SELECT plus FEED_GOING_COUNT (run through queryWithTicketsLeft). Also for the other
+ * lists of event cards that show who's going (an organiser profile's upcoming events, followed organisers' events, a
+ * member profile's, Saved; trending adds FEED_GOING_COUNT to its own select), so all count alike; read their rows with
+ * feedItemOf.
  */
-export const FEED_EVENT_SELECT = eventSelectWith(FEED_GOING_COUNT);
+export const FEED_EVENT_SELECT = eventSelectWith(`${FEED_GOING_COUNT},\n         ${TICKET_LEFT_COLUMN}`);
 
 /**
  * A feed row's public shape: the event plus `goingCount`, only when there is
@@ -194,7 +196,8 @@ export const listPublicEvents: Handler = async (req, _params, deps) => {
 
   const limitParam = `$${params.length - 1}`;
   const offsetParam = `$${params.length}`;
-  const rows = await db.query(
+  const rows = await queryWithTicketsLeft(
+    db,
     upcoming
       ? upcomingPageQuery(FEED_EVENT_SELECT, where, limitParam, offsetParam, { recent })
       : `${FEED_EVENT_SELECT} where ${where.join(" and ")}
@@ -220,7 +223,12 @@ export const getPublicEventBySlug: Handler<{ slug: string }> = async (req, { slu
   // The one public read that also carries the Organiser card's extras (the
   // organiser's website, social links and a bio excerpt, for an approved
   // organiser only) and the extra photos; lists don't.
-  const [row] = await queryWithExtraPhotos(deps.db, `${EVENT_DETAIL_SELECT} where e.slug = $1 and e.status = 'published'`, [slug]);
+  const [row] = await queryWithTicketsLeft(
+    deps.db,
+    `${EVENT_DETAIL_SELECT} where e.slug = $1 and e.status = 'published'`,
+    [slug],
+    (sql, params) => queryWithExtraPhotos(deps.db, sql, params),
+  );
   if (!row) throw new HttpError(404, "Event not found.");
   return okPublic(await withEventGroupDates(toPublicEventDetailFromRow(row), req, deps), PUBLIC_EVENT_CACHE_CONTROL);
 };

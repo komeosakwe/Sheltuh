@@ -512,12 +512,19 @@ describe("what a group does to the rest of the event", () => {
     });
     const buy = (id: string, quantity: number) => checkout([{ ticketTypeId: id, quantity }], waiting.eventId);
     expect((await buy("after", 1)).status).toBe(409);
-    expect((await buy("g", 2)).status).toBe(201);
-    // Still waiting: nothing is sold yet (an order that isn't paid never opens the next tier).
+    const lastOrderId = () => api.stripe.checkout.sessions.create.mock.calls.at(-1)![0].client_reference_id as string;
+    expect((await buy("g", 1)).status).toBe(201);
+    const first = lastOrderId();
+    // Still waiting: 4 of the 8 people's tickets are free to buy.
     expect((await buy("after", 1)).status).toBe(409);
-    const orderId = api.stripe.checkout.sessions.create.mock.calls.at(-1)![0].client_reference_id as string;
-    expect((await pay(orderId, "pi_open")).status).toBe(200);
-    expect((await orderRow(orderId)).status).toBe("paid");
+    expect((await buy("g", 1)).status).toBe(201);
+    const second = lastOrderId();
+    // Both groups are in checkouts now, so nothing above it can be bought (tests/server/ga-ticket-holds.test.ts).
+    expect((await buy("after", 1)).status).toBe(201);
+    for (const orderId of [first, second]) {
+      expect((await pay(orderId, `pi_${orderId}`)).status).toBe(200);
+      expect((await orderRow(orderId)).status).toBe("paid");
+    }
     expect((await buy("after", 1)).status).toBe(201);
     const pub = await api.call(getPublicEventBySlug, { params: { slug: waiting.slug } });
     expect(pub.body.ticketTypes[0]).toMatchObject({ admits: 4, soldOut: true, remaining: 0 });

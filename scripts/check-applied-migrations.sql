@@ -439,24 +439,30 @@ select version, file, coalesce(applied, false) as applied,
       to_regclass('private.sales_people') is not null
       and to_regclass('private.sales_log') is not null
       and to_regclass('private.sales_targets') is not null),
+    ('20261230000000', 'ga_ticket_holds',
+      to_regclass('private.ticket_holds') is not null
+      and exists (select 1 from fn where proname = 'create_ga_order')
+      and exists (select 1 from fn where proname = 'hold_seats' and prosrc like '%hold_order_tickets%')
+      and exists (select 1 from fn where proname = 'fulfil_order_detailed' and prosrc like '%ticket_type_held%')
+      and exists (select 1 from fn where proname = 'confirm_free_order' and prosrc like '%tickets_held%')
+      and exists (select 1 from pg_trigger where tgname = 'orders_release_ticket_holds')
+      and exists (select 1 from fn where proname = 'hold_order_tickets' and prosrc like '%unheld%')
+      and exists (select 1 from fn where proname = 'purge_operational_data' and prosrc like '%private.ticket_holds%')
+      and to_regclass('private.ticket_hold_log') is not null
+      and to_regclass('private.ticket_hold_stops') is not null
+      and to_regclass('private.ticket_hold_watch') is not null
+      and exists (select 1 from fn where proname = 'extend_order_hold')
+      and exists (select 1 from pg_trigger where tgname = 'orders_extend_ticket_holds')
+      and exists (select 1 from fn where proname = 'ticket_type_locks' and prosrc like '%ticket_type_held%')
+      and exists (select 1 from fn where proname = 'watch_ticket_holds')
+      and exists (select 1 from fn where proname = 'admin_release_ticket_holds')
+      and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released')),
     ('20261231000000', 'event_interest',
       to_regclass('private.event_interest') is not null
       and exists (select 1 from fn where proname = 'set_event_interest')
       and exists (select 1 from fn where proname = 'unset_event_interest')
       and exists (select 1 from fn where proname = 'event_interest_state')
       and exists (select 1 from fn where proname = 'purge_social_data' and prosrc like '%private.event_interest%')),
-    ('20261231000100', 'ga_ticket_holds',
-      to_regclass('private.ticket_holds') is not null
-      and exists (select 1 from fn where proname = 'create_ga_order')
-      and exists (select 1 from fn where proname = 'hold_seats' and prosrc like '%hold_order_tickets%')
-      and exists (select 1 from fn where proname = 'fulfil_order_detailed' and prosrc like '%ticket_type_held%')
-      and exists (select 1 from pg_trigger where tgname = 'orders_release_ticket_holds')
-      and exists (select 1 from fn where proname = 'hold_order_tickets' and prosrc like '%unheld%')
-      and exists (select 1 from fn where proname = 'purge_operational_data' and prosrc like '%private.ticket_holds%')
-      and to_regclass('private.ticket_hold_watch') is not null
-      and exists (select 1 from fn where proname = 'watch_ticket_holds')
-      and exists (select 1 from fn where proname = 'admin_release_ticket_holds')
-      and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released')),
     ('20261231000200', 'account_deletion',
       to_regclass('private.account_deletions') is not null
       and exists (select 1 from fn where proname = 'delete_account')

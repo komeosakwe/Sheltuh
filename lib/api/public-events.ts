@@ -83,7 +83,8 @@ export interface PublicEvent {
    * How many people are going, only on lists of cards: the feed (GET /events),
    * trending's `event`, an organiser profile's `upcomingEvents`,
    * `GET /me/following/events`, a member profile's `upcomingEvents` and favourites
-   * (never on the event page or in Been to), and only when it's at least GOING_COUNT_THRESHOLD (3): Who's Going's count while it's
+   * (never on the event page or in Been to), and only when it's at least
+   * GOING_COUNT_THRESHOLD (3): Who's Going's count while it's
    * open (members who aren't suspended), or for an external event that hasn't
    * ended, its "I'm going" taps. Absent otherwise (never 0, never a smaller
    * number). As fresh as the feed's CDN window (about 3 minutes; trending's
@@ -258,9 +259,15 @@ export function listPublicEvents(params: ListPublicEventsParams = {}) {
  * version) adds `?seatMapVersion=` to the URL: the server ignores it, but it
  * makes a different cache key, so the CDN's copy from before the map changed
  * isn't served and the tiers and prices match the new map. Everyone who
- * reloads for the same version still shares one copy.
+ * reloads for the same version still shares one copy. `fresh` (the ticket
+ * selector and the seat page, once this buyer's own held tickets are released
+ * or a checkout is refused for what's on sale) does the same with a value used
+ * once, so what's left is what it is now.
  */
-export function getPublicEventBySlug(slug: string, options: { seatMapVersion?: number } = {}) {
-  const suffix = options.seatMapVersion === undefined ? "" : `?seatMapVersion=${encodeURIComponent(String(options.seatMapVersion))}`;
+export function getPublicEventBySlug(slug: string, options: { seatMapVersion?: number; fresh?: string } = {}) {
+  const qs = new URLSearchParams();
+  if (options.seatMapVersion !== undefined) qs.set("seatMapVersion", String(options.seatMapVersion));
+  if (options.fresh !== undefined) qs.set("fresh", options.fresh);
+  const suffix = qs.size > 0 ? `?${qs.toString()}` : "";
   return apiFetch<PublicEvent>(`/events/slug/${encodeURIComponent(slug)}${suffix}`);
 }

@@ -265,10 +265,14 @@ function paymentOutcome(state: CheckoutState, lookup: Exclude<OrderPaymentLookup
   }
 }
 
-/** What the order holds: everything, only its seats, or nothing (OrderPaymentSummary `ticketsNotHeld`). */
-function holdOf(lookup: Extract<OrderPaymentLookup, { status: "open" }>): TicketHold {
-  if (!lookup.ticketsNotHeld) return "held";
-  return lookup.seated ? "seats" : "none";
+/**
+ * What the order holds: everything, only its seats, or nothing (OrderPaymentSummary `ticketsHeld`, about its general
+ * admission tickets; its seats always are). Null when the server doesn't say: nothing is claimed.
+ */
+function holdOf(lookup: Extract<OrderPaymentLookup, { status: "open" }>): TicketHold | null {
+  if (!lookup.seated) return lookup.ticketsHeld === undefined ? null : lookup.ticketsHeld ? "held" : "none";
+  if (lookup.ticketsHeld !== undefined) return lookup.ticketsHeld ? "held" : "seats";
+  return lookup.lines.every((line) => line.seats && line.seats.length > 0) ? "held" : null;
 }
 
 /** The outcome of a settled order (anything but `pending`). */

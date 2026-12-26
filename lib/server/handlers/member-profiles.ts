@@ -14,6 +14,7 @@ import {
   toMemberProfile,
 } from "../records";
 import type { Handler } from "../route";
+import { queryWithTicketsLeft } from "../ticket-holds";
 import type { ProfileContentField } from "../types";
 import { fail } from "../validation";
 import { publicBeenToCount, showsBeenTo } from "./been-to";
@@ -145,7 +146,8 @@ export const getMemberProfile: Handler<{ profileId: string }> = async (req, { pr
   const events =
     goingHidden && !isYou
       ? []
-      : await db.query(
+      : await queryWithTicketsLeft(
+          db,
           `${FEED_EVENT_SELECT}
             where e.id in (select a.event_id from public.event_attendees a
                             join public.profiles p on p.user_id = a.user_id

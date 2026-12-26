@@ -1186,12 +1186,10 @@ const MIGRATIONS = path.resolve(import.meta.dirname, "../../supabase/migrations"
 const migration = (file: string) => readFileSync(path.join(MIGRATIONS, file), "utf8");
 const OUTBOX_FILE = "20261227000000_host_sale_emails.sql";
 const SALES_FILE = "20261227000100_host_sales.sql";
-/** The later migration this code's checkout needs whatever else is there (it's applied before the code is deployed). */
-const HOLDS_FILE = "20261231000100_ga_ticket_holds.sql";
-/** Everything a database has just before these two files, and what checkout needs. */
+/** Everything a database has just before these two files. */
 const setupBefore = () => {
   const [stubs] = setupSql();
-  return [stubs, ...readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql") && (f < OUTBOX_FILE || f === HOLDS_FILE)).sort().map(migration)];
+  return [stubs, ...readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql") && f < OUTBOX_FILE).sort().map(migration)];
 };
 
 describe("the database without the migrations (the code deployed first)", () => {

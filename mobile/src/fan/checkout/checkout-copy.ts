@@ -66,7 +66,7 @@ export const TERMS_OF_USE = "Terms of use";
 export const PURCHASE_TERMS = "Purchase terms";
 
 /**
- * Whether the open order's tickets are held for the buyer, as the server says (OrderPaymentSummary `ticketsNotHeld`,
+ * Whether the open order's tickets are held for the buyer, as the server says (OrderPaymentSummary `ticketsHeld`,
  * `seated`): all of them; only its seats (general admission beside them isn't); or none (a very large order, or the
  * holds were released), which go to whoever pays first. Null: the server hasn't said yet, so nothing is claimed.
  */

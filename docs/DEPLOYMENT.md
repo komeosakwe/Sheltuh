@@ -73,16 +73,16 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
         `private.purge_account_deletions`, file 72): schedule it
         (`docs/supabase-setup.md`).
 
-      **Run them before you merge.** Merging deploys the app, and this app
-      needs four files that aren't on the live database yet. Merging before
-      all four are applied breaks event pages and checkout on the live site:
-      - `20261231000000_event_interest.sql` and
-        `20261231000100_ga_ticket_holds.sql`: every event page and every
-        checkout reads what they add (the "I'm going" count, held tickets),
-        so both answer 500 without them.
+      **Run them before you merge.** Merging deploys the app, and these four
+      files aren't on the live database yet. Event pages and checkout work
+      without them, but:
+      - `20261230000000_ga_ticket_holds.sql`: no tickets are held during
+        checkout until it's applied.
+      - `20261231000000_event_interest.sql`: the ticketless "I'm going" is
+        closed until it's applied.
       - `20261231000200_account_deletion.sql` and
         `20261231000300_account_deletion_requests.sql`: deleting an account
-        and the delete page answer 500 without them.
+        and the delete page answer 503 without them.
 
       The app that's live now works with all four applied, so apply them
       first, run the check above, then merge.
@@ -707,13 +707,14 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `20261219000400_live_edit_log_digest.sql`; then, also on `main`,
           `20261221000300_event_image_sizes.sql` to
           `20261228000000_promo_codes.sql`.
-      70. `20261231000000_event_interest.sql` (the ticketless "I'm going",
+      70. `20261230000000_ga_ticket_holds.sql` (docs/architecture.md
+          "General admission holds"). **Apply it before deploying the app**;
+          the previous app's calls still work, and an app deployed first
+          holds nothing until it's applied.
+      71. `20261231000000_event_interest.sql` (the ticketless "I'm going",
           docs/architecture.md "Interested (going without a ticket)").
           **Apply it before deploying the app**; an app deployed first
           shows interest as closed.
-      71. `20261231000100_ga_ticket_holds.sql` (docs/architecture.md
-          "General admission holds"). **Apply it before deploying the app**;
-          the previous app's calls still work.
       72. `20261231000200_account_deletion.sql` (members deleting their own
           account, docs/architecture.md "Account deletion": table
           `private.account_deletions` (the deletion log, 35 days); functions
@@ -829,7 +830,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `profiles_end_follows` and `member_been_to`; `private.request_conversation`,
           `request_conversation_by_profile` and `create_block` redefined with
           the same signatures, and so is `private.purge_social_data`, from
-          file 70's version; its schedule is unaffected). RLS on, no grants,
+          file 71's version; its schedule is unaffected). RLS on, no grants,
           search_path pinned, execute revoked from clients, not security
           definer. Needs the UPDATE privilege on `auth.users`, as files 59
           and 62 do. **Run it off-peak:** its foreign keys and triggers
@@ -1540,7 +1541,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
        step 4.
 3. [ ] Payment methods (`supabase-setup.md` §2, step 5): Cards, Apple Pay,
        Google Pay and Link **on**; Afterpay, Klarna, Zip, PayPal and other
-       buy-now-pay-later **off**; Adaptive Pricing **off** (the code pins it
+       buy-now-pay-later **off**; BECS Direct Debit, PayTo and anything else
+       that takes hours or days to clear **off**; Adaptive Pricing **off** (the code pins it
        off too, so buyers pay exactly the A$ total shown).
 4. [ ] Payment method domains: `npm run payment-domains -- --register
        sheltuh.com.au preview.sheltuh.com.au` with a **test** restricted
@@ -1624,6 +1626,10 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        **Leave it unset** until the migration is applied, it has been tried in
        Stripe test mode on a Preview deployment, and the platform's Stripe
        payouts are set to manual (Stripe step 7). Unset = today's behaviour.
+
+       Optional: `TICKET_HOLDS_OFF=1` (server-only): new checkouts hold no
+       general admission tickets, on any event (docs/architecture.md, "General
+       admission holds"). Leave it unset; for one event, use Admin.
        Optional: `EMAIL_DOMAIN_CHECKS=off` (server-only, never `NEXT_PUBLIC_`)
        turns every buyer email domain check off (the typo list, the
        special-use names such as `.test`, and the DNS lookup), leaving the

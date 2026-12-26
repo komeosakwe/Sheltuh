@@ -111,6 +111,7 @@ function openLookup(overrides: Partial<Extract<OrderPaymentLookup, { status: "op
     paymentSheet: { publishableKey: PK },
     eventTitle: "Neon Static",
     seated: false,
+    ticketsHeld: true,
     lines: [{ ticketTypeName: "Early", quantity: 2, unitTotalCents: 2488, lineTotalCents: 4976, buyerPaysFee: true }],
     subtotalCents: 4600,
     buyerFeeCents: 376,
@@ -1023,7 +1024,7 @@ describe("the checkout screen", () => {
 
   it("tickets the server doesn't hold are never called held: the bar, the line under it, and Leave checkout?", async () => {
     stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
-    payment.mockResolvedValue(openLookup({ ticketsNotHeld: true }));
+    payment.mockResolvedValue(openLookup({ ticketsHeld: false }));
     await openWith(EVENT, { t1: 2 });
     await show();
     await fillIn();

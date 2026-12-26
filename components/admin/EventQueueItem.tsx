@@ -252,7 +252,7 @@ export default function EventQueueItem({
 
               <Tickets item={item} />
 
-              {/* Live, sold here, not over: an admin can release tickets hoarded in checkouts ("OPS: ticket holds high"). */}
+              {/* Live, sold here, not over: an admin can stop or release its ticket holds. */}
               {listStatus === "published" && !ended && item.ticketingMode !== "external" && (
                 <ReleaseTicketHolds eventId={id} title={item.title} getToken={getToken} />
               )}

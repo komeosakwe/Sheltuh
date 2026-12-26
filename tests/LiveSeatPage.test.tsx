@@ -130,6 +130,63 @@ describe("live seat page: a map replaced while open (docs/design/seating.md §5.
   });
 });
 
+describe("live seat page: standing tickets beside the seats", () => {
+  const standing = (first: Partial<PublicEvent["ticketTypes"][number]>, version = 1): PublicEvent => ({
+    ...asPublic("Off-Kilter", version),
+    ticketTypes: [
+      ...event.ticketTypes,
+      { id: "standing", name: "Standing", priceCents: 2000, feePolicy: "buyer-pays", quantityAvailable: 50, soldOut: false, ...first },
+    ],
+  });
+
+  /** A seat and two standing tickets, and Checkout. */
+  async function askForSeatAndTwo() {
+    render(<LiveSeatPage slug={event.slug} />);
+    const rowA = await screen.findByRole("group", { name: "North, Row A" });
+    fireEvent.click(within(rowA).getByRole("checkbox", { name: /^Seat 1, / }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Checkout" })[0]);
+    typeName();
+    const more = screen.getByRole("button", { name: "Increase quantity for Standing" });
+    fireEvent.click(more);
+    fireEvent.click(more);
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "Checkout" })[0]);
+    });
+  }
+
+  it.each([
+    ["tickets_held", 'Only 1 of "Standing" left right now.', { remaining: 1 }, "Only 1 left."],
+    ["ticket_locked", '"Standing" opens after "Early" sells out.', { opensAfter: { ticketTypeId: "early", name: "Early" } }, "Opens after Early"],
+  ])("%s: the event is read again past the shared copy, in place; the message and the seat stay", async (code, message, now, words) => {
+    getPublicEventBySlug.mockResolvedValueOnce(standing({ remaining: 5 })).mockResolvedValueOnce(standing(now));
+    createSeatedCheckout.mockRejectedValue(new ApiError(409, message, undefined, { code }));
+    await askForSeatAndTwo();
+    expect(getPublicEventBySlug).toHaveBeenCalledTimes(2);
+    expect(getPublicEventBySlug).toHaveBeenLastCalledWith(event.slug, { fresh: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.getAllByText(words, { exact: false }).length).toBeGreaterThan(0);
+    // The map isn't loaded again, and the seat chosen is still chosen.
+    expect(getSeatMap).toHaveBeenCalledTimes(1);
+    expect(within(screen.getByRole("group", { name: "North, Row A" })).getByRole("checkbox", { name: /^Seat 1, / })).toBeChecked();
+
+    // Not stuck: the locked one has left the order; the other goes down to what's left.
+    if (code === "tickets_held") fireEvent.click(screen.getByRole("button", { name: "Decrease quantity for Standing" }));
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "Checkout" })[0]);
+    });
+    expect(createSeatedCheckout).toHaveBeenCalledTimes(2);
+    expect(createSeatedCheckout.mock.calls[1][1].lineItems).toEqual(code === "tickets_held" ? [{ ticketTypeId: "standing", quantity: 1 }] : []);
+  });
+
+  it("a map replaced meanwhile is left to the availability poll, which reloads both together", async () => {
+    getPublicEventBySlug.mockResolvedValueOnce(standing({ remaining: 5 })).mockResolvedValueOnce(standing({ remaining: 1 }, 2));
+    createSeatedCheckout.mockRejectedValue(new ApiError(409, "Only 1 left.", undefined, { code: "tickets_held" }));
+    await askForSeatAndTwo();
+    expect(getPublicEventBySlug).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Only 5 left.", { exact: false })).toBeInTheDocument();
+  });
+});
+
 describe("live seat page: a tracking link's ?ref= (the app and quick buy open this page directly)", () => {
   afterEach(() => window.history.replaceState(null, "", "/"));
 

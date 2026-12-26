@@ -9,6 +9,8 @@ import {
   TICKETS_IN_BASKETS_TEXT,
   remainingUnits,
   stepperLimit,
+  stillBookable,
+  takenOutText,
 } from "../lib/ticket-limits";
 import type { TicketType } from "../lib/types";
 
@@ -90,5 +92,22 @@ describe("a stepper's limit (the web's ticket selector and the app's)", () => {
   it("is the free type's own limit when that's lower", () => {
     expect(stepperLimit({ ...free, remaining: 2 }, types, {})).toEqual({ cap: 2, reason: "Only 2 left." });
     expect(stepperLimit({ ...free, quantityAvailable: 4 }, types, {})).toEqual({ cap: 4, reason: "Up to 4 per booking." });
+  });
+});
+
+describe("stillBookable (the event read again under a buyer's choice)", () => {
+  const early: TicketType = { ...single, id: "early", name: "Early", soldOut: true };
+  const late: TicketType = { ...single, id: "late", name: "Late", opensAfter: { ticketTypeId: "ga", name: "GA" } };
+
+  it("takes out what has no stepper any more, by name, and nothing else", () => {
+    const few = { ...single, remaining: 1 };
+    expect(stillBookable([few, early, late], { [few.id]: 2, early: 1, late: 3 })).toEqual({ selection: { [few.id]: 2 }, gone: ["Early", "Late"] });
+    expect(takenOutText(["Early"])).toBe("Early: no longer on sale, so it was taken out of your order.");
+    expect(takenOutText(["Early", "Late"])).toBe("Early, Late: no longer on sale, so they were taken out of your order.");
+  });
+
+  it("nothing to take out: the same object, so nothing re-renders", () => {
+    const selection = { [single.id]: 2, early: 0 };
+    expect(stillBookable([single, early, late], selection).selection).toBe(selection);
   });
 });

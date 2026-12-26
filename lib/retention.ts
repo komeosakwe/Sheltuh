@@ -25,13 +25,13 @@ export const USERNAME_HOLD_DAYS = 30;
 /**
  * Ticket transfer offers that were declined, cancelled or expired (the typed names and email of someone who never
  * accepted) are deleted this many days after their event ends: private.purge_operational_data, last defined in
- * supabase/migrations/20261231000100_ga_ticket_holds.sql. Accepted ones are kept, as orders are.
+ * supabase/migrations/20261230000000_ga_ticket_holds.sql. Accepted ones are kept, as orders are.
  */
 export const UNACCEPTED_TRANSFER_DAYS = 30;
 
 /**
  * An invite to make an account (the email it was sent to) is deleted this many days after it was accepted, cancelled
- * or ran out: private.purge_operational_data, last defined in supabase/migrations/20261231000100_ga_ticket_holds.sql.
+ * or ran out: private.purge_operational_data, last defined in supabase/migrations/20261230000000_ga_ticket_holds.sql.
  */
 export const ACCOUNT_INVITE_DAYS = 90;
 

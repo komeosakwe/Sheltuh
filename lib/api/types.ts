@@ -864,6 +864,41 @@ export interface AdminEventRecord extends EventRecord {
    * Going change; the event's log says what).
    */
   organiserEditedAt?: string;
+  /**
+   * PATCH /admin/events/{eventId} only: ticket types this edit cut to fewer
+   * than are sold plus held in checkouts right now. The first of those buyers
+   * to pay get what's left; the others are refunded in full. Absent when none.
+   */
+  belowHeld?: TicketTypeBelowHeld[];
+}
+
+/** A ticket type with fewer tickets than are sold and held (AdminEventRecord.belowHeld), in people. */
+export interface TicketTypeBelowHeld {
+  ticketTypeId: string;
+  name: string;
+  quantityAvailable: number;
+  sold: number;
+  held: number;
+}
+
+/** An event's general admission ticket holds (docs/architecture.md, "General admission holds"). */
+export interface TicketHoldsState {
+  /** Unpaid checkouts holding tickets (for a release: those it released). */
+  orders: number;
+  /** The people those tickets let in. */
+  people: number;
+  /** New checkouts hold nothing until then; null when they hold as usual. */
+  stoppedUntil: string | null;
+}
+
+/** POST /admin/events/{eventId}/release-holds. */
+export interface ReleaseTicketHoldsInput {
+  /** Kept on the event's log. */
+  reason?: string;
+  /** End the holds there are now. */
+  release: boolean;
+  /** New checkouts hold nothing for this many minutes: at most 1440; 0 lets them hold again. */
+  stopMinutes: number;
 }
 
 /** An event's trending curation as AdminEventRecord carries it. */
@@ -1044,6 +1079,14 @@ export type CheckoutResult =
        * (CHECKOUT_PAY_MINUTES after it started; the payment page's `expiresAt`).
        */
       holdExpiresAt?: string;
+      /**
+       * A paid general admission checkout (the answer that made it, or a
+       * replay while it's still so): its tickets are held for it until it's
+       * paid for, left or out of time (docs/architecture.md, "General
+       * admission holds"), so pass its order id to cancelPendingOrder when
+       * the buyer goes Back. Absent otherwise.
+       */
+      ticketsHeld?: true;
       /**
        * A paid (Stripe) checkout only, seated or not: the pending order's id
        * (`ord_` + 32 hex). Only this client gets it (it's also in `url` and in
@@ -1632,13 +1675,14 @@ export interface OrderPaymentSummary {
   /** A reserved-seating order (it holds seats until the hold ends). */
   seated: boolean;
   /**
-   * Only when true: the order's general admission tickets aren't held for it
-   * (an order of more than 40 people, or an admin released the event's
-   * holds: docs/architecture.md, "General admission holds"), so they go to
-   * whoever pays first. Absent: they're held until
-   * `expiresAt`'s hold, as seats are (or there are none).
+   * Whether the order's general admission tickets are held for it, as a
+   * seated order's seats are, until it's paid for or `expiresAt`
+   * (docs/architecture.md, "General admission holds"). false: they go to
+   * whoever pays first (made without a hold, or an admin released the
+   * event's holds). Absent: it has none (seats only), or nothing is held
+   * on this deploy yet: say nothing about it.
    */
-  ticketsNotHeld?: boolean;
+  ticketsHeld?: boolean;
   /**
    * The event's current refund policy, to show before paying with
    * REFUND_ACL_STATEMENT (lib/refund-policy.ts: refundPolicySummary). It can
@@ -4131,9 +4175,12 @@ export interface CheckoutSeatsInput {
  *   refusal: past its threshold the server only alerts.
  * - `tickets_held` (409, general admission lines): enough tickets are unsold, but not beside other people's
  *   checkouts (each holds its tickets for up to 20 minutes, SEAT_HOLD.holdMinutes). The message says whether to
- *   choose fewer or try again in a few minutes; a plain 409 without a code is sold out.
+ *   choose fewer or try again in a few minutes; a plain 409 without a code is sold out. Also from
+ *   POST /api/orders/confirm, for a guest's free booking: nothing was issued, and the same link can be tried again.
+ * - `ticket_locked` (409): a ticket type isn't on sale yet (it opens after the one above it). Like `tickets_held`, the
+ *   page's copy of what's on sale is out of date: read the event again (getPublicEventBySlug `fresh`).
  * - `payment_provider_unavailable` (503): Stripe didn't answer; retry with the same key. Also GET
- *   /orders/by-session/{id}/payment and POST …/cancel when Stripe is busy (Retry-After): ask again in a moment.
+ *   /orders/by-session/{id}/payment and POST …/cancel (nothing was changed): ask again in a moment.
  * - `account_rate_limited` (429, app checkouts only: `paymentUi`): the signed-in account started too many app
  *   checkouts this hour; wait for Retry-After.
  * - `account_declines_limited` (429, app checkouts only): too many card payments were declined on the account
@@ -4158,6 +4205,7 @@ export type CheckoutErrorCode =
   | "client_rate_limited"
   | "rate_limited"
   | "tickets_held"
+  | "ticket_locked"
   | "payment_provider_unavailable"
   | "account_rate_limited"
   | "account_declines_limited"

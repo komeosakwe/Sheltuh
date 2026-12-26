@@ -5,6 +5,7 @@ import { withEventGroups } from "../event-groups";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
 import type { Handler } from "../route";
+import { queryWithTicketsLeft } from "../ticket-holds";
 import type { FollowedOrganiser, FollowingIds, FollowStatus, UnsubscribeFollowResult } from "../types";
 import { fail } from "../validation";
 import { FEED_EVENT_SELECT, feedItemOf } from "./public-events";
@@ -189,7 +190,8 @@ export const listFollowingEvents: Handler = async (req, _params, deps) => {
   const qs = new URL(req.url).searchParams;
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
-  const rows = await db.query(
+  const rows = await queryWithTicketsLeft(
+    db,
     `${FEED_EVENT_SELECT}
       where e.organiser_id in (select f.organiser_id from public.organiser_follows f where f.user_id = $1)
         and e.status = 'published' and e.ends_at > now() and o.status = 'approved'

@@ -28,6 +28,7 @@ const OPEN: Extract<OrderPaymentLookup, { status: "open" }> = {
   paymentSheet: { publishableKey: "pk_test_abc" },
   eventTitle: "Neon Static",
   seated: false,
+  ticketsHeld: true,
   lines: [{ ticketTypeName: "Early", quantity: 2, unitTotalCents: 2594, lineTotalCents: 5188, buyerPaysFee: true }],
   subtotalCents: 4800,
   buyerFeeCents: 388,
@@ -199,10 +200,15 @@ describe("checkoutReducer", () => {
     expect(run(START, CREATED).hold).toBeNull();
     expect(run(START, CREATED, PAYMENT).hold).toBe("held");
     expect(run(START, CREATED, read({ seated: true })).hold).toBe("held");
-    expect(run(START, CREATED, read({ ticketsNotHeld: true })).hold).toBe("none");
-    expect(run(START, CREATED, read({ ticketsNotHeld: true, seated: true })).hold).toBe("seats");
+    expect(run(START, CREATED, read({ ticketsHeld: false })).hold).toBe("none");
+    expect(run(START, CREATED, read({ ticketsHeld: false, seated: true })).hold).toBe("seats");
+    // The server doesn't say (nothing's held on it yet): nothing is claimed. A seats-only order's seats always are held.
+    expect(run(START, CREATED, read({ ticketsHeld: undefined })).hold).toBeNull();
+    expect(run(START, CREATED, read({ ticketsHeld: undefined, seated: true })).hold).toBeNull();
+    const seats = [{ section: "Stalls", row: "B", seat: "1", kind: "standard" }];
+    expect(run(START, CREATED, read({ ticketsHeld: undefined, seated: true, lines: [{ ...OPEN.lines[0], seats }] })).hold).toBe("held");
     // The holds released while the checkout was open (an admin's release): the next read says so.
-    expect(run(START, CREATED, PAYMENT, read({ ticketsNotHeld: true })).hold).toBe("none");
+    expect(run(START, CREATED, PAYMENT, read({ ticketsHeld: false })).hold).toBe("none");
   });
 
   it("processing (not delayed) and done go to confirming", () => {

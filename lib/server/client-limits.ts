@@ -28,12 +28,13 @@ export async function giveBackKeyedLimit(db: Db, key: string, limit: KeyedLimit)
 }
 
 /**
- * Gives back one hit, leaving the client's others: for a limit on wrong tries
- * whose hit is taken before it's known whether the try was right. A counter
+ * Gives back one hit, leaving the client's others: for a hit taken before it's
+ * known whether the try should count (a promo code that was right, a checkout
+ * refused for tickets in other people's checkouts). A counter
  * never goes below 1 (client_rate_limits_hits_check), so a window's first hit
  * stays.
  */
-export async function giveBackOneHit(db: Db, key: string, limit: KeyedLimit): Promise<void> {
+export async function giveBackOneHit(db: Db, key: string, limit: Pick<KeyedLimit, "bucket">): Promise<void> {
   await db.query(
     `update private.client_rate_limits set hits = hits - 1 where client_key = $1 and bucket = $2 and hits > 1`,
     [key, limit.bucket],

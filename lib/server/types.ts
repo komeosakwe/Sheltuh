@@ -31,6 +31,8 @@ export type {
   PaymentExceptionStatus,
   PaymentExceptionDetails,
   AdminEventRecord,
+  TicketHoldsState,
+  TicketTypeBelowHeld,
   EventEditChanges,
   AdminSetEventTicketingInput,
   AdminOrganiserRecord,
