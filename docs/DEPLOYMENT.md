@@ -802,8 +802,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           definer. Additive: the previous app calls none of it, and its
           outbox cron never leases the new kind (only named kinds outside the
           allowlist are leased). **Apply it before deploying the app**:
-          `GET /api/me/account-deletion` reads the table, so without it the
-          delete page answers 500 for everyone. No new environment
+          without it (or file 72) every account deletion route answers 503
+          and the delete page says to contact support. No new environment
           variable; the admins' email goes to `ADMIN_NOTIFY_EMAILS` (else
           every admin account), like the review emails. Needs the UPDATE
           privilege on `auth.users` (the request key-share-locks the
