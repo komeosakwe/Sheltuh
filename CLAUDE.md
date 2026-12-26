@@ -20,6 +20,7 @@ Specialists live in `.claude/agents/`.
 | `code-reviewer` | Independent post-implementation review: CRITICAL / HIGH / MEDIUM / LOW | No |
 | `debugger` | Root cause → minimal fix → regression test | Yes (minimal) |
 | `visual-qa` | Implementation vs spec/screenshots, desktop + mobile | No |
+| `figma-fidelity` | Implementation vs Latte's final Figma frames, 1:1 (assets first) | No |
 
 ## When to delegate
 
@@ -45,14 +46,14 @@ Specialists live in `.claude/agents/`.
 5. `code-reviewer` independently reviews
 6. `security-reviewer` if auth, data boundaries, APIs, migrations, secrets or payments are touched
 7. `ux-accessibility-reviewer` if user flows change
-8. `visual-qa` if visible UI changes
+8. `visual-qa` if visible UI changes; `figma-fidelity` too when it implements a Figma frame
 9. The implementing agent fixes confirmed findings
 10. Re-run the relevant quality gates
 11. The manager reports what was done, what was verified, and any remaining limitations
 
 **Pure UI redesign**: `ui-design-director` (spec) → `frontend-engineer` →
 `ux-accessibility-reviewer` (when flows or interactions change) →
-`visual-qa` → `frontend-engineer` fixes → `test-engineer` / final
+`visual-qa` (and `figma-fidelity` when there's a Figma frame) → `frontend-engineer` fixes → `test-engineer` / final
 verification.
 
 **Bug**: `debugger` (reproduce, root cause, minimal fix) → the appropriate
