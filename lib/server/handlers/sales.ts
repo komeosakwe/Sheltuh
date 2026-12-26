@@ -16,7 +16,7 @@ import { isPlainEmailAddress } from "../email-address";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from "../http";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
-import { salesPrivacyMissing } from "../sales-privacy";
+import { salesPrivacyMissing, stoppedAreRemembered } from "../sales-privacy";
 import { fail } from "../validation";
 import { salesMailStatus } from "./sales-mail";
 
@@ -28,6 +28,8 @@ import { salesMailStatus } from "./sales-mail";
 const NOT_FOUND = "That person isn’t in the tracker any more.";
 const EMAIL_TAKEN = "Someone with this email is already in the tracker.";
 const STOPPED = "They asked us not to contact them, so they can’t be added.";
+const ASKED_TO_STOP = "They asked us not to contact them.";
+const CANT_REMEMBER = "Someone who asked us to stop can’t be deleted, or their email changed, until the database is updated.";
 
 const PERSON_COLUMNS = `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
   email_source as "emailSource", notes, do_not_contact as "doNotContact", created_at as "createdAt"`;
@@ -182,12 +184,23 @@ export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAcc
   return createdPrivate({ people: added.map(toIso), skipped: allowed.length - added.length, stopped: rows.length - allowed.length });
 };
 
-/** PATCH /api/admin/sales/people/[personId] — changes only the fields sent. 404; 409 when another person has the email. */
+/**
+ * PATCH /api/admin/sales/people/[personId] — changes only the fields sent.
+ * 404; 409 when another person has the email, or when it's one that asked us
+ * to stop and they'd no longer be marked so. The old email of someone marked
+ * do not contact is remembered as stopped, by the database (a trigger, in the
+ * same transaction); before that migration it can't be changed: 503.
+ */
 export const adminUpdateSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
   const person = parsePerson(await readJson(req));
   const before = await readPerson(db, personId);
-  if (person.email !== before.email && (await stoppedAmong(db, [person.email])).size > 0) throw new HttpError(409, STOPPED, { email: STOPPED });
+  const email = person.email ?? before.email;
+  if (before.doNotContact && before.email && email !== before.email && !(await stoppedAreRemembered(db))) throw new HttpError(503, CANT_REMEMBER);
+  const mayContact = !(person.doNotContact ?? before.doNotContact);
+  if (mayContact && (email !== before.email || before.doNotContact) && (await stoppedAmong(db, [email])).size > 0) {
+    throw new HttpError(409, ASKED_TO_STOP, { email: ASKED_TO_STOP });
+  }
   const fields = Object.keys(person) as (keyof SalesPersonInput)[];
   if (fields.length > 0) {
     try {
@@ -225,7 +238,7 @@ export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req,
       [personId],
     );
     const [kept] = await db.query(`select 1 from private.sales_people where id = $1`, [personId]);
-    if (kept) throw new HttpError(503, "Someone who asked us to stop can’t be deleted until the database is updated.");
+    if (kept) throw new HttpError(503, CANT_REMEMBER);
   }
   return noContentPrivate();
 };
@@ -246,7 +259,7 @@ export const adminLogSales: Handler<{ personId: string }> = async (req, { person
   if ([...note].length > 1000) fail({ note: "Must be 1000 characters or fewer." });
   if (kind === "note" && !note) fail({ note: "Write a note." });
   const before = await readPerson(db, personId);
-  if (before.doNotContact && kind !== "reply" && kind !== "note") throw new HttpError(409, "They asked us not to contact them.");
+  if (before.doNotContact && kind !== "reply" && kind !== "note") throw new HttpError(409, ASKED_TO_STOP);
   if (kind === "email" || kind === "reply") {
     // Gmail got there first: the same email isn't counted twice.
     const [read] = await db.query<SalesLogEntry>(

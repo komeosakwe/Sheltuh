@@ -429,6 +429,7 @@ select version, file, coalesce(applied, false) as applied
       and to_regclass('private.sales_found_mailbox_idx') is not null
       and exists (select 1 from col where attrelid = to_regclass('private.sales_mailboxes') and attname = 'sorting_failed_since')
       and exists (select 1 from fn where proname = 'sales_address_hash')
-      and exists (select 1 from fn where proname = 'delete_sales_person'))
+      and exists (select 1 from fn where proname = 'delete_sales_person')
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_address_changed'))
   ) as m(version, file, applied)
  order by version;
