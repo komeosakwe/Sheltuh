@@ -20,8 +20,8 @@ export default function SalesDiscard({ open, onKeep, onDiscard }: { open: boolea
   );
 }
 
-/** Which part of an open form has something typed that isn't saved. */
-export type TypedPart = "add" | "details" | "note" | "reminder";
+/** Which part of an open form has something typed that isn't saved. "email" is kept, so it's never asked about; "close" is why someone's being closed. */
+export type TypedPart = "add" | "details" | "note" | "reminder" | "email" | "close";
 export type OnTyped = (part: TypedPart, typed: boolean) => void;
 
 /** Tells the page while `part` has something typed, so it asks before closing over it. */

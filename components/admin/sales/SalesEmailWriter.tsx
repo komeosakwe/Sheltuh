@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Notice } from "@/components/ui/Section";
-import { hasGap, type SalesCard } from "@/lib/sales";
+import { hasGap, type SalesActivity, type SalesCard } from "@/lib/sales";
 import { gmailComposeUrl, gmailSearchUrl, hasConversation, salesEmail, STOP_LINE } from "@/lib/sales-emails";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
+import { useTyped, type OnTyped } from "./SalesDiscard";
 import SalesField, { fieldProps } from "./SalesField";
 import { EmailText } from "./sales-parts";
 
@@ -17,16 +18,51 @@ function savedSender(): string {
   }
 }
 
-/** An email somebody has started, and how far they got. */
-export interface EmailDraft {
+interface EmailWords {
   subject: string;
   body: string;
+}
+
+/** An email somebody has started, and how far they got. */
+export interface EmailDraft extends EmailWords {
+  /** The subject or the email isn't as it was filled in. */
+  typed: boolean;
   sender: string;
   source: string;
   /** Gmail has been opened with it. */
   opened: boolean;
   /** How many they'd had by then: another since means this one has gone. */
   emails: number;
+  /** What it answers: whether they'd replied, and when they last did if nothing has happened since. */
+  replied: boolean;
+  repliedAt: string | null;
+  /** What was typed before they replied, to go back to. */
+  earlier?: EmailWords;
+}
+
+const lastReply = ({ latest }: SalesActivity) => (latest?.kind === "reply" ? latest.at : null);
+/** Whether they've replied since it was started. */
+function isAnswered(draft: EmailDraft, activity: SalesActivity): boolean {
+  const reply = lastReply(activity);
+  return (activity.replied && !draft.replied) || (reply !== null && (draft.repliedAt === null || Date.parse(reply) > Date.parse(draft.repliedAt)));
+}
+
+/** The email to go on with: what was kept, or a new one when that has been sent or they've replied since. */
+function draftFor(person: SalesCard, kept: EmailDraft | undefined): EmailDraft {
+  const { activity } = person;
+  const fresh: EmailDraft = {
+    ...salesEmail(person, activity, savedSender()),
+    typed: false,
+    sender: savedSender(),
+    source: "",
+    opened: false,
+    emails: activity.emails,
+    replied: activity.replied,
+    repliedAt: lastReply(activity),
+  };
+  if (!kept || (kept.emails !== activity.emails && kept.opened)) return fresh;
+  if (kept.emails === activity.emails && !isAnswered(kept, activity)) return kept;
+  return { ...fresh, sender: kept.sender, source: kept.source, earlier: kept.typed ? { subject: kept.subject, body: kept.body } : kept.earlier };
 }
 
 type Field = "subject" | "body" | "sender" | "source";
@@ -37,6 +73,7 @@ export default function SalesEmailWriter({
   busy,
   kept,
   onDraft,
+  onTyped,
   onSource,
   onSent,
 }: {
@@ -45,15 +82,17 @@ export default function SalesEmailWriter({
   /** What was typed before the record was closed. */
   kept: EmailDraft | undefined;
   onDraft: (draft: EmailDraft | null) => void;
+  onTyped: OnTyped;
   onSource: (source: string) => Promise<boolean>;
   onSent: () => Promise<boolean>;
 }) {
   const inThread = hasConversation(person.activity);
-  const { emails } = person.activity;
-  const [draft, setDraft] = useState<EmailDraft>(() =>
-    kept?.emails === emails ? kept : { ...salesEmail(person, person.activity, savedSender()), sender: savedSender(), source: "", opened: false, emails },
-  );
-  const { sender, source, opened } = draft;
+  const [draft, setDraft] = useState(() => draftFor(person, kept));
+  // They've replied, or an email has gone, while this was open.
+  const now = busy ? draft : draftFor(person, draft);
+  if (now !== draft) setDraft(now);
+  useTyped("email", draft.typed, onTyped);
+  const { sender, source, opened, earlier } = draft;
   const [askSender] = useState(() => !savedSender());
   const [askSource] = useState(!person.emailSource);
   const [wrong, setWrong] = useState<{ field: Field; text: string } | null>(null);
@@ -65,6 +104,13 @@ export default function SalesEmailWriter({
     setDraft(next);
     onDraft(next);
   };
+
+  /** Back to what was typed before they replied. Anything typed since can be gone back to the same way. */
+  function goBackTo({ subject, body }: EmailWords) {
+    setWrong(null);
+    change({ subject, body, typed: true, opened: false, earlier: draft.typed ? { subject: draft.subject, body: draft.body } : undefined });
+    formRef.current?.querySelector<HTMLElement>("#sales-body")?.focus();
+  }
 
   // The button that opened Gmail has gone: on to the one for afterwards.
   const [openings, setOpenings] = useState(0);
@@ -112,7 +158,7 @@ export default function SalesEmailWriter({
       </p>
       {!inThread && (
         <SalesField id="sales-subject" label="Subject" error={error("subject")}>
-          <input {...fieldProps("sales-subject", error("subject"))} value={draft.subject} onChange={(e) => change({ subject: e.target.value })} className={adminInputClass} />
+          <input {...fieldProps("sales-subject", error("subject"))} value={draft.subject} onChange={(e) => change({ subject: e.target.value, typed: true })} className={adminInputClass} />
         </SalesField>
       )}
       <SalesField id="sales-body" label="Email" error={error("body")}>
@@ -120,10 +166,15 @@ export default function SalesEmailWriter({
           {...fieldProps("sales-body", error("body"))}
           rows={12}
           value={draft.body}
-          onChange={(e) => change({ body: e.target.value })}
+          onChange={(e) => change({ body: e.target.value, typed: true })}
           className={`${adminInputClass} resize-y`}
         />
       </SalesField>
+      {earlier && (
+        <button type="button" className={`${adminTextButtonClass} -my-2 -ml-1 self-start`} onClick={() => goBackTo(earlier)}>
+          Use your earlier draft
+        </button>
+      )}
       {askSender && (
         <SalesField id="sales-sender" label="Your name, for the sign-off" error={error("sender")}>
           <input {...fieldProps("sales-sender", error("sender"))} value={sender} maxLength={100} autoComplete="given-name" onChange={(e) => change({ sender: e.target.value })} className={adminInputClass} />

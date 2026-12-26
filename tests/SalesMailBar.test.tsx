@@ -91,14 +91,22 @@ describe("sales emails on the page", () => {
   });
 
   it("adds someone Claude found, or leaves them out", async () => {
-    show({ mailboxes: [BOX], found: [FOUND, { ...FOUND, id: "f2", org: "Pipes" }] });
-    await press("2 found in Gmail");
+    show({ mailboxes: [BOX], found: [{ ...FOUND, id: "f0", org: "Trams" }, FOUND, { ...FOUND, id: "f2", org: "Pipes" }, { ...FOUND, id: "f3", org: "Last" }] });
+    await press("4 found in Gmail");
+    // On to the next each time, the last when there's none after, and the sheet's own heading at the end.
+    const focused = (name: string) => expect(screen.getByRole("heading", { name })).toHaveFocus();
+    await press("Not sales: Last");
+    focused("Pipes");
+    await press("Not sales: Trams");
+    focused("Brew Co");
     await press("Add to sponsors: Brew Co");
+    focused("Pipes");
     expect(api.answerSalesFound).toHaveBeenLastCalledWith("f1", "sponsor", expect.any(Function));
     expect(screen.queryByText("Brew Co")).toBeNull();
     await press("Not sales: Pipes");
     expect(api.answerSalesFound).toHaveBeenLastCalledWith("f2", null, expect.any(Function));
     expect(screen.getByText("That’s all of them.")).toBeTruthy();
+    focused("Found in Gmail");
   });
 });
 

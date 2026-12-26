@@ -44,6 +44,12 @@ afterEach(() => {
 
 const filter = (name: string) => screen.getByRole("combobox", { name });
 const next = () => document.querySelector("[data-sales-next]");
+/** What a mock answers with, once `land` is called. */
+function pending<T>() {
+  let land: (value: T) => void = () => {};
+  const answered = new Promise<T>((done) => (land = done));
+  return { answered, land: (value: T) => act(async () => land(value)) };
+}
 const comeBack = () => act(async () => void document.dispatchEvent(new Event("visibilitychange")));
 
 describe("loading", () => {
@@ -221,6 +227,121 @@ describe("working through Today", () => {
     expect(api.getSalesCrm).toHaveBeenCalledTimes(2);
   });
 
+  describe("when what was being saved lands after they've gone on", () => {
+    const late = async (view = "") => {
+      await showSales(view);
+      const { answered, land } = pending<ReturnType<typeof logged>>();
+      api.logSales.mockReturnValue(answered);
+      await press(view ? "Art Club" : "Open their record");
+      await press("I called");
+      await press("Close");
+      await settle();
+      return () => land(logged(REPLY, "call"));
+    };
+
+    it("says so, and leaves someone else's record open with what's typed in it", async () => {
+      const land = await late();
+      await press(/^Old Hall/);
+      await settle();
+      type("Add a note (optional)", "Half a note");
+      const note = screen.getByLabelText("Add a note (optional)");
+      note.focus();
+      await land();
+      await toast("Saved. Next is Old Hall.");
+      const record = screen.getByRole("dialog", { name: "Old Hall" });
+      expect(within(record).queryByText("Saved.")).toBeNull();
+      expect(note).toHaveFocus();
+      // It still knows about the note.
+      await press("Close");
+      expect(screen.getByRole("dialog", { name: "Discard what you’ve typed?" })).toBeInTheDocument();
+    });
+
+    it("says so and leaves focus alone in another view", async () => {
+      const land = await late();
+      await act(async () => void fireEvent.click(screen.getByRole("link", { name: "List" })));
+      screen.getByRole("searchbox").focus();
+      await land();
+      await toast("Saved.");
+      expect(screen.getByRole("searchbox")).toHaveFocus();
+    });
+  });
+
+  it("keeps a record open over an email that's being typed, until it's sent", async () => {
+    vi.stubGlobal("open", vi.fn());
+    api.logSales.mockImplementation(async (_id: string, kind: "call" | "email") => logged(REPLY, kind));
+    await showSales();
+    await press("Reply: Art Club");
+    type("Email", "Half an answer. Reply stop and I won’t write.");
+    await press("I called");
+    expect(screen.getByRole("dialog", { name: "Art Club" })).toBeInTheDocument();
+    expect(screen.queryByText(/Next is/)).toBeNull();
+    cleanup();
+    answer(PEOPLE);
+    await showSales();
+    await press("Reply: Art Club");
+    type("Email", "An answer. Reply stop and I won’t write.");
+    await press("Copy and open Gmail");
+    await press("I’ve sent it");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await toast("Saved. Next is Old Hall.");
+  });
+
+  describe("a load that lands with a record open", () => {
+    const LONG = "Runs a monthly night. ".repeat(30);
+    const cut = (notes: string) => ({ ...NEW, notes: notes.slice(0, 500), notesCut: true as const });
+    /** Coffee Co's record is open and loaded, and everyone's being loaded again. */
+    const opened = async () => {
+      answer([REPLY, cut(LONG)]);
+      let whole: SalesCard = { ...NEW, notes: LONG };
+      api.getSalesRecord.mockImplementation(async (id: string) => ({ person: id === NEW.id ? whole : REPLY, log: [], moves: [], marks: [] }));
+      api.logSales.mockResolvedValue(logged(REPLY, "note", "x"));
+      await showSales("?view=list");
+      await press("Art Club");
+      type("Add a note (optional)", "x");
+      await press("Just a note");
+      const { answered, land } = pending<ReturnType<typeof crmOf>>();
+      api.getSalesCrm.mockReturnValue(answered);
+      await press("Close");
+      await press("Coffee Co");
+      await press("Edit details");
+      type("Notes", `${LONG}And mine.`);
+      return { land, change: (notes: string) => (whole = { ...NEW, notes }) };
+    };
+
+    it("keeps their whole notes, and what's typed in them", async () => {
+      const { land } = await opened();
+      // Their record was loaded meanwhile, so everyone's asked for again.
+      api.getSalesCrm.mockImplementation(async () => crmOf([REPLY, cut(LONG)]));
+      await land(crmOf([REPLY, cut(LONG)]));
+      await settle();
+      expect(screen.getByLabelText("Notes")).toBeEnabled();
+      expect(screen.getByLabelText("Notes")).toHaveValue(`${LONG}And mine.`);
+      expect(screen.queryByText(/Someone else changed/)).toBeNull();
+      await press("Save");
+      expect(api.updateSalesPerson).toHaveBeenCalledWith("Coffee Co", { notes: `${LONG}And mine.` }, expect.any(Function), { notes: LONG });
+    });
+
+    it("loads their record again when the start has changed", async () => {
+      const { land, change } = await opened();
+      const theirs = `Closed for winter. ${LONG}`;
+      change(theirs);
+      api.getSalesCrm.mockImplementation(async () => crmOf([REPLY, cut(theirs)]));
+      await land(crmOf([REPLY, cut(theirs)]));
+      await settle();
+      expect(screen.getByLabelText("Notes")).toBeEnabled();
+      expect(screen.getByLabelText("Notes")).toHaveValue(`${LONG}And mine.`);
+      expect(screen.getByText(/Someone else changed this to/)).toHaveTextContent("Closed for winter.");
+    });
+
+    it("says so when it hasn't got them any more", async () => {
+      const { land } = await opened();
+      api.getSalesCrm.mockImplementation(async () => crmOf([REPLY]));
+      await land(crmOf([REPLY]));
+      await settle();
+      expect(within(screen.getByRole("dialog", { name: "Coffee Co" })).getByRole("alert")).toHaveTextContent("This person isn’t in sales any more.");
+    });
+  });
+
   it("says when someone else has deleted them", async () => {
     await showSales();
     api.getSalesRecord.mockRejectedValue(new ApiError(404, "Not found"));
@@ -276,6 +397,89 @@ describe("the browser's Back", () => {
     expect(dialog()).toBeNull();
   });
 
+  it("closes the targets, the filters, and moving someone, before it leaves the view", async () => {
+    const list = () => act(async () => void fireEvent.click(screen.getByRole("link", { name: "List" })));
+    const sheets = [
+      { from: "Numbers", to: "Today", open: () => press("Change targets"), name: "Daily targets", at: "" },
+      { from: "List", to: "Pipeline", open: () => press("Move Old Hall"), name: "Move Old Hall to", at: "?view=pipeline" },
+    ];
+    localStorage.setItem("sheltuh-sales-track", "venue");
+    await showSales("?view=numbers");
+    for (const { from, to, open, name, at } of sheets) {
+      await act(async () => void fireEvent.click(screen.getByRole("link", { name: from })));
+      await act(async () => void fireEvent.click(screen.getByRole("link", { name: to })));
+      await open();
+      expect(screen.getByRole("dialog", { name })).toBeInTheDocument();
+      await goBack();
+      expect(dialog()).toBeNull();
+      expect(search()).toBe(at);
+      await act(async () => window.history.forward());
+      await settle();
+      expect(screen.getByRole("dialog", { name })).toBeInTheDocument();
+      await press("Close");
+      await settle();
+      expect(search()).toBe(at);
+      expect(window.history.state?.salesOpen).toBeUndefined();
+      await goBack();
+      expect(search()).toBe(`?view=${from.toLowerCase()}`);
+    }
+    await list();
+  });
+
+  it("closes the filters on a phone, and keeps what was chosen", async () => {
+    stubBrowser({ width: 390 });
+    await showSales();
+    await act(async () => void fireEvent.click(screen.getByRole("link", { name: "List" })));
+    for (const [value, close] of [["venue", goBack], ["sponsor", () => press(screen.getAllByRole("button", { name: "Close" })[0])]] as const) {
+      await press(/^Filter and sort/);
+      type("Track", value);
+      await close();
+      await settle();
+      expect(dialog()).toBeNull();
+      expect(search()).toBe(`?view=list&track=${value}`);
+      expect(screen.getByRole("heading", { name: "1 of 3 people" })).toBeInTheDocument();
+    }
+    await goBack();
+    expect(search()).toBe("");
+  });
+
+  it("closes what was found in Gmail", async () => {
+    const mail = { sorting: true, sortingDownSince: null, mailboxes: [], found: [{ id: "f1", email: "kim@brew.test", name: "Kim", org: "Brew Co", track: "sponsor" as const, summary: "" }] };
+    api.getSalesCrm.mockImplementation(async () => crmOf(PEOPLE, { mail }));
+    await showSales("?view=list");
+    await act(async () => void fireEvent.click(screen.getByRole("link", { name: "Today" })));
+    for (const [button, name] of [["1 found in Gmail", "Found in Gmail"], ["Connect Gmail", "Gmail"]]) {
+      await press(button);
+      expect(screen.getByRole("dialog", { name })).toBeInTheDocument();
+      await goBack();
+      expect(dialog()).toBeNull();
+      expect(search()).toBe("");
+      // The browser gives focus back to the button; when that has gone, it goes here.
+      expect(screen.getByRole("heading", { name: /^To do/ })).toHaveFocus();
+    }
+    await goBack();
+    expect(search()).toBe("?view=list");
+  });
+
+  it("goes back off a record that can't be opened again, and says why", async () => {
+    await showSales();
+    await act(async () => void fireEvent.click(screen.getByRole("link", { name: "List" })));
+    await press("Coffee Co");
+    await goBack();
+    // Deleted by someone else, and the page has heard.
+    answer([REPLY, QUIET]);
+    vi.setSystemTime(NOW + 120_000);
+    await comeBack();
+    expect(screen.queryByText("Coffee Co")).toBeNull();
+    await act(async () => window.history.forward());
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("This person isn’t in sales any more.");
+    expect(window.history.state?.salesOpen).toBeUndefined();
+    await goBack();
+    expect(search()).toBe("");
+  });
+
   it("Forward opens the record again", async () => {
     await showSales("?view=list");
     await press("Art Club");
@@ -303,6 +507,18 @@ describe("the browser's Back", () => {
     await settle();
     expect(screen.getByRole("searchbox")).toHaveValue("coffee");
     expect(search()).toBe("?view=list&q=coffee");
+  });
+
+  it("keeps a search typed just before Add people was opened", async () => {
+    await showSales("?view=list");
+    type("Find a person or business", "old");
+    await press("Add people");
+    // Long enough for a search that was still waiting to be written to the sheet's own entry.
+    await act(async () => void (await new Promise((done) => setTimeout(done, 600))));
+    await press("Close");
+    await settle();
+    expect(screen.getByRole("searchbox")).toHaveValue("old");
+    expect(search()).toBe("?view=list&q=old");
   });
 });
 
@@ -367,6 +583,42 @@ describe("what's half-typed", () => {
     expect(screen.getByLabelText("Business")).toHaveValue("Art Clubs");
   });
 
+  it("is asked about for another reason someone's being closed, not for the record under it", async () => {
+    await showSales("?view=list");
+    await press("Art Club");
+    type("Add a note (optional)", "Runs");
+    await press("Move");
+    await press("Cancel");
+    expect(ask()).toBeNull();
+    const reason = () => screen.queryByLabelText("What happened?", { selector: "input" });
+    const sheets = () => screen.getAllByRole("dialog");
+    const start = async () => {
+      await press("Move");
+      await press(/^Closed/);
+      fireEvent.click(screen.getByRole("radio", { name: "Other" }));
+      fireEvent.change(reason()!, { target: { value: "Moved to Perth" } });
+    };
+    await start();
+    for (const close of [() => press("Cancel"), () => press("Back"), goBack]) {
+      await close();
+      await settle();
+      expect(ask()).toBeInTheDocument();
+      await press("Keep typing");
+      expect(reason()).toHaveValue("Moved to Perth");
+    }
+    await press("Back");
+    await press("Discard");
+    expect(screen.getByRole("dialog", { name: "Move Art Club to" })).toBeInTheDocument();
+    await press("Cancel");
+    await start();
+    await press("Cancel");
+    await press("Discard");
+    await settle();
+    // Only that sheet: the record and its note are still there.
+    expect(sheets()).toHaveLength(1);
+    expect(screen.getByLabelText("Add a note (optional)")).toHaveValue("Runs");
+  });
+
   it("an email is kept for them until it's sent", async () => {
     await showSales();
     await press("Reply: Art Club");
@@ -419,6 +671,26 @@ describe("someone who asked us to stop", () => {
     expect(screen.getByText("They asked us not to contact them.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "They asked us to stop" })).toBeNull();
     expect(screen.getByRole("heading", { name: "What happened?" })).toHaveFocus();
+  });
+
+  it("is marked even when the note isn't saved, which is said and can be tried again", async () => {
+    answer([REPLY, QUIET]);
+    api.logSales.mockRejectedValueOnce(new Error("offline"));
+    await showSales();
+    await press("Open their record");
+    type("Add a note (optional)", "Rang to say so");
+    await press("They asked us to stop");
+    expect(screen.getByText("Art Club won’t be contacted again.")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t save the note. Try again.");
+    expect(screen.getByText("They asked us not to contact them.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "They asked us to stop" })).toBeNull();
+    expect(screen.getByLabelText("Add a note (optional)")).toHaveValue("Rang to say so");
+    api.logSales.mockResolvedValue(logged({ ...REPLY, doNotContact: true }, "note", "Rang to say so"));
+    await press("Just a note");
+    expect(api.logSales).toHaveBeenLastCalledWith("Art Club", "note", "Rang to say so", expect.any(Function));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("Add a note (optional)")).toHaveValue("");
+    expect(api.updateSalesPerson).toHaveBeenCalledTimes(1);
   });
 
   it("isn't marked when that isn't saved, and says so", async () => {

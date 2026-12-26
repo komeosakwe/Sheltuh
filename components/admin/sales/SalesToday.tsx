@@ -42,12 +42,14 @@ interface Props extends WhoseProps {
   onAdd: () => void;
   onTargets: () => void;
   onRefresh: () => void;
+  mailSheet: MailSheet | null;
+  onMailSheet: (sheet: MailSheet) => void;
+  onMailClose: () => void;
 }
 
 /** What to do now: the day's targets, then one queue across the tracks (docs/design/sales-crm.md §4). */
-export default function SalesToday({ crm, today, onStep, onReady, onOpen, busy, error, onAdd, onTargets, onRefresh, ...whoseProps }: Props) {
+export default function SalesToday({ crm, today, onStep, onReady, onOpen, busy, error, onAdd, onTargets, onRefresh, mailSheet, onMailSheet, onMailClose, ...whoseProps }: Props) {
   const { whose, onWhose, me, names } = whoseProps;
-  const [mailSheet, setMailSheet] = useState<MailSheet | null>(null);
   const { mail, targets } = crm;
   const counts = newToday(crm.people, today);
   const { due, fresh, next } = todayQueue(crm, today, whose);
@@ -65,7 +67,7 @@ export default function SalesToday({ crm, today, onStep, onReady, onOpen, busy, 
       <Targets counts={counts} targets={targets} onChange={onTargets} />
 
       <div className="flex flex-col gap-6 border-t border-surface-border pt-4 md:pt-6">
-        {mail && <SalesMailAlerts mail={mail} onOpen={setMailSheet} />}
+        {mail && <SalesMailAlerts mail={mail} onOpen={onMailSheet} />}
 
         {crm.people.length === 0 ? (
           <AdminEmpty title="Nobody here yet" action={addPeople}>
@@ -109,9 +111,9 @@ export default function SalesToday({ crm, today, onStep, onReady, onOpen, busy, 
           </section>
         )}
 
-        {mail && <SalesMailFoot mail={mail} today={today} onOpen={setMailSheet} />}
+        {mail && <SalesMailFoot mail={mail} today={today} onOpen={onMailSheet} />}
       </div>
-      {mail && <SalesMailSheets mail={mail} open={mailSheet} onClose={() => setMailSheet(null)} onChanged={onRefresh} />}
+      {mail && <SalesMailSheets mail={mail} open={mailSheet} onClose={onMailClose} onChanged={onRefresh} />}
     </div>
   );
 }

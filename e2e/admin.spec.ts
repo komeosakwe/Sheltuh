@@ -381,6 +381,17 @@ for (const vp of [
       const views = page.getByRole("navigation", { name: "Sales views" });
       await expect(page.getByRole("button", { name: "Follow up: Night Market" })).toBeVisible({ timeout: 30_000 });
       await views.getByRole("link", { name: "List" }).press("Enter");
+      if (vp.width < 1024) {
+        // Its sheet closes first, and what was chosen in it stays.
+        const filters = page.getByRole("dialog", { name: "Filter and sort" });
+        for (const track of ["venue", "all"]) {
+          await page.getByRole("button", { name: /^Filter and sort/ }).press("Enter");
+          await filters.getByLabel("Track").selectOption(track);
+          await page.goBack();
+          await expect(filters).toBeHidden();
+          await expect(page).toHaveURL(track === "all" ? /\?view=list$/ : /\?view=list&track=venue$/);
+        }
+      }
       const row = page.getByRole("button", { name: /^Night Market/ });
       const record = page.getByRole("dialog", { name: "Night Market" });
 

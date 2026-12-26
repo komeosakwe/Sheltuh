@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { Notice } from "@/components/ui/Section";
 import Toast, { useToast } from "@/components/ui/Toast";
+import { useIsDesktop } from "@/components/ui/useIsDesktop";
 import { useMinuteNow } from "@/components/ui/useMinuteNow";
 import { deleteSalesPerson, getSalesCrm, getSalesRecord, isPersonChanged, logSales, updateSalesPerson } from "@/lib/api/sales";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -42,7 +43,7 @@ import SalesTargetsSheet from "./SalesTargetsSheet";
 import SalesToday from "./SalesToday";
 import { listFilters, listParams, type ListFilters } from "./sales-list";
 import { adminNames, clockText, GONE, isGone, salesErrorText, shortName } from "./sales-text";
-import { useBackEntry } from "./useBackEntry";
+import { here, replaceAddress, useBackEntry } from "./useBackEntry";
 
 const PATH = "/admin/sales";
 const VIEWS = [
@@ -60,8 +61,16 @@ const REFRESH_MS = 60_000;
 const TYPING_MS = 500;
 /** A toast waits for the dialog that's closing: until it has, screen readers can't hear the page behind it. */
 const TOAST_DELAY_MS = 150;
-/** The history entry of the Add people sheet; someone's record is their id. */
-const ADDING = "add";
+/** What opens over a view besides someone's record. Each one's history entry has its name; a record's is their id. */
+const SHEETS = ["add", "targets", "filter", "gmail", "found"] as const;
+type SheetName = (typeof SHEETS)[number];
+const isSheet = (name: string): name is SheetName => SHEETS.some((sheet) => sheet === name);
+/** The history entry of moving someone from their card. */
+const MOVING = "move:";
+/** Half-typed in a record or the Add people sheet, so closing it asks. An email is kept instead. */
+const ASKED: readonly TypedPart[] = ["add", "details", "note", "reminder"];
+/** Half-typed in a record, so it doesn't close by itself. */
+const IN_RECORD: readonly TypedPart[] = ["details", "note", "reminder", "email"];
 /** The next person on Today, or its heading. */
 const NEXT = ["[data-sales-next]", "#sales-todo"];
 const WHOSE_KEY = "sheltuh-sales-whose";
@@ -95,12 +104,39 @@ interface OpenPerson {
   from: SalesColumnKey;
 }
 
+interface Moving {
+  id: string;
+  origin: MoveOrigin | null;
+  /** Straight to why they're closed. */
+  why?: boolean;
+}
+
 /** Whoever's orange button on Today wasn't saved. */
 interface FailedStep {
   id: string;
   error: string;
   /** The same, for when they aren't next any more. */
   elsewhere: string;
+}
+
+/**
+ * Everyone as just loaded. The board has only the start of long notes, so
+ * whoever's are here whole keep them while the start is still the same.
+ * `reread`: it isn't, for the person whose record is open. Theirs stay as they
+ * were until the record has been loaded again.
+ */
+function keepNotes(loaded: readonly SalesCard[], before: readonly SalesCard[], openId: string | undefined): { people: SalesCard[]; reread: boolean } {
+  const whole = new Map(before.filter(({ notesCut }) => !notesCut).map(({ id, notes }) => [id, notes]));
+  let reread = false;
+  const people = loaded.map((card) => {
+    const notes = card.notesCut && whole.get(card.id);
+    if (notes === undefined) return card;
+    const same = notes.startsWith(card.notes);
+    if (!same && card.id !== openId) return card;
+    if (!same) reread = true;
+    return { ...card, notes, notesCut: undefined };
+  });
+  return { people, reread };
 }
 
 /**
@@ -118,14 +154,13 @@ export default function SalesCrm() {
   const [loadedAt, setLoadedAt] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [sheet, setSheet] = useState<"add" | "targets" | null>(null);
+  const [sheet, setSheet] = useState<SheetName | null>(null);
   const [open, setOpen] = useState<OpenPerson | null>(null);
   const [said, setSaid] = useState("");
   const [revision, setRevision] = useState(0);
-  /** `why`: straight to why they're closed. */
-  const [moving, setMoving] = useState<{ id: string; origin: MoveOrigin | null; why?: boolean } | null>(null);
-  /** Asking whether to throw away what's typed. */
-  const [asking, setAsking] = useState(false);
+  const [moving, setMoving] = useState<Moving | null>(null);
+  /** Asking whether to throw away what's typed, and what to do then. */
+  const [asking, setAsking] = useState<{ parts: readonly TypedPart[]; discard: () => void } | null>(null);
   /** Dropped in another column and being saved: they show there already. */
   const [dropped, setDropped] = useState<ReadonlyMap<string, SalesColumnKey>>(new Map());
   /** A drop that wasn't saved, or someone who's gone: said above the view. */
@@ -153,7 +188,16 @@ export default function SalesCrm() {
   const paramTrack = params.get("track");
   const savedTrack = isTrack(trackSaved) ? trackSaved : "host";
   const track = isTrack(paramTrack) ? paramTrack : savedTrack;
+  const desktop = useIsDesktop();
+  // On a computer the filters are dropdowns.
+  const shownSheet = sheet === "filter" && desktop ? null : sheet;
   const filters: ListFilters = { ...listFilters(params, isTrack(paramTrack) ? paramTrack : "all"), q: query };
+
+  /** What's open now, for whatever was being saved or loaded meanwhile. */
+  const live = useRef<{ view: View; open: OpenPerson | null; moving: Moving | null }>({ view, open, moving });
+  useEffect(() => {
+    live.current = { view, open, moving };
+  });
 
   /** What's on screen, and what the next change starts from. */
   const change = useCallback((update: (current: Crm) => Crm) => {
@@ -177,10 +221,24 @@ export default function SalesCrm() {
         if (cancelled) return;
         // Someone was changed while it loaded, so it may not have that.
         if (edits.current !== before) return setAttempt((n) => n + 1);
-        latest.current = value;
+        const { open: record, moving: mover } = live.current;
+        const { people, reread } = keepNotes(value.people, latest.current?.people ?? [], record?.id);
+        if (record && !people.some(({ id }) => id === record.id)) {
+          // Deleted meanwhile: their record says so until it's closed.
+          const gone = latest.current?.people.find(({ id }) => id === record.id);
+          if (gone) people.push(gone);
+          setOpen({ ...record, gone: true });
+        }
+        if (mover && !people.some(({ id }) => id === mover.id)) {
+          setMoving(null);
+          setProblem(GONE);
+        }
+        if (reread) setRevision((n) => n + 1);
+        const next = { ...value, people };
+        latest.current = next;
         // Someone else may be next now, and the button that had focus gone.
         if (document.activeElement?.matches("[data-sales-next]")) setFocusOn({ first: NEXT, ifLost: true });
-        setCrm(value);
+        setCrm(next);
         setLoadedAt(Date.now());
         setLoadError(null);
       },
@@ -195,7 +253,7 @@ export default function SalesCrm() {
   const reload = () => setAttempt((n) => n + 1);
 
   // Back from another tab: what was sent or answered meanwhile. Not under an open sheet, which may hold a half-written email.
-  const quiet = sheet === null && open === null && moving === null && !dragging && dropped.size === 0;
+  const quiet = shownSheet === null && open === null && moving === null && !dragging && dropped.size === 0;
   useEffect(() => {
     if (!quiet) return;
     const refresh = () => {
@@ -222,12 +280,17 @@ export default function SalesCrm() {
   /** A search that isn't in the address yet, and the address it's for. */
   const unwritten = useRef<{ at: string; address: string } | null>(null);
   const writeSearch = useCallback(() => {
-    // Keeps what the entry is for: a record can be open over the List.
-    if (unwritten.current?.at === whereNow()) window.history.replaceState(window.history.state, "", unwritten.current.address);
+    if (unwritten.current?.at === whereNow()) replaceAddress(unwritten.current.address);
     unwritten.current = null;
   }, []);
+  /** The address filters gave while their sheet was open: the entry under the sheet's still has the old one. */
+  const filtered = useRef<string | null>(null);
   /** Filters replace the address; another view adds to it. */
-  const replace = useCallback((next: Record<string, string | undefined>) => window.history.replaceState(null, "", adminListHref(PATH, next)), []);
+  const replace = useCallback((next: Record<string, string | undefined>) => {
+    const href = adminListHref(PATH, next);
+    filtered.current = here() ? href : null;
+    replaceAddress(href);
+  }, []);
   const go = (next: Record<string, string | undefined>) => {
     writeSearch();
     window.history.pushState(null, "", adminListHref(PATH, next));
@@ -238,6 +301,10 @@ export default function SalesCrm() {
   };
   useEffect(() => {
     const back = () => {
+      if (filtered.current !== null && !here()) {
+        replaceAddress(filtered.current);
+        filtered.current = null;
+      }
       // Back to a List that was left before its search was written.
       if (unwritten.current?.at === whereNow()) writeSearch();
       setQuery(new URLSearchParams(window.location.search).get("q") ?? "");
@@ -324,9 +391,11 @@ export default function SalesCrm() {
   };
   /** Deleted by someone else: their open record says so until it's closed. */
   const markGone = (id: string) => {
-    if (open?.id === id) setOpen({ ...open, gone: true });
+    const record = live.current.open;
+    if (record?.id === id) setOpen({ ...record, gone: true });
     else {
       remove(id);
+      setMoving((current) => (current?.id === id ? null : current));
       setProblem(GONE);
       setFocusOn({ first: NEXT, ifLost: true });
     }
@@ -347,6 +416,11 @@ export default function SalesCrm() {
     setFailedStep(null);
     setOpen({ id, ready, gone: false, from: columnOf(person) });
   };
+  const openSheet = (name: SheetName) => {
+    writeSearch();
+    setSheet(name);
+  };
+  const closeSheet = (name: SheetName) => setSheet((current) => (current === name ? null : current));
   /** Focus goes back to what opened it. That may have gone: they've moved, or were marked do not contact. */
   const closePerson = () => {
     if (!open) return;
@@ -366,22 +440,28 @@ export default function SalesCrm() {
   /**
    * After something that can finish a step: on Today, when they were due and
    * now aren't, their record closes and the next person has focus. Not over
-   * something half-typed.
+   * something half-typed. When it was closed while this was being saved, that's
+   * only said, and someone else's record stays as it is.
    */
-  const finishStep = (before: SalesCard, after: SalesCard, text = "Saved."): boolean => {
-    if (view !== "today" || !today || !latest.current || typed.current.size > 0) return false;
+  const finishStep = (before: SalesCard, after: SalesCard, text = "Saved.") => {
+    if (!today || !latest.current) return;
+    const { open: record, view: onScreen } = live.current;
+    const isOpen = record?.id === before.id;
+    if (isOpen && IN_RECORD.some((part) => typed.current.has(part))) return;
     const due = (person: SalesCard) => {
       const task = stepFor(person, today);
       return task !== null && task.from <= today;
     };
-    if (!due(before) || due(after)) return false;
+    const done = onScreen === "today" && due(before) && !due(after);
+    if (isOpen && !done) return;
     const queue = todayQueue(latest.current, today, whose);
     const next = queue.due[0] ?? queue.fresh[0];
+    say(!done ? text : next ? `${text} Next is ${shortName(next.person)}.` : `${text} That’s everything for today.`);
+    if (record && !isOpen) return;
+    // Its own button may be the next person's by now. Anywhere else they've gone since, they stay.
+    if (done) setFocusOn({ first: NEXT, ifLost: !isOpen && !document.activeElement?.matches("[data-sales-next]") });
     setOpen(null);
-    setFocusOn({ first: NEXT });
-    say(next ? `${text} Next is ${shortName(next.person)}.` : `${text} That’s everything for today.`);
     refreshIfStale();
-    return true;
   };
 
   /** Today's orange button: closing and a suggested move are done in one press. */
@@ -436,10 +516,11 @@ export default function SalesCrm() {
   }
 
   function moved(before: SalesCard, after: SalesCard, text: string) {
-    const origin = moving?.origin;
-    setMoving(null);
+    const { open: record, moving: mover } = live.current;
+    const origin = mover?.id === before.id ? mover.origin : null;
+    setMoving((current) => (current?.id === before.id ? null : current));
     setProblem(null);
-    if (open) {
+    if (record?.id === before.id) {
       setSaid(text);
       finishStep(before, after);
       return;
@@ -459,7 +540,7 @@ export default function SalesCrm() {
   const added = (newPeople: SalesCard[], skipped: number, stopped: number) => {
     edits.current += 1;
     change((current) => ({ ...current, people: [...current.people, ...newPeople] }));
-    setSheet(null);
+    closeSheet("add");
     const [only] = newPeople;
     const rest = [skipped > 0 && `${skipped} skipped: already in sales.`, stopped > 0 && `${stopped} skipped: they asked us to stop.`];
     say(
@@ -471,31 +552,59 @@ export default function SalesCrm() {
 
   const person = open ? crm?.people.find(({ id }) => id === open.id) : undefined;
   const beingMoved = moving ? crm?.people.find(({ id }) => id === moving.id) : undefined;
-  const add = () => setSheet("add");
+  const add = () => openSheet("add");
 
   const onTyped = useCallback((part: TypedPart, on: boolean) => void (on ? typed.current.add(part) : typed.current.delete(part)), []);
-  const mayClose = () => {
-    if (typed.current.size === 0) return true;
-    setAsking(true);
+  /** True when none of `parts` is half-typed. Otherwise it asks first, and `discard` is what happens if that's to go. */
+  const mayDiscard = (parts: readonly TypedPart[], discard: () => void) => {
+    if (!parts.some((part) => typed.current.has(part))) return true;
+    setAsking({ parts, discard });
     return false;
   };
-  const discard = () => {
-    typed.current.clear();
-    setAsking(false);
+  const closeBoth = () => {
     setSheet(null);
     closePerson();
   };
-  useBackEntry(open ? open.id : sheet === "add" ? ADDING : null, crm !== null, {
+  const mayClose = () => mayDiscard(ASKED, closeBoth);
+  const mayLeaveMove = (leave: () => void) => mayDiscard(["close"], leave);
+  const stopMoving = () => setMoving(null);
+  const discard = () => {
+    for (const part of asking?.parts ?? []) typed.current.delete(part);
+    setAsking(null);
+    asking?.discard();
+  };
+  useBackEntry(open ? open.id : moving ? `${MOVING}${moving.id}` : shownSheet, crm !== null, {
     onBack() {
       // One thing at a time: whatever's over it goes first.
-      if (asking) setAsking(false);
-      else if (moving) setMoving(null);
-      if (asking || moving || !mayClose()) return false;
-      setSheet(null);
-      closePerson();
+      if (asking) {
+        setAsking(null);
+        return false;
+      }
+      if (moving) {
+        if (!mayLeaveMove(stopMoving)) return false;
+        stopMoving();
+        return !open;
+      }
+      if (!mayClose()) return false;
+      closeBoth();
       return true;
     },
-    onForward: (name) => (name === ADDING ? add() : openPerson(name)),
+    onForward(name) {
+      if (isSheet(name)) {
+        const where: Partial<Record<SheetName, boolean>> = { targets: view === "today", filter: view === "list" && !desktop, gmail: view === "today" && !!crm?.mail, found: view === "today" && !!crm?.mail };
+        if (where[name] === false) return false;
+        openSheet(name);
+        return true;
+      }
+      const id = name.replace(MOVING, "");
+      if (!latest.current?.people.some((other) => other.id === id)) {
+        setProblem(GONE);
+        return false;
+      }
+      if (name.startsWith(MOVING)) setMoving({ id, origin: null });
+      else openPerson(id);
+      return true;
+    },
   });
 
   const notice = problem && (
@@ -546,8 +655,15 @@ export default function SalesCrm() {
             busy={stepping}
             error={failedStep}
             onAdd={add}
-            onTargets={() => setSheet("targets")}
+            onTargets={() => openSheet("targets")}
             onRefresh={reload}
+            mailSheet={sheet === "gmail" || sheet === "found" ? sheet : null}
+            onMailSheet={openSheet}
+            onMailClose={() => {
+              setSheet((current) => (current === "gmail" || current === "found" ? null : current));
+              // "3 found in Gmail" has gone once they're all answered.
+              setFocusOn({ first: ["#sales-todo"], ifLost: true });
+            }}
           />
         );
       case "pipeline":
@@ -570,7 +686,7 @@ export default function SalesCrm() {
           />
         );
       case "list":
-        return <SalesList {...whoseProps} people={people} today={today} filters={filters} onFilters={onFilters} onOpen={openPerson} />;
+        return <SalesList {...whoseProps} people={people} today={today} filters={filters} onFilters={onFilters} onOpen={openPerson} sheet={shownSheet === "filter"} onSheet={() => openSheet("filter")} onSheetClose={() => closeSheet("filter")} />;
       case "numbers":
         return <SalesNumbers crm={crm} today={today} track={track} onTrack={onTrack} />;
     }
@@ -630,16 +746,16 @@ export default function SalesCrm() {
       {crm && today && (
         <>
           {/* Before what it's about: that lets go of the page last. */}
-          <SalesDiscard open={asking} onKeep={() => setAsking(false)} onDiscard={discard} />
-          <SalesAddSheet open={sheet === "add"} track={view === "list" && filters.track !== "all" ? filters.track : view === "pipeline" ? track : "host"} onClose={() => setSheet(null)} onAdded={added} mayClose={mayClose} onTyped={onTyped} />
+          <SalesDiscard open={asking !== null} onKeep={() => setAsking(null)} onDiscard={discard} />
+          <SalesAddSheet open={sheet === "add"} track={view === "list" && filters.track !== "all" ? filters.track : view === "pipeline" ? track : "host"} onClose={() => closeSheet("add")} onAdded={added} mayClose={mayClose} onTyped={onTyped} />
           <SalesTargetsSheet
             open={sheet === "targets"}
             targets={crm.targets}
-            onClose={() => setSheet(null)}
+            onClose={() => closeSheet("targets")}
             onSaved={(targets) => {
               edits.current += 1;
               change((current) => ({ ...current, targets }));
-              setSheet(null);
+              closeSheet("targets");
               say("Targets saved.");
             }}
           />
@@ -649,7 +765,9 @@ export default function SalesCrm() {
             why={moving?.why ?? false}
             today={today}
             save={save}
-            onClose={() => setMoving(null)}
+            onClose={stopMoving}
+            mayLeave={mayLeaveMove}
+            onTyped={onTyped}
             onMoved={(after, text) => beingMoved && moved(beingMoved, after, text)}
           />
           <SalesPersonSheet
@@ -679,11 +797,14 @@ export default function SalesCrm() {
             onDraft={(id, draft) => void (draft ? drafts.current.set(id, draft) : drafts.current.delete(id))}
             onDelete={async (target) => {
               await deleteSalesPerson(target.id, getAccessToken);
-              setOpen(null);
               remove(target.id);
               drafts.current.delete(target.id);
-              setFocusOn({ first: view === "list" ? ["#sales-count"] : NEXT });
-              refreshIfStale();
+              const { open: record, view: onScreen } = live.current;
+              if (record?.id === target.id) {
+                setOpen(null);
+                setFocusOn({ first: onScreen === "list" ? ["#sales-count"] : NEXT });
+                refreshIfStale();
+              }
               say("Deleted.");
             }}
           />

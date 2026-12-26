@@ -21,7 +21,6 @@ import {
   type SalesRecord,
   type SalesTask,
 } from "@/lib/sales";
-import { hasConversation } from "@/lib/sales-emails";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
 import SalesAccount from "./SalesAccount";
 import SalesDetails from "./SalesDetails";
@@ -56,8 +55,8 @@ export interface SalesRecordProps {
   onGone: () => void;
   /** `why`: to change why they're closed. */
   onMove: (why?: boolean) => void;
-  /** Something that can finish a step, and what to say it did: true when it was the last thing to do here, and the record is closing. */
-  onStep: (before: SalesCard, after: SalesCard, text?: string) => boolean;
+  /** Something that can finish a step, and what to say it did. */
+  onStep: (before: SalesCard, after: SalesCard, text?: string) => void;
   /** Something's half-typed here, so closing asks first. */
   onTyped: OnTyped;
   /** The email that was being written to them, kept while the page is open. */
@@ -97,7 +96,7 @@ export default function SalesPersonSheet({
   );
 }
 
-function PersonRecord({ person, today, admins, names, ready, revision, said, onSaid, save, log, onLoaded, onRemoved, onGone, onMove, onStep, onTyped, draftOf, onDraft, onDelete }: SalesRecordProps) {
+function PersonRecord({ person, today, admins, names, ready, revision, said, onSaid: onPageSaid, save, log, onLoaded, onRemoved, onGone, onMove, onStep, onTyped, draftOf, onDraft, onDelete }: SalesRecordProps) {
   const { getAccessToken } = useAuth();
   const phone = useIsPhone();
   const { id } = person;
@@ -131,9 +130,21 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
     };
   }, [id, revision, attempt, getAccessToken]);
 
+  /** False once it has closed: what's saved after that isn't said, or taken as saved, in whoever's record is open by then. */
+  const isOpen = useRef(true);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
+  const onSaid = (text: string) => {
+    if (isOpen.current) onPageSaid(text);
+  };
+
   /** One change that can finish a step. Something else half-typed here keeps the record open. */
   const finish: Finish = (after, text = "Saved.", part) => {
-    if (part) onTyped(part, false);
+    if (part && isOpen.current) onTyped(part, false);
     onSaid(text);
     onStep(person, after, text);
   };
@@ -309,14 +320,13 @@ function NextBox({
 
       {mode === "writing" && person.email ? (
         <SalesEmailWriter
-          // Once they've answered it's a reply, which starts differently.
-          key={String(hasConversation(person.activity))}
           person={person}
           busy={busy}
           kept={draftOf(person.id)}
           onDraft={(draft) => onDraft(person.id, draft)}
+          onTyped={onTyped}
           onSource={(emailSource) => run(() => save(person, { emailSource }), { done: false })}
-          onSent={() => run(() => log(person, "email", ""))}
+          onSent={() => run(() => log(person, "email", ""), { part: "email" })}
         />
       ) : (
         button && (

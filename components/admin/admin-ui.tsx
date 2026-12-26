@@ -110,7 +110,7 @@ export function AdminChip({
  * A list's search ("Search"): one field with a 1px foreground edge, radius 8, 16px in, the 20px
  * magnifier at its left and the label as its placeholder (text/disabled) and accessible name. The
  * magnifier is the submit button (`submitLabel`), so Enter or a tap searches; `trailing` sits inside
- * the field at its right (Clear search), so the browser's own blue ✕ is left out. `error`: said under it, and the field is marked invalid.
+ * the field at its right (Clear search). `error`: said under it, and the field is marked invalid.
  */
 export function AdminSearch({
   formLabel,
@@ -163,7 +163,7 @@ export function AdminSearch({
           placeholder={placeholder ?? label}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
-          className={`h-[3.375rem] w-full rounded-control border border-foreground bg-background py-4 pl-11 ${T.bodyM} text-foreground placeholder:text-disabled focus-visible:outline-offset-0 [&::-webkit-search-cancel-button]:appearance-none ${
+          className={`h-[3.375rem] w-full rounded-control border border-foreground bg-background py-4 pl-11 ${T.bodyM} text-foreground placeholder:text-disabled focus-visible:outline-offset-0 ${
             trailing ? "pr-36" : "pr-4"
           } ${mono ? "font-mono" : ""}`}
         />

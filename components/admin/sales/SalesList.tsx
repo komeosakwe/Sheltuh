@@ -7,8 +7,9 @@ import Sheet from "@/components/ui/Sheet";
 import { useIsDesktop } from "@/components/ui/useIsDesktop";
 import { personTitle, personValueCents, salesDay, SALES_TRACKS, TRACK_LABELS, type SalesCard } from "@/lib/sales";
 import { SortIcon } from "../admin-icons";
-import { adminButtonClass, AdminEmpty, AdminSearch, adminTextButtonClass, T } from "../admin-ui";
+import { adminButtonClass, AdminEmpty, adminTextButtonClass, T } from "../admin-ui";
 import SalesField from "./SalesField";
+import SalesSearch from "./SalesSearch";
 import SalesSelect from "./SalesSelect";
 import { listRows, SOURCE_OPTIONS, stageLabel, stageOnTrack, stageOptions, type ListFilters, type ListRow, type ListSort } from "./sales-list";
 import { NeedsYou, None, WhoseFilter, whoseOptions, type WhoseProps } from "./sales-parts";
@@ -25,13 +26,16 @@ interface Props extends WhoseProps {
   filters: ListFilters;
   onFilters: (filters: ListFilters) => void;
   onOpen: (id: string) => void;
+  /** The filters' sheet, on a phone. */
+  sheet: boolean;
+  onSheet: () => void;
+  onSheetClose: () => void;
 }
 
 /** Everyone, closed people included, and the only place with search (docs/design/sales-crm.md §6). */
-export default function SalesList({ people, today, filters, onFilters, onOpen, ...whoseProps }: Props) {
+export default function SalesList({ people, today, filters, onFilters, onOpen, sheet, onSheet, onSheetClose, ...whoseProps }: Props) {
   const { whose, onWhose, names } = whoseProps;
   const desktop = useIsDesktop();
-  const [sheet, setSheet] = useState(false);
   const rows = listRows(people, filters, whose, whoseProps.admins, today, names);
   const filtered = filters.track !== "all" || filters.stage !== "any" || filters.source !== "any" || whose !== "all" || filters.q.trim() !== "";
   const heading = filtered ? `${rows.length.toLocaleString("en-AU")} of ${peopleText(people.length)}` : peopleText(people.length);
@@ -64,7 +68,7 @@ export default function SalesList({ people, today, filters, onFilters, onOpen, .
       <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
         {/* As tall as the dropdowns beside it, or the button under it. */}
         <div className="min-w-0 lg:min-w-64 lg:flex-1 [&_input]:h-12 [&_input]:py-0">
-          <AdminSearch
+          <SalesSearch
             formLabel="Search sales"
             inputId="sales-search"
             label="Find a person or business"
@@ -77,7 +81,7 @@ export default function SalesList({ people, today, filters, onFilters, onOpen, .
         {desktop ? (
           <Dropdowns {...fields} />
         ) : (
-          <button type="button" className={adminButtonClass("outline")} onClick={() => setSheet(true)}>
+          <button type="button" className={adminButtonClass("outline")} onClick={onSheet}>
             {`Filter and sort${chosen > 0 ? ` · ${chosen}` : ""}`}
           </button>
         )}
@@ -131,7 +135,7 @@ export default function SalesList({ people, today, filters, onFilters, onOpen, .
         )}
       </div>
 
-      <Sheet open={sheet && !desktop} onClose={() => setSheet(false)} title="Filter and sort" subtitle={<span role="status">{peopleText(rows.length)}</span>}>
+      <Sheet open={sheet} onClose={onSheetClose} title="Filter and sort" subtitle={<span role="status">{peopleText(rows.length)}</span>}>
         <SheetFields {...fields} />
       </Sheet>
     </div>

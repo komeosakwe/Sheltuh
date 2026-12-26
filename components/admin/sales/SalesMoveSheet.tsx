@@ -17,6 +17,7 @@ import {
   type SalesPersonInput,
 } from "@/lib/sales";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
+import { useTyped, type OnTyped } from "./SalesDiscard";
 import SalesField, { fieldProps } from "./SalesField";
 import { DayChoices } from "./sales-parts";
 import { addMonths, datedText, salesErrorText, shortName } from "./sales-text";
@@ -27,6 +28,8 @@ interface MoveProps {
   save: (person: SalesCard, changes: Partial<SalesPersonInput>) => Promise<SalesCard>;
   /** Saved: the sheet's job is done. `said`: what happened, in a sentence. */
   onMoved: (person: SalesCard, said: string) => void;
+  /** Why they're being closed is half-typed. */
+  onTyped: OnTyped;
 }
 
 /**
@@ -35,7 +38,19 @@ interface MoveProps {
  * Closing asks why in the same sheet. `why`: only that, for someone who's
  * closed already.
  */
-export default function SalesMoveSheet({ person, why, onClose, ...props }: Omit<MoveProps, "person"> & { person: SalesCard | undefined; why: boolean; onClose: () => void }) {
+export default function SalesMoveSheet({
+  person,
+  why,
+  onClose,
+  mayLeave,
+  ...props
+}: Omit<MoveProps, "person"> & {
+  person: SalesCard | undefined;
+  why: boolean;
+  onClose: () => void;
+  /** Asked before what's typed goes: false while it's being asked, and `leave` if it's to be thrown away. */
+  mayLeave: (leave: () => void) => boolean;
+}) {
   const [asked, setClosing] = useState(false);
   const closing = asked || why;
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -55,10 +70,10 @@ export default function SalesMoveSheet({ person, why, onClose, ...props }: Omit<
   };
 
   return (
-    <Sheet open={person !== undefined} onClose={done} title={!closing ? `Move ${name} to` : person?.stage === "closed" ? `Why is ${name} closed?` : `Why are you closing ${name}?`} dismissLabel="Cancel" titleRef={titleRef}>
+    <Sheet open={person !== undefined} onClose={done} title={!closing ? `Move ${name} to` : person?.stage === "closed" ? `Why is ${name} closed?` : `Why are you closing ${name}?`} dismissLabel="Cancel" titleRef={titleRef} mayClose={() => mayLeave(done)}>
       {person &&
         (closing ? (
-          <CloseForm {...props} person={person} onBack={why ? null : back} />
+          <CloseForm {...props} person={person} onBack={why ? null : () => mayLeave(back) && back()} />
         ) : (
           <Stages {...props} person={person} onCloseThem={() => setClosing(true)} />
         ))}
@@ -68,7 +83,7 @@ export default function SalesMoveSheet({ person, why, onClose, ...props }: Omit<
 
 const rowClass = `-mx-3 flex min-h-12 items-center justify-between gap-4 rounded-control px-3 py-3 text-left ${T.label}`;
 
-function Stages({ person, save, onMoved, onCloseThem }: MoveProps & { onCloseThem: () => void }) {
+function Stages({ person, save, onMoved, onCloseThem }: Omit<MoveProps, "onTyped"> & { onCloseThem: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const now = columnOf(person);
@@ -132,7 +147,7 @@ const reasonOf = ({ stage, closeReason, closeNote, doNotContact }: SalesCard): R
   stage !== "closed" ? "" : closeReason === "other" && closeNote === STOPPED && doNotContact ? "stopped" : closeReason;
 
 /** Why they're closed, and for "Not now", when to ask again. For someone closed already, what was said then, to put right. */
-function CloseForm({ person, today, save, onMoved, onBack }: MoveProps & { onBack: (() => void) | null }) {
+function CloseForm({ person, today, save, onMoved, onTyped, onBack }: MoveProps & { onBack: (() => void) | null }) {
   const already = person.stage === "closed";
   const [reason, setReason] = useState<Reason>(() => reasonOf(person));
   const [askAgainOn, setAskAgainOn] = useState(person.askAgainOn ?? "");
@@ -141,6 +156,8 @@ function CloseForm({ person, today, save, onMoved, onBack }: MoveProps & { onBac
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const saidBefore = person.closeReason === "other" ? person.closeNote : "";
+  useTyped("close", reason === "other" && closeNote.trim() !== "" && closeNote.trim() !== saidBefore, onTyped);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

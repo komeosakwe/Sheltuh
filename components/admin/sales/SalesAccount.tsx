@@ -8,7 +8,8 @@ import type { AdminOrganiserRecord } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import type { SalesCard } from "@/lib/sales";
 import { adminListHref } from "../admin-list-url";
-import { AdminSearch, adminTextButtonClass, T } from "../admin-ui";
+import { adminTextButtonClass, T } from "../admin-ui";
+import SalesSearch from "./SalesSearch";
 import { EmailText } from "./sales-parts";
 import { datedText, salesErrorText } from "./sales-text";
 
@@ -68,8 +69,8 @@ export default function SalesAccount({ person, today, onLink }: { person: SalesC
             </p>
             <p className={T.monoS}>{account.nextEventOn ? `Next event ${datedText(account.nextEventOn, today)}` : "No event coming up"}</p>
             <div className="-ml-1 flex flex-wrap gap-x-4">
-              <Link href={adminListHref("/admin/organisers", { status: "approved", q: account.name })} className={adminTextButtonClass}>
-                Open organiser
+              <Link href={adminListHref("/admin/organisers", { status: "approved", q: account.name })} target="_blank" rel="noopener noreferrer" className={adminTextButtonClass}>
+                Open organiser <span className="sr-only">(opens in a new tab)</span>
               </Link>
               {unlink}
             </div>
@@ -130,7 +131,7 @@ function FindOrganiser({ start, busy, onChoose, onCancel }: { start: string; bus
   const searching = q !== "" && found?.q !== q;
   return (
     <div className="flex flex-col gap-2">
-      <AdminSearch
+      <SalesSearch
         formLabel="Find an organiser"
         inputId="sales-organiser"
         label="Find an organiser"

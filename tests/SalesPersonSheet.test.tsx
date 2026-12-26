@@ -130,6 +130,81 @@ describe("writing to someone", () => {
   });
 });
 
+describe("an email started before they replied", () => {
+  const body = () => screen.getByLabelText("Email");
+  const answered = (day: string) => ({ ...COFFEE, stage: "talking" as const, activity: { ...COFFEE.activity, ...replied(day, "Tell me more") } });
+  const EARLIER = "Use your earlier draft";
+
+  it("isn't what answers them, and is there to go back to", async () => {
+    await record(COFFEE);
+    await press("Write email");
+    type("Email", "Our cold pitch");
+    await press("Close");
+    person = answered("2027-01-20");
+    await press("Coffee Co");
+    await press("Reply");
+    expect(body()).toHaveDisplayValue(/\[your answer\]/);
+    // Still offered after it's closed again, and after something else is typed.
+    type("Email", "Thanks for writing");
+    await press("Close");
+    await press("Coffee Co");
+    await press("Reply");
+    expect(body()).toHaveValue("Thanks for writing");
+    await press(EARLIER);
+    expect(body()).toHaveValue("Our cold pitch");
+    expect(body()).toHaveFocus();
+    await press(EARLIER);
+    expect(body()).toHaveValue("Thanks for writing");
+  });
+
+  it("makes way for the reply when that comes while it's open, with focus kept", async () => {
+    await record({ ...LATER, activity: { ...LATER.activity, emails: 2 } });
+    await press("Write email");
+    type("Email", "Just following up");
+    body().focus();
+    person = { ...LATER, activity: { ...LATER.activity, ...replied("2027-01-20") } };
+    person = { ...person, activity: { ...person.activity, emails: 2 } };
+    await press("They replied");
+    expect(body()).toHaveDisplayValue(/\[your answer\]/);
+    expect(body()).toHaveFocus();
+    await press(EARLIER);
+    expect(body()).toHaveValue("Just following up");
+  });
+
+  it("isn't offered when nothing was typed, or once it was sent", async () => {
+    await record(COFFEE);
+    await press("Write email");
+    person = answered("2027-01-19");
+    await press("Close");
+    await press("Coffee Co");
+    await press("Reply");
+    expect(screen.queryByRole("button", { name: EARLIER })).toBeNull();
+    type("Email", "Hi. Reply stop and I won’t write.");
+    type("Your name, for the sign-off", "Alex");
+    await press("Copy and open Gmail");
+    await press("Close");
+    // Gmail has it, and they've answered.
+    person = { ...person, activity: { ...person.activity, emails: 1, ...replied("2027-01-20") } };
+    await press("Coffee Co");
+    await press("Reply");
+    expect(body()).toHaveDisplayValue(/\[your answer\]/);
+    expect(screen.queryByRole("button", { name: EARLIER })).toBeNull();
+  });
+
+  it("started since then stays, whatever else is logged", async () => {
+    await record(ART);
+    await press("Reply");
+    type("Email", "About payouts");
+    await press("I called");
+    expect(body()).toHaveValue("About payouts");
+    await press("Close");
+    await press("Art Club");
+    await press("Write email");
+    expect(body()).toHaveValue("About payouts");
+    expect(screen.queryByRole("button", { name: EARLIER })).toBeNull();
+  });
+});
+
 describe("someone with no email", () => {
   const due = { email: "", emailSource: "", stage: "contacted", activity: tried("2027-01-14") } as const;
   const say = "Then press what happened below.";
@@ -525,6 +600,10 @@ describe("their Sheltüh account", () => {
     expect(screen.getByRole("searchbox", { name: "Find an organiser" })).toHaveValue("Art Club");
     await act(async () => void (await new Promise((done) => setTimeout(done, 350))));
     expect(adminListOrganisers).toHaveBeenCalledWith({ status: "approved", q: "Art Club", limit: 5 }, expect.any(Function));
+    await press("Clear search");
+    expect(screen.getByRole("searchbox", { name: "Find an organiser" })).toHaveValue("");
+    expect(screen.getByRole("searchbox", { name: "Find an organiser" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
     await press("Cancel");
     expect(screen.getByRole("button", { name: "Link their account" })).toHaveFocus();
     await press("Link their account");
@@ -537,7 +616,9 @@ describe("their Sheltüh account", () => {
     await record({ ...ART, organiserId: "o1", account: ACCOUNT });
     expect(account().getByText("2 live events · 64 tickets sold")).toBeInTheDocument();
     expect(account().getByText("Next event Sat 13 Mar")).toBeInTheDocument();
-    expect(account().getByRole("link", { name: "Open organiser" })).toHaveAttribute("href", "/admin/organisers?status=approved&q=Art+Club+Events");
+    expect(account().getByRole("link", { name: "Open organiser (opens in a new tab)" })).toHaveAttribute("href", "/admin/organisers?status=approved&q=Art+Club+Events");
+    // Away from what may be half-typed here.
+    expect(account().getByRole("link", { name: /^Open organiser/ })).toHaveAttribute("target", "_blank");
     await press("Unlink");
     expect(api.updateSalesPerson.mock.calls[0][1]).toEqual({ organiserId: null });
   });

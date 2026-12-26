@@ -90,7 +90,7 @@ _____________________________________________________
 
 **Address:** `/admin/sales` is Today. The others are `?view=pipeline`, `?view=list`, `?view=numbers`. Add `track` (Pipeline, List, Numbers), and on the List also `stage`, `source`, `sort` and `q`. An unknown value falls back to the default. Changing view adds a history entry; changing a filter replaces it. This follows `admin-list-url.ts`. A search still being typed when you leave the List is there when you come back.
 
-**Back** (or a swipe) closes an open record or the Add people sheet before it leaves the view; with a sheet over the record, only that sheet. Closing them any other way leaves no history entry behind (`useBackEntry.ts`). Forward, or loading the page again, opens the record again.
+**Back** (or a swipe) closes an open record or sheet before it leaves the view; with a sheet over the record, only that sheet. Closing them any other way leaves no history entry behind (`useBackEntry.ts`). Forward, or loading the page again, opens it again. When the person has been deleted since, it goes back off that entry and says "This person isn’t in sales any more."
 
 **Loading once:** the four views read the same loaded data. Changing view never shows a loader.
 
@@ -113,7 +113,7 @@ It never changes the targets or Numbers, which are for the whole team.
 | Saved | `Toast`: short and past tense, once the dialog that did it has closed, or screen readers miss it. A name over 40 letters is cut with "…". While the record is open, a polite status line inside it instead: the page's toast is behind the drawer and can't be read out |
 | Saving | Buttons are `aria-disabled`, never `disabled`, so they keep focus |
 | Couldn't save | Never a toast (it carries a tick). `Notice` danger beside the thing that failed |
-| Half-typed | Closing a record with details, a note or a reminder half-typed, or the Add people sheet with anything in it, asks first: "Discard what you’ve typed?", "It hasn’t been saved.", **Discard** (outline) and **Keep typing** (underlined). An email being written isn't asked about: it's kept for that person until it's sent or the page is left |
+| Half-typed | Closing a record with details, a note or a reminder half-typed, the Add people sheet with anything in it, or the closing sheet with another reason typed, asks first: "Discard what you’ve typed?", "It hasn’t been saved.", **Discard** (outline) and **Keep typing** (underlined). An email being written isn't asked about: it's kept for that person until it's sent or the page is left. If they reply first, the answer starts afresh, with **Use your earlier draft** (underlined) under it |
 
 Refresh when the browser tab comes back into view, as now. Not while a drawer or sheet is open, or while a card is being dragged. After something is logged or removed, everyone is loaded again when the record closes, so the week's emails and replies are right.
 
@@ -380,7 +380,7 @@ Robin Vale
 ────────────────────────────────────────────────────────────────────────────────────────────────────────
 ```
 
-- Search: `AdminSearch`, 48px high here as the dropdowns are, `flex-1 min-w-64`, filters as you type (name, business, email, link, notes). It keeps the current filters. The dropdowns are `FilterDropdown`s, 8px apart, wrapping under it if they must.
+- Search: `AdminSearch`, 48px high here as the dropdowns are, `flex-1 min-w-64`, filters as you type (name, business, email, link, notes), with **Clear** in it while there's something to clear (`SalesSearch`, also used in §7.5). It keeps the current filters. The dropdowns are `FilterDropdown`s, 8px apart, wrapping under it if they must.
 - **Stage** follows the track. With all tracks: Any stage, To contact, Contacted, In progress, Won, Closed. With a track: its own stage names. Changing track resets a stage that no longer applies.
 - **Source:** Any source, Introduction, Met in person, Cold, They came to us, Not set.
 - `h2` with the count: "143 people", or "12 of 143 people" when filtered, in a polite region that waits 500ms after typing. **Clear filters** shows only when there's something to clear.

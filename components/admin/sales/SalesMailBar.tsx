@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Notice } from "@/components/ui/Section";
 import Sheet from "@/components/ui/Sheet";
 import { answerSalesFound, disconnectSalesMailbox, startSalesMailbox } from "@/lib/api/sales";
@@ -90,13 +90,14 @@ export function SalesMailFoot({ mail, today, onOpen }: MailProps & { today: stri
 }
 
 export function SalesMailSheets({ mail, open, onClose, onChanged }: { mail: SalesMailStatus; open: MailSheet | null; onClose: () => void; onChanged: () => void }) {
+  const foundRef = useRef<HTMLHeadingElement>(null);
   return (
     <>
       <Sheet open={open === "gmail"} onClose={onClose} title="Gmail" subtitle="Your sales emails and their replies show up here by themselves.">
         <GmailSettings mail={mail} onChanged={onChanged} />
       </Sheet>
-      <Sheet open={open === "found"} onClose={onClose} title="Found in Gmail" subtitle="Claude thinks these were sales emails. Add the ones that were.">
-        <FoundList mail={mail} onChanged={onChanged} />
+      <Sheet open={open === "found"} onClose={onClose} title="Found in Gmail" titleRef={foundRef} subtitle="Claude thinks these were sales emails. Add the ones that were.">
+        <FoundList mail={mail} onChanged={onChanged} onNoneLeft={() => foundRef.current?.focus()} />
       </Sheet>
     </>
   );
@@ -194,12 +195,26 @@ function GmailSettings({ mail, onChanged }: { mail: SalesMailStatus; onChanged: 
   );
 }
 
-function FoundList({ mail, onChanged }: { mail: SalesMailStatus; onChanged: () => void }) {
+function FoundList({ mail, onChanged, onNoneLeft }: { mail: SalesMailStatus; onChanged: () => void; onNoneLeft: () => void }) {
   const { getAccessToken } = useAuth();
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const left = mail.found.filter((found) => !done.has(found.id));
+  const listRef = useRef<HTMLUListElement>(null);
+  /** Where the last one answered was: the one after it is there now. */
+  const [answered, setAnswered] = useState<{ index: number } | null>(null);
+  const noneLeft = useRef(onNoneLeft);
+  useEffect(() => {
+    noneLeft.current = onNoneLeft;
+  });
+  // Its buttons have gone: on to the next, or the last when it was the last itself.
+  useEffect(() => {
+    if (!answered) return;
+    const titles = listRef.current?.querySelectorAll<HTMLElement>("h3") ?? [];
+    if (titles.length > 0) titles[Math.min(answered.index, titles.length - 1)].focus();
+    else noneLeft.current();
+  }, [answered]);
 
   async function answer(found: SalesMailStatus["found"][number], add: boolean) {
     if (busy) return;
@@ -208,6 +223,7 @@ function FoundList({ mail, onChanged }: { mail: SalesMailStatus; onChanged: () =
     try {
       await answerSalesFound(found.id, add ? found.track : null, getAccessToken);
       setDone((ids) => new Set(ids).add(found.id));
+      setAnswered({ index: left.indexOf(found) });
       setMessage({ text: add ? `${found.org || found.name || found.email} added to ${TRACK_LABELS[found.track].toLowerCase()}.` : "Left out." });
       onChanged();
     } catch (err) {
@@ -223,13 +239,15 @@ function FoundList({ mail, onChanged }: { mail: SalesMailStatus; onChanged: () =
         {message && <Notice tone={message.error ? "danger" : "info"}>{message.text}</Notice>}
       </div>
       {left.length === 0 && <p className={T.bodyM}>That’s all of them.</p>}
-      <ul className="flex flex-col gap-4">
+      <ul ref={listRef} className="flex flex-col gap-4">
         {left.map((found) => {
           const title = found.org || found.name || found.email;
           return (
             <li key={found.id} className="flex flex-col gap-3 rounded-card border border-surface-border p-4">
               <div className="flex flex-col gap-1">
-                <h3 className={`break-words ${T.bodySStrong}`}>{title}</h3>
+                <h3 tabIndex={-1} className={`break-words outline-offset-2 ${T.bodySStrong}`}>
+                  {title}
+                </h3>
                 {title !== found.email && (
                   <p className={`break-words ${T.bodyS} text-muted`}>
                     <EmailText>{found.email}</EmailText>
