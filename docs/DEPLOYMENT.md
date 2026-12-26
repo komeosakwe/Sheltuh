@@ -1904,3 +1904,37 @@ from an email.
 - **Real photos:** no real event photos yet; posters stand in (`public/home/`,
   `public/events/README.md` say how to add them).
 - Trademark, ASIC confirmation, and the Formspree form ID on the landing page.
+
+## Sales tracker's Gmail link
+
+Optional (docs/architecture.md, "Sales tracker: Gmail"). Run
+`20261229000300_sales_mail.sql` and `20261229000400_sales_mail_privacy.sql`
+before the code that needs them is deployed. Without the second the tracker
+still works, but the link stays off and someone who asked us to stop can't be
+deleted or have their email changed.
+
+1. Google Cloud, signed in to the team's Google Workspace: a project of its
+   own, with the **Gmail API** enabled.
+2. Google Auth Platform → Audience: **Internal**. Only the Workspace's own
+   mailboxes can then be linked, and Google needs no review of the app.
+3. Clients → Create client → **Web application**, with the redirect URI
+   `https://<the site's domain>/admin/sales/connected`, exactly as
+   `NEXT_PUBLIC_SITE_URL` spells the domain.
+4. Vercel, Production only: `SALES_GOOGLE_CLIENT_ID`,
+   `SALES_GOOGLE_CLIENT_SECRET`, `SALES_MAIL_KEY` (`openssl rand -base64 32`)
+   and `SALES_CLAUDE_API_KEY` (Claude Console, with a monthly spend limit).
+   Redeploy.
+5. `/admin/sales` → Connect Gmail. Use the mailbox sales emails are
+   written from and answered to. The site's own addresses (`EMAIL_FROM` and
+   support) are refused. A person's mailbox that has them as aliases is fine,
+   also when it's the one in `SMTP_USER`: tickets and support mail in it are
+   left alone. In that one, new people are looked for only in what's sent after
+   it was linked, and only emails written in Gmail's own website or app count
+   as ours: from another mail app they look like the site's. `SMTP_USER` must be
+   the mailbox's main address, not an alias, for it to be recognised.
+   Supabase's sign-in emails should come from one of those
+   addresses too, so that they are as well.
+
+To switch it off, press Disconnect for every mailbox first, then remove the
+settings: without them the site can't take back Google's permission, and
+someone has to remove it at myaccount.google.com/connections.

@@ -6,9 +6,8 @@ export interface SalesEmail {
   body: string;
 }
 
-/** Emails to hosts and sponsors say how to stop them (Spam Act 2003). */
+/** Every sales email says how to stop them (Spam Act 2003; /privacy, "Marketing email", promises it). */
 export const STOP_LINE = "Not for you? Reply “stop” and I won’t email again.";
-export const needsStopLine = (track: SalesTrack) => track !== "funding";
 
 const FIRST: Record<SalesTrack, (org: string) => SalesEmail> = {
   host: (org) => ({
@@ -53,7 +52,7 @@ export function salesEmail(person: SalesPerson, log: readonly SalesLogEntry[], s
   const middle = replied ? "[your answer]" : emails === 0 ? first.body : FOLLOW_UPS[Math.min(emails, 2) - 1];
   const greeting = `Hi ${person.name.split(/\s+/)[0] || "[name]"},`;
   const signOff = `${sender || "[your name]"}\nSheltüh\nsheltuh.com.au`;
-  const parts = [greeting, middle, signOff, ...(needsStopLine(person.track) ? [STOP_LINE] : [])];
+  const parts = [greeting, middle, signOff, STOP_LINE];
   return { subject: first.subject, body: parts.join("\n\n") };
 }
 

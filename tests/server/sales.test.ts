@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SalesBoard, SalesPerson } from "@/lib/sales";
 import {
@@ -128,6 +129,84 @@ describe("people", () => {
     expect((await remove()).status).toBe(204);
     expect((await remove()).status).toBe(204);
     expect(await board()).toMatchObject({ people: [], log: [] });
+    // They didn't ask us to stop: they can be added again.
+    expect((await add([{ track: "host", email: "hi@night.test" }])).status).toBe(201);
+  });
+
+  it("someone who asked us to stop can't be added again once deleted, and only a hash of them is kept", async () => {
+    const person = await addOne();
+    await update(person.id, { doNotContact: true });
+    await api.call(adminDeleteSalesPerson, { token: admin.token, method: "DELETE", params: { personId: person.id } });
+    const kept = await api.db.query<{ address_hash: string }>(`select * from private.sales_found`);
+    expect(kept).toMatchObject([{ state: "done", stopped: true, email: "", name: "", org: "", summary: "", track: null, mailbox_id: null }]);
+    expect(kept[0].address_hash).not.toBe(createHash("sha256").update("hi@night.test").digest("hex"));
+
+    const one = await add([{ track: "host", org: "Again", email: "HI@night.test" }]);
+    expect(one.status).toBe(409);
+    expect(one.body.error).toBe("They asked us not to contact them, so they can’t be added.");
+    // One of a list is left out and counted, not a reason to refuse the rest.
+    const many = await add([
+      { track: "host", org: "Fine", email: "fine@night.test" },
+      { track: "host", org: "Again", email: "hi@night.test" },
+      { track: "host", org: "Fine twice", email: "fine@night.test" },
+    ]);
+    expect([many.status, many.body.skipped, many.body.stopped]).toEqual([201, 1, 1]);
+    expect((await board()).people.map((p) => p.email)).toEqual(["fine@night.test"]);
+    const other = await addOne({ org: "Other", email: "other@night.test" });
+    expect((await update(other.id, { email: "hi@night.test" })).status).toBe(409);
+    expect((await update(other.id, { org: "Renamed" })).status).toBe(200);
+  });
+});
+
+describe("someone who asked us to stop, whose address is changed", () => {
+  const STOPPED = "They asked us not to contact them, so they can’t be added.";
+  const remove = (personId: string) => api.call(adminDeleteSalesPerson, { token: admin.token, method: "DELETE", params: { personId } });
+
+  it.each([{ email: "new@night.test" }, { email: "new@night.test", doNotContact: false }, { email: "", org: "Night Market" }])(
+    "is remembered by the old one (%o)",
+    async (change) => {
+      const person = await addOne();
+      await update(person.id, { doNotContact: true });
+      expect((await update(person.id, change)).status).toBe(200);
+      expect((await add([{ track: "host", email: "hi@night.test" }])).body.error).toBe(STOPPED);
+      expect(JSON.stringify(await api.db.query(`select * from private.sales_found`))).not.toContain("night.test");
+    },
+  );
+
+  it("is remembered by the old one when both are saved at once", async () => {
+    const person = await addOne();
+    expect((await update(person.id, { doNotContact: true, email: "new@night.test" })).status).toBe(200);
+    expect((await add([{ track: "host", email: "hi@night.test" }])).body.error).toBe(STOPPED);
+  });
+
+  it("nothing is remembered when the change is refused, or they never asked", async () => {
+    const [stopped, other] = [await addOne(), await addOne({ org: "Other", email: "other@night.test" })];
+    await update(stopped.id, { doNotContact: true });
+    expect((await update(stopped.id, { email: "other@night.test" })).status).toBe(409);
+    expect((await update(other.id, { email: "moved@night.test" })).status).toBe(200);
+    expect(await api.db.query(`select 1 from private.sales_found`)).toEqual([]);
+  });
+
+  it("can have a mistake put right, but not be contacted at the old address", async () => {
+    const person = await addOne();
+    await update(person.id, { doNotContact: true });
+    await update(person.id, { email: "typo@night.test" });
+    expect((await update(person.id, { email: "hi@night.test" })).status).toBe(200);
+    expect((await update(person.id, { doNotContact: false })).status).toBe(409);
+    expect((await update(person.id, { notes: "Rang them" })).status).toBe(200);
+  });
+
+  it("is one person however their Gmail address is written", async () => {
+    const person = await addOne({ email: "sam.lee@gmail.com" });
+    await update(person.id, { doNotContact: true });
+    // The same mailbox: nothing to remember yet.
+    await update(person.id, { email: "samlee@gmail.com" });
+    expect(await api.db.query(`select 1 from private.sales_found`)).toEqual([]);
+    await remove(person.id);
+    for (const email of ["sam.lee@gmail.com", "S.amlee@googlemail.com", "samlee+events@gmail.com"]) {
+      expect((await add([{ track: "host", email }])).status, email).toBe(409);
+    }
+    expect((await add([{ track: "host", email: "sam.lee@night.test" }])).status).toBe(201);
   });
 });
 

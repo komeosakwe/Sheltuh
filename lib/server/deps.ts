@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import Stripe from "stripe";
+import { SUPPORT_EMAIL } from "@/lib/contact";
 import { parseAdminNotifyEmails } from "./admin-review-email";
 import { tokenChecks, type VerifyAccessToken } from "./auth";
 import { createAuthAdmin, type AuthAdmin } from "./auth-admin";
@@ -11,6 +12,8 @@ import { createSmtpSender, type SendEmail } from "./email";
 import { isPlainEmailAddress, redactForLog } from "./email-address";
 import { createMailDomainLookup, type MailDomainAnswer } from "./mail-domain";
 import { createPlaces, type Places } from "./places";
+import { createSalesClaude, type SalesClaude } from "./sales-claude";
+import { addressesIn, createSalesMail, type SalesMail } from "./sales-mail";
 import { matchingPublishableKey, stripeSecretKeyMode, testPaymentsAllowed, type StripeMode } from "./stripe-keys";
 import {
   appleWalletGetter,
@@ -127,6 +130,22 @@ export interface Deps {
    */
   places(): Places | undefined;
   /**
+   * Reading the team's Gmail for the sales tracker (./sales-mail.ts);
+   * undefined until SALES_GOOGLE_CLIENT_ID, SALES_GOOGLE_CLIENT_SECRET and
+   * SALES_MAIL_KEY are all set.
+   */
+  salesMail(): SalesMail | undefined;
+  /** Claude sorting those emails (./sales-claude.ts); undefined until SALES_CLAUDE_API_KEY is set. */
+  salesClaude(): SalesClaude | undefined;
+  /**
+   * The addresses the site's own emails (EMAIL_FROM) and support come from,
+   * lower case: the sales tracker never reads their mail. Not SMTP_USER: the
+   * account that sends them can be a person's own, with these as aliases.
+   */
+  siteAddresses(): readonly string[];
+  /** The account that sends the site's emails (SMTP_USER), lower case. Its Sent folder holds them too. */
+  smtpLogin(): string | undefined;
+  /**
    * The buyer email checks beyond the format (lib/server/email-domain.ts):
    * the typo list and the DNS lookup. On unless EMAIL_DOMAIN_CHECKS is "off"
    * (server-only; the switch for a typo-list false positive or a DNS
@@ -217,6 +236,8 @@ export function getDeps(): Deps {
   let adminNotifyEmails: string[] | undefined;
   let googleWallet: GoogleWalletConfig | null | undefined;
   let places: Places | null | undefined;
+  let salesMail: SalesMail | null | undefined;
+  let salesClaude: SalesClaude | null | undefined;
   let reminderFromHour: number | undefined;
   const smtp = createSmtpSender();
   const appleWallet = appleWalletGetter(async () =>
@@ -299,6 +320,16 @@ export function getDeps(): Deps {
       if (places === undefined) places = createPlaces(process.env.GOOGLE_MAPS_API_KEY) ?? null;
       return places ?? undefined;
     },
+    salesMail() {
+      if (salesMail === undefined) salesMail = createSalesMail(process.env) ?? null;
+      return salesMail ?? undefined;
+    },
+    salesClaude() {
+      if (salesClaude === undefined) salesClaude = createSalesClaude(process.env) ?? null;
+      return salesClaude ?? undefined;
+    },
+    siteAddresses: () => addressesIn([process.env.EMAIL_FROM, SUPPORT_EMAIL].filter(Boolean).join(", ")),
+    smtpLogin: () => process.env.SMTP_USER?.trim().toLowerCase() || undefined,
     emailDomainChecks: () => process.env.EMAIL_DOMAIN_CHECKS?.trim().toLowerCase() !== "off",
     mailDomain: createMailDomainLookup(),
     eventReminderFromHour() {

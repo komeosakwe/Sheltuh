@@ -85,7 +85,7 @@ describe("emails", () => {
     expect(email.body).toContain("Alex\nSheltüh");
     expect(email.body.endsWith(STOP_LINE)).toBe(true);
     expect(hasGap(email.body)).toBe(true);
-    expect(salesEmail(person({ track: "funding" }), [], "Alex").body).not.toContain(STOP_LINE);
+    expect(salesEmail(person({ track: "funding" }), [], "Alex").body.endsWith(STOP_LINE)).toBe(true);
   });
 
   it("follows up without the pitch, then says it's the last one", () => {
