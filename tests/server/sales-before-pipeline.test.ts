@@ -35,7 +35,7 @@ const google = (async (input: string) => {
     labelIds: [answer ? "INBOX" : "SENT"],
     internalDate: String(Date.now() - (mail.id === "m0" ? 48 : 1) * 3_600_000),
     snippet: "Hello",
-    payload: { mimeType: "text/plain", body: { data: Buffer.from(answer ? "Tell me more" : "").toString("base64url") }, headers: Object.entries(headers).map(([name, value]) => ({ name, value })) },
+    payload: { mimeType: "text/plain", body: { data: Buffer.from(answer ? "Please stop" : "").toString("base64url") }, headers: Object.entries(headers).map(([name, value]) => ({ name, value })) },
   });
 }) as unknown as typeof fetch;
 
@@ -51,7 +51,7 @@ beforeAll(async () => {
   admin = await signUpAdmin(api);
   api.salesMail = createSalesMail(ENV, google);
   api.salesClaude = {
-    sortReply: vi.fn<SalesClaude["sortReply"]>().mockResolvedValue({ label: "interested", summary: "Wants more" }),
+    sortReply: vi.fn<SalesClaude["sortReply"]>().mockResolvedValue({ label: "stop", summary: "No more emails" }),
     findSales: async (mails) => mails.map(({ subject }) => ({ track: subject === "Your room" ? "venue" : "sponsor", org: "", summary: "" })),
   };
 }, 120_000);
@@ -71,7 +71,8 @@ describe("before the migration", () => {
     api.deferred.length = 0;
     const run = await api.call(runSalesMailCron, { headers: { authorization: `Bearer ${CRON_SECRET}` } });
     expect([run.status, run.body]).toMatchObject([200, { mailboxes: 1, failed: 0, found: 2, sorted: 1 }]);
-    expect(await api.db.query(`select kind, note from private.sales_log where kind = 'reply'`)).toEqual([{ kind: "reply", note: "Interested: Wants more" }]);
+    expect(await api.db.query(`select kind, note from private.sales_log where kind = 'reply'`)).toEqual([{ kind: "reply", note: "Asked for no more emails: No more emails" }]);
+    expect(await api.db.query(`select do_not_contact from private.sales_people`)).toEqual([{ do_not_contact: true }]);
     expect(await found()).toMatchObject([{ email: "hall@venue.test", track: "sponsor" }, { email: "kim@brew.test", track: "sponsor" }]);
   });
 

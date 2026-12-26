@@ -1,3 +1,4 @@
+import postgres from "postgres";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SalesCard, SalesRecord } from "@/lib/sales";
 import type { Db } from "@/lib/server/db";
@@ -16,6 +17,7 @@ import { createTestDb } from "./helpers/test-db";
 
 let api: TestApi;
 let reset: () => Promise<void>;
+let serverUrl: string | undefined;
 let admin: { token: string; userId: string };
 /** Runs once, just before the next statement that matches: the moment between a handler's look and its save. */
 let between: { statement: RegExp; run: () => Promise<unknown> } | null = null;
@@ -23,6 +25,7 @@ let between: { statement: RegExp; run: () => Promise<unknown> } | null = null;
 beforeAll(async () => {
   const testDb = await createTestDb();
   reset = testDb.reset;
+  serverUrl = testDb.url;
   const db: Db = {
     async query<T>(...args: Parameters<Db["query"]>) {
       const now = between;
@@ -151,6 +154,44 @@ describe("unmarking someone", () => {
   });
 });
 
+describe("long notes", () => {
+  const long = "They run a monthly night. ".repeat(40).trim();
+
+  it("are only replaced by a caller who had all of them", async () => {
+    const { id } = await addOne({ email: "hi@night.test", notes: long });
+    for (const was of [undefined, {}, { notes: long.slice(0, 500) }]) {
+      const res = await update(id, { notes: "Short", ...(was && { was }) });
+      expect([res.status, res.body.code]).toEqual([409, "person_changed"]);
+    }
+    expect((await record(id)).person.notes).toBe(long);
+    // Sent back as they are, with something else.
+    expect((await update(id, { notes: long, org: "Renamed" })).body.org).toBe("Renamed");
+    expect((await update(id, { notes: "Short", was: { notes: long } })).body.notes).toBe("Short");
+    expect((await update(id, { notes: "Shorter" })).status).toBe(200);
+  });
+
+  it("also when they became long between the look and the save", async () => {
+    const { id } = await addOne({ email: "hi@night.test" });
+    between = { statement: /update private\.sales_people\s+set/, run: () => update(id, { notes: long }) };
+    expect([(await update(id, { notes: "Short" })).body.code, between]).toEqual(["person_changed", null]);
+    expect((await record(id)).person.notes).toBe(long);
+  });
+});
+
+describe("an address that asks us to stop", () => {
+  const stop = (email: string) => api.db.query(`select private.stop_sales_address($1)`, [email]);
+
+  it("marks whoever has that inbox, and is remembered only when nobody does", async () => {
+    const { id } = await addOne({ email: "sam.lee@gmail.com" });
+    await stop("samlee@gmail.com");
+    expect((await record(id)).person.doNotContact).toBe(true);
+    expect((await record(id)).marks).toMatchObject([{ doNotContact: true, by: null }]);
+    expect(await api.db.query(`select 1 from private.sales_found`)).toEqual([]);
+    await stop("nobody@night.test");
+    expect((await add({ email: "nobody@night.test" })).status).toBe(409);
+  });
+});
+
 describe("their history", () => {
   it("says who marked and unmarked them, and when; their own email has no name", async () => {
     const { id } = await addOne({ email: "hi@night.test" });
@@ -190,7 +231,7 @@ describe("a phone number", () => {
     expect(kept).toMatchObject([{ state: "done", stopped: true, email: "" }]);
     expect(JSON.stringify(kept)).not.toContain("400000000");
     const other = await addOne({ name: "Someone" });
-    for (const phone of [PHONE, "+61 400 000 000", "(04) 0000-0000", "+61 (0)400 000 000", "0011 61 400 000 000"]) {
+    for (const phone of [PHONE, "+61 400 000 000", "(04) 0000-0000", "+61 (0)400 000 000", "0011 61 400 000 000", "400 000 000", "0400 000 000 ext. 12", "+61 400 000 000 x3"]) {
       const res = await update(other.id, { phone });
       expect([res.status, res.body.fieldErrors], phone).toEqual([409, { phone: DO_NOT_CONTACT }]);
     }
@@ -207,6 +248,28 @@ describe("a phone number", () => {
     // Theirs to put right, but not to be rung on.
     expect((await update(id, { phone: PHONE })).status).toBe(200);
     expect((await update(id, { doNotContact: false, was: { doNotContact: true } })).body.fieldErrors).toEqual({ phone: DO_NOT_CONTACT });
+  });
+
+  it("is refused for others while the one who asked is still in sales, and not for whoever had it already", async () => {
+    const [asked, had, other] = [await addOne({ name: "Sam" }), await addOne({ name: "Kim" }), await addOne({ name: "Lee" })];
+    for (const { id } of [asked, had]) expect((await update(id, { phone: PHONE })).status).toBe(200);
+    await update(asked.id, { doNotContact: true });
+    const refused = await update(other.id, { phone: "+61 400 000 000" });
+    expect([refused.status, refused.body.fieldErrors]).toEqual([409, { phone: DO_NOT_CONTACT }]);
+    expect((await update(had.id, { phone: "+61 400 000 000", notes: "Rang" })).status).toBe(200);
+    // Theirs to have back once they say so.
+    expect((await update(asked.id, { doNotContact: false, was: { doNotContact: true } })).status).toBe(200);
+    expect((await update(other.id, { phone: PHONE })).status).toBe(200);
+  });
+
+  it("is refused in a save that began before they were marked or deleted", async () => {
+    for (const [name, during] of [["marked", (id: string) => update(id, { doNotContact: true })], ["deleted", (id: string) => remove(id)]] as const) {
+      const asked = await addOne({ name });
+      await update(asked.id, { phone: PHONE, doNotContact: name === "deleted" });
+      const other = await addOne({ name: "Lee" });
+      between = { statement: /update private\.sales_people\s+set/, run: () => during(asked.id) };
+      expect([(await update(other.id, { phone: PHONE })).status, between], name).toEqual([409, null]);
+    }
   });
 
   it("of someone with an email isn't: a colleague can have the same one", async () => {
@@ -238,5 +301,52 @@ describe("a phone number", () => {
     await update(id, { phone: PHONE });
     await remove(id);
     expect(await api.db.query(`select 1 from private.sales_found`)).toEqual([]);
+  });
+});
+
+// Two transactions at once need a real server.
+describe.runIf(process.env.TEST_DATABASE_URL)("while someone else's save isn't finished", () => {
+  /** `first` is held open until `second` is waiting for it. */
+  async function overlapping<T>(first: (sql: postgres.TransactionSql) => Promise<unknown>, second: () => Promise<T>): Promise<T> {
+    const sql = postgres(serverUrl!, { max: 1, onnotice: () => {} });
+    try {
+      let answer!: Promise<T>;
+      await sql.begin(async (tx) => {
+        await first(tx);
+        answer = second();
+        for (let i = 0; ; i++) {
+          const [{ waiting }] = await api.db.query<{ waiting: number }>(
+            `select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+          );
+          if (waiting > 0) break;
+          if (i > 200) throw new Error("It didn't wait");
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      });
+      return await answer;
+    } finally {
+      await sql.end();
+    }
+  }
+
+  it("a number is refused once the one who has it is marked", async () => {
+    const [asked, other] = [await addOne({ name: "Sam" }), await addOne({ name: "Lee" })];
+    await update(asked.id, { phone: "0400 000 000" });
+    const res = await overlapping((tx) => tx`update private.sales_people set do_not_contact = true where id = ${asked.id}`, () => update(other.id, { phone: "+61 400 000 000" }));
+    expect([res.status, res.body.fieldErrors]).toEqual([409, { phone: "They asked us not to contact them." }]);
+  });
+
+  it("an address that asks us to stop marks whoever is just being added with it", async () => {
+    await overlapping(
+      (tx) => tx`insert into private.sales_people (track, email) values ('host', 'hi@night.test')`,
+      () => api.db.query(`select private.stop_sales_address('hi@night.test')`),
+    );
+    expect(await api.db.query(`select do_not_contact from private.sales_people`)).toEqual([{ do_not_contact: true }]);
+  });
+
+  it("and refuses whoever is just about to be", async () => {
+    const res = await overlapping((tx) => tx`select private.stop_sales_address('hi@night.test')`, () => add({ email: "hi@night.test" }));
+    expect(res.status).toBe(409);
+    expect(await contactable()).toEqual([]);
   });
 });

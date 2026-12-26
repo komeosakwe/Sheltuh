@@ -6539,7 +6539,8 @@ filters) and Numbers. Every admin sees the same people.
   characters of someone's notes (`notesCut` says there's more), which only the
   List's search reads, and the first 300 of their latest entry's: whole ones
   could pass Vercel's 4.5 MB limit on an answer. Every other answer has them
-  whole, and only those may be shown as the notes or edited. `GET /api/admin/sales` is what the page
+  whole, and only those may be shown as the notes or edited: changing long notes
+  without `was.notes` is 409 `person_changed`. `GET /api/admin/sales` is what the page
   before this one loads: it's kept only for tabs open during the deploy, and
   can go in the release after.
 - **`updated_at`** is what Gmail compares an email's time with, so only a change
@@ -6567,6 +6568,9 @@ filters) and Numbers. Every admin sees the same people.
   `person_changed`. Nobody who may be contacted can have an address or phone
   number that asked us to stop (below): `private.sales_people_stopped` checks
   it in the transaction that saves, so it holds whatever else is being saved.
+  A stop read from Gmail counts for the address that wrote it
+  (`private.stop_sales_address`), even if its person was given another address
+  or deleted while it was being read.
 - **Personal details:** names and work contact details of people we approach.
   Deleting a person (`private.delete_sales_person`) deletes their history and
   any offer of them from Gmail. Nothing is deleted by itself.
@@ -6577,12 +6581,12 @@ filters) and Numbers. Every admin sees the same people.
   counted in a pasted list. So is their old address when it's changed or
   cleared, by a trigger (`sales_people_address_changed`), also when the same
   change unticks do not contact. The phone number of someone marked
-  who has no email is remembered the same way (its digits, with +61 as 0), when
-  they're deleted or it's changed, and refused for anyone else who may be
-  contacted. Someone with an email is remembered by that alone: a venue's number
-  can be a colleague's too. An address is
-  a hash of `private.email_key`, so one
-  Gmail address written with other dots or a `+tag` is the same person. Both are
+  who has no email is refused for anyone else who may be contacted, while they're
+  in sales and, remembered the same way, once they're deleted or it's changed.
+  However it's written: `private.sales_phone_key` (+61 as 0, a mobile's missing
+  0, no extension; two numbers in one field aren't told apart). Someone with an
+  email is remembered by that alone: a venue's number can be a colleague's too.
+  An address is a hash of `private.email_key`, so one Gmail address written with other dots or a `+tag` is the same person. Both are
   keyed with a random key the migration made (`private.sales_hash_key`): it works
   with the Gmail link off and no setting changes it. Never delete that row, or
   everyone who asked us to stop is forgotten. If one of them asks us to write
@@ -6625,7 +6629,8 @@ the week's counts and the cron does nothing.
     mailbox's own address in their From;
   - for Claude, replies from people won, marked do not contact, linked to an
     organiser account or at an organiser's contact or sign-in address (logged,
-    never opened; checked again just before each is), and, when looking for new people, answers to someone else's email.
+    never opened; checked again just before each is, so one of these asking us
+    to stop has to be marked do not contact by hand), and, when looking for new people, answers to someone else's email.
 
   Known limits: a sender is who Gmail delivered the email as from (bounces only
   count from Google's own address, and for someone this mailbox wrote to);

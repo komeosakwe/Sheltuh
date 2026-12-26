@@ -279,3 +279,22 @@ describe("two people who share an inbox", () => {
     await expect(add("s.amlee@googlemail.com")).rejects.toThrow(/sales_people_inbox_key/);
   }, 120_000);
 });
+
+describe("someone in sales whose address asked us to stop", () => {
+  it("is marked, with it in their history, and nobody else is", async () => {
+    const testDb = await createTestDb({ without: MIGRATION });
+    await testDb.db.query(`insert into private.sales_people (track, email, do_not_contact, updated_at) values
+      ('host', 'sam.lee@gmail.com', false, now() - interval '3 days'), ('host', 'fine@night.test', false, now() - interval '3 days'), ('host', 'marked@night.test', true, now() - interval '3 days')`);
+    for (const email of ["samlee@gmail.com", "marked@night.test"]) await testDb.db.query(`select private.keep_sales_address($1, true)`, [email]);
+    await testDb.db.query(`select private.keep_sales_address('fine@night.test', false)`);
+    await testDb.applyMissing();
+    expect(await testDb.db.query(`select email, do_not_contact, updated_at < now() - interval '2 days' as untouched from private.sales_people order by email`)).toEqual([
+      { email: "fine@night.test", do_not_contact: false, untouched: true },
+      { email: "marked@night.test", do_not_contact: true, untouched: true },
+      { email: "sam.lee@gmail.com", do_not_contact: true, untouched: true },
+    ]);
+    expect(await testDb.db.query(`select p.email, m.do_not_contact, m.marked_by from private.sales_marks m join private.sales_people p on p.id = m.person_id`)).toEqual([
+      { email: "sam.lee@gmail.com", do_not_contact: true, marked_by: null },
+    ]);
+  }, 120_000);
+});

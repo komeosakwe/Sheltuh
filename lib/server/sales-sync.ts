@@ -506,6 +506,7 @@ class MailboxReader {
         } else unsure.push({ id: entry.id, err });
         return;
       }
+      if (answer.label === "stop") await this.stopAddress(entry.email);
       const [row] = await this.deps.db.query<{ sorted: boolean }>(`select private.sort_sales_reply($1, $2, $3) as sorted`, [
         entry.id,
         answer.label,
@@ -519,6 +520,19 @@ class MailboxReader {
     for (const { id, err } of unsure) {
       if (counts) console.error("Sales reply not sorted:", reasonOf(err));
       else await giveTryBack(id);
+    }
+  }
+
+  /**
+   * Remembers who wrote it, before their person is marked: they may have been
+   * given another address, or deleted, while Claude was reading.
+   */
+  private async stopAddress(address: string) {
+    try {
+      await this.deps.db.query(`select private.stop_sales_address($1)`, [address]);
+    } catch (err) {
+      // Without that migration only the person is marked, as before it.
+      if (!(await salesPipelineMissing(this.deps.db, err))) throw err;
     }
   }
 

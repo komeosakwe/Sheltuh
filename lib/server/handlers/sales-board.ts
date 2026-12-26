@@ -45,7 +45,7 @@ export const PERSON_COLUMNS = personColumns("notes");
  * Vercel's 4.5 MB limit on an answer. `notesCut` says there are more notes; all
  * of it comes with the person's record and after every change.
  */
-const BOARD_NOTES = 500;
+export const BOARD_NOTES = 500;
 const BOARD_LATEST = 300;
 const BOARD_COLUMNS = personColumns(`left(notes, ${BOARD_NOTES}) as notes, nullif(char_length(notes) > ${BOARD_NOTES}, false) as "notesCut"`);
 

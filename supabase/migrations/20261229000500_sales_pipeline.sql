@@ -27,10 +27,11 @@
 -- authenticated. Additive: the live code names its columns, so it carries on;
 -- adding a second person at one inbox fails there until the deploy. Every
 -- person and entry keeps its values; existing people belong to whoever added
--- them, and no past moves or marks are made up. Reversible: put back
--- log_sales_mail and sort_sales_reply from 20261229000300 and
--- delete_sales_person from 20261229000400, drop the index, the triggers, the
--- new functions, sales_moves, sales_marks and the added columns (what they
+-- them, and no past moves or marks are made up, except that anyone whose
+-- address already asked us to stop is marked do not contact, from now.
+-- Reversible: put back log_sales_mail and sort_sales_reply from 20261229000300
+-- and delete_sales_person from 20261229000400, drop the index, the triggers,
+-- the new functions, sales_moves, sales_marks and the added columns (what they
 -- hold is lost), and the wider track checks once no venue is left. Phone
 -- numbers remembered as stopped stay in sales_found, and do nothing there.
 
@@ -136,6 +137,16 @@ create index sales_marks_marked_by_idx on private.sales_marks (marked_by) where 
 alter table private.sales_marks enable row level security;
 revoke all on table private.sales_marks from public, anon, authenticated;
 
+-- Whoever has an address that asked us to stop is marked, as the trigger below
+-- would have had them. By nobody: they asked themselves.
+with stopped as (
+  update private.sales_people p set do_not_contact = true
+   where not p.do_not_contact and p.email <> ''
+     and exists (select 1 from private.sales_found f where f.stopped and f.address_hash = private.sales_address_hash(p.email))
+  returning p.id
+)
+insert into private.sales_marks (person_id, do_not_contact) select id, true from stopped;
+
 create function private.sales_people_rules() returns trigger
 language plpgsql
 set search_path = ''
@@ -183,12 +194,17 @@ revoke all on function private.sales_people_rules() from public, anon, authentic
 create trigger sales_people_rules before insert or update on private.sales_people
   for each row execute function private.sales_people_rules();
 
--- A phone number however it's written: its digits, +61 as 0. Null without any.
+-- A phone number however it's written: its digits, without an extension, with
+-- +61 as 0 and a mobile's missing 0 put back. Null without any.
 create function private.sales_phone_key(p_phone text) returns text
 language sql immutable strict
 set search_path = ''
 as $$
-  select nullif(regexp_replace(regexp_replace(p_phone, '[^0-9]', '', 'g'), '^(0011|00)?610?([0-9]{9})$', '0\2'), '');
+  select nullif(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+           p_phone, '([0-9)])[\s,]*(ext[a-z]*|x|#)[\s.:]*[0-9]{1,6}\s*$', '\1', 'i'),
+           '[^0-9]', '', 'g'),
+           '^(0011|00)?610?([0-9]{9})$', '0\2'),
+           '^4[0-9]{8}$', '0\&'), '');
 $$;
 
 -- Beside the addresses' hashes in private.sales_found, and never one of them.
@@ -247,8 +263,11 @@ end;
 $$;
 
 -- Someone who may be contacted has a new address or number, or may be from
--- now: not one that asked us to stop. After the unique index has waited for
--- anyone else at that inbox, so what they left behind is seen.
+-- now: not one that asked us to stop. A number also counts while the one who
+-- asked, with no email, is still here. After the unique index has waited for
+-- anyone else at that inbox, so what they left behind is seen; the locks do
+-- that for a number (private.sales_people_stopped, marking them) and for an
+-- address that asks just now (private.stop_sales_address).
 create function private.sales_people_stopped() returns trigger
 language plpgsql
 set search_path = ''
@@ -256,22 +275,58 @@ as $$
 declare
   v_all boolean := tg_op = 'INSERT' or old.do_not_contact;
 begin
-  if new.email <> '' and (v_all or new.email <> old.email)
-     and exists (select 1 from private.sales_found f where f.stopped and f.address_hash = private.sales_address_hash(new.email)) then
-    raise exception 'That address asked us to stop' using errcode = 'check_violation', constraint = 'sales_people_stopped_email';
+  if new.do_not_contact then
+    -- Whoever is being given this number waits until this is saved, then sees it.
+    if new.email = '' and new.phone <> '' then
+      perform pg_advisory_xact_lock(hashtextextended('sales phone ' || private.sales_phone_key(new.phone), 0));
+    end if;
+    return null;
   end if;
-  if new.phone <> '' and (v_all or new.phone <> old.phone)
-     and exists (select 1 from private.sales_found f where f.stopped and f.address_hash = private.sales_phone_hash(new.phone)) then
-    raise exception 'That phone number asked us to stop' using errcode = 'check_violation', constraint = 'sales_people_stopped_phone';
+  if new.email <> '' and (v_all or private.email_key(new.email) is distinct from private.email_key(old.email)) then
+    perform pg_advisory_xact_lock_shared(hashtextextended('sales inbox ' || private.email_key(new.email), 0));
+    if exists (select 1 from private.sales_found f where f.stopped and f.address_hash = private.sales_address_hash(new.email)) then
+      raise exception 'That address asked us to stop' using errcode = 'check_violation', constraint = 'sales_people_stopped_email';
+    end if;
+  end if;
+  if new.phone <> '' and (v_all or private.sales_phone_key(new.phone) is distinct from private.sales_phone_key(old.phone)) then
+    perform pg_advisory_xact_lock(hashtextextended('sales phone ' || private.sales_phone_key(new.phone), 0));
+    -- Both in one look, so someone being deleted is seen as one or the other.
+    if exists (select 1 from private.sales_found f where f.stopped and f.address_hash = private.sales_phone_hash(new.phone))
+       or exists (select 1 from private.sales_people p where p.do_not_contact and p.email = '' and p.id <> new.id
+                    and private.sales_phone_key(p.phone) = private.sales_phone_key(new.phone)) then
+      raise exception 'That phone number asked us to stop' using errcode = 'check_violation', constraint = 'sales_people_stopped_phone';
+    end if;
   end if;
   return null;
 end;
 $$;
 create trigger sales_people_stopped after insert or update of email, phone, do_not_contact on private.sales_people
-  for each row when (not new.do_not_contact) execute function private.sales_people_stopped();
+  for each row execute function private.sales_people_stopped();
+
+-- An address asked us to stop, whoever has it by now: they're marked, or it's
+-- remembered when nobody does.
+create function private.stop_sales_address(p_email text) returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  -- The second time, once anyone being given the address has been saved: until
+  -- then nobody has it. No row is held while waiting, so it can't deadlock.
+  for i in 1..2 loop
+    update private.sales_people set do_not_contact = true, updated_at = now()
+     where email <> '' and private.email_key(email) = private.email_key(p_email);
+    if found then
+      return;
+    end if;
+    perform pg_advisory_xact_lock(hashtextextended('sales inbox ' || private.email_key(p_email), 0));
+  end loop;
+  perform private.keep_sales_address(p_email, true);
+end;
+$$;
 
 revoke all on function private.sales_phone_key(text), private.sales_phone_hash(text), private.keep_stopped_phone(text),
-  private.sales_people_phone_changed(), private.delete_sales_person(uuid), private.sales_people_stopped() from public, anon, authenticated;
+  private.sales_people_phone_changed(), private.delete_sales_person(uuid), private.sales_people_stopped(),
+  private.stop_sales_address(text) from public, anon, authenticated;
 
 -- As in 20261229000300, and:
 --   * our email to someone closed as "not now" opens them again on or after
@@ -332,8 +387,12 @@ begin
              else stage end,
            reopened_from = case
              when v_kind = 'reply' and stage = 'closed' and p_at > v_person.updated_at then
-               jsonb_build_object('since', updated_at, 'at', p_at, 'close_reason', close_reason, 'close_note', close_note,
+               -- `updated_at` as it would be had they not replied, and `at` as this leaves it.
+               jsonb_build_object('since', updated_at, 'updated_at', updated_at, 'at', p_at, 'close_reason', close_reason, 'close_note', close_note,
                                   'ask_again_on', ask_again_on, 'next_step', next_step, 'next_date', next_date)
+             when updated_at = (reopened_from ->> 'at')::timestamptz then
+               reopened_from || jsonb_build_object('at', greatest(updated_at, p_at), 'updated_at',
+                 case when v_kind = 'email' then greatest((reopened_from ->> 'updated_at')::timestamptz, p_at) else (reopened_from ->> 'updated_at')::timestamptz end)
              else reopened_from end,
            -- An email since the date was set is what the date was for; an old one read late isn't.
            next_date = case when p_at > v_person.updated_at then null else next_date end,
@@ -407,8 +466,8 @@ begin
        set stage = 'closed', close_reason = v_was ->> 'close_reason', close_note = v_was ->> 'close_note',
            ask_again_on = (v_was ->> 'ask_again_on')::date,
            next_step = v_was ->> 'next_step', next_date = (v_was ->> 'next_date')::date,
-           -- Or a real reply from before this one, read later, wouldn't open them.
-           updated_at = case when updated_at = (v_was ->> 'at')::timestamptz then v_since else updated_at end
+           -- Or a real reply from before an automatic one, read later, wouldn't open them.
+           updated_at = case when updated_at = (v_was ->> 'at')::timestamptz then (v_was ->> 'updated_at')::timestamptz else updated_at end
      where id = v_person.id;
     -- They never moved: neither opening them nor this is in their history.
     delete from private.sales_moves

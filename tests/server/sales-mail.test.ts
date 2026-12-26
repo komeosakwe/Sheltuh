@@ -383,6 +383,30 @@ describe("a reply from someone closed that turns out to be automatic", () => {
     expect(after.moves).toEqual(before.moves);
   });
 
+  it("a real one sent between two automatic ones, read after both, still opens them", async () => {
+    const { id, before, at } = await closed();
+    google.mails.push(theirs(FROM, Date.now() - HOUR / 2), theirs(FROM, Date.now() - HOUR / 4));
+    away();
+    await run();
+    expect((await record(id)).person).toEqual(before.person);
+    expect(await updatedAt(id)).toBe(at);
+    claude.sortReply.mockResolvedValue({ label: "interested", summary: "Wants to start" });
+    google.mails.push(theirs(FROM, Date.now() - HOUR / 3));
+    await run();
+    expect((await record(id)).person).toMatchObject({ stage: "talking", activity: { replied: true } });
+  });
+
+  it("what we sent them in between still counts, as it does for anyone closed", async () => {
+    const { id, before } = await closed();
+    const sent = Date.now() - HOUR / 3;
+    google.mails.push(theirs(FROM, Date.now() - HOUR / 2), ours(FROM, sent), theirs(FROM, Date.now() - HOUR / 4));
+    away();
+    await run();
+    const { person, moves } = await record(id);
+    expect([person.stage, person.askAgainOn, moves]).toEqual(["closed", before.person.askAgainOn, before.moves]);
+    expect(Date.parse(await updatedAt(id))).toBe(sent);
+  });
+
   it("stays open when another reply is a real one, whichever is sorted first", async () => {
     const { id } = await closed();
     google.mails.push(theirs(FROM, Date.now() - HOUR / 2, { text: "I am away" }), theirs(FROM, Date.now() - HOUR / 4, { text: "Tell me more" }));
@@ -471,6 +495,46 @@ describe("replies Claude isn't given", () => {
     await run();
     api = new TestApi(db);
     expect(claude.sortReply).not.toHaveBeenCalled();
+  });
+});
+
+describe("asking us to stop, while the reply is being read", () => {
+  const FROM = "stop@night.test";
+  const people = () => api.db.query(`select email, do_not_contact from private.sales_people order by email`);
+  /** They write "stop", and `during` happens while Claude reads it. */
+  async function reads(during: (personId: string) => Promise<unknown>) {
+    const { id } = await add(FROM);
+    google.mails = [...wroteTo(FROM), theirs(FROM, Date.now() - HOUR, { text: "Please stop emailing me" })];
+    claude.sortReply.mockImplementation(async () => {
+      await during(id);
+      return { label: "stop", summary: "Asked for no more emails" };
+    });
+    await connect();
+    await run();
+    expect(claude.sortReply).toHaveBeenCalledOnce();
+    const again = await api.call(adminAddSalesPeople, { ...as(), method: "POST", body: { people: [{ track: "host", email: FROM }] } });
+    return { status: again.status, skipped: again.body.skipped };
+  }
+  const change = (id: string, body: object) => api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: id }, body });
+  const remove = (id: string) => api.call(adminDeleteSalesPerson, { ...as(), method: "DELETE", params: { personId: id } });
+
+  it("they're deleted: the address is remembered", async () => {
+    expect(await reads(remove)).toEqual({ status: 409, skipped: undefined });
+    expect(await people()).toEqual([]);
+  });
+
+  it("they're given another address: they're marked, and the one that wrote is remembered", async () => {
+    expect(await reads((id) => change(id, { email: "new@night.test" }))).toEqual({ status: 409, skipped: undefined });
+    expect(await people()).toEqual([{ email: "new@night.test", do_not_contact: true }]);
+  });
+
+  it("they're deleted and added again: the new one is marked", async () => {
+    const again = await reads(async (id) => {
+      await remove(id);
+      await add(FROM);
+    });
+    expect(again).toEqual({ status: 201, skipped: 1 });
+    expect(await people()).toEqual([{ email: FROM, do_not_contact: true }]);
   });
 });
 

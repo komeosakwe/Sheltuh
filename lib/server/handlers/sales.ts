@@ -25,7 +25,7 @@ import type { Handler } from "../route";
 import { withSalesPipeline } from "../sales-pipeline";
 import { salesPrivacyMissing, STOPPED, stoppedField } from "../sales-privacy";
 import { fail } from "../validation";
-import { isSalesAdmin, LOG_COLUMNS, PERSON_COLUMNS, salesCard, salesCards, salesTargets, toIso } from "./sales-board";
+import { BOARD_NOTES, isSalesAdmin, LOG_COLUMNS, PERSON_COLUMNS, salesCard, salesCards, salesTargets, toIso } from "./sales-board";
 import { salesMailStatus } from "./sales-mail";
 
 /**
@@ -296,7 +296,8 @@ function completeChanges(before: SalesCard, given: Partial<SalesPersonInput>): P
  * changed since, nothing is saved (409, code `person_changed`), unless it
  * already says what was asked for. Someone marked do not contact is only
  * unmarked by a caller whose screen showed the mark (`was.doNotContact`): the
- * same 409. 404; 409 when another person has that inbox, or when the email or
+ * same 409. So are notes longer than the board has (BOARD_NOTES), without
+ * `was.notes`. 404; 409 when another person has that inbox, or when the email or
  * phone is one that asked us to stop and they'd no longer be marked so. The old
  * email and phone of someone marked, before or by this change, are remembered
  * as stopped. The database sees to all of these as it saves. An owner must be
@@ -318,6 +319,9 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
   const changes = completeChanges(before, given);
   const unmarksUnseen = changes.doNotContact === false && was.doNotContact === undefined;
   if (unmarksUnseen && before.doNotContact) throw changed();
+  // Nor long notes replaced by a caller who may only have had the start of them.
+  const notesUnseen = changes.notes !== undefined && was.notes === undefined;
+  if (notesUnseen && changes.notes !== before.notes && [...before.notes].length > BOARD_NOTES) throw changed();
   if (changes.ownerId && changes.ownerId !== before.ownerId && !(await isSalesAdmin(db, changes.ownerId))) fail({ ownerId: ID_FIELDS.ownerId });
   if (changes.organiserId && changes.organiserId !== before.organiserId) {
     const approved = await db.query(`select 1 from public.organisers where id = $1 and status = 'approved'`, [changes.organiserId]);
@@ -335,6 +339,7 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
               ${timed.length > 0 ? `, updated_at = case when ${timed.join(" or ")} then now() else updated_at end` : ""}
         where id = $1 ${seen.map((field, i) => `and ${COLUMNS[field][0]} is not distinct from ${param(field, fields.length + i + 3)}`).join(" ")}
               ${unmarksUnseen ? "and not do_not_contact" : ""}
+              ${notesUnseen ? `and (char_length(notes) <= ${BOARD_NOTES} or notes = ${param("notes", fields.indexOf("notes") + 3)})` : ""}
        returning id`,
       [before.id, admin.userId, ...fields.map((field) => asText(changes[field])), ...seen.map((field) => asText(was[field]))],
     );
