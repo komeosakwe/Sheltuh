@@ -192,6 +192,7 @@ describe("Data API lock-out", () => {
       { table_name: "rate_limits", rls: true },
       { table_name: "refund_status_marks", rls: true },
       { table_name: "report_photos", rls: true },
+      { table_name: "seat_hold_clients", rls: true },
       { table_name: "social_suspensions", rls: true },
       { table_name: "ticket_hold_log", rls: true },
       { table_name: "ticket_hold_stops", rls: true },
@@ -398,7 +399,7 @@ describe("Data API lock-out", () => {
       [names],
     );
     expect(definers).toEqual([]);
-    for (const name of ["ticket_holds", "ticket_hold_log", "ticket_hold_stops", "ticket_hold_watch"]) {
+    for (const name of ["ticket_holds", "ticket_hold_log", "seat_hold_clients", "ticket_hold_stops", "ticket_hold_watch"]) {
       const [table] = await db.query<{ rls: boolean; policies: number; granted: number }>(
         `select c.relrowsecurity as rls, (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies,
                 (select count(*)::int from aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a

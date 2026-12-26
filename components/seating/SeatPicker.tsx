@@ -715,6 +715,9 @@ export default function SeatPicker({
         text = freeBooking
           ? err.message
           : "You’ve tried to hold seats a lot in a short time. Wait a few minutes and try again.";
+      } else if (err instanceof ApiError && err.status === 429 && details?.code === "hold_cap") {
+        // This connection's own held seats, or (when it isn't known) everyone's: the server says which.
+        text = err.message;
       } else if (err instanceof ApiError && err.status === 429) {
         text = "A lot of people are checking out for this event right now. Try again in a minute.";
       } else if (err instanceof ApiError && err.fieldErrors?.buyerName) {

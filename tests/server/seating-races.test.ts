@@ -51,9 +51,10 @@ async function bigEvent(): Promise<EventRecord> {
   return event;
 }
 
-const hold = (event: EventRecord, seatIds: string[], extra: Record<string, unknown> = {}, token?: string) =>
+const hold = (event: EventRecord, seatIds: string[], extra: Record<string, unknown> = {}, token?: string, ip?: string) =>
   api.call(createCheckout, {
     token,
+    ...(ip ? { headers: { "x-forwarded-for": ip } } : {}),
     params: { eventId: event.eventId },
     body: { seats: { mapVersion: event.seating!.version, seatIds }, ...extra },
   });
@@ -198,6 +199,38 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("seat races (real Postgres only)
     );
     expect(held).toBeLessThanOrEqual(20);
     expect(results.filter((r) => r.status === 429).length).toBeGreaterThan(0);
+    await expectConsistent(event.eventId);
+  });
+
+  it("clients at once, each wanting more than its cap: none passes it, others aren't stopped by it, and every seat is held then sold once", async () => {
+    const event = await bigEvent();
+    const all = ["A", "B"].flatMap((row) => Array.from({ length: 15 }, (_, i) => `${row}${i + 1}`));
+    const ips = ["203.0.113.1", "203.0.113.2", "203.0.113.3"];
+    // Each client asks for every seat, five at a time, at the same moment as the others.
+    const results = await Promise.all(
+      ips.flatMap((ip) => Array.from({ length: 6 }, (_, i) => hold(event, all.slice(i * 5, i * 5 + 5), {}, undefined, ip).then((r) => ({ ip, ...r })))),
+    );
+    expect(results.map((r) => r.status)).not.toContain(500);
+    const held = results.filter((r) => r.status === 201);
+    for (const ip of ips) expect(held.filter((r) => r.ip === ip).length * 5).toBeLessThanOrEqual(20);
+    // Whoever is refused is refused for a seat that's gone or their own cap; a client under its cap gets what's left.
+    for (const r of results) if (r.status !== 201) expect(["seats_unavailable", "hold_cap"]).toContain(r.body.code);
+    const left = Object.entries(await seatStates(api, event.eventId)).filter(([id, state]) => !id.startsWith("F") && state === "free").map(([id]) => id);
+    for (let i = 0; i < left.length; i += 5) held.push({ ip: "203.0.113.9", ...(await hold(event, left.slice(i, i + 5), {}, undefined, "203.0.113.9")) });
+    expect(held.map((r) => r.status)).toEqual(Array.from({ length: 6 }, () => 201));
+
+    // Everyone pays at once: all 30 sold, each order its own five.
+    const orders = held.map((r) => r.body.orderId as string);
+    await api.db.query(`update public.orders set stripe_checkout_session_id = 'cs_' || id where id = any($1::text[])`, [orders]);
+    const paid = await Promise.all(orders.map((id) => api.send(stripeWebhook, completed(id))));
+    expect(paid.map((r) => r.status)).toEqual(orders.map(() => 200));
+    const sold = await api.db.query<{ id: string; n: number }>(
+      `select sold_order_id as id, count(*)::int as n from public.event_seats where event_id = $1 and sold_order_id is not null group by 1`,
+      [event.eventId],
+    );
+    expect(Object.fromEntries(sold.map((r) => [r.id, r.n]))).toEqual(Object.fromEntries(orders.map((id) => [id, 5])));
+    expect(api.stripe.refunds.create).not.toHaveBeenCalled();
+    expect(await api.db.query(`select 1 from private.seat_hold_clients`)).toEqual([]);
     await expectConsistent(event.eventId);
   });
 

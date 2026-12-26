@@ -3865,7 +3865,7 @@ export interface CheckoutSeatsInput {
  * - 409 (fieldErrors.seats): `seatIds`, the seats that were taken (remove them
  *   and let the buyer choose again).
  * - 409 `seat_map_changed` (fieldErrors.seatMapVersion): the map was replaced; reload it.
- * - 429 (`hold_cap`: too many seats held for the event right now; `rate_limited`:
+ * - 429 (`hold_cap`: too many seats held for the event right now by this client, or by everyone when it isn't known; `rate_limited`:
  *   too many checkouts for it in 10 minutes; `client_rate_limited`: too many
  *   checkouts from this connection in 10 minutes, for this event or in all;
  *   fieldErrors.seats): `seatIds`, the seats asked for (none were held).

@@ -2045,8 +2045,11 @@ async function handlePaymentIntentEvent(
  * 15, which is what the buyer is told), when the seats are released anyway;
  * Stripe's own session expires at 31 minutes (its minimum is 30), an outer
  * bound only; per event,
- * 120 holds per 10 minutes (refused attempts don't count), and at most the
- * larger of 20 seats or 30% of its unblocked seats held at once.
+ * 120 holds per 10 minutes (refused attempts don't count).
+ *
+ * Held at once: at most the larger of 20 seats or 30% of the event's
+ * unblocked seats by one client (capMin, capShare), so one client at it
+ * doesn't stop everyone else; without a client IP, by everyone together.
  *
  * Per client (keyed on its IP address, lib/server/client-key.ts; a manager
  * decision): 20 hold attempts per event and 60 across all events per 10
@@ -2090,6 +2093,8 @@ function appPaymentLatestMinutes(order: OrderRecord): number {
 const SEATS_TAKEN = "Some seats were taken while you were choosing. Choose other seats, then press Checkout again.";
 const SEAT_MAP_CHANGED = "The seat map has changed. Reload it and choose your seats again.";
 const BUSY = "A lot of people are checking out for this event right now. Try again in a minute.";
+/** One client's held-seat cap (SEAT_HOLD_LIMITS.capMin / capShare). */
+const CLIENT_SEATS_HELD = `Your connection already has a lot of seats held in checkouts. Finish one, go Back from it, or try again in about ${SEAT_HOLD.holdMinutes} minutes.`;
 const CLIENT_BUSY = "You've started a lot of checkouts in the last few minutes. Wait a few minutes, then try again.";
 
 function seatError(status: number, message: string, field: string, details: SeatErrorDetails): HttpError {
@@ -2284,6 +2289,8 @@ async function createSeatedCheckout(
       ticket_type_id: string | null;
       tickets_held: boolean | null;
     };
+    // The held-seat cap is the client's own, except without its key or before the migration.
+    let ownCap = client.key !== null;
     const [hold] = await refuseIfClosed(() =>
       orBeforeTicketHolds(
         db,
@@ -2296,13 +2303,15 @@ async function createSeatedCheckout(
             [...order, client.key, holdLimits(deps)],
           ),
         // Before the migration: only the seats.
-        () =>
-          db.query<Hold>(
+        () => {
+          ownCap = false;
+          return db.query<Hold>(
             `select result, unavailable_seat_ids, null as ticket_type_id, null as tickets_held
                from private.hold_seats($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9, $10, $11, $12, $13::text[],
                                        $14::interval, $15, $16::interval, $17, $18, $19, $20)`,
             order,
-          ),
+          );
+        },
       ),
     );
     switch (hold.result) {
@@ -2318,7 +2327,7 @@ async function createSeatedCheckout(
         throw seatLimitError(BUSY, windowSeconds(SEAT_HOLD_LIMITS.attempts.window), { code: "rate_limited", seatIds });
       case "hold_cap":
         // Every hold counted now lapses within a hold's length (sooner if it's paid for or released).
-        throw seatLimitError(BUSY, windowSeconds(SEAT_HOLD_LIMITS.hold), { code: "hold_cap", seatIds });
+        throw seatLimitError(ownCap ? CLIENT_SEATS_HELD : BUSY, windowSeconds(SEAT_HOLD_LIMITS.hold), { code: "hold_cap", seatIds });
       case "seats_unavailable":
         throw seatError(409, SEATS_TAKEN, "seats", { code: "seats_unavailable", seatIds: hold.unavailable_seat_ids ?? seatIds });
       case "version":

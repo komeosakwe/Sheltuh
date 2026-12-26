@@ -421,6 +421,7 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'hold_order_tickets' and prosrc like '%unheld%')
       and exists (select 1 from fn where proname = 'purge_operational_data' and prosrc like '%private.ticket_holds%')
       and to_regclass('private.ticket_hold_log') is not null
+      and to_regclass('private.seat_hold_clients') is not null
       and to_regclass('private.ticket_hold_stops') is not null
       and to_regclass('private.ticket_hold_watch') is not null
       and exists (select 1 from fn where proname = 'extend_order_hold')
