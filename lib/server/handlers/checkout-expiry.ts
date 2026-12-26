@@ -76,10 +76,11 @@ export const PAID_HOLD_FOR = "2 hours";
  * When an event's ticket holds are worth an ops notice (docs/architecture.md,
  * "General admission holds"; the arguments of private.watch_ticket_holds, and
  * at most one notice per event per `alertEvery`): at least `minPeople` and
- * more than `share` of a ticket type held on `readings` runs `within`; or,
- * however few are left, all of them on `allReadings`. The sweep runs every 2
- * minutes and a hold lasts 20 at most, so one checkout for the last ticket (a
- * normal sale) is never enough.
+ * more than `share` of a ticket type held on `readings` runs `within`, by more
+ * than one connection; or on `allReadings`, by one connection, or, however few
+ * are left, all of them. The sweep runs every 2 minutes and a hold lasts 20 at
+ * most, so one checkout for the last ticket or table (a normal sale) is never
+ * enough.
  */
 export const TICKET_HOLDS_WATCH = {
   share: 0.5,

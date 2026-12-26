@@ -1152,15 +1152,24 @@ export const CHECKOUT_RATE_LIMITS = {
  *   minutes), then Stripe has at most 33 seconds (two tries of 15, a pause).
  *   Change those together.
  * - `client`: how much one client may hold (private.hold_order_tickets,
- *   p_limits). Past it the order is made unheld, never refused: it holds
- *   nothing, goes to whoever pays first as every order did before holds
- *   (refunded in full if the tickets went meanwhile), and the payment page
- *   says so (`ticketsHeld: false`).
+ *   p_limits). Of a group ticket `groupPeople`, one order's worth, in place of
+ *   `typePeople`: smaller, two orders for several groups could both be paid
+ *   for when only one fits. Past the limits the order is made unheld, never
+ *   refused: it holds nothing, goes to whoever pays first as every order did
+ *   before holds (refunded in full if the tickets went meanwhile), and the
+ *   payment page says so (`ticketsHeld: false`).
  */
 export const GA_HOLD_LIMITS = {
   hold: `${SEAT_HOLD.holdMinutes} minutes`,
   firstHold: "3 minutes",
-  client: { typePeople: 8, typeShare: 0.25, eventPeople: 2 * MAX_PEOPLE_PER_TYPE, windowTimes: 2, window: "1 hour" },
+  client: {
+    typePeople: 8,
+    groupPeople: MAX_PEOPLE_PER_TYPE,
+    typeShare: 0.25,
+    eventPeople: 2 * MAX_PEOPLE_PER_TYPE,
+    windowTimes: 2,
+    window: "1 hour",
+  },
 } as const;
 
 /** p_limits for private.hold_order_tickets: with TICKET_HOLDS_OFF on, room for nobody, so every new order is unheld. */

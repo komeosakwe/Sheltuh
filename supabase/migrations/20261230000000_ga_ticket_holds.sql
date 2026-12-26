@@ -301,13 +301,13 @@ create trigger orders_release_ticket_holds
 -- nothing. An order is held all or nothing.
 --
 -- p_limits (null: none): how much one client may hold, as the API sets it
--- (GA_HOLD_LIMITS): eventPeople and, per ticket type, the largest of
--- typePeople, one group (admits) and typeShare of what's unsold, at once; and
--- windowTimes as much of each within `window` (of a ticket type, no more than
--- windowTimes what's unsold), counting what private.ticket_hold_log still has.
--- Decided
--- under a lock per (event, client key), so one client's concurrent checkouts
--- can't pass them together; without a key, on the order alone. Past a limit,
+-- (GA_HOLD_LIMITS): eventPeople and, per ticket type, the larger of
+-- typePeople and typeShare of what's unsold, at once (of a group ticket, admits
+-- above 1, at least groupPeople: a whole order); and windowTimes as much of
+-- each within `window` (of a ticket type, no more than windowTimes what's
+-- unsold), counting what private.ticket_hold_log still has. Decided under a
+-- lock per (event, client key), so one client's concurrent checkouts can't
+-- pass them together; without a key, on the order alone. Past a limit,
 -- or while private.ticket_hold_stops has the event, the order is unheld, never
 -- refused: it goes to whoever pays first, as every order did before this file.
 -- Returns:
@@ -332,6 +332,7 @@ declare
   v_total integer;
   v_event_cap integer := (p_limits ->> 'eventPeople')::integer;
   v_type_people integer := (p_limits ->> 'typePeople')::integer;
+  v_group_people integer := (p_limits ->> 'groupPeople')::integer;
   v_type_share numeric := (p_limits ->> 'typeShare')::numeric;
   v_times integer := (p_limits ->> 'windowTimes')::integer;
   v_window interval := (p_limits ->> 'window')::interval;
@@ -345,8 +346,8 @@ begin
      or p_first_hold <= interval '0' then
     raise exception 'order, event and a positive hold are required' using errcode = '22023';
   end if;
-  if p_limits is not null and (v_event_cap is null or v_type_people is null or v_type_share is null
-                               or v_times is null or v_window is null) then
+  if p_limits is not null and (v_event_cap is null or v_type_people is null or v_group_people is null
+                               or v_type_share is null or v_times is null or v_window is null) then
     raise exception 'incomplete hold limits' using errcode = '22023';
   end if;
 
@@ -407,8 +408,9 @@ begin
       return;
     end if;
     if v_hold and p_limits is not null then
-      -- At least one group, so a group ticket can be held however few are left.
-      v_type_cap := greatest(v_type_people, v_row.admits, floor(v_row.unsold * v_type_share)::integer);
+      -- Of a group ticket, at least a whole order, so one for several groups is held however few are left.
+      v_type_cap := greatest(case when v_row.admits > 1 then v_group_people else v_type_people end,
+                             floor(v_row.unsold * v_type_share)::integer);
       -- Without a client key both are 0 (it matches nothing): the order alone counts.
       select coalesce(sum(h.people), 0)::integer into v_now_held
         from private.ticket_holds h
@@ -1158,9 +1160,10 @@ revoke all on private.ticket_hold_watch from public, anon, authenticated;
 -- however few are left, while every one is. Each run notes those that are,
 -- forgets notes older than p_within, and returns the events with one high now
 -- and often enough within it (they needn't be in a row): p_readings times, or
--- p_all_readings for the last few, all held but fewer than p_min_people (any
--- one checkout for the last ticket does that for as long as it lasts, so the
--- app asks for more readings than one checkout can give). Each event once,
+-- p_all_readings for the last few, all held but fewer than p_min_people, and
+-- whenever one client key holds them all (any one checkout for the last ticket
+-- or table does that for as long as it lasts, so the app asks for more
+-- readings than one checkout can give). Each event once,
 -- with the most-held such ticket type: held people, unsold, and how many
 -- distinct client keys hold it (null counted as one). The app raises the
 -- notice, and limits how often. Counts only: no order, email or client key.
@@ -1184,7 +1187,8 @@ begin
   return query
   with high as (
     select x.event_id, x.ticket_type_id, x.held, x.unsold, x.clients,
-           case when x.held >= p_min_people and x.held > x.unsold * p_share then p_readings else p_all_readings end as needed
+           case when x.clients > 1 and x.held >= p_min_people and x.held > x.unsold * p_share
+                then p_readings else p_all_readings end as needed
       from (select h.event_id, h.ticket_type_id, sum(h.people)::integer as held,
                    (t.quantity_available - t.quantity_sold)::integer as unsold,
                    count(distinct coalesce(h.client_key, ''))::integer as clients

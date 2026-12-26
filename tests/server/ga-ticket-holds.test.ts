@@ -592,14 +592,25 @@ describe("one client's limits: past them the order is made without a hold, never
   // One address that takes tickets again the moment it can and never pays, minute by minute: each checkout has its
   // Stripe session at once and is closed by the sweeper at 17 minutes, as late as it can be.
   it.each([
-    { left: 1, sizes: [1] },
-    { left: 4, sizes: [4] },
-    { left: 4, sizes: [1] },
-    { left: 4, sizes: [3, 1] },
-    { left: 6, sizes: [6, 2, 1] },
-    { left: 10, sizes: [8, 2] },
-  ])("the last $left (taken $sizes at a time) can't be kept off sale by one address, hour after hour", async ({ left, sizes }) => {
+    { admits: 1, left: 1, sizes: [1] },
+    { admits: 1, left: 4, sizes: [4] },
+    { admits: 1, left: 4, sizes: [1] },
+    { admits: 1, left: 4, sizes: [3, 1] },
+    { admits: 1, left: 6, sizes: [6, 2, 1] },
+    { admits: 1, left: 10, sizes: [8, 2] },
+    // Groups, up to 20 people at once. What's left is always whole groups (ticket_types_admits_multiple).
+    { admits: 10, left: 10, sizes: [1] },
+    { admits: 10, left: 20, sizes: [1] },
+    { admits: 10, left: 20, sizes: [2, 1] },
+    { admits: 10, left: 30, sizes: [2, 1] },
+    { admits: 5, left: 15, sizes: [2, 1] },
+    { admits: 4, left: 20, sizes: [3, 1] },
+    { admits: 3, left: 18, sizes: [6, 1] },
+    { admits: 2, left: 4, sizes: [1] },
+    { admits: 2, left: 20, sizes: [5, 1] },
+  ])("the last $left, $admits a ticket (taken $sizes at a time), can't be kept off sale by one address, hour after hour", async ({ admits, left, sizes }) => {
     await setStock("ga", left);
+    await api.db.query(`update public.ticket_types set admits = $2 where event_id = $1 and id = 'ga'`, [event.eventId, admits]);
     const key = "a".repeat(64);
     const MINUTES = 180;
     let n = 0;
@@ -614,7 +625,9 @@ describe("one client's limits: past them the order is made without a hold, never
                                                         null, 0, null, $6::interval, $7, $8::text::jsonb, $9::interval)`,
             [
               id, event.eventId, event.organiserId,
-              JSON.stringify([{ ticketTypeId: "ga", ticketTypeName: "GA", unitPriceCents: 3000, feePolicy: "organiser-absorbs", quantity: size }]),
+              JSON.stringify([
+                { ticketTypeId: "ga", ticketTypeName: "GA", unitPriceCents: 3000, feePolicy: "organiser-absorbs", quantity: size, ...(admits > 1 ? { admits } : {}) },
+              ]),
               3000 * size, GA_HOLD_LIMITS.hold, key, JSON.stringify(LIMITS), GA_HOLD_LIMITS.firstHold,
             ],
           );
@@ -632,7 +645,7 @@ describe("one client's limits: past them the order is made without a hold, never
     // In every hour: something can be bought for a good part of it, and no more than two rounds of what's left are held.
     for (let start = 0; start + 60 <= MINUTES; start++) {
       const hour = heldAt.slice(start, start + 60);
-      expect(hour.filter((people) => people < left).length, `from minute ${start}`).toBeGreaterThanOrEqual(20);
+      expect(hour.filter((people) => left - people >= admits).length, `from minute ${start}`).toBeGreaterThanOrEqual(20);
       expect(hour.reduce((sum, people) => sum + people, 0)).toBeLessThanOrEqual(2 * left * 20);
     }
   });
@@ -1152,6 +1165,39 @@ describe("much of a ticket type held for a while: an ops notice", () => {
     expect(notices()).toHaveLength(1);
     expect(notices()[0].text).toContain(`${left} of ${left} unsold`);
     expect(notices()[0].text).toContain("Every ticket left of a type");
+  });
+
+  // Someone buying the last table of 10, or 8 of the last 15, holds as much as a busy sale does, alone.
+  it.each([
+    { what: "the last table of 10", admits: 10, left: 10, quantity: 1 },
+    { what: "8 of the last 15", admits: 1, left: 15, quantity: 8 },
+  ])("one connection holding $what: nothing for one checkout, a notice once it's longer", async ({ admits, left, quantity }) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("NEXT_PUBLIC_GROUP_TICKETS", "1");
+    api.opsAlertEmail = "ops@example.com";
+    const { eventId } = await publishedEvent(api, organiser, admin, {
+      ticketTypes: [{ id: "last", name: "Last ones", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: left, ...(admits > 1 ? { admits } : {}) }],
+    });
+    const take = () => pendingOrder([{ ticketTypeId: "last", quantity }], { eventId, ip: "203.0.113.87" });
+    const first = await take();
+    // The whole of its hold, 20 minutes.
+    for (let i = 0; i < 10; i++) expect(await sweep(), `reading ${i + 1}`).toBe(0);
+    expect((await cancel(first)).body.status).toBe("released");
+    await take();
+    for (let reading = 11; reading < TICKET_HOLDS_WATCH.allReadings; reading++) expect(await sweep()).toBe(0);
+    expect(await sweep()).toBe(1);
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0].text).toContain(`${admits * quantity} of ${left} unsold`);
+    expect(notices()[0].text).toContain("Connections holding them: 1");
+  });
+
+  it("the same 8 of the last 15, held by two connections: a notice after the usual few readings", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await api.db.query(`update public.ticket_types set quantity_available = 15 where event_id = $1 and id = 'big'`, [event.eventId]);
+    for (let i = 0; i < 2; i++) await pendingOrder([{ ticketTypeId: "big", quantity: 4 }]);
+    for (let reading = 1; reading < TICKET_HOLDS_WATCH.readings; reading++) expect(await sweep()).toBe(0);
+    expect(await sweep()).toBe(1);
   });
 
   it("the last ticket held for the whole of one checkout: no notice; nor for one ticket type after another", async () => {
@@ -1741,18 +1787,65 @@ describe("group tickets", () => {
     expect(await sold(eventId)).toEqual({ crew: 30 });
   });
 
-  it("one address holds one group of 10 at a time near the end, and two in an hour", async () => {
+  // One order may be for 20 people (MAX_PEOPLE_PER_TYPE), so an order for several groups is held whole near the end too:
+  // otherwise two of them could both be paid for when only one fits, and the later one refunded.
+  it.each([
+    { admits: 10, quantity: 2, left: 30 },
+    { admits: 5, quantity: 2, left: 35 },
+    { admits: 4, quantity: 3, left: 20 },
+    { admits: 2, quantity: 5, left: 20 },
+    { admits: 10, quantity: 2, left: 20 },
+  ])("$quantity groups of $admits an order, $left places left: each is held while it fits, the next refused before paying", async ({ admits, quantity, left }) => {
     vi.stubEnv("NEXT_PUBLIC_GROUP_TICKETS", "1");
+    const { eventId } = await publishedEvent(api, organiser, admin, {
+      ticketTypes: [{ id: "crew", name: "Crew", priceCents: 20000, feePolicy: "buyer-pays", quantityAvailable: left, admits }],
+    });
+    const order = () => checkout([{ ticketTypeId: "crew", quantity }], { eventId });
+    const fit = Math.floor(left / (admits * quantity));
+    const buyers = [];
+    for (let i = 0; i < fit; i++) buyers.push(await order());
+    expect(buyers.map((r) => [r.status, r.body.ticketsHeld])).toEqual(buyers.map(() => [201, true]));
+    const next = await order();
+    expect([next.status, next.body.code]).toEqual([409, TICKETS_HELD_CODE]);
+    for (const { body } of buyers) expect((await pay(body.orderId)).status).toBe(200);
+    for (const { body } of buyers) expect((await orderRow(body.orderId)).status).toBe("paid");
+    expect(api.stripe.refunds.create).not.toHaveBeenCalled();
+    expect(await sold(eventId)).toEqual({ crew: fit * admits * quantity });
+  });
+
+  // This was one group of 10 at a time and two in an hour, while the limit near the end was one group. It's now one
+  // whole order, 20 people, so that an order for two groups is held: two groups at a time, and 40 people in an hour.
+  it("one address holds 20 people's groups at a time near the end, and 40 in an hour", async () => {
+    vi.stubEnv("NEXT_PUBLIC_GROUP_TICKETS", "1");
+    expect(GA_HOLD_LIMITS.client.groupPeople).toBe(20);
     const { eventId } = await crewOf10(30);
     const ip = "203.0.113.85";
-    const first = await crew(eventId, ip);
-    expect([first.body.ticketsHeld, (await crew(eventId, ip)).body.ticketsHeld]).toEqual([true, undefined]);
-    expect((await cancel(first.body.orderId)).body.status).toBe("released");
-    const again = await crew(eventId, ip);
-    expect(again.body.ticketsHeld).toBe(true);
-    expect((await cancel(again.body.orderId)).body.status).toBe("released");
+    for (let round = 0; round < 2; round++) {
+      const two = [await crew(eventId, ip), await crew(eventId, ip)];
+      expect(two.map((r) => r.body.ticketsHeld)).toEqual([true, true]);
+      // The last 10 stay on sale for everyone else.
+      const third = await crew(eventId, ip);
+      expect([third.status, third.body.ticketsHeld]).toEqual([201, undefined]);
+      expect(await held(eventId)).toEqual({ crew: 20 });
+      for (const { body } of [...two, third]) expect((await cancel(body.orderId)).body.status).toBe("released");
+    }
     expect((await crew(eventId, ip)).body.ticketsHeld).toBeUndefined();
     expect(await held(eventId)).toEqual({});
+  });
+
+  it("an ordinary ticket type of the same event keeps its own limit: 8 people near the end", async () => {
+    vi.stubEnv("NEXT_PUBLIC_GROUP_TICKETS", "1");
+    const { eventId } = await publishedEvent(api, organiser, admin, {
+      ticketTypes: [
+        { id: "crew", name: "Crew of 10", priceCents: 20000, feePolicy: "buyer-pays", quantityAvailable: 30, admits: 10 },
+        { id: "solo", name: "Solo", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 30 },
+      ],
+    });
+    const ip = "203.0.113.86";
+    expect((await checkout([{ ticketTypeId: "solo", quantity: 9 }], { eventId, ip })).body.ticketsHeld).toBeUndefined();
+    expect((await checkout([{ ticketTypeId: "solo", quantity: 8 }], { eventId, ip })).body.ticketsHeld).toBe(true);
+    expect((await checkout([{ ticketTypeId: "crew", quantity: 2 }], { eventId, ip })).body.ticketsHeld).toBe(true);
+    expect(await held(eventId)).toEqual({ crew: 20, solo: 8 });
   });
 });
 
