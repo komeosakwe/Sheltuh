@@ -143,6 +143,8 @@ export interface Deps {
    * account that sends them can be a person's own, with these as aliases.
    */
   siteAddresses(): readonly string[];
+  /** The account that sends the site's emails (SMTP_USER), lower case. Its Sent folder holds them too. */
+  smtpLogin(): string | undefined;
   /**
    * The buyer email checks beyond the format (lib/server/email-domain.ts):
    * the typo list and the DNS lookup. On unless EMAIL_DOMAIN_CHECKS is "off"
@@ -327,6 +329,7 @@ export function getDeps(): Deps {
       return salesClaude ?? undefined;
     },
     siteAddresses: () => addressesIn([process.env.EMAIL_FROM, SUPPORT_EMAIL].filter(Boolean).join(", ")),
+    smtpLogin: () => process.env.SMTP_USER?.trim().toLowerCase() || undefined,
     emailDomainChecks: () => process.env.EMAIL_DOMAIN_CHECKS?.trim().toLowerCase() !== "off",
     mailDomain: createMailDomainLookup(),
     eventReminderFromHour() {

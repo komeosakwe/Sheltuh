@@ -12,7 +12,7 @@ import {
 import { SalesClaudeError, type SalesClaude } from "@/lib/server/sales-claude";
 import { createSalesMail, GMAIL_SCOPE } from "@/lib/server/sales-mail";
 import { CRON_SECRET, TestApi } from "./helpers/api";
-import { signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 const reports = vi.hoisted(() => ({ reportOpsNotice: vi.fn() }));
@@ -445,7 +445,8 @@ describe("nothing is left out", () => {
     claude.sortReply.mockResolvedValue({ label: "other", summary: "" });
     await connect();
     expect(await run()).toMatchObject({ logged: 450 });
-    // Then only what's new.
+    // Then only what's new, once none is waiting to be sorted.
+    await api.db.query(`update private.sales_log set unsorted = false`);
     google.calls.length = 0;
     expect(await run()).toMatchObject({ logged: 0 });
     expect(google.calls.filter(({ url }) => url.includes("format=metadata"))).toEqual([]);
@@ -492,6 +493,7 @@ describe("nothing is left out", () => {
     await readUpToNow();
     await api.db.query(`update private.sales_mailboxes set checked_at = now() - interval '5 hours'`);
     google.mails = [
+      ...wroteTo("gone@night.test"),
       theirs("Mail <mailer-daemon@googlemail.com>", Date.now() - 4 * HOUR, { headers: { "X-Failed-Recipients": "gone@night.test" } }),
       ours("gone@night.test", Date.now() - 60_000),
     ];
@@ -582,6 +584,82 @@ describe("mail that isn't sales", () => {
     expect(google.calls.some(({ url }) => url.includes("format=full"))).toBe(false);
   });
 
+  it.each(["contact", "sign-in"])("an organiser's email from their %s address is logged but not read", async (which) => {
+    const host = await approvedOrganiser(api, admin);
+    const [{ contact, login }] = await api.db.query<{ contact: string; login: string }>(
+      `update public.organisers o set contact_email = 'Boo.king@gmail.com' from auth.users u where o.id = $1 and u.id = o.owner_user_id returning o.contact_email as contact, u.email as login`,
+      [host.organiserId],
+    );
+    expect(contact).not.toBe(login);
+    // Another way of writing the same Gmail address.
+    const address = which === "contact" ? "booking@gmail.com" : login;
+    await add(address);
+    google.mails = [...wroteTo(address), theirs(address, Date.now() - HOUR, { text: "My order is wrong" })];
+    await connect();
+    await run();
+    expect(await kinds()).toEqual(["reply"]);
+    expect(claude.sortReply).not.toHaveBeenCalled();
+    expect(google.calls.some(({ url }) => url.includes("format=full"))).toBe(false);
+  });
+
+  it("a reply still waiting from an address they no longer have isn't read", async () => {
+    const person = await add("old@night.test");
+    google.mails = [...wroteTo("old@night.test"), theirs("old@night.test", Date.now() - HOUR)];
+    claude.sortReply.mockRejectedValue(new SalesClaudeError("unavailable", "http_529"));
+    await connect();
+    await run();
+    await api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: person.id }, body: { email: "new@night.test" } });
+    google.calls.length = 0;
+    await run();
+    expect(google.calls.some(({ url }) => url.includes("format=full"))).toBe(false);
+  });
+
+  describe("in the mailbox that also sends the site's emails, whose old ones look written by hand", () => {
+    const TYPED = { "Message-ID": "<CAabc123@mail.gmail.com>" };
+    beforeEach(() => {
+      api.siteAddresses = [SITE];
+      api.smtpLogin = US;
+    });
+
+    it("they don't count as us writing to someone, nor their bounces", async () => {
+      await add("fan@night.test");
+      google.mails = [
+        ours("fan@night.test", Date.now() - 5 * HOUR, { subject: "Your tickets" }),
+        theirs("fan@night.test", Date.now() - 4 * HOUR, { text: "My order is wrong" }),
+        theirs("Mail <mailer-daemon@googlemail.com>", Date.now() - 4 * HOUR, { headers: { "X-Failed-Recipients": "fan@night.test" } }),
+      ];
+      await connect();
+      await run();
+      expect(await kinds()).toEqual([]);
+      expect(claude.sortReply).not.toHaveBeenCalled();
+    });
+
+    it("an email typed in Gmail does", async () => {
+      await add("hi@night.test");
+      google.mails = [ours("hi@night.test", Date.now() - 5 * HOUR, { headers: TYPED }), theirs("hi@night.test", Date.now() - 4 * HOUR)];
+      await connect();
+      await run();
+      expect(await kinds()).toEqual(["email", "reply"]);
+    });
+
+    it("new people are looked for only from when it was linked, also after it's linked again", async () => {
+      google.mails = [ours("before@else.test", Date.now() - 1000, { headers: TYPED })];
+      await connect();
+      await api.db.query(`update private.sales_mailboxes set connected_at = now()`);
+      await run();
+      expect(claude.findSales).not.toHaveBeenCalled();
+      const later = (address: string, id: string) => ours(address, Date.now() + 1000, { headers: { "Message-ID": `<${id}@mail.gmail.com>` } });
+      google.mails.push(later("after@else.test", "CAafter"));
+      await run();
+      expect(claude.findSales).toHaveBeenCalledOnce();
+      // Linked again a while later: what was sent in between is still looked at.
+      google.mails.push(later("between@else.test", "CAbetween"));
+      await api.db.query(`update private.sales_mailboxes set connected_at = now() + interval '1 hour'`);
+      await run();
+      expect(claude.findSales).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("someone this mailbox never wrote to isn't logged, until it does", async () => {
     await add("bank@money.test");
     google.mails = [
@@ -603,7 +681,7 @@ describe("mail that isn't sales", () => {
 
   it("a bounce counts only from Google itself", async () => {
     await add("hi@night.test");
-    google.mails = [theirs("Mail Delivery Subsystem <mailer-daemon@night.test>", Date.now() - HOUR, { headers: { "X-Failed-Recipients": "hi@night.test" } })];
+    google.mails = [...wroteTo("hi@night.test"), theirs("Mail Delivery Subsystem <mailer-daemon@night.test>", Date.now() - HOUR, { headers: { "X-Failed-Recipients": "hi@night.test" } })];
     await connect();
     await run();
     expect(await kinds()).toEqual([]);
@@ -804,6 +882,23 @@ describe("one bad email", () => {
     expect(await run()).toMatchObject({ found: 0, failed: 1 });
     claude.findSales.mockImplementation(async (mails) => mails.map(() => ({ track: "host", org: "", summary: "" })));
     expect(await run()).toMatchObject({ found: 8, failed: 0 });
+  });
+});
+
+describe("Gmail addresses written another way", () => {
+  it("are one person: not offered when they're in the tracker, or answered already", async () => {
+    await add("sam.lee@gmail.com");
+    google.mails = [ours("samlee@gmail.com", Date.now() - HOUR), ours("kim.ho@gmail.com", Date.now() - 2 * HOUR)];
+    claude.findSales.mockImplementation(async (mails) => mails.map(() => ({ track: "host", org: "", summary: "" })));
+    await connect();
+    await run();
+    const { found } = (await board()).mail!;
+    expect(found.map((one) => one.email)).toEqual(["kim.ho@gmail.com"]);
+    await api.call(adminAnswerSalesFound, { ...as(), method: "POST", params: { foundId: found[0].id }, body: { track: null } });
+    google.mails.push(ours("kimho@gmail.com", Date.now()));
+    await run();
+    expect((await board()).mail!.found).toEqual([]);
+    expect(claude.findSales).toHaveBeenCalledOnce();
   });
 });
 

@@ -40,6 +40,8 @@ export interface MailSummary {
   subject: string;
   snippet: string;
   automatic: boolean;
+  /** Sent, and written in Gmail itself (its website or app): the rest was sent through it by other software, as the site's emails are. */
+  typed: boolean;
   /** An answer to another email. */
   answer: boolean;
   /** The addresses a bounce says it couldn't reach. */
@@ -298,8 +300,9 @@ function createMailbox(get: (path: string) => Promise<Record<string, unknown> | 
         toName: clean(firstNameIn(to), 200),
         subject: clean(value("subject"), 300),
         snippet: clean(typeof mail.snippet === "string" ? mail.snippet : "", 300),
-        // Gmail's own mail merge adds an unsubscribe link: one we sent is still from us.
+        typed: sent && /@mail\.gmail\.com>?\s*$/i.test(value("message-id").slice(-100)),
         answer: value("in-reply-to").trim() !== "" || value("references").trim() !== "",
+        // Gmail's own mail merge adds an unsubscribe link: one we sent is still from us.
         automatic: (autoSubmitted !== "" && !autoSubmitted.startsWith("no")) || headers.has("x-autoreply") || (!sent && isBulk(value, domain)),
         failed: addressesIn(value("x-failed-recipients")),
       };

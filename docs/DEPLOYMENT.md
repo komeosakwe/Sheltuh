@@ -1911,7 +1911,7 @@ Optional (docs/architecture.md, "Sales tracker: Gmail"). Run
 `20261229000300_sales_mail.sql` and `20261229000400_sales_mail_privacy.sql`
 before the code that needs them is deployed. Without the second the tracker
 still works, but the link stays off and someone who asked us to stop can't be
-deleted.
+deleted or have their email changed.
 
 1. Google Cloud, signed in to the team's Google Workspace: a project of its
    own, with the **Gmail API** enabled.
@@ -1928,7 +1928,11 @@ deleted.
    written from and answered to. The site's own addresses (`EMAIL_FROM` and
    support) are refused. A person's mailbox that has them as aliases is fine,
    also when it's the one in `SMTP_USER`: tickets and support mail in it are
-   left alone. Supabase's sign-in emails should come from one of those
+   left alone. In that one, new people are looked for only in what's sent after
+   it was linked, and only emails written in Gmail's own website or app count
+   as ours: from another mail app they look like the site's. `SMTP_USER` must be
+   the mailbox's main address, not an alias, for it to be recognised.
+   Supabase's sign-in emails should come from one of those
    addresses too, so that they are as well.
 
 To switch it off, press Disconnect for every mailbox first, then remove the
