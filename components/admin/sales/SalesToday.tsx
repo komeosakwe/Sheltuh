@@ -118,7 +118,7 @@ function Targets({ counts, targets, onChange }: { counts: SalesTargets; targets:
         <h2 id="sales-targets" className={T.h4}>
           New people today
         </h2>
-        <button type="button" className={`${adminTextButtonClass} -mr-1 lg-fine:min-h-10`} onClick={onChange}>
+        <button type="button" className={`${adminTextButtonClass} -mr-1 shrink-0 lg-fine:min-h-10`} onClick={onChange}>
           Change targets
         </button>
       </div>
@@ -170,7 +170,7 @@ function NextCard({
   const title = personTitle(person);
   const step = stepLabel(task);
   return (
-    <div className={`${adminCardClass} fade-in flex min-w-0 flex-col !border-foreground p-4 md:p-6`}>
+    <div data-sales-next-card="" className={`${adminCardClass} fade-in flex min-w-0 flex-col !border-foreground p-4 md:p-6`}>
       <p className={`mb-2 ${T.monoS} text-muted`}>Next</p>
       <h3 className={`break-words ${T.h3}`}>{title}</h3>
       <p className={`mt-1 break-words ${T.bodyS} text-muted`}>

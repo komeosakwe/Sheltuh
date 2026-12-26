@@ -179,7 +179,11 @@ export default function SalesCrm() {
     if (!focusOn) return;
     for (const selector of [...focusOn, `[data-sales-view="${view}"]`]) {
       const target = document.querySelector<HTMLElement>(selector);
-      if (target) return target.focus();
+      if (!target) continue;
+      target.focus();
+      // The whole Next card, not only its button: on a small phone the name would stay under the header.
+      target.closest("[data-sales-next-card]")?.scrollIntoView?.({ block: "nearest" });
+      return;
     }
   }, [focusOn, view]);
 

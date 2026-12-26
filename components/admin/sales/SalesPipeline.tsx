@@ -81,7 +81,7 @@ export default function SalesPipeline(props: Props) {
           <WhoseFilter {...filter} />
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="flex flex-wrap gap-2 *:min-w-fit *:grow *:basis-32">
           <FilterDropdown label="Track" active={false} value={track} onChange={(event) => onTrack(event.target.value as SalesTrack)}>
             {SALES_TRACKS.map((value) => (
               <option key={value} value={value}>
