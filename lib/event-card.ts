@@ -47,23 +47,26 @@ export interface CardGoing {
  * count only, or null for none (no reserved space). No live faces: list
  * payloads carry no names or profile photos, so a card has nothing real to
  * draw them from (the demo's samples have names: cardGoingFaces). An external event has no Who's Going. Demo cards show the
- * fictional sample's count, flagged `sample`. Live cards show only the
- * server's thresholded trending count. Below GOING_COUNT_MIN, nothing.
+ * fictional sample's count, flagged `sample`. Live cards show the server's
+ * thresholded count: the event's own (`goingCount`, on every list of cards;
+ * owner, 26 Dec 2026), else trending's. Below GOING_COUNT_MIN, nothing.
  */
 export function cardGoing(event: SheltuhEvent, mode: "demo" | "live", signal?: TrendingSignal): CardGoing | null {
   if (event.ticketingMode === "external" || event.whosGoingShown === false) return null;
   const going =
     mode === "demo"
       ? { count: demoGoing(event.id).count, sample: true }
-      : signal?.kind === "going"
-        ? { count: signal.count, sample: false }
-        : null;
+      : event.goingCount !== undefined
+        ? { count: event.goingCount, sample: false }
+        : signal?.kind === "going"
+          ? { count: signal.count, sample: false }
+          : null;
   return going && going.count >= GOING_COUNT_MIN ? going : null;
 }
 
 /**
  * The count in a card's going row: cardGoing's, or, for an event ticketed elsewhere, how many tapped "I'm
- * going" on its page (the feed's `goingCount`; the demo's sample). Same threshold, and still a count only.
+ * going" on its page (the lists' `goingCount`; the demo's sample). Same threshold, and still a count only.
  */
 export function cardRowGoing(event: SheltuhEvent, mode: "demo" | "live", signal?: TrendingSignal): CardGoing | null {
   if (event.ticketingMode !== "external") return cardGoing(event, mode, signal);

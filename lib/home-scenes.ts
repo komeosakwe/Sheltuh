@@ -54,7 +54,7 @@ export interface SceneData {
 /**
  * The going count for a category this week: the sum of its events' counts (cardGoing, so never
  * an external event's and never one under GOING_COUNT_MIN), each event once. Live: only the
- * server's thresholded counts, which only trending events carry. Demo: every sample event's sample
+ * server's thresholded counts, on trending's events and the loaded ones. Demo: every sample event's sample
  * count, flagged `sample`. Null below GOING_COUNT_MIN. A member going to two events counts twice:
  * it's going, not people.
  */
@@ -63,7 +63,7 @@ export function sceneGoing(category: EventCategory, source: SceneSource): CardGo
   const candidates =
     source.mode === "demo"
       ? source.events.map((event) => ({ event, signal: undefined }))
-      : source.trending.map(({ event, signal }) => ({ event, signal }));
+      : [...source.trending.map(({ event, signal }) => ({ event, signal })), ...source.events.map((event) => ({ event, signal: undefined }))];
   for (const { event, signal } of candidates) {
     if (event.category !== category || counts.has(event.id) || !isOnThisWeek(event, source.now)) continue;
     const going = cardGoing(event, source.mode, signal);

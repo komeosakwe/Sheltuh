@@ -46,7 +46,7 @@ export const PUBLIC_EVENT_CACHE_CONTROL = "public, max-age=0, s-maxage=15, stale
  * how few. Never the ticketless "I'm going" taps (private.event_interest,
  * going.ts INTERESTED_COUNT): they must not feed the feed or its order.
  */
-const FEED_GOING_COUNT = `case
+export const FEED_GOING_COUNT = `case
            when ${WHOS_GOING_OPEN} then (
              select count(*)::int from public.event_attendees a
               where a.event_id = e.id and not ${SUSPENDED_ATTENDEE})
@@ -56,7 +56,8 @@ const FEED_GOING_COUNT = `case
 
 /**
  * The feed's select: EVENT_SELECT plus FEED_GOING_COUNT. Also for the other lists of event cards that show who's
- * going (an organiser profile's upcoming events, Saved), so all count alike; read their rows with feedItemOf.
+ * going (an organiser profile's upcoming events, followed organisers' events, a member profile's, Saved; trending adds
+ * FEED_GOING_COUNT to its own select), so all count alike; read their rows with feedItemOf.
  */
 export const FEED_EVENT_SELECT = eventSelectWith(FEED_GOING_COUNT);
 

@@ -4,10 +4,10 @@ import type { Db } from "../db";
 import { withEventGroups } from "../event-groups";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
-import { EVENT_SELECT, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
 import type { FollowedOrganiser, FollowingIds, FollowStatus, UnsubscribeFollowResult } from "../types";
 import { fail } from "../validation";
+import { FEED_EVENT_SELECT, feedItemOf } from "./public-events";
 
 /**
  * Following organisers (docs/architecture.md, "Following organisers";
@@ -180,7 +180,7 @@ export const listMyFollowingIds: Handler = async (req, _params, { db, verifyAcce
 /**
  * GET /api/me/following/events?cursor&limit — signed in: published events
  * that haven't ended from the organisers the caller follows (approved ones),
- * soonest first, up to 50 a page, in the feed's public shape (the home's
+ * soonest first, up to 50 a page, in the feed's public shape, `goingCount` included (the home's
  * "From organisers you follow").
  */
 export const listFollowingEvents: Handler = async (req, _params, deps) => {
@@ -190,14 +190,14 @@ export const listFollowingEvents: Handler = async (req, _params, deps) => {
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
   const rows = await db.query(
-    `${EVENT_SELECT}
+    `${FEED_EVENT_SELECT}
       where e.organiser_id in (select f.organiser_id from public.organiser_follows f where f.user_id = $1)
         and e.status = 'published' and e.ends_at > now() and o.status = 'approved'
       order by e.starts_at, e.id
       limit $2 offset $3`,
     [caller.userId, limit + 1, offset],
   );
-  const page = toPage(rows.map(toPublicEventFromRow), offset, limit);
+  const page = toPage(rows.map(feedItemOf), offset, limit);
   return okPrivate({ ...page, items: await withEventGroups(page.items, req, deps) });
 };
 

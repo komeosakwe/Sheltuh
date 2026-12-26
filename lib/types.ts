@@ -246,9 +246,9 @@ export interface SheltuhEvent {
   organiserLogoThumbUrl?: string;
   /**
    * How many people are going (PublicEvent.goingCount): only on a live
-   * list's event (the feed, a host's upcoming events, Saved) with at least 3
-   * going, absent in the demo and otherwise. On the web, only the card of an
-   * event ticketed elsewhere shows it.
+   * list's event (the feed, trending, a host's upcoming events, followed
+   * hosts' events, a member's profile, Saved) with at least 3 going, absent
+   * in the demo and otherwise. Its card shows it (lib/event-card.ts).
    */
   goingCount?: number;
   /** The event's other dates (EventGroup). Live events only, absent when there are none (and in the demo). */

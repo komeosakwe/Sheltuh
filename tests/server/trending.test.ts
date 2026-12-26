@@ -681,6 +681,10 @@ describe("GET /api/events/trending", () => {
       res.body.items.map((i: { event: { eventId: string }; label: string; goingCount?: number }) => [i.event.eventId, i]),
     );
     expect(Object.keys(byId)).toHaveLength(6);
+    // Each event's own count is the feed's (from 3), so its card says the same wherever it's listed.
+    const own = (id: string) => (byId[id] as { event: { goingCount?: number } }).event.goingCount;
+    expect([going, fourGoing, suspendedDontCount].map(own)).toEqual([5, 4, 4]);
+    for (const id of [goingClosed, reapproved, external]) expect(own(id)).toBeUndefined();
     expect(byId[going]).toMatchObject({ label: "going", goingCount: 5 });
     expect(byId[fourGoing]).toMatchObject({ label: "just-announced" });
     expect(byId[suspendedDontCount]).toMatchObject({ label: "popular" });

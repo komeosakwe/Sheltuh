@@ -8,17 +8,16 @@ import {
   adminProfileSelect,
   avatarVersionOf,
   conversationVisibleTo,
-  EVENT_SELECT,
   photosOf,
   toAdminMemberProfile,
   toMemberFollow,
   toMemberProfile,
-  toPublicEventFromRow,
 } from "../records";
 import type { Handler } from "../route";
 import type { ProfileContentField } from "../types";
 import { fail } from "../validation";
 import { publicBeenToCount, showsBeenTo } from "./been-to";
+import { FEED_EVENT_SELECT, feedItemOf } from "./public-events";
 
 /**
  * Member profiles (docs/architecture.md, "Member profiles"): another member's
@@ -147,7 +146,7 @@ export const getMemberProfile: Handler<{ profileId: string }> = async (req, { pr
     goingHidden && !isYou
       ? []
       : await db.query(
-          `${EVENT_SELECT}
+          `${FEED_EVENT_SELECT}
             where e.id in (select a.event_id from public.event_attendees a
                             join public.profiles p on p.user_id = a.user_id
                            where p.public_id = $1)
@@ -160,7 +159,7 @@ export const getMemberProfile: Handler<{ profileId: string }> = async (req, { pr
   return okPrivate(
     toMemberProfile(
       row,
-      events.map(toPublicEventFromRow),
+      events.map(feedItemOf),
       { canMessage: row.can_message === true, conversationId: (row.conversation_id as string | null) ?? undefined },
       social
         ? {

@@ -142,8 +142,12 @@ describe("cardGoing (§6.2.5; Refinement 22 Oct 2026): a count, real or a labell
     expect(cardGoing(event(), "demo")).toEqual({ count: sample.count, sample: true });
   });
 
-  it("live: only the server's thresholded trending count, with no names", () => {
+  it("live: only the server's thresholded count, the event's own first, else trending's, with no names", () => {
     expect(cardGoing(event(), "live")).toBeNull();
+    expect(cardGoing(event({ goingCount: 5 }), "live")).toEqual({ count: 5, sample: false });
+    expect(cardGoing(event({ goingCount: 5 }), "live", { kind: "popular" })).toEqual({ count: 5, sample: false });
+    expect(cardGoing(event({ goingCount: 5 }), "live", { kind: "going", count: 12 })).toEqual({ count: 5, sample: false });
+    expect(cardGoing(event({ goingCount: 5, whosGoingShown: false }), "live")).toBeNull();
     expect(cardGoing(event(), "live", { kind: "popular" })).toBeNull();
     expect(cardGoing(event(), "live", { kind: "going", count: 12 })).toEqual({ count: 12, sample: false });
   });
@@ -152,11 +156,14 @@ describe("cardGoing (§6.2.5; Refinement 22 Oct 2026): a count, real or a labell
     expect(GOING_COUNT_MIN).toBe(3);
     expect(cardGoing(event(), "live", { kind: "going", count: 2 })).toBeNull();
     expect(cardGoing(event(), "live", { kind: "going", count: 3 })).toEqual({ count: 3, sample: false });
+    expect(cardGoing(event({ goingCount: 2 }), "live")).toBeNull();
+    expect(cardGoing(event({ goingCount: 3 }), "live")).toEqual({ count: 3, sample: false });
   });
 
   it("external: never, demo included", () => {
     expect(cardGoing(external(false), "demo")).toBeNull();
     expect(cardGoing(external(false), "live", { kind: "going", count: 12 })).toBeNull();
+    expect(cardGoing({ ...external(false), goingCount: 12 }, "live")).toBeNull();
   });
 
   it("a card's row, external: the feed's own count from three, never the signal's; Sheltüh events as cardGoing", () => {
@@ -164,7 +171,7 @@ describe("cardGoing (§6.2.5; Refinement 22 Oct 2026): a count, real or a labell
     expect(cardRowGoing({ ...external(false), goingCount: 2 }, "live")).toBeNull();
     expect(cardRowGoing(external(false), "live", { kind: "going", count: 12 })).toBeNull();
     expect(cardRowGoing({ ...external(false), goingCount: 12, whosGoingShown: false }, "live")).toBeNull();
-    expect(cardRowGoing({ ...event(), goingCount: 12 }, "live")).toBeNull();
+    expect(cardRowGoing({ ...event(), goingCount: 12 }, "live")).toEqual({ count: 12, sample: false });
     expect(cardRowGoing(event(), "live", { kind: "going", count: 12 })).toEqual({ count: 12, sample: false });
   });
 });

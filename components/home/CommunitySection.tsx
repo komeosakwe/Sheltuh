@@ -27,7 +27,7 @@ interface Example {
 
 /**
  * One real example for the band, or none: the first event on the page that has a count to show
- * (the same rule as the cards: live, the server's thresholded trending count; demo, the sample's
+ * (the same rule as the cards: live, the server's thresholded count; demo, the sample's
  * count, labelled as one). Never an invented number.
  */
 function pickExample(mode: "demo" | "live", candidates: { event: SheltuhEvent; signal?: TrendingSignal }[]): Example | null {

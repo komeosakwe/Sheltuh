@@ -6,11 +6,12 @@ import { withEventGroups } from "../event-groups";
 import { HttpError, okPrivate, readJson } from "../http";
 import { parseMessageText } from "../message-input";
 import { isUuid } from "../pagination";
-import { eventSelectWith, toPublicEventFromRow } from "../records";
+import { eventSelectWith } from "../records";
 import type { Handler } from "../route";
 import { fail } from "../validation";
 import { sweepEventClipsSoon } from "./event-clips";
-import { OPEN as WHOS_GOING_OPEN, SUSPENDED_ATTENDEE } from "./going";
+import { OPEN as WHOS_GOING_OPEN } from "./going";
+import { FEED_GOING_COUNT, feedItemOf } from "./public-events";
 import {
   MAX_TRENDING_BOOST,
   MIN_TRENDING_BOOST,
@@ -56,13 +57,13 @@ const EVENT_NOT_FOUND = "Event not found.";
  * count, only while Who's Going is open and at least
  * TRENDING_GOING_THRESHOLD are going; never for an external event, whose Who's
  * Going is always closed), else "just-announced" (first approved within 72
- * hours), else "popular".
+ * hours), else "popular". The event itself carries the feed's `goingCount`
+ * (feedItemOf), so its card shows the same number wherever it's listed.
  */
 export const getTrendingEvents: Handler = async (req, _params, deps) => {
   const rows = await deps.db.query(
     `${eventSelectWith(`${WHOS_GOING_OPEN} as going_open,
-         (select count(*)::int from public.event_attendees a
-           where a.event_id = e.id and not ${SUSPENDED_ATTENDEE}) as going_count,
+         ${FEED_GOING_COUNT},
          -- Its first approval (event_moderation_log_event_idx, oldest first: it comes before any live edit).
          (select l.created_at from public.event_moderation_log l
            where l.event_id = e.id and l.action = 'approved' order by l.id limit 1) as first_approved_at`)}
@@ -76,13 +77,14 @@ export const getTrendingEvents: Handler = async (req, _params, deps) => {
     rows.length < TRENDING_MIN_ITEMS
       ? []
       : rows.map((row) => {
+          const event = feedItemOf(row);
           const goingCount = row.going_count as number;
           if (row.going_open === true && goingCount >= TRENDING_GOING_THRESHOLD) {
-            return { event: toPublicEventFromRow(row), label: "going", goingCount };
+            return { event, label: "going", goingCount };
           }
           const firstApproval = row.first_approved_at as Date | string | null;
           const justAnnounced = firstApproval !== null && now - new Date(firstApproval).getTime() <= JUST_ANNOUNCED_MS;
-          return { event: toPublicEventFromRow(row), label: justAnnounced ? "just-announced" : "popular" };
+          return { event, label: justAnnounced ? "just-announced" : "popular" };
         });
   const events = await withEventGroups(items.map((item) => item.event), req, deps);
   const body: TrendingResponse = { items: items.map((item, i) => ({ ...item, event: events[i] })) };

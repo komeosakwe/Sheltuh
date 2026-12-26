@@ -80,7 +80,16 @@ describe("sceneGoing", () => {
     expect(sceneGoing("art", source({ trending }))).toEqual({ count: 19, sample: false });
   });
 
-  it("live: never counts loaded events that carry no count (no trending signal)", () => {
+  it("live: adds the loaded events' own counts, an event that's also trending once, never an external one's", () => {
+    const events = [
+      event("a1", "2026-10-22T08:00:00.000Z", { goingCount: 12 }),
+      event("a2", "2026-10-24T08:00:00.000Z", { goingCount: 4 }),
+      event("ext", "2026-10-22T08:00:00.000Z", { ticketingMode: "external", goingCount: 50 }),
+    ];
+    expect(sceneGoing("art", source({ events, trending: [going(thisWeek, 12)] }))).toEqual({ count: 16, sample: false });
+  });
+
+  it("live: never counts loaded events that carry no count", () => {
     expect(sceneGoing("art", source({ events: [thisWeek, thisWeek2] }))).toBeNull();
   });
 

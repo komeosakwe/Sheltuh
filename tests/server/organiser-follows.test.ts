@@ -20,6 +20,7 @@ import { FOLLOWER_COUNT_THRESHOLD } from "@/lib/server/records";
 import type { EventRecord } from "@/lib/server/types";
 import { SITE_URL, TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, publishedEvent, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
+import { goingItems, setUpGoing } from "./helpers/going-count";
 import { createTestDb } from "./helpers/test-db";
 
 // Following organisers, "events hosted" and new-event emails:
@@ -280,6 +281,25 @@ describe("GET /me/following and /me/following/events", () => {
     expect(page.body.items.map((e: EventRecord) => e.title)).toEqual(["Sooner"]);
     const next = await api.call(listFollowingEvents, { token: m.token, query: { limit: "1", cursor: page.body.nextCursor } });
     expect(next.body.items.map((e: EventRecord) => e.title)).toEqual(["Later"]);
+  });
+
+  it("each event's going count, by the feed's rules, in the one query", async () => {
+    const m = await api.signUp();
+    await follow(m.token);
+    await setUpGoing(api, organiser, admin);
+    const real = api.db.query.bind(api.db);
+    const queries: string[] = [];
+    api.db.query = (async (text: string, args?: unknown[]) => {
+      queries.push(text);
+      return real(text, args);
+    }) as typeof api.db.query;
+    const res = await api.call(listFollowingEvents, { token: m.token }).finally(() => {
+      api.db.query = real;
+    });
+    expect(queries.filter((text) => text.includes("going_count"))).toHaveLength(1);
+    // "Ended" isn't listed.
+    expect(goingItems(res.body.items)).toEqual({ Few: undefined, Open: 4, Off: undefined, External: 3 });
+    expect(JSON.stringify(res.body)).not.toMatch(/attendee|displayName|photoUrl|going_count/);
   });
 });
 

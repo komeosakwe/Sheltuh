@@ -34,6 +34,7 @@ import type { Handler } from "@/lib/server/route";
 import type { EventRecord } from "@/lib/server/types";
 import { SITE_URL, TestApi } from "./helpers/api";
 import { approvedOrganiser, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { going, goingItems, setUpGoing } from "./helpers/going-count";
 import { goingMember, member, optIn, suspend, type Member } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 import { CAMERA_MAKE, GPS_SECONDS, jpegWithGps, webpChunks } from "./helpers/images";
@@ -341,6 +342,33 @@ describe("GET /profiles/{profileId}", () => {
     const viewer = await member(api);
     const res = await view(viewer.token, await profileIdOf(target));
     expect(res.body.upcomingEvents.map((e: { title: string }) => e.title)).toEqual(["Neon Static", "Later"]);
+  });
+
+  it("each event's going count, by the feed's rules, in the one query", async () => {
+    const target = await member(api);
+    await makeVisible(target);
+    const viewer = await member(api);
+    const set = await setUpGoing(api, organiser, admin);
+    // The member makes five on Open and two on Two; the event ticketed elsewhere isn't on a profile.
+    for (const e of [set.open, set.off, set.ended]) {
+      await api.db.query(`insert into public.event_attendees (event_id, user_id) values ($1, $2)`, [e.eventId, target.userId]);
+    }
+    const two = await publishedEvent(api, organiser, admin, { title: "Two" });
+    await going(api, two.eventId, 1);
+    await api.db.query(`insert into public.event_attendees (event_id, user_id) values ($1, $2)`, [two.eventId, target.userId]);
+
+    const profileId = await profileIdOf(target);
+    const real = api.db.query.bind(api.db);
+    const queries: string[] = [];
+    api.db.query = (async (text: string, args?: unknown[]) => {
+      queries.push(text);
+      return real(text, args);
+    }) as typeof api.db.query;
+    const res = await view(viewer.token, profileId).finally(() => {
+      api.db.query = real;
+    });
+    expect(queries.filter((text) => text.includes("going_count"))).toHaveLength(1);
+    expect(goingItems(res.body.upcomingEvents)).toEqual({ Open: 5, Two: undefined });
   });
 
   it("is rate-limited like the attendee list (429)", async () => {
