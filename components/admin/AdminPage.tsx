@@ -73,7 +73,7 @@ const WIDTH_CLASS = { narrow: "max-w-2xl", medium: "max-w-3xl", wide: "", editor
 /**
  * An admin sub-page (inside AdminFrame's panel, which gates it and holds the places): the title
  * block (AdminPageHeader, with the breadcrumbs), then the page's parts, each 40px below the last as
- * most frames space them (`spacing` 48 where the frame does: Events), 32 on phones, as wide as the
+ * most frames space them (`spacing` 48 where the frame does: Events; 24 for sales), 32 on phones, as wide as the
  * panel unless `width` narrows it (a form).
  */
 export default function AdminPage({
@@ -93,10 +93,10 @@ export default function AdminPage({
   /** A button at the title's right (Events' New event). */
   action?: ReactNode;
   width?: keyof typeof WIDTH_CLASS;
-  spacing?: 40 | 48;
+  spacing?: 24 | 40 | 48;
   children: ReactNode;
 }) {
-  const gap = spacing === 48 ? "gap-8 md:gap-12" : "gap-8 md:gap-10";
+  const gap = { 24: "gap-6", 40: "gap-8 md:gap-10", 48: "gap-8 md:gap-12" }[spacing];
   return (
     <div className={`flex flex-col ${gap}`}>
       <AdminPageHeader above={<AdminBreadcrumbs trail={[...crumbs, { label: title }]} />} title={title} intro={intro} action={action} />

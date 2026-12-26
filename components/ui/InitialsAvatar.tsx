@@ -8,6 +8,8 @@ const FILLS = [
 ] as const;
 
 const SIZES = {
+  /** Whose someone is, on a sales card (docs/design/sales-crm.md §5.2): 24px, its 11px the smallest initials go. */
+  xs: "size-6 text-[0.6875rem] leading-4",
   md: "size-8 text-xs leading-4",
   /** The Who's going card's faces and the This weekend cards' (owner's mockups, 8 Nov 2026). */
   face: "size-9 text-xs leading-4",

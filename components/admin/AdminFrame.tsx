@@ -36,11 +36,11 @@ const SIDEBAR_BUTTON =
  */
 export default function AdminFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  // The event editor needs the width for its form and preview beside it, so it opens with the sidebar
-  // collapsed (807:16269); everywhere else it opens expanded. Opening or closing it holds for that page.
-  const editor = /^\/admin\/events\/(new|[^/]+\/edit)\/?$/.test(pathname);
+  // The event editor needs the width for its form and preview beside it, and sales for its board, so they open
+  // with the sidebar collapsed (807:16269); everywhere else it opens expanded. Opening or closing it holds for that page.
+  const wide = /^\/admin\/(events\/(new|[^/]+\/edit)|sales)\/?$/.test(pathname);
   const [toggled, setToggled] = useState<{ path: string; collapsed: boolean } | null>(null);
-  const collapsed = toggled?.path === pathname ? toggled.collapsed : editor;
+  const collapsed = toggled?.path === pathname ? toggled.collapsed : wide;
   const setCollapsed = (next: boolean) => setToggled({ path: pathname, collapsed: next });
   const auth = useAuth();
   const account = useOptionalNavAccount();
@@ -105,8 +105,8 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
           data-skip-target=""
           tabIndex={-1}
           className={`mx-4 mt-4 flex min-w-0 flex-col rounded-card bg-background px-4 py-6 focus:outline-none md:m-0 md:flex-1 md:p-6 motion-safe:transition-[border-radius] motion-safe:duration-200 ${
-            // The editor (no admin frame in the Figma) keeps 24px in, so its form and preview fit beside each other.
-            editor ? "lg:p-6" : "lg:p-12"
+            // The editor and sales (no admin frames in the Figma) keep 24px in, so what's side by side fits.
+            wide ? "lg:p-6" : "lg:p-12"
           } ${collapsed ? "" : "lg:rounded-l-none"}`}
         >
           {children}

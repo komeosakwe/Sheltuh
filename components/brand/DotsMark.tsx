@@ -21,7 +21,8 @@ const JOINED_TRANSFORMS = ["translate(12.5 0)", "translate(-12.5 0)"] as const;
 /**
  * The two-dot motif (docs/design/brand-direction-one.md §5), in
  * currentColor. Only for the uses listed there: strap marker, empty states,
- * connection states, the loader. Never as a pattern, background or divider.
+ * connection states, the loader, and "needs you" in sales (docs/design/sales-crm.md
+ * §2, always beside words). Never as a pattern, background or divider.
  */
 export default function DotsMark({
   size = "sm",
