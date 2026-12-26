@@ -257,8 +257,9 @@ export function listPublicEvents(params: ListPublicEventsParams = {}) {
  * makes a different cache key, so the CDN's copy from before the map changed
  * isn't served and the tiers and prices match the new map. Everyone who
  * reloads for the same version still shares one copy. `fresh` (the ticket
- * selector, once this buyer's own held tickets are released) does the same
- * with a value used once, so what's left includes the tickets just released.
+ * selector and the seat page, once this buyer's own held tickets are released
+ * or a checkout is refused for what's on sale) does the same with a value used
+ * once, so what's left is what it is now.
  */
 export function getPublicEventBySlug(slug: string, options: { seatMapVersion?: number; fresh?: string } = {}) {
   const qs = new URLSearchParams();

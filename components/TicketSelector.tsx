@@ -37,6 +37,8 @@ import {
   ownLimit,
   ownLimitHint,
   stepperLimit,
+  stillBookable,
+  takenOutText,
   type Quantities,
 } from "@/lib/ticket-limits";
 import {
@@ -86,8 +88,9 @@ function orderTotalCents(ticketTypes: TicketType[], quantities: Quantities): num
  * The general admission ticket selector. Never sells a seated tier (reserved
  * seating): those are only bought by choosing seats on the seat page, so
  * they're left out here even if an event with a seat map reaches it.
- * `onTicketsReleased`: this buyer's own held tickets were just released, so
- * what's left should be read again; false when it couldn't be.
+ * `onTicketsReleased`: this buyer's own held tickets were just released, or a
+ * checkout was refused because what's on sale has changed, so the event
+ * should be read again; false when it couldn't be.
  */
 export default function TicketSelector({
   event,
@@ -103,6 +106,8 @@ export default function TicketSelector({
   const promoBox = usePromoCode(event);
   const ticketTypes = useMemo(() => withPromoPrices(fullPriceTypes, promo), [fullPriceTypes, promo]);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
+  // The event read again under the choice: a ticket type that can't be booked any more leaves it, said in the status.
+  const [shownTypes, setShownTypes] = useState(fullPriceTypes);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Back from the payment page: the held tickets were released (shown under Checkout, said in the panel's status).
@@ -156,6 +161,20 @@ export default function TicketSelector({
   // The API's refusal of the amount (400 fieldErrors.supportCents), shown by the chips.
   const [supportServerError, setSupportServerError] = useState<string | null>(null);
   const supportInputRef = useRef<HTMLInputElement>(null);
+  if (shownTypes !== fullPriceTypes) {
+    setShownTypes(fullPriceTypes);
+    const { selection, gone } = stillBookable(fullPriceTypes, quantities);
+    if (gone.length > 0) {
+      setQuantities(selection);
+      setAnnouncement(takenOutText(gone));
+      // Support Sheltüh is for paid orders only: with no paid ticket left it goes, as when the buyer takes them out.
+      if (!fullPriceTypes.some((t) => t.priceCents > 0 && (selection[t.id] ?? 0) > 0)) {
+        setSupport(NO_SUPPORT);
+        setRevealSupportError(false);
+        setSupportServerError(null);
+      }
+    }
+  }
   // The event page's phone buy bar (null where there's none): once it exists, it is the phone's one Checkout.
   const setBuyBar = useSetBuyBar();
   // True from the press until the checkout has an answer: a second tap (the bar's or the panel's) in the
@@ -531,14 +550,18 @@ export default function TicketSelector({
       submitting.current = false;
       setLoading(false);
     } catch (err) {
-      if (promoCode && checkoutErrorCode(err) === "promo_code_invalid") {
+      // What's on sale isn't what this page shows: read again (past the shared copy) beside the message, so the
+      // buyer isn't left choosing the same tickets again.
+      const code = checkoutErrorCode(err);
+      if (code === "tickets_held" || code === "ticket_locked") void onTicketsReleased?.();
+      if (promoCode && code === "promo_code_invalid") {
         // Off it comes, at full prices again: the buyer sees the new total before pressing Checkout themselves.
         setPromo(null);
         promoBox.refused();
       } else if (promoCode && promoCodeMessage(err)) {
         // Not refused for good: the code and the basket stay, to try again or to take the code off.
         promoBox.heldUp(`${promoCodeMessage(err)} ${PROMO_TEXT.goWithout}`);
-      } else if (stillHeld && checkoutErrorCode(err) === "tickets_held") {
+      } else if (stillHeld && code === "tickets_held") {
         // The buyer's own tickets, not "other people's".
         setError(TICKETS_STILL_HELD);
       } else if (err instanceof ApiError && err.fieldErrors) {

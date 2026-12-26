@@ -73,6 +73,23 @@ export function opensWhenText(ticket: TicketType): string | null {
   return ticket.opensAfter ? `Opens after ${ticket.opensAfter.name}` : null;
 }
 
+/**
+ * `selection` without the ticket types that can't be booked any more (sold out, or waiting for the one above): their
+ * rows have words in place of a stepper, so a buyer couldn't take them out. The same object when there are none; `gone`
+ * is what left, by name. For when what's on sale is read again under a buyer's choice.
+ */
+export function stillBookable(ticketTypes: TicketType[], selection: Quantities): { selection: Quantities; gone: string[] } {
+  const lost = ticketTypes.filter((t) => (selection[t.id] ?? 0) > 0 && (t.soldOut === true || opensWhenText(t) !== null));
+  if (lost.length === 0) return { selection, gone: [] };
+  const kept = { ...selection };
+  for (const t of lost) delete kept[t.id];
+  return { selection: kept, gone: lost.map((t) => t.name) };
+}
+
+/** What a buyer is told (in the page's status) about tickets stillBookable took out. */
+export const takenOutText = (gone: string[]): string =>
+  `${gone.join(", ")}: no longer on sale, so ${gone.length === 1 ? "it was" : "they were"} taken out of your order.`;
+
 /** Why a free ticket's stepper stops: the per-booking cap on free tickets, across every free type. */
 export const FREE_TICKETS_LIMIT_TEXT = `Up to ${MAX_FREE_TICKETS_PER_ORDER} free tickets per booking.`;
 

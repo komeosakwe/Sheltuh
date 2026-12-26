@@ -1079,6 +1079,68 @@ describe("TicketSelector: sequential release (a tier waiting for the one above)"
   });
 });
 
+describe("TicketSelector: a refusal about what's left reads the event again", () => {
+  /** neon-static with its first ticket type as given. */
+  const having = (first: Partial<SheltuhEvent["ticketTypes"][number]>) => {
+    const event = live("neon-static");
+    return { ...event, ticketTypes: event.ticketTypes.map((t, i) => (i === 0 ? { ...t, soldOut: false, ...first } : t)) };
+  };
+  const refusal = (code: string, message: string) => new ApiError(409, message, undefined, { code });
+  /** Two of the first ticket type, and Checkout. */
+  function askForTwo() {
+    const more = screen.getByRole("button", { name: "Increase quantity for General admission" });
+    fireEvent.click(more);
+    fireEvent.click(more);
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+  }
+
+  it("tickets_held: what's left now shows, the message stays, and one press down can be booked", async () => {
+    const message = 'Only 1 of "General admission" left right now (others are in people\'s baskets). Choose fewer, or try again in a few minutes.';
+    createCheckoutSession.mockRejectedValueOnce(refusal("tickets_held", message));
+    const onTicketsReleased = vi.fn(async () => true);
+    const { rerender } = render(<TicketSelector event={having({ remaining: 5 })} onTicketsReleased={onTicketsReleased} />);
+    askForTwo();
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(onTicketsReleased).toHaveBeenCalledTimes(1);
+
+    rerender(<TicketSelector event={having({ remaining: 1 })} onTicketsReleased={onTicketsReleased} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByText("Only 1 left.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Decrease quantity for General admission" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    await waitFor(() => expect(createCheckoutSession).toHaveBeenCalledTimes(2));
+    expect(createCheckoutSession.mock.calls[1][1]).toEqual([expect.objectContaining({ quantity: 1 })]);
+  });
+
+  it("ticket_locked: the ticket that isn't on sale leaves the order, which its row could no longer take out", async () => {
+    const message = '"General admission" opens after "Early bird" sells out.';
+    createCheckoutSession.mockRejectedValueOnce(refusal("ticket_locked", message));
+    const onTicketsReleased = vi.fn(async () => true);
+    const { rerender } = render(<TicketSelector event={having({})} onTicketsReleased={onTicketsReleased} />);
+    askForTwo();
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(onTicketsReleased).toHaveBeenCalledTimes(1);
+
+    rerender(<TicketSelector event={having({ opensAfter: { ticketTypeId: "early", name: "Early bird" } })} onTicketsReleased={onTicketsReleased} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByText("Opens after Early bird")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Decrease quantity for General admission" })).toBeNull();
+    expect(screen.getByText("Choose tickets to continue.")).toBeInTheDocument();
+    expect(screen.getByText("General admission: no longer on sale, so it was taken out of your order.")).toHaveAttribute("role", "status");
+  });
+
+  it("any other refusal doesn't", async () => {
+    createCheckoutSession.mockRejectedValueOnce(refusal("checkout_in_progress", "Your checkout is still opening."));
+    const onTicketsReleased = vi.fn(async () => true);
+    render(<TicketSelector event={having({})} onTicketsReleased={onTicketsReleased} />);
+    askForTwo();
+    await screen.findByRole("alert");
+    expect(onTicketsReleased).not.toHaveBeenCalled();
+  });
+});
+
 describe("TicketSelector: group tickets", () => {
   /** Singles at A$35 and a "Group of 4" at A$120, both buyer-pays: the owner's example (A$37.60 x 4 = A$150.40 against A$127.70). */
   function groupEvent(overrides: Partial<SheltuhEvent["ticketTypes"][number]> = {}): SheltuhEvent {

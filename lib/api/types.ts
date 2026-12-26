@@ -894,10 +894,10 @@ export interface TicketHoldsState {
 export interface ReleaseTicketHoldsInput {
   /** Kept on the event's log. */
   reason?: string;
-  /** End the holds there are now (default true). */
-  release?: boolean;
-  /** New checkouts hold nothing for this many minutes: default 60, at most 1440; 0 lets them hold again. */
-  stopMinutes?: number;
+  /** End the holds there are now. */
+  release: boolean;
+  /** New checkouts hold nothing for this many minutes: at most 1440; 0 lets them hold again. */
+  stopMinutes: number;
 }
 
 /** An event's trending curation as AdminEventRecord carries it. */
@@ -3892,6 +3892,8 @@ export interface CheckoutSeatsInput {
  *   checkouts (each holds its tickets for up to 20 minutes, SEAT_HOLD.holdMinutes). The message says whether to
  *   choose fewer or try again in a few minutes; a plain 409 without a code is sold out. Also from
  *   POST /api/orders/confirm, for a guest's free booking: nothing was issued, and the same link can be tried again.
+ * - `ticket_locked` (409): a ticket type isn't on sale yet (it opens after the one above it). Like `tickets_held`, the
+ *   page's copy of what's on sale is out of date: read the event again (getPublicEventBySlug `fresh`).
  * - `payment_provider_unavailable` (503): Stripe didn't answer; retry with the same key. Also GET
  *   /orders/by-session/{id}/payment and POST …/cancel (nothing was changed): ask again in a moment.
  * - `auth_unavailable` (503, free only): the sign-in sent couldn't be checked; retry with the same key.
@@ -3914,6 +3916,7 @@ export type CheckoutErrorCode =
   | "client_rate_limited"
   | "rate_limited"
   | "tickets_held"
+  | "ticket_locked"
   | "payment_provider_unavailable"
   | "auth_unavailable"
   | "promo_code_invalid"

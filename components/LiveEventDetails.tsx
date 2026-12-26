@@ -70,7 +70,7 @@ export default function LiveEventDetails({ slug }: { slug: string }) {
     };
   }, [slug, attempt]);
 
-  // The buyer's own held tickets were just released: what's left is read again, past the CDN's copy from before,
+  // The buyer's own held tickets were just released, or a checkout refused as what's on sale has changed: it's read again, past the CDN's copy from before,
   // in place (the page and their choice stay). If that fails (false) the page stays as it was.
   const refresh = useCallback(async (): Promise<boolean> => {
     try {
