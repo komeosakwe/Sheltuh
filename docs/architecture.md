@@ -6362,9 +6362,11 @@ filters) and Numbers. Every admin sees the same people.
   `stopped`, and adding that address again is refused (409), or skipped and
   counted in a pasted list. So is their old address when it's changed or
   cleared, by a trigger (`sales_people_address_changed`), also when the same
-  change unticks do not contact. The phone number of someone marked is
-  remembered the same way (its digits, with +61 as 0), when they're deleted or
-  it's changed, and refused for anyone else who may be contacted. An address is
+  change unticks do not contact. The phone number of someone marked
+  who has no email is remembered the same way (its digits, with +61 as 0), when
+  they're deleted or it's changed, and refused for anyone else who may be
+  contacted. Someone with an email is remembered by that alone: a venue's number
+  can be a colleague's too. An address is
   a hash of `private.email_key`, so one
   Gmail address written with other dots or a `+tag` is the same person. Both are
   keyed with a random key the migration made (`private.sales_hash_key`): it works

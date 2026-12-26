@@ -14,7 +14,9 @@
 --     person: a unique index. And nobody who may be contacted can have the
 --     address or phone number of someone who asked us to stop and was deleted,
 --     or gave us another: a trigger, checked in the transaction that saves.
---   * A phone number is remembered as an address is: a keyed hash.
+--   * The phone number of someone with no email is remembered as an address
+--     is: a keyed hash. Anyone with an email is remembered by that alone, as a
+--     business's number can be several people's.
 --   * private.sales_marks: who marked someone do not contact, or unmarked
 --     them, and when.
 --
@@ -207,7 +209,7 @@ as $$
 $$;
 
 -- As sales_people_address_changed (20261229000400), for the phone number of
--- someone who asked us to stop.
+-- someone who asked us to stop and had no email.
 create function private.sales_people_phone_changed() returns trigger
 language plpgsql
 set search_path = ''
@@ -218,11 +220,11 @@ begin
 end;
 $$;
 create trigger sales_people_phone_changed after update of phone on private.sales_people
-  for each row when ((old.do_not_contact or new.do_not_contact) and private.sales_phone_key(old.phone) is distinct from private.sales_phone_key(new.phone))
+  for each row when ((old.do_not_contact or new.do_not_contact) and old.email = '' and private.sales_phone_key(old.phone) is distinct from private.sales_phone_key(new.phone))
   execute function private.sales_people_phone_changed();
 
 -- As in 20261229000400, and keeps the phone number of someone who asked us to
--- stop. An offer of them is locked first, as accepting one does.
+-- stop and has no email. An offer of them is locked first, as accepting one does.
 create or replace function private.delete_sales_person(p_person_id uuid) returns void
 language plpgsql
 set search_path = ''
@@ -238,8 +240,7 @@ begin
   end if;
   if v_person.email <> '' then
     perform private.keep_sales_address(v_person.email, v_person.do_not_contact);
-  end if;
-  if v_person.do_not_contact then
+  elsif v_person.do_not_contact then
     perform private.keep_stopped_phone(v_person.phone);
   end if;
 end;

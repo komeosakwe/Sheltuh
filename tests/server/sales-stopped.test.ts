@@ -181,7 +181,7 @@ describe("a phone number", () => {
   const PHONE = "0400 000 000";
   const DO_NOT_CONTACT = "They asked us not to contact them.";
 
-  it("of someone who asked us to stop is remembered as a hash once they're deleted, however it's written", async () => {
+  it("of someone with no email who asked us to stop is remembered as a hash once they're deleted, however it's written", async () => {
     const { id } = await addOne({ name: "Sam" });
     await update(id, { phone: PHONE });
     await update(id, { doNotContact: true });
@@ -207,6 +207,30 @@ describe("a phone number", () => {
     // Theirs to put right, but not to be rung on.
     expect((await update(id, { phone: PHONE })).status).toBe(200);
     expect((await update(id, { doNotContact: false, was: { doNotContact: true } })).body.fieldErrors).toEqual({ phone: DO_NOT_CONTACT });
+  });
+
+  it("of someone with an email isn't: a colleague can have the same one", async () => {
+    const { id } = await addOne({ email: "sam@venue.test" });
+    await update(id, { phone: PHONE, doNotContact: true });
+    await update(id, { phone: "0400 000 001" });
+    await update(id, { phone: PHONE });
+    await remove(id);
+    const kept = await api.db.query(`select address_hash = private.sales_address_hash('sam@venue.test') as theirs, stopped from private.sales_found`);
+    expect(kept).toEqual([{ theirs: true, stopped: true }]);
+    const colleague = await addOne({ email: "kim@venue.test" });
+    expect((await update(colleague.id, { phone: PHONE })).status).toBe(200);
+  });
+
+  it("is remembered when an email takes its place, or their email was cleared before they were deleted", async () => {
+    const { id } = await addOne({ name: "Sam" });
+    await update(id, { phone: PHONE, doNotContact: true });
+    await update(id, { phone: "", email: "sam@night.test" });
+    const other = await addOne({ name: "Kim", email: "kim@night.test" });
+    await update(other.id, { phone: "0400 000 002", doNotContact: true });
+    await update(other.id, { email: "" });
+    await remove(other.id);
+    const { id: third } = await addOne({ name: "Third" });
+    for (const phone of [PHONE, "0400 000 002"]) expect((await update(third, { phone })).status, phone).toBe(409);
   });
 
   it("of someone who never asked isn't", async () => {
