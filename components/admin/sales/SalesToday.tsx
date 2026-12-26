@@ -18,8 +18,8 @@ import {
 } from "@/lib/sales";
 import { adminButtonClass, adminCardClass, AdminEmpty, adminTextButtonClass, T } from "../admin-ui";
 import { SalesMailAlerts, SalesMailFoot, SalesMailSheets, type MailSheet } from "./SalesMailBar";
-import { NeedsYou, WhoseFilter, type WhoseProps } from "./sales-parts";
-import { contactName, dueText, isLate, stepLabel, stepLine, whoseText } from "./sales-text";
+import { NeedsYou, StepWords, WhoseFilter, type WhoseProps } from "./sales-parts";
+import { contactName, dueText, isLate, shortName, stepLine, whoseText } from "./sales-text";
 
 /** People listed under Next, and how many more a press shows. */
 const DUE_SHOWN = 8;
@@ -37,8 +37,8 @@ interface Props extends WhoseProps {
   onOpen: (id: string) => void;
   /** Whose one-press step (closing, a suggested move) is being saved. */
   busy: string | null;
-  /** Whose wasn't saved, and why. */
-  error: { id: string; error: string | null } | null;
+  /** Whose wasn't saved, and why: `elsewhere` for when they aren't next any more. */
+  error: { id: string; error: string; elsewhere: string } | null;
   onAdd: () => void;
   onTargets: () => void;
   onRefresh: () => void;
@@ -75,15 +75,21 @@ export default function SalesToday({ crm, today, onStep, onReady, onOpen, busy, 
           <section aria-labelledby="sales-todo" className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <h2 id="sales-todo" tabIndex={-1} className={`outline-offset-2 ${T.h4}`}>
-                To do <span className="ml-0.5 text-muted tabular-nums">{due.length}</span>
+                To do {due.length > 0 && <span className="ml-0.5 text-muted tabular-nums">{due.length}</span>}
               </h2>
               <WhoseFilter {...whoseProps} />
             </div>
 
+            {error && error.id !== first?.person.id && (
+              <Notice tone="danger" role="alert">
+                {error.elsewhere}
+              </Notice>
+            )}
+
             {first ? (
               <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-2 lg:gap-12">
                 {/* A new person is a new card, so it fades in. */}
-                <NextCard key={first.person.id} todo={first} isNew={isNew} today={today} busy={busy === first.person.id} error={error?.id === first.person.id ? error.error : null} onStep={onStep} onOpen={onOpen} />
+                <NextCard key={first.person.id} todo={first} today={today} busy={busy === first.person.id} error={error?.id === first.person.id ? error.error : null} onStep={onStep} onOpen={onOpen} />
                 {rest.length > 0 && <After key={whose} due={isNew ? [] : due.slice(1)} fresh={isNew ? fresh.slice(1) : fresh} today={today} onReady={onReady} />}
               </div>
             ) : whose !== "all" ? (
@@ -98,7 +104,7 @@ export default function SalesToday({ crm, today, onStep, onReady, onOpen, busy, 
                 Add more people to reach today’s target.
               </AdminEmpty>
             ) : (
-              <AdminEmpty title="All done for today">{next && `Next is ${personTitle(next.person)}, ${dueText(next.task.from, today)}.`}</AdminEmpty>
+              <AdminEmpty title="All done for today">{next && `Next is ${shortName(next.person)}, ${dueText(next.task.from, today)}.`}</AdminEmpty>
             )}
           </section>
         )}
@@ -110,15 +116,15 @@ export default function SalesToday({ crm, today, onStep, onReady, onOpen, busy, 
   );
 }
 
-/** New people today against each track's target, side by side at every width that has room. */
+/** People contacted for the first time today, against each track's target, side by side at every width that has room. */
 function Targets({ counts, targets, onChange }: { counts: SalesTargets; targets: SalesTargets; onChange: () => void }) {
   return (
-    <section aria-labelledby="sales-targets" className="@container flex flex-col gap-2 md:gap-4">
-      <div className="flex items-center justify-between gap-4">
+    <section aria-labelledby="sales-targets" className="@container flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
         <h2 id="sales-targets" className={T.h4}>
-          New people today
+          First contacted today
         </h2>
-        <button type="button" className={`${adminTextButtonClass} -mr-1 shrink-0 lg-fine:min-h-10`} onClick={onChange}>
+        <button type="button" className={`${adminTextButtonClass} -mx-1 shrink-0 lg-fine:min-h-10`} onClick={onChange}>
           Change targets
         </button>
       </div>
@@ -151,7 +157,6 @@ function Targets({ counts, targets, onChange }: { counts: SalesTargets; targets:
 /** The one person to deal with now. Its orange button is the step. */
 function NextCard({
   todo,
-  isNew,
   today,
   busy,
   error,
@@ -159,7 +164,6 @@ function NextCard({
   onOpen,
 }: {
   todo: SalesTodo;
-  isNew: boolean;
   today: string;
   busy: boolean;
   error: string | null;
@@ -168,7 +172,6 @@ function NextCard({
 }) {
   const { person, task } = todo;
   const title = personTitle(person);
-  const step = stepLabel(task);
   return (
     <div data-sales-next-card="" className={`${adminCardClass} fade-in flex min-w-0 flex-col !border-foreground p-4 md:p-6`}>
       <p className={`mb-2 ${T.monoS} text-muted`}>Next</p>
@@ -177,13 +180,7 @@ function NextCard({
         {[contactName(person), TRACK_LABELS[person.track], columnLabel(person.track, columnOf(person))].filter(Boolean).join(" · ")}
       </p>
       <div className={`mt-4 flex flex-col gap-1 ${T.bodyS}`}>
-        {!isNew && isLate(task, today) && (
-          <p className={T.monoS}>
-            <NeedsYou>{dueText(task.day, today)}</NeedsYou>
-          </p>
-        )}
-        <p className={`break-words ${T.bodySStrong}`}>{step}</p>
-        {task.why !== step && <p className="break-words">{task.why}</p>}
+        <StepWords todo={todo} today={today} />
       </div>
       <button
         type="button"
@@ -202,7 +199,7 @@ function NextCard({
           </Notice>
         </div>
       )}
-      <button type="button" className={`${adminTextButtonClass} mt-2 -ml-1 self-start lg-fine:min-h-10`} onClick={() => onOpen(person.id)}>
+      <button type="button" className={`${adminTextButtonClass} mt-2 -mb-3 -ml-1 self-start lg-fine:-mb-2.5 lg-fine:min-h-10`} onClick={() => onOpen(person.id)}>
         Open their record
       </button>
     </div>
@@ -217,7 +214,7 @@ function After({ due, fresh, today, onReady }: { due: SalesTodo[]; fresh: SalesT
     const count = shown[key];
     return (
       <div className="flex flex-col">
-        <h3 className={`${T.monoS} text-muted`}>{heading}</h3>
+        <h3 className={`font-normal ${T.monoS} text-muted`}>{heading}</h3>
         <ul>
           {todos.slice(0, count).map((todo) => (
             <Row key={todo.person.id} todo={todo} isNew={key === "fresh"} today={today} onReady={onReady} />
@@ -242,7 +239,7 @@ function After({ due, fresh, today, onReady }: { due: SalesTodo[]; fresh: SalesT
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {group("due", "After this", due)}
-      {group("fresh", `New people ${fresh.length.toLocaleString("en-AU")}`, fresh)}
+      {group("fresh", `Not contacted yet ${fresh.length.toLocaleString("en-AU")}`, fresh)}
     </div>
   );
 }

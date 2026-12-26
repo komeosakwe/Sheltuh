@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { Notice } from "@/components/ui/Section";
 import Toast, { useToast } from "@/components/ui/Toast";
@@ -13,7 +12,6 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import {
   columnLabel,
   columnOf,
-  personTitle,
   placeOf,
   SALES_TRACKS,
   salesDay,
@@ -33,6 +31,8 @@ import { adminListHref } from "../admin-list-url";
 import AdminPage from "../AdminPage";
 import { adminButtonClass, AdminEmpty, adminTextButtonClass, T } from "../admin-ui";
 import SalesAddSheet from "./SalesAddSheet";
+import SalesDiscard, { type TypedPart } from "./SalesDiscard";
+import type { EmailDraft } from "./SalesEmailWriter";
 import SalesList from "./SalesList";
 import SalesMoveSheet from "./SalesMoveSheet";
 import SalesNumbers from "./SalesNumbers";
@@ -41,7 +41,8 @@ import SalesPipeline, { type MoveOrigin } from "./SalesPipeline";
 import SalesTargetsSheet from "./SalesTargetsSheet";
 import SalesToday from "./SalesToday";
 import { listFilters, listParams, type ListFilters } from "./sales-list";
-import { adminNames, clockText, GONE, isGone, salesErrorText } from "./sales-text";
+import { adminNames, clockText, GONE, isGone, salesErrorText, shortName } from "./sales-text";
+import { useBackEntry } from "./useBackEntry";
 
 const PATH = "/admin/sales";
 const VIEWS = [
@@ -57,6 +58,12 @@ const FAILED = "Couldn’t save that. Try again.";
 const REFRESH_MS = 60_000;
 /** Safari allows 100 address changes in 30 seconds, so a search isn't written at every letter. */
 const TYPING_MS = 500;
+/** A toast waits for the dialog that's closing: until it has, screen readers can't hear the page behind it. */
+const TOAST_DELAY_MS = 150;
+/** The history entry of the Add people sheet; someone's record is their id. */
+const ADDING = "add";
+/** The next person on Today, or its heading. */
+const NEXT = ["[data-sales-next]", "#sales-todo"];
 const WHOSE_KEY = "sheltuh-sales-whose";
 const TRACK_KEY = "sheltuh-sales-track";
 
@@ -75,6 +82,7 @@ function remember(key: string, value: string) {
   }
 }
 
+const whereNow = () => `${window.location.pathname}${window.location.search}`;
 const isTrack = (value: string | null): value is SalesTrack => SALES_TRACKS.some((track) => track === value);
 
 /** The record that's open. */
@@ -83,6 +91,16 @@ interface OpenPerson {
   /** With its step ready. */
   ready: boolean;
   gone: boolean;
+  /** The column they were in. */
+  from: SalesColumnKey;
+}
+
+/** Whoever's orange button on Today wasn't saved. */
+interface FailedStep {
+  id: string;
+  error: string;
+  /** The same, for when they aren't next any more. */
+  elsewhere: string;
 }
 
 /**
@@ -104,21 +122,32 @@ export default function SalesCrm() {
   const [open, setOpen] = useState<OpenPerson | null>(null);
   const [said, setSaid] = useState("");
   const [revision, setRevision] = useState(0);
-  const [moving, setMoving] = useState<{ id: string; origin: MoveOrigin | null } | null>(null);
+  /** `why`: straight to why they're closed. */
+  const [moving, setMoving] = useState<{ id: string; origin: MoveOrigin | null; why?: boolean } | null>(null);
+  /** Asking whether to throw away what's typed. */
+  const [asking, setAsking] = useState(false);
   /** Dropped in another column and being saved: they show there already. */
   const [dropped, setDropped] = useState<ReadonlyMap<string, SalesColumnKey>>(new Map());
   /** A drop that wasn't saved, or someone who's gone: said above the view. */
   const [problem, setProblem] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [step, setStep] = useState<{ id: string; error: string | null } | null>(null);
+  /** Whose one-press step is being saved, and whose wasn't. */
+  const [stepping, setStepping] = useState<string | null>(null);
+  const [failedStep, setFailedStep] = useState<FailedStep | null>(null);
   const [whoseSaved, setWhoseSaved] = useState(() => remembered(WHOSE_KEY));
   const [trackSaved, setTrackSaved] = useState(() => remembered(TRACK_KEY));
   const [query, setQuery] = useState(() => params.get("q") ?? "");
-  /** Where focus goes once what had it is gone: the first of these on the page. */
-  const [focusOn, setFocusOn] = useState<string[] | null>(null);
+  /** Where focus goes once what had it is gone: the first of these on the page. `ifLost`: only when nothing else has it. */
+  const [focusOn, setFocusOn] = useState<{ first: string[]; ifLost?: boolean } | null>(null);
   /** How many times anyone has been changed here, so a load that began before one is dropped. */
   const edits = useRef(0);
   const latest = useRef<Crm | null>(null);
+  /** Something was logged or removed, so the week's emails and replies have changed: everyone's loaded again once their record is closed. */
+  const stale = useRef(false);
+  /** What's half-typed in whatever's open. */
+  const typed = useRef(new Set<TypedPart>());
+  /** Emails that haven't been sent, by person, for as long as the page is open. */
+  const drafts = useRef(new Map<string, EmailDraft>());
 
   const view: View = VIEWS.find(({ key }) => key === params.get("view"))?.key ?? "today";
   const paramTrack = params.get("track");
@@ -149,6 +178,8 @@ export default function SalesCrm() {
         // Someone was changed while it loaded, so it may not have that.
         if (edits.current !== before) return setAttempt((n) => n + 1);
         latest.current = value;
+        // Someone else may be next now, and the button that had focus gone.
+        if (document.activeElement?.matches("[data-sales-next]")) setFocusOn({ first: NEXT, ifLost: true });
         setCrm(value);
         setLoadedAt(Date.now());
         setLoadError(null);
@@ -177,7 +208,8 @@ export default function SalesCrm() {
   // Runs after the drawer's and the sheets' own effects, which give focus back to what opened them.
   useEffect(() => {
     if (!focusOn) return;
-    for (const selector of [...focusOn, `[data-sales-view="${view}"]`]) {
+    if (focusOn.ifLost && document.activeElement && document.activeElement !== document.body) return;
+    for (const selector of [...focusOn.first, `[data-sales-view="${view}"]`]) {
       const target = document.querySelector<HTMLElement>(selector);
       if (!target) continue;
       target.focus();
@@ -187,25 +219,40 @@ export default function SalesCrm() {
     }
   }, [focusOn, view]);
 
+  /** A search that isn't in the address yet, and the address it's for. */
+  const unwritten = useRef<{ at: string; address: string } | null>(null);
+  const writeSearch = useCallback(() => {
+    // Keeps what the entry is for: a record can be open over the List.
+    if (unwritten.current?.at === whereNow()) window.history.replaceState(window.history.state, "", unwritten.current.address);
+    unwritten.current = null;
+  }, []);
   /** Filters replace the address; another view adds to it. */
   const replace = useCallback((next: Record<string, string | undefined>) => window.history.replaceState(null, "", adminListHref(PATH, next)), []);
   const go = (next: Record<string, string | undefined>) => {
+    writeSearch();
     window.history.pushState(null, "", adminListHref(PATH, next));
     setQuery("");
     setProblem(null);
+    setFailedStep(null);
     window.scrollTo(0, 0);
   };
   useEffect(() => {
-    const back = () => setQuery(new URLSearchParams(window.location.search).get("q") ?? "");
+    const back = () => {
+      // Back to a List that was left before its search was written.
+      if (unwritten.current?.at === whereNow()) writeSearch();
+      setQuery(new URLSearchParams(window.location.search).get("q") ?? "");
+    };
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
-  }, []);
+  }, [writeSearch]);
   const address = view === "list" ? adminListHref(PATH, { view, ...listParams(filters) }) : null;
   useEffect(() => {
-    if (!address || address === `${window.location.pathname}${window.location.search}`) return;
-    const timer = setTimeout(() => window.history.replaceState(null, "", address), TYPING_MS);
+    if (!address) return;
+    unwritten.current = address === whereNow() ? null : { at: whereNow(), address };
+    if (!unwritten.current) return;
+    const timer = setTimeout(writeSearch, TYPING_MS);
     return () => clearTimeout(timer);
-  }, [address]);
+  }, [address, writeSearch]);
 
   const names = useMemo(() => adminNames(crm?.admins ?? []), [crm?.admins]);
   const today = now === null ? null : salesDay(now);
@@ -222,6 +269,7 @@ export default function SalesCrm() {
   const onWhose = (next: SalesWhose) => {
     setWhoseSaved(next);
     remember(WHOSE_KEY, next);
+    setFailedStep(null);
   };
   const onTrack = (next: SalesTrack) => {
     setTrackSaved(next);
@@ -262,6 +310,7 @@ export default function SalesCrm() {
       const { person: saved } = await logSales(person.id, kind, note, getAccessToken);
       putPeople([saved]);
       setRevision((n) => n + 1);
+      stale.current = true;
       return saved;
     } catch (err) {
       if (isGone(err)) markGone(person.id);
@@ -279,26 +328,48 @@ export default function SalesCrm() {
     else {
       remove(id);
       setProblem(GONE);
+      setFocusOn({ first: NEXT, ifLost: true });
     }
+  };
+  /** Said once whatever's closing has closed. */
+  // A shortened name at the end has its own dots.
+  const say = (text: string) => void setTimeout(() => toast.show(text.replace(/…\.$/, "…")), TOAST_DELAY_MS);
+  const refreshIfStale = () => {
+    if (!stale.current) return;
+    stale.current = false;
+    reload();
   };
   const openPerson = (id: string, ready = false) => {
+    const person = latest.current?.people.find((other) => other.id === id);
+    if (!person) return;
+    writeSearch();
     setSaid("");
-    setOpen({ id, ready, gone: false });
+    setFailedStep(null);
+    setOpen({ id, ready, gone: false, from: columnOf(person) });
   };
+  /** Focus goes back to what opened it. That may have gone: they've moved, or were marked do not contact. */
   const closePerson = () => {
-    if (open?.gone) {
-      remove(open.id);
-      setFocusOn(["[data-sales-next]", "#sales-todo"]);
-    }
+    if (!open) return;
+    const { id, gone, from } = open;
+    const now = latest.current?.people.find((other) => other.id === id);
+    const card = `[data-sales-card="${CSS.escape(id)}"] [data-card-link]`;
+    const row = `[data-sales-person="${CSS.escape(id)}"]`;
+    if (gone) remove(id);
+    setFocusOn({
+      first: view === "pipeline" ? [card, ...(now ? [`#sales-column-${columnOf(now)}`] : []), `#sales-column-${from}`] : view === "list" ? [row, "#sales-count"] : [row, ...NEXT],
+      ifLost: true,
+    });
     setOpen(null);
+    refreshIfStale();
   };
 
   /**
    * After something that can finish a step: on Today, when they were due and
-   * now aren't, their record closes and the next person has focus.
+   * now aren't, their record closes and the next person has focus. Not over
+   * something half-typed.
    */
-  const finishStep = (before: SalesCard, after: SalesCard): boolean => {
-    if (view !== "today" || !today || !latest.current) return false;
+  const finishStep = (before: SalesCard, after: SalesCard, text = "Saved."): boolean => {
+    if (view !== "today" || !today || !latest.current || typed.current.size > 0) return false;
     const due = (person: SalesCard) => {
       const task = stepFor(person, today);
       return task !== null && task.from <= today;
@@ -307,29 +378,40 @@ export default function SalesCrm() {
     const queue = todayQueue(latest.current, today, whose);
     const next = queue.due[0] ?? queue.fresh[0];
     setOpen(null);
-    setFocusOn(["[data-sales-next]", "#sales-todo"]);
-    toast.show(next ? `Saved. Next is ${personTitle(next.person)}.` : "Saved. That’s everything for today.");
+    setFocusOn({ first: NEXT });
+    say(next ? `${text} Next is ${shortName(next.person)}.` : `${text} That’s everything for today.`);
+    refreshIfStale();
     return true;
   };
 
   /** Today's orange button: closing and a suggested move are done in one press. */
   async function takeStep({ person, task }: SalesTodo) {
     if (task.action !== "close" && !task.to) return openPerson(person.id, true);
-    if (step && step.error === null) return;
-    setStep({ id: person.id, error: null });
+    if (stepping) return;
+    setStepping(person.id);
+    setFailedStep(null);
     try {
       const saved = await save(person, task.to ? placeOf(task.to) : { ...placeOf("closed"), closeReason: "no_reply" });
-      setStep(null);
       finishStep(person, saved);
     } catch (err) {
-      setStep(isGone(err) ? null : { id: person.id, error: salesErrorText(err, FAILED) });
+      // Gone is already said (markGone).
+      if (isGone(err)) return;
+      const name = shortName(person);
+      setFailedStep({
+        id: person.id,
+        error: salesErrorText(err, FAILED),
+        elsewhere: isPersonChanged(err) ? `Someone else changed ${name} just now, so nothing was saved.` : `Couldn’t save that for ${name}. Try again from their record.`,
+      });
+      setFocusOn({ first: NEXT, ifLost: true });
+    } finally {
+      setStepping(null);
     }
   }
 
   async function drop(id: string, to: SalesColumnKey) {
     const person = latest.current?.people.find((other) => other.id === id);
     if (!person || dropped.has(id)) return;
-    const name = personTitle(person);
+    const name = shortName(person);
     setProblem(null);
     toast.dismiss();
     setDropped((current) => new Map(current).set(id, to));
@@ -362,13 +444,15 @@ export default function SalesCrm() {
       finishStep(before, after);
       return;
     }
-    toast.show(text);
+    say(text);
     if (origin) {
-      setFocusOn([
-        `[data-sales-card="${CSS.escape(after.id)}"] [data-sales-move]`,
-        ...(origin.next ? [`[data-sales-card="${CSS.escape(origin.next)}"] [data-card-link]`] : []),
-        `#sales-column-${origin.from}`,
-      ]);
+      setFocusOn({
+        first: [
+          `[data-sales-card="${CSS.escape(after.id)}"] [data-sales-move]`,
+          ...(origin.next ? [`[data-sales-card="${CSS.escape(origin.next)}"] [data-card-link]`] : []),
+          `#sales-column-${origin.from}`,
+        ],
+      });
     }
   }
 
@@ -378,9 +462,9 @@ export default function SalesCrm() {
     setSheet(null);
     const [only] = newPeople;
     const rest = [skipped > 0 && `${skipped} skipped: already in sales.`, stopped > 0 && `${stopped} skipped: they asked us to stop.`];
-    toast.show(
+    say(
       newPeople.length === 1 && skipped + stopped === 0
-        ? `${personTitle(only)} added to ${TRACK_LABELS[only.track].toLowerCase()}.`
+        ? `${shortName(only)} added to ${TRACK_LABELS[only.track].toLowerCase()}.`
         : [`${newPeople.length} added.`, ...rest].filter(Boolean).join(" "),
     );
   };
@@ -388,6 +472,31 @@ export default function SalesCrm() {
   const person = open ? crm?.people.find(({ id }) => id === open.id) : undefined;
   const beingMoved = moving ? crm?.people.find(({ id }) => id === moving.id) : undefined;
   const add = () => setSheet("add");
+
+  const onTyped = useCallback((part: TypedPart, on: boolean) => void (on ? typed.current.add(part) : typed.current.delete(part)), []);
+  const mayClose = () => {
+    if (typed.current.size === 0) return true;
+    setAsking(true);
+    return false;
+  };
+  const discard = () => {
+    typed.current.clear();
+    setAsking(false);
+    setSheet(null);
+    closePerson();
+  };
+  useBackEntry(open ? open.id : sheet === "add" ? ADDING : null, crm !== null, {
+    onBack() {
+      // One thing at a time: whatever's over it goes first.
+      if (asking) setAsking(false);
+      else if (moving) setMoving(null);
+      if (asking || moving || !mayClose()) return false;
+      setSheet(null);
+      closePerson();
+      return true;
+    },
+    onForward: (name) => (name === ADDING ? add() : openPerson(name)),
+  });
 
   const notice = problem && (
     <Notice tone="danger" role="alert">
@@ -403,9 +512,9 @@ export default function SalesCrm() {
           <Notice tone="danger" role="alert">
             {loadError}
           </Notice>
-          <Button variant="outline" onClick={reload}>
+          <button type="button" className={adminButtonClass("outline")} onClick={reload}>
             Try again
-          </Button>
+          </button>
         </div>
       );
     }
@@ -434,8 +543,8 @@ export default function SalesCrm() {
             onStep={takeStep}
             onReady={(todo) => openPerson(todo.person.id, true)}
             onOpen={openPerson}
-            busy={step && step.error === null ? step.id : null}
-            error={step?.error ? step : null}
+            busy={stepping}
+            error={failedStep}
             onAdd={add}
             onTargets={() => setSheet("targets")}
             onRefresh={reload}
@@ -479,7 +588,7 @@ export default function SalesCrm() {
       }
     >
       <nav aria-label="Sales views" className="border-b border-surface-border">
-        <ul className="flex justify-between gap-2 md:justify-start md:gap-8">
+        <ul className="flex flex-wrap justify-between gap-x-2 md:justify-start md:gap-x-8">
           {VIEWS.map(({ key, label }) => {
             const next = { view: key === "today" ? undefined : key };
             return (
@@ -508,7 +617,7 @@ export default function SalesCrm() {
       {crm && loadError && (
         <div className="flex flex-col items-start gap-1">
           <Notice tone="danger" role="alert">{`Couldn’t refresh. This is from ${clockText(loadedAt)}.`}</Notice>
-          <button type="button" className={adminTextButtonClass} onClick={reload}>
+          <button type="button" className={`${adminTextButtonClass} -ml-1`} onClick={reload}>
             Try again
           </button>
         </div>
@@ -520,7 +629,9 @@ export default function SalesCrm() {
       <Toast controls={toast} />
       {crm && today && (
         <>
-          <SalesAddSheet open={sheet === "add"} track={view === "list" && filters.track !== "all" ? filters.track : view === "pipeline" ? track : "host"} onClose={() => setSheet(null)} onAdded={added} />
+          {/* Before what it's about: that lets go of the page last. */}
+          <SalesDiscard open={asking} onKeep={() => setAsking(false)} onDiscard={discard} />
+          <SalesAddSheet open={sheet === "add"} track={view === "list" && filters.track !== "all" ? filters.track : view === "pipeline" ? track : "host"} onClose={() => setSheet(null)} onAdded={added} mayClose={mayClose} onTyped={onTyped} />
           <SalesTargetsSheet
             open={sheet === "targets"}
             targets={crm.targets}
@@ -529,12 +640,13 @@ export default function SalesCrm() {
               edits.current += 1;
               change((current) => ({ ...current, targets }));
               setSheet(null);
-              toast.show("Targets saved.");
+              say("Targets saved.");
             }}
           />
           {/* Beside the drawer it can open over, not inside it: its keys would reach the drawer's. Before it, so it lets go of the page first. */}
           <SalesMoveSheet
             person={beingMoved}
+            why={moving?.why ?? false}
             today={today}
             save={save}
             onClose={() => setMoving(null)}
@@ -553,17 +665,26 @@ export default function SalesCrm() {
             save={save}
             log={log}
             onLoaded={(loaded) => putPeople([loaded])}
-            onRemoved={() => setRevision((n) => n + 1)}
+            onRemoved={() => {
+              stale.current = true;
+              setRevision((n) => n + 1);
+            }}
             onGone={() => person && markGone(person.id)}
-            onMove={() => person && setMoving({ id: person.id, origin: null })}
+            onMove={(why = false) => person && setMoving({ id: person.id, origin: null, why })}
             onStep={finishStep}
             onClose={closePerson}
+            mayClose={mayClose}
+            onTyped={onTyped}
+            draftOf={(id) => drafts.current.get(id)}
+            onDraft={(id, draft) => void (draft ? drafts.current.set(id, draft) : drafts.current.delete(id))}
             onDelete={async (target) => {
               await deleteSalesPerson(target.id, getAccessToken);
               setOpen(null);
               remove(target.id);
-              setFocusOn(["[data-sales-next]", "#sales-todo"]);
-              toast.show("Deleted.");
+              drafts.current.delete(target.id);
+              setFocusOn({ first: view === "list" ? ["#sales-count"] : NEXT });
+              refreshIfStale();
+              say("Deleted.");
             }}
           />
         </>

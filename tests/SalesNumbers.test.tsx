@@ -39,6 +39,8 @@ describe("numbers", () => {
     const { rerender } = show([...contacted(19)]);
     expect(screen.getByText("0 of 19")).toBeInTheDocument();
     expect(screen.queryByText(/%/)).toBeNull();
+    // Nothing but its label and its figures in a row of the list.
+    for (const term of screen.getAllByRole("term")) expect(term.parentElement!.parentElement!.tagName).toBe("DL");
     rerender(<SalesNumbers crm={crmOf([...contacted(20, { source: "met" }), someone("New")])} today={TODAY} track="host" onTrack={onTrack} />);
     expect(screen.getByText("20 of 21 (95%)")).toBeInTheDocument();
     expect(screen.getByText("0 of 20 won (0%)")).toBeInTheDocument();

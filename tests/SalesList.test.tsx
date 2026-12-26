@@ -60,7 +60,7 @@ describe("the table", () => {
   });
 
   it("opens someone from anywhere on their row", async () => {
-    api.getSalesRecord.mockResolvedValue({ person: PEOPLE[4], log: [], moves: [] });
+    api.getSalesRecord.mockResolvedValue({ person: PEOPLE[4], log: [], moves: [], marks: [] });
     await show();
     await press(screen.getByRole("row", { name: /Art Club/ }));
     expect(screen.getByRole("dialog", { name: "Art Club" })).toBeInTheDocument();

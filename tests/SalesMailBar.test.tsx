@@ -93,7 +93,7 @@ describe("sales emails on the page", () => {
   it("adds someone Claude found, or leaves them out", async () => {
     show({ mailboxes: [BOX], found: [FOUND, { ...FOUND, id: "f2", org: "Pipes" }] });
     await press("2 found in Gmail");
-    await press("Add Brew Co to sponsors");
+    await press("Add to sponsors: Brew Co");
     expect(api.answerSalesFound).toHaveBeenLastCalledWith("f1", "sponsor", expect.any(Function));
     expect(screen.queryByText("Brew Co")).toBeNull();
     await press("Not sales: Pipes");

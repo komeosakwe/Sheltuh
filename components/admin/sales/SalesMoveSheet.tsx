@@ -18,7 +18,8 @@ import {
 } from "@/lib/sales";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
 import SalesField, { fieldProps } from "./SalesField";
-import { addMonths, dayText, datedText, salesErrorText } from "./sales-text";
+import { DayChoices } from "./sales-parts";
+import { addMonths, datedText, salesErrorText, shortName } from "./sales-text";
 
 interface MoveProps {
   person: SalesCard;
@@ -31,17 +32,19 @@ interface MoveProps {
 /**
  * Moving someone (docs/design/sales-crm.md §5.5): a button a stage, the same
  * from a card and from their record, with a mouse, a thumb or a keyboard.
- * Closing asks why in the same sheet.
+ * Closing asks why in the same sheet. `why`: only that, for someone who's
+ * closed already.
  */
-export default function SalesMoveSheet({ person, onClose, ...props }: Omit<MoveProps, "person"> & { person: SalesCard | undefined; onClose: () => void }) {
-  const [closing, setClosing] = useState(false);
+export default function SalesMoveSheet({ person, why, onClose, ...props }: Omit<MoveProps, "person"> & { person: SalesCard | undefined; why: boolean; onClose: () => void }) {
+  const [asked, setClosing] = useState(false);
+  const closing = asked || why;
   const titleRef = useRef<HTMLHeadingElement>(null);
   const name = person ? personTitle(person) : "";
 
   // Focus goes to the new question, so it's read before its answers.
   useEffect(() => {
-    if (closing) titleRef.current?.focus();
-  }, [closing]);
+    if (asked) titleRef.current?.focus();
+  }, [asked]);
   const done = () => {
     setClosing(false);
     onClose();
@@ -52,10 +55,10 @@ export default function SalesMoveSheet({ person, onClose, ...props }: Omit<MoveP
   };
 
   return (
-    <Sheet open={person !== undefined} onClose={done} title={closing ? `Why are you closing ${name}?` : `Move ${name} to`} dismissLabel="Cancel" titleRef={titleRef}>
+    <Sheet open={person !== undefined} onClose={done} title={!closing ? `Move ${name} to` : person?.stage === "closed" ? `Why is ${name} closed?` : `Why are you closing ${name}?`} dismissLabel="Cancel" titleRef={titleRef}>
       {person &&
         (closing ? (
-          <CloseForm {...props} person={person} onBack={back} />
+          <CloseForm {...props} person={person} onBack={why ? null : back} />
         ) : (
           <Stages {...props} person={person} onCloseThem={() => setClosing(true)} />
         ))}
@@ -81,7 +84,7 @@ function Stages({ person, save, onMoved, onCloseThem }: MoveProps & { onCloseThe
     setBusy(true);
     setError(null);
     try {
-      onMoved(await save(person, placeOf(key)), `${personTitle(person)} moved to ${label}.`);
+      onMoved(await save(person, placeOf(key)), `${shortName(person)} moved to ${label}.`);
     } catch (err) {
       setError(salesErrorText(err, "Couldn’t save that. Try again."));
       setBusy(false);
@@ -101,22 +104,19 @@ function Stages({ person, save, onMoved, onCloseThem }: MoveProps & { onCloseThe
             {key === now ? (
               current(label)
             ) : (
-              <button type="button" disabled={busy} onClick={() => move(key, label)} className={`${rowClass} hover:bg-hover disabled:opacity-50`}>
+              <button type="button" aria-disabled={busy || undefined} onClick={() => move(key, label)} className={`${rowClass} hover:bg-hover aria-disabled:opacity-50`}>
                 {label}
               </button>
             )}
           </li>
         ))}
         <li className="mt-2 flex flex-col border-t border-surface-border pt-2">
-          {now === "closed" ? (
-            current("Closed")
-          ) : (
-            <button type="button" disabled={busy} onClick={onCloseThem} className={`${rowClass} hover:bg-hover disabled:opacity-50`}>
-              <span className="flex flex-col">
-                Closed <span className={`${T.bodyS} font-normal text-muted`}>We’ll ask why</span>
-              </span>
-            </button>
-          )}
+          <button type="button" aria-disabled={busy || undefined} onClick={() => !busy && onCloseThem()} className={`${rowClass} hover:bg-hover aria-disabled:opacity-50`}>
+            <span className="flex flex-col">
+              {now === "closed" ? "Closed, now" : "Closed"} <span className={`${T.bodyS} font-normal text-muted`}>{now === "closed" ? "Change why" : "We’ll ask why"}</span>
+            </span>
+            {now === "closed" && <CheckIcon className="size-5" />}
+          </button>
         </li>
       </ul>
     </>
@@ -125,12 +125,18 @@ function Stages({ person, save, onMoved, onCloseThem }: MoveProps & { onCloseThe
 
 const REASONS = SALES_CLOSE_REASONS.filter((reason): reason is Exclude<SalesCloseReason, ""> => reason !== "");
 const AGAIN = [1, 3, 6];
+/** Not a reason of its own: saved as "Other" with these words, and marked do not contact. */
+const STOPPED = "They asked us to stop";
+type Reason = SalesCloseReason | "stopped";
+const reasonOf = ({ stage, closeReason, closeNote, doNotContact }: SalesCard): Reason =>
+  stage !== "closed" ? "" : closeReason === "other" && closeNote === STOPPED && doNotContact ? "stopped" : closeReason;
 
-/** Why they're closed, and for "Not now", when to ask again. */
-function CloseForm({ person, today, save, onMoved, onBack }: MoveProps & { onBack: () => void }) {
-  const [reason, setReason] = useState<SalesCloseReason>("");
-  const [askAgainOn, setAskAgainOn] = useState("");
-  const [closeNote, setCloseNote] = useState("");
+/** Why they're closed, and for "Not now", when to ask again. For someone closed already, what was said then, to put right. */
+function CloseForm({ person, today, save, onMoved, onBack }: MoveProps & { onBack: (() => void) | null }) {
+  const already = person.stage === "closed";
+  const [reason, setReason] = useState<Reason>(() => reasonOf(person));
+  const [askAgainOn, setAskAgainOn] = useState(person.askAgainOn ?? "");
+  const [closeNote, setCloseNote] = useState(reason === "other" ? person.closeNote : "");
   const [errors, setErrors] = useState<{ reason?: string; day?: string; note?: string }>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -141,7 +147,7 @@ function CloseForm({ person, today, save, onMoved, onBack }: MoveProps & { onBac
     if (busy) return;
     const wrong = {
       ...(!reason && { reason: "Choose a reason." }),
-      ...(reason === "not_now" && !(askAgainOn > today) && { day: "Choose a date after today." }),
+      ...(reason === "not_now" && !(askAgainOn > today || (askAgainOn && askAgainOn === person.askAgainOn)) && { day: "Choose a date after today." }),
       ...(reason === "other" && !closeNote.trim() && { note: "Say what happened." }),
     };
     setErrors(wrong);
@@ -155,12 +161,14 @@ function CloseForm({ person, today, save, onMoved, onBack }: MoveProps & { onBac
     setBusy(true);
     try {
       const saved = await save(person, {
-        ...placeOf("closed"),
-        closeReason: reason,
+        ...(!already && placeOf("closed")),
+        closeReason: reason === "stopped" ? "other" : reason,
         ...(reason === "not_now" && { askAgainOn }),
         ...(reason === "other" && { closeNote: closeNote.trim() }),
+        ...(reason === "stopped" && { closeNote: STOPPED, doNotContact: true }),
       });
-      onMoved(saved, reason === "not_now" ? `Marked as closed. We’ll remind you on ${datedText(askAgainOn, today)}.` : `${personTitle(person)} marked as closed.`);
+      const closed = already ? "Saved." : reason === "not_now" ? "Marked as closed." : `${shortName(person)} marked as closed.`;
+      onMoved(saved, reason === "not_now" ? `${closed} We’ll remind you on ${datedText(askAgainOn, today)}.` : reason === "stopped" ? `${closed} We won’t contact them again.` : closed);
     } catch (err) {
       setError(salesErrorText(err, "Couldn’t save that. Try again."));
       setBusy(false);
@@ -171,7 +179,7 @@ function CloseForm({ person, today, save, onMoved, onBack }: MoveProps & { onBac
     <form ref={formRef} noValidate onSubmit={submit} className="flex flex-col gap-4">
       <fieldset className="flex flex-col" aria-describedby={errors.reason ? "sales-reason-error" : undefined}>
         <legend className="sr-only">Reason</legend>
-        {REASONS.map((value) => (
+        {([...REASONS, "stopped"] as const).map((value) => (
           <div key={value} className="flex flex-col">
             <label className={`flex min-h-12 cursor-pointer items-center gap-3 ${T.bodyM}`}>
               <input
@@ -185,7 +193,7 @@ function CloseForm({ person, today, save, onMoved, onBack }: MoveProps & { onBac
                 }}
                 className="size-5 accent-foreground"
               />
-              {CLOSE_REASON_LABELS[value]}
+              {value === "stopped" ? STOPPED : CLOSE_REASON_LABELS[value]}
             </label>
             {value === "not_now" && reason === "not_now" && (
               <div className="flex flex-col gap-3 pt-1 pb-3 pl-8">
@@ -200,25 +208,14 @@ function CloseForm({ person, today, save, onMoved, onBack }: MoveProps & { onBac
                     className={adminInputClass}
                   />
                 </SalesField>
-                <div className="flex flex-wrap gap-2">
-                  {AGAIN.map((months) => {
-                    const day = addMonths(today, months);
-                    return (
-                      <button
-                        key={months}
-                        type="button"
-                        aria-label={`In ${months} ${months === 1 ? "month" : "months"}, ${dayText(day)}`}
-                        aria-pressed={askAgainOn === day}
-                        onClick={() => setAskAgainOn(day)}
-                        className={`inline-flex min-h-11 items-center rounded-control border border-foreground px-4 lg-fine:min-h-10 ${T.bodySStrong} ${
-                          askAgainOn === day ? "bg-foreground text-background" : "hover:bg-hover"
-                        }`}
-                      >
-                        {`${months} ${months === 1 ? "month" : "months"}`}
-                      </button>
-                    );
+                <DayChoices
+                  choices={AGAIN.map((months) => {
+                    const label = `${months} ${months === 1 ? "month" : "months"}`;
+                    return { label, spoken: `In ${label}`, day: addMonths(today, months) };
                   })}
-                </div>
+                  value={askAgainOn}
+                  onChoose={setAskAgainOn}
+                />
               </div>
             )}
             {value === "other" && reason === "other" && (
@@ -248,12 +245,14 @@ function CloseForm({ person, today, save, onMoved, onBack }: MoveProps & { onBac
           {error}
         </Notice>
       )}
-      <button type="submit" disabled={busy} className={adminButtonClass("primary", "w-full")}>
-        {busy ? "Saving…" : "Mark as closed"}
+      <button type="submit" aria-disabled={busy || undefined} className={adminButtonClass("primary", "w-full")}>
+        {busy ? "Saving…" : already ? "Save" : "Mark as closed"}
       </button>
-      <button type="button" className={`${adminTextButtonClass} -ml-1 self-start`} onClick={onBack}>
-        Back
-      </button>
+      {onBack && (
+        <button type="button" className={`${adminTextButtonClass} -ml-1 self-start`} onClick={onBack}>
+          Back
+        </button>
+      )}
     </form>
   );
 }

@@ -211,7 +211,7 @@ async function salesPeople(page: Page) {
       people[index] = { ...people[index], ...changed };
       return route.fulfill({ json: people[index] });
     }
-    return route.fulfill({ json: { person: people[index], log: [], moves: [] } });
+    return route.fulfill({ json: { person: people[index], log: [], moves: [], marks: [] } });
   });
   return { changes };
 }
@@ -373,6 +373,46 @@ for (const vp of [
         await expect(page.getByRole("heading", { level: 2, name: seen })).toBeVisible();
         await noSidewaysScroll(page);
       }
+    });
+
+    test("Sales: Back closes a record or asks about what's typed, and someone who asks us to stop is marked in one press", async ({ page }) => {
+      const { changes } = await salesPeople(page);
+      await page.goto("/admin/sales");
+      const views = page.getByRole("navigation", { name: "Sales views" });
+      await expect(page.getByRole("button", { name: "Follow up: Night Market" })).toBeVisible({ timeout: 30_000 });
+      await views.getByRole("link", { name: "List" }).press("Enter");
+      const row = page.getByRole("button", { name: /^Night Market/ });
+      const record = page.getByRole("dialog", { name: "Night Market" });
+
+      await row.press("Enter");
+      await expect(record).toBeVisible();
+      await page.goBack();
+      await expect(record).toBeHidden();
+      await expect(page).toHaveURL(/\?view=list$/);
+      await expect(row).toBeFocused();
+
+      await row.press("Enter");
+      const note = record.getByLabel("Add a note (optional)");
+      await note.fill("Rang to say so");
+      await page.goBack();
+      const ask = page.getByRole("dialog", { name: "Discard what you’ve typed?" });
+      await expect(ask).toBeVisible();
+      await noSidewaysScroll(page);
+      await ask.getByRole("button", { name: "Keep typing" }).press("Enter");
+      await expect(note).toHaveValue("Rang to say so");
+      await expect(note).toBeFocused();
+      await note.fill("");
+
+      await record.getByRole("button", { name: "They asked us to stop" }).press("Enter");
+      await expect(record.getByText("Night Market won’t be contacted again.")).toBeVisible();
+      await expect(record.getByRole("heading", { name: "What happened?" })).toBeFocused();
+      expect(changes).toEqual([{ doNotContact: true, was: { doNotContact: false } }]);
+      await page.keyboard.press("Escape");
+      await expect(record).toBeHidden();
+      // No entry left over: Back leaves the List.
+      await page.goBack();
+      await expect(page).toHaveURL(/\/admin\/sales$/);
+      await expect(views.getByRole("link", { name: "Today" })).toHaveAttribute("aria-current", "page");
     });
 
     test("Trending page: no sideways scrolling", async ({ page }) => {

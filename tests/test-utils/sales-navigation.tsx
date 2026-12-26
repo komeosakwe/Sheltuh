@@ -13,7 +13,11 @@ export const fakeNavigation = {
     const search = useSyncExternalStore(
       (changed) => {
         listeners.add(changed);
-        return () => listeners.delete(changed);
+        window.addEventListener("popstate", changed);
+        return () => {
+          listeners.delete(changed);
+          window.removeEventListener("popstate", changed);
+        };
       },
       () => window.location.search,
     );

@@ -10,6 +10,7 @@ import {
   STAGE_LABELS,
   stepFor,
   TRACK_COLUMNS,
+  type SalesAdmin,
   type SalesCard,
   type SalesColumnKey,
   type SalesSource,
@@ -83,13 +84,13 @@ export interface ListRow {
   task: SalesTask | null;
 }
 
-const matches = (person: SalesCard, { track, stage, source, q }: ListFilters, whose: SalesWhose) => {
+const matches = (person: SalesCard, { track, stage, source, q }: ListFilters, whose: SalesWhose, admins: readonly SalesAdmin[]) => {
   const words = q.trim().toLowerCase();
   return (
     (track === "all" || person.track === track) &&
     (stage === "any" || (track === "all" ? person.stage === stage : columnOf(person) === stage)) &&
     (source === "any" || (source === "unset" ? person.source === "" : person.source === source)) &&
-    isWhose(person, whose) &&
+    isWhose(person, whose, admins) &&
     (!words || [person.name, person.org, person.email, person.link, person.notes, person.phone].some((text) => text.toLowerCase().includes(words)))
   );
 };
@@ -112,10 +113,10 @@ function sortKey({ person, task }: ListRow, sort: ListSort, today: string, names
 }
 
 /** Everyone the filters leave, in order. People with nothing to sort by come after, then anyone closed. */
-export function listRows(people: readonly SalesCard[], filters: ListFilters, whose: SalesWhose, today: string, names: ReadonlyMap<string, string>): ListRow[] {
+export function listRows(people: readonly SalesCard[], filters: ListFilters, whose: SalesWhose, admins: readonly SalesAdmin[], today: string, names: ReadonlyMap<string, string>): ListRow[] {
   const direction = filters.descending ? -1 : 1;
   return people
-    .filter((person) => matches(person, filters, whose))
+    .filter((person) => matches(person, filters, whose, admins))
     .map((person) => ({ person, task: stepFor(person, today) }))
     .map((row) => ({ row, key: sortKey(row, filters.sort, today, names), title: personTitle(row.person) }))
     .sort((a, b) => {

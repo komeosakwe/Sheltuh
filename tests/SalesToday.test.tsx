@@ -10,7 +10,7 @@ vi.mock("next/navigation", async () => (await import("./test-utils/sales-navigat
 
 const show = (people: SalesCard[], extra: Partial<SalesCrm> = {}) => {
   api.getSalesCrm.mockResolvedValue(crmOf(people, extra));
-  api.getSalesRecord.mockImplementation(async (id: string) => ({ person: people.find((person) => person.id === id), log: [], moves: [] }));
+  api.getSalesRecord.mockImplementation(async (id: string) => ({ person: people.find((person) => person.id === id), log: [], moves: [], marks: [] }));
   return showSales();
 };
 beforeEach(() => {
@@ -33,7 +33,7 @@ const DONE_TODAY = someone("Fresh Co", { stage: "contacted", activity: tried("20
 
 it("shows the day's targets side by side, for the whole team", async () => {
   await show([DONE_TODAY, someone("Two", { track: "sponsor", activity: tried("2027-01-20"), stage: "contacted" })], { targets: { host: 1, venue: 2, sponsor: 3, funding: 0 } });
-  const targets = within(screen.getByRole("region", { name: "New people today" }));
+  const targets = within(screen.getByRole("region", { name: "First contacted today" }));
   expect(targets.getAllByRole("term").map((term) => term.textContent)).toEqual(["Hosts", "Venues", "Sponsors", "Funding"]);
   // No target: only the count.
   expect(targets.getAllByRole("definition").map((figure) => figure.textContent)).toEqual(["1 of 1target met", "0 of 2", "1 of 3", "0"]);
@@ -48,7 +48,7 @@ describe("the queue", () => {
     expect(card).toHaveTextContent("Asked about fees");
     expect(within(card).getByRole("button", { name: "Reply: Art Club" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Late Hall Follow up · Hosts 2 days late" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "New people 1" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Not contacted yet 1" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New Place Write email · Venues" })).toBeInTheDocument();
     expect(screen.queryByText("Quiet Bar")).toBeNull();
   });
@@ -90,7 +90,7 @@ describe("with nothing to do", () => {
     await show([]);
     expect(screen.getByText("Nobody here yet")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Add people" })).toHaveLength(2);
-    expect(screen.getByRole("heading", { name: "New people today" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "First contacted today" })).toBeInTheDocument();
   });
 
   it("asks for more people while a target isn't met", async () => {

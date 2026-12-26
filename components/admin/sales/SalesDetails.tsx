@@ -24,11 +24,14 @@ import {
 } from "@/lib/sales";
 import { EVENT_CATEGORIES } from "@/lib/types";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
+import { useTyped, type OnTyped } from "./SalesDiscard";
 import SalesField, { fieldProps } from "./SalesField";
-import { NeedsYou } from "./sales-parts";
-import { datedText, dollarsText, salesErrorText } from "./sales-text";
+import SalesSelect from "./SalesSelect";
+import { EmailText, NeedsYou } from "./sales-parts";
+import { datedText, dollarsText, linkHref, phoneHref, salesErrorText } from "./sales-text";
 
 const MONTH = new Intl.DateTimeFormat("en-AU", { month: "long", year: "numeric", timeZone: "UTC" });
+const LIST = new Intl.ListFormat("en-AU", { type: "conjunction" });
 const monthText = (month: string) => MONTH.format(new Date(`${month}-01T00:00:00Z`));
 
 type Save = (person: SalesCard, changes: Partial<SalesPersonInput>) => Promise<SalesCard>;
@@ -43,6 +46,7 @@ interface Props {
   onEditing: (editing: "all" | null) => void;
   save: Save;
   onSaid: (text: string) => void;
+  onTyped: OnTyped;
   onDelete: (person: SalesCard) => Promise<void>;
 }
 
@@ -89,14 +93,6 @@ export default function SalesDetails(props: Props) {
   );
 }
 
-/** A website or a handle as a link; null for anything that isn't plainly one. */
-export function linkHref(link: string): string | null {
-  const text = link.trim();
-  if (/^https?:\/\/\S+$/i.test(text)) return text;
-  if (/^@[\w.]+$/.test(text)) return `https://www.instagram.com/${text.slice(1)}`;
-  return /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(text) ? `https://${text}` : null;
-}
-
 function DetailsList({ person, today }: Pick<Props, "person" | "today">) {
   const value = personValueCents(person);
   const { expectedTickets, ticketPriceCents } = person;
@@ -104,24 +100,24 @@ function DetailsList({ person, today }: Pick<Props, "person" | "today">) {
   const price = ticketPriceCents === null ? "" : ticketPriceCents === 0 ? "free" : formatAud(ticketPriceCents);
   const event = [EVENT_CATEGORIES.find(({ value: type }) => type === person.eventType)?.label, person.eventMonth && monthText(person.eventMonth)].filter(Boolean).join(", ");
   const href = linkHref(person.link);
+  const call = person.doNotContact ? null : phoneHref(person.phone);
   const link = "underline underline-offset-2 hover:decoration-2";
   const isHost = person.track === "host";
   const { deadline } = person;
 
   const rows: [label: string, value: ReactNode][] = [
     // Not a link: writing goes through the button that checks it (Spam Act).
-    ["Email", person.email],
+    ["Email", person.email && <EmailText>{person.email}</EmailText>],
     ["Found", person.email && person.emailSource],
     [
       "Phone",
-      person.phone &&
-        (person.doNotContact || !/^[+\d][\d\s()-]{5,}$/.test(person.phone) ? (
-          person.phone
-        ) : (
-          <a href={`tel:${person.phone.replace(/[^\d+]/g, "")}`} className={link}>
-            {person.phone}
-          </a>
-        )),
+      call ? (
+        <a href={call} className={link}>
+          {person.phone}
+        </a>
+      ) : (
+        person.phone
+      ),
     ],
     [
       "Link",
@@ -151,7 +147,7 @@ function DetailsList({ person, today }: Pick<Props, "person" | "today">) {
         ),
     ],
     ["Source", person.source && SOURCE_LABELS[person.source]],
-    ["Notes", person.notes && <span className="whitespace-pre-line">{person.notes}</span>],
+    ["Notes", person.notes && <span className="whitespace-pre-line">{person.notesCut ? `${person.notes}…` : person.notes}</span>],
   ];
   const filled = rows.filter(([, content]) => content);
   if (filled.length === 0) return <p className={`${T.bodyS} text-muted`}>Nothing here yet.</p>;
@@ -219,9 +215,11 @@ const ONLY_FOR: Partial<Record<Field, readonly SalesTrack[]>> = {
 
 const dollarsField = (cents: number | null) => (cents === null ? "" : cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2));
 
-/** A field as it's typed or chosen. The checkbox is "yes" or "". */
-function asTyped(person: SalesCard, field: Field): string {
+/** A field as it's typed or chosen. The checkbox is "yes" or "". An owner who isn't an admin any more is none. */
+function asTyped(person: SalesCard, field: Field, names: ReadonlyMap<string, string>): string {
   switch (field) {
+    case "ownerId":
+      return person.ownerId && names.has(person.ownerId) ? person.ownerId : "";
     case "ticketPriceCents":
     case "valueCents":
       return dollarsField(person[field]);
@@ -272,10 +270,12 @@ function monthOptions(today: string, current: string): string[] {
  */
 type Touched = Partial<Record<Field, { typed: string; was: string }>>;
 
-function DetailsForm({ person, today, admins, names, startAt, save, onDone, onCancel, onDelete }: Omit<Props, "editing" | "onEditing" | "onSaid"> & { startAt: "all" | "email"; onDone: () => void; onCancel: () => void }) {
+function DetailsForm({ person, today, admins, names, startAt, save, onTyped, onDone, onCancel, onDelete }: Omit<Props, "editing" | "onEditing" | "onSaid"> & { startAt: "all" | "email"; onDone: () => void; onCancel: () => void }) {
   const [touched, setTouched] = useState<Touched>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  /** How many saves someone else's change has stopped. */
+  const [stops, setStops] = useState(0);
   const [busy, setBusy] = useState(false);
   const [sureDelete, setSureDelete] = useState(false);
   /** The other person's changes they've been told about, or whatever a refused save has just loaded: saving again keeps theirs. */
@@ -288,7 +288,7 @@ function DetailsForm({ person, today, admins, names, startAt, save, onDone, onCa
     return () => cancelAnimationFrame(frame);
   }, [startAt]);
 
-  const now = (field: Field) => asTyped(person, field);
+  const now = (field: Field) => asTyped(person, field, names);
   const typed = (field: Field) => touched[field]?.typed ?? now(field);
   const track = typed("track") as SalesTrack;
   const shown = FIELDS.filter((field) => ONLY_FOR[field]?.includes(track) ?? true);
@@ -296,6 +296,21 @@ function DetailsForm({ person, today, admins, names, startAt, save, onDone, onCa
   /** Changed by someone else since they were touched here. */
   const clashes = changed.filter((field) => touched[field]?.was !== now(field));
   const clash = JSON.stringify(clashes.map((field) => [field, now(field)]));
+  useTyped("details", changed.length > 0, onTyped);
+
+  // To the first field someone else changed, once what they put is here.
+  const firstClash = useRef<Field | undefined>(undefined);
+  useEffect(() => {
+    firstClash.current = clashes[0];
+  });
+  useEffect(() => {
+    if (stops > 0 && firstClash.current) formRef.current?.querySelector<HTMLElement>(`#sales-d-${firstClash.current}`)?.focus();
+  }, [stops]);
+  const stopForClash = (clash: string) => {
+    setTold(clash);
+    setStops((n) => n + 1);
+  };
+  const clashNotice = `Someone else changed ${clashes.length > 0 ? LIST.format(clashes.map((field) => LABELS[field])) : "them"} just now. Check what’s here, then save again.`;
 
   const set = (field: Field, value: string) => setTouched((current) => ({ ...current, [field]: { typed: value, was: current[field]?.was ?? now(field) } }));
 
@@ -315,19 +330,20 @@ function DetailsForm({ person, today, admins, names, startAt, save, onDone, onCa
     setError(null);
     if (Object.keys(wrong).length > 0) return focusFirst(wrong);
     // Not over someone else's change without having seen it.
-    if (clashes.length > 0 && told !== "any" && told !== clash) return setTold(clash);
+    if (clashes.length > 0 && told !== "any" && told !== clash) return stopForClash(clash);
     setBusy(true);
     try {
       await save(person, changes);
       onDone();
     } catch (err) {
       setBusy(false);
+      // What they changed shows beside each field, once it's been loaded.
+      if (isPersonChanged(err)) return stopForClash("any");
       const fields = err instanceof ApiError ? (err.fieldErrors ?? {}) : {};
       setErrors(fields);
-      setTold(isPersonChanged(err) ? "any" : "");
+      setTold("");
       if (Object.keys(fields).some((field) => (shown as readonly string[]).includes(field))) focusFirst(fields);
-      // What they changed shows beside each field, once it's been loaded.
-      else setError(isPersonChanged(err) ? "Someone else changed them just now. Check what’s here, then save again." : salesErrorText(err, "Couldn’t save that. Try again."));
+      else setError(salesErrorText(err, "Couldn’t save that. Try again."));
     }
   }
   const focusFirst = (wrong: Record<string, string>) => {
@@ -358,19 +374,18 @@ function DetailsForm({ person, today, admins, names, startAt, save, onDone, onCa
   const select = (name: Field, values: { value: string; label: string }[], note?: ReactNode) =>
     field(
       name,
-      <select {...props(name)} onChange={(event) => set(name, event.target.value)}>
+      <SalesSelect {...fieldProps(`sales-d-${name}`, errors[name])} value={typed(name)} onChange={(event) => set(name, event.target.value)}>
         {values.map(({ value, label }) => (
           <option key={value} value={value}>
             {label}
           </option>
         ))}
-      </select>,
+      </SalesSelect>,
       note,
     );
   const input = (name: Field, extra: { type?: string; inputMode?: "numeric" | "decimal" } = {}) =>
     field(name, <input type="text" autoComplete="off" maxLength={MAX[name]} {...extra} {...props(name)} onChange={(event) => set(name, event.target.value)} />);
 
-  const owner = typed("ownerId");
   const controls: Record<Field, () => ReactNode> = {
     org: () => input("org"),
     name: () => input("name"),
@@ -392,7 +407,6 @@ function DetailsForm({ person, today, admins, names, startAt, save, onDone, onCa
       select("ownerId", [
         { value: "", label: "No owner" },
         ...admins.map(({ id, name }) => ({ value: id, label: names.get(id) ?? name })),
-        ...(owner && !names.has(owner) ? [{ value: owner, label: "Someone who isn’t an admin now" }] : []),
       ]),
     source: () => select("source", [...SALES_SOURCES].map((value) => ({ value, label: SOURCE_LABELS[value] }))),
     eventType: () => select("eventType", [{ value: "", label: "Not set" }, ...EVENT_CATEGORIES]),
@@ -424,7 +438,8 @@ function DetailsForm({ person, today, admins, names, startAt, save, onDone, onCa
         <input {...props("deadline")} type="date" max={addDays(today, 3650)} onChange={(event) => set("deadline", event.target.value)} />,
         <p className={`${T.bodyS} text-muted`}>{`It comes up in Today ${DEADLINE_DAYS} days before.`}</p>,
       ),
-    notes: () => field("notes", <textarea rows={4} maxLength={MAX.notes} {...props("notes")} className={`${adminInputClass} resize-y`} onChange={(event) => set("notes", event.target.value)} />),
+    // The board has only the start of long ones: saving that would lose the rest.
+    notes: () => person.notesCut ? field("notes", <textarea rows={4} disabled {...props("notes")} value="Loading their notes…" className={`${adminInputClass} resize-y`} />) : field("notes", <textarea rows={4} maxLength={MAX.notes} {...props("notes")} className={`${adminInputClass} resize-y`} onChange={(event) => set("notes", event.target.value)} />),
     doNotContact: () => (
       <label key="doNotContact" className={`flex min-h-11 cursor-pointer items-center gap-3 ${T.bodyS}`}>
         <input
@@ -452,22 +467,22 @@ function DetailsForm({ person, today, admins, names, startAt, save, onDone, onCa
           {error}
         </Notice>
       ) : (
-        clashes.length > 0 &&
-        told === clash && (
+        told !== "" &&
+        (told === "any" || told === clash) && (
           <Notice tone="danger" role="alert">
-            Someone else changed them just now. Check what’s here, then save again.
+            {clashNotice}
           </Notice>
         )
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <button type="submit" disabled={busy} className={adminButtonClass("outline")}>
+        <button type="submit" aria-disabled={busy || undefined} className={adminButtonClass("outline")}>
           {busy ? "Saving…" : "Save"}
         </button>
         <button type="button" className={adminTextButtonClass} onClick={onCancel}>
           Cancel
         </button>
       </div>
-      <button type="button" disabled={busy} className={`${adminTextButtonClass} -ml-1 self-start text-left !text-danger disabled:opacity-50`} onClick={remove}>
+      <button type="button" aria-disabled={busy || undefined} className={`${adminTextButtonClass} -ml-1 self-start text-left !text-danger aria-disabled:opacity-50`} onClick={remove}>
         {sureDelete ? "Press again to delete them and their history" : "Delete"}
       </button>
     </form>

@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import { salesDay, TRACK_LABELS, type SalesMailStatus } from "@/lib/sales";
 import { actionErrorText } from "../action-error";
 import { adminButtonClass, adminTextButtonClass, T } from "../admin-ui";
+import { EmailText } from "./sales-parts";
 import { clockText } from "./sales-text";
 
 const TIME = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -52,7 +53,7 @@ export function SalesMailAlerts({ mail, onOpen }: MailProps) {
           </button>
         )}
         {hasTrouble(mail) && (
-          <button type="button" className={adminTextButtonClass} onClick={() => onOpen("gmail")}>
+          <button type="button" className={`${adminTextButtonClass} -ml-1`} onClick={() => onOpen("gmail")}>
             Gmail settings
           </button>
         )}
@@ -143,8 +144,10 @@ function GmailSettings({ mail, onChanged }: { mail: SalesMailStatus; onChanged: 
       {mail.mailboxes.length > 0 && (
         <ul className="flex flex-col gap-4">
           {mail.mailboxes.map((box) => (
-            <li key={box.id} className="flex flex-col items-start rounded-control border border-surface-border px-4 pt-4 pb-2">
-              <p className={`w-full break-words ${T.bodySStrong}`}>{box.email}</p>
+            <li key={box.id} className="flex flex-col items-start rounded-card border border-surface-border px-4 pt-4 pb-2">
+              <p className={`w-full break-words ${T.bodySStrong}`}>
+                <EmailText>{box.email}</EmailText>
+              </p>
               <p className={`${T.bodyS} text-muted`}>
                 {box.problem === "reconnect"
                   ? "Needs connecting again"
@@ -154,7 +157,7 @@ function GmailSettings({ mail, onChanged }: { mail: SalesMailStatus; onChanged: 
                       ? `Last checked ${TIME.format(new Date(box.checkedAt))}`
                       : "Reading your emails for the first time"}
               </p>
-              <button type="button" disabled={busy} aria-label={`${sure === box.id ? "Press again to disconnect" : "Disconnect"} ${box.email}`} className={`${adminTextButtonClass} -ml-1`} onClick={() => disconnect(box)}>
+              <button type="button" aria-disabled={busy || undefined} aria-label={`${sure === box.id ? "Press again to disconnect" : "Disconnect"} ${box.email}`} className={`${adminTextButtonClass} -ml-1`} onClick={() => disconnect(box)}>
                 {sure === box.id ? "Press again to disconnect" : "Disconnect"}
               </button>
             </li>
@@ -184,7 +187,7 @@ function GmailSettings({ mail, onChanged }: { mail: SalesMailStatus; onChanged: 
           {error}
         </Notice>
       )}
-      <button type="button" disabled={busy} className={adminButtonClass("primary")} onClick={connect}>
+      <button type="button" aria-disabled={busy || undefined} className={adminButtonClass("primary")} onClick={connect}>
         {mail.mailboxes.length === 0 ? "Connect Gmail" : mail.mailboxes.some((box) => box.problem === "reconnect") ? "Connect again" : "Connect another mailbox"}
       </button>
     </div>
@@ -224,17 +227,21 @@ function FoundList({ mail, onChanged }: { mail: SalesMailStatus; onChanged: () =
         {left.map((found) => {
           const title = found.org || found.name || found.email;
           return (
-            <li key={found.id} className="flex flex-col gap-3 rounded-control border border-surface-border p-4">
+            <li key={found.id} className="flex flex-col gap-3 rounded-card border border-surface-border p-4">
               <div className="flex flex-col gap-1">
                 <h3 className={`break-words ${T.bodySStrong}`}>{title}</h3>
-                {title !== found.email && <p className={`break-words ${T.bodyS} text-muted`}>{found.email}</p>}
+                {title !== found.email && (
+                  <p className={`break-words ${T.bodyS} text-muted`}>
+                    <EmailText>{found.email}</EmailText>
+                  </p>
+                )}
                 {found.summary && <p className={`break-words ${T.bodyS}`}>{found.summary}</p>}
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <button type="button" disabled={busy !== null} aria-label={`Add ${title} to ${TRACK_LABELS[found.track].toLowerCase()}`} className={adminButtonClass("outline")} onClick={() => answer(found, true)}>
+                <button type="button" aria-disabled={busy !== null || undefined} aria-label={`Add to ${TRACK_LABELS[found.track].toLowerCase()}: ${title}`} className={adminButtonClass("outline")} onClick={() => answer(found, true)}>
                   {`Add to ${TRACK_LABELS[found.track].toLowerCase()}`}
                 </button>
-                <button type="button" disabled={busy !== null} aria-label={`Not sales: ${title}`} className={adminTextButtonClass} onClick={() => answer(found, false)}>
+                <button type="button" aria-disabled={busy !== null || undefined} aria-label={`Not sales: ${title}`} className={adminTextButtonClass} onClick={() => answer(found, false)}>
                   Not sales
                 </button>
               </div>

@@ -5,6 +5,7 @@ import {
   addDays,
   CLOSE_REASON_LABELS,
   needsYou,
+  personTitle,
   type SalesAdmin,
   type SalesCard,
   type SalesPerson,
@@ -60,6 +61,23 @@ export function shortDollars(cents: number): string {
 /** "1 person", "12 people". */
 export const peopleText = (count: number) => `${count.toLocaleString("en-AU")} ${count === 1 ? "person" : "people"}`;
 
+/** A name that's to fit in a toast: up to 40 letters, then "…". */
+export const shortName = (person: Pick<SalesPerson, "name" | "org" | "email">) => {
+  const title = personTitle(person);
+  return title.length > 40 ? `${title.slice(0, 39).trimEnd()}…` : title;
+};
+
+/** A website or a handle as an address to open; null for anything that isn't plainly one. */
+export function linkHref(link: string): string | null {
+  const text = link.trim();
+  if (/^https?:\/\/\S+$/i.test(text)) return text;
+  if (/^@[\w.]+$/.test(text)) return `https://www.instagram.com/${text.slice(1)}`;
+  return /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(text) ? `https://${text}` : null;
+}
+
+/** A number to call; null for anything that isn't plainly one ("ask at the bar"). */
+export const phoneHref = (phone: string): string | null => (/^[+\d][\d\s()-]{5,}$/.test(phone.trim()) ? `tel:${phone.replace(/[^\d+]/g, "")}` : null);
+
 /** Who to talk to, when the title is their business. */
 export const contactName = (person: Pick<SalesPerson, "name" | "org">) => (person.org ? person.name : "");
 
@@ -83,6 +101,10 @@ const isCheckIn = (task: SalesTask) => task.what === "Check in";
 /** A step with how long it's been quiet: "Check in, quiet 9 days". */
 export const stepLine = (task: SalesTask) => (isCheckIn(task) ? `${task.what}, ${task.why.toLowerCase()}` : stepLabel(task));
 
+/** The reminder someone set: "Reminder: today. Send the venue list." */
+export const reminderText = ({ nextDate, nextStep }: Pick<SalesPerson, "nextDate" | "nextStep">, today: string) =>
+  nextDate ? `Reminder: ${nextDate === today ? "today" : datedText(nextDate, today)}.${nextStep ? ` ${nextStep}` : ""}` : "";
+
 export const isLate = (task: SalesTask, today: string) => task.day < today;
 
 /** Why a card needs you, in the fewest words. */
@@ -90,11 +112,10 @@ export function needText({ person, task }: SalesTodo, today: string): string {
   if (task.action === "reply") return "They replied";
   if (task.action === "move" || isCheckIn(task)) return task.why;
   const late = isLate(task, today);
-  // A step to open with no reminder set is a deadline, near or passed.
-  if (task.action === "step" && !person.nextDate && person.stage !== "closed") return late ? task.why : `Deadline ${dayText(task.day)}`;
+  if (task.about === "deadline") return late ? task.why : `Deadline ${dayText(task.day)}`;
   if (late) return dueText(task.day, today);
   if (person.stage === "closed") return "Ask again today";
-  return person.nextDate ? "Reminder today" : `${stepLabel(task)} today`;
+  return task.about === "reminder" ? "Reminder today" : `${stepLabel(task)} today`;
 }
 
 /** Why someone's closed: "Price", "Ask again Tue 6 Apr". Nothing for people closed before reasons were asked for. */
@@ -103,10 +124,11 @@ export function closedText(person: Pick<SalesPerson, "closeReason" | "closeNote"
   return person.closeNote || CLOSE_REASON_LABELS[person.closeReason];
 }
 
-/** What the List says is next: the step and when, or why they're closed. Null for nothing. */
-export function nextText(person: SalesCard, task: SalesTask | null, today: string): { text: string; needsYou: boolean } | null {
+/** What the List says is next: the step and `when`, or why they're closed. Null for nothing. */
+export function nextText(person: SalesCard, task: SalesTask | null, today: string): { text: string; when?: string; needsYou: boolean } | null {
   if (person.doNotContact) return { text: "Do not contact", needsYou: false };
   if (!task || (person.stage === "closed" && task.from > today)) {
+    if (person.stage === "closed" && person.closeReason === "not_now" && person.askAgainOn) return { text: "Ask again", when: datedText(person.askAgainOn, today), needsYou: false };
     const text = person.stage === "closed" ? closedText(person, today) : "";
     return text ? { text, needsYou: false } : null;
   }
@@ -115,7 +137,7 @@ export function nextText(person: SalesCard, task: SalesTask | null, today: strin
   if (!waiting && task.from <= today) return { text: stepLabel(task), needsYou: false };
   if (waiting && isCheckIn(task)) return { text: stepLine(task), needsYou: true };
   const when = dueText(task.day, today);
-  return { text: `${stepLabel(task)}, ${when === "Today" ? "today" : when}`, needsYou: waiting };
+  return { text: `${stepLabel(task)},`, when: when === "Today" ? "today" : when, needsYou: waiting };
 }
 
 const CHANGED = "Someone else changed them just now. Check what’s here, then try again.";

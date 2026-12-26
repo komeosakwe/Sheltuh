@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { linkHref } from "@/components/admin/sales/SalesDetails";
+import { linkHref, phoneHref } from "@/components/admin/sales/sales-text";
 import { ApiError } from "@/lib/api/client";
 import type { SalesAccount, SalesCard, SalesRecord } from "@/lib/sales";
 import { salesEntry } from "./test-utils/sales";
-import { at, crmOf, logged, NOW, press, replied, settle, showSales, someone, stubBrowser, tried, type } from "./test-utils/sales-page";
+import { at, crmOf, logged, NOW, press, replied, settle, showSales, someone, stubBrowser, toast, tried, type } from "./test-utils/sales-page";
 
 const api = vi.hoisted(() => ({
   getSalesCrm: vi.fn(), getSalesRecord: vi.fn(), updateSalesPerson: vi.fn(), deleteSalesPerson: vi.fn(), logSales: vi.fn(), deleteSalesLog: vi.fn(),
@@ -21,7 +21,7 @@ const LATER = someone("Quiet Bar", { stage: "contacted", activity: tried("2027-0
 
 let open: ReturnType<typeof vi.fn>;
 let person: SalesCard;
-let history: Pick<SalesRecord, "log" | "moves">;
+let history: Pick<SalesRecord, "log" | "moves" | "marks">;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   for (const mock of [...Object.values(api), adminListOrganisers]) mock.mockReset();
@@ -48,7 +48,7 @@ afterEach(() => {
 /** Their record, opened from the List. */
 async function record(who: SalesCard, with_: Partial<typeof history> = {}) {
   person = who;
-  history = { log: [], moves: [], ...with_ };
+  history = { log: [], moves: [], marks: [], ...with_ };
   api.getSalesCrm.mockImplementation(async () => crmOf([person]));
   await showSales("?view=list");
   await press(who.org);
@@ -59,14 +59,18 @@ describe("writing to someone", () => {
   it("opens Gmail only once the gaps are filled and there's a way to stop, then records it when they say it's sent", async () => {
     await record(COFFEE);
     await press("Write email");
+    expect(next().getByRole("heading")).toHaveFocus();
     await press("Open in Gmail");
-    expect(screen.getByRole("alert")).toHaveTextContent("[brackets]");
+    expect(screen.getByLabelText("Email")).toHaveAccessibleDescription("Fill in or delete the parts in [brackets] first.");
+    expect(screen.getByLabelText("Email")).toHaveFocus();
     expect(open).not.toHaveBeenCalled();
 
     type("Email", "Hi Sam,\n\nHello.\n\n[your name]");
+    await press("Open in Gmail");
+    expect(screen.getByLabelText("Your name, for the sign-off")).toHaveFocus();
     type("Your name, for the sign-off", "Alex");
     await press("Open in Gmail");
-    expect(screen.getByRole("alert")).toHaveTextContent("how to stop these emails");
+    expect(screen.getByLabelText("Email")).toHaveAccessibleDescription(/how to stop these emails/);
     expect(open).not.toHaveBeenCalled();
 
     type("Email", "Hi Sam,\n\nHello.\n\n[your name]\n\nReply “stop” and I won’t email again.");
@@ -87,7 +91,8 @@ describe("writing to someone", () => {
     await press("Write email");
     type("Email", "Hi. Reply stop and I won’t email again.");
     await press("Open in Gmail");
-    expect(screen.getByRole("alert")).toHaveTextContent("Say where you found their email first.");
+    expect(screen.getByLabelText("Where did you find their email?")).toHaveAccessibleDescription("Say where you found their email first.");
+    expect(screen.getByLabelText("Where did you find their email?")).toHaveFocus();
     expect(open).not.toHaveBeenCalled();
     type("Where did you find their email?", "Contact page");
     await press("Open in Gmail");
@@ -106,11 +111,11 @@ describe("writing to someone", () => {
     await press("Copy and open Gmail");
     expect(writeText).toHaveBeenCalledWith("Within a week. Reply stop and I won’t email again.");
     expect(open.mock.calls[0][0]).toContain("#search/");
-    expect(screen.getByRole("button", { name: "I’ve sent it" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "I’ve sent it" })).toHaveFocus();
   });
 
   it("shows what Gmail had already logged once, not twice", async () => {
-    const read = salesEntry("reply", at("2027-01-19"), { personId: "Art Club", note: "Asked about payouts" });
+    const read = salesEntry("reply", at("2027-01-19"), { personId: "Art Club", note: "Asked about payouts", emailKey: "k1" });
     await record(ART, { log: [read] });
     api.logSales.mockResolvedValue({ entry: read, person: ART });
     await press("They replied");
@@ -125,7 +130,62 @@ describe("writing to someone", () => {
   });
 });
 
+describe("someone with no email", () => {
+  const due = { email: "", emailSource: "", stage: "contacted", activity: tried("2027-01-14") } as const;
+  const say = "Then press what happened below.";
+
+  it("is called when there's a phone", async () => {
+    await record(someone("Loose Thread", { ...due, phone: "0400 000 333", link: "@loose" }));
+    expect(next().getByRole("link", { name: "Call 0400 000 333" })).toHaveAttribute("href", "tel:0400000333");
+    expect(next().getByText(say)).toBeInTheDocument();
+    await press("Add email");
+    await settle();
+    expect(screen.getByLabelText("Email")).toHaveFocus();
+  });
+
+  it("or their link is opened", async () => {
+    await record(someone("Loose Thread", { ...due, phone: "ask at the bar", link: "@loose" }));
+    expect(next().getByRole("link", { name: "Open their Instagram (opens in a new tab)" })).toHaveAttribute("href", "https://www.instagram.com/loose");
+    expect(next().getByText(say)).toBeInTheDocument();
+  });
+
+  it("and with neither, an email is asked for", async () => {
+    await record(someone("Loose Thread", due));
+    expect(next().getAllByRole("button", { name: "Add email" })).toHaveLength(1);
+    expect(next().queryByText(say)).toBeNull();
+  });
+});
+
 describe("a reminder", () => {
+  it("that's due is done in one press", async () => {
+    await record({ ...LATER, nextDate: "2027-01-20", nextStep: "Send the venue list" });
+    expect(next().getByText("Reminder: today. Send the venue list")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove reminder" })).toBeNull();
+    await press("Done with the reminder");
+    expect(api.updateSalesPerson).toHaveBeenCalledWith("Quiet Bar", { nextDate: null, nextStep: "" }, expect.any(Function), { nextDate: "2027-01-20", nextStep: "Send the venue list" });
+    expect(next().getByText("Follow up, Sat 23 Jan")).toBeInTheDocument();
+    expect(next().getByRole("heading")).toHaveFocus();
+  });
+
+  it("has buttons for tomorrow, a week and a month", async () => {
+    await record(LATER);
+    await press("Set a reminder");
+    for (const [name, day] of [["Tomorrow, Thu 21 Jan", "2027-01-21"], ["In 1 month, Sat 20 Feb", "2027-02-20"], ["In 1 week, Wed 27 Jan", "2027-01-27"]]) {
+      await press(name);
+      expect(screen.getByLabelText("Remind us on")).toHaveValue(day);
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+    }
+    await press("Save reminder");
+    expect(api.updateSalesPerson.mock.calls[0][1]).toEqual({ nextDate: "2027-01-27", nextStep: "" });
+  });
+
+  it("for after a funding deadline doesn't hide it", async () => {
+    await record(someone("Arts Fund", { track: "funding", stage: "talking", deadline: "2027-01-24", nextDate: "2027-02-10", nextStep: "Ask again", activity: { ...tried("2027-01-19"), reached: "talking" } }));
+    expect(next().getByText("Deadline coming up")).toBeInTheDocument();
+    expect(next().getByText("Reminder: Wed 10 Feb. Ask again")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove reminder" })).toBeInTheDocument();
+  });
+
   it("is set, shown, and taken off", async () => {
     await record(LATER);
     await press("Set a reminder");
@@ -151,12 +211,88 @@ describe("a reminder", () => {
   });
 });
 
+describe("why someone's closed", () => {
+  const NOT_NOW = { ...LATER, stage: "closed", closeReason: "not_now", askAgainOn: "2027-04-06" } as const;
+
+  it("can be put right without opening them again", async () => {
+    await record(NOT_NOW);
+    await press("Change why they’re closed");
+    const sheet = within(screen.getByRole("dialog", { name: "Why is Quiet Bar closed?" }));
+    expect(sheet.getByRole("radio", { name: "Not now" })).toBeChecked();
+    expect(sheet.getByLabelText("Ask again on")).toHaveValue("2027-04-06");
+    expect(sheet.queryByRole("button", { name: "Back" })).toBeNull();
+    fireEvent.click(sheet.getByRole("radio", { name: "Price" }));
+    await press("Save");
+    expect(api.updateSalesPerson).toHaveBeenCalledWith("Quiet Bar", { closeReason: "price" }, expect.any(Function), { closeReason: "not_now" });
+    expect(within(screen.getByRole("dialog", { name: "Quiet Bar" })).getByText("Price")).toBeInTheDocument();
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+  });
+
+  it("is reached from Move too, and its day changed", async () => {
+    await record(NOT_NOW);
+    await press("Move");
+    await press("Closed, now Change why");
+    await press("In 1 month, Sat 20 Feb");
+    await press("Save");
+    expect(api.updateSalesPerson.mock.calls[0][1]).toEqual({ closeReason: "not_now", askAgainOn: "2027-02-20" });
+    expect(screen.getByText("Not now. Ask again Sat 20 Feb.")).toBeInTheDocument();
+  });
+
+  it("can be that they asked us to stop, which marks them too", async () => {
+    await record(LATER);
+    await press("Move");
+    await press(/^Closed/);
+    fireEvent.click(screen.getByRole("radio", { name: "They asked us to stop" }));
+    await press("Mark as closed");
+    expect(api.updateSalesPerson.mock.calls[0][1]).toEqual({ stage: "closed", step: "", closeReason: "other", closeNote: "They asked us to stop", doNotContact: true });
+    expect(screen.getByText("Quiet Bar marked as closed. We won’t contact them again.")).toBeInTheDocument();
+    await press("Change why they’re closed");
+    expect(screen.getByRole("radio", { name: "They asked us to stop" })).toBeChecked();
+  });
+});
+
 describe("history", () => {
+  it("shows when they were marked do not contact, and unmarked, with nothing to remove", async () => {
+    const read = salesEntry("reply", at("2027-01-10"), { personId: "Art Club", emailKey: "k1" });
+    await record(ART, {
+      log: [read],
+      marks: [
+        { id: "k1", doNotContact: true, at: at("2027-01-10"), by: null },
+        { id: "k2", doNotContact: false, at: at("2027-01-12"), by: "Morgan Shaw" },
+        { id: "k3", doNotContact: true, at: at("2027-01-19"), by: "Kim Left" },
+      ],
+    });
+    const list = within(screen.getByRole("region", { name: "History" })).getAllByRole("listitem");
+    expect(list.map((item) => item.querySelector("p")?.textContent?.trim())).toEqual(["Marked do not contact Kim", "Can be contacted again Morgan", "Marked do not contact", "They replied Gmail"]);
+    expect(within(list[0]).queryByRole("button")).toBeNull();
+  });
+
+  it("names the track when it changes, and says who only when it's known", async () => {
+    const read = salesEntry("reply", at("2027-01-19"), { personId: "Art Club", emailKey: "k1" });
+    const left = salesEntry("call", at("2027-01-10"), { personId: "Art Club" });
+    const move = { step: "", closeReason: "", closeNote: "" } as const;
+    await record(ART, {
+      log: [left, read],
+      moves: [
+        { ...move, id: "m1", track: "venue", stage: "todo", at: at("2027-01-02"), by: "Morgan Shaw" },
+        { ...move, id: "m2", track: "venue", stage: "contacted", at: at("2027-01-10"), by: null },
+        { ...move, id: "m3", track: "host", stage: "contacted", at: at("2027-01-11"), by: "Kim Left" },
+        { ...move, id: "m4", track: "host", stage: "talking", at: at("2027-01-19"), by: null },
+        { ...move, id: "m5", track: "sponsor", stage: "talking", step: "proposal", at: at("2027-01-20"), by: "Alex Kim" },
+      ],
+    });
+    const list = within(screen.getByRole("region", { name: "History" })).getAllByRole("listitem");
+    expect(list.map((item) => item.querySelector("p")?.textContent?.trim())).toEqual([
+      "Moved to Sponsors, Proposal sent Alex", "Moved to Talking Gmail", "They replied Gmail", "Moved to Hosts Kim", "Moved to Contacted", "We called", "Moved to Venues Morgan",
+    ]);
+  });
+
   it("mixes what was logged with the moves, newest first, and removes only what was logged", async () => {
     const email = salesEntry("email", at("2027-01-04"), { personId: "Art Club", by: "Alex Kim", note: "First line\nSecond line" });
     api.deleteSalesLog.mockResolvedValue(undefined);
+    const read = salesEntry("reply", at("2027-01-19"), { personId: "Art Club", emailKey: "k1" });
     await record(ART, {
-      log: [email],
+      log: [email, read],
       moves: [
         { id: "m1", track: "host", stage: "contacted", step: "", closeReason: "", closeNote: "", at: at("2027-01-04"), by: "Alex Kim" },
         { id: "m2", track: "host", stage: "closed", step: "", closeReason: "price", closeNote: "", at: at("2027-01-06"), by: "Morgan Shaw" },
@@ -164,12 +300,14 @@ describe("history", () => {
       ],
     });
     const list = () => within(screen.getByRole("region", { name: "History" })).queryAllByRole("listitem").map((item) => item.querySelector("p")?.textContent);
-    expect(list()).toEqual(["Moved to Talking Gmail", "Marked as closed: Price Morgan Shaw", "Moved to Contacted Alex Kim", "We emailed Alex Kim"]);
-    expect(screen.getAllByRole("button", { name: /^Remove/ })).toHaveLength(1);
-    history = { ...history, log: [] };
+    expect(list()).toEqual(["Moved to Talking Gmail", "They replied Gmail", "Marked as closed: Price Morgan", "Moved to Contacted Alex", "We emailed Alex"]);
+    expect(screen.getAllByRole("button", { name: /^Remove/ })).toHaveLength(2);
+    history = { ...history, log: [read] };
     await press("Remove: We emailed, Mon 4 Jan");
+    expect(api.deleteSalesLog).not.toHaveBeenCalled();
+    await press("Press again to remove: We emailed, Mon 4 Jan");
     expect(api.deleteSalesLog).toHaveBeenCalledWith(email.id, expect.any(Function));
-    expect(list()).toHaveLength(3);
+    expect(list()).toHaveLength(4);
     expect(screen.getByRole("heading", { name: "History" })).toHaveFocus();
   });
 
@@ -247,7 +385,8 @@ describe("details", () => {
     person = { ...ART, notes: "Theirs", phone: "0400 000 000" };
     api.updateSalesPerson.mockRejectedValueOnce(new ApiError(409, "x", undefined, { code: "person_changed" }));
     await save();
-    expect(screen.getByRole("alert")).toHaveTextContent("Someone else changed them just now. Check what’s here, then save again.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Someone else changed Notes just now. Check what’s here, then save again.");
+    expect(screen.getByLabelText("Notes")).toHaveFocus();
     expect(screen.getByText("Someone else changed this to “Theirs” just now. Save again to keep yours.")).toBeInTheDocument();
     expect(screen.getByLabelText("Notes")).toHaveValue("Mine");
     // What wasn't touched is up to date.
@@ -266,7 +405,8 @@ describe("details", () => {
     await press("Just a note");
     await save();
     expect(api.updateSalesPerson).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent("Someone else changed them just now.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Someone else changed Notes just now.");
+    expect(screen.getByLabelText("Notes")).toHaveFocus();
     await save();
     expect(api.updateSalesPerson).toHaveBeenCalledWith("Art Club", { notes: "Mine" }, expect.any(Function), { notes: "Theirs" });
   });
@@ -281,6 +421,77 @@ describe("details", () => {
     for (const name of ["Reply", "Write email", "I called", "I messaged", "We met"]) expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
+  it("names every field someone else changed, and goes to the first", async () => {
+    await record(ART);
+    await press("Edit details");
+    type("Notes", "Mine");
+    type("Phone", "0400 000 111");
+    person = { ...ART, notes: "Theirs", phone: "0400 000 000" };
+    api.updateSalesPerson.mockRejectedValueOnce(new ApiError(409, "x", undefined, { code: "person_changed" }));
+    await save();
+    expect(screen.getByRole("alert")).toHaveTextContent("Someone else changed Phone and Notes just now.");
+    expect(screen.getByLabelText("Phone")).toHaveFocus();
+  });
+
+  it("someone whose owner isn't an admin any more has no owner", async () => {
+    await record({ ...ART, ownerId: "gone" });
+    expect(screen.getByRole("dialog")).toHaveTextContent("Sam Lee · Hosts · No owner");
+    await press("Edit details");
+    expect(screen.getByLabelText("Owner")).toHaveDisplayValue("No owner");
+    type("Owner", "me");
+    await save();
+    expect(api.updateSalesPerson).toHaveBeenCalledWith("Art Club", { ownerId: "me" }, expect.any(Function), { ownerId: "gone" });
+  });
+
+  it("notes the board has only the start of can't be changed until they're whole", async () => {
+    let load: (value: unknown) => void = () => {};
+    const loading = new Promise((done) => (load = done));
+    api.getSalesRecord.mockImplementation(() => loading);
+    await record({ ...ART, notes: "The start", notesCut: true });
+    expect(screen.getByText("The start…")).toBeInTheDocument();
+    await press("Edit details");
+    expect(screen.getByLabelText("Notes")).toBeDisabled();
+    // Anything else can be saved meanwhile, without touching them.
+    type("Phone", "0400 000 111");
+    await save();
+    expect(api.updateSalesPerson).toHaveBeenCalledExactlyOnceWith("Art Club", { phone: "0400 000 111" }, expect.any(Function), { phone: "" });
+    await press("Edit details");
+    expect(screen.getByLabelText("Notes")).toBeDisabled();
+    await act(async () => load({ person: { ...ART, phone: "0400 000 111", notes: "The start and the end" }, ...history }));
+    expect(screen.getByLabelText("Notes")).toHaveValue("The start and the end");
+    expect(screen.getByLabelText("Notes")).toBeEnabled();
+    type("Notes", "The start and the end, and more");
+    await save();
+    expect(api.updateSalesPerson).toHaveBeenLastCalledWith("Art Club", { notes: "The start and the end, and more" }, expect.any(Function), { notes: "The start and the end" });
+  });
+
+  it("notes can't be changed at all when their record doesn't load", async () => {
+    api.getSalesRecord.mockRejectedValueOnce(new Error("offline"));
+    await record({ ...ART, notes: "The start", notesCut: true });
+    await press("Edit details");
+    expect(screen.getByLabelText("Notes")).toBeDisabled();
+  });
+
+  it("says on the phone field that the number asked us to stop", async () => {
+    await record(ART);
+    await press("Edit details");
+    await settle();
+    type("Phone", "0400 000 111");
+    api.updateSalesPerson.mockRejectedValueOnce(new ApiError(409, "They asked us not to contact them.", { phone: "They asked us not to contact them." }));
+    await save();
+    expect(screen.getByLabelText("Phone")).toHaveAccessibleDescription("They asked us not to contact them.");
+    expect(screen.getByLabelText("Phone")).toHaveFocus();
+    expect(screen.getByLabelText("Phone")).toHaveValue("0400 000 111");
+  });
+
+  it("takes the mark off only as someone who saw it", async () => {
+    await record({ ...ART, doNotContact: true });
+    await press("Edit details");
+    fireEvent.click(screen.getByLabelText("They asked us not to contact them"));
+    await save();
+    expect(api.updateSalesPerson).toHaveBeenCalledWith("Art Club", { doNotContact: false }, expect.any(Function), { doNotContact: true });
+  });
+
   it("deletes only on the second press", async () => {
     api.deleteSalesPerson.mockResolvedValue(undefined);
     await record(ART);
@@ -289,7 +500,7 @@ describe("details", () => {
     expect(api.deleteSalesPerson).not.toHaveBeenCalled();
     await press("Press again to delete them and their history");
     expect(api.deleteSalesPerson).toHaveBeenCalledWith("Art Club", expect.any(Function));
-    expect(screen.getByText("Deleted.")).toBeInTheDocument();
+    await toast("Deleted.");
     expect(screen.queryByText("Art Club")).toBeNull();
   });
 
@@ -297,6 +508,8 @@ describe("details", () => {
     expect(linkHref("https://art.test/a?b=1")).toBe("https://art.test/a?b=1");
     expect(linkHref("art.test/events")).toBe("https://art.test/events");
     expect(linkHref("@artclub")).toBe("https://www.instagram.com/artclub");
+    expect(phoneHref("+61 (0)400 000-000")).toBe("tel:+610400000000");
+    expect(phoneHref("ask at the bar")).toBeNull();
     for (const text of ["javascript:alert(1)", "data:text/html,x", "ask Sam", "//evil.test", ""]) expect(linkHref(text)).toBeNull();
   });
 });
@@ -312,6 +525,10 @@ describe("their Sheltüh account", () => {
     expect(screen.getByRole("searchbox", { name: "Find an organiser" })).toHaveValue("Art Club");
     await act(async () => void (await new Promise((done) => setTimeout(done, 350))));
     expect(adminListOrganisers).toHaveBeenCalledWith({ status: "approved", q: "Art Club", limit: 5 }, expect.any(Function));
+    await press("Cancel");
+    expect(screen.getByRole("button", { name: "Link their account" })).toHaveFocus();
+    await press("Link their account");
+    await act(async () => void (await new Promise((done) => setTimeout(done, 350))));
     await press("Art Club Events hi@art.test");
     expect(api.updateSalesPerson).toHaveBeenCalledWith("Art Club", { organiserId: "o1" }, expect.any(Function), { organiserId: null });
   });

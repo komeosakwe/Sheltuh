@@ -1,3 +1,4 @@
+import { weekStart } from "./analytics-format";
 import { calculateBookingFeeCents } from "./fees";
 import type { EventCategory } from "./types";
 
@@ -132,6 +133,8 @@ export interface SalesAccount {
 export interface SalesCard extends SalesPerson {
   activity: SalesActivity;
   account: SalesAccount | null;
+  /** On the board, `notes` is only the start of them. Their record has them whole. */
+  notesCut?: true;
 }
 
 export interface SalesLogEntry {
@@ -142,7 +145,7 @@ export interface SalesLogEntry {
   createdAt: string;
   /** The same for every entry of one email read from Gmail: one to several people has an entry each. */
   emailKey?: string | null;
-  /** The name of the admin who logged it; null for one read from Gmail. */
+  /** The name of the admin who logged it; null for one read from Gmail, and once that admin's account is gone. */
   by: string | null;
 }
 
@@ -156,7 +159,7 @@ export interface SalesMove {
   closeReason: SalesCloseReason;
   closeNote: string;
   at: string;
-  /** The name of the admin who moved them; null when an email did. */
+  /** The name of the admin who moved them; null when an email did, and once that admin's account is gone. */
   by: string | null;
 }
 
@@ -323,6 +326,8 @@ export interface SalesTask {
   /** The button's words. */
   what: string;
   why: string;
+  /** Set for the two that are a day someone chose. */
+  about?: "reminder" | "deadline";
   /** YYYY-MM-DD. It shows from `from` and is late after `day`. */
   from: string;
   day: string;
@@ -335,7 +340,8 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - D
  * What to do next for someone and when, or null when there's nothing. The
  * first that applies: a reminder someone set, a reply, their account being
  * ahead of us, a deadline, a first email, two follow-ups and then stop, or
- * checking in. Someone closed only comes back on the day they said to ask.
+ * checking in. A reminder for after a deadline that's coming up doesn't hide
+ * it. Someone closed only comes back on the day they said to ask.
  */
 export function stepFor(card: SalesCard, today: string): SalesTask | null {
   const { activity } = card;
@@ -348,7 +354,10 @@ export function stepFor(card: SalesCard, today: string): SalesTask | null {
     if (card.closeReason !== "not_now" || !card.askAgainOn) return null;
     return at(card.askAgainOn, write, card.email ? "Write email" : "Open", "You said to ask again now");
   }
-  if (card.nextDate) return at(card.nextDate, "step", "Open", card.nextStep || "Reminder");
+  const deadline = card.track === "funding" && columnOf(card) !== "applied" && card.stage !== "won" ? card.deadline : null;
+  const deadlineFrom = deadline && addDays(deadline, -DEADLINE_DAYS);
+  const deadlineFirst = deadline && deadlineFrom && deadlineFrom <= today && deadline >= today && card.nextDate && card.nextDate > deadline;
+  if (card.nextDate && !deadlineFirst) return { ...at(card.nextDate, "step", "Open", card.nextStep || "Reminder"), about: "reminder" };
   if (card.stage === "won") return null;
   if (activity.latest?.kind === "reply") return at(salesDay(activity.latest.at), "reply", "Reply", activity.latest.note || "They wrote back");
 
@@ -356,8 +365,8 @@ export function stepFor(card: SalesCard, today: string): SalesTask | null {
   if (to) {
     return { ...at(today, "move", `Move to ${columnLabel(card.track, to)}`, to === "won" ? "They’ve sold their first ticket" : "Their event is live"), to };
   }
-  if (card.track === "funding" && card.deadline && columnOf(card) !== "applied" && addDays(card.deadline, -DEADLINE_DAYS) <= today) {
-    return { ...at(card.deadline, "step", "Open", card.deadline < today ? "Deadline passed" : "Deadline coming up"), from: addDays(card.deadline, -DEADLINE_DAYS) };
+  if (deadline && deadlineFrom && deadlineFrom <= today) {
+    return { ...at(deadline, "step", "Open", deadline < today ? "Deadline passed" : "Deadline coming up"), about: "deadline", from: deadlineFrom };
   }
 
   if (!activity.contactedAt || !activity.lastTryAt) {
@@ -368,8 +377,10 @@ export function stepFor(card: SalesCard, today: string): SalesTask | null {
   }
   const [first, last] = [salesDay(activity.contactedAt), salesDay(activity.lastTryAt)];
   if (card.stage === "talking" || activity.replied) {
+    // Moving them on is something happening too.
+    const since = activity.stageAt && salesDay(activity.stageAt) > last ? salesDay(activity.stageAt) : last;
     const days = checkInDays(columnOf(card));
-    return at(addDays(last, days), write, "Check in", `Quiet ${Math.max(days, daysBetween(last, today))} days`);
+    return at(addDays(since, days), write, "Check in", `Quiet ${Math.max(days, daysBetween(since, today))} days`);
   }
   if (activity.tries === 1) return at(addDays(first, FOLLOW_UP_DAYS[0]), write, "Follow up", "No reply yet");
   if (activity.tries === 2) {
@@ -396,8 +407,9 @@ const byUrgency = (a: SalesTodo, b: SalesTodo) =>
 
 /** Everyone, one admin's people (their id), or nobody's. */
 export type SalesWhose = "all" | "none" | (string & {});
-export const isWhose = (person: Pick<SalesPerson, "ownerId">, whose: SalesWhose) =>
-  whose === "all" || (whose === "none" ? person.ownerId === null : person.ownerId === whose);
+/** Someone whose owner isn't an admin any more has no owner. */
+export const isWhose = (person: Pick<SalesPerson, "ownerId">, whose: SalesWhose, admins: readonly Pick<SalesAdmin, "id">[]) =>
+  whose === "all" || (whose === "none" ? !admins.some(({ id }) => id === person.ownerId) : person.ownerId === whose);
 
 /** People first contacted on `today`, a track: what a day's target counts. */
 export function newToday(people: readonly SalesCard[], today: string): SalesTargets {
@@ -416,12 +428,12 @@ export interface SalesQueue {
 }
 
 /** Today's one queue across the tracks. The targets are the whole team's, whoever's people it shows. */
-export function todayQueue({ people, targets }: Pick<SalesCrm, "people" | "targets">, today: string, whose: SalesWhose = "all"): SalesQueue {
+export function todayQueue({ people, targets, admins }: Pick<SalesCrm, "people" | "targets" | "admins">, today: string, whose: SalesWhose = "all"): SalesQueue {
   const counts = newToday(people, today);
   const met = ({ person }: SalesTodo) => Number(counts[person.track] >= targets[person.track]);
   const queue: SalesQueue = { due: [], fresh: [], next: null };
   for (const person of people) {
-    const task = isWhose(person, whose) ? stepFor(person, today) : null;
+    const task = isWhose(person, whose, admins) ? stepFor(person, today) : null;
     if (!task) continue;
     const todo = { person, task };
     if (isNew(todo)) queue.fresh.push(todo);
@@ -483,9 +495,6 @@ export function totalValue(people: readonly SalesCard[]): { cents: number | null
 export const MIN_SHARE_OF = 20;
 /** `count` of `total` as a whole percentage, or null when there are too few to say. */
 export const shareOf = (count: number, total: number): number | null => (total < MIN_SHARE_OF ? null : Math.round((100 * count) / total));
-
-/** Monday of `day`'s week. */
-export const weekStart = (day: string) => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
 
 function weekdaysInMonth(day: string): number {
   let count = 0;

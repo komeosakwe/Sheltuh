@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import type { SalesCard } from "@/lib/sales";
-import { crmOf, logged, NOW, press, replied, settle, showSales, someone, stubBrowser, tried, type } from "./test-utils/sales-page";
+import { crmOf, goBack, logged, NOW, press, replied, settle, showSales, someone, stubBrowser, toast, tried, type } from "./test-utils/sales-page";
 
 const api = vi.hoisted(() => ({
   getSalesCrm: vi.fn(), getSalesRecord: vi.fn(), addSalesPeople: vi.fn(), updateSalesPerson: vi.fn(), deleteSalesPerson: vi.fn(),
@@ -22,13 +22,16 @@ let people: SalesCard[];
 const answer = (next: SalesCard[]) => {
   people = next;
   api.getSalesCrm.mockImplementation(async () => crmOf(people));
-  api.getSalesRecord.mockImplementation(async (id: string) => ({ person: people.find((person) => person.id === id), log: [], moves: [] }));
+  api.getSalesRecord.mockImplementation(async (id: string) => ({ person: people.find((person) => person.id === id), log: [], moves: [], marks: [] }));
 };
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   for (const mock of Object.values(api)) mock.mockReset();
   answer(PEOPLE);
-  api.updateSalesPerson.mockImplementation(async (id: string, changes: Partial<SalesCard>) => ({ ...people.find((person) => person.id === id), ...changes }));
+  api.updateSalesPerson.mockImplementation(async (id: string, changes: Partial<SalesCard>) => {
+    people = people.map((person) => (person.id === id ? { ...person, ...changes } : person));
+    return people.find((person) => person.id === id);
+  });
   localStorage.clear();
   stubBrowser();
 });
@@ -111,14 +114,18 @@ describe("the views", () => {
 
 describe("working through Today", () => {
   it("closes the record once the step is done, and the next person has focus", async () => {
-    api.logSales.mockResolvedValue(logged(REPLY, "email"));
+    api.logSales.mockImplementation(async () => {
+      const done = logged(REPLY, "call");
+      answer([done.person, QUIET, NEW]);
+      return done;
+    });
     await showSales();
     await press("Reply: Art Club");
     await press("I called");
     await settle();
     expect(api.logSales).toHaveBeenCalledWith("Art Club", "call", "", expect.any(Function));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("Saved. Next is Old Hall.")).toBeInTheDocument();
+    await toast("Saved. Next is Old Hall.");
     expect(next()).toHaveFocus();
     expect(next()).toHaveAccessibleName("Mark as closed: Old Hall");
   });
@@ -146,7 +153,7 @@ describe("working through Today", () => {
       expect.any(Function),
       { stage: "contacted", step: "", closeReason: "" },
     );
-    expect(screen.getByText("Saved. That’s everything for today.")).toBeInTheDocument();
+    await toast("Saved. That’s everything for today.");
   });
 
   it("moves a host in one press when their account is ahead", async () => {
@@ -169,12 +176,49 @@ describe("working through Today", () => {
   it("shows what someone else changed instead of saving over it", async () => {
     answer([QUIET]);
     api.updateSalesPerson.mockRejectedValue(new ApiError(409, "Someone else changed this person.", undefined, { code: "person_changed" }));
-    api.getSalesRecord.mockResolvedValue({ person: { ...QUIET, activity: { ...QUIET.activity, ...replied("2027-01-20", "Yes please") } }, log: [], moves: [] });
+    api.getSalesRecord.mockResolvedValue({ person: { ...QUIET, activity: { ...QUIET.activity, ...replied("2027-01-20", "Yes please") } }, log: [], moves: [], marks: [] });
     await showSales();
     await press("Mark as closed: Old Hall");
     expect(screen.getByRole("alert")).toHaveTextContent("Someone else changed them just now. Check what’s here, then try again.");
     expect(screen.getByText("Yes please")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reply: Old Hall" })).toBeInTheDocument();
+  });
+
+  it("shortens a long name in the message", async () => {
+    answer([REPLY, { ...QUIET, org: "The Melbourne Inner North Experimental Sound Collective" }]);
+    api.logSales.mockResolvedValue(logged(REPLY, "call"));
+    await showSales();
+    await press("Open their record");
+    await press("I called");
+    await toast("Saved. Next is The Melbourne Inner North Experimental…");
+  });
+
+  it("says what someone else changed when that takes them out of the queue", async () => {
+    answer([QUIET, REPLY]);
+    api.updateSalesPerson.mockRejectedValue(new ApiError(409, "Someone else changed this person.", undefined, { code: "person_changed" }));
+    api.getSalesRecord.mockResolvedValue({ person: { ...QUIET, stage: "closed", closeReason: "price" }, log: [], moves: [], marks: [] });
+    await showSales();
+    fireEvent.change(filter("Whose"), { target: { value: "other" } });
+    await press("Mark as closed: Old Hall");
+    await settle();
+    expect(screen.getByRole("alert")).toHaveTextContent("Someone else changed Old Hall just now, so nothing was saved.");
+    expect(screen.getByRole("heading", { name: "To do" })).toHaveFocus();
+    fireEvent.change(filter("Whose"), { target: { value: "all" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("loads everyone again once a record something was logged in has closed", async () => {
+    api.logSales.mockResolvedValue(logged(REPLY, "note", "Runs Fridays"));
+    await showSales("?view=list");
+    await press("Art Club");
+    type("Add a note (optional)", "Runs Fridays");
+    await press("Just a note");
+    expect(api.getSalesCrm).toHaveBeenCalledTimes(1);
+    await press("Close");
+    expect(api.getSalesCrm).toHaveBeenCalledTimes(2);
+    await press("Art Club");
+    await press("Close");
+    expect(api.getSalesCrm).toHaveBeenCalledTimes(2);
   });
 
   it("says when someone else has deleted them", async () => {
@@ -186,6 +230,156 @@ describe("working through Today", () => {
     expect(within(record).queryByRole("button", { name: "Move" })).toBeNull();
     await press("Close");
     expect(screen.queryByText("Art Club")).toBeNull();
+  });
+});
+
+describe("the browser's Back", () => {
+  const dialog = () => screen.queryByRole("dialog");
+  /** Where Back would go next, by going there. */
+  const search = () => window.location.search;
+
+  it("closes an open record, and then leaves the view", async () => {
+    await showSales();
+    await act(async () => void fireEvent.click(screen.getByRole("link", { name: "List" })));
+    await press("Art Club");
+    expect(dialog()).toBeInTheDocument();
+    await goBack();
+    expect(dialog()).toBeNull();
+    expect(search()).toBe("?view=list");
+    await goBack();
+    expect(search()).toBe("");
+  });
+
+  it("goes straight to the last view after a record was closed with its ✕", async () => {
+    await showSales();
+    await act(async () => void fireEvent.click(screen.getByRole("link", { name: "List" })));
+    for (const name of ["Art Club", "Old Hall"]) {
+      await press(name);
+      await press("Close");
+      await settle();
+    }
+    expect(window.history.state?.salesOpen).toBeUndefined();
+    await goBack();
+    expect(search()).toBe("");
+    expect(dialog()).toBeNull();
+  });
+
+  it("closes only the sheet that's over a record", async () => {
+    await showSales("?view=list");
+    await press("Art Club");
+    await press("Move");
+    expect(screen.getAllByRole("dialog")).toHaveLength(2);
+    await goBack();
+    expect(screen.getByRole("dialog", { name: "Art Club" })).toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await goBack();
+    expect(dialog()).toBeNull();
+  });
+
+  it("Forward opens the record again", async () => {
+    await showSales("?view=list");
+    await press("Art Club");
+    await goBack();
+    await act(async () => window.history.forward());
+    await settle();
+    expect(screen.getByRole("dialog", { name: "Art Club" })).toBeInTheDocument();
+  });
+
+  it("keeps a search left before it was in the address, on the way back and on the way forward", async () => {
+    await showSales();
+    const list = () => act(async () => void fireEvent.click(screen.getByRole("link", { name: "List" })));
+    await list();
+    type("Find a person or business", "old");
+    // To another view at once, and back.
+    await act(async () => void fireEvent.click(screen.getByRole("link", { name: "Numbers" })));
+    await goBack();
+    expect(screen.getByRole("searchbox")).toHaveValue("old");
+    expect(search()).toBe("?view=list&q=old");
+    // Back at once, and forward.
+    type("Find a person or business", "coffee");
+    await goBack();
+    expect(search()).toBe("");
+    await act(async () => window.history.forward());
+    await settle();
+    expect(screen.getByRole("searchbox")).toHaveValue("coffee");
+    expect(search()).toBe("?view=list&q=coffee");
+  });
+});
+
+describe("what's half-typed", () => {
+  const ask = () => screen.queryByRole("dialog", { name: "Discard what you’ve typed?" });
+
+  it("is asked about before the pasted list is closed, by any way of closing it", async () => {
+    await showSales();
+    await press("Add people");
+    await press("Paste a list");
+    const list = () => screen.getByLabelText(/^One per line/);
+    fireEvent.change(list(), { target: { value: "Fund One" } });
+    for (const close of [() => press("Close"), goBack, async () => void fireEvent.keyDown(list(), { key: "Escape" })]) {
+      await close();
+      await settle();
+      expect(ask()).toBeInTheDocument();
+      await press("Keep typing");
+      expect(ask()).toBeNull();
+      expect(list()).toHaveValue("Fund One");
+    }
+    await press("Close");
+    await press("Discard");
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await press("Add people");
+    await press("Close");
+    expect(ask()).toBeNull();
+  });
+
+  it("is asked about for details, a note and a reminder, not once it's put back", async () => {
+    await showSales("?view=list");
+    await press("Art Club");
+    type("Add a note (optional)", "Runs");
+    await press("Close");
+    expect(ask()).toBeInTheDocument();
+    await press("Keep typing");
+    type("Add a note (optional)", "");
+    await press("Set a reminder");
+    type("To do what (optional)", "Call");
+    await press("Close");
+    expect(ask()).toBeInTheDocument();
+    await press("Keep typing");
+    await press("Cancel");
+    await press("Edit details");
+    type("Business", "Art Clubs");
+    await press("Close");
+    expect(ask()).toBeInTheDocument();
+    await press("Keep typing");
+    type("Business", "Art Club");
+    await press("Close");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps a record open that's done for today", async () => {
+    api.logSales.mockResolvedValue(logged(REPLY, "call"));
+    await showSales();
+    await press("Open their record");
+    await press("Edit details");
+    type("Business", "Art Clubs");
+    await press("I called");
+    expect(screen.getByRole("dialog", { name: "Art Club" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Business")).toHaveValue("Art Clubs");
+  });
+
+  it("an email is kept for them until it's sent", async () => {
+    await showSales();
+    await press("Reply: Art Club");
+    type("Email", "Half an answer");
+    await press("Close");
+    await press("Open their record");
+    await press("Reply");
+    expect(screen.getByLabelText("Email")).toHaveValue("Half an answer");
+    await press("Close");
+    await act(async () => void fireEvent.click(screen.getByRole("link", { name: "List" })));
+    await press("Coffee Co");
+    await press("Write email");
+    expect(screen.getByLabelText("Email")).not.toHaveValue("Half an answer");
   });
 });
 
@@ -201,6 +395,42 @@ describe("someone who asked us to stop", () => {
     expect(screen.queryByRole("link", { name: STOP.email })).toBeNull();
   };
   beforeEach(() => answer([STOP]));
+
+  it("is marked in one press, with whatever was typed kept as a note, and the next person comes up", async () => {
+    answer([REPLY, QUIET]);
+    api.logSales.mockImplementation(async (_id: string, kind: "note", note: string) => logged({ ...REPLY, doNotContact: true }, kind, note));
+    await showSales();
+    await press("Open their record");
+    type("Add a note (optional)", "Rang to say so");
+    await press("They asked us to stop");
+    expect(api.updateSalesPerson).toHaveBeenCalledExactlyOnceWith("Art Club", { doNotContact: true }, expect.any(Function), { doNotContact: false });
+    expect(api.logSales).toHaveBeenCalledExactlyOnceWith("Art Club", "note", "Rang to say so", expect.any(Function));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await toast("Art Club won’t be contacted again. Next is Old Hall.");
+    expect(next()).toHaveFocus();
+  });
+
+  it("says so in the record when it stays open, and the button has gone", async () => {
+    answer([REPLY]);
+    await showSales("?view=list");
+    await press("Art Club");
+    await press("They asked us to stop");
+    expect(screen.getByText("Art Club won’t be contacted again.")).toBeInTheDocument();
+    expect(screen.getByText("They asked us not to contact them.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "They asked us to stop" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "What happened?" })).toHaveFocus();
+  });
+
+  it("isn't marked when that isn't saved, and says so", async () => {
+    answer([REPLY]);
+    api.updateSalesPerson.mockRejectedValue(new Error("offline"));
+    await showSales("?view=list");
+    await press("Art Club");
+    screen.getByRole("button", { name: "They asked us to stop" }).focus();
+    await press("They asked us to stop");
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t save that. Try again.");
+    expect(screen.getByRole("button", { name: "They asked us to stop" })).toHaveFocus();
+  });
 
   it("is never in Today", async () => {
     await showSales();
@@ -243,7 +473,7 @@ describe("adding people", () => {
       { org: "Fund One", name: "Sam", email: "a@fund.test", link: "", track: "funding", source: "met" },
       { org: "Coffee Co", name: "", email: "coffeeco@example.test", link: "", track: "funding", source: "met" },
     ]);
-    expect(screen.getByText("1 added. 1 skipped: already in sales. 2 skipped: they asked us to stop.")).toBeInTheDocument();
+    await toast("1 added. 1 skipped: already in sales. 2 skipped: they asked us to stop.");
     expect(screen.getByRole("button", { name: /^Fund One/ })).toBeInTheDocument();
   });
 
@@ -260,7 +490,7 @@ describe("adding people", () => {
     type("Where did you find their email?", "Contact page");
     await press(form.getByRole("button", { name: "Add" }));
     expect(api.addSalesPeople.mock.calls[0][0]).toEqual([{ org: "Fernway Hall", name: "", email: "hi@fernway.test", emailSource: "Contact page", track: "venue", source: "" }]);
-    expect(screen.getByText("Fernway Hall added to venues.")).toBeInTheDocument();
+    await toast("Fernway Hall added to venues.");
   });
 
   it("says when they're already here, or asked us to stop, and keeps what was typed", async () => {
@@ -276,6 +506,18 @@ describe("adding people", () => {
     expect(form.getByLabelText("Email")).toHaveAccessibleDescription(stopped);
     expect(form.getByLabelText("Email")).toHaveValue("sam@night.test");
   });
+});
+
+it("marks the target that's wrong, and doesn't take empty for 0", async () => {
+  await showSales();
+  await press("Change targets");
+  type("Venues", "");
+  type("Funding", "100");
+  await press("Save targets");
+  expect(api.setSalesTargets).not.toHaveBeenCalled();
+  for (const name of ["Venues", "Funding"]) expect(screen.getByLabelText(name)).toHaveAccessibleDescription("Enter a whole number from 0 to 99.");
+  expect(screen.getByLabelText("Hosts")).toBeValid();
+  expect(screen.getByLabelText("Venues")).toHaveFocus();
 });
 
 it("changes the day's targets, the four of them", async () => {

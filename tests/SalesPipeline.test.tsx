@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SalesCard } from "@/lib/sales";
-import { crmOf, NOW, press, replied, settle, showSales, someone, stubBrowser, tried, type } from "./test-utils/sales-page";
+import { crmOf, NOW, press, replied, settle, showSales, someone, stubBrowser, toast, tried, type } from "./test-utils/sales-page";
 
 const api = vi.hoisted(() => ({ getSalesCrm: vi.fn(), getSalesRecord: vi.fn(), updateSalesPerson: vi.fn() }));
 vi.mock("@/lib/api/sales", async (original) => ({ ...api, isPersonChanged: (await original<typeof import("@/lib/api/sales")>()).isPersonChanged }));
@@ -104,7 +104,7 @@ describe("moving with Move", () => {
     expect(sheet.queryByRole("button", { name: /^Contacted/ })).toBeNull();
     await press(sheet.getByRole("button", { name: "Event agreed" }));
     expect(api.updateSalesPerson).toHaveBeenCalledWith("Late Hall", { stage: "talking", step: "agreed" }, expect.any(Function), { stage: "contacted", step: "" });
-    expect(screen.getByText("Late Hall moved to Event agreed.")).toBeInTheDocument();
+    await toast("Late Hall moved to Event agreed.");
     expect(names(column(/^Event agreed/))).toEqual(["Late Hall"]);
     expect(screen.getByRole("button", { name: "Move Late Hall" })).toHaveFocus();
   });
@@ -113,7 +113,9 @@ describe("moving with Move", () => {
     await show();
     api.updateSalesPerson.mockRejectedValue(new Error("offline"));
     await press("Move Late Hall");
+    screen.getByRole("button", { name: "Talking" }).focus();
     await press("Talking");
+    expect(screen.getByRole("button", { name: "Talking" })).toHaveFocus();
     expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("Couldn’t save that. Try again.");
     expect(names(column(/^Contacted/))).toContain("Late Hall");
   });
@@ -142,7 +144,7 @@ describe("closing", () => {
     choose(label);
     await press("Mark as closed");
     expect(api.updateSalesPerson.mock.calls[0][1]).toEqual({ stage: "closed", step: "", closeReason });
-    expect(screen.getByText("Late Hall marked as closed.")).toBeInTheDocument();
+    await toast("Late Hall marked as closed.");
     expect(names(column(/^Contacted/))).toEqual(["Quiet Bar"]);
     expect(screen.getByRole("button", { name: "Quiet Bar" })).toHaveFocus();
   });
@@ -159,7 +161,7 @@ describe("closing", () => {
     expect(screen.getByLabelText("Ask again on")).toHaveValue("2027-02-20");
     await press("Mark as closed");
     expect(api.updateSalesPerson.mock.calls[0][1]).toEqual({ stage: "closed", step: "", closeReason: "not_now", askAgainOn: "2027-02-20" });
-    expect(screen.getByText("Marked as closed. We’ll remind you on Sat 20 Feb.")).toBeInTheDocument();
+    await toast("Marked as closed. We’ll remind you on Sat 20 Feb.");
   });
 
   it("Other needs a few words", async () => {

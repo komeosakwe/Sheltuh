@@ -7,8 +7,9 @@ import Sheet from "@/components/ui/Sheet";
 import { useIsDesktop } from "@/components/ui/useIsDesktop";
 import { personTitle, personValueCents, salesDay, SALES_TRACKS, TRACK_LABELS, type SalesCard } from "@/lib/sales";
 import { SortIcon } from "../admin-icons";
-import { adminButtonClass, AdminEmpty, adminInputClass, AdminSearch, adminTextButtonClass, T } from "../admin-ui";
+import { adminButtonClass, AdminEmpty, AdminSearch, adminTextButtonClass, T } from "../admin-ui";
 import SalesField from "./SalesField";
+import SalesSelect from "./SalesSelect";
 import { listRows, SOURCE_OPTIONS, stageLabel, stageOnTrack, stageOptions, type ListFilters, type ListRow, type ListSort } from "./sales-list";
 import { NeedsYou, None, WhoseFilter, whoseOptions, type WhoseProps } from "./sales-parts";
 import { contactName, datedText, nextText, peopleText, shortDollars } from "./sales-text";
@@ -31,7 +32,7 @@ export default function SalesList({ people, today, filters, onFilters, onOpen, .
   const { whose, onWhose, names } = whoseProps;
   const desktop = useIsDesktop();
   const [sheet, setSheet] = useState(false);
-  const rows = listRows(people, filters, whose, today, names);
+  const rows = listRows(people, filters, whose, whoseProps.admins, today, names);
   const filtered = filters.track !== "all" || filters.stage !== "any" || filters.source !== "any" || whose !== "all" || filters.q.trim() !== "";
   const heading = filtered ? `${rows.length.toLocaleString("en-AU")} of ${peopleText(people.length)}` : peopleText(people.length);
   const said = useSettled(heading);
@@ -61,7 +62,8 @@ export default function SalesList({ people, today, filters, onFilters, onOpen, .
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
-        <div className="min-w-0 lg:min-w-64 lg:flex-1">
+        {/* As tall as the dropdowns beside it, or the button under it. */}
+        <div className="min-w-0 lg:min-w-64 lg:flex-1 [&_input]:h-12 [&_input]:py-0">
           <AdminSearch
             formLabel="Search sales"
             inputId="sales-search"
@@ -83,9 +85,11 @@ export default function SalesList({ people, today, filters, onFilters, onOpen, .
 
       <div className="flex flex-col">
         <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4">
-          <h2 className={T.h4}>{heading}</h2>
+          <h2 id="sales-count" tabIndex={-1} className={`outline-offset-2 ${T.h4}`}>
+            {heading}
+          </h2>
           {filtered && rows.length > 0 && (
-            <button type="button" className={adminTextButtonClass} onClick={clear}>
+            <button type="button" className={`${adminTextButtonClass} -mr-1`} onClick={clear}>
               Clear filters
             </button>
           )}
@@ -119,7 +123,7 @@ export default function SalesList({ people, today, filters, onFilters, onOpen, .
               </ul>
             )}
             {rows.length > count && (
-              <button type="button" className={`${adminTextButtonClass} mt-2`} onClick={showMore}>
+              <button type="button" className={`${adminTextButtonClass} mt-2 -ml-1`} onClick={showMore}>
                 {`Show ${Math.min(SHOWN, rows.length - count)} more`}
               </button>
             )}
@@ -189,9 +193,9 @@ const SORT_OPTIONS = [
 function SheetFields({ filters, set, whose, onWhose, admins, me, names }: FieldsProps) {
   const field = (id: string, label: string, value: string, onChange: (value: string) => void, children: ReactNode) => (
     <SalesField id={id} label={label}>
-      <select id={id} value={value} onChange={(event) => onChange(event.target.value)} className={adminInputClass}>
+      <SalesSelect id={id} value={value} onChange={(event) => onChange(event.target.value)}>
         {children}
-      </select>
+      </SalesSelect>
     </SalesField>
   );
   return (
@@ -237,8 +241,19 @@ function Next({ row: { person, task }, today }: { row: ListRow; today: string })
       </span>
     );
   }
-  if (next.needsYou) return <NeedsYou>{next.text}</NeedsYou>;
-  return <span className={`break-words ${person.stage === "closed" ? "text-muted" : ""}`}>{next.text}</span>;
+  const words = (
+    <>
+      {next.text}
+      {next.when && (
+        <>
+          {" "}
+          <span className={T.monoS}>{next.when}</span>
+        </>
+      )}
+    </>
+  );
+  if (next.needsYou) return <NeedsYou>{words}</NeedsYou>;
+  return <span className={`break-words ${person.stage === "closed" ? "text-muted" : ""}`}>{words}</span>;
 }
 
 /** Columns, widest first in the order they're read. `sort`: the button in its heading; newest and highest first to begin with. */

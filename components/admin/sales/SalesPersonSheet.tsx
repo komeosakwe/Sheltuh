@@ -10,7 +10,6 @@ import {
   addDays,
   columnLabel,
   columnOf,
-  needsYou,
   personTitle,
   placeOf,
   stepFor,
@@ -26,11 +25,12 @@ import { hasConversation } from "@/lib/sales-emails";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
 import SalesAccount from "./SalesAccount";
 import SalesDetails from "./SalesDetails";
-import SalesEmailWriter from "./SalesEmailWriter";
+import { useTyped, type OnTyped, type TypedPart } from "./SalesDiscard";
+import SalesEmailWriter, { type EmailDraft } from "./SalesEmailWriter";
 import SalesField, { fieldProps } from "./SalesField";
 import SalesHistory from "./SalesHistory";
-import { NeedsYou } from "./sales-parts";
-import { closedText, contactName, datedText, dueText, GONE, isGone, isLate, salesErrorText, stepLine } from "./sales-text";
+import { DayChoices, StepWords } from "./sales-parts";
+import { addMonths, closedText, contactName, GONE, isGone, linkHref, phoneHref, salesErrorText, shortName } from "./sales-text";
 
 const FAILED = "Couldn’t save that. Try again.";
 
@@ -54,9 +54,15 @@ export interface SalesRecordProps {
   onRemoved: () => void;
   /** They've been deleted by someone else. */
   onGone: () => void;
-  onMove: () => void;
-  /** Something that can finish a step: true when it did, and the record is closing. */
-  onStep: (before: SalesCard, after: SalesCard) => boolean;
+  /** `why`: to change why they're closed. */
+  onMove: (why?: boolean) => void;
+  /** Something that can finish a step, and what to say it did: true when it was the last thing to do here, and the record is closing. */
+  onStep: (before: SalesCard, after: SalesCard, text?: string) => boolean;
+  /** Something's half-typed here, so closing asks first. */
+  onTyped: OnTyped;
+  /** The email that was being written to them, kept while the page is open. */
+  draftOf: (id: string) => EmailDraft | undefined;
+  onDraft: (id: string, draft: EmailDraft | null) => void;
   onDelete: (person: SalesCard) => Promise<void>;
 }
 
@@ -65,8 +71,9 @@ export default function SalesPersonSheet({
   person,
   gone,
   onClose,
+  mayClose,
   ...props
-}: Omit<SalesRecordProps, "person"> & { person: SalesCard | undefined; gone: boolean; onClose: () => void }) {
+}: Omit<SalesRecordProps, "person"> & { person: SalesCard | undefined; gone: boolean; onClose: () => void; mayClose: () => boolean }) {
   const owner = person && ((person.ownerId && props.names.get(person.ownerId)) || "No owner");
   return (
     <DashDrawer
@@ -74,6 +81,7 @@ export default function SalesPersonSheet({
       size="lg"
       open={person !== undefined}
       onClose={onClose}
+      mayClose={mayClose}
       title={person ? personTitle(person) : ""}
       subtitle={person && [contactName(person), TRACK_LABELS[person.track], owner].filter(Boolean).join(" · ")}
     >
@@ -89,11 +97,11 @@ export default function SalesPersonSheet({
   );
 }
 
-function PersonRecord({ person, today, admins, names, ready, revision, said, onSaid, save, log, onLoaded, onRemoved, onGone, onMove, onStep, onDelete }: SalesRecordProps) {
+function PersonRecord({ person, today, admins, names, ready, revision, said, onSaid, save, log, onLoaded, onRemoved, onGone, onMove, onStep, onTyped, draftOf, onDraft, onDelete }: SalesRecordProps) {
   const { getAccessToken } = useAuth();
   const phone = useIsPhone();
   const { id } = person;
-  const [record, setRecord] = useState<Pick<SalesRecord, "log" | "moves"> | null>(null);
+  const [record, setRecord] = useState<Pick<SalesRecord, "log" | "moves" | "marks"> | null>(null);
   const [recordError, setRecordError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<"all" | "email" | null>(() => (ready && stepFor(person, today)?.action === "add-email" ? "email" : null));
@@ -123,10 +131,11 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
     };
   }, [id, revision, attempt, getAccessToken]);
 
-  /** One change that can finish a step. Half-typed details keep the record open. */
-  const finish = (after: SalesCard, text = "Saved.") => {
+  /** One change that can finish a step. Something else half-typed here keeps the record open. */
+  const finish: Finish = (after, text = "Saved.", part) => {
+    if (part) onTyped(part, false);
     onSaid(text);
-    return editing === null && onStep(person, after);
+    onStep(person, after, text);
   };
   const closed = person.stage === "closed" ? closedText(person, today) : "";
 
@@ -138,11 +147,18 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
             <span className="sr-only">Stage: </span>
             {columnLabel(person.track, columnOf(person))}
           </p>
-          <button type="button" className={adminButtonClass("outline", "btn-sm")} onClick={onMove}>
+          <button type="button" className={adminButtonClass("outline", "btn-sm")} onClick={() => onMove()}>
             Move
           </button>
         </div>
-        {closed && <p className={`break-words ${T.bodyS}`}>{person.closeReason === "not_now" ? `Not now. ${closed}.` : closed}</p>}
+        {person.stage === "closed" && (
+          <div className="flex flex-wrap items-center gap-x-3">
+            {closed && <p className={`min-w-0 break-words ${T.bodyS}`}>{person.closeReason === "not_now" ? `Not now. ${closed}.` : closed}</p>}
+            <button type="button" aria-label={closed ? "Change why they’re closed" : undefined} className={`${adminTextButtonClass} -ml-1`} onClick={() => onMove(true)}>
+              {closed ? "Change" : "Say why they’re closed"}
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10">
@@ -150,12 +166,26 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
           {person.doNotContact ? (
             <Notice tone="danger">They asked us not to contact them.</Notice>
           ) : (
-            <NextBox person={person} today={today} ready={ready} save={save} log={log} finish={finish} onAddEmail={() => setEditing("email")} />
+            <NextBox
+              person={person}
+              today={today}
+              ready={ready}
+              save={save}
+              log={log}
+              finish={finish}
+              onTyped={onTyped}
+              draftOf={draftOf}
+              onDraft={onDraft}
+              onAddEmail={() => setEditing("email")}
+            />
           )}
-          <WhatHappened person={person} said={said} onSaid={onSaid} log={log} finish={finish} />
+          <WhatHappened person={person} said={said} onSaid={onSaid} save={save} log={log} finish={finish} onTyped={onTyped} />
           <SalesHistory
             log={record?.log ?? null}
             moves={record?.moves ?? []}
+            marks={record?.marks ?? []}
+            admins={admins}
+            names={names}
             today={today}
             phone={phone}
             error={recordError}
@@ -174,7 +204,7 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
           />
         </div>
         <div className="flex min-w-0 flex-col gap-6">
-          <SalesDetails person={person} today={today} admins={admins} names={names} editing={editing} onEditing={setEditing} save={save} onSaid={onSaid} onDelete={onDelete} />
+          <SalesDetails person={person} today={today} admins={admins} names={names} editing={editing} onEditing={setEditing} save={save} onSaid={onSaid} onTyped={onTyped} onDelete={onDelete} />
           {(person.track === "host" || person.track === "venue") && (
             <SalesAccount
               person={person}
@@ -196,7 +226,8 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
   );
 }
 
-type Finish = (after: SalesCard, text?: string) => boolean;
+/** `part`: what was typed that this has saved. */
+type Finish = (after: SalesCard, text?: string, part?: TypedPart) => void;
 
 /** What to do next: the same words as Today, with the email or a reminder in place (§7.2). */
 function NextBox({
@@ -206,8 +237,11 @@ function NextBox({
   save,
   log,
   finish,
+  onTyped,
+  draftOf,
+  onDraft,
   onAddEmail,
-}: Pick<SalesRecordProps, "person" | "today" | "ready" | "save" | "log"> & { finish: Finish; onAddEmail: () => void }) {
+}: Pick<SalesRecordProps, "person" | "today" | "ready" | "save" | "log" | "onTyped" | "draftOf" | "onDraft"> & { finish: Finish; onAddEmail: () => void }) {
   // "You said to ask again now" isn't so until that day: the reason they're closed says when.
   const step = stepFor(person, today);
   const task = step && (person.stage !== "closed" || step.from <= today) ? step : null;
@@ -215,16 +249,15 @@ function NextBox({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const reminder = person.nextDate !== null;
-  const [closed, setClosed] = useState(0);
-  /** Puts away the email or the reminder. What had focus goes with it. */
-  const back = () => {
-    setMode(null);
-    setClosed((n) => n + 1);
+  const [swapped, setSwapped] = useState(0);
+  /** Swaps the buttons for the email, or the email or the reminder for the buttons. What had focus goes, so it's put on "Next". */
+  const swap = (next: "writing" | null) => {
+    setMode(next);
+    setSwapped((n) => n + 1);
   };
   useEffect(() => {
-    if (closed > 0) headingRef.current?.focus();
-  }, [closed]);
+    if (swapped > 0) headingRef.current?.focus();
+  }, [swapped]);
   const [opensWriting] = useState(mode === "writing");
   // Once the dialog has put focus on its ✕: straight to what was asked for.
   useEffect(() => {
@@ -234,15 +267,15 @@ function NextBox({
   }, [opensWriting]);
 
   /** Saves, then says so or shows why not. True when it was saved. */
-  async function run(action: () => Promise<SalesCard>, done = true): Promise<boolean> {
+  async function run(action: () => Promise<SalesCard>, { done = true, part }: { done?: boolean; part?: TypedPart } = {}): Promise<boolean> {
     if (busy) return false;
     setBusy(true);
     setError(null);
     try {
       const after = await action();
       if (done) {
-        finish(after);
-        back();
+        finish(after, "Saved.", part);
+        swap(null);
       }
       return true;
     } catch (err) {
@@ -252,33 +285,20 @@ function NextBox({
       setBusy(false);
     }
   }
-  const change = (changes: Partial<SalesPersonInput>) => run(() => save(person, changes));
+  const change = (changes: Partial<SalesPersonInput>, part?: TypedPart) => run(() => save(person, changes), { part });
 
-  const write = person.email ? () => setMode("writing") : null;
-  const button = task && stepButton(task, today, { write, onAddEmail, change });
-  const late = task && needsYou({ person, task }, today) && isLate(task, today);
+  const write = person.email ? () => swap("writing") : null;
+  const button = task && stepButton(person, task, today, { write, onAddEmail, change });
+  const reminderDue = person.nextDate !== null && person.nextDate <= today;
+  const clear = { nextDate: null, nextStep: "" };
 
   return (
     <section aria-labelledby="sales-next" className="flex min-w-0 flex-col gap-4 rounded-card border border-foreground p-4">
-      <h3 id="sales-next" ref={headingRef} tabIndex={-1} className={`outline-offset-2 ${T.monoS} text-muted`}>
+      <h3 id="sales-next" ref={headingRef} tabIndex={-1} className={`outline-offset-2 font-normal ${T.monoS} text-muted`}>
         Next
       </h3>
       <div className={`flex flex-col gap-1 ${T.bodyS}`}>
-        {late && (
-          <p className={T.monoS}>
-            <NeedsYou>{dueText(task.day, today)}</NeedsYou>
-          </p>
-        )}
-        {reminder && person.nextDate ? (
-          <p className={`break-words ${T.bodySStrong}`}>{`Reminder: ${person.nextDate === today ? "Today" : datedText(person.nextDate, today)}.${person.nextStep ? ` ${person.nextStep}` : ""}`}</p>
-        ) : task ? (
-          <>
-            <p className={`break-words ${T.bodySStrong}`}>{task.from > today ? `${stepLine(task).split(",")[0]}, ${dueText(task.from, today)}` : stepLine(task)}</p>
-            {task.why !== stepLine(task) && task.what !== "Check in" && <p className="break-words">{task.why}</p>}
-          </>
-        ) : (
-          <p>Nothing to do next.</p>
-        )}
+        {task ? <StepWords todo={{ person, task }} today={today} /> : <p>Nothing to do next.</p>}
       </div>
 
       {error && (
@@ -293,15 +313,37 @@ function NextBox({
           key={String(hasConversation(person.activity))}
           person={person}
           busy={busy}
-          onSource={(emailSource) => run(() => save(person, { emailSource }), false)}
+          kept={draftOf(person.id)}
+          onDraft={(draft) => onDraft(person.id, draft)}
+          onSource={(emailSource) => run(() => save(person, { emailSource }), { done: false })}
           onSent={() => run(() => log(person, "email", ""))}
         />
       ) : (
         button && (
-          <button type="button" disabled={busy} className={adminButtonClass("primary")} onClick={button.act}>
-            {busy ? "Saving…" : button.words}
-          </button>
+          <div className="flex flex-col gap-2">
+            {button.href ? (
+              <a href={button.href} {...(button.newTab && { target: "_blank", rel: "noopener noreferrer" })} className={adminButtonClass("primary", "w-full")}>
+                {button.words}
+                {button.newTab && (
+                  <>
+                    {" "}
+                    <span className="sr-only">(opens in a new tab)</span>
+                  </>
+                )}
+              </a>
+            ) : (
+              <button type="button" aria-disabled={busy || undefined} className={adminButtonClass("primary")} onClick={button.act}>
+                {busy ? "Saving…" : button.words}
+              </button>
+            )}
+            {button.href && <p className={T.bodyS}>Then press what happened below.</p>}
+          </div>
         )
+      )}
+      {reminderDue && mode === null && (
+        <button type="button" aria-label="Done with the reminder" aria-disabled={busy || undefined} className={adminButtonClass("outline")} onClick={() => change(clear)}>
+          Done
+        </button>
       )}
 
       {mode === "reminder" ? (
@@ -309,8 +351,9 @@ function NextBox({
           person={person}
           today={today}
           busy={busy}
-          onSave={(nextDate, nextStep) => change({ nextDate, nextStep })}
-          onCancel={back}
+          onTyped={onTyped}
+          onSave={(nextDate, nextStep) => change({ nextDate, nextStep }, "reminder")}
+          onCancel={() => swap(null)}
         />
       ) : (
         <div className="-my-2 -ml-1 flex flex-wrap gap-x-4 empty:hidden">
@@ -319,15 +362,22 @@ function NextBox({
               Write email
             </button>
           )}
+          {!person.email && button?.act !== onAddEmail && (
+            <button type="button" className={adminTextButtonClass} onClick={onAddEmail}>
+              Add email
+            </button>
+          )}
           {person.stage !== "closed" &&
-            (reminder ? (
+            (person.nextDate !== null ? (
               <>
                 <button type="button" aria-label="Change reminder" className={adminTextButtonClass} onClick={() => setMode("reminder")}>
                   Change
                 </button>
-                <button type="button" disabled={busy} aria-label="Remove reminder" className={`${adminTextButtonClass} disabled:opacity-50`} onClick={() => change({ nextDate: null, nextStep: "" })}>
-                  Remove
-                </button>
+                {!reminderDue && (
+                  <button type="button" aria-disabled={busy || undefined} aria-label="Remove reminder" className={`${adminTextButtonClass} aria-disabled:opacity-50`} onClick={() => change(clear)}>
+                    Remove
+                  </button>
+                )}
               </>
             ) : (
               <button type="button" className={adminTextButtonClass} onClick={() => setMode("reminder")}>
@@ -340,16 +390,17 @@ function NextBox({
   );
 }
 
-/** The orange button for a step that's due. Null when there's no button for it: nobody to write to, or it isn't time. */
+type StepButton = { words: string; act: () => void; href?: undefined; newTab?: undefined } | { words: string; act?: undefined; href: string; newTab: boolean };
+
+/** The orange button for a step that's due. Null when it isn't time. */
 function stepButton(
+  person: SalesCard,
   task: SalesTask,
   today: string,
   { write, onAddEmail, change }: { write: (() => void) | null; onAddEmail: () => void; change: (changes: Partial<SalesPersonInput>) => void },
-): { words: string; act: () => void } | null {
+): StepButton | null {
   if (task.from > today) return null;
   switch (task.action) {
-    case "add-email":
-      return { words: task.what, act: onAddEmail };
     case "close":
       return { words: task.what, act: () => change({ ...placeOf("closed"), closeReason: "no_reply" }) };
     case "move": {
@@ -358,23 +409,35 @@ function stepButton(
     }
     // "Open" is what the button outside says: here it's open.
     case "step":
-      return write && { words: "Write email", act: write };
+      return write ? { words: "Write email", act: write } : withoutEmail(person, onAddEmail);
     case "write":
     case "reply":
-      return write && { words: task.what, act: write };
+    case "add-email":
+      return write ? { words: task.what, act: write } : withoutEmail(person, onAddEmail);
   }
+}
+
+/** Someone with no email is called, or written to wherever their link goes. */
+function withoutEmail({ phone, link }: SalesCard, onAddEmail: () => void): StepButton {
+  const call = phoneHref(phone);
+  if (call) return { words: `Call ${phone.trim()}`, href: call, newTab: false };
+  const href = linkHref(link);
+  if (href) return { words: link.trim().startsWith("@") ? "Open their Instagram" : "Open their website", href, newTab: true };
+  return { words: "Add email", act: onAddEmail };
 }
 
 function ReminderForm({
   person,
   today,
   busy,
+  onTyped,
   onSave,
   onCancel,
 }: {
   person: SalesCard;
   today: string;
   busy: boolean;
+  onTyped: OnTyped;
   onSave: (day: string, what: string) => void;
   onCancel: () => void;
 }) {
@@ -383,9 +446,11 @@ function ReminderForm({
   const [error, setError] = useState<string>();
   const dayRef = useRef<HTMLInputElement>(null);
   useEffect(() => dayRef.current?.focus(), []);
+  useTyped("reminder", day !== (person.nextDate ?? "") || what !== person.nextStep, onTyped);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     if (!(day >= today)) {
       setError("Choose today or a later date.");
       dayRef.current?.focus();
@@ -400,11 +465,23 @@ function ReminderForm({
       <SalesField id="sales-remind" label="Remind us on" error={error}>
         <input {...fieldProps("sales-remind", error)} ref={dayRef} type="date" min={today} max={addDays(today, 3650)} value={day} onChange={(event) => setDay(event.target.value)} className={adminInputClass} />
       </SalesField>
+      <DayChoices
+        choices={[
+          { label: "Tomorrow", spoken: "Tomorrow", day: addDays(today, 1) },
+          { label: "1 week", spoken: "In 1 week", day: addDays(today, 7) },
+          { label: "1 month", spoken: "In 1 month", day: addMonths(today, 1) },
+        ]}
+        value={day}
+        onChoose={(choice) => {
+          setDay(choice);
+          setError(undefined);
+        }}
+      />
       <SalesField id="sales-remind-what" label="To do what (optional)">
         <input {...fieldProps("sales-remind-what")} maxLength={200} value={what} autoComplete="off" onChange={(event) => setWhat(event.target.value)} className={adminInputClass} />
       </SalesField>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <button type="submit" disabled={busy} className={adminButtonClass("outline")}>
+        <button type="submit" aria-disabled={busy || undefined} className={adminButtonClass("outline")}>
           {busy ? "Saving…" : "Save reminder"}
         </button>
         <button type="button" className={adminTextButtonClass} onClick={onCancel}>
@@ -424,11 +501,18 @@ const HAPPENED: { kind: Exclude<SalesLogKind, "email">; words: string }[] = [
 ];
 
 /** One press logs it (§7.3). Someone who asked us to stop can only write to us, or have a note made. */
-function WhatHappened({ person, said, onSaid, log, finish }: Pick<SalesRecordProps, "person" | "said" | "onSaid" | "log"> & { finish: Finish }) {
+function WhatHappened({ person, said, onSaid, save, log, finish, onTyped }: Pick<SalesRecordProps, "person" | "said" | "onSaid" | "save" | "log" | "onTyped"> & { finish: Finish }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text?: string; field?: string } | null>(null);
   const noteRef = useRef<HTMLInputElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [stopped, setStopped] = useState(0);
+  // The button that did it has gone.
+  useEffect(() => {
+    if (stopped > 0) headingRef.current?.focus();
+  }, [stopped]);
+  useTyped("note", note.trim() !== "", onTyped);
   const kinds = HAPPENED.filter(({ kind }) => !person.doNotContact || kind === "reply" || kind === "note");
 
   async function record(kind: SalesLogKind) {
@@ -445,7 +529,34 @@ function WhatHappened({ person, said, onSaid, log, finish }: Pick<SalesRecordPro
       const after = await log(person, kind, note.trim());
       setNote("");
       if (kind === "note") onSaid("Saved.");
-      else finish(after);
+      else finish(after, "Saved.", "note");
+    } catch (err) {
+      setError({ text: salesErrorText(err, FAILED) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** They asked us to stop: marked first, then whatever was typed is kept as a note. The checkbox in Details undoes it. */
+  async function stop() {
+    if (busy) return;
+    onSaid("");
+    setError(null);
+    setBusy(true);
+    try {
+      let after = await save(person, { doNotContact: true });
+      setStopped((n) => n + 1);
+      if (note.trim()) {
+        try {
+          after = await log(after, "note", note.trim());
+        } catch (err) {
+          onSaid(`${shortName(person)} won’t be contacted again.`);
+          setError({ text: salesErrorText(err, "Couldn’t save the note. Try again.") });
+          return;
+        }
+        setNote("");
+      }
+      finish(after, `${shortName(person)} won’t be contacted again.`, "note");
     } catch (err) {
       setError({ text: salesErrorText(err, FAILED) });
     } finally {
@@ -455,19 +566,22 @@ function WhatHappened({ person, said, onSaid, log, finish }: Pick<SalesRecordPro
 
   return (
     <section aria-labelledby="sales-happened" className="flex flex-col gap-4">
-      <h3 id="sales-happened" className={T.h4}>
+      <h3 id="sales-happened" ref={headingRef} tabIndex={-1} className={`outline-offset-2 ${T.h4}`}>
         What happened?
       </h3>
       <SalesField id="sales-note" label="Add a note (optional)" error={error?.field}>
         <input {...fieldProps("sales-note", error?.field)} ref={noteRef} value={note} maxLength={1000} autoComplete="off" onChange={(event) => setNote(event.target.value)} className={adminInputClass} />
       </SalesField>
       <div className="flex flex-wrap gap-2">
-        {kinds.map(({ kind, words }) => (
+        {[
+          ...kinds.map(({ kind, words }) => ({ words, act: () => record(kind) })),
+          ...(person.doNotContact ? [] : [{ words: "They asked us to stop", act: stop }]),
+        ].map(({ words, act }) => (
           <button
-            key={kind}
+            key={words}
             type="button"
             aria-disabled={busy || undefined}
-            onClick={() => record(kind)}
+            onClick={act}
             className={`inline-flex min-h-11 items-center rounded-control border border-foreground px-4 hover:bg-hover aria-disabled:opacity-50 ${T.bodySStrong}`}
           >
             {words}

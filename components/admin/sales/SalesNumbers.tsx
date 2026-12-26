@@ -5,6 +5,7 @@ import ProgressBar from "@/components/dashboard/ui/ProgressBar";
 import { useIsPhone } from "@/components/ui/useIsPhone";
 import { SALES_TRACKS, salesNumbers, shareOf, SOURCE_LABELS, TRACK_LABELS, type SalesCrm, type SalesTrack, type SalesTrackNumbers } from "@/lib/sales";
 import { AdminChip, AdminChips, AdminEmpty, T } from "../admin-ui";
+import { chipsClass } from "./sales-parts";
 import { dollarsText } from "./sales-text";
 
 const count = (n: number) => n.toLocaleString("en-AU");
@@ -22,7 +23,7 @@ export default function SalesNumbers({ crm, today, track, onTrack }: { crm: Pick
   const money = ({ cents, unknown }: { cents: number | null; unknown: number }) => (
     <>
       {dollarsText(cents ?? 0)}
-      {unknown > 0 && <span className="block pt-1 text-xs text-muted">{`${count(unknown)} without a value`}</span>}
+      {unknown > 0 && <span className="block pt-1 font-sans text-xs text-muted">{`${count(unknown)} without a value`}</span>}
     </>
   );
 
@@ -59,7 +60,7 @@ export default function SalesNumbers({ crm, today, track, onTrack }: { crm: Pick
       </section>
 
       <div className="flex flex-col gap-6">
-        <AdminChips label="Track">
+        <AdminChips label="Track" className={chipsClass}>
           {SALES_TRACKS.map((value) => (
             <AdminChip key={value} pressed={track === value} onClick={() => onTrack(value)}>
               {TRACK_LABELS[value]}
@@ -105,12 +106,14 @@ export default function SalesNumbers({ crm, today, track, onTrack }: { crm: Pick
 function Row({ label, count: n, total, suffix = "", bar = false }: { label: string; count: number; total: number; suffix?: string; bar?: boolean }) {
   const share = shareOf(n, total);
   return (
-    <div className="flex flex-col gap-2 border-b border-surface-border py-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <dt className={`min-w-0 break-words ${T.bodyS}`}>{label}</dt>
-        <dd className={T.monoM}>{`${count(n)} of ${count(total)}${suffix}${share === null ? "" : ` (${share}%)`}`}</dd>
-      </div>
-      {bar && share !== null && <ProgressBar value={n} max={total} track="bg-hover" />}
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-surface-border py-3">
+      <dt className={`min-w-0 break-words ${T.bodyS}`}>{label}</dt>
+      <dd className={T.monoM}>{`${count(n)} of ${count(total)}${suffix}${share === null ? "" : ` (${share}%)`}`}</dd>
+      {bar && share !== null && (
+        <dd aria-hidden="true" className="basis-full pt-1">
+          <ProgressBar value={n} max={total} track="bg-hover" />
+        </dd>
+      )}
     </div>
   );
 }

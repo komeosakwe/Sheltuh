@@ -60,6 +60,8 @@ export function stubBrowser({ width = 1440 }: { width?: number } = {}) {
 
 /** Opens the page at a view: "?view=pipeline". */
 export async function showSales(query = "") {
+  // The last test's page may still be going back from what it had open.
+  await settle();
   window.history.replaceState(null, "", `/admin/sales${query}`);
   const view = await act(async () =>
     render(
@@ -74,6 +76,13 @@ export async function showSales(query = "") {
 export const press = async (target: HTMLElement | string | RegExp) =>
   act(async () => void fireEvent.click(target instanceof HTMLElement ? target : screen.getByRole("button", { name: target })));
 export const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** The browser's Back button. */
+export const goBack = async () => {
+  await act(async () => window.history.back());
+  await settle();
+};
+/** A toast waits for the dialog that's closing. */
+export const toast = async (text: string) => void (await screen.findByText(text));
 /** Focus moves in effects and on the next frame. */
 export const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 40))));
 

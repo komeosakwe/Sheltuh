@@ -2,7 +2,12 @@ import type { ReactNode } from "react";
 import DotsMark from "@/components/brand/DotsMark";
 import { AlertIcon } from "@/components/dashboard/ui/icons";
 import FilterDropdown from "@/components/ui/FilterDropdown";
-import type { SalesAdmin, SalesWhose } from "@/lib/sales";
+import { needsYou, type SalesAdmin, type SalesTodo, type SalesWhose } from "@/lib/sales";
+import { T } from "../admin-ui";
+import { datedText, dayText, dueText, isLate, reminderText, stepLabel } from "./sales-text";
+
+/** The track chips are 40px tall with a mouse, as everything else you press here is. */
+export const chipsClass = "lg-fine:[&_button]:min-h-10";
 
 /** The one mark that means "needs you" (docs/design/sales-crm.md §1), always beside words. */
 export const NeedsYouDots = () => <DotsMark size="xs" className="text-signal" />;
@@ -10,10 +15,69 @@ export const NeedsYouDots = () => <DotsMark size="xs" className="text-signal" />
 /** The words on a line that needs you: two dots, then why. They wrap under themselves, not under the dots. */
 export function NeedsYou({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <span className={`inline-flex min-w-0 items-baseline gap-1 ${className}`.trim()}>
-      <NeedsYouDots />
+    <span className={`inline-flex min-w-0 items-start align-top gap-1 ${className}`.trim()}>
+      {/* As tall as the first line, so the dots are in the middle of it. */}
+      <span className="flex h-lh shrink-0 items-center">
+        <NeedsYouDots />
+      </span>
       <span className="min-w-0 break-words">{children}</span>
     </span>
+  );
+}
+
+/** What to do for someone and why, the same on Today and in their record. A late one starts with the dots. */
+export function StepWords({ todo, today }: { todo: SalesTodo; today: string }) {
+  const { person, task } = todo;
+  const label = stepLabel(task);
+  const isReminder = task.about === "reminder";
+  const notYet = task.from > today;
+  // "Quiet 7 days" isn't true before the day.
+  const why = !isReminder && task.why !== label && !(notYet && task.what === "Check in") ? task.why : "";
+  return (
+    <>
+      {needsYou(todo, today) && isLate(task, today) && (
+        <p className={T.monoS}>
+          <NeedsYou>{dueText(task.day, today)}</NeedsYou>
+        </p>
+      )}
+      <p className={`break-words ${T.bodySStrong}`}>{isReminder ? reminderText(person, today) : notYet ? `${label}, ${datedText(task.from, today)}` : label}</p>
+      {why && <p className="break-words">{why}</p>}
+      {!isReminder && person.nextDate && <p className="break-words">{reminderText(person, today)}</p>}
+    </>
+  );
+}
+
+/** An address, which may go onto a second line after its "@". */
+export function EmailText({ children }: { children: string }) {
+  const at = children.lastIndexOf("@") + 1;
+  return at === 0 ? (
+    children
+  ) : (
+    <>
+      {children.slice(0, at)}
+      <wbr />
+      {children.slice(at)}
+    </>
+  );
+}
+
+/** Buttons that fill in a date: "1 month". `spoken` starts what's read out, with the day after it. */
+export function DayChoices({ choices, value, onChoose }: { choices: readonly { label: string; spoken: string; day: string }[]; value: string; onChoose: (day: string) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {choices.map(({ label, spoken, day }) => (
+        <button
+          key={label}
+          type="button"
+          aria-label={`${spoken}, ${dayText(day)}`}
+          aria-pressed={value === day}
+          onClick={() => onChoose(day)}
+          className={`inline-flex min-h-11 items-center rounded-control border border-foreground px-4 lg-fine:min-h-10 ${T.bodySStrong} ${value === day ? "bg-foreground text-background" : "hover:bg-hover"}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }
 

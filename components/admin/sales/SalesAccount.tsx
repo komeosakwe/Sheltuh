@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import type { SalesCard } from "@/lib/sales";
 import { adminListHref } from "../admin-list-url";
 import { AdminSearch, adminTextButtonClass, T } from "../admin-ui";
+import { EmailText } from "./sales-parts";
 import { datedText, salesErrorText } from "./sales-text";
 
 const RESULTS = 5;
@@ -23,6 +24,12 @@ export default function SalesAccount({ person, today, onLink }: { person: SalesC
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const linkRef = useRef<HTMLButtonElement>(null);
+  const [cancelled, setCancelled] = useState(0);
+  // Cancel has gone: back to the button that started it.
+  useEffect(() => {
+    if (cancelled > 0) linkRef.current?.focus();
+  }, [cancelled]);
   const { account } = person;
 
   async function link(organiserId: string | null) {
@@ -37,14 +44,18 @@ export default function SalesAccount({ person, today, onLink }: { person: SalesC
     // The button pressed has gone.
     headingRef.current?.focus();
   }
+  const cancel = () => {
+    setLinking(false);
+    setCancelled((n) => n + 1);
+  };
   const unlink = (
-    <button type="button" disabled={busy} className={`${adminTextButtonClass} disabled:opacity-50`} onClick={() => link(null)}>
+    <button type="button" aria-disabled={busy || undefined} className={`${adminTextButtonClass} aria-disabled:opacity-50`} onClick={() => link(null)}>
       Unlink
     </button>
   );
 
   return (
-    <section aria-labelledby="sales-account" className="flex flex-col gap-2 border-t border-surface-border pt-6">
+    <section aria-labelledby="sales-account" className="flex flex-col gap-3 border-t border-surface-border pt-6">
       <h3 id="sales-account" ref={headingRef} tabIndex={-1} className={`outline-offset-2 ${T.h4}`}>
         Sheltüh account
       </h3>
@@ -70,11 +81,11 @@ export default function SalesAccount({ person, today, onLink }: { person: SalesC
           </>
         )
       ) : linking ? (
-        <FindOrganiser start={person.org || person.name || person.email} busy={busy} onChoose={link} onCancel={() => setLinking(false)} />
+        <FindOrganiser start={person.org || person.name || person.email} busy={busy} onChoose={link} onCancel={cancel} />
       ) : (
         <>
           <p className={T.bodyS}>Not linked yet.</p>
-          <button type="button" className={`${adminTextButtonClass} -ml-1 self-start`} onClick={() => setLinking(true)}>
+          <button type="button" ref={linkRef} className={`${adminTextButtonClass} -ml-1 self-start`} onClick={() => setLinking(true)}>
             Link their account
           </button>
         </>
@@ -137,7 +148,7 @@ function FindOrganiser({ start, busy, onChoose, onCancel }: { start: string; bus
           <Notice tone="danger" role="alert">
             {found.error}
           </Notice>
-          <button type="button" className={adminTextButtonClass} onClick={() => setAttempt((n) => n + 1)}>
+          <button type="button" className={`${adminTextButtonClass} -ml-1`} onClick={() => setAttempt((n) => n + 1)}>
             Try again
           </button>
         </div>
@@ -148,9 +159,11 @@ function FindOrganiser({ start, busy, onChoose, onCancel }: { start: string; bus
       <ul className="flex flex-col">
         {organisers.map(({ organiserId, displayName, contactEmail }) => (
           <li key={organiserId} className="border-b border-surface-border last:border-b-0">
-            <button type="button" disabled={busy} onClick={() => onChoose(organiserId)} className="flex min-h-12 w-full flex-col justify-center gap-1 rounded-control px-1 py-2 text-left hover:bg-hover disabled:opacity-50">
-              <span className={`break-words ${T.bodySStrong}`}>{displayName}</span>{" "}
-              <span className="text-xs leading-[1.3] [overflow-wrap:anywhere] text-muted">{contactEmail}</span>
+            <button type="button" aria-disabled={busy || undefined} onClick={() => onChoose(organiserId)} className="group flex min-h-12 w-full flex-col justify-center gap-1 py-2 text-left aria-disabled:opacity-50">
+              <span className={`break-words underline underline-offset-2 group-hover:decoration-2 ${T.bodySStrong}`}>{displayName}</span>{" "}
+              <span className="text-xs leading-[1.3] [overflow-wrap:anywhere] text-muted">
+                <EmailText>{contactEmail}</EmailText>
+              </span>
             </button>
           </li>
         ))}

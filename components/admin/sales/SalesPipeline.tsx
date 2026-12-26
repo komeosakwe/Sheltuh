@@ -21,7 +21,7 @@ import {
 } from "@/lib/sales";
 import { adminButtonClass, AdminChip, AdminChips, AdminEmpty, adminTextButtonClass, T } from "../admin-ui";
 import SalesCard from "./SalesCard";
-import { WhoseFilter, type WhoseProps } from "./sales-parts";
+import { chipsClass, WhoseFilter, type WhoseProps } from "./sales-parts";
 import { dollarsText, NOBODY_YET, peopleText, whoseText } from "./sales-text";
 import { useCardDrag } from "./useCardDrag";
 
@@ -59,7 +59,7 @@ export default function SalesPipeline(props: Props) {
   const desktop = useIsDesktop();
   const onTrackPeople = people.filter((person) => person.track === track);
   const { columns, closed } = boardColumns(
-    onTrackPeople.filter((person) => isWhose(person, whose)),
+    onTrackPeople.filter((person) => isWhose(person, whose, admins)),
     track,
     today,
   );
@@ -71,7 +71,7 @@ export default function SalesPipeline(props: Props) {
     <div className="flex min-w-0 flex-col gap-6">
       {desktop ? (
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <AdminChips label="Track">
+          <AdminChips label="Track" className={chipsClass}>
             {SALES_TRACKS.map((value) => (
               <AdminChip key={value} pressed={track === value} onClick={() => onTrack(value)}>
                 {TRACK_LABELS[value]}
@@ -185,7 +185,7 @@ function Cards({ column, props, shown, drag }: { column: SalesBoardColumn; props
         })}
       </ul>
       {column.cards.length > count && (
-        <button type="button" className={`${adminTextButtonClass} mt-2 lg-fine:min-h-10`} onClick={() => shown.more(column.key, column.cards[count])}>
+        <button type="button" className={`${adminTextButtonClass} mt-2 -ml-1 lg-fine:min-h-10`} onClick={() => shown.more(column.key, column.cards[count])}>
           {`Show ${Math.min(SHOWN, column.cards.length - count)} more`} <span className="sr-only">{`in ${column.label}`}</span>
         </button>
       )}
@@ -241,9 +241,9 @@ function Board(props: ColumnsProps) {
                 <span className="sr-only">{columnName(column)}</span>
                 <span aria-hidden="true" className="flex items-baseline justify-between gap-2">
                   <span className={`min-w-0 ${T.bodySStrong}`}>{column.label}</span>
-                  <span className={`${T.monoS} text-muted`}>{column.cards.length}</span>
+                  <span className={`font-normal ${T.monoS} text-muted`}>{column.cards.length}</span>
                 </span>
-                <span aria-hidden="true" className={`min-h-4 ${T.monoS}`}>
+                <span aria-hidden="true" className={`min-h-4 font-normal ${T.monoS}`}>
                   {column.valueCents !== null && dollarsText(column.valueCents)}
                 </span>
               </h2>
@@ -294,10 +294,10 @@ function Stages(props: ColumnsProps) {
             <span aria-hidden="true" className={`min-w-0 flex-1 text-left break-words ${T.bodySStrong}`}>
               {label}
             </span>
-            <span aria-hidden="true" className={`text-right ${T.monoS}`}>
+            <span aria-hidden="true" className={`text-right font-normal ${T.monoS}`}>
               {cards.length}
             </span>
-            <span aria-hidden="true" className={`w-18 text-right ${T.monoS}`}>
+            <span aria-hidden="true" className={`w-18 text-right font-normal ${T.monoS}`}>
               {valueCents !== null && dollarsText(valueCents)}
             </span>
           </>

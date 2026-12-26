@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Notice } from "@/components/ui/Section";
 import Sheet from "@/components/ui/Sheet";
 import { ApiError } from "@/lib/api/client";
@@ -8,7 +8,10 @@ import { addSalesPeople, type NewSalesPerson } from "@/lib/api/sales";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { MAX_PASTED_PEOPLE, parsePastedPeople, SALES_SOURCES, SALES_TRACKS, SOURCE_LABELS, TRACK_LABELS, type SalesCard, type SalesSource, type SalesTrack } from "@/lib/sales";
 import { adminButtonClass, AdminChip, AdminChips, adminInputClass, T } from "../admin-ui";
+import { useTyped, type OnTyped } from "./SalesDiscard";
 import SalesField, { fieldProps } from "./SalesField";
+import SalesSelect from "./SalesSelect";
+import { chipsClass } from "./sales-parts";
 import { salesErrorText } from "./sales-text";
 
 type OnAdded = (people: SalesCard[], skipped: number, stopped: number) => void;
@@ -19,16 +22,20 @@ export default function SalesAddSheet({
   track,
   onClose,
   onAdded,
+  mayClose,
+  onTyped,
 }: {
   open: boolean;
   /** The track chosen to start with. */
   track: SalesTrack;
   onClose: () => void;
   onAdded: OnAdded;
+  mayClose: () => boolean;
+  onTyped: OnTyped;
 }) {
   return (
-    <Sheet open={open} onClose={onClose} title="Add people" dismissLabel="Cancel">
-      <AddForm startTrack={track} onAdded={onAdded} />
+    <Sheet open={open} onClose={onClose} mayClose={mayClose} title="Add people" dismissLabel="Cancel">
+      <AddForm startTrack={track} onAdded={onAdded} onTyped={onTyped} />
     </Sheet>
   );
 }
@@ -37,7 +44,7 @@ const TEXTS = { org: "Business", name: "Person’s name", email: "Email", emailS
 type TextField = keyof typeof TEXTS;
 const MAX: Record<TextField, number> = { org: 200, name: 200, email: 320, emailSource: 500 };
 
-function AddForm({ startTrack, onAdded }: { startTrack: SalesTrack; onAdded: OnAdded }) {
+function AddForm({ startTrack, onAdded, onTyped }: { startTrack: SalesTrack; onAdded: OnAdded; onTyped: OnTyped }) {
   const { getAccessToken } = useAuth();
   const [track, setTrack] = useState<SalesTrack>(startTrack);
   const [many, setMany] = useState(false);
@@ -49,6 +56,7 @@ function AddForm({ startTrack, onAdded }: { startTrack: SalesTrack; onAdded: OnA
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const pasted = parsePastedPeople(text);
+  useTyped("add", text.trim() !== "" || Object.values(one).some((value) => value.trim() !== ""), onTyped);
 
   /** Under its field when it has one here, which gets focus; otherwise above the button. */
   function refuse(wrong: Record<string, string>) {
@@ -106,21 +114,21 @@ function AddForm({ startTrack, onAdded }: { startTrack: SalesTrack; onAdded: OnA
 
   return (
     <form ref={formRef} noValidate onSubmit={save} className="flex flex-col gap-4">
-      <AdminChips label="Add them to">
+      <Choice label="Add them to">
         {SALES_TRACKS.map((value) => (
           <AdminChip key={value} pressed={track === value} onClick={() => setTrack(value)}>
             {TRACK_LABELS[value]}
           </AdminChip>
         ))}
-      </AdminChips>
-      <AdminChips label="How many">
+      </Choice>
+      <Choice label="How many">
         <AdminChip pressed={!many} onClick={() => setMany(false)}>
           One person
         </AdminChip>
         <AdminChip pressed={many} onClick={() => setMany(true)}>
           Paste a list
         </AdminChip>
-      </AdminChips>
+      </Choice>
       {many ? (
         <>
           <SalesField id="sales-paste" label="One per line: business, name, email, website">
@@ -144,22 +152,36 @@ function AddForm({ startTrack, onAdded }: { startTrack: SalesTrack; onAdded: OnA
         </>
       )}
       <SalesField id="sales-new-source" label="How did you find them?">
-        <select {...fieldProps("sales-new-source")} value={source} onChange={(event) => setSource(event.target.value as SalesSource)} className={adminInputClass}>
+        <SalesSelect {...fieldProps("sales-new-source")} value={source} onChange={(event) => setSource(event.target.value as SalesSource)}>
           {SALES_SOURCES.map((value) => (
             <option key={value} value={value}>
               {SOURCE_LABELS[value]}
             </option>
           ))}
-        </select>
+        </SalesSelect>
       </SalesField>
       {error && (
         <Notice tone="danger" role="alert">
           {error}
         </Notice>
       )}
-      <button type="submit" disabled={busy} className={adminButtonClass("primary", "w-full")}>
+      <button type="submit" aria-disabled={busy || undefined} className={adminButtonClass("primary", "w-full")}>
         {busy ? "Adding…" : many && pasted.length > 1 ? `Add ${pasted.length} people` : "Add"}
       </button>
     </form>
+  );
+}
+
+/** Chips with what they're for above them, as a field has. The group's own name says it to screen readers. */
+function Choice({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p aria-hidden="true" className={T.bodySStrong}>
+        {label}
+      </p>
+      <AdminChips label={label} className={chipsClass}>
+        {children}
+      </AdminChips>
+    </div>
   );
 }

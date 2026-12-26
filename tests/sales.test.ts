@@ -21,6 +21,7 @@ import {
   type SalesAccount,
   type SalesCard,
 } from "@/lib/sales";
+import { needText } from "@/components/admin/sales/sales-text";
 import { gmailComposeUrl, gmailSearchUrl, hasConversation, salesEmail, STOP_LINE } from "@/lib/sales-emails";
 import { salesCard, salesPerson } from "./test-utils/sales";
 
@@ -142,6 +143,13 @@ describe("stepFor", () => {
     expect(quiet({ track: "funding", step: "applied" })).toMatchObject({ day: "2027-01-29", why: "Quiet 28 days" });
   });
 
+  it("counts a check-in from the later of the last contact and the last move", () => {
+    const moved = (stageAt: string | null) => step({ stage: "talking", step: "agreed", activity: { ...tried("2027-01-04"), replied: true, stageAt } });
+    expect(moved(null)).toMatchObject({ day: "2027-01-11", why: "Quiet 16 days" });
+    expect(moved(day("2027-01-02"))).toMatchObject({ day: "2027-01-11" });
+    expect(moved(day("2027-01-12"))).toMatchObject({ day: "2027-01-19", why: "Quiet 8 days" });
+  });
+
   it("goes by the first that applies", () => {
     const host = {
       stage: "contacted" as const,
@@ -175,6 +183,33 @@ describe("stepFor", () => {
     expect(step(funding, "2027-01-28")).toMatchObject({ why: "Deadline passed", day: "2027-01-27" });
     expect(step({ ...funding, step: "applied" })).toMatchObject({ what: "Check in" });
   });
+
+  it("a deadline coming up comes before a reminder for after it, not one for before it", () => {
+    const funding = { track: "funding", stage: "talking", deadline: "2027-01-25", nextStep: "Call them", activity: { ...tried("2027-01-19"), replied: true } } as const;
+    expect(step({ ...funding, nextDate: "2027-02-10" })).toMatchObject({ about: "deadline", day: "2027-01-25" });
+    expect(step({ ...funding, nextDate: "2027-01-22" })).toMatchObject({ about: "reminder", why: "Call them" });
+    expect(step({ ...funding, nextDate: "2027-02-10" }, "2027-01-17")).toMatchObject({ about: "reminder" });
+    // Once it has passed, a reminder is what they chose to do about it.
+    expect(step({ ...funding, nextDate: "2027-02-10" }, "2027-01-26")).toMatchObject({ about: "reminder" });
+    expect(step({ ...funding, step: "applied", nextDate: "2027-02-10" })).toMatchObject({ about: "reminder" });
+    expect(step({ ...funding, track: "sponsor", nextDate: "2027-02-10" })).toMatchObject({ about: "reminder" });
+  });
+});
+
+describe("needText", () => {
+  const need = (extra: Parameters<typeof salesCard>[0], today = TODAY) => {
+    const card = salesCard({ stage: "contacted", ...extra });
+    return needText({ person: card, task: stepFor(card, today)! }, today);
+  };
+
+  it("only a funding deadline says so; someone with no email is late or due like anyone", () => {
+    const funding = { track: "funding", stage: "talking", deadline: "2027-01-25", activity: { ...tried("2027-01-19"), replied: true } } as const;
+    expect(need(funding)).toBe("Deadline Mon 25 Jan");
+    expect(need(funding, "2027-01-26")).toBe("Deadline passed");
+    expect(need({ email: "", activity: tried("2027-01-14") })).toBe("2 days late");
+    expect(need({ email: "", activity: tried("2027-01-16") })).toBe("Follow up today");
+    expect(need({ nextDate: TODAY, nextStep: "Call Sam" })).toBe("Reminder today");
+  });
 });
 
 describe("suggestedMove", () => {
@@ -198,6 +233,7 @@ describe("suggestedMove", () => {
 
 describe("todayQueue", () => {
   const targets = { host: 1, venue: 1, sponsor: 0, funding: 0 };
+  const admins = [{ id: "a", name: "Alex Kim" }];
   const people = [
     salesCard({ id: "new-host", org: "New host", ownerId: "a" }),
     salesCard({ id: "new-venue", org: "New venue", track: "venue", createdAt: day("2027-01-02") }),
@@ -211,7 +247,7 @@ describe("todayQueue", () => {
   const ids = (todos: { person: SalesCard }[]) => todos.map(({ person: { id } }) => id);
 
   it("puts replies first, then the longest overdue, then new people on tracks still short of today's target", () => {
-    const queue = todayQueue({ people, targets }, TODAY);
+    const queue = todayQueue({ people, targets, admins }, TODAY);
     expect(ids(queue.due)).toEqual(["old-reply", "reply", "late", "later"]);
     expect(ids(queue.fresh)).toEqual(["new-venue", "new-host"]);
     expect(queue.next).toMatchObject({ person: { id: "today" }, task: { day: "2027-01-24" } });
@@ -226,8 +262,11 @@ describe("todayQueue", () => {
   });
 
   it("can be one admin's, or nobody's", () => {
-    expect(ids(todayQueue({ people, targets }, TODAY, "a").due)).toEqual(["late"]);
-    expect(ids(todayQueue({ people, targets }, TODAY, "none").fresh)).toEqual(["new-venue"]);
+    expect(ids(todayQueue({ people, targets, admins }, TODAY, "a").due)).toEqual(["late"]);
+    expect(ids(todayQueue({ people, targets, admins }, TODAY, "none").fresh)).toEqual(["new-venue"]);
+    // An owner who isn't an admin any more is no owner.
+    const left = todayQueue({ people, targets, admins: [] }, TODAY, "none");
+    expect([ids(left.due), ids(left.fresh)]).toEqual([["old-reply", "reply", "late", "later"], ["new-venue", "new-host"]]);
   });
 });
 
