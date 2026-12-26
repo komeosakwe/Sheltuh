@@ -1318,7 +1318,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
        step 4.
 3. [ ] Payment methods (`supabase-setup.md` §2, step 5): Cards, Apple Pay,
        Google Pay and Link **on**; Afterpay, Klarna, Zip, PayPal and other
-       buy-now-pay-later **off**; Adaptive Pricing **off** (the code pins it
+       buy-now-pay-later **off**; BECS Direct Debit, PayTo and anything else
+       that takes hours or days to clear **off**; Adaptive Pricing **off** (the code pins it
        off too, so buyers pay exactly the A$ total shown).
 4. [ ] Payment method domains: `npm run payment-domains -- --register
        sheltuh.com.au preview.sheltuh.com.au` with a **test** restricted

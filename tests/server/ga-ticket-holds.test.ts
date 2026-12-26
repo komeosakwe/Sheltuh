@@ -589,6 +589,70 @@ describe("one client's limits: past them the order is made without a hold, never
     }
   });
 
+  // One address that takes tickets again the moment it can and never pays, minute by minute: each checkout has its
+  // Stripe session at once and is closed by the sweeper at 17 minutes, as late as it can be.
+  it.each([
+    { left: 1, sizes: [1] },
+    { left: 4, sizes: [4] },
+    { left: 4, sizes: [1] },
+    { left: 4, sizes: [3, 1] },
+    { left: 6, sizes: [6, 2, 1] },
+    { left: 10, sizes: [8, 2] },
+  ])("the last $left (taken $sizes at a time) can't be kept off sale by one address, hour after hour", async ({ left, sizes }) => {
+    await setStock("ga", left);
+    const key = "a".repeat(64);
+    const MINUTES = 180;
+    let n = 0;
+    const heldAt: number[] = [];
+    const open: { id: string; age: number }[] = [];
+    for (let minute = 0; minute < MINUTES; minute++) {
+      for (const size of sizes) {
+        for (;;) {
+          const id = `ord_${(++n).toString(16).padStart(32, "0")}`;
+          const [row] = await api.db.query<{ result: string }>(
+            `select result from private.create_ga_order($1, $2, $3, 'Neon Static', $4::text::jsonb, $5, 0, $5, 0, 'fan@example.com',
+                                                        null, 0, null, $6::interval, $7, $8::text::jsonb, $9::interval)`,
+            [
+              id, event.eventId, event.organiserId,
+              JSON.stringify([{ ticketTypeId: "ga", ticketTypeName: "GA", unitPriceCents: 3000, feePolicy: "organiser-absorbs", quantity: size }]),
+              3000 * size, GA_HOLD_LIMITS.hold, key, JSON.stringify(LIMITS), GA_HOLD_LIMITS.firstHold,
+            ],
+          );
+          if (row.result !== "held") break;
+          await api.db.query(`update public.orders set stripe_checkout_session_id = $2 where id = $1`, [id, `cs_${id}`]);
+          open.push({ id, age: 0 });
+        }
+      }
+      heldAt.push((await held()).ga ?? 0);
+      // A minute later.
+      await api.db.query(`update private.ticket_holds set expires_at = expires_at - interval '1 minute'`);
+      await api.db.query(`update private.ticket_hold_log set held_at = held_at - interval '1 minute'`);
+      for (const order of open) if (++order.age === 17) await api.db.query(`update public.orders set status = 'failed' where id = $1`, [order.id]);
+    }
+    // In every hour: something can be bought for a good part of it, and no more than two rounds of what's left are held.
+    for (let start = 0; start + 60 <= MINUTES; start++) {
+      const hour = heldAt.slice(start, start + 60);
+      expect(hour.filter((people) => people < left).length, `from minute ${start}`).toBeGreaterThanOrEqual(20);
+      expect(hour.reduce((sum, people) => sum + people, 0)).toBeLessThanOrEqual(2 * left * 20);
+    }
+  });
+
+  it("the last ticket: a buyer who goes Back twice is held for twice, and can still buy it the third time", async () => {
+    await setStock("ga", 1);
+    const ip = "203.0.113.84";
+    for (let i = 0; i < 2; i++) {
+      const res = await checkout([{ ticketTypeId: "ga", quantity: 1 }], { ip });
+      expect([res.status, res.body.ticketsHeld]).toEqual([201, true]);
+      expect((await cancel(res.body.orderId)).body.status).toBe("released");
+    }
+    const third = await checkout([{ ticketTypeId: "ga", quantity: 1 }], { ip });
+    expect([third.status, third.body.ticketsHeld]).toEqual([201, undefined]);
+    expect((await payment(third.body.orderId)).body).toMatchObject({ status: "open", ticketsHeld: false });
+    expect((await pay(third.body.orderId)).status).toBe(200);
+    expect(await orderRow(third.body.orderId)).toMatchObject({ status: "paid", tickets: 1 });
+    expect(api.stripe.refunds.create).not.toHaveBeenCalled();
+  });
+
   it("a checkout Stripe never answered isn't counted: nobody could pay for it", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     stripeTimesOut();
@@ -822,6 +886,61 @@ describe("paid, but the webhook is late", () => {
     expect((await orderRow(orderId)).status).toBe("paid");
   });
 
+  it("complete but not paid (a payment that takes days to clear): held no longer than any other checkout, and still counted", async () => {
+    const orderId = await pendingOrder([{ ticketTypeId: "ga", quantity: 2 }]);
+    const [{ client_key: key }] = await holdRows(orderId);
+    await age(orderId, CHECKOUT_PAY_MINUTES + 3);
+    api.stripe.checkout.sessions.expire.mockRejectedValue(new Error("Only open sessions can be expired"));
+    api.stripe.checkout.sessions.retrieve.mockResolvedValue({ status: "complete", payment_status: "unpaid" } as never);
+    expect((await runCheckoutExpiry(api.deps)).complete).toBe(1);
+    const [row] = await holdRows(orderId);
+    expect(row.minutes_left).toBeLessThanOrEqual(20 - CHECKOUT_PAY_MINUTES - 3);
+    expect(row.client_key).toBe(key);
+    expect(await api.db.query(`select client_key, people from private.ticket_hold_log`)).toEqual([{ client_key: key, people: 2 }]);
+
+    // Its tickets are on sale again after that; it still gets them if they're there once it clears.
+    await age(orderId, 3);
+    expect(await held()).toEqual({});
+    expect((await pay(orderId)).status).toBe(200);
+    expect(await orderRow(orderId)).toMatchObject({ status: "paid", tickets: 2 });
+  });
+
+  it("the app's card payment still going through (it can still fail): kept as long, but counted against its address until it's paid", async () => {
+    const orderId = await pendingOrder([{ ticketTypeId: "ga", quantity: 2 }]);
+    const [{ client_key: key }] = await holdRows(orderId);
+    expect(key).toMatch(/^[0-9a-f]{64}$/);
+    await api.db.query(`update public.orders set stripe_checkout_session_id = 'pi_processing' where id = $1`, [orderId]);
+    await age(orderId, CHECKOUT_PAY_MINUTES + 3);
+    api.stripe.paymentIntents.cancel.mockRejectedValue(new Error("It can't be cancelled while processing"));
+    api.stripe.paymentIntents.retrieve.mockResolvedValue({ status: "processing" } as never);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect((await runCheckoutExpiry(api.deps)).failed).toBe(1);
+    let [row] = await holdRows(orderId);
+    expect(Math.round(row.minutes_left)).toBe(120 - CHECKOUT_PAY_MINUTES - 3);
+    expect(row.client_key).toBe(key);
+    expect(await api.db.query(`select client_key, people from private.ticket_hold_log`)).toEqual([{ client_key: key, people: 2 }]);
+
+    // Paid by the next look: no longer counted.
+    api.stripe.paymentIntents.retrieve.mockResolvedValue({ status: "succeeded" } as never);
+    await api.db.query(`update private.checkout_expiry_checks set next_check_at = now() - interval '1 second'`);
+    expect((await runCheckoutExpiry(api.deps)).complete).toBe(1);
+    [row] = await holdRows(orderId);
+    expect(row.client_key).toBeNull();
+    expect(await api.db.query(`select 1 from private.ticket_hold_log`)).toEqual([]);
+  });
+
+  it("not paid, and never held (past its address's limits): it isn't given a hold; paid, it is", async () => {
+    api.ticketHoldsOff = true;
+    const orderId = await pendingOrder([{ ticketTypeId: "ga", quantity: 2 }]);
+    api.ticketHoldsOff = false;
+    const extend = (paid: boolean, processing: boolean) =>
+      api.db.query<{ held: boolean }>(`select private.extend_order_hold($1, now() + interval '1 hour', $2, $3) as held`, [orderId, paid, processing]);
+    expect(await extend(false, true)).toEqual([{ held: false }]);
+    expect(await holdRows(orderId)).toEqual([]);
+    expect(await extend(true, false)).toEqual([{ held: true }]);
+    expect(await holdRows(orderId)).toHaveLength(1);
+  });
+
   it("never longer than two hours, and an order that's settled holds nothing", async () => {
     const orderId = await pendingOrder([{ ticketTypeId: "ga", quantity: 1 }]);
     const extend = () =>
@@ -982,6 +1101,11 @@ describe("much of a ticket type held for a while: an ops notice", () => {
     const { text } = notices()[0];
     expect(text).toContain(event.eventId);
     expect(text).toContain("9 of 12 unsold");
+    // What it's about, by name, and where to act on it: not Stripe or the payouts.
+    expect(text).toContain(event.title);
+    expect(text).toContain("Big room");
+    expect(text).toContain(`/admin/events?status=published&view=all&q=${encodeURIComponent(event.title).replace(/%20/g, "+")}`);
+    expect(text).not.toMatch(/stripe|payouts/i);
     for (const id of orders) expect(text).not.toContain(id);
     expect(text).not.toContain("fan@example.com");
     expect(text).not.toMatch(/[0-9a-f]{64}/);
@@ -999,12 +1123,46 @@ describe("much of a ticket type held for a while: an ops notice", () => {
     expect(await api.db.query(`select event_id from private.ticket_hold_watch`)).toEqual([]);
   });
 
-  it("half or less, or only a few people, isn't high", async () => {
+  it("half or less, or most of a few tickets but not all, isn't high", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    await pendingOrder([{ ticketTypeId: "ga", quantity: 4 }]);
+    await pendingOrder([{ ticketTypeId: "ga", quantity: 3 }]);
     await pendingOrder([{ ticketTypeId: "big", quantity: 20 }]);
     await sweep();
     expect(await api.db.query(`select event_id from private.ticket_hold_watch`)).toEqual([]);
+  });
+
+  it.each([1, 4])("every one of the last %i held for longer than one checkout can last: a notice", async (left) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    api.opsAlertEmail = "ops@example.com";
+    await api.db.query(`update public.ticket_types set quantity_available = $2 where event_id = $1 and id = 'ga'`, [event.eventId, left]);
+    // Each left unpaid until the sweep closes it, and taken again at once.
+    const noticed: number[] = [];
+    for (let round = 0; round < 2; round++) {
+      const orderId = await pendingOrder([{ ticketTypeId: "ga", quantity: left }]);
+      for (let minutes = 0; minutes < 16; minutes += 2) {
+        if (await sweep()) noticed.push(round * 16 + minutes);
+        await age(orderId, 2);
+      }
+      expect((await cancel(orderId)).body.status).toBe("released");
+    }
+    // One checkout, however slow, is a normal sale.
+    expect(noticed[0]).toBe(2 * (TICKET_HOLDS_WATCH.allReadings - 1));
+    expect(noticed[0]).toBeGreaterThan(CHECKOUT_PAY_MINUTES + 2);
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0].text).toContain(`${left} of ${left} unsold`);
+    expect(notices()[0].text).toContain("Every ticket left of a type");
+  });
+
+  it("the last ticket held for the whole of one checkout: no notice; nor for one ticket type after another", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const id of ["ga", "hall", "yard"]) {
+      await api.db.query(`update public.ticket_types set quantity_available = 1 where event_id = $1 and id = $2`, [event.eventId, id]);
+      const orderId = await pendingOrder([{ ticketTypeId: id, quantity: 1 }]);
+      // The whole of its hold, 20 minutes.
+      for (let i = 0; i < 10; i++) expect(await sweep()).toBe(0);
+      expect((await pay(orderId)).status).toBe(200);
+    }
   });
 });
 
@@ -1017,7 +1175,8 @@ describe("an admin's say over an event's holds", () => {
   it("only an admin: 401 signed out, 403 anyone else, 404 an unknown event; nothing released or shown", async () => {
     await pendingOrder([{ ticketTypeId: "ga", quantity: 4 }]);
     const member = await api.signUp({ email: "mia@example.com" });
-    for (const ask of [release, state]) {
+    const releaseAll = (token?: string, eventId = event.eventId) => release(token, eventId, { release: true, stopMinutes: 60 });
+    for (const ask of [releaseAll, state]) {
       expect((await ask()).status).toBe(401);
       expect((await ask(member.token)).status).toBe(403);
       expect((await ask(organiser.token)).status).toBe(403);
@@ -1028,14 +1187,14 @@ describe("an admin's say over an event's holds", () => {
     expect((await state(admin.token)).body).toEqual({ orders: 1, people: 4, stoppedUntil: null });
   });
 
-  it("by default releases every hold and stops new ones for an hour: the orders stay pending, whoever pays first gets the tickets; audited", async () => {
+  it("releases every hold and stops new ones for an hour: the orders stay pending, whoever pays first gets the tickets; audited", async () => {
     const first = await pendingOrder([{ ticketTypeId: "ga", quantity: 3 }]);
     const second = await pendingOrder([{ ticketTypeId: "ga", quantity: 1 }, { ticketTypeId: "big", quantity: 2 }]);
     const lapsed = await pendingOrder([{ ticketTypeId: "hall", quantity: 1 }]);
     await lapseTicketHolds(api, { orderId: lapsed });
     expect((await checkout([{ ticketTypeId: "ga", quantity: 1 }])).status).toBe(409);
 
-    const res = await release(admin.token, event.eventId, { reason: "On sale checked" });
+    const res = await release(admin.token, event.eventId, { reason: "On sale checked", release: true, stopMinutes: 60 });
     expect([res.status, res.body]).toEqual([200, { orders: 2, people: 6, stoppedUntil: expect.any(String) }]);
     expect(minutesUntil(res.body.stoppedUntil)).toBe(60);
     expect(await api.db.query(`select count(*)::int as n from private.ticket_holds`)).toEqual([{ n: 0 }]);
@@ -1090,7 +1249,7 @@ describe("an admin's say over an event's holds", () => {
 
   it("a stop covers the general admission tickets beside seats, not the seats", async () => {
     const made = await seatedEvent(api, organiser, admin);
-    expect((await release(admin.token, made.event.eventId, { reason: "On sale checked" })).status).toBe(200);
+    expect((await release(admin.token, made.event.eventId, { reason: "On sale checked", release: true, stopMinutes: 60 })).status).toBe(200);
     const orderId = await pendingOrder([{ ticketTypeId: "ga", quantity: 1 }], {
       eventId: made.event.eventId,
       body: { seats: { mapVersion: made.map.version, seatIds: ["A1"] } },
@@ -1101,11 +1260,16 @@ describe("an admin's say over an event's holds", () => {
   });
 
   it.each([
-    ["release", { release: "yes" }],
-    ["stopMinutes", { stopMinutes: -1 }],
-    ["stopMinutes", { stopMinutes: 1441 }],
-    ["stopMinutes", { stopMinutes: 1.5 }],
-    ["reason", { reason: "x".repeat(501) }],
+    ["release", { release: "yes", stopMinutes: 60 }],
+    ["release", { release: null, stopMinutes: 60 }],
+    ["release", { reason: "On sale checked", stopMinutes: 60 }],
+    ["stopMinutes", { release: true }],
+    ["stopMinutes", { release: true, stopMinutes: null }],
+    ["stopMinutes", { release: true, stopMinutes: "60" }],
+    ["stopMinutes", { release: true, stopMinutes: -1 }],
+    ["stopMinutes", { release: true, stopMinutes: 1441 }],
+    ["stopMinutes", { release: true, stopMinutes: 1.5 }],
+    ["reason", { release: true, stopMinutes: 60, reason: "x".repeat(501) }],
   ])("a bad %s is a 400 and changes nothing", async (field, body) => {
     await pendingOrder([{ ticketTypeId: "ga", quantity: 1 }]);
     const res = await release(admin.token, event.eventId, body);
@@ -1114,8 +1278,27 @@ describe("an admin's say over an event's holds", () => {
     expect(await held()).toEqual({ ga: 1 });
   });
 
+  it("an empty or broken request releases nothing: 400, holds still on, nothing logged", async () => {
+    await pendingOrder([{ ticketTypeId: "ga", quantity: 1 }]);
+    for (const body of ["", "{", "null", "[]", '"release"']) {
+      const res = await api.send(
+        adminReleaseTicketHolds,
+        new Request("http://localhost/api", {
+          method: "POST",
+          headers: { authorization: `Bearer ${admin.token}`, "content-type": "application/json" },
+          body,
+        }),
+        { eventId: event.eventId },
+      );
+      expect([res.status, Object.keys(res.body.fieldErrors ?? {})], body).toEqual([400, ["release", "stopMinutes"]]);
+    }
+    expect(await held()).toEqual({ ga: 1 });
+    expect((await state(admin.token)).body.stoppedUntil).toBeNull();
+    expect(await api.db.query(`select 1 from public.event_moderation_log where action = 'holds_released'`)).toEqual([]);
+  });
+
   it("nothing held: 200 with 0 and 0, still logged", async () => {
-    const res = await release(admin.token);
+    const res = await release(admin.token, event.eventId, { release: true, stopMinutes: 60 });
     expect([res.status, res.body.orders, res.body.people]).toEqual([200, 0, 0]);
     expect(
       await api.db.query(`select count(*)::int as n from public.event_moderation_log where event_id = $1 and action = 'holds_released'`, [
@@ -1523,6 +1706,53 @@ describe("group tickets", () => {
     expect(two.body.error).toContain('Only 1 of "Crew of 4" left right now');
     expect((await pay(orderId)).status).toBe(200);
     expect(await sold(group.eventId)).toEqual({ crew: 4 });
+  });
+
+  // A group is held whole however few are left: one of 10 is more than the 8 people one address may otherwise hold.
+  const crewOf10 = (quantityAvailable: number) =>
+    publishedEvent(api, organiser, admin, {
+      ticketTypes: [{ id: "crew", name: "Crew of 10", priceCents: 20000, feePolicy: "buyer-pays", quantityAvailable, admits: 10 }],
+    });
+  const crew = (eventId: string, ip?: string) => checkout([{ ticketTypeId: "crew", quantity: 1 }], { eventId, ...(ip ? { ip } : {}) });
+
+  it("groups of 10, 10 places left: the first is held, the next told so, and nobody is charged then refunded", async () => {
+    vi.stubEnv("NEXT_PUBLIC_GROUP_TICKETS", "1");
+    const { eventId } = await crewOf10(10);
+    const first = await crew(eventId);
+    expect([first.status, first.body.ticketsHeld]).toEqual([201, true]);
+    expect(await held(eventId)).toEqual({ crew: 10 });
+    const second = await crew(eventId);
+    expect([second.status, second.body.code]).toEqual([409, TICKETS_HELD_CODE]);
+
+    expect((await pay(first.body.orderId)).status).toBe(200);
+    expect((await orderRow(first.body.orderId)).status).toBe("paid");
+    expect(api.stripe.refunds.create).not.toHaveBeenCalled();
+  });
+
+  it("groups of 10, 30 places left: three buyers are held and paid, the fourth refused before paying", async () => {
+    vi.stubEnv("NEXT_PUBLIC_GROUP_TICKETS", "1");
+    const { eventId } = await crewOf10(30);
+    const buyers = [await crew(eventId), await crew(eventId), await crew(eventId)];
+    expect(buyers.map((r) => [r.status, r.body.ticketsHeld])).toEqual([[201, true], [201, true], [201, true]]);
+    expect((await crew(eventId)).body.code).toBe(TICKETS_HELD_CODE);
+    for (const { body } of buyers) expect((await pay(body.orderId)).status).toBe(200);
+    for (const { body } of buyers) expect((await orderRow(body.orderId)).status).toBe("paid");
+    expect(api.stripe.refunds.create).not.toHaveBeenCalled();
+    expect(await sold(eventId)).toEqual({ crew: 30 });
+  });
+
+  it("one address holds one group of 10 at a time near the end, and two in an hour", async () => {
+    vi.stubEnv("NEXT_PUBLIC_GROUP_TICKETS", "1");
+    const { eventId } = await crewOf10(30);
+    const ip = "203.0.113.85";
+    const first = await crew(eventId, ip);
+    expect([first.body.ticketsHeld, (await crew(eventId, ip)).body.ticketsHeld]).toEqual([true, undefined]);
+    expect((await cancel(first.body.orderId)).body.status).toBe("released");
+    const again = await crew(eventId, ip);
+    expect(again.body.ticketsHeld).toBe(true);
+    expect((await cancel(again.body.orderId)).body.status).toBe("released");
+    expect((await crew(eventId, ip)).body.ticketsHeld).toBeUndefined();
+    expect(await held(eventId)).toEqual({});
   });
 });
 
@@ -1956,6 +2186,44 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("concurrency (real Postgres only
     expect(await held()).toEqual({ ga: 1 });
   });
 
+  it.each([
+    ["the buyer's session is recorded", `update public.orders set stripe_checkout_session_id = 'cs_edit' where id = $1`],
+    ["the sweeper keeps a paid order's tickets", `select private.extend_order_hold($1, now() + interval '2 hours', true)`],
+  ])("the tickets are edited while %s: one waits for the other, neither is a deadlock", async (_, extend) => {
+    // Both ticket types, in the edit's order and the hold's: not the same.
+    const orderId = await pendingOrder([
+      { ticketTypeId: "ga", quantity: 1 },
+      { ticketTypeId: "hall", quantity: 1 },
+    ]);
+    await api.db.query(`alter table public.orders disable trigger orders_extend_ticket_holds`);
+    await api.db.query(`update public.orders set stripe_checkout_session_id = null where id = $1`, [orderId]);
+    await api.db.query(`alter table public.orders enable trigger orders_extend_ticket_holds`);
+    await api.db.query(`update private.ticket_holds set expires_at = now() + interval '3 minutes', extends_to = now() + interval '20 minutes'`);
+    const editor = postgres(serverUrl as string, { max: 1, onnotice: () => {} });
+    const buyer = postgres(serverUrl as string, { max: 1, onnotice: () => {} });
+    try {
+      const blocked = await waitUntilBlocked(buyer);
+      await editor.unsafe("begin");
+      // As every edit does: the event, then its ticket types in no fixed order.
+      await editor.unsafe(`select 1 from public.events where id = $1 for no key update`, [event.eventId]);
+      await editor.unsafe(`update public.ticket_types set quantity_available = 100 where event_id = $1 and id = 'hall'`, [event.eventId]);
+      const extending = buyer.unsafe(extend, [orderId]).execute().then(() => "extended", (err: { code: string }) => err.code);
+      await blocked();
+      const edited = await editor
+        .unsafe(`update public.ticket_types set quantity_available = 5 where event_id = $1 and id = 'ga'`, [event.eventId])
+        .then(() => "edited", (err: { code: string }) => err.code);
+      if (edited === "edited") await editor.unsafe("commit");
+      else await editor.unsafe("rollback");
+      expect([edited, await extending]).toEqual(["edited", "extended"]);
+    } finally {
+      await editor.end();
+      await buyer.end();
+    }
+    const rows = await holdRows(orderId);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row.minutes_left).toBeGreaterThan(19);
+  });
+
   it("an admin's stop waits for a checkout being made, releases it, and the next one holds nothing", async () => {
     const one = postgres(serverUrl as string, { max: 1, onnotice: () => {} });
     try {
@@ -1963,7 +2231,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("concurrency (real Postgres only
       const orderId = `ord_${"6".repeat(32)}`;
       expect((await createGaOrder(one, orderId, 2))[0].result).toBe("held");
       const stopping = api.call(adminReleaseTicketHolds, {
-        token: admin.token, params: { eventId: event.eventId }, method: "POST", body: { reason: "On sale checked" },
+        token: admin.token, params: { eventId: event.eventId }, method: "POST", body: { reason: "On sale checked", release: true, stopMinutes: 60 },
       });
       await new Promise((resolve) => setTimeout(resolve, 300));
       await one.unsafe("commit");

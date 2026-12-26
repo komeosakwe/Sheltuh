@@ -209,7 +209,9 @@ describe("before the migration is applied", () => {
     expect(await statusOf(overdue.body.orderId)).toBe("failed");
     expect(await api.db.query(`select * from private.purge_operational_data()`)).toHaveLength(1);
     const release = (eventId: string) =>
-      api.call(adminReleaseTicketHolds, { token: admin.token, params: { eventId }, method: "POST" });
+      api.call(adminReleaseTicketHolds, {
+        token: admin.token, params: { eventId }, method: "POST", body: { release: true, stopMinutes: 60 },
+      });
     const state = (eventId: string) => api.call(adminGetTicketHolds, { token: admin.token, params: { eventId } });
     for (const ask of [release, state]) {
       const res = await ask(event.eventId);

@@ -21,8 +21,9 @@
 --     (GA_HOLD_LIMITS, lib/server/handlers/orders.ts).
 --   * private.extend_order_hold: the one way a pending order's hold is made
 --     longer. Used by that trigger, and by the pay deadline's sweeper for an
---     order Stripe already has the payment for (p_paid) whose webhook is late:
---     held until it's settled, up to a limit the app sets.
+--     order Stripe already has the payment for (p_paid) whose webhook is late,
+--     or whose card payment is still going through (p_processing): held until
+--     it's settled, up to a limit the app sets.
 --   * The orders_release_ticket_holds trigger deletes an order's holds the
 --     moment it leaves 'pending', whatever moves it (fulfilled: the hold
 --     becomes the sale in the same transaction; failed by Back, the pay
@@ -48,8 +49,8 @@
 --   * private.ticket_hold_stops: an event whose new orders aren't held until a
 --     given time (private.admin_release_ticket_holds).
 --   * private.ticket_hold_watch and private.watch_ticket_holds: which events
---     have much of a ticket type held, for an ops notice (the pay deadline's
---     sweeper).
+--     have much of a ticket type held, or all of the last few for longer than
+--     a checkout lasts, for an ops notice (the pay deadline's sweeper).
 --   * private.admin_release_ticket_holds: an admin releases an event's holds,
 --     stops new ones for a while, or lets them start again, logged in the
 --     event's moderation log as 'holds_released' (a new moderation_action
@@ -123,8 +124,8 @@
 -- lock per event and client key, holds only), ticket types in id order, seats
 -- in id order. The release trigger deletes hold rows (by order) and takes no
 -- ticket type lock: a release only frees room, so a reader that misses it is
--- conservative. private.extend_order_hold keeps to the same order (recording
--- a session already holds the order, then the event, as fulfilment does). The
+-- conservative. private.extend_order_hold keeps to the same order (the
+-- order, then the event, as fulfilment does). The
 -- admin's release takes the event against new orders, then hold rows.
 --
 -- Indexes: ticket_holds_pkey (order_id, ticket_type_id) serves the trigger's
@@ -137,7 +138,8 @@
 -- the per-client limits; ticket_hold_log_pkey (order_id, ticket_type_id) the
 -- deletes by order. The purge's deletes and the watch (every live hold,
 -- grouped) scan tables that stay small: no index of their own.
--- ticket_hold_watch and ticket_hold_stops are keyed by event.
+-- ticket_hold_watch is keyed by event and ticket type, ticket_hold_stops by
+-- event.
 --
 -- Access model as everywhere else: RLS on with no policies, nothing granted
 -- to anon or authenticated; every function pins its search_path, none is
@@ -299,9 +301,11 @@ create trigger orders_release_ticket_holds
 -- nothing. An order is held all or nothing.
 --
 -- p_limits (null: none): how much one client may hold, as the API sets it
--- (GA_HOLD_LIMITS): eventPeople and, per ticket type, the larger of typePeople
--- and typeShare of what's unsold, at once; and windowTimes as much of each
--- within `window`, counting what private.ticket_hold_log still has. Decided
+-- (GA_HOLD_LIMITS): eventPeople and, per ticket type, the largest of
+-- typePeople, one group (admits) and typeShare of what's unsold, at once; and
+-- windowTimes as much of each within `window` (of a ticket type, no more than
+-- windowTimes what's unsold), counting what private.ticket_hold_log still has.
+-- Decided
 -- under a lock per (event, client key), so one client's concurrent checkouts
 -- can't pass them together; without a key, on the order alone. Past a limit,
 -- or while private.ticket_hold_stops has the event, the order is unheld, never
@@ -386,7 +390,7 @@ begin
      for no key update;
 
   for v_row in
-    select u.tier, u.people, t.quantity_available - t.quantity_sold as unsold,
+    select u.tier, u.people, t.admits, t.quantity_available - t.quantity_sold as unsold,
            private.ticket_type_held(p_event_id, u.tier, p_order_id) as held
       from unnest(v_tiers, v_people) as u (tier, people)
       join public.ticket_types t on t.event_id = p_event_id and t.id = u.tier
@@ -403,7 +407,8 @@ begin
       return;
     end if;
     if v_hold and p_limits is not null then
-      v_type_cap := greatest(v_type_people, floor(v_row.unsold * v_type_share)::integer);
+      -- At least one group, so a group ticket can be held however few are left.
+      v_type_cap := greatest(v_type_people, v_row.admits, floor(v_row.unsold * v_type_share)::integer);
       -- Without a client key both are 0 (it matches nothing): the order alone counts.
       select coalesce(sum(h.people), 0)::integer into v_now_held
         from private.ticket_holds h
@@ -413,7 +418,9 @@ begin
         from private.ticket_hold_log l
        where l.event_id = p_event_id and l.client_key = p_client_key and l.held_at > now() - v_window
          and l.ticket_type_id = v_row.tier and l.order_id <> p_order_id;
-      v_hold := v_now_held + v_row.people <= v_type_cap and v_lately + v_row.people <= v_type_cap * v_times;
+      -- What's unsold is at least v_row.people here (checked above), so any order within the cap can be held once.
+      v_hold := v_now_held + v_row.people <= v_type_cap
+            and v_lately + v_row.people <= least(v_type_cap, v_row.unsold) * v_times;
     end if;
   end loop;
 
@@ -453,8 +460,8 @@ end;
 $$;
 
 -- Makes a pending order's hold last until p_until (never shorter than it is).
--- Two callers:
---   * p_paid false: the order's Stripe session or payment intent has just been
+-- Its callers:
+--   * neither p_paid nor p_processing: the order's Stripe session or payment intent has just been
 --     recorded (orders_extend_ticket_holds, below, which holds the order's
 --     lock). An order holding nothing stays that way.
 --   * p_paid true: Stripe has the order's payment but its webhook hasn't
@@ -462,15 +469,23 @@ $$;
 --     which sets the upper limit). Its general admission lines are held even
 --     if they weren't, no longer counted against its client, and its own
 --     seats' holds last as long.
+--   * p_processing true (and not p_paid; the same caller): the app's payment
+--     is still going through, and can still fail. What the order holds lasts
+--     as long, its own seats too, and still counts against its client; an
+--     order holding no general admission tickets stays that way.
 -- A hold that has lapsed is made again if there's still room, under the ticket
 -- types' locks as any new one. Without room (someone else holds the tickets
 -- now, or the stock was cut) only what the order still holds is extended:
 -- clock_timestamp, read under those locks, so a hold another order has already
 -- counted as lapsed is never brought back. The hold goes when the order leaves
--- pending, as ever. Returns whether the order holds its general admission
--- lines now (or has none); false for an order that isn't pending, or a p_until
--- in the past.
-create function private.extend_order_hold(p_order_id text, p_until timestamptz, p_paid boolean) returns boolean
+-- pending, as ever. The event is locked (share) before the ticket types, as
+-- everywhere: an edit of its tickets, which takes the event first and then
+-- its ticket types in no fixed order, waits or is waited for. Returns whether
+-- the order holds its general admission lines now (with p_paid, or has none);
+-- false for an order that isn't pending, or a p_until in the past.
+create function private.extend_order_hold(
+  p_order_id text, p_until timestamptz, p_paid boolean, p_processing boolean default false
+) returns boolean
 language plpgsql
 set search_path = ''
 as $$
@@ -483,42 +498,44 @@ declare
   v_until timestamptz;
   v_result text;
 begin
-  if p_order_id is null or p_until is null or p_paid is null then
-    raise exception 'order, end and paid are required' using errcode = '22023';
+  if p_order_id is null or p_until is null or p_paid is null or p_processing is null then
+    raise exception 'order, end, paid and processing are required' using errcode = '22023';
   end if;
   -- event_id and seat_ids never change: read before the lock order starts.
   select o.event_id, o.seat_ids is not null into v_event_id, v_seated from public.orders o where o.id = p_order_id;
   if not found then
     return false;
   end if;
-  if p_paid and v_seated then
+  -- Its seats are kept too.
+  v_seated := v_seated and (p_paid or p_processing);
+  if v_seated then
     perform private.lock_event_seats(v_event_id);
   end if;
   select o.status, o.line_items into v_order from public.orders o where o.id = p_order_id for update;
   if v_order.status is distinct from 'pending' or p_until <= now() then
     return false;
   end if;
+  perform 1 from public.events e where e.id = v_event_id for share;
 
   select count(*)::integer, min(h.client_key), greatest(p_until, max(h.expires_at)) into v_rows, v_key, v_until
     from private.ticket_holds h where h.order_id = p_order_id;
-  if v_rows = 0 and not p_paid then
-    return false;
-  end if;
   if p_paid then
     v_key := null;
     delete from private.ticket_hold_log l where l.order_id = p_order_id;
   end if;
 
-  select h.result into v_result
-    from private.hold_order_tickets(p_order_id, v_event_id, v_order.line_items, v_until - now(), v_key) h;
-  if v_result <> 'held' then
-    update private.ticket_holds h
-       set expires_at = v_until, extends_to = null, client_key = v_key
-     where h.order_id = p_order_id and h.expires_at > clock_timestamp();
-    get diagnostics v_rows = row_count;
+  if p_paid or v_rows > 0 then
+    select h.result into v_result
+      from private.hold_order_tickets(p_order_id, v_event_id, v_order.line_items, v_until - now(), v_key) h;
+    if v_result <> 'held' then
+      update private.ticket_holds h
+         set expires_at = v_until, extends_to = null, client_key = v_key
+       where h.order_id = p_order_id and h.expires_at > clock_timestamp();
+      get diagnostics v_rows = row_count;
+    end if;
   end if;
 
-  if p_paid and v_seated then
+  if v_seated then
     perform 1 from public.event_seats s
      where s.event_id = v_event_id and s.hold_order_id = p_order_id
      order by s.id
@@ -526,7 +543,7 @@ begin
     update public.event_seats s set hold_expires_at = greatest(s.hold_expires_at, p_until)
      where s.event_id = v_event_id and s.hold_order_id = p_order_id;
   end if;
-  return v_result = 'held' or v_rows > 0;
+  return v_rows > 0 or v_result is not distinct from 'held';
 end;
 $$;
 
@@ -1124,32 +1141,40 @@ $$;
 -- The ops notice, and the admin's release
 -- ---------------------------------------------------------------------------
 
--- When an event's holds were found high, lately (private.watch_ticket_holds).
+-- When a ticket type's holds were found high, lately (private.watch_ticket_holds).
 -- Ops state only: no buyer data.
 create table private.ticket_hold_watch (
-  event_id uuid primary key references public.events (id) on delete cascade,
-  high_at timestamptz[] not null
+  event_id uuid not null references public.events (id) on delete cascade,
+  ticket_type_id text not null,
+  high_at timestamptz[] not null,
+  primary key (event_id, ticket_type_id)
 );
 
 alter table private.ticket_hold_watch enable row level security;
 revoke all on private.ticket_hold_watch from public, anon, authenticated;
 
--- Run by the pay deadline's sweep. An event is high while one of its ticket
--- types has at least p_min_people, and more than p_share of what's unsold, in
--- live holds. Each run notes the events that are, forgets notes older than
--- p_within, and returns those high now and at least p_readings times within
--- it (they needn't be in a row), with the most-held ticket type: held people,
--- unsold, and how many distinct client keys hold it (null counted as one).
--- The app raises the notice, and limits how often. Counts only: no order,
--- email or client key.
-create function private.watch_ticket_holds(p_share numeric, p_min_people integer, p_readings integer, p_within interval)
+-- Run by the pay deadline's sweep. A ticket type is high while at least
+-- p_min_people, and more than p_share of what's unsold, are in live holds; or,
+-- however few are left, while every one is. Each run notes those that are,
+-- forgets notes older than p_within, and returns the events with one high now
+-- and often enough within it (they needn't be in a row): p_readings times, or
+-- p_all_readings for the last few, all held but fewer than p_min_people (any
+-- one checkout for the last ticket does that for as long as it lasts, so the
+-- app asks for more readings than one checkout can give). Each event once,
+-- with the most-held such ticket type: held people, unsold, and how many
+-- distinct client keys hold it (null counted as one). The app raises the
+-- notice, and limits how often. Counts only: no order, email or client key.
+create function private.watch_ticket_holds(
+  p_share numeric, p_min_people integer, p_readings integer, p_all_readings integer, p_within interval
+)
 returns table (event_id uuid, ticket_type_id text, held integer, unsold integer, clients integer, readings integer)
 language plpgsql
 set search_path = ''
 as $$
 #variable_conflict use_column
 begin
-  if p_share is null or p_share <= 0 or p_min_people is null or p_readings is null or p_within is null then
+  if p_share is null or p_share <= 0 or p_min_people is null or p_readings is null or p_all_readings is null
+     or p_within is null then
     raise exception 'a positive share, people, readings and an interval are required' using errcode = '22023';
   end if;
 
@@ -1158,8 +1183,8 @@ begin
 
   return query
   with high as (
-    -- Each high event once, with its most-held ticket type (the largest share).
-    select distinct on (x.event_id) x.event_id, x.ticket_type_id, x.held, x.unsold, x.clients
+    select x.event_id, x.ticket_type_id, x.held, x.unsold, x.clients,
+           case when x.held >= p_min_people and x.held > x.unsold * p_share then p_readings else p_all_readings end as needed
       from (select h.event_id, h.ticket_type_id, sum(h.people)::integer as held,
                    (t.quantity_available - t.quantity_sold)::integer as unsold,
                    count(distinct coalesce(h.client_key, ''))::integer as clients
@@ -1167,20 +1192,19 @@ begin
               join public.ticket_types t on t.event_id = h.event_id and t.id = h.ticket_type_id
              where h.expires_at > now()
              group by h.event_id, h.ticket_type_id, t.quantity_available, t.quantity_sold) x
-     where x.held >= p_min_people and x.held > x.unsold * p_share
-     order by x.event_id, x.held::numeric / greatest(x.unsold, 1) desc, x.ticket_type_id
+     where (x.held >= p_min_people and x.held > x.unsold * p_share) or x.held >= x.unsold
   ), noted as (
-    insert into private.ticket_hold_watch as w (event_id, high_at)
-    select h.event_id, array[now()] from high h order by h.event_id
+    insert into private.ticket_hold_watch as w (event_id, ticket_type_id, high_at)
+    select h.event_id, h.ticket_type_id, array[now()] from high h order by h.event_id, h.ticket_type_id
     on conflict on constraint ticket_hold_watch_pkey do update
       set high_at = array(select x.at from unnest(w.high_at) x (at) where x.at > now() - p_within order by x.at) || now()
-    returning w.event_id, cardinality(w.high_at) as readings
+    returning w.event_id, w.ticket_type_id, cardinality(w.high_at) as readings
   )
-  select h.event_id, h.ticket_type_id, h.held, h.unsold, h.clients, n.readings
+  select distinct on (h.event_id) h.event_id, h.ticket_type_id, h.held, h.unsold, h.clients, n.readings
     from noted n
-    join high h on h.event_id = n.event_id
-   where n.readings >= p_readings
-   order by h.event_id;
+    join high h on h.event_id = n.event_id and h.ticket_type_id = n.ticket_type_id
+   where n.readings >= h.needed
+   order by h.event_id, h.held::numeric / greatest(h.unsold, 1) desc, h.ticket_type_id;
 end;
 $$;
 
@@ -1363,7 +1387,7 @@ revoke all on function private.ticket_type_held(uuid, text, text) from public, a
 revoke all on function private.orders_release_ticket_holds() from public, anon, authenticated;
 revoke all on function private.hold_order_tickets(text, uuid, jsonb, interval, text, jsonb, interval)
   from public, anon, authenticated;
-revoke all on function private.extend_order_hold(text, timestamptz, boolean) from public, anon, authenticated;
+revoke all on function private.extend_order_hold(text, timestamptz, boolean, boolean) from public, anon, authenticated;
 revoke all on function private.orders_extend_ticket_holds() from public, anon, authenticated;
 revoke all on function private.ticket_type_locks(uuid) from public, anon, authenticated;
 revoke all on function private.create_ga_order(text, uuid, uuid, text, jsonb, integer, integer, integer, integer, text, text,
@@ -1374,7 +1398,7 @@ revoke all on function private.hold_seats(text, uuid, uuid, text, jsonb, integer
 revoke all on function private.fulfil_order_detailed(text, text, text, jsonb) from public, anon, authenticated;
 revoke all on function private.confirm_free_order(text, jsonb, integer) from public, anon, authenticated;
 revoke all on function private.purge_operational_data() from public, anon, authenticated;
-revoke all on function private.watch_ticket_holds(numeric, integer, integer, interval) from public, anon, authenticated;
+revoke all on function private.watch_ticket_holds(numeric, integer, integer, integer, interval) from public, anon, authenticated;
 revoke all on function private.admin_release_ticket_holds(uuid, uuid, text, boolean, interval) from public, anon, authenticated;
 
 commit;

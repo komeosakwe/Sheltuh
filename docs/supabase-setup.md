@@ -1594,6 +1594,10 @@ behaviours aren't covered by the automated tests):
      Klarna, Zip, PayPal and other buy-now-pay-later or redirect methods
      (not without repricing). Redirect-based ones
      would send the buyer away and back to `/checkout/success`.
+     Also **off**: BECS Direct Debit and PayTo, and any other method that
+     takes hours or days to clear. A checkout has 15 minutes to be paid, and
+     its tickets are held only a few minutes longer: a payment that clears
+     after that is refunded if they've gone.
    - Settings → Adaptive Pricing: **off**. The code pins it off on every
      session anyway (`adaptive_pricing: { enabled: false }`), so buyers pay
      exactly the A$ total the site shows; keep the Dashboard matching.

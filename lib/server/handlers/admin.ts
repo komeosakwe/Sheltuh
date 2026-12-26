@@ -755,8 +755,8 @@ export const adminUnpublishEvent: Handler<{ eventId: string }> = async (req, { e
 
 /** The API's limit for the note on a release of an event's ticket holds (logged, never shown to the organiser). */
 export const MAX_RELEASE_HOLDS_REASON_LENGTH = 500;
-/** How long new holds are stopped when the request doesn't say, and the most it can say. */
-export const STOP_HOLDS_MINUTES = { default: 60, max: 24 * 60 } as const;
+/** The longest new holds can be stopped for. */
+export const MAX_STOP_HOLDS_MINUTES = 24 * 60;
 
 type TicketHoldsRow = { orders: number | null; people: number | null; stopped_until: string | Date | null };
 
@@ -798,15 +798,16 @@ export const adminGetTicketHolds: Handler<{ eventId: string }> = async (req, { e
 };
 
 /**
- * POST /api/admin/events/[eventId]/release-holds — body {reason?, release?,
- * stopMinutes?} (docs/architecture.md, "General admission holds"). In one
+ * POST /api/admin/events/[eventId]/release-holds — body {reason?, release,
+ * stopMinutes} (docs/architecture.md, "General admission holds"). In one
  * step (private.admin_release_ticket_holds):
- * - `release` (default true): every general admission hold of the event ends.
+ * - `release` (required, so an empty or cut-off request changes nothing):
+ *   true: every general admission hold of the event ends.
  *   The orders stay pending and go to whoever pays first: nothing is
  *   cancelled, failed or refunded, and a buyer mid-payment still gets the
  *   tickets if they're there. False keeps them.
- * - `stopMinutes` (default STOP_HOLDS_MINUTES.default, at most `max`): for that
- *   long, new checkouts hold nothing. 0 lets them hold again.
+ * - `stopMinutes` (required, at most MAX_STOP_HOLDS_MINUTES): for that long,
+ *   new checkouts hold nothing. 0 lets them hold again.
  * `reason`: 1–500 characters, cleaned like a message. Logged in the event's
  * moderation log as `holds_released`, which isn't in its `moderationLog`. 200
  * `{orders, people, stoppedUntil}` (the live holds released); 400
@@ -825,11 +826,10 @@ export const adminReleaseTicketHolds: Handler<{ eventId: string }> = async (req,
       maxLength: MAX_RELEASE_HOLDS_REASON_LENGTH,
     });
   }
-  const release = body.release ?? true;
+  const { release, stopMinutes } = body;
   if (typeof release !== "boolean") errors.release = "Say whether to release the tickets held now.";
-  const stopMinutes = body.stopMinutes ?? STOP_HOLDS_MINUTES.default;
-  if (typeof stopMinutes !== "number" || !Number.isInteger(stopMinutes) || stopMinutes < 0 || stopMinutes > STOP_HOLDS_MINUTES.max) {
-    errors.stopMinutes = `Choose 0 to ${STOP_HOLDS_MINUTES.max} minutes.`;
+  if (typeof stopMinutes !== "number" || !Number.isInteger(stopMinutes) || stopMinutes < 0 || stopMinutes > MAX_STOP_HOLDS_MINUTES) {
+    errors.stopMinutes = `Choose 0 to ${MAX_STOP_HOLDS_MINUTES} minutes.`;
   }
   if (Object.keys(errors).length > 0) fail(errors);
   type Released = TicketHoldsRow & { result: "done" | "not_found" };

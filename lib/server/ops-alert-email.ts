@@ -377,17 +377,22 @@ export interface OpsNotice {
   /** What to do, a line each. */
   todo: string[];
   stripeEventId?: string;
+  /** What it's about, when it isn't payments: the banner's words, the status line's and where in Admin to look. */
+  area?: { banner: string; status: string; path: string };
+  /** The one button, when it isn't Stripe: its label, and a path on this site. */
+  button?: { label: string; path: `/${string}` };
   raisedAt: Date;
 }
 
 export function buildOpsNoticeEmail(to: string, notice: OpsNotice, siteUrl: string): EmailMessage {
   const eventId = stripeEventId(notice.stripeEventId);
+  const { area = { banner: "Payments", status: "Payments · Needs a look", path: "Admin → Payouts" }, button } = notice;
   const { text, html } = renderOpsEmail({
     title: notice.title,
     preheader: notice.lead,
-    banner: { text: "Ops alert · Payments", tone: "orange" },
+    banner: { text: `Ops alert · ${area.banner}`, tone: "orange" },
     dot: "orange",
-    status: "Payments · Needs a look",
+    status: area.status,
     heading: `${notice.title}.`,
     lead: notice.lead,
     rows: [
@@ -396,8 +401,12 @@ export function buildOpsNoticeEmail(to: string, notice: OpsNotice, siteUrl: stri
       { label: "Raised", value: emailWeekdayTime(notice.raisedAt), mono: true },
     ],
     box: { title: "What to do", lines: notice.todo },
-    buttons: [{ label: "Open in Stripe", href: stripeLink(eventId), kind: "primary" }],
-    path: "Admin → Payouts",
+    buttons: [
+      button
+        ? { label: button.label, href: `${siteUrl}${button.path}`, kind: "primary" }
+        : { label: "Open in Stripe", href: stripeLink(eventId), kind: "primary" },
+    ],
+    path: area.path,
     siteUrl,
   });
   return { to, subject: subjectLine(`Sheltüh ops alert: ${notice.title}`), text, html, inlineImages: [ticketWordmarkImage()] };
