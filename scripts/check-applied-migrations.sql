@@ -427,6 +427,7 @@ select version, file, coalesce(applied, false) as applied
       to_regclass('private.sales_hash_key') is not null
       and exists (select 1 from col where attrelid = to_regclass('private.sales_found') and attname = 'stopped')
       and to_regclass('private.sales_found_mailbox_idx') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_mailboxes') and attname = 'sorting_failed_since')
       and exists (select 1 from fn where proname = 'sales_address_hash')
       and exists (select 1 from fn where proname = 'delete_sales_person'))
   ) as m(version, file, applied)

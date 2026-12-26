@@ -10,7 +10,7 @@ import { actionErrorText } from "../action-error";
 import { adminButtonClass, AdminChip, AdminChips, adminInputClass, T } from "../admin-ui";
 import SalesField, { fieldProps } from "./SalesField";
 
-type OnAdded = (people: SalesPerson[], skipped: number) => void;
+type OnAdded = (people: SalesPerson[], skipped: number, stopped: number) => void;
 
 /** Adds one person or a pasted list: a line each, checked as it's typed. */
 export default function SalesAddSheet({
@@ -49,7 +49,7 @@ function AddForm({ startTrack, onAdded }: { startTrack: SalesTrack; onAdded: OnA
     setError(null);
     try {
       const added = await addSalesPeople(people.map((p) => ({ ...p, track })), getAccessToken);
-      onAdded(added.people, added.skipped);
+      onAdded(added.people, added.skipped, added.stopped);
     } catch (err) {
       setError(actionErrorText(err, "Couldn’t add them. Try again."));
       setBusy(false);

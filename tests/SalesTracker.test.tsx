@@ -170,7 +170,7 @@ describe("writing to someone", () => {
 
 describe("adding, changing and deleting", () => {
   it("adds pasted people to the chosen column and says who was skipped", async () => {
-    api.addSalesPeople.mockResolvedValue({ people: [person("Fund One", { track: "funding" })], skipped: 1 });
+    api.addSalesPeople.mockResolvedValue({ people: [person("Fund One", { track: "funding" })], skipped: 1, stopped: 2 });
     await show();
     await press(within(column("Funding")).getByRole("button", { name: "Add people to funding" }));
     expect(screen.getByRole("button", { name: "Funding" })).toHaveAttribute("aria-pressed", "true");
@@ -180,7 +180,7 @@ describe("adding, changing and deleting", () => {
       { org: "Fund One", name: "Sam", email: "a@fund.test", link: "", track: "funding" },
       { org: "Coffee Co", name: "", email: "coffeeco@example.test", link: "", track: "funding" },
     ]);
-    expect(await screen.findByText("1 added. 1 skipped: already in the tracker.")).toBeInTheDocument();
+    expect(await screen.findByText("1 added. 1 skipped: already in the tracker. 2 skipped: they asked us to stop.")).toBeInTheDocument();
     expect(within(column("Funding")).getByRole("button", { name: "Write email: Fund One" })).toBeInTheDocument();
   });
 

@@ -1909,8 +1909,9 @@ from an email.
 
 Optional (docs/architecture.md, "Sales tracker: Gmail"). Run
 `20261229000300_sales_mail.sql` and `20261229000400_sales_mail_privacy.sql`
-before the code that needs them is deployed, link or no link: deleting and
-adding people in the tracker uses the second.
+before the code that needs them is deployed. Without the second the tracker
+still works, but the link stays off and someone who asked us to stop can't be
+deleted.
 
 1. Google Cloud, signed in to the team's Google Workspace: a project of its
    own, with the **Gmail API** enabled.
@@ -1923,11 +1924,12 @@ adding people in the tracker uses the second.
    `SALES_GOOGLE_CLIENT_SECRET`, `SALES_MAIL_KEY` (`openssl rand -base64 32`)
    and `SALES_CLAUDE_API_KEY` (Claude Console, with a monthly spend limit).
    Redeploy.
-5. `/admin/sales` → Connect Gmail. Use a mailbox that people write from: the
-   site's own (`SMTP_USER`, `EMAIL_FROM`, support) are refused. If one of those
-   is only an alias of a person's mailbox, that mailbox can be linked and the
-   alias's mail is left alone. Don't link the one Supabase sends sign-in
-   emails from.
+5. `/admin/sales` → Connect Gmail. Use the mailbox sales emails are
+   written from and answered to. The site's own addresses (`EMAIL_FROM` and
+   support) are refused. A person's mailbox that has them as aliases is fine,
+   also when it's the one in `SMTP_USER`: tickets and support mail in it are
+   left alone. Supabase's sign-in emails should come from one of those
+   addresses too, so that they are as well.
 
 To switch it off, press Disconnect for every mailbox first, then remove the
 settings: without them the site can't take back Google's permission, and

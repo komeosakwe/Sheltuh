@@ -7,12 +7,14 @@
 --   * private.sales_found gains the mailbox an offer was found in, so that it
 --     goes when the mailbox is disconnected, and `stopped`: someone who asked
 --     for no more emails and was then deleted. Only the hash is kept.
+--   * private.sales_mailboxes gains when Claude stopped being able to sort its
+--     emails, which isn't the same as Gmail not being read (`problem`).
 --   * private.delete_sales_person: the person, and any offer of them, in one go.
 --
 -- Access model as everywhere: RLS on, no policies, no grants to anon or
 -- authenticated. Additive: the live code uses none of it. Existing rows keep
--- their values (mailbox_id null, stopped false). Reversible: drop the two
--- functions, the table and the two columns; stopped addresses are then
+-- their values (mailbox_id and sorting_failed_since null, stopped false).
+-- Reversible: drop the two functions, the table and the three columns; stopped addresses are then
 -- forgotten.
 
 set local lock_timeout = '5s';
@@ -32,6 +34,9 @@ alter table private.sales_found
   add column mailbox_id uuid references private.sales_mailboxes (id) on delete set null,
   add column stopped boolean not null default false check (not stopped or state = 'done');
 create index sales_found_mailbox_idx on private.sales_found (mailbox_id) where mailbox_id is not null;
+
+-- Null while Claude's part works.
+alter table private.sales_mailboxes add column sorting_failed_since timestamptz;
 
 create function private.sales_address_hash(p_email text) returns text
 language sql stable

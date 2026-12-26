@@ -3,6 +3,7 @@ import { isPlainEmailAddress } from "./email-address";
 import { reportOpsNotice } from "./monitoring";
 import { SalesClaudeError, type FoundSale, type ReplyLabel, type SalesClaude } from "./sales-claude";
 import { SalesMailError, type Mailbox, type MailSummary } from "./sales-mail";
+import { salesPrivacyMissing } from "./sales-privacy";
 
 /**
  * Reading the linked mailboxes into the sales tracker (docs/architecture.md,
@@ -29,6 +30,12 @@ const RETRY_AFTER_MS = 500;
 const BOUNCES_FROM = ["mailer-daemon@googlemail.com", "mailer-daemon@google.com"];
 /** Gmail can be a little late listing an email. */
 const OVERLAP_MS = 60 * 60_000;
+/** The most Claude is asked in a run, for one mailbox: halving batches that fail adds up. */
+const MAX_CLAUDE_CALLS = 60;
+/** Sent emails in one question to Claude. */
+const BATCH = 20;
+/** Asked to tell Claude being down from emails it can't handle: there's nothing in it that could be at fault. */
+const TEST_MAIL = { subject: "Hello", snippet: "Hello, just checking this works." };
 /** For a reply that's the problem itself. Claude or Gmail being down doesn't count. */
 const MAX_SORT_TRIES = 3;
 
@@ -39,6 +46,9 @@ const MAX_SORT_TRIES = 3;
  */
 export const STALE_MAILBOX = `(problem is distinct from 'reconnect' and (checked_at is not null or problem is not null)
   and coalesce(checked_at, connected_at) < now() - interval '1 hour')`;
+
+/** SQL: Claude hasn't been able to sort a mailbox's emails for over an hour. */
+export const SORTING_DOWN = `(problem is distinct from 'reconnect' and sorting_failed_since < now() - interval '1 hour')`;
 
 /** How a sorted reply starts in the history. */
 const LABEL_WORDS: Record<ReplyLabel, string> = {
@@ -97,11 +107,29 @@ async function twice<T>(read: () => Promise<T>): Promise<T> {
 const reasonOf = (err: unknown) =>
   err instanceof SalesMailError || err instanceof SalesClaudeError ? err.reason : err instanceof Error ? err.name : "unknown error";
 
-/** Runs over every linked mailbox, the one that has waited longest first. Does nothing while the link is off. */
+interface Box {
+  id: string;
+  email: string;
+  token: string;
+  checked_at: Date | null;
+  searched_at: Date | null;
+  sorting_failed_since: Date | null;
+}
+
+/** Runs over every linked mailbox, the one that has waited longest first. Does nothing while the link is off, or its migration isn't applied. */
 export async function runSalesMail(deps: Deps): Promise<SalesMailRun> {
   const run: SalesMailRun = { mailboxes: 0, logged: 0, sorted: 0, found: 0, failed: 0 };
+  try {
+    await readMailboxes(deps, run);
+  } catch (err) {
+    if (!(await salesPrivacyMissing(deps.db, err))) throw err;
+  }
+  return run;
+}
+
+async function readMailboxes(deps: Deps, run: SalesMailRun): Promise<void> {
   const mail = deps.salesMail();
-  if (!mail) return run;
+  if (!mail) return;
   const stopAt = Date.now() + SALES_MAIL_RUN.budgetMs;
   // leased_until is when each was last let go: checked_at would keep one that never finishes at the front.
   const boxes = await deps.db.query<{ id: string }>(
@@ -109,29 +137,30 @@ export async function runSalesMail(deps: Deps): Promise<SalesMailRun> {
   );
   for (const { id } of boxes) {
     if (Date.now() >= stopAt) break;
-    const [box] = await deps.db.query<{ id: string; email: string; token: string; checked_at: Date | null; searched_at: Date | null }>(
+    const [box] = await deps.db.query<Box>(
       `update private.sales_mailboxes set leased_until = now() + interval '3 minutes'
         where id = $1 and (leased_until is null or leased_until <= now())
-       returning id, email, refresh_token_encrypted as token, checked_at, searched_at`,
+       returning id, email, refresh_token_encrypted as token, checked_at, searched_at, sorting_failed_since`,
       [id],
     );
     if (!box) continue;
     run.mailboxes += 1;
     let problem: "reconnect" | "failed" | null = null;
     let finished = false;
+    let sorting: "ok" | "down" | null = null;
     const startedAt = new Date();
     try {
       // The site's own emails would be read as sales. Linking it again says why it can't be.
       if (deps.siteAddresses().includes(box.email)) throw new SalesMailError("site_mailbox", true);
       const mailbox = await mail.open(box.email, box.token);
       const reader = new MailboxReader(deps, mailbox, box, stopAt, startedAt, run);
-      finished = (await reader.logPeople()) && (await reader.logBounces());
+      const everyone = await reader.logPeople();
+      finished = (await reader.logBounces()) && everyone;
       await reader.sortReplies();
       await reader.findSales();
-      if (reader.claudeDown) {
-        problem = "failed";
-        run.failed += 1;
-      }
+      sorting = reader.sorting;
+      // The emails were read, so the mailbox isn't the problem.
+      if (sorting === "down") run.failed += 1;
     } catch (err) {
       problem = err instanceof SalesMailError && err.revoked ? "reconnect" : "failed";
       run.failed += 1;
@@ -141,14 +170,14 @@ export async function runSalesMail(deps: Deps): Promise<SalesMailRun> {
     // Checked only once everything up to now was read: what's left is then read from the same place.
     // The token is compared: a mailbox linked again meanwhile isn't marked broken.
     const [ours] = await deps.db.query<{ id: string }>(
-      `update private.sales_mailboxes set leased_until = now(), problem = $2, checked_at = coalesce($3::timestamptz, checked_at)
+      `update private.sales_mailboxes set leased_until = now(), problem = $2, checked_at = coalesce($3::timestamptz, checked_at),
+              sorting_failed_since = case $5::text when 'ok' then null when 'down' then coalesce(sorting_failed_since, now()) else sorting_failed_since end
         where id = $1 and refresh_token_encrypted = $4 returning id`,
-      [box.id, problem, finished && problem === null ? startedAt.toISOString() : null, box.token],
+      [box.id, problem, finished && problem === null ? startedAt.toISOString() : null, box.token, sorting],
     );
     // Once: it isn't read again until it's linked again.
     if (ours && problem === "reconnect") await reportOpsNotice("sales-mailbox-reconnect", "A sales mailbox has to be connected again", deps.defer);
   }
-  return run;
 }
 
 interface Person {
@@ -159,8 +188,9 @@ interface Person {
 
 class MailboxReader {
   /** Claude couldn't be asked: it isn't again this run, and nothing counts against an email. */
-  claudeDown = false;
+  private claudeDown = false;
   private claudeAnswered = false;
+  private claudeCalls = 0;
   /** Read this run: one email can be to several people. */
   private readonly summaries = new Map<string, MailSummary | null>();
   /** When this mailbox first wrote to an address, as far as is known, and the addresses Gmail was asked about. */
@@ -171,7 +201,7 @@ class MailboxReader {
   constructor(
     private readonly deps: Deps,
     private readonly mailbox: Mailbox,
-    private readonly box: { id: string; email: string; checked_at: Date | null; searched_at: Date | null },
+    private readonly box: Box,
     private readonly stopAt: number,
     private readonly startedAt: Date,
     private readonly run: SalesMailRun,
@@ -181,6 +211,12 @@ class MailboxReader {
 
   private get outOfTime() {
     return Date.now() >= this.stopAt;
+  }
+
+  /** How Claude's part went; null when time ran out before it was asked anything. */
+  get sorting(): "ok" | "down" | null {
+    if (this.claudeDown) return "down";
+    return this.claudeAnswered || !this.outOfTime ? "ok" : null;
   }
 
   /** The emails with these ids, oldest first. Null when time ran out: nothing may count as read. */
@@ -293,14 +329,17 @@ class MailboxReader {
   /** Emails to and from people in the tracker. False when some are left to read. */
   async logPeople(): Promise<boolean> {
     const own = `%@${ownDomain(this.deps.siteUrl())}`;
-    const people = await this.deps.db.query<Person>(
+    const found = await this.deps.db.query<Person>(
       `select p.id, p.email, case when c.email = p.email then c.checked_at end as since
          from private.sales_people p
          left join private.sales_mail_checks c on c.person_id = p.id and c.mailbox_id = $1
         where p.email <> '' and p.email not like $2
         order by since nulls first limit $3`,
-      [this.box.id, own, SALES_MAIL_RUN.people],
+      [this.box.id, own, SALES_MAIL_RUN.people + 1],
     );
+    const people = found.slice(0, SALES_MAIL_RUN.people);
+    // The rest take their turn next run. Only someone never read yet means there's more to do.
+    const everyone = found.length === people.length || found[people.length].since !== null;
     // Someone new is read on their own, a year back; the others together, since the last time.
     const groups: Person[][] = [];
     for (const person of people) {
@@ -324,7 +363,7 @@ class MailboxReader {
       );
       if (!whole) return false;
     }
-    return true;
+    return everyone;
   }
 
   /** False when time ran out. */
@@ -381,6 +420,19 @@ class MailboxReader {
     this.claudeDown = true;
   }
 
+  /** Whether Claude is answering at all right now. Asked only after it failed on an email: if it isn't, that wasn't the email's doing. */
+  private async claudeWorks(claude: SalesClaude): Promise<boolean> {
+    this.claudeCalls += 1;
+    try {
+      await claude.findSales([TEST_MAIL]);
+      this.claudeAnswered = true;
+      return true;
+    } catch (err) {
+      this.stopClaude(err);
+      return false;
+    }
+  }
+
   async sortReplies() {
     const claude = this.deps.salesClaude();
     if (!claude) return;
@@ -392,7 +444,7 @@ class MailboxReader {
         order by l.created_at desc limit $2`,
       [this.box.id, SALES_MAIL_RUN.replies],
     );
-    const refused: { id: string; err: unknown }[] = [];
+    const unsure: { id: string; err: unknown }[] = [];
     const giveTryBack = (id: string) => this.deps.db.query(`update private.sales_log set sort_tries = greatest(sort_tries - 1, 0) where id = $1`, [id]);
     await eachOf(entries, 4, async (entry) => {
       if (this.outOfTime || this.claudeDown) return;
@@ -402,22 +454,23 @@ class MailboxReader {
       try {
         const text = await twice(() => this.mailbox.text(entry.gmail_id));
         if (text) {
+          this.claudeCalls += 1;
           answer = await claude.sortReply(text);
           this.claudeAnswered = true;
         }
       } catch (err) {
-        if (err instanceof SalesClaudeError && err.kind === "refused") {
-          refused.push({ id: entry.id, err });
-          return;
+        if (err instanceof SalesMailError) {
+          if (isAboutOneEmail(err)) {
+            console.error("Sales reply not sorted:", reasonOf(err));
+            return;
+          }
+          await giveTryBack(entry.id);
+          throw err;
         }
-        const down = err instanceof SalesClaudeError || (err instanceof SalesMailError && !isAboutOneEmail(err));
-        if (!down) {
-          console.error("Sales reply not sorted:", reasonOf(err));
-          return;
-        }
-        await giveTryBack(entry.id);
-        if (err instanceof SalesMailError) throw err;
-        this.stopClaude(err);
+        if (err instanceof SalesClaudeError && err.kind === "unavailable") {
+          await giveTryBack(entry.id);
+          this.stopClaude(err);
+        } else unsure.push({ id: entry.id, err });
         return;
       }
       const [row] = await this.deps.db.query<{ sorted: boolean }>(`select private.sort_sales_reply($1, $2, $3) as sorted`, [
@@ -427,14 +480,12 @@ class MailboxReader {
       ]);
       if (row?.sorted) this.run.sorted += 1;
     });
-    // A refused request is the reply's doing only if Claude takes others.
-    for (const { id, err } of refused) {
-      if (this.claudeAnswered) {
-        console.error("Sales reply not sorted:", reasonOf(err));
-        continue;
-      }
-      await giveTryBack(id);
-      this.stopClaude(err);
+    // The try counts only if Claude is answering: then it was the reply.
+    if (unsure.length === 0) return;
+    const counts = !this.claudeDown && (await this.claudeWorks(claude));
+    for (const { id, err } of unsure) {
+      if (counts) console.error("Sales reply not sorted:", reasonOf(err));
+      else await giveTryBack(id);
     }
   }
 
@@ -444,12 +495,14 @@ class MailboxReader {
     if (!claude || this.claudeDown) return;
     const since = this.box.searched_at ? Number(this.box.searched_at) - OVERLAP_MS : Date.now() - FIRST_LOOK_DAYS.sent * 86_400_000;
     let left: number = SALES_MAIL_RUN.found;
+    // One at a time after a run Claude failed in: a batch that takes it too long can't then use up every run.
+    const size = this.box.sorting_failed_since ? 1 : BATCH;
     await this.readSince("in:sent -in:chats", since, async (mails, upTo) => {
       const waiting = await this.newAddresses(mails);
       const batch = waiting.slice(0, left);
       left -= batch.length;
-      for (let i = 0; i < batch.length; i += 20) {
-        if (!(await this.askAndSave(claude, batch.slice(i, i + 20)))) return false;
+      for (let i = 0; i < batch.length; i += size) {
+        if (!(await this.askAndSave(claude, batch.slice(i, i + size)))) return false;
       }
       if (waiting.length > batch.length) return false;
       await this.deps.db.query(`update private.sales_mailboxes set searched_at = $2 where id = $1`, [this.box.id, upTo.toISOString()]);
@@ -480,46 +533,56 @@ class MailboxReader {
     return [...first];
   }
 
-  /** Has Claude look at these and keeps its answers. False when some weren't answered and are to be asked again another time. */
+  /** Has Claude look at these and keeps its answers. False when some are to be asked about again another time. */
   private async askAndSave(claude: SalesClaude, batch: readonly [string, MailSummary][]): Promise<boolean> {
     const answers: { address: string; mail: MailSummary; sale: FoundSale | null }[] = [];
-    const failed: { address: string; mail: MailSummary; err: unknown }[] = [];
+    const failed: { address: string; mail: MailSummary; sale: null }[] = [];
     let whole = true;
+    let lastError: unknown;
+    let tested = false;
     // A batch that fails is halved until the email behind it is on its own.
     const ask = async (part: readonly [string, MailSummary][], again: boolean): Promise<void> => {
-      if (this.outOfTime || this.claudeDown) {
+      if (this.outOfTime || this.claudeDown || this.claudeCalls >= MAX_CLAUDE_CALLS) {
         whole = false;
         return;
       }
+      this.claudeCalls += 1;
       try {
         const sales = await claude.findSales(part.map(([, mail]) => ({ subject: mail.subject, snippet: mail.snippet })));
         this.claudeAnswered = true;
         part.forEach(([address, mail], n) => answers.push({ address, mail, sale: sales[n] }));
+        return;
       } catch (err) {
-        if (err instanceof SalesClaudeError && err.kind === "unavailable") {
-          whole = false;
-          this.stopClaude(err);
-        } else if (part.length > 1) {
-          const half = Math.ceil(part.length / 2);
-          await ask(part.slice(0, half), false);
-          await ask(part.slice(half), false);
-        } else if (again) {
-          await ask(part, false);
-        } else {
-          failed.push({ address: part[0][0], mail: part[0][1], err });
-          // Two in a row with nothing answered: it isn't the emails.
-          if (failed.length > 1 && !this.claudeAnswered) this.stopClaude(err);
+        lastError = err;
+      }
+      const kind = lastError instanceof SalesClaudeError ? lastError.kind : null;
+      if (kind === "unavailable") {
+        whole = false;
+        this.stopClaude(lastError);
+      } else if (part.length > 1) {
+        // Before asking about each half, and each half of those: is it any use? A timeout has used enough time already.
+        if (!tested && kind !== "timeout") {
+          tested = true;
+          await this.claudeWorks(claude);
         }
+        const half = Math.ceil(part.length / 2);
+        await ask(part.slice(0, half), false);
+        await ask(part.slice(half), false);
+      } else if (again && kind !== "timeout") {
+        await ask(part, false);
+      } else {
+        failed.push({ address: part[0][0], mail: part[0][1], sale: null });
       }
     };
     await ask(batch, true);
-    if (failed.length > 0 && !this.claudeAnswered && (failed.length > 1 || failed[0].err instanceof SalesClaudeError)) {
-      this.stopClaude(failed[0].err);
-      return false;
-    }
-    if (failed.length > 0) console.error(`Sent emails Claude couldn't sort: ${failed.length}`);
-    await this.saveFound([...answers, ...failed.map(({ address, mail }) => ({ address, mail, sale: null }))]);
-    return whole;
+    // Left out for good only if Claude is still answering after they failed: its credit can run out half way.
+    const giveUp = failed.length > 0 && !this.claudeDown && (await this.claudeWorks(claude));
+    if (giveUp) console.error(`Sent emails Claude couldn't sort: ${failed.length}`);
+    const done = giveUp ? [...answers, ...failed] : answers;
+    if (done.length > 0) await this.saveFound(done);
+    // Nothing came of a batch that failed: the next run asks in smaller ones.
+    else if (lastError) this.stopClaude(lastError);
+    return whole && done.length === batch.length;
   }
 
   /** Only a sale keeps its address; the rest are a hash, so they aren't looked at again. */
