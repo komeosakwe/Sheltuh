@@ -135,6 +135,42 @@ describe("a card", () => {
     expect((await log(later.id, "email")).body.person.activity.tries).toBe(2);
   });
 
+  it("a move Gmail made isn't contact once its email is removed; one made by hand is, also after that admin is gone", async () => {
+    const { id } = await addOne();
+    await gmail(id, "email");
+    expect((await record(id)).person).toMatchObject({ stage: "contacted", activity: { tries: 1, reached: "contacted" } });
+    const [entry] = (await record(id)).log;
+    await api.call(adminDeleteSalesLog, { token: admin.token, method: "DELETE", params: { entryId: entry.id } });
+    // Their stage stays, as for any entry removed.
+    const { person } = await record(id);
+    expect(person).toMatchObject({ stage: "contacted", activity: { tries: 0, contactedAt: null, lastTryAt: null } });
+    await update(id, { stage: "todo" });
+    expect((await record(id)).person.activity.reached).toBe("todo");
+
+    const sam = await signUpAdmin(api);
+    const other = await addOne({ email: "other@night.test" });
+    await update(other.id, { stage: "contacted" }, sam.token);
+    await api.db.query(`delete from auth.users where id = $1`, [sam.userId]);
+    expect((await record(other.id)).person.activity).toMatchObject({ tries: 1, reached: "contacted" });
+  });
+
+  it("the week starts on Monday at midnight in Melbourne", async () => {
+    const { id } = await addOne();
+    const [{ monday }] = await api.db.query<{ monday: Date }>(
+      `select date_trunc('week', now() at time zone 'Australia/Melbourne') at time zone 'Australia/Melbourne' as monday`,
+    );
+    const start = new Date(monday).getTime();
+    const local = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    expect(local.format(start)).toMatch(/Mon.*00:00/);
+    expect(start).toBeLessThanOrEqual(Date.now());
+    const entry = (kind: string, at: number) =>
+      api.db.query(`insert into private.sales_log (person_id, kind, created_by, created_at) values ($1, $2, $3, $4)`, [id, kind, admin.userId, new Date(at).toISOString()]);
+    for (const kind of ["email", "reply"]) await entry(kind, start - 1000);
+    expect((await crm()).emails).toEqual({ week: 0, replies: 0 });
+    for (const kind of ["email", "reply"]) await entry(kind, start);
+    expect((await crm()).emails).toEqual({ week: 1, replies: 1 });
+  });
+
   it("remembers the furthest column, but not one Gmail's reply took back", async () => {
     const { id } = await addOne();
     await update(id, { stage: "talking", step: "listed" });
@@ -149,6 +185,20 @@ describe("a card", () => {
     expect((await record(away.id)).person).toMatchObject({ stage: "talking", activity: { reached: "talking" } });
     await api.db.query(`select private.sort_sales_reply((select id from private.sales_log where person_id = $1 and kind = 'reply'), 'automatic', 'Away')`, [away.id]);
     expect((await record(away.id)).person).toMatchObject({ stage: "contacted", activity: { reached: "contacted", replied: false } });
+  });
+});
+
+describe("an owner who isn't an admin any more", () => {
+  it("stays the owner through other changes, isn't one to choose, and can't be chosen again", async () => {
+    const sam = await signUpAdmin(api);
+    const { id } = await addOne({}, sam.token);
+    await api.db.query(`update auth.users set raw_app_meta_data = '{}' where id = $1`, [sam.userId]);
+    expect((await crm()).admins.map((a) => a.id)).toEqual([admin.userId]);
+    const same = await update(id, { notes: "Rang", ownerId: sam.userId, was: { notes: "", ownerId: sam.userId } });
+    expect([same.status, same.body.ownerId, same.body.notes]).toEqual([200, sam.userId, "Rang"]);
+    expect((await update(id, { stage: "contacted" })).body.ownerId).toBe(sam.userId);
+    expect((await update(id, { ownerId: admin.userId })).body.ownerId).toBe(admin.userId);
+    expect((await update(id, { ownerId: sam.userId })).body.fieldErrors).toEqual({ ownerId: "Choose an admin." });
   });
 });
 
@@ -388,5 +438,31 @@ describe("a big tracker", () => {
     expect(res.body.people).toHaveLength(2000);
     expect(res.body.people[0].activity.tries).toBeGreaterThan(0);
     expect(bytes).toBeLessThan(4_000_000);
+  });
+
+  it("nor with the longest notes, which only a person's own answers have whole", { timeout: 60_000 }, async () => {
+    const notes = "They’re busy until March – café nights. ".repeat(125).slice(0, 4999) + "Z";
+    await api.db.query(
+      `insert into private.sales_people (name, org, email, link, track, email_source, notes, created_by)
+       select 'Robin Vale ' || i, 'Harbour Lane Records ' || i, 'person' || i || '@example.test', 'example.test/events/' || i, 'host', 'Their website’s contact page', $2, $1
+         from generate_series(1, 2000) i`,
+      [admin.userId, notes],
+    );
+    await api.db.query(`insert into private.sales_log (person_id, kind, note, created_by) select id, 'reply', left($2, 1000), $1 from private.sales_people`, [admin.userId, notes]);
+    const short = await addOne({ notes: "n".repeat(500) });
+    const { people } = await crm();
+    expect(Buffer.byteLength(JSON.stringify(people))).toBeLessThan(4_000_000);
+    expect(people[0]).toMatchObject({ notes: notes.slice(0, 500), notesCut: true, activity: { latest: { note: `${notes.slice(0, 300)}…` } } });
+    expect(people.at(-1)).toEqual(short);
+    expect(short).not.toHaveProperty("notesCut");
+    const { id } = people[0];
+    const whole = [(await record(id)).person, (await update(id, { phone: "0400 000 000" })).body, (await log(id, "call")).body.person];
+    for (const person of whole) {
+      expect(person.notes).toBe(notes);
+      expect(person).not.toHaveProperty("notesCut");
+    }
+    expect(whole[0].activity.latest.note).toBe(notes.slice(0, 1000));
+    // What was cut can't be saved over the rest.
+    expect((await update(id, { notes: "New", was: { notes: people[0].notes } })).status).toBe(409);
   });
 });
