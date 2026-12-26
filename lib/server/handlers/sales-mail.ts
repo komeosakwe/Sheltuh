@@ -141,7 +141,7 @@ export const adminAnswerSalesFound: Handler<{ foundId: string }> = async (req, {
   const admin = await requireAdmin(req, verifyAccessToken);
   const body = await readJson(req);
   const track = body.track === null ? null : SALES_TRACKS.find((value) => value === body.track);
-  if (track === undefined) fail({ track: "Choose hosts, sponsors or funding." });
+  if (track === undefined) fail({ track: "Choose hosts, venues, sponsors or funding." });
   if (!/^[0-9a-f]{64}$/.test(foundId)) throw new HttpError(404, "That one’s already done.");
   const [row] = await db.query<{ done: number }>(
     `with f as (

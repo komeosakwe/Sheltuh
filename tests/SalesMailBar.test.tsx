@@ -11,12 +11,12 @@ const api = vi.hoisted(() => ({ startSalesMailbox: vi.fn(), connectSalesMailbox:
 vi.mock("@/lib/api/sales", () => api);
 
 const TODAY = "2027-01-06"; // a Wednesday
-const entry = (kind: SalesLogEntry["kind"], day: string): SalesLogEntry => ({ id: `${kind}${day}`, personId: "p", kind, note: "", createdAt: `${day}T01:00:00Z` });
+const entry = (kind: SalesLogEntry["kind"], day: string): SalesLogEntry => ({ id: `${kind}${day}`, personId: "p", kind, note: "", createdAt: `${day}T01:00:00Z`, by: null });
 const LOG = [entry("email", "2027-01-03"), entry("email", "2027-01-04"), entry("email", TODAY), entry("reply", "2027-01-05"), entry("call", TODAY)];
 const BOX = { id: "b1", email: "sales@sheltuh.test", problem: null, checkedAt: "2027-01-06T01:00:00Z", stale: false };
 const FOUND = { id: "f1", email: "kim@brew.test", name: "Kim", org: "Brew Co", track: "sponsor" as const, summary: "Asked them to sponsor an event" };
 const boardWith = (mail?: Partial<SalesMailStatus>): SalesBoard => ({
-  people: [], log: LOG, targets: { host: 0, sponsor: 0, funding: 0 },
+  people: [], log: LOG, targets: { host: 0, venue: 0, sponsor: 0, funding: 0 },
   ...(mail && { mail: { sorting: true, sortingDownSince: null, mailboxes: [], found: [], ...mail } }),
 });
 

@@ -1,5 +1,5 @@
 import { describeBookingFeeShort } from "@/lib/fees";
-import { type SalesLogEntry, type SalesPerson, type SalesTrack } from "@/lib/sales";
+import type { SalesActivity, SalesPerson, SalesTrack } from "@/lib/sales";
 
 export interface SalesEmail {
   subject: string;
@@ -17,6 +17,14 @@ const FIRST: Record<SalesTrack, (org: string) => SalesEmail> = {
 I’m from Sheltüh, a Melbourne ticketing site for creative events. Nothing to pay up front: it’s ${describeBookingFeeShort()} on each paid ticket, and free tickets have no fee.
 
 Could I set up your next event for you to look at? You’d check it before anything goes live.`,
+  }),
+  venue: (org) => ({
+    subject: `Tickets for events at ${org}`,
+    body: `I saw [one true thing about their space or what’s on there].
+
+I’m from Sheltüh, a Melbourne ticketing site for creative events. We can sell the tickets for what’s on at yours. Nothing to pay up front: it’s ${describeBookingFeeShort()} on each paid ticket, and free tickets have no fee.
+
+Could I come by and show you, or set up one event as a trial?`,
   }),
   sponsor: (org) => ({
     subject: `${org} at a Melbourne event`,
@@ -41,15 +49,18 @@ const FOLLOW_UPS = [
   "I’ll leave it here so I don’t fill your inbox. If the timing’s wrong, when would be a better time to ask?",
 ];
 
+/** What the writer needs to know of someone's history: `SalesCard["activity"]` has it. */
+export type EmailHistory = Pick<SalesActivity, "emails" | "replied">;
+
 /**
  * The email to start from: a first one, a follow-up, the last one, or an
- * empty answer once they've replied. [Gaps] are for the sender to fill in.
+ * empty answer once they've replied. Someone who said "not now" gets the
+ * update, not the last one. [Gaps] are for the sender to fill in.
  */
-export function salesEmail(person: SalesPerson, log: readonly SalesLogEntry[], sender: string): SalesEmail {
+export function salesEmail(person: SalesPerson, { emails, replied }: EmailHistory, sender: string): SalesEmail {
   const first = FIRST[person.track](person.org || person.name || "[business]");
-  const emails = log.filter((entry) => entry.kind === "email").length;
-  const replied = log.some((entry) => entry.kind === "reply");
-  const middle = replied ? "[your answer]" : emails === 0 ? first.body : FOLLOW_UPS[Math.min(emails, 2) - 1];
+  const followUp = emails === 1 || person.stage === "closed" ? 0 : 1;
+  const middle = replied ? "[your answer]" : emails === 0 ? first.body : FOLLOW_UPS[followUp];
   const greeting = `Hi ${person.name.split(/\s+/)[0] || "[name]"},`;
   const signOff = `${sender || "[your name]"}\nSheltüh\nsheltuh.com.au`;
   const parts = [greeting, middle, signOff, STOP_LINE];
@@ -57,7 +68,7 @@ export function salesEmail(person: SalesPerson, log: readonly SalesLogEntry[], s
 }
 
 /** Whether we've emailed before, so the next one belongs in that conversation. */
-export const hasConversation = (log: readonly SalesLogEntry[]) => log.some((entry) => entry.kind === "email" || entry.kind === "reply");
+export const hasConversation = ({ emails, replied }: EmailHistory) => emails > 0 || replied;
 
 /** Gmail showing the emails with this address, to answer in the same conversation. */
 export const gmailSearchUrl = (email: string) =>

@@ -5,6 +5,7 @@ import SalesTracker from "@/components/admin/sales/SalesTracker";
 import { ApiError } from "@/lib/api/client";
 import type { SalesBoard, SalesLogEntry, SalesPerson } from "@/lib/sales";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
+import { salesPerson } from "./test-utils/sales";
 
 const api = vi.hoisted(() => ({
   getSales: vi.fn(), addSalesPeople: vi.fn(), updateSalesPerson: vi.fn(), deleteSalesPerson: vi.fn(),
@@ -15,10 +16,9 @@ vi.mock("@/lib/api/sales", () => api);
 const NOW = Date.now();
 const ago = (days: number) => new Date(NOW - days * 86_400_000).toISOString();
 const person = (id: string, extra: Partial<SalesPerson> = {}): SalesPerson => ({
-  id, name: "Sam Lee", org: id, email: `${id.toLowerCase().replace(/\s/g, "")}@example.test`, link: "", track: "host", stage: "todo", nextStep: "", nextDate: null,
-  emailSource: "Their website", notes: "", doNotContact: false, createdAt: ago(30), ...extra,
+  ...salesPerson({ id, org: id, email: `${id.toLowerCase().replace(/\s/g, "")}@example.test`, emailSource: "Their website", createdAt: ago(30), ...extra }),
 });
-const entry = (personId: string, kind: SalesLogEntry["kind"], days: number): SalesLogEntry => ({ id: `${personId}-${kind}-${days}`, personId, kind, note: "", createdAt: ago(days) });
+const entry = (personId: string, kind: SalesLogEntry["kind"], days: number): SalesLogEntry => ({ id: `${personId}-${kind}-${days}`, personId, kind, note: "", createdAt: ago(days), by: null });
 
 const BOARD: SalesBoard = {
   people: [
@@ -28,7 +28,7 @@ const BOARD: SalesBoard = {
     person("Coffee Co", { track: "sponsor" }),
   ],
   log: [entry("Art Club", "email", 3), entry("Art Club", "reply", 1), entry("Old Hall", "email", 0)],
-  targets: { host: 6, sponsor: 2, funding: 1 },
+  targets: { host: 6, venue: 0, sponsor: 2, funding: 1 },
 };
 
 beforeAll(() => {

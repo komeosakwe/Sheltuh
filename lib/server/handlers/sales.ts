@@ -30,8 +30,15 @@ const EMAIL_TAKEN = "Someone with this email is already in the tracker.";
 const STOPPED = "They asked us not to contact them, so they can’t be added.";
 
 const PERSON_COLUMNS = `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
-  email_source as "emailSource", notes, do_not_contact as "doNotContact", created_at as "createdAt"`;
-const LOG_COLUMNS = `id, person_id as "personId", kind, note, created_at as "createdAt", left(mail_key, 16) as "emailKey"`;
+  email_source as "emailSource", notes, do_not_contact as "doNotContact", created_at as "createdAt",
+  step, close_reason as "closeReason", close_note as "closeNote", to_char(ask_again_on, 'YYYY-MM-DD') as "askAgainOn", phone, owner_id as "ownerId",
+  source, coalesce(event_type::text, '') as "eventType", event_month as "eventMonth", expected_tickets as "expectedTickets",
+  ticket_price_cents as "ticketPriceCents", value_cents as "valueCents", to_char(deadline, 'YYYY-MM-DD') as "deadline", organiser_id as "organiserId"`;
+/** An admin's name: the one on their profile, or else made from their email address, which is never sent. */
+const ADMIN_NAME = `select coalesce(max(pr.display_name), nullif(btrim(initcap(regexp_replace(split_part(max(u.email), '@', 1), '[^[:alnum:]]+', ' ', 'g'))), ''), 'Admin')
+  from auth.users u left join public.profiles pr on pr.user_id = u.id where u.id = `;
+const LOG_COLUMNS = `id, person_id as "personId", kind, note, created_at as "createdAt", left(mail_key, 16) as "emailKey",
+  case when sales_log.created_by is not null then (${ADMIN_NAME}sales_log.created_by) end as by`;
 
 const toIso = <T extends { createdAt: string | Date }>(row: T) => ({ ...row, createdAt: new Date(row.createdAt).toISOString() });
 
@@ -48,6 +55,20 @@ const COLUMNS: Record<keyof SalesPersonInput, string> = {
   emailSource: "email_source",
   notes: "notes",
   doNotContact: "do_not_contact",
+  step: "step",
+  closeReason: "close_reason",
+  closeNote: "close_note",
+  askAgainOn: "ask_again_on",
+  phone: "phone",
+  ownerId: "owner_id",
+  source: "source",
+  eventType: "event_type",
+  eventMonth: "event_month",
+  expectedTickets: "expected_tickets",
+  ticketPriceCents: "ticket_price_cents",
+  valueCents: "value_cents",
+  deadline: "deadline",
+  organiserId: "organiser_id",
 };
 
 function isRealDay(value: string): boolean {
@@ -75,7 +96,7 @@ function parsePerson(body: Record<string, unknown>): Partial<SalesPersonInput> {
   if (body.track !== undefined) {
     const track = SALES_TRACKS.find((value) => value === body.track);
     if (track) person.track = track;
-    else errors.track = "Choose hosts, sponsors or funding.";
+    else errors.track = "Choose hosts, venues, sponsors or funding.";
   }
   if (body.stage !== undefined) {
     const stage = SALES_STAGES.find((value) => value === body.stage);
@@ -121,6 +142,11 @@ async function stoppedAmong(db: Db, emails: (string | undefined)[]): Promise<Rea
   }
 }
 
+export async function readTargets(db: Db): Promise<SalesTargets> {
+  const rows = await db.query<{ track: keyof SalesTargets; per_day: number }>(`select track, per_day from private.sales_targets`);
+  return { host: 0, venue: 0, sponsor: 0, funding: 0, ...Object.fromEntries(rows.map((row) => [row.track, row.per_day])) };
+}
+
 /** GET /api/admin/sales — everyone in the tracker, everything logged, the daily targets, and the Gmail link when it's on. */
 export const adminGetSales: Handler = async (req, _params, deps) => {
   const { db } = deps;
@@ -128,13 +154,13 @@ export const adminGetSales: Handler = async (req, _params, deps) => {
   const [people, log, targets, mail] = await Promise.all([
     db.query<SalesPerson>(`select ${PERSON_COLUMNS} from private.sales_people order by created_at, id`),
     db.query<SalesLogEntry>(`select ${LOG_COLUMNS} from private.sales_log where not removed order by created_at, id`),
-    db.query<{ track: keyof SalesTargets; per_day: number }>(`select track, per_day from private.sales_targets`),
+    readTargets(db),
     salesMailStatus(deps),
   ]);
   const board: SalesBoard = {
     people: people.map(toIso),
     log: log.map(toIso),
-    targets: { host: 0, sponsor: 0, funding: 0, ...Object.fromEntries(targets.map((row) => [row.track, row.per_day])) },
+    targets,
     mail,
   };
   return okPrivate(board);
@@ -163,7 +189,7 @@ export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAcc
       if (list.length > 1 && err instanceof HttpError && err.fieldErrors) fail({ people: at + Object.values(err.fieldErrors)[0] });
       throw err;
     }
-    if (!person.track) fail({ track: "Choose hosts, sponsors or funding." });
+    if (!person.track) fail({ track: "Choose hosts, venues, sponsors or funding." });
     if (!person.name && !person.org && !person.email) fail({ people: `${at}Enter a name, business or email.` });
     return person;
   });
@@ -294,21 +320,23 @@ export const adminDeleteSalesLog: Handler<{ entryId: string }> = async (req, { e
   return noContentPrivate();
 };
 
-/** PATCH /api/admin/sales/targets {host, sponsor, funding} — new people to contact a day, 0 to 99 each. */
+/** PATCH /api/admin/sales/targets {host?, venue?, sponsor?, funding?} — new people to contact a day, 0 to 99 each. Tracks left out keep theirs; answers with all of them. */
 export const adminSetSalesTargets: Handler = async (req, _params, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
   const body = await readJson(req);
   const errors: Record<string, string> = {};
-  for (const track of SALES_TRACKS) {
+  const given = SALES_TRACKS.filter((track) => body[track] !== undefined);
+  for (const track of given) {
     const value = body[track];
     if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 99) errors[track] = "Enter a whole number from 0 to 99.";
   }
   if (Object.keys(errors).length > 0) fail(errors);
-  const targets = { host: body.host, sponsor: body.sponsor, funding: body.funding } as SalesTargets;
-  await db.query(
-    `insert into private.sales_targets (track, per_day) values ('host', $1), ('sponsor', $2), ('funding', $3)
-     on conflict (track) do update set per_day = excluded.per_day`,
-    [targets.host, targets.sponsor, targets.funding],
-  );
-  return okPrivate(targets);
+  if (given.length > 0) {
+    await db.query(
+      `insert into private.sales_targets (track, per_day) select * from unnest($1::text[], $2::int[])
+       on conflict (track) do update set per_day = excluded.per_day`,
+      [given, given.map((track) => body[track])],
+    );
+  }
+  return okPrivate(await readTargets(db));
 };

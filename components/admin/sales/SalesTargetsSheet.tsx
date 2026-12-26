@@ -33,7 +33,7 @@ function TargetsForm({ targets, onSaved }: Props) {
     event.preventDefault();
     if (busy) return;
     const data = new FormData(event.currentTarget);
-    const next = { host: Number(data.get("host")), sponsor: Number(data.get("sponsor")), funding: Number(data.get("funding")) };
+    const next = { host: Number(data.get("host")), venue: Number(data.get("venue")), sponsor: Number(data.get("sponsor")), funding: Number(data.get("funding")) };
     if (Object.values(next).some((n) => !Number.isInteger(n) || n < 0 || n > 99)) {
       setError("Enter whole numbers from 0 to 99.");
       return;

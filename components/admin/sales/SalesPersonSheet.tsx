@@ -259,8 +259,9 @@ function EmailWriter({
   onSource: (source: string) => Promise<boolean>;
   onSent: () => void;
 }) {
-  const inThread = hasConversation(log);
-  const [draft, setDraft] = useState(() => salesEmail(person, log, savedSender()));
+  const history = { emails: log.filter((entry) => entry.kind === "email").length, replied: log.some((entry) => entry.kind === "reply") };
+  const inThread = hasConversation(history);
+  const [draft, setDraft] = useState(() => salesEmail(person, history, savedSender()));
   const [sender, setSender] = useState(savedSender);
   const [askSender] = useState(() => !savedSender());
   const [source, setSource] = useState("");

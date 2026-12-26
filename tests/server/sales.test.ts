@@ -195,8 +195,12 @@ describe("targets", () => {
   it("saves whole numbers from 0 to 99", async () => {
     const set = (body: Body) => api.call(adminSetSalesTargets, { token: admin.token, method: "PATCH", body });
     expect((await set({ host: 8, sponsor: 0, funding: 1 })).status).toBe(200);
-    expect((await board()).targets).toEqual({ host: 8, sponsor: 0, funding: 1 });
-    expect((await set({ host: 1.5, sponsor: 100 })).body).toMatchObject({ fieldErrors: { host: expect.any(String), sponsor: expect.any(String), funding: expect.any(String) } });
+    expect((await board()).targets).toEqual({ host: 8, venue: 0, sponsor: 0, funding: 1 });
+    expect((await set({ host: 1.5, sponsor: 100 })).body.fieldErrors).toEqual({ host: expect.any(String), sponsor: expect.any(String) });
     expect((await board()).targets.host).toBe(8);
+    // Only the tracks sent change: a tab from before venues sends three.
+    expect((await set({ venue: 3 })).body).toEqual({ host: 8, venue: 3, sponsor: 0, funding: 1 });
+    expect((await set({ host: 7, sponsor: 1, funding: 2 })).body).toEqual({ host: 7, venue: 3, sponsor: 1, funding: 2 });
+    expect((await set({})).body.venue).toBe(3);
   });
 });
