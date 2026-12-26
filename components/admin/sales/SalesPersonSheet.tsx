@@ -22,7 +22,7 @@ import {
   type SalesPersonInput,
   type SalesStage,
 } from "@/lib/sales";
-import { gmailComposeUrl, gmailSearchUrl, hasConversation, needsStopLine, salesEmail, STOP_LINE } from "@/lib/sales-emails";
+import { gmailComposeUrl, gmailSearchUrl, hasConversation, salesEmail, STOP_LINE } from "@/lib/sales-emails";
 import { actionErrorText } from "../action-error";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
 import SalesField, { fieldProps } from "./SalesField";
@@ -264,7 +264,7 @@ function EmailWriter({
   const [sender, setSender] = useState(savedSender);
   const [askSender] = useState(() => !savedSender());
   const [source, setSource] = useState("");
-  const [askSource] = useState(needsStopLine(person.track) && !person.emailSource);
+  const [askSource] = useState(!person.emailSource);
   const [error, setError] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
 
@@ -274,7 +274,7 @@ function EmailWriter({
     if (askSource && !person.emailSource && !source.trim()) return setError("Say where you found their email first.");
     const email = name ? { ...draft, body: draft.body.replaceAll("[your name]", name) } : draft;
     if (hasGap(`${email.subject}\n${email.body}`)) return setError("Fill in or delete the parts in [brackets] first.");
-    if (needsStopLine(person.track) && !/\b(stop|unsubscribe)\b/i.test(email.body)) {
+    if (!/\b(stop|unsubscribe)\b/i.test(email.body)) {
       return setError(`Keep a line saying how to stop these emails, like: ${STOP_LINE}`);
     }
     // Opened before anything is awaited, or the browser blocks it as a pop-up.

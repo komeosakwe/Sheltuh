@@ -26,6 +26,7 @@ import {
 import { actionErrorText } from "../action-error";
 import { adminButtonClass, adminCardClass, AdminSearch, adminTextButtonClass, T } from "../admin-ui";
 import SalesAddSheet from "./SalesAddSheet";
+import SalesMailBar from "./SalesMailBar";
 import SalesPersonSheet from "./SalesPersonSheet";
 import SalesTargetsSheet from "./SalesTargetsSheet";
 import { dueText, stepText } from "./sales-text";
@@ -66,6 +67,17 @@ export default function SalesTracker() {
       cancelled = true;
     };
   }, [attempt, getAccessToken]);
+
+  // Back from Gmail in another tab: what was sent or answered meanwhile. Not under an open sheet, which may hold a half-written email.
+  const watching = open === null;
+  useEffect(() => {
+    if (!watching) return;
+    const refresh = () => {
+      if (document.visibilityState === "visible") setAttempt((n) => n + 1);
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, [watching]);
 
   const logs = useMemo(() => logByPerson(board?.log ?? []), [board]);
 
@@ -133,6 +145,8 @@ export default function SalesTracker() {
         </button>
       </div>
 
+      <SalesMailBar board={board} today={today} onChanged={() => setAttempt((n) => n + 1)} />
+
       <div role="status" className="empty:hidden">
         {status && <Notice tone={status.error ? "danger" : "info"}>{status.text}</Notice>}
       </div>
@@ -166,11 +180,17 @@ export default function SalesTracker() {
         open={open?.kind === "add"}
         track={open?.kind === "add" ? open.track : "host"}
         onClose={() => setOpen(null)}
-        onAdded={(people, skipped) => {
+        onAdded={(people, skipped, stopped) => {
           change((b) => ({ ...b, people: [...b.people, ...people] }));
           setOpen(null);
           setStatus({
-            text: `${people.length} added.${skipped > 0 ? ` ${skipped} skipped: already in the tracker.` : ""}`,
+            text: [
+              `${people.length} added.`,
+              skipped > 0 && `${skipped} skipped: already in the tracker.`,
+              stopped > 0 && `${stopped} skipped: they asked us to stop.`,
+            ]
+              .filter(Boolean)
+              .join(" "),
           });
         }}
       />
@@ -191,7 +211,8 @@ export default function SalesTracker() {
         onClose={() => setOpen(null)}
         onPerson={putPerson}
         onLogged={(entry, next) => {
-          change((b) => ({ ...b, log: [...b.log, entry], people: b.people.map((p) => (p.id === next.id ? next : p)) }));
+          // Gmail may have shown it already: the same entry is replaced, not added.
+          change((b) => ({ ...b, log: [...b.log.filter((e) => e.id !== entry.id), entry], people: b.people.map((p) => (p.id === next.id ? next : p)) }));
         }}
         onLogRemoved={(entryId) => change((b) => ({ ...b, log: b.log.filter((entry) => entry.id !== entryId) }))}
         onSent={(next) => {

@@ -44,7 +44,10 @@ export function subjectLine(value: string): string {
 }
 
 /**
- * Nodemailer's options for one message. The recipient goes in as an address
+ * Nodemailer's options for one message. Every email the site sends says it's
+ * automatic: other people's out-of-office replies then leave it alone, and the
+ * sales tracker never takes it for one the team wrote (docs/architecture.md,
+ * "Sales tracker: Gmail"). The recipient goes in as an address
  * object, which nodemailer uses as a single address: a string would be parsed
  * as an address list, so a stored value like "a@x.com, b@y.com" or
  * "name <b@y.com>" could reach someone other than the buyer. (The API only
@@ -58,7 +61,7 @@ export function mailOptions(from: string, message: EmailMessage): Mail.Options {
     subject: subjectLine(message.subject),
     text: message.text,
     html: message.html,
-    ...(message.headers ? { headers: message.headers } : {}),
+    headers: { ...message.headers, "Auto-Submitted": "auto-generated" },
     ...(message.inlineImages?.length
       ? {
           attachments: message.inlineImages.map((image) => ({
