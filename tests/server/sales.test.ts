@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SalesBoard, SalesPerson } from "@/lib/sales";
 import {
@@ -128,6 +129,27 @@ describe("people", () => {
     expect((await remove()).status).toBe(204);
     expect((await remove()).status).toBe(204);
     expect(await board()).toMatchObject({ people: [], log: [] });
+    // They didn't ask us to stop: they can be added again.
+    expect((await add([{ track: "host", email: "hi@night.test" }])).status).toBe(201);
+  });
+
+  it("someone who asked us to stop can't be added again once deleted, and only a hash of them is kept", async () => {
+    const person = await addOne();
+    await update(person.id, { doNotContact: true });
+    await api.call(adminDeleteSalesPerson, { token: admin.token, method: "DELETE", params: { personId: person.id } });
+    const kept = await api.db.query<{ address_hash: string }>(`select * from private.sales_found`);
+    expect(kept).toMatchObject([{ state: "done", stopped: true, email: "", name: "", org: "", summary: "", track: null, mailbox_id: null }]);
+    expect(kept[0].address_hash).not.toBe(createHash("sha256").update("hi@night.test").digest("hex"));
+
+    const one = await add([{ track: "host", org: "Again", email: "HI@night.test" }]);
+    expect(one.status).toBe(409);
+    expect(one.body.error).toBe("They asked us not to contact them, so they can’t be added.");
+    const many = await add([{ track: "host", org: "Fine", email: "fine@night.test" }, { track: "host", org: "Again", email: "hi@night.test" }]);
+    expect(many.body.error).toMatch(/^Line 2: They asked us not to contact them/);
+    expect((await board()).people).toEqual([]);
+    const other = await addOne({ org: "Other", email: "other@night.test" });
+    expect((await update(other.id, { email: "hi@night.test" })).status).toBe(409);
+    expect((await update(other.id, { org: "Renamed" })).status).toBe(200);
   });
 });
 

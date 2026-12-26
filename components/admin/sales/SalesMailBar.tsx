@@ -9,7 +9,7 @@ import { emailCounts, TRACK_LABELS, type SalesBoard, type SalesMailStatus } from
 import { actionErrorText } from "../action-error";
 import { adminButtonClass, adminTextButtonClass, T } from "../admin-ui";
 
-const TIME = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", hour: "numeric", minute: "2-digit" });
+const TIME = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** The line above the columns: sales emails sent and replies, and the Gmail link when it's switched on. */
 export default function SalesMailBar({ board, today, onChanged }: { board: SalesBoard; today: string; onChanged: () => void }) {
@@ -17,6 +17,7 @@ export default function SalesMailBar({ board, today, onChanged }: { board: Sales
   const { mail } = board;
   const counts = emailCounts(board.log, today);
   const broken = mail?.mailboxes.filter((box) => box.problem === "reconnect") ?? [];
+  const stale = mail?.mailboxes.filter((box) => box.stale) ?? [];
 
   return (
     <div className="flex flex-col gap-4">
@@ -45,6 +46,13 @@ export default function SalesMailBar({ board, today, onChanged }: { board: Sales
       {broken.length > 0 && (
         <Notice tone="danger">{`We can’t read ${broken.map((box) => box.email).join(" or ")} any more. Open Gmail settings and connect it again.`}</Notice>
       )}
+      {stale.map((box) => (
+        <Notice key={box.id} tone="danger">
+          {box.checkedAt
+            ? `We last finished checking ${box.email} on ${TIME.format(new Date(box.checkedAt))}. Newer emails may be missing here.`
+            : `We haven’t been able to read ${box.email} yet. We’ll keep trying.`}
+        </Notice>
+      ))}
       {mail && (
         <>
           <Sheet open={open === "gmail"} onClose={() => setOpen(null)} title="Gmail" subtitle="Your sales emails and their replies show up here by themselves.">
@@ -69,6 +77,7 @@ function GmailSettings({ mail, onChanged }: { mail: SalesMailStatus; onChanged: 
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [left, setLeft] = useState<string | null>(null);
 
   async function connect() {
     if (busy) return;
@@ -82,13 +91,15 @@ function GmailSettings({ mail, onChanged }: { mail: SalesMailStatus; onChanged: 
     }
   }
 
-  async function disconnect(id: string) {
+  async function disconnect({ id, email }: SalesMailStatus["mailboxes"][number]) {
     if (busy) return;
     if (sure !== id) return setSure(id);
     setBusy(true);
     setError(null);
+    setLeft(null);
     try {
-      await disconnectSalesMailbox(id, getAccessToken);
+      const { revoked } = await disconnectSalesMailbox(id, getAccessToken);
+      if (!revoked) setLeft(email);
       onChanged();
     } catch (err) {
       setError(actionErrorText(err, "Couldn’t disconnect it. Try again."));
@@ -114,7 +125,7 @@ function GmailSettings({ mail, onChanged }: { mail: SalesMailStatus; onChanged: 
                       ? `Last checked ${TIME.format(new Date(box.checkedAt))}`
                       : "Reading your emails for the first time"}
               </p>
-              <button type="button" disabled={busy} aria-label={`${sure === box.id ? "Press again to disconnect" : "Disconnect"} ${box.email}`} className={`${adminTextButtonClass} -ml-1`} onClick={() => disconnect(box.id)}>
+              <button type="button" disabled={busy} aria-label={`${sure === box.id ? "Press again to disconnect" : "Disconnect"} ${box.email}`} className={`${adminTextButtonClass} -ml-1`} onClick={() => disconnect(box)}>
                 {sure === box.id ? "Press again to disconnect" : "Disconnect"}
               </button>
             </li>
@@ -130,6 +141,15 @@ function GmailSettings({ mail, onChanged }: { mail: SalesMailStatus; onChanged: 
         </li>
         <li>We keep the summary, not the email.</li>
       </ul>
+      {left && (
+        <Notice tone="danger" role="alert">
+          {`We’ve stopped reading ${left}, but Google still lists our access. Sign in as ${left} and remove Sheltüh at `}
+          <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+            myaccount.google.com/connections
+          </a>
+          .
+        </Notice>
+      )}
       {error && (
         <Notice tone="danger" role="alert">
           {error}

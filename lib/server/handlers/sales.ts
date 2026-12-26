@@ -26,10 +26,11 @@ import { salesMailStatus } from "./sales-mail";
  */
 const NOT_FOUND = "That person isn’t in the tracker any more.";
 const EMAIL_TAKEN = "Someone with this email is already in the tracker.";
+const STOPPED = "They asked us not to contact them, so they can’t be added.";
 
 const PERSON_COLUMNS = `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
   email_source as "emailSource", notes, do_not_contact as "doNotContact", created_at as "createdAt"`;
-const LOG_COLUMNS = `id, person_id as "personId", kind, note, created_at as "createdAt"`;
+const LOG_COLUMNS = `id, person_id as "personId", kind, note, created_at as "createdAt", left(mail_key, 16) as "emailKey"`;
 
 const toIso = <T extends { createdAt: string | Date }>(row: T) => ({ ...row, createdAt: new Date(row.createdAt).toISOString() });
 
@@ -101,6 +102,19 @@ async function readPerson(db: Db, personId: string): Promise<SalesPerson> {
   return toIso(row);
 }
 
+/** Which of these addresses belong to someone who asked us to stop and was then deleted. */
+async function stoppedAmong(db: Db, emails: (string | undefined)[]): Promise<ReadonlySet<string>> {
+  const given = emails.filter(Boolean);
+  if (given.length === 0) return new Set();
+  const rows = await db.query<{ email: string }>(
+    `select e.email from unnest($1::text[]) as e(email)
+       join private.sales_found f on f.address_hash = private.sales_address_hash(e.email)
+      where f.stopped`,
+    [given],
+  );
+  return new Set(rows.map((row) => row.email));
+}
+
 /** GET /api/admin/sales — everyone in the tracker, everything logged, the daily targets, and the Gmail link when it's on. */
 export const adminGetSales: Handler = async (req, _params, deps) => {
   const { db } = deps;
@@ -123,7 +137,8 @@ export const adminGetSales: Handler = async (req, _params, deps) => {
 /**
  * POST /api/admin/sales/people {people: [...]} — adds 1 to 300 people, all or
  * none. Anyone whose email is already there is left as they are and counted in
- * `skipped`. 400 with the first problem, naming its line.
+ * `skipped`. 400 with the first problem, naming its line; 409 the same way for
+ * someone who asked us to stop and was then deleted.
  */
 export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const admin = await requireAdmin(req, verifyAccessToken);
@@ -145,6 +160,12 @@ export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAcc
     if (!person.name && !person.org && !person.email) fail({ people: `${at}Enter a name, business or email.` });
     return person;
   });
+  const stopped = await stoppedAmong(db, rows.map((row) => row.email));
+  const line = rows.findIndex((row) => row.email && stopped.has(row.email));
+  if (line >= 0) {
+    const message = rows.length > 1 ? `Line ${line + 1}: ${STOPPED}` : STOPPED;
+    throw new HttpError(409, message, { [rows.length > 1 ? "people" : "email"]: message });
+  }
   const added = await db.query<SalesPerson>(
     `insert into private.sales_people (name, org, email, link, track, email_source, notes, created_by)
      select coalesce(p.name, ''), coalesce(p.org, ''), coalesce(p.email, ''), coalesce(p.link, ''), p.track,
@@ -161,7 +182,8 @@ export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAcc
 export const adminUpdateSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
   const person = parsePerson(await readJson(req));
-  await readPerson(db, personId);
+  const before = await readPerson(db, personId);
+  if (person.email !== before.email && (await stoppedAmong(db, [person.email])).size > 0) throw new HttpError(409, STOPPED, { email: STOPPED });
   const fields = Object.keys(person) as (keyof SalesPersonInput)[];
   if (fields.length > 0) {
     try {
@@ -178,17 +200,15 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = async (req,
   return okPrivate(await readPerson(db, personId));
 };
 
-/** DELETE /api/admin/sales/people/[personId] — the person and everything logged about them. Already gone is fine. */
-export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken, salesMail }) => {
+/**
+ * DELETE /api/admin/sales/people/[personId] — the person and everything logged
+ * about them (private.delete_sales_person). Already gone is fine. Only a hash
+ * of their address stays: enough not to offer them again, or let them be added
+ * again if they asked us to stop.
+ */
+export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
-  const [person] = isUuid(personId)
-    ? await db.query<{ email: string }>(`delete from private.sales_people where id = $1 returning email`, [personId])
-    : [];
-  const mail = salesMail();
-  // Or the next check would offer them again.
-  if (person?.email && mail) {
-    await db.query(`insert into private.sales_found (address_hash, state) values ($1, 'done') on conflict (address_hash) do nothing`, [mail.hash(person.email)]);
-  }
+  if (isUuid(personId)) await db.query(`select private.delete_sales_person($1)`, [personId]);
   return noContentPrivate();
 };
 

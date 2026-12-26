@@ -9,11 +9,14 @@ import {
   adminStartSalesMailbox,
   runSalesMailCron,
 } from "@/lib/server/handlers/sales-mail";
-import type { SalesClaude } from "@/lib/server/sales-claude";
+import { SalesClaudeError, type SalesClaude } from "@/lib/server/sales-claude";
 import { createSalesMail, GMAIL_SCOPE } from "@/lib/server/sales-mail";
 import { CRON_SECRET, TestApi } from "./helpers/api";
 import { signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+
+const reports = vi.hoisted(() => ({ reportOpsNotice: vi.fn() }));
+vi.mock("@/lib/server/monitoring", async (importActual) => ({ ...(await importActual<typeof import("@/lib/server/monitoring")>()), ...reports }));
 
 /** The sales tracker reading Gmail (docs/architecture.md, "Sales tracker: Gmail"), against a pretend Google and Claude. */
 
@@ -32,13 +35,20 @@ interface Mail {
   headers?: Record<string, string>;
 }
 
-/** Just enough Google: sign-in, and a mailbox whose search matches addresses, `in:sent`, mailer-daemon and `after:`. */
+/** Just enough Google: sign-in, and a mailbox whose search matches addresses, `in:sent`, mailer-daemon, `after:` and `before:`, a page at a time. */
 class FakeGoogle {
   mails: Mail[] = [];
   address = US;
   scope = GMAIL_SCOPE;
   revokedToken = false;
   down = false;
+  cantRevoke = false;
+  /** Gmail refuses the access token it has just been given. */
+  unauthorised = false;
+  /** Emails that can't be read: Gmail answers with this status. */
+  readonly broken = new Map<string, number>();
+  /** How long reading one email takes, on a pretend clock. */
+  slowMs = 0;
   readonly calls: { url: string; method: string; body: string }[] = [];
 
   fetch = (async (input: string, init: RequestInit = {}) => {
@@ -49,23 +59,32 @@ class FakeGoogle {
       if (this.revokedToken) return json({ error: "invalid_grant" }, 400);
       return json({ access_token: "access", refresh_token: "refresh-secret", scope: this.scope });
     }
-    if (url.pathname === "/revoke") return json({});
+    if (url.pathname === "/revoke") return this.cantRevoke ? json({}, 500) : json({});
     if (this.down) return json({ error: "private words" }, 503);
+    if (this.unauthorised) return json({ error: "private words" }, 401);
     if (url.pathname.endsWith("/profile")) return json({ emailAddress: this.address });
     if (url.pathname.endsWith("/messages")) {
       const q = url.searchParams.get("q") ?? "";
       const after = Number(/after:(\d+)/.exec(q)?.[1]) * 1000;
+      const before = Number(/before:(\d+)/.exec(q)?.[1] ?? Infinity) * 1000;
       const who = [...q.matchAll(/from:"([^"]+)"/g)].map((m) => m[1]);
       const found = this.mails.filter((mail) => {
-        if (mail.at < after) return false;
+        if (mail.at < after || mail.at >= before) return false;
         if (q.includes("in:sent")) return mail.sent;
         if (q.includes("from:mailer-daemon")) return mail.from.includes("mailer-daemon");
         return who.some((address) => `${mail.from} ${mail.to}`.toLowerCase().includes(address));
       });
-      return json({ messages: found.sort((a, b) => b.at - a.at).map(({ id }) => ({ id })) });
+      const from = Number(url.searchParams.get("pageToken") ?? 0);
+      const to = from + Math.min(500, Number(url.searchParams.get("maxResults") ?? 100));
+      return json({
+        messages: found.sort((a, b) => b.at - a.at).slice(from, to).map(({ id }) => ({ id })),
+        ...(to < found.length && { nextPageToken: String(to) }),
+      });
     }
+    if (this.slowMs) vi.setSystemTime(Date.now() + this.slowMs);
     const mail = this.mails.find(({ id }) => url.pathname.endsWith(`/messages/${id}`));
     if (!mail) return json({}, 404);
+    if (this.broken.has(mail.id)) return json({ error: "private words" }, this.broken.get(mail.id));
     return json({
       labelIds: mail.sent ? ["SENT"] : ["INBOX"],
       internalDate: String(mail.at),
@@ -97,6 +116,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
+  reports.reportOpsNotice.mockReset().mockResolvedValue(undefined);
   google = new FakeGoogle();
   api.salesMail = createSalesMail(ENV, google.fetch);
   claude = {
@@ -107,7 +127,10 @@ beforeEach(async () => {
   admin = await signUpAdmin(api);
   errors = vi.spyOn(console, "error").mockImplementation(() => {});
 });
-afterEach(() => errors.mockRestore());
+afterEach(() => {
+  vi.useRealTimers();
+  errors.mockRestore();
+});
 
 const as = () => ({ token: admin.token });
 const board = async (): Promise<SalesBoard> => (await api.call(adminGetSales, as())).body;
@@ -127,6 +150,8 @@ const run = async () => {
 };
 let made = 0;
 const theirs = (from: string, at: number, extra: Partial<Mail> = {}): Mail => ({ id: `m${++made}`, from, to: US, at, text: "How fast are payouts?", ...extra });
+/** Something this mailbox wrote to them long before, so that what they write is read. */
+const wroteTo = (...to: string[]): Mail[] => to.map((address) => ours(address, Date.now() - 400 * 24 * HOUR));
 const ours = (to: string, at: number, extra: Partial<Mail> = {}): Mail => ({ id: `m${++made}`, from: US, to, at, sent: true, text: "Sell your tickets with us", ...extra });
 
 describe("linking a mailbox", () => {
@@ -189,7 +214,7 @@ describe("linking a mailbox", () => {
     await connect();
     await run();
     const [box] = (await board()).mail!.mailboxes;
-    expect((await api.call(adminDisconnectSalesMailbox, { ...as(), method: "DELETE", params: { mailboxId: box.id } })).status).toBe(204);
+    expect((await api.call(adminDisconnectSalesMailbox, { ...as(), method: "DELETE", params: { mailboxId: box.id } })).body).toEqual({ revoked: true });
     expect(google.calls.at(-1)).toMatchObject({ method: "POST", body: "token=refresh-secret" });
     expect(await board()).toMatchObject({ mail: { mailboxes: [] }, log: [{ personId: person.id, kind: "email" }] });
   });
@@ -218,7 +243,7 @@ describe("reading emails", () => {
 
   it("the same email in two mailboxes is one entry", async () => {
     await add("hi@night.test");
-    google.mails = [theirs("hi@night.test", Date.now() - HOUR)];
+    google.mails = [...wroteTo("hi@night.test"), theirs("hi@night.test", Date.now() - HOUR)];
     await connect();
     google.address = "second@sheltuh.test";
     await connect();
@@ -279,7 +304,7 @@ describe("reading emails", () => {
     const change = (id: string, body: object) => api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: id }, body });
     await change(closed.id, { stage: "closed" });
     await change(dated.id, { nextDate: "2027-02-01", nextStep: "Call" });
-    google.mails = [theirs("closed@night.test", Date.now() + 1000), ours("dated@night.test", Date.now() - HOUR)];
+    google.mails = [...wroteTo("closed@night.test"), theirs("closed@night.test", Date.now() + 1000), ours("dated@night.test", Date.now() - HOUR)];
     await connect();
     await run();
     const people = new Map((await board()).people.map((p) => [p.id, p]));
@@ -302,7 +327,7 @@ describe("reading emails", () => {
 describe("when something is down", () => {
   it("a reply Claude can't sort is still logged, and given up on after three tries", async () => {
     await add("hi@night.test");
-    google.mails = [theirs("hi@night.test", Date.now() - HOUR)];
+    google.mails = [...wroteTo("hi@night.test"), theirs("hi@night.test", Date.now() - HOUR)];
     claude.sortReply.mockRejectedValue(new Error("private words"));
     await connect();
     for (let i = 0; i < 5; i += 1) expect(await run()).toMatchObject({ failed: 0 });
@@ -341,7 +366,7 @@ describe("when something is down", () => {
 });
 
 describe("sales emails to people who aren't in the tracker", () => {
-  it("offers only sales, never a member or a buyer, and gives Claude the domain, not the address", async () => {
+  it("offers only sales, never a member or a buyer, and doesn't tell Claude who they're to", async () => {
     const member = await api.signUp();
     const [{ email: memberEmail }] = await api.db.query<{ email: string }>(`select email from auth.users where id = $1`, [member.userId]);
     const at = Date.now() - HOUR;
@@ -353,12 +378,13 @@ describe("sales emails to people who aren't in the tracker", () => {
       ours("one@list.test, two@list.test", at),
     ];
     claude.findSales.mockImplementation(async (mails) =>
-      mails.map((mail) => (mail.domain === "brew.test" ? { track: "sponsor", org: "Brew Co", summary: "Asked them to sponsor an event" } : null)),
+      mails.map((mail) => (mail.subject.startsWith("Sponsoring") ? { track: "sponsor", org: "Brew Co", summary: "Asked them to sponsor an event" } : null)),
     );
     await connect();
     expect(await run()).toMatchObject({ found: 1 });
-    expect(claude.findSales.mock.calls[0][0].map((mail) => mail.domain).sort()).toEqual(["brew.test", "pipes.test"]);
-    expect(JSON.stringify(claude.findSales.mock.calls)).not.toContain("kim@brew.test");
+    expect(claude.findSales.mock.calls[0][0].map((mail) => mail.subject).sort()).toEqual(["Sponsoring our next event", "The leak"]);
+    // Not who it was to: no address, name or domain.
+    expect(JSON.stringify(claude.findSales.mock.calls)).not.toMatch(/kim|brew/i);
     const { found } = (await board()).mail!;
     expect(found).toMatchObject([{ email: "kim@brew.test", name: "Kim Ho", org: "Brew Co", track: "sponsor", summary: "Asked them to sponsor an event" }]);
     expect(JSON.stringify(await api.db.query(`select * from private.sales_found`))).not.toContain("plumber");
@@ -383,5 +409,455 @@ describe("sales emails to people who aren't in the tracker", () => {
     await run();
     expect(await board()).toMatchObject({ people: [], mail: { found: [] } });
     expect(claude.findSales).toHaveBeenCalledOnce();
+  });
+});
+
+describe("nothing is left out", () => {
+  const kinds = async () => (await board()).log.map(({ personId, kind }) => `${personId} ${kind}`).sort();
+  /** Everyone in the tracker counts as read up to now. */
+  const readUpToNow = async () => void (await run());
+
+  it("an email to several contacts is logged for each, and for one added later", async () => {
+    const [a, b] = [await add("a@night.test"), await add("b@night.test", { org: "B" })];
+    google.mails = [ours("a@night.test, b@night.test, c@night.test", Date.now() - HOUR)];
+    await connect();
+    await run();
+    expect(await kinds()).toEqual([`${a.id} email`, `${b.id} email`].sort());
+    const c = await add("c@night.test", { org: "C" });
+    expect(await run()).toMatchObject({ logged: 1 });
+    expect(await kinds()).toEqual([`${a.id} email`, `${b.id} email`, `${c.id} email`].sort());
+    expect(new Set((await board()).log.map((entry) => entry.emailKey)).size).toBe(1);
+  });
+
+  it("also when they're searched for in different groups", async () => {
+    const people = await Promise.all(Array.from({ length: 20 }, (_, i) => add(`p${i}@night.test`, { org: `P${i}` })));
+    await connect();
+    await readUpToNow();
+    google.mails = [ours(people.map((p) => p.email).join(", "), Date.now())];
+    expect(await run()).toMatchObject({ logged: 20 });
+    expect(await run()).toMatchObject({ logged: 0 });
+  });
+
+  it("a long history is read to its end", async () => {
+    await add("hi@night.test");
+    const start = Date.now() - 300 * 24 * HOUR;
+    google.mails = [...wroteTo("hi@night.test"), ...Array.from({ length: 450 }, (_, i) => theirs("hi@night.test", start + i * HOUR))];
+    claude.sortReply.mockResolvedValue({ label: "other", summary: "" });
+    await connect();
+    expect(await run()).toMatchObject({ logged: 450 });
+    // Then only what's new.
+    google.calls.length = 0;
+    expect(await run()).toMatchObject({ logged: 0 });
+    expect(google.calls.filter(({ url }) => url.includes("format=metadata"))).toEqual([]);
+  });
+
+  it("one too long for a run carries on where it stopped, and isn't called checked until it's done", async () => {
+    await add("hi@night.test");
+    const start = Date.now() - 300 * 24 * HOUR;
+    google.mails = [...wroteTo("hi@night.test"), ...Array.from({ length: 450 }, (_, i) => theirs("hi@night.test", start + i * HOUR))];
+    google.mails.push(theirs("Mail <mailer-daemon@googlemail.com>", Date.now() - HOUR, { headers: { "X-Failed-Recipients": "hi@night.test" } }));
+    api.salesClaude = undefined;
+    await connect();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    google.slowMs = 200;
+    const logged: number[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      logged.push((await run()).logged);
+      const done = logged.reduce((a, b) => a + b, 0) === 451;
+      expect((await board()).mail!.mailboxes[0].checkedAt === null).toBe(!done);
+      if (done) break;
+    }
+    expect(logged.length).toBeGreaterThan(2);
+    expect(logged.every((n) => n > 0)).toBe(true);
+    expect((await board()).log).toHaveLength(451);
+  });
+
+  it("old sent mail is looked through to its end, 40 people a run", async () => {
+    const start = Date.now() - 80 * 24 * HOUR;
+    google.mails = [
+      ...Array.from({ length: 60 }, (_, i) => ours(`old${i}@list.test`, start + i * HOUR)),
+      // Newer mail that would fill a search on its own.
+      ...Array.from({ length: 300 }, (_, i) => ours("same@list.test", start + 1000 * HOUR + i * HOUR)),
+    ];
+    await connect();
+    for (let i = 0; i < 4; i += 1) await run();
+    const [{ n }] = await api.db.query<{ n: number }>(`select count(*)::int as n from private.sales_found`);
+    expect(n).toBe(61);
+    expect(claude.findSales.mock.calls.flatMap(([mails]) => mails)).toHaveLength(61);
+  });
+
+  it("a bounce isn't missed when time ran out before it", async () => {
+    const person = await add("gone@night.test");
+    await connect();
+    await readUpToNow();
+    await api.db.query(`update private.sales_mailboxes set checked_at = now() - interval '5 hours'`);
+    google.mails = [
+      theirs("Mail <mailer-daemon@googlemail.com>", Date.now() - 4 * HOUR, { headers: { "X-Failed-Recipients": "gone@night.test" } }),
+      ours("gone@night.test", Date.now() - 60_000),
+    ];
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    google.slowMs = 60_000;
+    await run();
+    expect(await kinds()).toEqual([`${person.id} email`]);
+    google.slowMs = 0;
+    await run();
+    expect(await kinds()).toEqual([`${person.id} email`, `${person.id} note`]);
+  });
+
+  it("a mailbox that never finishes doesn't keep the others waiting", async () => {
+    await connect();
+    google.address = "second@sheltuh.test";
+    await connect();
+    await api.db.query(`update private.sales_mailboxes set checked_at = now() - interval '1 day' where email = $1`, [US]);
+    await add("hi@night.test");
+    google.mails = [ours("hi@night.test", Date.now() - HOUR)];
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    google.slowMs = 60_000;
+    expect(await run()).toMatchObject({ mailboxes: 1 });
+    expect(await run()).toMatchObject({ mailboxes: 1 });
+    const checks = await api.db.query(`select distinct mailbox_id from private.sales_mail_checks`);
+    expect(checks).toHaveLength(2);
+  });
+});
+
+describe("the site's own emails", () => {
+  it("refuses the mailbox the site sends from, and stops reading one that becomes it", async () => {
+    api.siteAddresses = [US];
+    const res = await finish((await start()).searchParams.get("state")!);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain("tickets");
+    expect(google.calls.at(-1)!.url).toContain("/revoke");
+    expect((await board()).mail!.mailboxes).toEqual([]);
+
+    api.siteAddresses = [];
+    await connect();
+    api.siteAddresses = [US];
+    google.mails = [ours("fan@else.test", Date.now() - HOUR, { subject: "Your tickets" })];
+    google.calls.length = 0;
+    await run();
+    expect(google.calls).toEqual([]);
+    expect(claude.findSales).not.toHaveBeenCalled();
+    expect((await board()).mail!.mailboxes[0].problem).toBe("reconnect");
+  });
+});
+
+describe("mail that isn't sales", () => {
+  const SITE = "support@sheltuh.test";
+  const kinds = async () => (await board()).log.map(({ kind }) => kind);
+
+  it("from the site's address, or written to it, is left alone even without the mark", async () => {
+    api.siteAddresses = [SITE];
+    await add("hi@night.test");
+    google.mails = [
+      ours("hi@night.test", Date.now() - 5 * HOUR, { from: `Sheltüh <${SITE}>`, subject: "Your tickets" }),
+      ours("fan@else.test", Date.now() - 5 * HOUR, { from: SITE, subject: "Your tickets" }),
+      ours("hi@night.test", Date.now() - 4 * HOUR),
+      theirs("hi@night.test", Date.now() - 3 * HOUR, { to: SITE, text: "My order is wrong" }),
+    ];
+    await connect();
+    await run();
+    expect(await kinds()).toEqual(["email"]);
+    expect(claude.sortReply).not.toHaveBeenCalled();
+    expect(claude.findSales).not.toHaveBeenCalled();
+  });
+
+  it.each(["In-Reply-To", "References"])("an answer we sent (%s) isn't looked at for sales", async (header) => {
+    google.mails = [ours("dentist@teeth.test", Date.now() - HOUR, { headers: { [header]: "<x@teeth.test>" } })];
+    await connect();
+    await run();
+    expect(claude.findSales).not.toHaveBeenCalled();
+  });
+
+  it.each([{ stage: "won" }, { doNotContact: true }])("a reply from someone with %o is logged but not read", async (change) => {
+    const person = await add("hi@night.test");
+    await api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: person.id }, body: change });
+    google.mails = [...wroteTo("hi@night.test"), theirs("hi@night.test", Date.now() - HOUR)];
+    await connect();
+    await run();
+    expect((await board()).log).toMatchObject([{ kind: "reply", note: "" }]);
+    expect(claude.sortReply).not.toHaveBeenCalled();
+    expect(google.calls.some(({ url }) => url.includes("format=full"))).toBe(false);
+  });
+
+  it("someone this mailbox never wrote to isn't logged, until it does", async () => {
+    await add("bank@money.test");
+    google.mails = [
+      theirs("bank@money.test", Date.now() - 5 * HOUR),
+      ours("bank@money.test", Date.now() - 4 * HOUR, { headers: { "Auto-Submitted": "auto-generated" } }),
+      theirs("bank@money.test", Date.now() - 3 * HOUR),
+    ];
+    await connect();
+    await run();
+    expect(await kinds()).toEqual([]);
+    expect(claude.sortReply).not.toHaveBeenCalled();
+    google.mails.push(ours("bank@money.test", Date.now() - 2000), theirs("bank@money.test", Date.now()));
+    await run();
+    expect(await kinds()).toEqual(["email", "reply"]);
+    // Only what came after: not the ones from before we wrote.
+    await run();
+    expect(await kinds()).toEqual(["email", "reply"]);
+  });
+
+  it("a bounce counts only from Google itself", async () => {
+    await add("hi@night.test");
+    google.mails = [theirs("Mail Delivery Subsystem <mailer-daemon@night.test>", Date.now() - HOUR, { headers: { "X-Failed-Recipients": "hi@night.test" } })];
+    await connect();
+    await run();
+    expect(await kinds()).toEqual([]);
+  });
+});
+
+describe("Claude being down", () => {
+  const stopReply = () => (google.mails = [...wroteTo("hi@night.test"), theirs("hi@night.test", Date.now() - HOUR, { text: "stop" })]);
+
+  it("doesn't use up a reply's tries, and it's sorted once Claude is back", async () => {
+    const person = await add("hi@night.test");
+    stopReply();
+    claude.sortReply.mockRejectedValue(new SalesClaudeError("unavailable", "http_429"));
+    await connect();
+    for (let i = 0; i < 5; i += 1) expect(await run()).toMatchObject({ failed: 1, logged: i === 0 ? 1 : 0 });
+    expect((await board()).mail!.mailboxes[0].problem).toBe("failed");
+    claude.sortReply.mockResolvedValue({ label: "stop", summary: "Wants no more emails" });
+    expect(await run()).toMatchObject({ failed: 0, sorted: 1 });
+    expect((await board()).people).toMatchObject([{ id: person.id, doNotContact: true }]);
+  });
+
+  it("stops asking for the rest of that run", async () => {
+    for (let i = 0; i < 12; i += 1) await add(`p${i}@night.test`, { org: `P${i}` });
+    google.mails = [...wroteTo(...Array.from({ length: 12 }, (_, i) => `p${i}@night.test`)), ...Array.from({ length: 12 }, (_, i) => theirs(`p${i}@night.test`, Date.now() - HOUR)), ours("new@else.test", Date.now() - HOUR)];
+    claude.sortReply.mockRejectedValue(new SalesClaudeError("unavailable", "http_529"));
+    await connect();
+    await run();
+    expect(claude.sortReply.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(claude.findSales).not.toHaveBeenCalled();
+  });
+
+  it("a request it won't take counts against the reply only when it takes others", async () => {
+    await add("bad@night.test");
+    google.mails = [...wroteTo("bad@night.test", "good@night.test"), theirs("bad@night.test", Date.now() - HOUR, { text: "odd one" })];
+    claude.sortReply.mockImplementation(async (text) => {
+      if (text === "odd one") throw new SalesClaudeError("refused", "http_400");
+      return { label: "question", summary: "Asked something" };
+    });
+    await connect();
+    for (let i = 0; i < 4; i += 1) expect(await run()).toMatchObject({ failed: 1 });
+    const tries = async () => (await api.db.query<{ sort_tries: number }>(`select max(sort_tries) as sort_tries from private.sales_log`))[0].sort_tries;
+    expect(await tries()).toBe(0);
+    await add("good@night.test", { org: "Good" });
+    google.mails.push(theirs("good@night.test", Date.now() - HOUR));
+    expect(await run()).toMatchObject({ failed: 0, sorted: 1 });
+    expect(await tries()).toBe(1);
+  });
+});
+
+describe("one bad email", () => {
+  it("that Gmail can't give doesn't stop the others from being read or sorted", async () => {
+    await add("hi@night.test");
+    const [bad, good] = [theirs("hi@night.test", Date.now() - 3 * HOUR), theirs("hi@night.test", Date.now() - 2 * HOUR)];
+    google.mails = [...wroteTo("hi@night.test"), bad, good];
+    google.broken.set(bad.id, 500);
+    await connect();
+    expect(await run()).toMatchObject({ failed: 0, logged: 1, sorted: 1 });
+    expect((await board()).mail!.mailboxes[0].checkedAt).not.toBeNull();
+  });
+
+  it("whose text can't be read is given up on after three tries", async () => {
+    await add("hi@night.test");
+    const [bad, good] = [theirs("hi@night.test", Date.now() - 2 * HOUR), theirs("hi@night.test", Date.now() - HOUR)];
+    google.mails = [...wroteTo("hi@night.test"), bad, good];
+    claude.sortReply.mockRejectedValue(new SalesClaudeError("unavailable", "timeout"));
+    await connect();
+    await run();
+    google.broken.set(bad.id, 500);
+    claude.sortReply.mockResolvedValue({ label: "question", summary: "Asked something" });
+    expect(await run()).toMatchObject({ failed: 0, sorted: 1 });
+    for (let i = 0; i < 3; i += 1) await run();
+    const reads = google.calls.filter(({ url }) => url.includes(`${bad.id}?format=full`)).length;
+    await run();
+    expect(google.calls.filter(({ url }) => url.includes(`${bad.id}?format=full`))).toHaveLength(reads);
+  });
+
+  it("that stops the whole run while it's opened still counts as a try", async () => {
+    await add("hi@night.test");
+    google.mails = [...wroteTo("hi@night.test"), theirs("hi@night.test", Date.now() - HOUR)];
+    let triesAtOpening = -1;
+    claude.sortReply.mockImplementation(async () => {
+      [{ sort_tries: triesAtOpening }] = await api.db.query<{ sort_tries: number }>(`select sort_tries from private.sales_log`);
+      return { label: "other", summary: "" };
+    });
+    await connect();
+    await run();
+    expect(triesAtOpening).toBe(1);
+  });
+
+  it("in a batch Claude won't answer doesn't hold up the rest, and isn't sent for ever", async () => {
+    google.mails = [
+      ...Array.from({ length: 9 }, (_, i) => ours(`p${i}@brew${i}.test`, Date.now() - HOUR)),
+      ours("odd@odd.test", Date.now() - HOUR, { subject: "Odd" }),
+    ];
+    claude.findSales.mockImplementation(async (mails) => {
+      if (mails.some((mail) => mail.subject === "Odd")) throw new Error("Claude stopped early (refusal)");
+      return mails.map(() => ({ track: "host", org: "", summary: "" }));
+    });
+    await connect();
+    expect(await run()).toMatchObject({ found: 9, failed: 0 });
+    claude.findSales.mockClear();
+    await run();
+    expect(claude.findSales).not.toHaveBeenCalled();
+  });
+
+  it("when Claude answers nothing at all, nothing is written off", async () => {
+    google.mails = Array.from({ length: 8 }, (_, i) => ours(`p${i}@brew${i}.test`, Date.now() - HOUR));
+    claude.findSales.mockRejectedValue(new Error("Claude left out an email"));
+    await connect();
+    expect(await run()).toMatchObject({ found: 0, failed: 1 });
+    claude.findSales.mockImplementation(async (mails) => mails.map(() => ({ track: "host", org: "", summary: "" })));
+    expect(await run()).toMatchObject({ found: 8, failed: 0 });
+  });
+});
+
+describe("newsletters", () => {
+  it.each([["List-Unsubscribe", "<https://x.test/u>"], ["List-Id", "News <news.night.test>"], ["Precedence", "bulk"]])(
+    "with %s don't open someone closed again",
+    async (header, value) => {
+      const person = await add("closed@night.test");
+      await api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: person.id }, body: { stage: "closed" } });
+      google.mails = [...wroteTo("closed@night.test"), theirs("closed@night.test", Date.now() + 1000, { headers: { [header]: value } })];
+      await connect();
+      await run();
+      expect(await board()).toMatchObject({ people: [{ stage: "closed" }], log: [{ kind: "note" }] });
+      expect(claude.sortReply).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a reply through the team's own group address is still a reply, and a sent email with an unsubscribe link still counts", async () => {
+    await add("hi@night.test");
+    google.mails = [
+      ours("hi@night.test", Date.now() - 2 * HOUR, { headers: { "List-Unsubscribe": "<https://x.test/u>" } }),
+      theirs("hi@night.test", Date.now() - HOUR, { headers: { "List-ID": "<hello.sheltuh.test>", Precedence: "list", "List-Unsubscribe": "<mailto:x@sheltuh.test>" } }),
+    ];
+    await connect();
+    await run();
+    expect((await board()).log.map(({ kind }) => kind)).toEqual(["email", "reply"]);
+  });
+});
+
+describe("lasting failures", () => {
+  it("are shown and reported once the last good check is over an hour old", async () => {
+    await connect();
+    await run();
+    const checked = (ago: string) => api.db.query(`update private.sales_mailboxes set checked_at = now() - $1::interval`, [ago]);
+    google.down = true;
+    await checked("50 minutes");
+    await run();
+    expect((await board()).mail!.mailboxes[0]).toMatchObject({ problem: "failed", stale: false });
+    expect(reports.reportOpsNotice).not.toHaveBeenCalled();
+    await checked("65 minutes");
+    await run();
+    expect((await board()).mail!.mailboxes[0]).toMatchObject({ problem: "failed", stale: true });
+    expect(reports.reportOpsNotice).toHaveBeenCalledOnce();
+    expect(JSON.stringify(reports.reportOpsNotice.mock.calls)).not.toContain("@");
+    // Once an hour is enough.
+    await checked("95 minutes");
+    await run();
+    expect(reports.reportOpsNotice).toHaveBeenCalledOnce();
+    google.down = false;
+    await run();
+    expect((await board()).mail!.mailboxes[0]).toMatchObject({ problem: null, stale: false });
+  });
+
+  it("one that was never read counts from when it was connected", async () => {
+    await connect();
+    google.down = true;
+    await run();
+    expect((await board()).mail!.mailboxes[0].stale).toBe(false);
+    await api.db.query(`update private.sales_mailboxes set connected_at = now() - interval '2 hours'`);
+    expect((await board()).mail!.mailboxes[0]).toMatchObject({ checkedAt: null, stale: true });
+  });
+
+  it("a mailbox Google refuses is reported once", async () => {
+    await connect();
+    google.revokedToken = true;
+    await run();
+    await run();
+    expect(reports.reportOpsNotice).toHaveBeenCalledOnce();
+  });
+
+  it("an access token refused once is tried again, not a reason to connect again", async () => {
+    await connect();
+    google.unauthorised = true;
+    await run();
+    expect((await board()).mail!.mailboxes[0].problem).toBe("failed");
+    google.unauthorised = false;
+    expect(await run()).toMatchObject({ mailboxes: 1, failed: 0 });
+  });
+});
+
+describe("adding and deleting people", () => {
+  const offer = async () => {
+    google.mails = [ours("Kim <kim@brew.test>", Date.now() - HOUR)];
+    claude.findSales.mockImplementation(async (mails) => mails.map(() => ({ track: "sponsor", org: "Brew Co", summary: "Asked them" })));
+    await connect();
+    await run();
+    return (await board()).mail!.found[0].id;
+  };
+
+  it("someone found in Gmail has their emails read straight away", async () => {
+    const foundId = await offer();
+    api.deferred.length = 0;
+    expect((await api.call(adminAnswerSalesFound, { ...as(), method: "POST", params: { foundId }, body: { track: "sponsor" } })).status).toBe(204);
+    await api.runDeferred();
+    expect(await board()).toMatchObject({ people: [{ stage: "contacted" }], log: [{ kind: "email" }] });
+  });
+
+  it("leaving someone out reads nothing", async () => {
+    const foundId = await offer();
+    api.deferred.length = 0;
+    await api.call(adminAnswerSalesFound, { ...as(), method: "POST", params: { foundId }, body: { track: null } });
+    expect(api.deferred).toEqual([]);
+  });
+
+  it.each(["on", "off"])("someone deleted with the link %s isn't offered again, and their details are gone", async (link) => {
+    await offer();
+    const person = await add("kim@brew.test");
+    const mail = api.salesMail;
+    if (link === "off") api.salesMail = undefined;
+    await api.call(adminDeleteSalesPerson, { ...as(), method: "DELETE", params: { personId: person.id } });
+    api.salesMail = mail;
+    expect((await board()).mail!.found).toEqual([]);
+    expect(await api.db.query(`select state, email, name, org, track, summary from private.sales_found`)).toEqual([
+      { state: "done", email: "", name: "", org: "", track: null, summary: "" },
+    ]);
+  });
+
+  it("disconnecting a mailbox takes back what was only found in it", async () => {
+    await offer();
+    const [box] = (await board()).mail!.mailboxes;
+    await api.call(adminDisconnectSalesMailbox, { ...as(), method: "DELETE", params: { mailboxId: box.id } });
+    expect((await board()).mail!.found).toEqual([]);
+    expect(await api.db.query(`select 1 from private.sales_found`)).toEqual([]);
+  });
+
+  it("says when Google still has our permission", async () => {
+    await connect();
+    const [box] = (await board()).mail!.mailboxes;
+    google.cantRevoke = true;
+    const res = await api.call(adminDisconnectSalesMailbox, { ...as(), method: "DELETE", params: { mailboxId: box.id } });
+    expect(res.body).toEqual({ revoked: false });
+    expect((await board()).mail!.mailboxes).toEqual([]);
+  });
+
+  it("a reply still waiting is sorted after the mailbox is disconnected and connected again", async () => {
+    await add("hi@night.test");
+    google.mails = [...wroteTo("hi@night.test"), theirs("hi@night.test", Date.now() - HOUR)];
+    claude.sortReply.mockRejectedValue(new SalesClaudeError("unavailable", "http_401"));
+    await connect();
+    await run();
+    const [box] = (await board()).mail!.mailboxes;
+    await api.call(adminDisconnectSalesMailbox, { ...as(), method: "DELETE", params: { mailboxId: box.id } });
+    claude.sortReply.mockResolvedValue({ label: "question", summary: "Asked how fast payouts are" });
+    await connect();
+    expect(await run()).toMatchObject({ logged: 0, sorted: 1 });
+    expect((await board()).log).toMatchObject([{ note: "Has a question: Asked how fast payouts are" }]);
   });
 });
