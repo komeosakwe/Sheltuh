@@ -3,6 +3,7 @@ import { cardState, type SheltuhEvent } from "~/shared";
 import { dark, figma, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { GOING_EMPTY_LABEL, goingLabel } from "./card-labels";
+import { useLargeText } from "./large-text";
 
 /** The feed card's (24 squares, Body/S), or an event tile's (16, its logo and heart's size, Body/XS). */
 export type GoingLineSize = 16 | 24;
@@ -18,13 +19,15 @@ export function hasGoingLine(event: SheltuhEvent, now: Date): boolean {
 /**
  * An event card's going line: the avatar stack and "{n} going" when the API sent a count, or, without one, the
  * stack's three squares empty and "Who’s going?" (never names or faces: the squares are plain). Hidden from screen
- * readers: the card's name says the count, and with none there's nothing to say.
+ * readers: the card's name says the count, and with none there's nothing to say. At large text the words may take a
+ * second line, so a narrow phone's row never cuts them off.
  */
 export function GoingLine({ count, size = 24 }: { count: number | null; size?: GoingLineSize }) {
+  const large = useLargeText();
   return (
     <View testID="going-line" style={styles.line} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <AvatarStack empty={count === null} size={size} />
-      <AppText variant={size === 24 ? "fBodyS" : "fBodyXS"} tone={count === null ? "muted" : "foreground"} numberOfLines={1} style={styles.words}>
+      <AppText variant={size === 24 ? "fBodyS" : "fBodyXS"} tone={count === null ? "muted" : "foreground"} numberOfLines={large ? 2 : 1} style={styles.words}>
         {count === null ? GOING_EMPTY_LABEL : goingLabel(count)}
       </AppText>
     </View>

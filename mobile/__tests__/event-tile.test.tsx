@@ -10,6 +10,8 @@ import { FanProviders, SIGNED_OUT } from "./member-harness";
 
 /** The small tiles: an upcoming event's has the feed card's price tag and going line; a past one's has neither. */
 
+let mockLargeText = false;
+jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }), useFocusEffect: () => undefined }));
 const mockApi = fakeApi(() => {
   throw new Error("no request per tile");
@@ -19,6 +21,10 @@ jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
 const NOW = new Date("2026-11-11T01:00:00.000Z");
 const HIDDEN = { includeHiddenElements: true };
 const PAST = { startsAt: "2026-10-01T09:00:00.000Z", endsAt: "2026-10-01T12:00:00.000Z" };
+
+afterEach(() => {
+  mockLargeText = false;
+});
 
 async function tile(overrides: Partial<PublicEvent>) {
   await render(
@@ -83,4 +89,15 @@ it("a list row (search results, a host's events, tiles at large text) has it too
   await render(<EventRow event={past} imageUri={undefined} now={NOW} onPress={() => undefined} />);
   expect(screen.getByRole("link", { name: /, Ended$/ })).toBeTruthy();
   expect(screen.queryByTestId("going-line", HIDDEN)).toBeNull();
+});
+
+it("at large text a row’s “Who’s going?” may take a second line rather than be cut off", async () => {
+  const event = adaptPublicEvent(publicEvent(1, { title: "Fitzroy gig" }));
+  const row = <EventRow event={event} imageUri={undefined} now={NOW} onPress={() => undefined} />;
+  await render(row);
+  expect(screen.getByText("Who’s going?", HIDDEN).props.numberOfLines).toBe(1);
+  await screen.unmount();
+  mockLargeText = true;
+  await render(row);
+  expect(screen.getByText("Who’s going?", HIDDEN).props.numberOfLines).toBe(2);
 });
