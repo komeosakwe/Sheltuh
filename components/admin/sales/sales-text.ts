@@ -5,7 +5,6 @@ import {
   addDays,
   CLOSE_REASON_LABELS,
   needsYou,
-  type NextStep,
   type SalesAdmin,
   type SalesCard,
   type SalesPerson,
@@ -32,10 +31,6 @@ export const datedText = (day: string, today: string) =>
 
 /** A moment as Melbourne's "9:10 am". */
 export const clockText = (at: string | number) => TIME.format(new Date(at));
-
-/** A step's reason and when it's due. A first email has no due day: it's only waiting its turn. */
-export const stepText = (step: NextStep, today: string, first: string) =>
-  step.action === "add-email" || step.what === "Write email" ? first : `${first} · ${dueText(step.day, today)}`;
 
 /** When a step is due, from today: "Today", "3 days late" or "Fri 8 Jan". */
 export function dueText(day: string, today: string): string {

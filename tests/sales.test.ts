@@ -7,7 +7,6 @@ import {
   columnOnTrack,
   hasGap,
   newToday,
-  nextStep,
   parsePastedPeople,
   personValueCents,
   placeOf,
@@ -19,74 +18,13 @@ import {
   suggestedMove,
   todayQueue,
   TRACK_COLUMNS,
-  trackSummary,
   type SalesAccount,
   type SalesCard,
-  type SalesLogKind,
 } from "@/lib/sales";
 import { gmailComposeUrl, gmailSearchUrl, hasConversation, salesEmail, STOP_LINE } from "@/lib/sales-emails";
-import { salesCard, salesEntry, salesPerson } from "./test-utils/sales";
+import { salesCard, salesPerson } from "./test-utils/sales";
 
 const person = salesPerson;
-const entry = (kind: SalesLogKind, createdAt: string, personId = "p1", note = "") => salesEntry(kind, createdAt, { personId, note });
-
-describe("nextStep", () => {
-  it("starts with a first email, or finding the address", () => {
-    expect(nextStep(person(), [])).toMatchObject({ action: "write", what: "Write email", day: "2027-01-01" });
-    expect(nextStep(person({ email: "" }), [entry("note", "2027-01-02T01:00:00Z")])).toMatchObject({ action: "add-email" });
-  });
-
-  it("follows up on day 4 and day 11, then stops", () => {
-    const first = entry("email", "2027-01-01T01:00:00Z");
-    const second = entry("email", "2027-01-05T01:00:00Z");
-    const third = entry("email", "2027-01-12T01:00:00Z");
-    const contacted = person({ stage: "contacted" });
-    expect(nextStep(contacted, [first])).toMatchObject({ what: "Follow up", day: "2027-01-05" });
-    expect(nextStep(contacted, [first, second])).toMatchObject({ what: "Last follow-up", day: "2027-01-12" });
-    // A late second try still leaves three days before the last.
-    expect(nextStep(contacted, [first, entry("email", "2027-01-11T01:00:00Z")])).toMatchObject({ day: "2027-01-14" });
-    expect(nextStep(contacted, [first, second, third])).toMatchObject({ action: "close", day: "2027-01-19" });
-  });
-
-  it("puts a reply first, then checks in after a quiet week", () => {
-    const talking = person({ stage: "talking" });
-    const log = [entry("email", "2027-01-01T01:00:00Z"), entry("reply", "2027-01-02T01:00:00Z", "p1", "Asked about fees")];
-    expect(nextStep(talking, log)).toMatchObject({ action: "reply", why: "Asked about fees", day: "2027-01-02" });
-    expect(nextStep(talking, [...log, entry("email", "2027-01-03T01:00:00Z")])).toMatchObject({ what: "Check in", day: "2027-01-10" });
-  });
-
-  it("keeps a date someone set, and leaves finished people alone", () => {
-    expect(nextStep(person({ nextDate: "2027-02-01", nextStep: "Call Sam" }), [])).toMatchObject({ action: "step", day: "2027-02-01", why: "Call Sam" });
-    for (const done of [{ stage: "won" }, { stage: "closed" }, { doNotContact: true }] as const) expect(nextStep(person(done), [])).toBeNull();
-  });
-});
-
-describe("trackSummary", () => {
-  it("counts people first contacted today in Melbourne, each once, and puts replies first", () => {
-    // 13:30 UTC on 9 January is already the 10th in Melbourne.
-    const now = "2027-01-09T13:30:00Z";
-    const people = [
-      person({ id: "new", org: "New" }),
-      person({ id: "today", org: "Today", stage: "contacted" }),
-      person({ id: "old", org: "Old", stage: "contacted" }),
-      person({ id: "keen", org: "Keen", stage: "talking" }),
-      person({ id: "won", org: "Won", stage: "won" }),
-      person({ id: "other", org: "Other", track: "sponsor" }),
-    ];
-    const log = [
-      entry("email", now, "today"),
-      entry("call", now, "today"),
-      entry("email", "2027-01-02T01:00:00Z", "old"),
-      entry("email", "2027-01-02T01:00:00Z", "keen"),
-      entry("reply", now, "keen"),
-    ];
-    const summary = trackSummary({ people, log }, "host", salesDay(now));
-    expect(summary.contactedToday).toBe(1);
-    expect(summary.due.map((d) => d.person.org)).toEqual(["Keen", "Old", "New"]);
-    expect(summary.later.map((d) => d.person.org)).toEqual(["Today"]);
-    expect(summary.won).toBe(1);
-  });
-});
 
 describe("pasted people", () => {
   it("reads names, emails and links from commas or a spreadsheet, dropping headings and repeats", () => {
@@ -278,6 +216,13 @@ describe("todayQueue", () => {
     expect(ids(queue.fresh)).toEqual(["new-venue", "new-host"]);
     expect(queue.next).toMatchObject({ person: { id: "today" }, task: { day: "2027-01-24" } });
     expect(newToday(people, TODAY)).toEqual({ host: 1, venue: 0, sponsor: 0, funding: 0 });
+  });
+
+  it("a day is Melbourne's: 13:30 UTC is already the next one", () => {
+    expect(salesDay("2027-01-09T13:30:00Z")).toBe("2027-01-10");
+    const late = salesCard({ activity: { tries: 1, contactedAt: "2027-01-09T13:30:00Z", lastTryAt: "2027-01-09T13:30:00Z" } });
+    expect(newToday([late], "2027-01-10").host).toBe(1);
+    expect(newToday([late], "2027-01-09").host).toBe(0);
   });
 
   it("can be one admin's, or nobody's", () => {

@@ -299,50 +299,6 @@ export const isOutreach = (kind: SalesLogKind) => OUTREACH.has(kind);
 
 export type SalesAction = "write" | "add-email" | "reply" | "step" | "close";
 
-export interface NextStep {
-  /** YYYY-MM-DD; due when it's today or earlier. */
-  day: string;
-  action: SalesAction;
-  /** The button's words. */
-  what: string;
-  why: string;
-}
-
-/**
- * The three-column page's version of `stepFor`; it goes when that page does.
- * What to do next for one person, or null when there's nothing (won, closed
- * or do not contact). `log` is theirs, oldest first. A reply comes first, then
- * a date an admin set; someone who hasn't answered gets two follow-ups, then stop.
- */
-export function nextStep(person: SalesPerson, log: readonly SalesLogEntry[]): NextStep | null {
-  if (person.doNotContact || person.stage === "won" || person.stage === "closed") return null;
-  const contact = log.filter((entry) => entry.kind !== "note");
-  const latest = contact.at(-1);
-  if (person.nextDate) {
-    return { day: person.nextDate, action: "step", what: "Open", why: person.nextStep || "Check in" };
-  }
-  if (latest?.kind === "reply") {
-    return { day: salesDay(latest.createdAt), action: "reply", what: "Reply", why: latest.note || "They wrote back" };
-  }
-  const ours = contact.filter((entry) => isOutreach(entry.kind));
-  if (ours.length === 0) {
-    const day = salesDay(person.createdAt);
-    return person.email
-      ? { day, action: "write", what: "Write email", why: "Not contacted yet" }
-      : { day, action: "add-email", what: "Add email", why: "No email address yet" };
-  }
-  const [first, last] = [salesDay(ours[0].createdAt), salesDay(ours[ours.length - 1].createdAt)];
-  if (person.stage === "talking" || contact.some((entry) => entry.kind === "reply")) {
-    return { day: addDays(last, CHECK_IN_DAYS), action: "write", what: "Check in", why: `Nothing for ${CHECK_IN_DAYS} days` };
-  }
-  if (ours.length === 1) return { day: addDays(first, FOLLOW_UP_DAYS[0]), action: "write", what: "Follow up", why: "No reply yet" };
-  if (ours.length === 2) {
-    const day = [addDays(first, FOLLOW_UP_DAYS[1]), addDays(last, 3)].sort()[1];
-    return { day, action: "write", what: "Last follow-up", why: "No reply to two tries" };
-  }
-  return { day: addDays(last, CHECK_IN_DAYS), action: "close", what: "Close", why: `No reply to ${ours.length} tries. Time to stop` };
-}
-
 /** Where a host's own account says they are, when that's ahead of their column. Never back, and never by itself. */
 export function suggestedMove(card: SalesCard): SalesColumnKey | null {
   const { account, track } = card;
@@ -570,71 +526,6 @@ export function salesNumbers({ people, targets }: Pick<SalesCrm, "people" | "tar
     };
   };
   return { host: numbers("host"), venue: numbers("venue"), sponsor: numbers("sponsor"), funding: numbers("funding") };
-}
-
-/** Each person's log, oldest first. */
-export function logByPerson(log: readonly SalesLogEntry[]): Map<string, SalesLogEntry[]> {
-  const map = new Map<string, SalesLogEntry[]>();
-  for (const entry of log) {
-    const list = map.get(entry.personId);
-    if (list) list.push(entry);
-    else map.set(entry.personId, [entry]);
-  }
-  for (const list of map.values()) list.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-  return map;
-}
-
-export interface DueStep {
-  person: SalesPerson;
-  step: NextStep;
-}
-
-export interface TrackSummary {
-  /** People first contacted today: what the target counts. */
-  contactedToday: number;
-  /** Due now: replies first, then the longest overdue. */
-  due: DueStep[];
-  /** Due on a later day, soonest first. */
-  later: DueStep[];
-  won: number;
-}
-
-/** One column of the page: a track's day. */
-export function trackSummary(board: Pick<SalesBoard, "people" | "log">, track: SalesTrack, today: string): TrackSummary {
-  const logs = logByPerson(board.log);
-  const summary: TrackSummary = { contactedToday: 0, due: [], later: [], won: 0 };
-  for (const person of board.people) {
-    if (person.track !== track) continue;
-    const log = logs.get(person.id) ?? [];
-    const first = log.find((entry) => isOutreach(entry.kind));
-    if (first && salesDay(first.createdAt) === today) summary.contactedToday += 1;
-    if (person.stage === "won") summary.won += 1;
-    const step = nextStep(person, log);
-    if (step) (step.day <= today ? summary.due : summary.later).push({ person, step });
-  }
-  // A reply, a date someone set and a follow-up all come before a first email.
-  const rank = ({ step, person }: DueStep) => (step.action === "reply" ? 0 : step.action === "step" ? 1 : person.stage !== "todo" ? 2 : step.action === "write" ? 3 : 4);
-  const byDay = (a: DueStep, b: DueStep) => a.step.day.localeCompare(b.step.day) || personTitle(a.person).localeCompare(personTitle(b.person));
-  summary.due.sort((a, b) => rank(a) - rank(b) || byDay(a, b));
-  summary.later.sort(byDay);
-  return summary;
-}
-
-/** Sales emails sent today and this week (Monday to Sunday, Melbourne), and this week's replies. One email to several people counts once. */
-export function emailCounts(log: readonly SalesLogEntry[], today: string): { today: number; week: number; replies: number } {
-  const monday = weekStart(today);
-  const counts = { today: 0, week: 0, replies: 0 };
-  const seen = new Set<string>();
-  for (const entry of log) {
-    const day = salesDay(entry.createdAt);
-    if (day < monday || day > today) continue;
-    if (entry.kind === "reply") counts.replies += 1;
-    if (entry.kind !== "email" || (entry.emailKey && seen.has(entry.emailKey))) continue;
-    if (entry.emailKey) seen.add(entry.emailKey);
-    counts.week += 1;
-    if (day === today) counts.today += 1;
-  }
-  return counts;
 }
 
 /** Text still holding a [gap] to fill in. */

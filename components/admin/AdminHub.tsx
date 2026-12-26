@@ -219,7 +219,7 @@ function manageCards(summary: AdminSummary | null): ManageCard[] {
       href: "/admin/sales",
       title: "Sales",
       status: null,
-      description: "Who to contact next: hosts, sponsors and funding.",
+      description: "Who to contact next: hosts, venues, sponsors and funding.",
     },
     {
       href: DOOR_EVENTS_HREF,

@@ -5,44 +5,31 @@ import { Notice } from "@/components/ui/Section";
 import Sheet from "@/components/ui/Sheet";
 import { answerSalesFound, disconnectSalesMailbox, startSalesMailbox } from "@/lib/api/sales";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { emailCounts, TRACK_LABELS, type SalesBoard, type SalesMailStatus } from "@/lib/sales";
+import { salesDay, TRACK_LABELS, type SalesMailStatus } from "@/lib/sales";
 import { actionErrorText } from "../action-error";
 import { adminButtonClass, adminTextButtonClass, T } from "../admin-ui";
+import { clockText } from "./sales-text";
 
 const TIME = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
-/** The line above the columns: sales emails sent and replies, and the Gmail link when it's switched on. */
-export default function SalesMailBar({ board, today, onChanged }: { board: SalesBoard; today: string; onChanged: () => void }) {
-  const [open, setOpen] = useState<"gmail" | "found" | null>(null);
-  const { mail } = board;
-  const counts = emailCounts(board.log, today);
-  const broken = mail?.mailboxes.filter((box) => box.problem === "reconnect") ?? [];
-  const stale = mail?.mailboxes.filter((box) => box.stale) ?? [];
+export type MailSheet = "gmail" | "found";
+interface MailProps {
+  mail: SalesMailStatus;
+  onOpen: (sheet: MailSheet) => void;
+}
+
+const isBroken = (box: SalesMailStatus["mailboxes"][number]) => box.problem === "reconnect";
+/** Whether a mailbox can't be read, or hasn't been for a while: Gmail settings is then beside the notice saying so. */
+const hasTrouble = (mail: SalesMailStatus) => mail.mailboxes.some((box) => isBroken(box) || box.stale);
+
+/** Above Today's queue: people Claude found, and anything wrong with the Gmail link. Nothing when all is well. */
+export function SalesMailAlerts({ mail, onOpen }: MailProps) {
+  const broken = mail.mailboxes.filter(isBroken);
+  const stale = mail.mailboxes.filter((box) => box.stale);
+  if (!hasTrouble(mail) && !mail.sortingDownSince && mail.found.length === 0) return null;
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <p className={T.bodyM}>
-          <strong className="font-medium">{`${counts.week} sales ${counts.week === 1 ? "email" : "emails"} this week`}</strong>
-          {` · ${counts.today} today · ${counts.replies} ${counts.replies === 1 ? "reply" : "replies"}`}
-        </p>
-        {mail && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 md:ml-auto">
-            {mail.found.length > 0 && (
-              <button type="button" className={adminButtonClass("outline")} onClick={() => setOpen("found")}>
-                {`${mail.found.length} found in Gmail`}
-              </button>
-            )}
-            <button
-              type="button"
-              className={mail.mailboxes.length === 0 ? adminButtonClass("outline") : adminTextButtonClass}
-              onClick={() => setOpen("gmail")}
-            >
-              {mail.mailboxes.length === 0 ? "Connect Gmail" : "Gmail settings"}
-            </button>
-          </div>
-        )}
-      </div>
+    <div className="flex flex-col items-start gap-4">
       {broken.length > 0 && (
         <Notice tone="danger">{`We can’t read ${broken.map((box) => box.email).join(" or ")} any more. Open Gmail settings and connect it again.`}</Notice>
       )}
@@ -53,27 +40,64 @@ export default function SalesMailBar({ board, today, onChanged }: { board: Sales
             : `We haven’t been able to read ${box.email} yet. We’ll keep trying.`}
         </Notice>
       ))}
-      {mail?.sortingDownSince && (
+      {mail.sortingDownSince && (
         <Notice tone="danger">
           {`Claude hasn’t been able to sum up emails since ${TIME.format(new Date(mail.sortingDownSince))}. Read new replies yourself, in case anyone asked us to stop.`}
         </Notice>
       )}
-      {mail && (
-        <>
-          <Sheet open={open === "gmail"} onClose={() => setOpen(null)} title="Gmail" subtitle="Your sales emails and their replies show up here by themselves.">
-            <GmailSettings mail={mail} onChanged={onChanged} />
-          </Sheet>
-          <Sheet
-            open={open === "found"}
-            onClose={() => setOpen(null)}
-            title="Found in Gmail"
-            subtitle="Claude thinks these were sales emails. Add the ones that were."
-          >
-            <FoundList mail={mail} onChanged={onChanged} />
-          </Sheet>
-        </>
-      )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 empty:hidden">
+        {mail.found.length > 0 && (
+          <button type="button" className={adminButtonClass("outline")} onClick={() => onOpen("found")}>
+            {`${mail.found.length} found in Gmail`}
+          </button>
+        )}
+        {hasTrouble(mail) && (
+          <button type="button" className={adminTextButtonClass} onClick={() => onOpen("gmail")}>
+            Gmail settings
+          </button>
+        )}
+      </div>
     </div>
+  );
+}
+
+/** Under Today's queue: when Gmail was last read, or the way to connect it. */
+export function SalesMailFoot({ mail, today, onOpen }: MailProps & { today: string }) {
+  if (hasTrouble(mail)) return null;
+  if (mail.mailboxes.length === 0) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p className={T.bodyS}>Connect Gmail and your emails show up here by themselves.</p>
+        <button type="button" className={adminButtonClass("outline")} onClick={() => onOpen("gmail")}>
+          Connect Gmail
+        </button>
+      </div>
+    );
+  }
+  // The mailbox that's furthest behind: nothing here is older than it says.
+  const checked = mail.mailboxes.map((box) => box.checkedAt ?? "").sort()[0];
+  return (
+    <div className="flex flex-wrap items-center gap-x-4">
+      <p className={`${T.monoS} text-muted`}>
+        {!checked ? "Reading your Gmail for the first time" : `Gmail last checked ${salesDay(checked) === today ? clockText(checked) : TIME.format(new Date(checked))}`}
+      </p>
+      <button type="button" className={adminTextButtonClass} onClick={() => onOpen("gmail")}>
+        Gmail settings
+      </button>
+    </div>
+  );
+}
+
+export function SalesMailSheets({ mail, open, onClose, onChanged }: { mail: SalesMailStatus; open: MailSheet | null; onClose: () => void; onChanged: () => void }) {
+  return (
+    <>
+      <Sheet open={open === "gmail"} onClose={onClose} title="Gmail" subtitle="Your sales emails and their replies show up here by themselves.">
+        <GmailSettings mail={mail} onChanged={onChanged} />
+      </Sheet>
+      <Sheet open={open === "found"} onClose={onClose} title="Found in Gmail" subtitle="Claude thinks these were sales emails. Add the ones that were.">
+        <FoundList mail={mail} onChanged={onChanged} />
+      </Sheet>
+    </>
   );
 }
 

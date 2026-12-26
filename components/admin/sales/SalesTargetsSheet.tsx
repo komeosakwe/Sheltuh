@@ -6,16 +6,16 @@ import Sheet from "@/components/ui/Sheet";
 import { setSalesTargets } from "@/lib/api/sales";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { SALES_TRACKS, TRACK_LABELS, type SalesTargets } from "@/lib/sales";
-import { actionErrorText } from "../action-error";
 import { adminButtonClass, adminInputClass } from "../admin-ui";
 import SalesField, { fieldProps } from "./SalesField";
+import { salesErrorText } from "./sales-text";
 
 interface Props {
   targets: SalesTargets;
   onSaved: (targets: SalesTargets) => void;
 }
 
-/** New people to contact a day, one number a column. */
+/** New people to contact a day, one number a track. */
 export default function SalesTargetsSheet({ open, onClose, ...props }: Props & { open: boolean; onClose: () => void }) {
   return (
     <Sheet open={open} onClose={onClose} title="Daily targets" subtitle="New people to contact each day." dismissLabel="Cancel">
@@ -43,7 +43,7 @@ function TargetsForm({ targets, onSaved }: Props) {
     try {
       onSaved(await setSalesTargets(next, getAccessToken));
     } catch (err) {
-      setError(actionErrorText(err, "Couldn’t save that. Try again."));
+      setError(salesErrorText(err, "Couldn’t save that. Try again."));
       setBusy(false);
     }
   }

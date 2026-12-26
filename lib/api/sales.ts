@@ -1,5 +1,4 @@
 import type {
-  SalesBoard,
   SalesCard,
   SalesCrm,
   SalesLogEntry,
@@ -16,11 +15,6 @@ import { ApiError, apiFetch, type GetToken } from "./client";
 /** Everyone, without their history: what the four views share. */
 export async function getSalesCrm(getToken: GetToken) {
   return apiFetch<SalesCrm>("/admin/sales/board", { token: await getToken() });
-}
-
-/** The three-column page's data, everyone's whole history included. It goes when that page does. */
-export async function getSales(getToken: GetToken) {
-  return apiFetch<SalesBoard>("/admin/sales", { token: await getToken() });
 }
 
 export type NewSalesPerson = { track: SalesTrack } & Partial<Pick<SalesPersonInput, "name" | "org" | "email" | "link" | "emailSource" | "notes" | "source">>;

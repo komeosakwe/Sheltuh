@@ -59,8 +59,8 @@ describe("AdminFrame", () => {
     expect(sidebar()).not.toHaveAttribute("data-collapsed");
   });
 
-  it.each(["/admin/events/new", "/admin/events/evt-1/edit"])(
-    "the event editor (%s) opens with it collapsed and 24px in, for the form and preview",
+  it.each(["/admin/events/new", "/admin/events/evt-1/edit", "/admin/sales"])(
+    "the event editor and sales (%s) open with it collapsed and 24px in, for their width",
     (path) => {
       pathname = path;
       renderFrame();

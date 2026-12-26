@@ -186,8 +186,7 @@ function Cards({ column, props, shown, drag }: { column: SalesBoardColumn; props
       </ul>
       {column.cards.length > count && (
         <button type="button" className={`${adminTextButtonClass} mt-2 lg-fine:min-h-10`} onClick={() => shown.more(column.key, column.cards[count])}>
-          {`Show ${Math.min(SHOWN, column.cards.length - count)} more`}
-          <span className="sr-only">{` in ${column.label}`}</span>
+          {`Show ${Math.min(SHOWN, column.cards.length - count)} more`} <span className="sr-only">{`in ${column.label}`}</span>
         </button>
       )}
     </>

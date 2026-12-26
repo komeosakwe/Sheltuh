@@ -278,7 +278,7 @@ function DetailsForm({ person, today, admins, names, startAt, save, onDone, onCa
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sureDelete, setSureDelete] = useState(false);
-  /** The other person's changes they've been told about: saving again keeps theirs. */
+  /** The other person's changes they've been told about, or whatever a refused save has just loaded: saving again keeps theirs. */
   const [told, setTold] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -315,7 +315,7 @@ function DetailsForm({ person, today, admins, names, startAt, save, onDone, onCa
     setError(null);
     if (Object.keys(wrong).length > 0) return focusFirst(wrong);
     // Not over someone else's change without having seen it.
-    if (clashes.length > 0 && told !== clash) return setTold(clash);
+    if (clashes.length > 0 && told !== "any" && told !== clash) return setTold(clash);
     setBusy(true);
     try {
       await save(person, changes);
@@ -324,6 +324,7 @@ function DetailsForm({ person, today, admins, names, startAt, save, onDone, onCa
       setBusy(false);
       const fields = err instanceof ApiError ? (err.fieldErrors ?? {}) : {};
       setErrors(fields);
+      setTold(isPersonChanged(err) ? "any" : "");
       if (Object.keys(fields).some((field) => (shown as readonly string[]).includes(field))) focusFirst(fields);
       // What they changed shows beside each field, once it's been loaded.
       else setError(isPersonChanged(err) ? "Someone else changed them just now. Check what’s here, then save again." : salesErrorText(err, "Couldn’t save that. Try again."));
