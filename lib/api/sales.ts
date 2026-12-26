@@ -28,9 +28,9 @@ export async function answerSalesFound(foundId: string, track: SalesTrack | null
   return apiFetch<void>(`/admin/sales/found/${encodeURIComponent(foundId)}`, { method: "POST", body: { track }, token: await getToken() });
 }
 
-/** Adds them all or none. Anyone whose email is already there is skipped. */
+/** Adds them all or none. Anyone whose email is already there is skipped, and so is anyone deleted after asking us to stop (`stopped`). */
 export async function addSalesPeople(people: NewSalesPerson[], getToken: GetToken) {
-  return apiFetch<{ people: SalesPerson[]; skipped: number }>("/admin/sales/people", {
+  return apiFetch<{ people: SalesPerson[]; skipped: number; stopped: number }>("/admin/sales/people", {
     method: "POST",
     body: { people },
     token: await getToken(),

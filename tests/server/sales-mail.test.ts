@@ -521,7 +521,7 @@ describe("nothing is left out", () => {
 });
 
 describe("the site's own emails", () => {
-  it("refuses the mailbox the site sends from, and stops reading one that becomes it", async () => {
+  it("refuses the site's own mailbox, and stops reading one that becomes it", async () => {
     api.siteAddresses = [US];
     const res = await finish((await start()).searchParams.get("state")!);
     expect(res.status).toBe(400);
@@ -548,7 +548,10 @@ describe("mail that isn't sales", () => {
   it("from the site's address, or written to it, is left alone even without the mark", async () => {
     api.siteAddresses = [SITE];
     await add("hi@night.test");
+    // The mailbox is a person's own, the site's address an alias of it: both send from here.
     google.mails = [
+      ours("hi@night.test", Date.now() - 6 * HOUR, { subject: "Your tickets", headers: { "Auto-Submitted": "auto-generated" } }),
+      ours("other@else.test", Date.now() - 6 * HOUR, { subject: "Your tickets", headers: { "Auto-Submitted": "auto-generated" } }),
       ours("hi@night.test", Date.now() - 5 * HOUR, { from: `Sheltüh <${SITE}>`, subject: "Your tickets" }),
       ours("fan@else.test", Date.now() - 5 * HOUR, { from: SITE, subject: "Your tickets" }),
       ours("hi@night.test", Date.now() - 4 * HOUR),
@@ -616,7 +619,8 @@ describe("Claude being down", () => {
     claude.sortReply.mockRejectedValue(new SalesClaudeError("unavailable", "http_429"));
     await connect();
     for (let i = 0; i < 5; i += 1) expect(await run()).toMatchObject({ failed: 1, logged: i === 0 ? 1 : 0 });
-    expect((await board()).mail!.mailboxes[0].problem).toBe("failed");
+    // The emails were read: only Claude's part is missing.
+    expect((await board()).mail!.mailboxes[0]).toMatchObject({ problem: null, checkedAt: expect.any(String), stale: false });
     claude.sortReply.mockResolvedValue({ label: "stop", summary: "Wants no more emails" });
     expect(await run()).toMatchObject({ failed: 0, sorted: 1 });
     expect((await board()).people).toMatchObject([{ id: person.id, doNotContact: true }]);
@@ -640,13 +644,100 @@ describe("Claude being down", () => {
       return { label: "question", summary: "Asked something" };
     });
     await connect();
+    claude.findSales.mockRejectedValue(new SalesClaudeError("refused", "http_400"));
     for (let i = 0; i < 4; i += 1) expect(await run()).toMatchObject({ failed: 1 });
     const tries = async () => (await api.db.query<{ sort_tries: number }>(`select max(sort_tries) as sort_tries from private.sales_log`))[0].sort_tries;
     expect(await tries()).toBe(0);
+    claude.findSales.mockImplementation(async (mails) => mails.map(() => null));
     await add("good@night.test", { org: "Good" });
     google.mails.push(theirs("good@night.test", Date.now() - HOUR));
     expect(await run()).toMatchObject({ failed: 0, sorted: 1 });
     expect(await tries()).toBe(1);
+  });
+});
+
+describe("emails Claude can't handle", () => {
+  const sent = (subjects: string[]) => subjects.map((subject, i) => ours(`p${i}@brew${i}.test`, Date.now() - HOUR, { subject }));
+  const refuseOdd = (error: () => Error) =>
+    claude.findSales.mockImplementation(async (mails) => {
+      if (mails.some((mail) => mail.subject === "Odd")) throw error();
+      return mails.map(() => ({ track: "host", org: "", summary: "" }));
+    });
+  const states = async () => (await api.db.query<{ state: string }>(`select state from private.sales_found order by state`)).map((row) => row.state);
+
+  it.each([
+    ["it won't take", () => new SalesClaudeError("refused", "http_400")],
+    ["it won't answer", () => new Error("Claude stopped early (refusal)")],
+    ["it takes too long over", () => new SalesClaudeError("timeout", "timeout")],
+  ])("several at the front %s don't stop the rest", async (_, error) => {
+    google.mails = sent(["Odd", "Odd", "Odd", "Odd", "Fine", "Fine"]);
+    refuseOdd(error);
+    await connect();
+    expect(await run()).toMatchObject({ found: 2, failed: 0 });
+    expect(await states()).toEqual(["done", "done", "done", "done", "offered", "offered"]);
+    claude.findSales.mockClear();
+    await run();
+    expect(claude.findSales).not.toHaveBeenCalled();
+  });
+
+  it("nor when they're all there is", async () => {
+    google.mails = sent(["Odd", "Odd", "Odd"]);
+    refuseOdd(() => new SalesClaudeError("refused", "http_400"));
+    await connect();
+    expect(await run()).toMatchObject({ found: 0, failed: 0 });
+    expect(await states()).toEqual(["done", "done", "done"]);
+  });
+
+  it("sales are still looked for after only refused replies", async () => {
+    await add("bad@night.test");
+    google.mails = [...wroteTo("bad@night.test"), theirs("bad@night.test", Date.now() - HOUR), ...sent(["Fine"])];
+    claude.sortReply.mockRejectedValue(new SalesClaudeError("refused", "http_400"));
+    refuseOdd(() => new Error());
+    await connect();
+    expect(await run()).toMatchObject({ found: 1, failed: 0 });
+  });
+
+  it("credit running out half way doesn't write the rest off", async () => {
+    google.mails = sent(Array.from({ length: 30 }, () => "Fine"));
+    let calls = 0;
+    claude.findSales.mockImplementation(async (mails) => {
+      calls += 1;
+      if (calls > 1) throw new SalesClaudeError("refused", "http_400");
+      return mails.map(() => ({ track: "host", org: "", summary: "" }));
+    });
+    await connect();
+    expect(await run()).toMatchObject({ found: 20, failed: 1 });
+    expect(await states()).toHaveLength(20);
+    // And it isn't asked about each of them to find that out.
+    expect(calls).toBeLessThanOrEqual(4);
+    refuseOdd(() => new Error());
+    await run();
+    expect(await states()).toHaveLength(30);
+  });
+
+  it("a run has a most it asks", async () => {
+    google.mails = sent(Array.from({ length: 40 }, () => "Odd"));
+    refuseOdd(() => new Error("Claude left out an email"));
+    await connect();
+    await run();
+    expect(claude.findSales.mock.calls.length).toBeLessThanOrEqual(62);
+    for (let i = 0; i < 3; i += 1) await run();
+    expect(await states()).toHaveLength(40);
+  });
+
+  it("when batches keep timing out until the run's time is up, the next asks about one at a time", async () => {
+    google.mails = sent(["Odd", ...Array.from({ length: 7 }, () => "Fine")]);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    claude.findSales.mockImplementation(async (mails) => {
+      if (mails.length > 1) {
+        vi.setSystemTime(Date.now() + 25_000);
+        throw new SalesClaudeError("timeout", "timeout");
+      }
+      return mails.map(() => ({ track: "host", org: "", summary: "" }));
+    });
+    await connect();
+    expect(await run()).toMatchObject({ found: 0, failed: 1 });
+    expect(await run()).toMatchObject({ found: 8, failed: 0 });
   });
 });
 
@@ -757,13 +848,39 @@ describe("lasting failures", () => {
     expect((await board()).mail!.mailboxes[0]).toMatchObject({ problem: "failed", stale: true });
     expect(reports.reportOpsNotice).toHaveBeenCalledOnce();
     expect(JSON.stringify(reports.reportOpsNotice.mock.calls)).not.toContain("@");
-    // Once an hour is enough.
-    await checked("95 minutes");
+    // Once a day is enough.
+    await checked("5 hours");
     await run();
     expect(reports.reportOpsNotice).toHaveBeenCalledOnce();
     google.down = false;
     await run();
     expect((await board()).mail!.mailboxes[0]).toMatchObject({ problem: null, stale: false });
+  });
+
+  it("Claude's are told apart from missing emails, and reported once a day", async () => {
+    await add("hi@night.test");
+    google.mails = [...wroteTo("hi@night.test"), theirs("hi@night.test", Date.now() - HOUR)];
+    claude.sortReply.mockRejectedValue(new SalesClaudeError("unavailable", "http_429"));
+    await connect();
+    await run();
+    expect((await board()).mail!.sortingDownSince).toBeNull();
+    expect(reports.reportOpsNotice).not.toHaveBeenCalled();
+    await api.db.query(`update private.sales_mailboxes set sorting_failed_since = now() - interval '2 hours'`);
+    for (let i = 0; i < 3; i += 1) await run();
+    expect((await board()).mail).toMatchObject({ sortingDownSince: expect.any(String), mailboxes: [{ problem: null, stale: false }] });
+    expect(reports.reportOpsNotice).toHaveBeenCalledOnce();
+    claude.sortReply.mockResolvedValue({ label: "other", summary: "" });
+    await run();
+    expect((await board()).mail!.sortingDownSince).toBeNull();
+  });
+
+  it("a first read isn't finished while people are left for the next run", async () => {
+    await api.call(adminAddSalesPeople, { ...as(), method: "POST", body: { people: Array.from({ length: 61 }, (_, i) => ({ track: "host", email: `p${i}@night.test` })) } });
+    await connect();
+    await run();
+    expect((await board()).mail!.mailboxes[0].checkedAt).toBeNull();
+    await run();
+    expect((await board()).mail!.mailboxes[0].checkedAt).not.toBeNull();
   });
 
   it("one that was never read counts from when it was connected", async () => {

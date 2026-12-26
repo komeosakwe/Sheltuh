@@ -180,11 +180,17 @@ export default function SalesTracker() {
         open={open?.kind === "add"}
         track={open?.kind === "add" ? open.track : "host"}
         onClose={() => setOpen(null)}
-        onAdded={(people, skipped) => {
+        onAdded={(people, skipped, stopped) => {
           change((b) => ({ ...b, people: [...b.people, ...people] }));
           setOpen(null);
           setStatus({
-            text: `${people.length} added.${skipped > 0 ? ` ${skipped} skipped: already in the tracker.` : ""}`,
+            text: [
+              `${people.length} added.`,
+              skipped > 0 && `${skipped} skipped: already in the tracker.`,
+              stopped > 0 && `${stopped} skipped: they asked us to stop.`,
+            ]
+              .filter(Boolean)
+              .join(" "),
           });
         }}
       />

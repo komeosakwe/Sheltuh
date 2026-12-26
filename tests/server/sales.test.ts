@@ -144,9 +144,14 @@ describe("people", () => {
     const one = await add([{ track: "host", org: "Again", email: "HI@night.test" }]);
     expect(one.status).toBe(409);
     expect(one.body.error).toBe("They asked us not to contact them, so they can’t be added.");
-    const many = await add([{ track: "host", org: "Fine", email: "fine@night.test" }, { track: "host", org: "Again", email: "hi@night.test" }]);
-    expect(many.body.error).toMatch(/^Line 2: They asked us not to contact them/);
-    expect((await board()).people).toEqual([]);
+    // One of a list is left out and counted, not a reason to refuse the rest.
+    const many = await add([
+      { track: "host", org: "Fine", email: "fine@night.test" },
+      { track: "host", org: "Again", email: "hi@night.test" },
+      { track: "host", org: "Fine twice", email: "fine@night.test" },
+    ]);
+    expect([many.status, many.body.skipped, many.body.stopped]).toEqual([201, 1, 1]);
+    expect((await board()).people.map((p) => p.email)).toEqual(["fine@night.test"]);
     const other = await addOne({ org: "Other", email: "other@night.test" });
     expect((await update(other.id, { email: "hi@night.test" })).status).toBe(409);
     expect((await update(other.id, { org: "Renamed" })).status).toBe(200);

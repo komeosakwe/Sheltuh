@@ -29,12 +29,12 @@ export interface SalesClaude {
 
 /**
  * Claude didn't take the request. `unavailable`: it's down, busy, over a limit
- * or the key is wrong, whatever the email. `refused`: it wouldn't take this
- * request, which may be the email's doing or the account's. Any other error is
- * an answer that can't be used. `reason` is fixed text, safe to log.
+ * or the key is wrong, whatever the email. `refused` and `timeout`: it wouldn't
+ * take this request, or took too long over it, which may be the email's doing
+ * or not. Any other error is an answer that can't be used. `reason` is fixed text, safe to log.
  */
 export class SalesClaudeError extends Error {
-  constructor(readonly kind: "unavailable" | "refused", readonly reason: string) {
+  constructor(readonly kind: "unavailable" | "refused" | "timeout", readonly reason: string) {
     super(`Claude unavailable (${reason})`);
     this.name = "SalesClaudeError";
   }
@@ -121,9 +121,11 @@ export function createSalesClaude(env: Readonly<Record<string, string | undefine
           fallbacks: "default",
         }),
       )
-      .catch((err: unknown) => {
+      .catch(async (err: unknown) => {
         const status = (err as { status?: unknown } | null)?.status;
         if (typeof status === "number") throw new SalesClaudeError(REFUSED.includes(status) ? "refused" : "unavailable", `http_${status}`);
+        const { APIConnectionTimeoutError } = await import("@anthropic-ai/sdk");
+        if (err instanceof APIConnectionTimeoutError) throw new SalesClaudeError("timeout", "timeout");
         throw new SalesClaudeError("unavailable", err instanceof Error ? err.name : "unknown");
       });
     if (message.stop_reason !== "end_turn") throw new Error(`Claude stopped early (${message.stop_reason})`);

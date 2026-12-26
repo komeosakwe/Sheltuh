@@ -89,6 +89,8 @@ export interface SalesFound {
 export interface SalesMailStatus {
   /** Whether Claude sorts replies and looks for sales emails. */
   sorting: boolean;
+  /** Since when Claude couldn't sort them, once that's over an hour; else null. The emails themselves are still read. */
+  sortingDownSince: string | null;
   mailboxes: SalesMailbox[];
   found: SalesFound[];
 }

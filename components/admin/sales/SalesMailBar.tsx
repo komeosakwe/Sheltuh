@@ -53,6 +53,11 @@ export default function SalesMailBar({ board, today, onChanged }: { board: Sales
             : `We haven’t been able to read ${box.email} yet. We’ll keep trying.`}
         </Notice>
       ))}
+      {mail?.sortingDownSince && (
+        <Notice tone="danger">
+          {`Claude hasn’t been able to sum up emails since ${TIME.format(new Date(mail.sortingDownSince))}. Read new replies yourself, in case anyone asked us to stop.`}
+        </Notice>
+      )}
       {mail && (
         <>
           <Sheet open={open === "gmail"} onClose={() => setOpen(null)} title="Gmail" subtitle="Your sales emails and their replies show up here by themselves.">

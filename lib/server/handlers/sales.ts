@@ -16,6 +16,7 @@ import { isPlainEmailAddress } from "../email-address";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from "../http";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
+import { salesPrivacyMissing } from "../sales-privacy";
 import { fail } from "../validation";
 import { salesMailStatus } from "./sales-mail";
 
@@ -102,17 +103,22 @@ async function readPerson(db: Db, personId: string): Promise<SalesPerson> {
   return toIso(row);
 }
 
-/** Which of these addresses belong to someone who asked us to stop and was then deleted. */
+/** Which of these addresses belong to someone who asked us to stop and was then deleted. None before the migration: nobody was remembered. */
 async function stoppedAmong(db: Db, emails: (string | undefined)[]): Promise<ReadonlySet<string>> {
   const given = emails.filter(Boolean);
   if (given.length === 0) return new Set();
-  const rows = await db.query<{ email: string }>(
-    `select e.email from unnest($1::text[]) as e(email)
-       join private.sales_found f on f.address_hash = private.sales_address_hash(e.email)
-      where f.stopped`,
-    [given],
-  );
-  return new Set(rows.map((row) => row.email));
+  try {
+    const rows = await db.query<{ email: string }>(
+      `select e.email from unnest($1::text[]) as e(email)
+         join private.sales_found f on f.address_hash = private.sales_address_hash(e.email)
+        where f.stopped`,
+      [given],
+    );
+    return new Set(rows.map((row) => row.email));
+  } catch (err) {
+    if (await salesPrivacyMissing(db, err)) return new Set();
+    throw err;
+  }
 }
 
 /** GET /api/admin/sales — everyone in the tracker, everything logged, the daily targets, and the Gmail link when it's on. */
@@ -137,8 +143,9 @@ export const adminGetSales: Handler = async (req, _params, deps) => {
 /**
  * POST /api/admin/sales/people {people: [...]} — adds 1 to 300 people, all or
  * none. Anyone whose email is already there is left as they are and counted in
- * `skipped`. 400 with the first problem, naming its line; 409 the same way for
- * someone who asked us to stop and was then deleted.
+ * `skipped`. 400 with the first problem, naming its line. Someone who asked us
+ * to stop and was then deleted isn't added: 409 on their own, left out of a
+ * list and counted in `stopped`.
  */
 export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const admin = await requireAdmin(req, verifyAccessToken);
@@ -161,11 +168,8 @@ export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAcc
     return person;
   });
   const stopped = await stoppedAmong(db, rows.map((row) => row.email));
-  const line = rows.findIndex((row) => row.email && stopped.has(row.email));
-  if (line >= 0) {
-    const message = rows.length > 1 ? `Line ${line + 1}: ${STOPPED}` : STOPPED;
-    throw new HttpError(409, message, { [rows.length > 1 ? "people" : "email"]: message });
-  }
+  const allowed = rows.filter((row) => !row.email || !stopped.has(row.email));
+  if (rows.length === 1 && allowed.length === 0) throw new HttpError(409, STOPPED, { email: STOPPED });
   const added = await db.query<SalesPerson>(
     `insert into private.sales_people (name, org, email, link, track, email_source, notes, created_by)
      select coalesce(p.name, ''), coalesce(p.org, ''), coalesce(p.email, ''), coalesce(p.link, ''), p.track,
@@ -173,9 +177,9 @@ export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAcc
        from jsonb_to_recordset($1::text::jsonb) as p(name text, org text, email text, link text, track text, "emailSource" text, notes text)
      on conflict (email) where email <> '' do nothing
      returning ${PERSON_COLUMNS}`,
-    [JSON.stringify(rows), admin.userId],
+    [JSON.stringify(allowed), admin.userId],
   );
-  return createdPrivate({ people: added.map(toIso), skipped: rows.length - added.length });
+  return createdPrivate({ people: added.map(toIso), skipped: allowed.length - added.length, stopped: rows.length - allowed.length });
 };
 
 /** PATCH /api/admin/sales/people/[personId] — changes only the fields sent. 404; 409 when another person has the email. */
@@ -204,11 +208,25 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = async (req,
  * DELETE /api/admin/sales/people/[personId] — the person and everything logged
  * about them (private.delete_sales_person). Already gone is fine. Only a hash
  * of their address stays: enough not to offer them again, or let them be added
- * again if they asked us to stop.
+ * again if they asked us to stop. Before the migration nothing can be kept, so
+ * someone who asked us to stop isn't deleted: 503.
  */
 export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
-  if (isUuid(personId)) await db.query(`select private.delete_sales_person($1)`, [personId]);
+  if (!isUuid(personId)) return noContentPrivate();
+  try {
+    await db.query(`select private.delete_sales_person($1)`, [personId]);
+  } catch (err) {
+    if (!(await salesPrivacyMissing(db, err))) throw err;
+    await db.query(
+      `with gone as (delete from private.sales_people where id = $1 and not do_not_contact returning email)
+       update private.sales_found f set state = 'done', email = '', name = '', org = '', track = null, summary = ''
+         from gone where gone.email <> '' and f.email = gone.email`,
+      [personId],
+    );
+    const [kept] = await db.query(`select 1 from private.sales_people where id = $1`, [personId]);
+    if (kept) throw new HttpError(503, "Someone who asked us to stop can’t be deleted until the database is updated.");
+  }
   return noContentPrivate();
 };
 

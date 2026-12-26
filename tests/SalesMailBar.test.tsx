@@ -17,7 +17,7 @@ const BOX = { id: "b1", email: "sales@sheltuh.test", problem: null, checkedAt: "
 const FOUND = { id: "f1", email: "kim@brew.test", name: "Kim", org: "Brew Co", track: "sponsor" as const, summary: "Asked them to sponsor an event" };
 const boardWith = (mail?: Partial<SalesMailStatus>): SalesBoard => ({
   people: [], log: LOG, targets: { host: 0, sponsor: 0, funding: 0 },
-  ...(mail && { mail: { sorting: true, mailboxes: [], found: [], ...mail } }),
+  ...(mail && { mail: { sorting: true, sortingDownSince: null, mailboxes: [], found: [], ...mail } }),
 });
 
 const onChanged = vi.fn();
@@ -87,6 +87,12 @@ describe("sales emails on the page", () => {
     show({ mailboxes: [{ ...BOX, problem: "failed", stale: true }, { ...BOX, id: "b2", email: "new@sheltuh.test", checkedAt: null, stale: true }] });
     expect(screen.getByText(/We last finished checking sales@sheltuh.test on Wed,? 6 Jan,? (at )?12:00\s?pm/)).toBeTruthy();
     expect(screen.getByText(/We haven’t been able to read new@sheltuh.test yet/)).toBeTruthy();
+  });
+
+  it("says when only Claude's part is missing", () => {
+    show({ mailboxes: [BOX], sortingDownSince: "2027-01-06T01:00:00Z" });
+    expect(screen.queryByText(/last finished checking/)).toBeNull();
+    expect(screen.getByText(/Claude hasn’t been able to sum up emails since Wed,? 6 Jan/).textContent).toContain("in case anyone asked us to stop");
   });
 
   it("adds someone Claude found, or leaves them out", async () => {

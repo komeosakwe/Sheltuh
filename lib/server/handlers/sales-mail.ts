@@ -8,7 +8,8 @@ import { CRON_MONITORS, reportOpsNotice, withCronMonitor } from "../monitoring";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
 import { SalesMailError, type SalesMail } from "../sales-mail";
-import { ownDomain, runSalesMail, STALE_MAILBOX } from "../sales-sync";
+import { ownDomain, runSalesMail, SORTING_DOWN, STALE_MAILBOX, type SalesMailRun } from "../sales-sync";
+import { salesPrivacyMissing } from "../sales-privacy";
 import { fail } from "../validation";
 
 /**
@@ -24,12 +25,21 @@ function salesMailOf(deps: Deps): SalesMail {
   return mail;
 }
 
-/** What the page shows about email; undefined while the link is off. */
+/** What the page shows about email; undefined while the link is off, or its migration isn't applied. */
 export async function salesMailStatus(deps: Pick<Deps, "salesMail" | "salesClaude"> & { db: Db }): Promise<SalesMailStatus | undefined> {
   if (!deps.salesMail()) return undefined;
+  try {
+    return await readStatus(deps);
+  } catch (err) {
+    if (await salesPrivacyMissing(deps.db, err)) return undefined;
+    throw err;
+  }
+}
+
+async function readStatus(deps: Pick<Deps, "salesClaude"> & { db: Db }): Promise<SalesMailStatus> {
   const [mailboxes, found] = await Promise.all([
-    deps.db.query<{ id: string; email: string; problem: "reconnect" | "failed" | null; checked_at: Date | null; stale: boolean }>(
-      `select id, email, problem, checked_at, ${STALE_MAILBOX} as stale from private.sales_mailboxes order by email`,
+    deps.db.query<{ id: string; email: string; problem: "reconnect" | "failed" | null; checked_at: Date | null; stale: boolean; sorting_down: Date | null }>(
+      `select id, email, problem, checked_at, ${STALE_MAILBOX} as stale, case when ${SORTING_DOWN} then sorting_failed_since end as sorting_down from private.sales_mailboxes order by email`,
     ),
     deps.db.query<SalesMailStatus["found"][number]>(
       `select f.address_hash as id, f.email, f.name, f.org, f.track, f.summary from private.sales_found f
@@ -37,8 +47,11 @@ export async function salesMailStatus(deps: Pick<Deps, "salesMail" | "salesClaud
         order by f.created_at desc, f.address_hash limit 100`,
     ),
   ]);
+  const sorting = deps.salesClaude() !== undefined;
+  const down = mailboxes.flatMap((box) => (box.sorting_down ? [Number(new Date(box.sorting_down))] : []));
   return {
-    sorting: deps.salesClaude() !== undefined,
+    sorting,
+    sortingDownSince: sorting && down.length > 0 ? new Date(Math.min(...down)).toISOString() : null,
     mailboxes: mailboxes.map((box) => ({
       id: box.id,
       email: box.email,
@@ -153,17 +166,21 @@ export const adminAnswerSalesFound: Handler<{ foundId: string }> = async (req, {
   return noContentPrivate();
 };
 
-/**
- * Reports a mailbox with no good check for over an hour, about once an hour
- * while it lasts: how far into its hour it is picks one run of the six.
- */
-async function reportStaleMailboxes(deps: Deps): Promise<void> {
-  if (!deps.salesMail()) return;
-  const [row] = await deps.db.query<{ due: boolean }>(
-    `select exists (select 1 from private.sales_mailboxes
-                     where ${STALE_MAILBOX} and extract(epoch from now() - coalesce(checked_at, connected_at))::bigint % 3600 < 600) as due`,
+/** Reports, once a day each, a mailbox with no good check for over an hour, and Claude not having sorted one for as long. */
+async function reportLastingFailures(deps: Deps, run: SalesMailRun): Promise<void> {
+  if (run.mailboxes === 0) return;
+  const [now] = await deps.db.query<{ stale: boolean | null; sorting_down: boolean | null }>(
+    `select bool_or(${STALE_MAILBOX}) as stale, bool_or(${SORTING_DOWN}) as sorting_down from private.sales_mailboxes`,
   );
-  if (row?.due) await reportOpsNotice("sales-mailbox-stale", "A sales mailbox hasn't been fully read for over an hour", deps.defer);
+  const failures = [
+    [now?.stale, "sales-mailbox-stale", "A sales mailbox hasn't been fully read for over an hour"],
+    [now?.sorting_down && deps.salesClaude(), "sales-sorting-down", "Claude hasn't sorted sales emails for over an hour"],
+  ] as const;
+  for (const [failing, key, title] of failures) {
+    if (!failing) continue;
+    const [turn] = await deps.db.query<{ allowed: boolean }>(`select private.take_platform_rate_limit($1, 1, '1 day') as allowed`, [`ops_notice:${key}`]);
+    if (turn?.allowed) await reportOpsNotice(key, title, deps.defer);
+  }
 }
 
 /** GET /api/cron/sales-mail — Vercel Cron, every 10 minutes. Counts only; does nothing while the link is off. */
@@ -171,7 +188,7 @@ export const runSalesMailCron: Handler = async (req, _params, deps) => {
   requireCronSecret(req, deps.cronSecret());
   return withCronMonitor(CRON_MONITORS.salesMail, deps, async () => {
     const run = await runSalesMail(deps);
-    await reportStaleMailboxes(deps);
+    await reportLastingFailures(deps, run);
     return okPrivate(run);
   });
 };

@@ -44,6 +44,13 @@ describe("Claude sorting sales emails", () => {
     },
   );
 
+  it("a request that takes too long is told apart from Claude being unreachable", async () => {
+    const { default: Sdk } = await import("@anthropic-ai/sdk");
+    const failing = (error: Error) => createSalesClaude(ENV, { beta: { messages: { create: vi.fn().mockRejectedValue(error) } } } as unknown as Pick<Anthropic, "beta">)!;
+    await expect(failing(new Sdk.APIConnectionTimeoutError()).sortReply("x")).rejects.toMatchObject({ kind: "timeout" });
+    await expect(failing(new Sdk.APIConnectionError({ message: "x" })).sortReply("x")).rejects.toMatchObject({ kind: "unavailable" });
+  });
+
   it("keeps nothing to click, call or sign in with from Claude's line", async () => {
     const summary = "Free 12 Jan 2027 for 200 people, see https://x.test/a?b=1 or brew.com.au, code 482913 or AB12CD34, call 0412 345 678 or sam@x.test";
     const { client } = answering({ label: "other", summary });

@@ -137,7 +137,11 @@ export interface Deps {
   salesMail(): SalesMail | undefined;
   /** Claude sorting those emails (./sales-claude.ts); undefined until SALES_CLAUDE_API_KEY is set. */
   salesClaude(): SalesClaude | undefined;
-  /** The addresses the site's own emails and support come from, lower case: the sales tracker never reads their mail. */
+  /**
+   * The addresses the site's own emails (EMAIL_FROM) and support come from,
+   * lower case: the sales tracker never reads their mail. Not SMTP_USER: the
+   * account that sends them can be a person's own, with these as aliases.
+   */
   siteAddresses(): readonly string[];
   /**
    * The buyer email checks beyond the format (lib/server/email-domain.ts):
@@ -322,7 +326,7 @@ export function getDeps(): Deps {
       if (salesClaude === undefined) salesClaude = createSalesClaude(process.env) ?? null;
       return salesClaude ?? undefined;
     },
-    siteAddresses: () => addressesIn([process.env.SMTP_USER, process.env.EMAIL_FROM, SUPPORT_EMAIL].filter(Boolean).join(", ")),
+    siteAddresses: () => addressesIn([process.env.EMAIL_FROM, SUPPORT_EMAIL].filter(Boolean).join(", ")),
     emailDomainChecks: () => process.env.EMAIL_DOMAIN_CHECKS?.trim().toLowerCase() !== "off",
     mailDomain: createMailDomainLookup(),
     eventReminderFromHour() {
