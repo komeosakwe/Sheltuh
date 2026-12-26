@@ -10,7 +10,7 @@ const SEGMENT = "rounded-badge px-4 py-2 font-sans text-base leading-[1.3] font-
 /**
  * Each segment's look comes from CSS (the `dark:` variant reads <html>'s data-theme), so it's right
  * on the first paint, before hydration knows the theme; aria-pressed follows once it does. The chosen
- * option is a white pill with black words, the other #a3a3a3 words on the black switch.
+ * option is a white pill with black words, the other #a3a09a words on the black switch.
  */
 const OPTIONS: { theme: Theme; label: string; className: string }[] = [
   {
@@ -27,8 +27,8 @@ const OPTIONS: { theme: Theme; label: string; className: string }[] = [
 
 /**
  * The Light / Dark switch, as Latte's 1120 footer draws it ("Theme toggle"): a "Theme" label in
- * Mono/S #a3a3a3 over a group of two toggle buttons named "Theme", 56 tall with 8 inside, radius 8, a
- * 1px #5c5c5c border on black (the 1201 frames). Choosing applies at once and is kept in this browser; choosing the
+ * Mono/S #a3a09a over a group of two toggle buttons named "Theme", 56 tall with 8 inside, radius 8, a
+ * 1px #5c5a55 border on black (the 1201 frames). Choosing applies at once and is kept in this browser; choosing the
  * current one does nothing. In the footer only (the rules' Navigation board: "Theme toggle: Footer
  * only"), which is an ink section in both themes, so its colours are the footer's.
  */

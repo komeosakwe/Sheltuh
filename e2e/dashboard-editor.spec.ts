@@ -689,15 +689,12 @@ for (const vp of [
       await expect(page.getByRole("heading", { level: 1, name: "Your submission" })).toBeVisible();
     });
 
-    test("no profile picture: says so, focused, with the picture field under it; adding one there keeps the unsaved edit", async ({
-      page,
-    }) => {
-      const saved: unknown[] = [];
+    test("no profile picture: the page is the picture field until there's one, then the event itself", async ({ page }) => {
       let uploads = 0;
-      const { form, calls } = await openDraftToPublish(
+      const draft = freeDraft("evt-e2e-no-picture");
+      await signedInAsOrganiser(
         page,
-        freeDraft("evt-e2e-no-picture"),
-        (draft) => ({ json: { ...draft, status: "published" } }),
+        (request, path) => (request.method() === "GET" && path === `/api/organisers/me/events/${draft.eventId}` ? { json: draft } : null),
         { logoUrl: undefined },
       );
       // The new picture's upload, and the picture itself (registered last, so these answer first).
@@ -708,45 +705,18 @@ for (const vp of [
         });
       });
       await page.route("**/api/organisers/org-demo/logo**", (route) => route.fulfill({ contentType: "image/png", body: TINY_PNG }));
-      page.on("request", (request) => {
-        if (request.method() === "PATCH" && new URL(request.url()).pathname === "/api/events/evt-e2e-no-picture") saved.push(request.postDataJSON());
-      });
 
-      // An edit that isn't saved yet: the editor has no autosave, so leaving the page would lose it.
-      await form.getByLabel("Title", { exact: true }).fill("Neon Static (late show)");
-      await page.getByRole("button", { name: "Submit for review" }).click();
-      const refusal = form.getByRole("group", { name: /^Add a profile picture before you publish or submit\./ });
-      await expect(refusal).toBeFocused();
-      await expect(form.getByRole("group", { name: "Publish this event now?" })).toHaveCount(0);
-      const row = form.locator("[data-check='logo']");
-      await expect(row).toHaveAttribute("data-state", "todo");
-      await expect(row).toContainText("Profile picture");
-      // Never a link away; the field is right under the refusal, its picker next in tab order.
-      await expect(form.locator("a[href='/dashboard/profile#logo']")).toHaveCount(0);
-      const field = form.locator("[data-editor-picture]");
-      await expect(field).toHaveCount(1);
-      await page.keyboard.press("Tab");
-      await expect(page.locator("#organiser-logo")).toBeFocused();
-      expect(calls).toEqual([]);
+      await page.goto(`/dashboard/${draft.eventId}`);
+      await expect(page.getByRole("heading", { level: 1, name: "Add your profile picture" })).toBeVisible({ timeout: 30_000 });
+      const title = page.getByLabel("Title", { exact: true });
+      await expect(title).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
       await page.locator("#organiser-logo").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: TINY_PNG });
-      await expect(field.getByRole("img", { name: "Your profile picture" })).toBeVisible({ timeout: 30_000 });
+      await expect(title).toHaveValue("Neon Static", { timeout: 30_000 });
       expect(uploads).toBe(1);
-      // Same page, the edit kept, nothing saved; the refusal has gone and the row's done.
       await expect(page).toHaveURL(/\/dashboard\/evt-e2e-no-picture$/);
-      await expect(form.getByLabel("Title", { exact: true })).toHaveValue("Neon Static (late show)");
-      await expect(refusal).toHaveCount(0);
-      await expect(row).toHaveAttribute("data-state", "done");
-      expect(calls).toEqual([]);
-
-      // Now it publishes, with the edit.
-      await form.getByRole("button", { name: "Publish…" }).click();
-      await form.getByRole("group", { name: "Publish this event now?" }).getByRole("button", { name: "Publish now" }).click();
-      await expect(page.getByRole("group", { name: "Published" })).toBeFocused();
-      expect(calls).toEqual(["save", "publish"]);
-      expect(saved.at(-1)).toEqual(expect.objectContaining({ title: "Neon Static (late show)" }));
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+      await expect(page.getByRole("main")).toBeFocused();
     });
 
     test("refused because it changed meanwhile: says so, focused, with Reload page", async ({ page }) => {

@@ -47,7 +47,7 @@ export default function PayoutsPanel() {
   if (loading) return <LoadingState text="Loading…" />;
   if (error) {
     return (
-      <p role="alert" className="text-sm text-danger">
+      <p role="alert" className="text-sm text-danger error-icon">
         {error}
       </p>
     );
@@ -75,7 +75,7 @@ export default function PayoutsPanel() {
     <>
       {syncing && <p className="dash-body-s">Checking your Stripe status&hellip;</p>}
       {actionError && (
-        <p role="alert" className="dash-body-s text-danger">
+        <p role="alert" className="dash-body-s text-danger error-icon">
           {actionError}
         </p>
       )}

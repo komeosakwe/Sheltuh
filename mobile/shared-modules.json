@@ -5,6 +5,7 @@
     "lib/ticket-code.ts",
     "lib/check-in/timing.ts",
     "lib/check-in/low-scans.ts",
+    "lib/door-scans.ts",
     "lib/analytics-format.ts",
     "lib/check-in/frame-dedupe.ts",
     "lib/check-in/manual-code.ts",

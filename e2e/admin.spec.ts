@@ -309,6 +309,37 @@ for (const vp of [
       await expect(page.getByRole("link", { name: "Door check-in: Event 3" })).toBeVisible();
     });
 
+    test("Sales tracker: three columns, one person's sheet, no sideways scrolling", async ({ page }) => {
+      await signedInAsAdmin(page);
+      await page.route("**/api/admin/sales", (route) =>
+        route.fulfill({
+          json: {
+            people: [
+              {
+                id: "p1", name: "Sam Lee", org: "Night Market", email: "sam@night.example", link: "", track: "host", stage: "todo", nextStep: "", nextDate: null,
+                emailSource: "", notes: "", doNotContact: false, createdAt: new Date(now - DAY).toISOString(),
+              },
+            ],
+            log: [],
+            targets: { host: 6, sponsor: 2, funding: 1 },
+          },
+        }),
+      );
+      await page.goto("/admin/sales");
+      for (const name of ["Hosts", "Sponsors", "Funding"]) {
+        await expect(page.getByRole("heading", { level: 2, name })).toBeVisible({ timeout: 30_000 });
+      }
+      await noSidewaysScroll(page);
+      const write = page.getByRole("button", { name: "Write email: Night Market" });
+      await write.click();
+      const sheet = page.getByRole("dialog", { name: "Night Market" });
+      await expect(sheet.getByRole("button", { name: "Open in Gmail" })).toBeVisible();
+      await noSidewaysScroll(page);
+      await page.keyboard.press("Escape");
+      await expect(sheet).toBeHidden();
+      await expect(write).toBeFocused();
+    });
+
     test("Trending page: no sideways scrolling", async ({ page }) => {
       await signedInAsAdmin(page);
       await page.goto("/admin/trending");

@@ -42,7 +42,7 @@ export default function HomeLogoLink({
   }
 
   return (
-    <Link href="/" aria-label="Sheltüh home" className={className} onClick={handleClick}>
+    <Link href="/" aria-label="Sheltuh home" className={className} onClick={handleClick}>
       {children}
     </Link>
   );

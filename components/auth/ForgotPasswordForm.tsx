@@ -225,7 +225,7 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
 
   const invalidBy = (field: Field) => (errorFields.includes(field) ? FORM_ERROR_ID : undefined);
   const formError = error && (
-    <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger">
+    <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger error-icon">
       {error}
     </p>
   );

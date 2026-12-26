@@ -219,7 +219,7 @@ export default function AcceptTicketFlow() {
     const rateLimited = view.error instanceof ApiError && view.error.status === 429;
     return (
       <Message headingRef={headingRef} title="Couldn’t open this ticket">
-        <p role="alert" className="body-m text-danger">
+        <p role="alert" className="body-m text-danger error-icon">
           {rateLimited ? "Too many tries. Wait a little, then try again." : "Something went wrong. Try again."}
         </p>
         <Button variant="outline" onClick={() => setAttempt((n) => n + 1)} className="w-full sm:w-auto">
@@ -374,7 +374,7 @@ function OfferView({
 
   const errorLine = formError && (
     <div role="alert" className="flex flex-wrap items-center gap-x-2">
-      <p className="body-s text-danger">{formError.message}</p>
+      <p className="body-s text-danger error-icon">{formError.message}</p>
       {formError.action && (
         <Link href={formError.action.href} className={quietLinkClass}>
           {formError.action.label}

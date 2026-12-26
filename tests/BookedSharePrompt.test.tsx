@@ -148,7 +148,8 @@ describe("You’re in.", () => {
     expect(Date.now() - from).toBeGreaterThan(YOURE_IN_MS - 700);
     // The same dialog all along: focus never left it.
     expect(screen.getByRole("dialog", SHARE)).toBe(dialog);
-    expect(within(dialog).getByRole("heading", SHARE)).toHaveFocus();
+    // A timer brought it, so on a slow machine the words can be there a moment before the effect that moves focus has run.
+    await waitFor(() => expect(within(dialog).getByRole("heading", SHARE)).toHaveFocus());
   });
 
   it.each([
@@ -359,6 +360,53 @@ describe("the prompt after buying", () => {
     await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent("Couldn’t make the image. Try again."));
     expect(fetchCard).toHaveBeenCalledTimes(2);
     expect(share).not.toHaveBeenCalled();
+  });
+});
+
+describe("what to pick in the share menu", () => {
+  const HINT = "Choose Instagram, then Story.";
+
+  it("is said under Share to story, as its description, where the tap opens the share menu with the card", async () => {
+    rememberSharePrompt({ orderId: ORD });
+    render(<CheckoutConfirmation />);
+    const dialog = await prompt();
+    expect(within(dialog).getByText(HINT)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Share to story" })).toHaveAccessibleDescription(HINT);
+  });
+
+  it.each([
+    ["can't share at all", undefined],
+    ["can share, but not files", (data: ShareData) => !data.files],
+  ])("isn't on a phone that %s: the tap saves the image", async (_, canShare) => {
+    Object.defineProperty(navigator, "canShare", { value: canShare, configurable: true });
+    rememberSharePrompt({ orderId: ORD });
+    render(<CheckoutConfirmation />);
+    const dialog = await prompt();
+    expect(within(dialog).queryByText(HINT)).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Share to story" })).not.toHaveAccessibleDescription();
+  });
+
+  it("isn't on a computer, even one that can share files: Download image", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.startsWith("(min-"), addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    rememberSharePrompt({ orderId: ORD });
+    render(<CheckoutConfirmation />);
+    const dialog = await prompt();
+    expect(within(dialog).getByRole("link", { name: "Download image" })).toBeInTheDocument();
+    expect(within(dialog).queryByText(HINT)).toBeNull();
+  });
+
+  it("goes once the browser refuses a card it had in hand: the image was saved instead", async () => {
+    const saved = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    share.mockRejectedValue(new DOMException("not allowed", "NotAllowedError"));
+    rememberSharePrompt({ orderId: ORD });
+    render(<CheckoutConfirmation />);
+    const dialog = await prompt();
+    await waitFor(() => expect(fetchCard).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    fireEvent.click(within(dialog).getByRole("button", { name: "Share to story" }));
+    await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent("Image saved. Post it from Instagram."));
+    expect(saved).toHaveBeenCalledTimes(1);
+    expect(within(dialog).queryByText(HINT)).toBeNull();
   });
 });
 

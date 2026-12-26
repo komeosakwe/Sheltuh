@@ -84,8 +84,8 @@ for (const vp of [
       for (const card of await cards.all()) {
         const state = await card.getAttribute("data-card-state");
         const row = card.locator("[data-card-going], [data-card-going-empty]");
-        // Ended, or ticketed elsewhere: no going row. Otherwise one row of three 24px squares.
-        if (state === "ended" || state === "external") {
+        // Ended: no going row. Otherwise (ticketed elsewhere too) one row of three 24px squares.
+        if (state === "ended") {
           await expect(row).toHaveCount(0);
           continue;
         }

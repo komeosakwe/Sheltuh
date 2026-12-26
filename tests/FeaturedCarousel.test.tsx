@@ -95,7 +95,9 @@ describe("FeaturedCarousel", () => {
     const { container } = renderCarousel();
     const [paid, free, sold] = slides();
     expect(container).not.toHaveTextContent(/Featured/i);
-    expect(within(paid).getByText("Live music")).toHaveClass("banner-meta", "text-signal");
+    // White like the facts, not orange: small orange text over the shade fails (brand-supplement.md §1.1).
+    expect(within(paid).getByText("Live music")).toHaveClass("banner-meta", "text-foreground");
+    expect(within(paid).getByText("Live music")).not.toHaveClass("text-signal");
     expect(within(paid).getByText("Live music").className).not.toMatch(/uppercase/);
     expect(within(paid).getByRole("heading", { level: 3, name: "Event paid" })).toBeInTheDocument();
     // "Sun 15 Nov · Northcote Theatre", as written.
@@ -216,7 +218,7 @@ describe("FeaturedCarousel", () => {
     renderCarousel([PAID]);
     const slide = slides()[1];
     expect(slide).toHaveAttribute("aria-label", "2 of 2");
-    expect(within(slide).getByText("For organisers")).toHaveClass("banner-meta", "text-signal");
+    expect(within(slide).getByText("For organisers")).toHaveClass("banner-meta", "text-foreground");
     expect(within(slide).getByRole("heading", { level: 3, name: "Your event. The right crowd." })).toHaveClass("banner-title");
     const line = slide.querySelector("[data-slide-facts]") as HTMLElement;
     expect(line).toHaveTextContent(HOME_ORGANISERS_SLIDE.line);
@@ -417,18 +419,22 @@ describe("FeaturedCarousel", () => {
     stubMotion(true);
     const { container } = renderCarousel();
     const controls = container.querySelector("[data-carousel-controls]") as HTMLElement;
-    expect(controls).toHaveClass("absolute", "bottom-6", "left-1/2", "-translate-x-1/2", "z-10", "[--foreground:var(--paper)]");
+    // 24px up as the frames draw it from 1024px with a fine pointer; with the 44px targets (below) the row sits 12px up,
+    // so it ends where the phone slide's 56px bottom padding starts (the dots 2px lower than they were).
+    expect(controls).toHaveClass("absolute", "bottom-3", "lg-fine:bottom-6", "left-1/2", "-translate-x-1/2", "z-10", "[--foreground:var(--paper)]");
     // Before the slides in reading and Tab order (the WAI carousel pattern), Pause first.
     expect((controls.compareDocumentPosition(track()) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const pause = screen.getByRole("button", { name: "Pause carousel" });
     expect(controls.firstElementChild).toBe(pause);
-    // A small white icon in a 24px target, just left of the dots (so the dots stay centred).
-    expect(pause).toHaveClass("size-6", "text-paper", "absolute", "right-full");
+    // A small white icon in a 44px target (24px from 1024px with a fine pointer: brand-supplement.md §1.4), just left of
+    // the dots (so the dots stay centred).
+    expect(pause).toHaveClass("size-11", "lg-fine:size-6", "text-paper", "absolute", "right-full");
     expect(pause.className).not.toMatch(/(?:^|\s)bg-/);
     const list = screen.getByRole("list", { name: "Slides" });
     expect(list.className).not.toMatch(/(?:^|\s)(bg-|rounded|border)/);
-    // Each dot's target is at least 24px tall (WCAG 2.5.8); the mark inside it is 8px.
-    for (const dot of dots()) expect(dot).toHaveClass("h-6", "px-2");
+    // Each dot's target is 44px (brand-supplement.md §1.4), and 24px tall from 1024px with a fine pointer (WCAG 2.5.8);
+    // the mark inside it is 8px.
+    for (const dot of dots()) expect(dot).toHaveClass("h-11", "min-w-11", "lg-fine:h-6", "lg-fine:min-w-0", "px-2");
     expect(dots()[0].firstElementChild).toHaveClass("h-2", "w-7", "rounded-dot", "bg-signal");
     for (const dot of dots().slice(1)) expect(dot.firstElementChild).toHaveClass("h-2", "w-2", "rounded-dot", "bg-paper");
   });

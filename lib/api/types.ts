@@ -3,6 +3,7 @@ import type { BeforeYouGoItem } from "@/lib/before-you-go";
 import type { EventExtraPhoto } from "@/lib/event-extra-photos";
 import type { EventSection, EventSectionInput } from "@/lib/event-sections";
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
+import type { DoorScans } from "@/lib/door-scans";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import type { TicketingMode } from "@/lib/ticketing";
 import type { BannerFit, EventCategory, EventClip, FeePolicy, ImageFocus } from "@/lib/types";
@@ -127,9 +128,17 @@ export type OrganiserEditField =
  * since the epoch of the upload, as a decimal string; null: none); and
  * `profileTags` and `customTags`, the chips joined with ", " (slugs for
  * profileTags; null: none, and for profileTags "not chosen", with "" for
- * "chosen none").
+ * "chosen none"); and `proAccess`, the last day of the free Pro access an
+ * admin gave ("2027-03-31", Melbourne; null: none).
  */
-export type OrganiserLogField = OrganiserEditField | "featuredVideo" | "logo" | "cover" | "profileTags" | "customTags";
+export type OrganiserLogField =
+  | OrganiserEditField
+  | "featuredVideo"
+  | "logo"
+  | "cover"
+  | "profileTags"
+  | "customTags"
+  | "proAccess";
 
 /** One field's value before and after; null means it was (or became) unset. */
 export interface OrganiserEditChange {
@@ -4625,4 +4634,210 @@ export interface PlaceDetails {
   postcode: string | null;
   /** Google Maps' page for the place ("Check on Google Maps"). */
   googleMapsUrl: string;
+}
+
+// ---------------------------------------------------------------------------
+// Pro plan (docs/architecture.md, "Pro plan")
+// ---------------------------------------------------------------------------
+
+/** GET /api/organisers/me/plan. Everyone is on Free, with nothing available, until something is switched on. */
+export interface HostPlan {
+  plan: "free" | "pro";
+  /** Why the host has Pro; null on Free. */
+  access: {
+    /** `complimentary`: free, given by an admin. */
+    source: "subscription" | "complimentary";
+    /** When Pro stops as things stand; null while a subscription just renews. */
+    until: string | null;
+  } | null;
+  /** The newest or best subscription, over or not; null for a host who has never had one. */
+  subscription: HostSubscription | null;
+  billing: {
+    /**
+     * Offer Pro: billing is on, they're approved and don't have Pro. With a
+     * payment that failed for good, checkout may still answer 409
+     * `already_subscribed`: Stripe is asked then.
+     */
+    available: boolean;
+    /** They have a subscription to manage on Stripe's page, suspended hosts included. */
+    canManage: boolean;
+    /** The monthly price to show, in cents (PRO_PRICE_CENTS). */
+    priceCents: number;
+  };
+}
+
+export interface HostSubscription {
+  /**
+   * `active` renews at `renewsAt`. `cancelling` is paid until `endsAt`.
+   * `payment_failed` keeps Pro until `endsAt` (PRO_GRACE_DAYS), which may be
+   * past, or be null once Stripe has stopped trying. `incomplete`: the first
+   * payment never finished. `ended` at `endsAt`.
+   */
+  state: "active" | "cancelling" | "payment_failed" | "incomplete" | "ended";
+  renewsAt: string | null;
+  endsAt: string | null;
+}
+
+/** The `code` of the 402 a host without Pro gets from its reports. */
+export const PRO_REQUIRED = "pro_required";
+
+/** POST /api/organisers/me/plan/checkout and /portal: the page on Stripe to go to. */
+export interface ProBillingLink {
+  url: string;
+}
+
+/** GET /api/admin/organisers/{organiserId}/pro, and what giving and ending free access answer. */
+export interface AdminHostPlan extends HostPlan {
+  /** The free access running now, if any. `until` is its last day (Melbourne). */
+  freeAccess: { until: string; reason: string; givenAt: string } | null;
+}
+
+/** POST /api/admin/organisers/{organiserId}/pro. Replaces any free access running. */
+export interface GiveFreeProInput {
+  /** The last day it covers (Melbourne), "YYYY-MM-DD": from today to two years on. */
+  until: string;
+  /** 1 to 500 characters, kept on the organiser's log. */
+  reason: string;
+}
+
+/** Below these the counts are real but say little: `enough` is false, and the screen draws no conclusion. */
+export const INSIGHT_MINIMUMS = {
+  /** Orders, for when tickets sell. */
+  orders: 100,
+  /** Tickets scanned, for arrivals. */
+  scanned: 50,
+  /** Tickets sold by an earlier event for it to count towards `usual`, and how many such events that takes. */
+  earlierTickets: 30,
+  earlierEvents: 3,
+} as const;
+
+/**
+ * GET /api/organisers/me/events/{eventId}/insights: Pro's reports on one of
+ * the caller's own events. Counts and times only, never a buyer. Sales are
+ * paid orders as in EventAnalytics (a refunded order isn't one; a partly
+ * refunded one is), and tickets are people.
+ */
+export interface EventInsights {
+  event: AnalyticsEventSummary;
+  generatedAt: string;
+  salesPace: SalesPace;
+  salesTimes: SalesTimes;
+  arrivals: Arrivals;
+  /** Every current ticket type, in event order. */
+  releases: TicketReleaseTiming[];
+}
+
+/** Tickets sold on one day. Days with none are left out. */
+export interface PacePoint {
+  /** Days before the event's first day, in its own time zone: 0 is that day or later, 365 a year before or earlier. */
+  daysBefore: number;
+  tickets: number;
+  /** Sold up to and including this day. */
+  total: number;
+}
+
+export interface PaceEvent {
+  eventId: string;
+  title: string;
+  startsAt: string;
+  timeZone: AustralianTimeZone;
+  ticketsSold: number;
+  /**
+   * Sold when it was exactly as far off as this event is now; its final number
+   * once this event has started. Null when it wasn't live yet that far ahead:
+   * not 0, and not counted in `usual`.
+   */
+  atThisPoint: number | null;
+  /** People its ticket types admit in all, as they are now. */
+  capacity: number;
+  /** Furthest from the event first. */
+  points: PacePoint[];
+}
+
+export interface SalesPace {
+  ticketsSold: number;
+  capacity: number;
+  /** Today, on the points' scale; null once the event has started. */
+  daysBefore: number | null;
+  points: PacePoint[];
+  /** The organiser's newest earlier events that are over, still published, and sold tickets here: at most 5. */
+  earlierEvents: PaceEvent[];
+  /** `atThisPoint` across the earlier events that have one; null unless enough of them sold enough (INSIGHT_MINIMUMS). */
+  usual: { events: number; lowest: number; median: number; highest: number } | null;
+}
+
+/** When the event's orders were placed, in its own time zone. */
+export interface SalesTimes {
+  orders: number;
+  ticketsSold: number;
+  enough: boolean;
+  /** 24 rows, hours 0 to 23. */
+  byHour: { hour: number; orders: number; tickets: number }[];
+  /** 7 rows, 1 (Monday) to 7 (Sunday). */
+  byWeekday: { weekday: number; orders: number; tickets: number }[];
+  /** The hours of the week with orders. */
+  cells: { weekday: number; hour: number; orders: number; tickets: number }[];
+}
+
+export interface Arrivals {
+  /** What the count can honestly say (lib/door-scans.ts): only `counted` is about who came. */
+  door: DoorScans;
+  checkedIn: number;
+  ticketsSold: number;
+  enough: boolean;
+  /** Each bucket's length. */
+  minutes: number;
+  /** Quarter hours with arrivals, oldest first; `at` is when one starts. A check-in that was undone isn't counted. */
+  buckets: { at: string; people: number }[];
+}
+
+export interface TicketReleaseTiming {
+  ticketTypeId: string;
+  name: string;
+  priceCents: number;
+  quantityAvailable: number;
+  ticketsSold: number;
+  /**
+   * `from_publish`: when the event first went live, or the ticket was added
+   * to it. `after_previous`: when the ticket above sold out.
+   * `opened_by_host`: when it was stopped waiting for that. `waiting`: closed
+   * now until the ticket above sells out (with sales, it was open before).
+   * `not_published`: the event never went live. `unknown`: what's recorded
+   * doesn't say.
+   */
+  onSale: "from_publish" | "after_previous" | "opened_by_host" | "waiting" | "not_published" | "unknown";
+  /** When it first went on sale. For `from_publish`, `after_previous` and `opened_by_host`; otherwise null. */
+  onSaleFrom: string | null;
+  /** The ticket above's name, for `waiting`. */
+  waitingFor: string | null;
+  firstSaleAt: string | null;
+  lastSaleAt: string | null;
+  soldOut: boolean;
+  /** It has sold out at some point, whatever was released or refunded since. */
+  everSoldOut: boolean;
+  /** When it first did; null if it hasn't, or if the time wasn't recorded. */
+  soldOutAt: string | null;
+}
+
+/** The fewest and most events GET /api/organisers/me/insights/compare takes. */
+export const COMPARE_EVENTS = { min: 2, max: 5 } as const;
+
+/** GET /api/organisers/me/insights/compare?events={id},{id}: some of the caller's own events, in the order asked. */
+export interface EventComparison {
+  viewsTrackedSince: string | null;
+  events: ComparedEvent[];
+}
+
+/** One event's whole life so far. */
+export interface ComparedEvent {
+  event: AnalyticsEventSummary;
+  /** As EventAnalytics.totals. No conversion rate when views weren't counted for the event's whole life. */
+  totals: AnalyticsTotals;
+  capacity: number;
+  /** When it first went live; null if it never has. */
+  onSaleFrom: string | null;
+  /** Sold in the 7 days before it started; null until it has. */
+  ticketsInLastWeek: number | null;
+  door: DoorScans;
+  checkedIn: number;
 }

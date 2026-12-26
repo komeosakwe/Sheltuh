@@ -8,7 +8,7 @@ import GoingRow from "@/components/ui/GoingRow";
 import { goingFillerSource } from "@/lib/going-display";
 import SoonTag from "@/components/ui/SoonTag";
 import { isApiConfigured } from "@/lib/api/client";
-import { cardGoing, cardGoingFaces, cardHasGoingRow, cardState, cardWhenParts, cardWhereLabel, categoryLabel, signalLabel } from "@/lib/event-card";
+import { cardGoingFaces, cardHasGoingRow, cardRowGoing, cardState, cardWhenParts, cardWhereLabel, categoryLabel, signalLabel } from "@/lib/event-card";
 import { cardTitle, datesLabel } from "@/lib/event-group";
 import { soonFields } from "@/lib/soon";
 import type { TrendingSignal } from "@/lib/home-sections";
@@ -18,15 +18,15 @@ import { CARD_PHOTO_SIZES } from "@/lib/responsive-image";
 /** The image box: 2:1 at every width (Round 2 §1.5), radius 16 (the rules' card anatomy). */
 const MEDIA = "aspect-[2/1]";
 
-/** A meta line: one line, cut short with an ellipsis when it doesn't fit (the whole line is still the text read). */
-const META = "mono-s truncate text-muted @3xs:mono-m";
+/** A meta line: black and medium, three lines at most, so the whole time and venue show on a phone card (owner, 25 Dec 2026: the grey line, cut short, was hard to read). */
+const META = "card-meta line-clamp-3 break-words text-balance text-foreground";
 
 /**
  * The card's two meta lines (Round 2 §1.5), as written in Instrument Sans (owner decision, 13 Nov
- * 2026; mono-* are Instrument Sans with tabular figures): when (cardWhenParts: "Sat 14 Nov · 5pm",
+ * 2026; card-meta is Instrument Sans with tabular figures): when (cardWhenParts: "Sat 14 Nov · 5pm",
  * kept by the owner's amendment) and where (cardWhereLabel: "Northcote, VIC · Northcote Theatre").
- * Mono/S on a narrow card and Mono/M from a 16rem card (the 264px cards at 1280–1439px and the 272px
- * cream cards on /community included), so a narrow card never scrolls sideways.
+ * 13 on a narrow card and 14 from a 16rem card (the 264px cards at 1280–1439px and the 272px cream
+ * cards on /community included); a long word breaks, so a narrow card never scrolls sideways.
  */
 function MetaLines({ when, where }: { when: string[]; where: string }) {
   // One block, the two lines touching (the owner's spacing fix, 21 Dec 2026).
@@ -37,7 +37,8 @@ function MetaLines({ when, where }: { when: string[]; where: string }) {
       </p>
       {where && (
         <p data-card-where="" className={META}>
-          {where}
+          {/* The dot stays with the place, so a second line never starts with it. */}
+          {where.replaceAll(" · ", "\u00a0· ")}
         </p>
       )}
     </div>
@@ -146,7 +147,7 @@ export default function EventCard({
   const external = event.ticketingMode === "external";
   const state = cardState(event, now);
   const qualifier = signal ? signalLabel(signal, external) : null;
-  const going = cardGoing(event, mode, signal);
+  const going = cardRowGoing(event, mode, signal);
   const faces = cardGoingFaces(event, going).map((name) => ({ name }));
   // No "Free" tag: the price label says "Free" already.
   const stateTag =
@@ -220,7 +221,7 @@ export default function EventCard({
         <SaveButton
           event={{ id: event.id, title: event.title, slug: event.slug }}
           variant="overlay"
-          className="absolute top-0 right-0 z-10 md:top-1 md:right-1"
+          className="absolute top-0 right-0 z-10 lg-fine:top-1 lg-fine:right-1"
         />
       )}
       {/* The foot: mt-auto pins it to the bottom of an equal-height card. Not z-10: the price label
@@ -233,7 +234,7 @@ export default function EventCard({
         className={`mt-auto flex min-h-14 flex-col justify-end gap-2 pt-4 @3xs:flex-row @3xs:items-center @3xs:justify-between ${look.foot}`.trim()}
       >
         {/* Who's going, always (never empty: the filler squares and "Who’s going?"), but no question once it's
-            over, for an event ticketed elsewhere, or when the host switched Who's Going off (cardHasGoingRow). */}
+            over, or when the host switched Who's Going off (cardHasGoingRow). */}
         {cardHasGoingRow(event, state, going) && <GoingRow going={going} faces={faces} source={goingFillerSource(event)} />}
         <CardPrice event={event} now={now} variant="tag" className="shrink-0 self-end @3xs:ml-auto @3xs:self-auto" />
       </div>

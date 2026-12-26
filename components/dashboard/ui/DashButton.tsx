@@ -22,9 +22,14 @@ export function dashButtonClass(variant: DashButtonVariant = "primary", classNam
   return buttonClass(VARIANTS[variant], block ? "md" : "sm", sizeClass(block, className));
 }
 
-/** What the dashboard's sizes add to `.btn`'s S (40) and M (48). */
+/**
+ * What the dashboard's sizes add to `.btn`'s S (44, or 40 from 1024px with a fine pointer: brand-supplement.md §1.4) and
+ * M (48). A caller's own height (`min-h-11` and the like, without a variant) replaces that pair, so `lg-fine:` doesn't
+ * take it back down to 40.
+ */
 function sizeClass(block: boolean, className: string) {
-  return `${block ? "w-full" : "min-h-10 px-5 py-2.5 label-tag"} ${className}`.trim();
+  const ownHeight = /(^|\s)min-h-/.test(className);
+  return `${block ? "w-full" : `${ownHeight ? "" : "min-h-11 lg-fine:min-h-10 "}px-5 py-2.5 label-tag`} ${className}`.trim();
 }
 
 type DashButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & {

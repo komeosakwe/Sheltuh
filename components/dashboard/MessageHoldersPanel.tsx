@@ -385,7 +385,7 @@ function SubjectField({
         className={`${fieldClass} min-h-12 sm:min-h-11`}
       />
       {error && (
-        <p id={`${id}-error`} className="text-sm text-danger">
+        <p id={`${id}-error`} className="text-sm text-danger error-icon">
           {error}
         </p>
       )}

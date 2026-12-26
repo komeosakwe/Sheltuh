@@ -51,7 +51,7 @@ function FieldFrame({
         </p>
       )}
       {error && (
-        <p id={errorId} className="body-s text-danger">
+        <p id={errorId} className="body-s text-danger error-icon">
           {error}
         </p>
       )}

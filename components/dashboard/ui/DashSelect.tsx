@@ -43,7 +43,7 @@ export default function DashSelect({
         <select
           {...props}
           id={id}
-          className="label-button min-h-10 w-full min-w-0 cursor-pointer appearance-none rounded-control border-control border-foreground bg-background py-2 pr-10 pl-4 text-foreground"
+          className="label-button min-h-11 w-full min-w-0 cursor-pointer appearance-none rounded-control border-control border-foreground bg-background py-2 pr-10 pl-4 text-foreground"
         >
           {options.map((option) => (
             <option key={option.value} value={option.value} disabled={option.disabled}>

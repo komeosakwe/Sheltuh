@@ -1801,6 +1801,9 @@ behaviours aren't covered by the automated tests):
      variable; `mobile/README.md`), so its card field shows before the
      first Pay. It must be the same mode as the server's secret key; the
      server's own key, sent with each order, is the one payments use.
+   - Only when Pro goes on sale (`DEPLOYMENT.md`, "Selling Pro"):
+     `customer.subscription.created`, `customer.subscription.updated` and
+     `customer.subscription.deleted` too.
    - Its signing secret (`whsec_…`) → `STRIPE_WEBHOOK_SECRET`
    - A second endpoint for hosts' accounts: the same URL, listening to
      **Connected accounts** (not "Your account"), event `account.updated`

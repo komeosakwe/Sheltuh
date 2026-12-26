@@ -235,10 +235,11 @@ describe("foreign keys", () => {
     ]);
   });
 
-  it("into organisers and everything it cascades to: cascade or set null, except events and orders (a host is refused)", async () => {
+  it("into organisers and everything it cascades to: cascade or set null, except events, orders and a Pro subscription (a host is refused)", async () => {
     expect(await blockingKeys("public.organisers")).toEqual([
       { child: "events", parent: "organisers", conname: "events_organiser_id_fkey", action: "r" },
       { child: "orders", parent: "organisers", conname: "orders_organiser_id_fkey", action: "r" },
+      { child: "private.host_plans", parent: "organisers", conname: "host_plans_organiser_id_fkey", action: "r" },
     ]);
   });
 });
@@ -283,6 +284,17 @@ describe("private.delete_account", () => {
     await api.db.query(`update public.organisers set stripe_account_id = 'acct_test_host' where id = $1`, [applied.body.organiserId]);
     expect((await deleteAccount(host.userId)).result).toBe("host");
     expect(await accountExists(host.userId)).toBe(true);
+  });
+
+  it("a host who has had a Pro subscription and has no events is refused too, and it's kept", async () => {
+    const host = await api.signUp();
+    const applied = await api.call(applyAsOrganiser, { token: host.token, body: application });
+    const organiserId = applied.body.organiserId as string;
+    await api.db.query(`insert into private.host_plans (organiser_id, livemode, stripe_customer_id) values ($1, false, 'cus_test_host')`, [organiserId]);
+    expect(await api.db.query(`select private.account_needs_support($1) as needs`, [host.userId])).toEqual([{ needs: true }]);
+    expect((await deleteAccount(host.userId)).result).toBe("host");
+    expect(await accountExists(host.userId)).toBe(true);
+    expect(await api.db.query(`select 1 as kept from private.host_plans where organiser_id = $1`, [organiserId])).toEqual([{ kept: 1 }]);
   });
 
   it("the world's organiser (published events, Stripe) is a host", async () => {

@@ -192,6 +192,7 @@ const EDIT_FIELDS: Record<string, OrganiserLogField> = {
   cover: "cover",
   profile_tags: "profileTags",
   custom_tags: "customTags",
+  pro_access: "proAccess",
   status: "status",
 };
 

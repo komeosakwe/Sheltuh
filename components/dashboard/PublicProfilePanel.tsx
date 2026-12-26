@@ -10,6 +10,8 @@ import OrganiserCoverField from "@/components/dashboard/OrganiserCoverField";
 import OrganiserLogoField from "@/components/dashboard/OrganiserLogoField";
 import OrganiserTagsField from "@/components/dashboard/OrganiserTagsField";
 import PublicProfileForm from "@/components/dashboard/PublicProfileForm";
+import PlanPointer from "@/components/pro/PlanPointer";
+import PlanSettingsCard from "@/components/pro/PlanSettingsCard";
 import SaleEmailsCard, { SALE_EMAILS_HASH } from "@/components/dashboard/SaleEmailsCard";
 import type { OrganiserRecord } from "@/lib/api/types";
 import { accountKey } from "@/lib/auth/account";
@@ -79,7 +81,7 @@ export default function PublicProfilePanel() {
   if (error) {
     return (
       <div className="flex flex-col items-start gap-3">
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-danger error-icon">
           {error}
         </p>
         <button type="button" onClick={() => refetch()} className="btn btn-outline min-h-11">
@@ -98,6 +100,7 @@ export default function PublicProfilePanel() {
         <Link href="/organisers/apply" className="btn btn-solid min-h-11">
           {organiser ? "View application" : "Apply as an organiser"}
         </Link>
+        {organiser && <PlanPointer className="mt-4" />}
       </div>
     );
   }
@@ -167,6 +170,7 @@ function ProfileEditor({ organiser }: { organiser: OrganiserRecord }) {
       <div className="flex min-w-0 flex-col gap-6">
         <SaleEmailsCard className={CARD_CLASS} />
         <SignInCard />
+        <PlanSettingsCard className={CARD_CLASS} />
         <p className="dash-tag text-muted">
           To close your organiser account, contact{" "}
           <a href={`mailto:${SUPPORT_EMAIL}`} className={LINK_CLASS}>

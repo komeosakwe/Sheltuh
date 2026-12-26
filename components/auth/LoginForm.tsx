@@ -143,7 +143,7 @@ export default function LoginForm({ next }: { next?: string } = {}) {
       />
 
       {error && (
-        <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger">
+        <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger error-icon">
           {error}
         </p>
       )}

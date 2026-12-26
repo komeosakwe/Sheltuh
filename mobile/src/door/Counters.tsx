@@ -115,13 +115,13 @@ const styles = StyleSheet.create({
 /**
  * Well into the event with almost nothing checked in (the web's rule and words, lib/check-in/low-scans.ts): said on
  * the door, without getting in the scanner's way. This phone's let-ins still waiting to sync were scanned, so they
- * count towards the rule. VoiceOver hears it once as it appears, without the numbers.
+ * count towards the rule. Not while people are being let in (someone in the last 10 minutes). VoiceOver hears it once as it appears, without the numbers.
  */
 export function FewScanned({ summary, unsynced }: { summary: CheckInSummary; unsynced: number }) {
   const palette = usePalette();
   const now = useNow();
-  const { checkedIn, ticketsSold, event } = summary;
-  const few = fewScannedAtDoor({ checkedIn: checkedIn + unsynced, ticketsSold }, event, now);
+  const { checkedIn, ticketsSold, recent, event } = summary;
+  const few = fewScannedAtDoor({ checkedIn: checkedIn + unsynced, ticketsSold, recent }, event, now);
   useEffect(() => {
     if (few) announceQueued(`Few tickets are checked in. ${FEW_SCANNED_MEANS}`);
   }, [few]);

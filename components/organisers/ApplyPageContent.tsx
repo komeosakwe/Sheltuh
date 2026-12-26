@@ -138,7 +138,7 @@ export default function ApplyPageContent() {
   if (error) {
     return (
       <PanelState title={APPLY_TITLE}>
-        <p role="alert" className="text-danger">
+        <p role="alert" className="text-danger error-icon">
           {error}
         </p>
         <Button variant="outline" busy={refreshing} onClick={() => void refetch()} className="self-start">

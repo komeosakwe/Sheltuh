@@ -40,9 +40,16 @@ export default function OrganiserCover({ url, smallUrl }: { url: string; smallUr
           fetchPriority="high"
           decoding="async"
           // On a server-rendered page the image can fail before React attaches
-          // onError; catch that here so the plain frame still shows.
+          // onError; catch that here so the plain frame still shows. A width of 0
+          // isn't proof (with a srcset, a loaded photo can read 0: see EventArt),
+          // so decode() decides: it rejects only for a photo that can't be shown.
           ref={(img) => {
-            if (img && img.complete && img.currentSrc && img.naturalWidth === 0) setFailedUrl(url);
+            if (!img || !img.complete || !img.currentSrc || img.naturalWidth > 0) return;
+            const src = img.currentSrc;
+            img.decode().catch(() => {
+              // Also rejects when the browser moves on to the other copy: that one's own load or error decides.
+              if (img.complete && img.currentSrc === src && img.naturalWidth === 0) setFailedUrl(url);
+            });
           }}
           onError={() => setFailedUrl(url)}
           className="absolute inset-0 size-full object-cover object-center"

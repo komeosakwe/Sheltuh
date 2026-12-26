@@ -21,7 +21,7 @@ type Busy = { kind: "upload"; preview: string } | { kind: "remove" } | null;
  */
 export const LOGO_FIELD_TITLE = "Profile picture or logo";
 /** What it's needed for, said under the field while there's none. */
-export const LOGO_REQUIRED_HINT = "You need one before you can publish an event or send one for review.";
+export const LOGO_REQUIRED_HINT = "Every host needs one. You can’t use your dashboard or publish an event without it.";
 /** The field's file picker (focused by a form that asks for the picture: the join flow's picture step, the event editor). */
 export const LOGO_PICKER_ID = "organiser-logo";
 /** The field's own id: the target of every "Add logo" link (ADD_LOGO_HREF, `/dashboard/profile#logo`). */

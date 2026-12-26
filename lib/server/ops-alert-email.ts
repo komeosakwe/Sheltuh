@@ -1,4 +1,5 @@
 import type { PaymentExceptionDetails, PaymentExceptionKind } from "@/lib/api/types";
+import { formatAudExact } from "@/lib/format";
 import { subjectLine, type EmailMessage } from "./email";
 import {
   type AdminButton,
@@ -144,10 +145,6 @@ const URGENT: Partial<Record<PaymentExceptionKind, string>> = {
   payment_dispute: "URGENT: a payment is disputed. It's lost unless it's answered in Stripe by its date.",
 };
 
-function dollars(cents: number): string {
-  return `A$${(cents / 100).toFixed(2)}`;
-}
-
 /**
  * An amount in a currency's minor unit, with the currency's code: Intl's
  * digits for that currency (0 for JPY or KRW, 3 for KWD, 2 for most), so a
@@ -179,23 +176,23 @@ export function opsAlertLines(alert: OpsAlert): string[] {
   lines.push(`Order: ${alert.reference ?? "not matched to an order yet"}`);
   if (alert.orderStatus ?? details.orderStatus) lines.push(`Order status: ${alert.orderStatus ?? details.orderStatus}`);
   if (details.refundStatus) lines.push(`Refund status: ${details.refundStatus}`);
-  if (details.refundAmountCents !== undefined) lines.push(`Refund amount: ${dollars(details.refundAmountCents)}`);
-  if (details.amountRefundedCents !== undefined) lines.push(`Refunded so far: ${dollars(details.amountRefundedCents)}`);
+  if (details.refundAmountCents !== undefined) lines.push(`Refund amount: ${formatAudExact(details.refundAmountCents)}`);
+  if (details.amountRefundedCents !== undefined) lines.push(`Refunded so far: ${formatAudExact(details.amountRefundedCents)}`);
   if (details.amountChargedCents !== undefined) {
     // In the session's currency (its minor unit); A$ when it's AUD or unknown.
     const charged =
       details.currency && details.currency !== "aud"
         ? minorUnits(details.amountChargedCents, details.currency)
-        : dollars(details.amountChargedCents);
+        : formatAudExact(details.amountChargedCents);
     lines.push(`Amount charged: ${charged}`);
   } else if (details.currency) {
     lines.push(`Currency charged: ${details.currency.toUpperCase()}`);
   }
-  if (details.totalCents !== undefined) lines.push(`Order total: ${dollars(details.totalCents)}`);
+  if (details.totalCents !== undefined) lines.push(`Order total: ${formatAudExact(details.totalCents)}`);
   if (details.transferAmountCents !== undefined) {
-    lines.push(`Organiser's share (the transfer): ${dollars(details.transferAmountCents)}`);
+    lines.push(`Organiser's share (the transfer): ${formatAudExact(details.transferAmountCents)}`);
   }
-  if (details.supportCents !== undefined) lines.push(`Support Sheltüh (in the total, Sheltüh's): ${dollars(details.supportCents)}`);
+  if (details.supportCents !== undefined) lines.push(`Support Sheltüh (in the total, Sheltüh's): ${formatAudExact(details.supportCents)}`);
   if (details.source) lines.push(`Refund made by: ${details.source === "sheltuh" ? "Sheltüh (automatic)" : "the Stripe dashboard"}`);
   const eventId = stripeEventId(alert.stripeEventId);
   if (eventId) lines.push(`Stripe event: ${eventId}`);

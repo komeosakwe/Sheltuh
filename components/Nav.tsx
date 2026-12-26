@@ -93,7 +93,7 @@ function MenuIcon({ open }: { open: boolean }) {
  * layers), black in both themes: an ink section, like the footer (the owner's call, 22 Nov 2026), so everything in
  * it is white on black: the wordmark (the phone bar's stays orange), the places, the outlined buttons and the avatar.
  * The phone drawer is ink too. The avatar menu, a popover in the bar's DOM, is put back on the page's theme
- * (data-surface="page"). From lg a 1px rule along its foot, drawn inside it: #a3a3a3 (ink's --muted) on the fan
+ * (data-surface="page"). From lg a 1px rule along its foot, drawn inside it: #a3a09a (ink's --muted) on the fan
  * pages, white in the admin (807:10904); below lg only in Dark (#333); none on the home, where the 1203 frames draw
  * header, gaps and page as one area.
  *
@@ -126,7 +126,7 @@ export default function Nav() {
   const inThread = /^\/messages\/(?!blocked$)[^/]+$/.test(pathname);
   // At the door the header scrolls away at every width, so it doesn't sit lit above the scanner.
   const atDoor = /^\/dashboard\/[^/]+\/check-in$/.test(pathname);
-  // The admin's header draws its foot rule in white (807:10904); the fan pages' in #a3a3a3 (769:12481).
+  // The admin's header draws its foot rule in white (807:10904); the fan pages' in ink's --muted, #a3a09a (769:12481).
   const inAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
 
   const isActive = (href: string) =>
@@ -236,8 +236,9 @@ export default function Nav() {
     // The top padding keeps it below a status bar or notch (viewport-fit=cover);
     // it's 0 on desktop and in iOS's black status-bar style.
     // The 1px rule along its foot, drawn inside the header (after:) so it stays exactly --header-h tall. From lg
-    // (the 1201 desktop frames): ink's --muted (#a3a3a3), white in the admin. The phone bar (769:12534) draws none,
-    // so below lg it's only where black meets black (Dark), in ink's --surface-border (#333). Never on the home.
+    // (the 1201 desktop frames): ink's --muted (grey-400 #a3a09a), white in the admin. The phone bar (769:12534) draws
+    // none, so below lg it's only where black meets black (Dark), in ink's --surface-border (grey-700 #353330). Never on
+    // the home.
     <header
       data-surface="ink"
       onKeyDown={handleHeaderKeyDown}
@@ -287,7 +288,7 @@ export default function Nav() {
           ref={menuButtonRef}
           type="button"
           popoverTarget={MENU_ID}
-          className="flex h-12 w-10 shrink-0 items-center justify-center rounded-control lg:hidden"
+          className="flex h-12 w-11 shrink-0 items-center justify-center rounded-control lg:hidden"
         >
           <MenuIcon open={menuOpen} />
           <span className="sr-only">{menuOpen ? "Close" : "Menu"}</span>

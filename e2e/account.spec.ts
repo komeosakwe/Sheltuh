@@ -70,6 +70,7 @@ async function signedIn(page: Page, { organiser = true }: { organiser?: boolean 
           description: "Loud nights.",
           categories: ["live-music"],
           status: "approved",
+          logoUrl: "/api/organisers/org-1/logo?v=1",
           createdAt: "2026-09-01T00:00:00.000Z",
           updatedAt: "2026-09-01T00:00:00.000Z",
         },

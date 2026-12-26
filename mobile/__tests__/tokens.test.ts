@@ -76,7 +76,7 @@ const rem = (value: string | undefined) => (value?.endsWith("rem") ? Number.pars
 describe("the app's tokens match app/globals.css", () => {
   it("Light", () => expectPalette(light, [root]));
   it("Dark", () => expectPalette(dark, [darkTheme, root]));
-  // The door re-scopes most of the palette; what it doesn't (`disabled`) comes from Dark, its ink base.
+  // The door re-scopes the whole palette (its own greys, pinned against the warm scale); Dark and Light are only fallbacks.
   it("the door's ink", () => expectPalette(door, [doorScope, darkTheme, root]));
 
   it("Signal Orange and the constants", () => {

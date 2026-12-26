@@ -75,7 +75,8 @@ describe("Header search, from lg", () => {
     const { form, toggle } = renderHeaderSearch();
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveAttribute("aria-controls", form.querySelector("[data-search-sheet]")?.id);
-    expect(toggle).toHaveClass("lg:size-10");
+    // 44px, 40px with a fine pointer (brand-supplement.md §1.4).
+    expect(toggle).toHaveClass("lg:size-11", "lg-fine:size-10");
     expect(toggle).not.toHaveClass("lg:invisible");
     expect(form).not.toHaveAttribute("data-expanded");
   });

@@ -509,11 +509,11 @@ describe("few tickets checked in, well into the event (the web's rule)", () => {
 
   it("says how few, and says it once to VoiceOver without the numbers", async () => {
     jest.useFakeTimers({ now: midway });
-    await wrap(<FewScanned summary={summary({ checkedIn: 2, ticketsSold: 140 })} unsynced={0} />);
-    expect(screen.getByText("Only 2 of 140 tickets are checked in. If people are already inside, their tickets weren’t scanned.")).toBeTruthy();
+    await wrap(<FewScanned summary={summary({ checkedIn: 2, ticketsSold: 140, recent: [] })} unsynced={0} />);
+    expect(screen.getByText("Only 2 of 140 tickets are checked in. If more people are already inside, their tickets weren’t scanned.")).toBeTruthy();
     expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledTimes(1);
     expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith(
-      "Few tickets are checked in. If people are already inside, their tickets weren’t scanned.",
+      "Few tickets are checked in. If more people are already inside, their tickets weren’t scanned.",
       { queue: true },
     );
   });
@@ -525,8 +525,17 @@ describe("few tickets checked in, well into the event (the web's rule)", () => {
     ["after the event", Date.parse(event.endsAt), 2, 0],
   ])("says nothing %s", async (_label, now, checkedIn, unsynced) => {
     jest.useFakeTimers({ now });
-    await wrap(<FewScanned summary={summary({ checkedIn, ticketsSold: 140 })} unsynced={unsynced} />);
+    await wrap(<FewScanned summary={summary({ checkedIn, ticketsSold: 140, recent: [] })} unsynced={unsynced} />);
     expect(screen.queryByText(/tickets are checked in/)).toBeNull();
+  });
+
+  it("says nothing while people are being let in, and says it once that stops", async () => {
+    jest.useFakeTimers({ now: midway });
+    const at = (minutesAgo: number) => [logEntry({ at: new Date(midway - minutesAgo * 60_000).toISOString() })];
+    const { rerender } = await wrap(<FewScanned summary={summary({ checkedIn: 2, ticketsSold: 140, recent: at(9) })} unsynced={0} />);
+    expect(screen.queryByText(/tickets are checked in/)).toBeNull();
+    await rerender(wrapped(<FewScanned summary={summary({ checkedIn: 2, ticketsSold: 140, recent: at(10) })} unsynced={0} />));
+    expect(screen.getByText(/^Only 2 of 140 tickets are checked in/)).toBeTruthy();
   });
 });
 

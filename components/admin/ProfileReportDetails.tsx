@@ -351,7 +351,7 @@ function RemoveContent({
           ))}
         </div>
         {fieldsError && (
-          <p id={groupErrorId} className="text-sm text-danger">
+          <p id={groupErrorId} className="text-sm text-danger error-icon">
             {fieldsError}
           </p>
         )}

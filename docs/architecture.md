@@ -150,6 +150,8 @@ iframe served by Stripe), with the publishable key
 | `event_favourites` | `(user_id, event_id)` | A member's favourites (account, not profile). At most 500 per account (`add_favourite`). Kept when the event is unpublished, but hidden until it's published again. Deleted with the account or the event. Never shown to anyone else; counted only as an aggregate input to the trending score, never per event or per person (see "Trending"). Indexed on `(event_id, created_at)` for that count. |
 | `event_tracking_links` | `id` | Up to 20 per event (`create_tracking_link`): a server-made `code` (8 characters, `[2-9a-hjkmnp-z]`, unique per event) and an organiser `label` (1–40 characters, unique per event ignoring case). Deleted with the event. |
 | `private.event_promo_codes` | `id` | Up to 20 per event (`create_promo_code`; see "Promo codes"): `code` (`[A-Z0-9]{3,20}`, unique per event), exactly one of `percent_off` (1–100) and `amount_off_cents`, `ticket_type_ids` (null: every paid ticket type), `max_uses` and `ends_on` (null: none; the last day, in the event's zone), `disabled_at`. Uses are counted from `orders`, not stored. Deleted with the event; a code an order has used can't be deleted. |
+| `private.host_plans` | `(organiser_id, livemode)` | An organiser's Stripe customer and a copy of their Pro subscription's state, per Stripe mode (see "Pro plan"). `status` is Stripe's word; `past_due_since` starts the days of grace; `sync_started` / `sync_applied` order the reads of Stripe. An organiser with a row can't be deleted. |
+| `private.host_plan_comps` | `id` | Free Pro access an admin gave: the last day (`until`, Melbourne) and the moment it's over (`ends_at`), the reason, who gave and ended it. One open row per organiser; earlier ones are kept. |
 | `event_view_counts` | `(event_id, day, source, coalesce(link_code, ''))` (unique index) | Aggregate page-view counters, one row per event, Melbourne day, source bucket and tracking code: no visitor data of any kind. `link_code` is a plain copy of the code (no foreign key), so a deleted link's counts are kept. Deleted with the event, and by `purge_analytics` after 25 months. |
 | `event_outbound_clicks` | `(event_id, day)` | Clicks on an external event's ticket link, one row per event and Melbourne day: `clicks` (≥ 0) and `cap_reached` (the per-minute click cap was reached that day, so `clicks` is a lower bound). No visitor data of any kind. Deleted with the event, and by `purge_analytics` after 25 months. |
 | `private.event_rate_limits` | `(event_id, bucket)` | Fixed-window counters keyed on an event, never a person (`take_event_rate_limit`): caps the views (bucket `views`) and ticket-link clicks (`outbound`) counted per event per minute. Deleted with the event; idle rows purged daily. |
@@ -225,6 +227,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `create_tracking_link` | Adds a link to an event the organiser owns, under an advisory lock on the event (so the 20-link cap holds under concurrency, without locking the events row that checkouts share-lock). Returns `created`, `not_found`, `limit`, `label_taken`, or `code_taken` (the API retries with a fresh code). |
 | `create_promo_code` | Adds a promo code to an event the organiser owns, under an advisory lock on the event as `create_tracking_link`. Returns `created`, `not_found`, `code_taken` or `limit` (20 per event). |
 | `promo_code_uses`, `promo_code_state`, `lock_promo_code` | A code's uses (paid orders, and pending ones with something to pay); its state at a time: `off`, `ended`, `used_up` or `active`, in that order; and the state with the code's row locked first, `unknown` for another event's code (the `orders_promo_code` trigger and `confirm_free_order`; see "Promo codes"). |
+| `grant_host_plan_comp`, `end_host_plan_comp` | Give (replacing any running) and end an organiser's free Pro access, with the organiser row locked and an entry on its log (`pro_access`, with the reason). `granted`, `unchanged`, `not_approved` or `not_found`; `ended`, `unchanged` or `not_found`. |
 | `due_transfer_orders`, `claim_due_transfers`, `begin_transfer_create`, `finish_order_transfer`, `flag_transfer_after_refund`, `admin_transfer_action` | Delayed payouts (see that section). `due_transfer_orders(p_delay)` is the one definition of which orders may be transferred. `claim_due_transfers` leases due transfers with `skip locked` (creating the row of a newly due order on the spot) and fails a transfer whose lease lapsed on its last attempt. `finish_order_transfer` records an outcome (lease-checked; `sent` is always recorded and rechecks the order under its lock; on a row an admin cancelled it keeps it cancelled, stores the transfer and opens a `transfer_reversal_required` exception, `reason: transfer_after_cancel`). `begin_transfer_create` is the worker's last step before it asks Stripe to create the transfer: under the order's lock it re-checks the order (paid, nothing refunded) and the lease and sets `create_started`. `flag_transfer_after_refund` cancels an unsent transfer Stripe was never asked to create (full refund) or holds it (partial), holds one whose create may have reached Stripe and opens a `transfer_reversal_required` exception (reason `refunded_outcome_unknown`), or opens that exception for a sent one. `admin_transfer_action` is retry, release or cancel, guarded by the expected status. Lock order: the payment intent, the order, the transfer. |
 | `refresh_trending` | Rebuilds the trending snapshot in one step (see "Trending"): an advisory lock serialises concurrent runs, the old rows are deleted (not truncated, so readers are never blocked and see the previous snapshot until it commits), and the eligible events are scored and ranked. Takes an optional `now` (tests). Returns `eligible` and `ranked` counts. |
 | `trending_day_utility`, `trending_decay`, `trending_shrink`, `trending_proximity` | The trending formula's parts, immutable, so the SQL is the formula's only definition (tests call them directly). |
@@ -1236,10 +1239,12 @@ after the fact, and a few kinds go to the review queue first.
   call, so **no migration**: nothing already live is touched. Only a draft
   or rejected event is refused, so a repeat publish of a live event is
   still the idempotent 200 and one waiting for review still gets its 409.
-  Organisers from before the rule keep their dashboard and their live
-  events (live edits, check-in, orders and messages need no picture); the
-  Overview asks them for one (`ProfilePictureBanner`; its get-started
-  profile step doesn't say it again), and in the editor the picture is
+  **Nobody gets round it** (owner, 25 Dec 2026): for an approved organiser
+  without one every dashboard page is the picture field (`PictureRequired`,
+  from `OrganiserShell`) but the door scanner and the Profile page
+  (`pathNeedsPicture`). It's the dashboard's rule, not the API's: their live
+  events, tickets and door carry on. A page already open stays open if the
+  picture is removed meanwhile, so in the editor the picture is
   added in place, never on another page (the editor has no autosave, so
   leaving would lose an unsaved event): Check it has a Profile picture row
   to fix and the picture field (`OrganiserLogoField`) under the list, and
@@ -4687,6 +4692,137 @@ buyer-paid or absorbed by the organiser, set per ticket type. Either way the
 platform keeps it. The Fees figure sums each order's recorded
 `application_fee_cents`, so a range spanning a fee change mixes both rates.
 
+## Pro plan
+
+(`supabase/migrations/20261229000000_host_plans.sql`,
+`lib/server/host-plan.ts`, `lib/server/pro-billing.ts`,
+`lib/server/handlers/host-plan.ts`, `lib/server/handlers/insights.ts`,
+`lib/api/pro.ts`.) A host is on Free unless an admin gave them Pro or they
+pay for it. Nothing that was free depends on the plan: Pro only adds reports.
+The ticket fee is the same on every plan (`lib/fees.ts`).
+
+**The check.** `getHostPlan` reads the two private tables; `requirePro`
+throws 402 with `code: "pro_required"`. A host has Pro while:
+
+- free access is running (up to the end of its last day in Melbourne), or
+- the copy of their subscription says `active` or `trialing` (a cancelled
+  one stays `active` in Stripe until the day it was paid to), and it isn't
+  more than 3 days past its renewal, or 1 day past a cancelled one's last
+  day: later than that Stripe's event was lost, and it reads as `ended`, or
+- it says `past_due`, for `PRO_GRACE_DAYS` (14) from when we first saw it.
+
+Any other status, one we don't know included, is Free. Pro is offered
+(`billing.available`) to any approved host who doesn't have it, whatever the
+copy says: checkout asks Stripe before refusing. Suspended hosts get
+none of the reports (`requireApprovedOrganiser`) but keep the plan and portal
+routes, so they can cancel. Suspending doesn't cancel a subscription.
+
+**Free access** (`POST /admin/organisers/{id}/pro` and `…/pro/end`): a last
+day (today to two years on) and a reason, both on the organiser's log as
+"Free Pro access". Only for approved organisers; ending works at any status.
+Giving it, and suspending a host, closes the checkout pages they have open.
+
+**Limits.** An account can load 60 of these reports a minute, and 120 of the
+free analytics (`REPORT_LIMITS`, `lib/server/report-limit.ts`): 429 with
+`Retry-After`, taken after every other refusal. One report runs two queries at
+a time, so it never holds the whole pool.
+
+**The reports** (`GET /organisers/me/events/{id}/insights` and
+`…/insights/compare`) are counts and times, never a buyer. Sales are defined
+as in "Organiser analytics": `paid` orders by when they were placed, tickets
+in people, money less partial refunds.
+
+- *Sales pace*: running totals by days before the event, in its own time
+  zone, beside the host's 5 newest earlier events that are over, still
+  published and sold here. `atThisPoint` compares at exactly the same
+  distance, in time that passes; it's null for an event that wasn't live yet
+  that far ahead. `usual` needs 3 earlier events of 30 or more tickets that
+  were.
+- *When tickets sell*: by hour and weekday in the event's zone. `enough` from
+  100 orders.
+- *Arrivals*: check-ins by quarter hour, with `door` (`lib/door-scans.ts`)
+  saying whether tickets were scanned at all. `enough` from 50 scanned.
+  Check-in times go 25 months after the event.
+- *Ticket releases*: when each type first went on sale, its first and last
+  sale, and when it first sold out. A type that was waiting when the event
+  went live opened when the one above sold out, or when it was stopped waiting
+  (the logged edits: a lock change or an admin's), whichever came first. What
+  wasn't recorded is `unknown` or null, never guessed: the order of types
+  changed, a change wasn't logged, or the event was taken down and published
+  again with no sale before. `sold_out_at` more than 25 hours after the last
+  order is the back-fill's time, not the sell-out's, unless a logged edit cut
+  the quantity at that moment.
+- *Side by side*: each event's whole life, through the same `totals()` as its
+  own analytics. No conversion rate unless views were counted all along.
+
+Below the minimums (`INSIGHT_MINIMUMS`) the counts are still sent, and the
+screen should draw no conclusion from them.
+
+**The screens** (`components/analytics/pro/`, `components/pro/`,
+`components/admin/OrganiserProAccess.tsx`; the sums and wording:
+`lib/insights.ts`). They read the plan through `useHostPlan`
+(`lib/auth/useHostPlan.ts`), one shared answer per account. Until it says the
+host has Pro, can buy it or has a subscription to manage, every page is
+exactly as it was, loading and failures included, and no report is asked
+for: `tests/ProHidden.test.tsx` compares the markup, and anything new about
+Pro should be added to it.
+
+- The four reports are at the bottom of an event's own analytics; side by
+  side is `/dashboard/analytics/compare`, linked from the overview. An
+  admin's view of someone's analytics has neither.
+- `/dashboard/pro` is the host's plan. With nothing to show it's the "not
+  here" page. Back from paying it asks for up to half a minute whether
+  Stripe has told us, and never offers Pro again meanwhile. A host who isn't
+  approved gets a link to it in place of their dashboard if they've ever
+  subscribed.
+- While Pro is on sale, a host without it sees one line where the reports
+  would be, in the event report and the overview. Nowhere else.
+
+**Billing is off** unless `PRO_BILLING=1` and `STRIPE_PRO_PRICE_ID` are both
+set (`proBillingFromEnv`). Off, `plan/checkout` is a 404 `billing_off`. It's a
+subscription on the platform's own account, bought on Stripe's Checkout page
+and managed on Stripe's customer portal; no connected account is involved.
+Before each checkout the Stripe price must be active, A$, monthly and
+exactly `PRO_PRICE_CENTS` (`lib/plans.ts`, what `/pricing` shows), or nothing
+is sold. The customer is recorded before the checkout opens, existing
+subscriptions are read from Stripe first, and an open page is reused, so a
+host isn't sold two. If it happens anyway the admins are emailed. A page
+stays open an hour at most, and one at another price is closed. Opening the
+customer portal reads the subscription again too.
+
+**The webhook** (the same endpoint). `customer.subscription.created`,
+`.updated` and `.deleted` only say it's time to look: `syncHostPlan` reads the
+customer's subscriptions from Stripe and saves the one that counts, so events
+may repeat or arrive in any order. Overlapping reads are numbered
+(`sync_started`), and an older one never overwrites a newer (`sync_applied`).
+If Stripe can't be read it answers 500 and the event comes again. A customer
+deleted in Stripe has no subscription, and the next checkout makes a new one.
+This runs
+whether or not billing is on. Subscription checkouts (`mode: "subscription"`)
+are never looked up as orders; a refund or payment intent that no order has
+is ignored, as before; a dispute of a Pro payment is emailed as one, not as
+an order that can't be found.
+
+**Order of release.** Before the migration every host is on Free, the reports
+are 402, giving free access is 503 `pro_unavailable`, and nothing can be
+sold (`hostPlansMissing`). An app without this code never reads the tables.
+Turning billing on: `docs/DEPLOYMENT.md`, "Selling Pro".
+
+### Accepted limits (Pro plan)
+
+- Access follows the last state read from Stripe; there's no timed check. If
+  its events stop arriving, a host whose subscription ended early (refunded
+  and cancelled at once, say) keeps Pro until 3 days past the renewal they
+  had paid to, and one whose subscription renewed loses it then, until they
+  open checkout or the billing page or the next event comes. The admins are
+  emailed (once a day at most) when that host next opens the plan page or a
+  report.
+- Suspending a host doesn't cancel their subscription.
+- A renewal's receipt and failed payment emails are Stripe's own (Dashboard
+  settings). The app sends none.
+- Free access and a subscription can overlap if the free access is given
+  second; it doesn't pause what they pay.
+
 ## Event QR codes
 
 A published event's poster code: `/dashboard/events/{id}/qr`
@@ -5253,8 +5389,13 @@ scanner at `/dashboard/[eventId]/check-in` (`components/check-in/*`,
   in, or Not verified (`lib/check-in/door-copy.ts`). An answer the client
   doesn't recognise fails closed (Not verified). A scan that wasn't verified
   keeps its request id for a minute, so scanning that code again replays the
-  server's original answer. The panel for `already_checked_in` offers "Undo
-  check-in" for the ticket's current admission (the result's `checkInId`),
+  server's original answer. While live, the camera and the reader are
+  watched for stopping without an error (`lib/check-in/camera-watch.ts`): the
+  scanner restarts itself once, then says it stopped and offers Resume
+  camera, rather than looking live. A reader that keeps answering but never
+  finds a code can't be told from an empty frame; the door's notice that few
+  tickets are checked in (`lib/check-in/low-scans.ts`) is the backstop. The
+  panel for `already_checked_in` offers "Undo check-in" for the ticket's current admission (the result's `checkInId`),
   as well as Undo on undoable rows in Recent scans.
 - **The app's door** (`mobile/src/door/`, the native app plan) uses the
   same endpoints and the same rules: `scan-machine.ts` is a port of the
@@ -5576,9 +5717,9 @@ signal. Not for Sheltüh-ticketed events, which keep the real Who's Going.
 - **UI.** `components/ExternalGoing.tsx` sits where Who's Going sits on a
   Sheltüh event (tickets, About, "Who's going", Location, Refunds). Signed
   out, "I'm going" links to sign-in with `next` back to the event. The demo
-  shows a sample count and a disabled button. The web's event cards show no
-  count for an external event (their going signal comes from the trending
-  snapshot, which has none for them; the feed's `goingCount` is for the app).
+  shows a sample count and a disabled button. The web's event cards have the
+  same going row as every other event's (owner, 25 Dec 2026): the feed's
+  `goingCount` from three, else "Who's going?" (`cardRowGoing`), never faces.
 - **Privacy Policy wording needed before go-live** (owner/legal to add; the
   legal pages are not edited here): that tapping "I'm going" on an event
   whose tickets are sold elsewhere records the member's account against
@@ -5990,8 +6131,9 @@ the share prompt (`components/share/BookedSharePrompt.tsx`), in two moments:
 
 On a phone or tablet the card is downloaded from the first moment on, so the
 tap opens the share sheet at once (iOS Safari refuses one asked for after a
-slow download); where a file can't be shared, the image is saved and the event
-link copied. With a mouse: Download image, Copy event link and the QR of
+slow download), with "Choose Instagram, then Story." under the button, since a
+website can't open Instagram with a picture; where a file can't be shared, the
+image is saved and the event link copied, without that line. With a mouse: Download image, Copy event link and the QR of
 `/events/{slug}/share`.
 
 - **Who sees it.** Only the tab that checked the order out, once per order.
@@ -6315,7 +6457,8 @@ Admins create events themselves, for any organiser
   queue) and the public profile; `organiserLogoThumbUrl` on every event
   (public shapes included) while the organiser is approved. Absent with no
   logo.
-  **Moderation**: admins remove it with a reason
+  **Moderation**: admins add one for an approved organiser that has none
+  (`POST /admin/organisers/{id}/logo`), and remove it with a reason
   (`POST /admin/organisers/{id}/remove-logo`), logged as the Sheltüh team's
   edit; a takedown hides it (the route needs approved). The organiser can
   delete it at any time, also when suspended (`DELETE /organisers/me/logo`,
@@ -6890,6 +7033,30 @@ link to the event's Orders tab. It never names a buyer or an order.
   private.email_outbox where kind = 'host_sale' and status = 'pending';`.
   Sales recorded meanwhile are only emailed if the app is back within 48
   hours of them.
+
+## Sales tracker
+
+`/admin/sales` (`components/admin/sales/`, `lib/sales.ts`): who the team is
+talking to about selling tickets, sponsoring or funding. Three columns, each
+with the day's target, the one person to contact next, and who comes after.
+Every admin sees the same tracker.
+
+- **Tables** (`20261229000200_sales_crm.sql`): `private.sales_people`,
+  `private.sales_log` (what happened, by hand) and `private.sales_targets`.
+  RLS on, no grants; read and written only by `/api/admin/sales*`
+  (`lib/server/handlers/sales.ts`), which `requireAdmin` guards.
+- **What's next** is worked out, not stored (`nextStep`): a reply or a date
+  someone set first, then a follow-up on day 4 and day 11, then stop. A day's
+  target counts people first contacted that day in Melbourne, once each.
+- **It sends no email.** "Open in Gmail" opens Gmail's own window with the
+  text filled in, in whichever account is signed in there; a follow-up or an
+  answer is copied, and Gmail opens on the emails with that person. The admin
+  then says it was sent. It can't see Gmail, so nothing is recorded by itself.
+- **Spam Act:** writing to a host or sponsor needs where their address was
+  found and a line saying how to stop; someone marked do not contact can't be
+  written to, or logged as contacted (409).
+- **Personal details:** names and work contact details of people we approach.
+  Deleting a person deletes their history. Nothing is deleted by itself.
 
 ## Hand-sent admin emails
 
@@ -8394,7 +8561,7 @@ limiters (`take_rate_limit`, `take_client_rate_limit`,
 `take_event_rate_limit`, `take_platform_rate_limit`) are fixed windows
 started by their first hit that answer only allowed or not, so the value is
 the window's length (`windowSeconds(limit.window)`), the longest the reset
-can be: 60 for the per-minute ones (payment page, GA checkout per minute,
+can be: 60 for the per-minute ones (reports, payment page, GA checkout per minute,
 wallet passes, invite resend cooldown, organiser dashboard summaries), 300 check-ins (and an email resent
 in the last 5 minutes), 600 the per-10-minute ones (checkout per client,
 seat-hold attempts, Who's Going list, member profiles and photos, Orders
@@ -8546,6 +8713,8 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `POST /admin/organisers/{organiserId}/remove-video` `{reason}` | admin. 200 `AdminOrganiserRecord` (unchanged, nothing logged, without a video); 400; 404 |
 | `PUT /organisers/me/logo` (raw JPEG/PNG/WebP) · `DELETE /organisers/me/logo` | PUT: an approved organiser (403 otherwise, before the body is read); 200 the organiser record (`logoUrl`), `private, no-store`; 400 `fieldErrors.logo` (not a supported image, or over 24 megapixels); 409 no longer approved by the time it's written; 413 over 2 MB; 429 over 20 a day; 503 too many images being decoded on the instance. DELETE: signed in, any status; 200 the record without `logoUrl` (idempotent); 404 no organiser |
 | `GET /organisers/{organiserId}/logo[?size=thumb][&v=…]` | public while the organiser is approved: at the current `v` `public, max-age=3600, s-maxage=3600`, otherwise `private, max-age=3600` (the current logo whatever `v` says); otherwise an admin or the owner with a bearer token (`private, no-store`). WebP 512 px (96 px thumbnail), `x-content-type-options: nosniff`, ETag (304). 404 for anything else: unknown, no logo, not approved without the right token, not a uuid |
+| `POST /admin/organisers/{organiserId}/logo` (raw JPEG/PNG/WebP) | admin. An approved organiser's first logo (a platform-managed one has no owner to add it), logged as the Sheltüh team's edit (`private.admin_add_organiser_logo`). 200 `AdminOrganiserRecord`; 400 `fieldErrors.logo`, 413, 503 as the organiser's own upload; 403; 404; 409 not approved, or `code: "has_logo"` (never replaced: remove it first); 429 over 200 a day |
+| `POST /admin/organisers/{organiserId}/picture-email` | admin. Emails an approved organiser without a logo, at its contact address, to add one (in the hand-sent emails' allowance). 200 `{sent: true}`; 403; 404; 409 has one, not approved, or platform-managed; 429; 503 not sent |
 | `POST /admin/organisers/{organiserId}/remove-logo` `{reason}` | admin. 200 `AdminOrganiserRecord` (unchanged, nothing logged, without a logo); 400 `fieldErrors.reason` (1–500 characters, cleaned like a message); 403; 404 |
 | `PUT /organisers/me/cover` (raw JPEG/PNG/WebP) · `DELETE /organisers/me/cover` | As the logo's: PUT an approved organiser (403 otherwise, before the body is read); 200 the organiser record (`coverUrl`, `coverSmallUrl`), `private, no-store`; 400 `fieldErrors.cover` (not a supported image, over 24 megapixels, or too detailed to fit); 409 no longer approved by the time it's written; 413 over 4 MB; 429 over 20 a day; 503 too many images being decoded. DELETE: signed in, any status; 200 the record without them (idempotent); 404 no organiser |
 | `GET /organisers/{organiserId}/cover[?size=small][&v=…]` | As the logo's: public while approved (current `v`: `public, max-age=3600, s-maxage=3600`; otherwise `private, max-age=3600`), else an admin or the owner with a bearer token (`private, no-store`). WebP 2240 × 640 (1120 × 320 small), `nosniff`, ETag (304). 404 for anything else |
@@ -8574,6 +8743,12 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /organisers/me/events/{id}/orders?cursor&limit` · `POST …/orders/search` `{q, cursor, limit}` · `GET …/orders.csv` | organiser (own events), or admin (platform-managed organisers' events only; anything else 404); 403 suspended or not approved. The event's orders with buyers' names and emails for 12 months after it ends (`EventOrders`), and each order's tickets sent on with their holders (`holders`); see "Organiser orders". `GET …/orders?q=` is 400 (search is the POST, so the text is never in a URL). 429 `rate_limited` (reads 240 per 10 minutes; exports 10 an hour, each logged) or `daily_limit` (25,000 rows per account per event per day, list and export together); the CSV is 409 over 20,000 orders, decided on a count before anything is logged. `private, no-store` |
 | `POST /organisers/me/events/{id}/check-ins` `{code, requestId}` · `GET …/check-ins` · `POST …/check-ins/{checkInId}/undo` `{reason}` | organiser (own events), or admin (platform-managed organisers' events only; anything else 404); see "Check-in". Every ticket outcome is 200; 400 bad body, 404, 409 request id reused for another code, 413, 429. `checkInId`s are uuids |
 | `GET /organisers/me/analytics/overview?from&to&compare` · `…/overview.csv` | organiser: all own events. 400 bad range |
+| `GET /organisers/me/plan` | organiser (any status). 200 `HostPlan`: Free or Pro, why, until when, and what can be bought or managed |
+| `POST /organisers/me/plan/checkout` | organiser. 200 `{url}` (Stripe's page); 404 `billing_off`; 409 `already_subscribed` / `has_free_access`; 429; 502 or 503 `billing_unavailable` |
+| `POST /organisers/me/plan/portal` | organiser at any status, billing on or off. 200 `{url}`; 404 `no_billing_account`; 429; 502 |
+| `GET /organisers/me/events/{id}/insights` | organiser with Pro (own events; see "Pro plan"). 200 `EventInsights`; 404 first, then 402 `pro_required`, then 409 `external_ticketing`, then 429 |
+| `GET /organisers/me/insights/compare?events=id,id` | as above, for 2 to 5 own events. 200 `EventComparison`; 400 `fieldErrors.events` |
+| `GET` / `POST /admin/organisers/{id}/pro` `{until, reason}` · `POST …/pro/end` `{reason}` | admin. 200 `AdminHostPlan`; 400 `fieldErrors`; 404; giving is 409 unless they're approved; 503 `pro_unavailable` before its migration |
 | `GET /organisers/me/overview` | organiser: own events only. `OrganiserOverview` (this week's tickets, views, new followers; the banner's event; the next two events; drafts count; Performance). `private, no-store`; 60 a minute per account with the other summary read (429 `rate_limited`). See "Organiser dashboard summaries" |
 | `GET /organisers/me/events/summary?filter&cursor&limit` | organiser: own events only. `OrganiserEventSummaryPage` (`filter` `all` (default), `live`, `drafts`, `past`; 400 `fieldErrors.filter` otherwise; counts per filter on every page). `private, no-store`; 60 a minute per account with the other summary read (429 `rate_limited`). See "Organiser dashboard summaries" |
 | `GET /admin/organisers?status&q&limit&cursor` · `POST /admin/organisers/{id}/approve` · `…/reject` | admin. Items (and the decision responses) are `AdminOrganiserRecord`: the full record plus `recentEdits` (newest 20 log entries), most recently updated first. `q` (optional, at most 100 characters used): name, contact email or social handle containing it, ignoring case and accents (NFKD, combining marks removed; a leading `@` is ignored for handles; LIKE wildcards match literally); no index (a substring of a folded expression), it scans one status's organisers. Control characters in `q` are dropped. `limit` 20 by default, at most 50. The admin event editor's organiser picker searches with it. Approve/reject: 409 unless pending |
@@ -8721,6 +8896,8 @@ What that means:
 
 ## Code map
 
+- Pro plan: see its section; tests `tests/server/host-plan.test.ts`,
+  `…/host-plan-before-migration.test.ts` and `…/insights.test.ts`.
 - `lib/server/handlers/*`: one function per route. Each takes
   `(request, params, deps)`, so tests can pass a real test database and a
   fake Stripe.

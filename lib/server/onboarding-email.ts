@@ -1,6 +1,7 @@
 import { DETAILS_VISIBLE_MONTHS } from "@/lib/buyer-details";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { describeBookingFee, describeBookingFeeShort } from "@/lib/fees";
+import { ADD_LOGO_HREF } from "@/lib/organiser-profile";
 import { DELAYED_PAYOUTS_COPY } from "@/lib/payouts-copy";
 import { subjectLine, type EmailMessage } from "./email";
 import {
@@ -516,5 +517,30 @@ export function buildOrganiserMeetingEmail(input: {
     ],
     signOff: ["Speak soon,", `${subjectLine(input.teamMemberName)}, Sheltüh`],
     reason: "You’re getting this email because you met with the Sheltüh team.",
+  });
+}
+
+/**
+ * Asks an approved organiser without a profile picture to add one: sent by an admin from the organisers list
+ * (adminEmailForPicture), once per press. About their account, no marketing.
+ */
+export function buildPictureNeededEmail(input: { to: string; organiserName: string; siteUrl: string }): EmailMessage {
+  const { to, siteUrl } = input;
+  const name = subjectLine(input.organiserName);
+  return build(to, "Add your profile picture on Sheltüh", {
+    siteUrl,
+    tone: "organiser",
+    title: "Add your profile picture on Sheltüh",
+    preheader: "Every host needs one. It takes a minute.",
+    hero: { eyebrow: "Your profile", line1: "Add your profile picture.", line2: "It takes a minute." },
+    greeting: greeting(name),
+    paragraphs: [
+      "Every host on Sheltüh now needs a profile picture, and yours doesn’t have one yet. Your logo works, or a photo of you.",
+      "You’ll need it to open your dashboard and publish events. Your live events and tickets aren’t affected.",
+    ],
+    button: { label: "Add your picture", href: link(siteUrl, ADD_LOGO_HREF) },
+    sections: [],
+    signOff: SIGN_OFF,
+    reason: "You’re getting this email because you’re a host on Sheltüh.",
   });
 }

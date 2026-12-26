@@ -1,14 +1,11 @@
 "use client";
 
-import { useState, type PointerEvent } from "react";
+import { useState } from "react";
 import { useIsPhone } from "@/components/ui/useIsPhone";
 import { bucketSeries, chooseBucket, niceMax, type ChartPoint } from "@/lib/analytics-chart";
 import { daysInRange, formatCount, formatDateRangeLong } from "@/lib/analytics-format";
 import type { DateRange } from "@/lib/api/types";
-
-const SLOT = 10;
-const BAR = 7; // 70% of the slot
-const HEIGHT = 100;
+import ChartPlot, { ChartBar, ChartReadout, HEIGHT, SLOT, type ChartTick } from "./ChartPlot";
 
 function totalOf(points: ChartPoint[]): number | null {
   const counted = points.map((p) => p.value).filter((v): v is number => v !== null);
@@ -89,12 +86,11 @@ export default function TimeSeriesChart({
   const middle = n >= 14 ? Math.floor((n - 1) / 2) : null;
   const hovered = hover !== null ? points[hover] : undefined;
 
-  function onPointer(event: PointerEvent<HTMLDivElement>) {
-    const box = event.currentTarget.getBoundingClientRect();
-    if (box.width <= 0) return;
-    const index = Math.floor(((event.clientX - box.left) / box.width) * n);
-    setHover(Math.min(n - 1, Math.max(0, index)));
-  }
+  const ticks: ChartTick[] = [
+    { index: 0, label: points[0]?.label },
+    ...(middle !== null ? [{ index: middle, label: points[middle]?.label }] : []),
+    ...(points.length > 1 ? [{ index: n - 1, label: points[points.length - 1]?.label }] : []),
+  ];
 
   return (
     <figure className="flex flex-col gap-2">
@@ -123,7 +119,7 @@ export default function TimeSeriesChart({
       </figcaption>
 
       {/* Readout for the bar under the pointer (the table carries the same numbers). */}
-      <p aria-hidden="true" className="min-h-4 text-xs text-muted tabular-nums">
+      <ChartReadout>
         {hovered
           ? `${hovered.label}: ${hovered.value === null ? "not counted" : `${formatCount(hovered.value)} ${unit}`}${
               comparing && hovered.previous !== undefined
@@ -131,95 +127,40 @@ export default function TimeSeriesChart({
                 : ""
             }`
           : ""}
-      </p>
+      </ChartReadout>
 
-      <div className="flex gap-2">
-        <div className="flex flex-col justify-between text-right text-xs text-muted tabular-nums" aria-hidden="true">
-          <span>{formatCount(max)}</span>
-          <span>0</span>
-        </div>
-        <div className="relative min-w-0 flex-1">
-          <div
-            className="relative"
-            onPointerMove={onPointer}
-            onPointerDown={onPointer}
-            onPointerLeave={() => setHover(null)}
-          >
-            <svg
-              role="img"
-              aria-label={summary}
-              viewBox={`0 0 ${n * SLOT} ${HEIGHT}`}
-              preserveAspectRatio="none"
-              className="block h-[120px] w-full overflow-visible sm:h-[160px]"
-            >
-              {[0, HEIGHT / 2, HEIGHT].map((y) => (
-                <line
-                  key={y}
-                  x1={0}
-                  x2={n * SLOT}
-                  y1={y}
-                  y2={y}
-                  vectorEffect="non-scaling-stroke"
-                  className="stroke-surface-border"
-                  strokeWidth={1}
-                />
-              ))}
-              {points.map((point, i) => {
-                if (!point.value) return null;
-                const h = Math.max((point.value / max) * HEIGHT, 1);
-                return (
-                  <rect
-                    key={point.key}
-                    x={i * SLOT + (SLOT - BAR) / 2}
-                    y={HEIGHT - h}
-                    width={BAR}
-                    height={h}
-                    className="fill-foreground"
-                  />
-                );
-              })}
-              {comparing &&
-                previousSegments(points, max).map((segment) => (
-                  <polyline
-                    key={segment}
-                    points={segment}
-                    fill="none"
-                    vectorEffect="non-scaling-stroke"
-                    className="stroke-muted"
-                    strokeWidth={1.5}
-                    strokeDasharray="4 3"
-                  />
-                ))}
-            </svg>
-            {hover !== null && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 w-px bg-foreground"
-                style={{ left: `${((hover + 0.5) / n) * 100}%` }}
-              />
-            )}
-            {empty && (
-              <p className="absolute inset-0 flex items-center justify-center text-center text-sm text-muted">
-                {emptyText}
-              </p>
-            )}
-          </div>
-          {comparing && (
+      <ChartPlot
+        summary={summary}
+        positions={n}
+        max={max}
+        hover={hover}
+        onHover={setHover}
+        ticks={ticks}
+        emptyText={empty && emptyText}
+        corner={
+          comparing && (
             <span aria-hidden="true" className="absolute -top-5 right-0 hidden text-xs text-muted sm:block">
               {previousLabel}
             </span>
-          )}
-          <div aria-hidden="true" className="relative mt-1 h-4 text-xs text-muted tabular-nums">
-            <span className="absolute left-0">{points[0]?.label}</span>
-            {middle !== null && (
-              <span className="absolute -translate-x-1/2" style={{ left: `${((middle + 0.5) / n) * 100}%` }}>
-                {points[middle]?.label}
-              </span>
-            )}
-            {points.length > 1 && <span className="absolute right-0">{points[points.length - 1]?.label}</span>}
-          </div>
-        </div>
-      </div>
+          )
+        }
+      >
+        {points.map((point, i) => (
+          <ChartBar key={point.key} index={i} value={point.value} max={max} />
+        ))}
+        {comparing &&
+          previousSegments(points, max).map((segment) => (
+            <polyline
+              key={segment}
+              points={segment}
+              fill="none"
+              vectorEffect="non-scaling-stroke"
+              className="stroke-muted"
+              strokeWidth={1.5}
+              strokeDasharray="4 3"
+            />
+          ))}
+      </ChartPlot>
       {footnote && <p className="text-xs text-muted">{footnote}</p>}
     </figure>
   );

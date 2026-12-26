@@ -4,8 +4,8 @@
  * API checks everything again, and its field errors are shown the same way.
  */
 import type { CreatePromoCodeInput, EventRecord, PromoCode, PromoCodeStatus } from "@/lib/api/types";
-import { formatAudExact, formatCount } from "@/lib/analytics-format";
-import { formatAud, formatDayWithYear, formatEventDateKey, formatEventDateShort } from "@/lib/format";
+import { formatCount } from "@/lib/analytics-format";
+import { formatAud, formatAudExact, formatDayWithYear, formatEventDateKey, formatEventDateShort } from "@/lib/format";
 import {
   MAX_PROMO_AMOUNT_OFF_CENTS,
   MAX_PROMO_CODE_USES,

@@ -45,10 +45,12 @@ import { adminListPaymentExceptions } from "@/lib/server/handlers/payment-except
 import { runCheckoutExpiryCron } from "@/lib/server/handlers/checkout-expiry";
 import { getPayoutAccount } from "@/lib/server/handlers/payout-account";
 import { adminListTransfers, getMyPayouts, runPayoutsCron } from "@/lib/server/handlers/payouts";
+import { adminGetHostPlan, getMyPlan } from "@/lib/server/handlers/host-plan";
 import { getMyProfile, putMyProfile } from "@/lib/server/handlers/profiles";
 import { listPromoCodes } from "@/lib/server/handlers/promo-codes";
 import { adminListReports } from "@/lib/server/handlers/reports";
 import { getSaleEmails } from "@/lib/server/handlers/sale-emails";
+import { adminGetSales } from "@/lib/server/handlers/sales";
 import { listTrackingLinks } from "@/lib/server/handlers/tracking-links";
 import { adminGetEventCuration, runTrendingCron } from "@/lib/server/handlers/trending";
 import { adminListTicketTransfers } from "@/lib/server/handlers/ticket-transfers";
@@ -107,6 +109,8 @@ const PRIVATE_GETS: Case[] = [
   { name: "adminListEmailJobs", handler: h(adminListEmailJobs), as: asAdmin },
   { name: "adminListEmailTemplates", handler: h(adminListEmailTemplates), as: asAdmin },
   { name: "adminEmailOutboxHealth", handler: h(adminEmailOutboxHealth), as: asAdmin },
+  { name: "adminGetHostPlan", handler: h(adminGetHostPlan), as: asAdmin, params: () => ({ organiserId: organiser.organiserId }) },
+  { name: "getMyPlan", handler: h(getMyPlan), as: asOrganiser },
   { name: "adminListEvents", handler: h(adminListEvents), as: asAdmin },
   { name: "adminGetEvent", handler: h(adminGetEvent), as: asAdmin, params: event },
   { name: "adminGetEventCuration", handler: h(adminGetEventCuration), as: asAdmin, params: event },
@@ -116,6 +120,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "adminListPaymentExceptions", handler: h(adminListPaymentExceptions), as: asAdmin },
   { name: "adminGetMemberProfile", handler: h(adminGetMemberProfile), as: asAdmin, params: () => ({ profileId }) },
   { name: "adminListReports", handler: h(adminListReports), as: asAdmin },
+  { name: "adminGetSales", handler: h(adminGetSales), as: asAdmin },
   { name: "adminSummary", handler: h(adminSummary), as: asAdmin },
   { name: "adminListTransfers", handler: h(adminListTransfers), as: asAdmin },
   // Cron
@@ -228,6 +233,8 @@ const COVERED_ELSEWHERE: Record<string, string> = {
   getAppleWalletPass: "wallet-passes.test.ts (a paid order and wallet keys)",
   getGoogleWalletPass: "wallet-passes.test.ts (a paid order and wallet keys)",
   getReceivedTicket: "ticket-transfers.test.ts (a ticket the caller accepted)",
+  getEventInsights: "insights.test.ts (a host with Pro)",
+  compareEvents: "insights.test.ts (a host with Pro; needs ?events)",
   getMyPayoutStatement: "order-transfers.test.ts (needs ?year; a `private, no-store` CSV attachment)",
 };
 

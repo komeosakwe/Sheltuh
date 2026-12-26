@@ -428,6 +428,17 @@ select version, file, coalesce(applied, false) as applied,
       and to_regclass('private.checkout_attempts_order_idx') is not null
       and exists (select 1 from fn where proname = 'create_promo_code')
       and exists (select 1 from fn where proname = 'confirm_free_order' and prosrc like '%promo_code_used_up%')),
+    ('20261229000000', 'host_plans',
+      to_regclass('private.host_plans') is not null
+      and to_regclass('private.host_plan_comps') is not null
+      and exists (select 1 from fn where proname = 'grant_host_plan_comp')
+      and exists (select 1 from fn where proname = 'end_host_plan_comp')),
+    ('20261229000100', 'admin_add_organiser_logo',
+      exists (select 1 from fn where proname = 'admin_add_organiser_logo')),
+    ('20261229000200', 'sales_crm',
+      to_regclass('private.sales_people') is not null
+      and to_regclass('private.sales_log') is not null
+      and to_regclass('private.sales_targets') is not null),
     ('20261231000000', 'event_interest',
       to_regclass('private.event_interest') is not null
       and exists (select 1 from fn where proname = 'set_event_interest')

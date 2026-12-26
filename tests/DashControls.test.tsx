@@ -20,14 +20,23 @@ import Toggle from "@/components/dashboard/ui/Toggle";
 afterEach(cleanup);
 
 describe("DashButton", () => {
-  it("is the site's .btn at the dashboard's 40px Label/Tag size, in its three looks", () => {
+  it("is the site's .btn at the dashboard's Label/Tag size, 44px (40px from 1024px with a fine pointer), in its three looks", () => {
     expect(dashButtonClass("primary")).toContain("btn-signal");
     expect(dashButtonClass("dark")).toContain("btn-solid");
     expect(dashButtonClass("outline")).toContain("btn-outline");
     for (const variant of ["primary", "dark", "outline"] as const) {
-      expect(dashButtonClass(variant)).toEqual(expect.stringContaining("min-h-10"));
+      // brand-supplement.md §1.4: 44px targets, 40px only from 1024px with a fine pointer.
+      expect(dashButtonClass(variant).split(" ")).toEqual(expect.arrayContaining(["min-h-11", "lg-fine:min-h-10"]));
       expect(dashButtonClass(variant)).toEqual(expect.stringContaining("label-tag"));
     }
+    // A caller's own height replaces the pair: lg-fine: would otherwise take a 44px "Load more" down to 40 with a mouse.
+    const own = dashButtonClass("outline", "min-h-11").split(" ");
+    expect(own).toContain("min-h-11");
+    expect(own).not.toContain("lg-fine:min-h-10");
+    // A height only for some pointers (pointer-coarse:min-h-11) keeps the default pair.
+    expect(dashButtonClass("outline", "pointer-coarse:min-h-11").split(" ")).toEqual(
+      expect.arrayContaining(["min-h-11", "lg-fine:min-h-10", "pointer-coarse:min-h-11"]),
+    );
     // The dialogs' call to action: full width, 48px, Label/Button (no Label/Tag).
     expect(dashButtonClass("dark", "", true)).toContain("w-full");
     expect(dashButtonClass("dark", "", true)).not.toContain("label-tag");

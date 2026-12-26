@@ -21,7 +21,7 @@ export const navLinkClass =
  * across) centred over it on hover and on the current page, on the same row as the buttons' and the avatar's
  * (globals.css `umlaut-nav`; no underline). The places (components/Nav.tsx) and Sign in.
  */
-export const headerNavClass = "umlaut umlaut-nav flex min-h-10 items-center label-header text-foreground";
+export const headerNavClass = "umlaut umlaut-nav flex min-h-11 items-center label-header text-foreground lg-fine:min-h-10";
 
 /** The header's outlined nav buttons ("Admin" and "For organisers", the 1201 "Nav button"): globals.css `nav-button`. */
 const headerButtonClass = "umlaut nav-button";

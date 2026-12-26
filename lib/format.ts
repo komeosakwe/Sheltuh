@@ -8,19 +8,27 @@ import {
   type StateCode,
 } from "./time-zones";
 
-/**
- * Formats integer cents as an Australian dollar amount, e.g. 3200 -> "A$32",
- * 150 -> "A$1.50". Whole-dollar amounts drop the decimals.
- */
-export function formatAud(cents: number): string {
-  const dollars = cents / 100;
-  const formatted = Number.isInteger(dollars) ? dollars.toString() : dollars.toFixed(2);
-  return `A$${formatted}`;
+// Every amount of money people read, on the site, in the emails and in the app, is one of the two below. Words only:
+// Stripe gets integer cents, and the CSV exports plain numbers (lib/server/csv.ts).
+const wholeDollars = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0 });
+const dollarsAndCents = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** "A$1,204", and a real minus sign for a negative: "−A$12". */
+function audWords(cents: number, format: Intl.NumberFormat): string {
+  return `${cents < 0 ? "−" : ""}A$${format.format(Math.abs(cents) / 100)}`;
 }
 
-/** Always two decimals ("A$24.00", "A$0.00"): for the order summary and the buy bar's total, where figures line up. */
+/**
+ * Formats integer cents as an Australian dollar amount, e.g. 3200 -> "A$32",
+ * 150 -> "A$1.50", 2985000 -> "A$29,850". Whole-dollar amounts drop the decimals.
+ */
+export function formatAud(cents: number): string {
+  return audWords(cents, cents % 100 === 0 ? wholeDollars : dollarsAndCents);
+}
+
+/** Always two decimals ("A$24.00", "A$29,850.00"): for order summaries, totals and reports, where figures line up. */
 export function formatAudExact(cents: number): string {
-  return `A$${(cents / 100).toFixed(2)}`;
+  return audWords(cents, dollarsAndCents);
 }
 
 /**

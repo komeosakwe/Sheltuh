@@ -199,7 +199,7 @@ describe("phone drawer, keyboard", () => {
     drawer.hidePopover = hidePopover;
     fireToggle(drawer, "open");
     const organisers = within(drawer).getByRole("link", { name: "For organisers", hidden: true });
-    const logos = screen.getAllByRole("link", { name: "Sheltüh home", hidden: true });
+    const logos = screen.getAllByRole("link", { name: "Sheltuh home", hidden: true });
     const barLogo = logos.find((logo) => logo.closest("[data-header-row]"));
     if (!barLogo) throw new Error("bar logo not rendered");
     organisers.focus();
@@ -255,10 +255,10 @@ describe("avatar menu (from lg)", () => {
     // board's #ff4800 (--signal) in Dark.
     const logOut = within(nav).getByRole("button", { name: "Log out", hidden: true });
     expect(logOut).toHaveClass("text-signal-text", "dark:text-signal");
-    // 40px rows of 16px semibold, as drawn.
+    // Rows of 16px semibold: 44px (brand-supplement.md §1.4), and 40px as drawn from 1024px with a fine pointer.
     for (const row of [...within(nav).getAllByRole("link", { hidden: true }), logOut]) {
-      expect(row).toHaveClass("min-h-10", "text-base", "font-semibold", "hover:bg-menu-hover");
-      expect(row).not.toHaveClass("min-h-11");
+      expect(row).toHaveClass("min-h-11", "lg-fine:min-h-10", "text-base", "font-semibold", "hover:bg-menu-hover");
+      expect(row).not.toHaveClass("min-h-10");
     }
     // The counts are the board's 24 × 16 pills: Messages orange, Saved in the panel's other fill.
     expect(panel.querySelector("[data-unread-badge]")).toHaveClass("bg-signal", "h-4", "min-w-6", "rounded-full");
@@ -441,10 +441,10 @@ describe("avatar menu (from lg)", () => {
     panel.hidePopover = hidePopover;
     fireEvent.click(within(panel).getByRole("button", { name: "Log out", hidden: true }));
     expect(await within(panel).findByRole("alert", { hidden: true })).toHaveTextContent("Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.");
-    // A 44px row (the menu's own are 40px as drawn).
+    // A 44px row at every width (the menu's own are 40px from 1024px with a fine pointer).
     const thisDevice = within(panel).getByRole("button", { name: "Sign out of this device only", hidden: true });
     expect(thisDevice).toHaveClass("min-h-11");
-    expect(thisDevice).not.toHaveClass("min-h-10");
+    expect(thisDevice).not.toHaveClass("min-h-10", "lg-fine:min-h-10");
     expect(hidePopover).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole("button", { name: "Log out", hidden: true }));
