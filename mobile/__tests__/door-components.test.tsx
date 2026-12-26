@@ -231,7 +231,8 @@ describe("the camera scanner", () => {
     expect(focusOn).toHaveBeenCalledTimes(2);
     // Queued, so it doesn't cut off "Stop camera, button".
     expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalled();
-    expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith(CAMERA_ON, { queue: true });
+    // Said once "ready" has rendered, which can be just after the camera is found.
+    await waitFor(() => expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith(CAMERA_ON, { queue: true }));
     expect(screen.getByRole("button", { name: "Stop camera" }).props.accessibilityHint).toBe("Turns off the camera and torch");
   });
 
