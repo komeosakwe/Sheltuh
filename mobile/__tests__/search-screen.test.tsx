@@ -270,6 +270,7 @@ describe("Search", () => {
     expect(await screen.findByRole("link", { name: /^Zine fair, Sat 14 Nov · 5pm, .*, A\$24\.88$/ })).toBeTruthy();
     expect(lastQuery()).toEqual({ upcoming: "1", q: "zine", limit: "20" });
     expect(screen.getByTestId("search-results")).toBeTruthy();
+    expect(screen.getByTestId("going-line", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByText("That’s everything for now.")).toBeTruthy();
     expect(await mockRecent.list()).toEqual(["zine"]);
     // Submitted before the pause was over: no suggestions request as well.

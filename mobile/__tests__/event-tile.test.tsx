@@ -73,12 +73,14 @@ it("leaves the going line off when the host switched Who’s going off", async (
   expect(screen.getByTestId("card-price")).toBeTruthy();
 });
 
-it("the list row in a tile's place has it too; a list's own rows don't", async () => {
+it("a list row (search results, a host's events, tiles at large text) has it too; a past event's doesn't", async () => {
   const event = adaptPublicEvent(publicEvent(1, { title: "Fitzroy gig", goingCount: 5 }));
-  await render(<EventRow event={event} imageUri={undefined} now={NOW} onPress={() => undefined} withGoing />);
+  await render(<EventRow event={event} imageUri={undefined} now={NOW} onPress={() => undefined} />);
   expect(screen.getByRole("link", { name: /, 5 going$/ })).toBeTruthy();
   expect(screen.getByText("5 going", HIDDEN)).toBeTruthy();
   await screen.unmount();
-  await render(<EventRow event={event} imageUri={undefined} now={NOW} onPress={() => undefined} />);
+  const past = adaptPublicEvent(publicEvent(1, { title: "Fitzroy gig", ...PAST, goingCount: 5 }));
+  await render(<EventRow event={past} imageUri={undefined} now={NOW} onPress={() => undefined} />);
+  expect(screen.getByRole("link", { name: /, Ended$/ })).toBeTruthy();
   expect(screen.queryByTestId("going-line", HIDDEN)).toBeNull();
 });

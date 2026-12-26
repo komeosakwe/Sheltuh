@@ -24,16 +24,15 @@ interface Props {
    * the link's pressed fill stopping 8 before it.
    */
   trailing?: ReactNode;
-  /** In place of a tile (large text): an upcoming event's going line, last. */
-  withGoing?: boolean;
 }
 
 /**
  * A list row (docs/design/app-fan-b1.md §5.6: search results, a host's events, Coming up): an 80pt photo, then
  * when, the title, where and the all-inclusive price, or a "Sold out" / "Ended" tag, then "3 cities" for
- * an event with other dates (one row for them all, under the name they share). One link, one label.
+ * an event with other dates (one row for them all, under the name they share), then who's going for an upcoming one
+ * (GoingLine). One link, one label.
  */
-export function EventRow({ event, imageUri, now, onPress, last = false, trailing, withGoing = false }: Props) {
+export function EventRow({ event, imageUri, now, onPress, last = false, trailing }: Props) {
   const palette = usePalette();
   const fanLook = useFanLook();
   const large = useLargeText();
@@ -42,7 +41,7 @@ export function EventRow({ event, imageUri, now, onPress, last = false, trailing
   const where = cardWhereLabel(event);
   const status = state === "ended" ? "Ended" : state === "sold-out" ? "Sold out" : null;
   const dates = datesLabel(event, now);
-  const goingLine = withGoing && hasGoingLine(event, now);
+  const goingLine = hasGoingLine(event, now);
   const going = goingLine ? feedGoingCount(event) : null;
   const divider = !last && { borderBottomWidth: 1, borderBottomColor: palette.surfaceBorder };
   const link = (

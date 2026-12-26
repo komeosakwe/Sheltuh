@@ -356,11 +356,12 @@ Reading and focus order in each item: host link, Follow, card, Save, Share.
   - Title (`itemTitle` 16/22, `numberOfLines` 2; 4 at large text).
   - Where (`metaM`, `muted`, 1 line; 2 at large text).
   - Price (`metaM`, `factColor`), same rules as the card; or a `CategoryTag neutral` "Sold out" / "Ended".
-- Past events (host page, Saved): image dimmed, no price, "Ended" tag.
+  - Upcoming events: who's going (`GoingLine`, 24pt pictures, `fBodyS`), last, as under the feed's card.
+- Past events (host page, Saved): image dimmed, no price, no going line, "Ended" tag.
 - Pressed: fill `hover` across the row (extend 8 beyond the column on each side with negative margin + padding so
   the fill isn't flush with the text).
 - At large text the thumbnail stays 80 and top-aligns; the text wraps.
-- Accessibility: `accessibilityRole="link"`, label "{title}, {when}, {where}, {price or status}".
+- Accessibility: `accessibilityRole="link"`, label "{title}, {when}, {where}, {price or status}", then "{n} going" with a count.
 - **New optional `trailing` slot** (Saved only): the row becomes a `View` holding two siblings, the link (`flex: 1`)
   and a `SaveButton` (48 × 48) centred on the thumbnail (`marginTop` 16 + (80 − 48) / 2 = 32 from the row's top,
   `marginRight` −12). The divider runs under both; the link's pressed fill stops 8 before the Save target.

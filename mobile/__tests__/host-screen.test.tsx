@@ -335,6 +335,11 @@ describe("the host page", () => {
       expect(screen.queryByRole("link", { name: /^Spring, / })).toBeNull();
       expect(screen.queryByRole("header", { name: /^Upcoming|^Past/ })).toBeNull();
       expect(screen.queryByRole("link", { name: "Website: herenow.example" })).toBeNull();
+      // Who's going on each upcoming row; none on a past one.
+      expect(screen.getAllByTestId("going-line", { includeHiddenElements: true })).toHaveLength(2);
+      await fireEvent.press(tab("Past, 1 event"));
+      expect(screen.getByRole("link", { name: /^Spring, / })).toBeTruthy();
+      expect(screen.queryByTestId("going-line", { includeHiddenElements: true })).toBeNull();
     });
 
     it("shows the chosen tab's content, each row opening its event (from the cache)", async () => {
