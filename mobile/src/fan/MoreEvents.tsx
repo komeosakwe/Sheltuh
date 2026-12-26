@@ -113,7 +113,7 @@ function Row({
     body = large ? (
       <View>
         {events.map((other, index) => (
-          <EventRow key={other.id} event={other} imageUri={assetUrl(other.imageUrl)} now={now} onPress={() => onEvent(other)} last={index === events.length - 1} />
+          <EventRow key={other.id} event={other} imageUri={assetUrl(other.imageUrl)} now={now} withGoing onPress={() => onEvent(other)} last={index === events.length - 1} />
         ))}
       </View>
     ) : (

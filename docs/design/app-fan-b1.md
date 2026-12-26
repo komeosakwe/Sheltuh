@@ -800,6 +800,9 @@ FanHeader (6.1) with **Share, then Save** at the right (B1's order). Then a `Scr
     isn't there. Links open in the in-app browser. An age restriction is a neutral tag by the category and a row in
     Good to know. After Location: **Host** (`EventHost`), only with a bio or a link, then **More from {host}** and
     **Similar nearby** (`MoreEvents`): at most four event tiles each, list rows at large text.
+    An upcoming event's tile (`EventTile`) has the feed card's price tag on its photo and its going line
+    (`GoingLine`, 16pt pictures) above the host, both from the event as listed: no request per tile, so a list that
+    sends no `goingCount` reads "Who's going?". A past event, or one whose host turned the list off, has no line.
 11. Bottom padding 24: the buy panel is laid out below the `ScrollView`, never over it, so nothing hides behind
     it at any height or text size.
 

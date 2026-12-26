@@ -5,10 +5,11 @@ import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
-import { cardPrice, cardWhen, rowAccessibilityLabel } from "./card-labels";
+import { cardPrice, cardWhen, feedGoingCount, goingLabel, rowAccessibilityLabel } from "./card-labels";
 import { CategoryTag } from "./CategoryTag";
 import { EventImage } from "./EventImage";
 import { factColor } from "./fact-tone";
+import { GoingLine, hasGoingLine } from "./GoingLine";
 import { useLargeText } from "./large-text";
 
 interface Props {
@@ -23,6 +24,8 @@ interface Props {
    * the link's pressed fill stopping 8 before it.
    */
   trailing?: ReactNode;
+  /** In place of a tile (large text): an upcoming event's going line, last. */
+  withGoing?: boolean;
 }
 
 /**
@@ -30,7 +33,7 @@ interface Props {
  * when, the title, where and the all-inclusive price, or a "Sold out" / "Ended" tag, then "3 cities" for
  * an event with other dates (one row for them all, under the name they share). One link, one label.
  */
-export function EventRow({ event, imageUri, now, onPress, last = false, trailing }: Props) {
+export function EventRow({ event, imageUri, now, onPress, last = false, trailing, withGoing = false }: Props) {
   const palette = usePalette();
   const fanLook = useFanLook();
   const large = useLargeText();
@@ -39,11 +42,13 @@ export function EventRow({ event, imageUri, now, onPress, last = false, trailing
   const where = cardWhereLabel(event);
   const status = state === "ended" ? "Ended" : state === "sold-out" ? "Sold out" : null;
   const dates = datesLabel(event, now);
+  const goingLine = withGoing && hasGoingLine(event, now);
+  const going = goingLine ? feedGoingCount(event) : null;
   const divider = !last && { borderBottomWidth: 1, borderBottomColor: palette.surfaceBorder };
   const link = (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={rowAccessibilityLabel(event, now)}
+      accessibilityLabel={[rowAccessibilityLabel(event, now), going !== null ? goingLabel(going) : null].filter(Boolean).join(", ")}
       onPress={onPress}
       style={({ pressed }) => [styles.row, trailing ? styles.linkBeside : null, pressed && { backgroundColor: palette.hover }]}
     >
@@ -72,6 +77,7 @@ export function EventRow({ event, imageUri, now, onPress, last = false, trailing
             {dates ? <CategoryTag label={dates} tone="neutral" /> : null}
           </View>
         ) : null}
+        {goingLine ? <GoingLine count={going} /> : null}
       </View>
     </Pressable>
   );

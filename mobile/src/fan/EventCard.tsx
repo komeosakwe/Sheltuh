@@ -1,14 +1,12 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { cardState, cardTitle, datesLabel, type SheltuhEvent } from "~/shared";
-import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { figma, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
-import { cardAccessibilityLabel, cardPrice } from "./card-labels";
-import { stateTags } from "./CategoryTag";
+import { cardAccessibilityLabel } from "./card-labels";
 import { EventImage } from "./EventImage";
-import { factColor } from "./fact-tone";
+import { PriceTag, photoTag, priceTagLabel } from "./PriceTag";
 import { whenLine } from "./figma-labels";
 import { useLargeText } from "./large-text";
 
@@ -53,9 +51,8 @@ export function cardWhere(event: Pick<SheltuhEvent, "venueName" | "suburb">): st
  */
 export function EventCard({ event, imageUri, now, onPress }: Props) {
   const palette = usePalette();
-  const fanLook = useFanLook();
   const large = useLargeText();
-  const price = cardPrice(event, now) ?? stateTags(event, now)[0] ?? null;
+  const price = priceTagLabel(event, now);
   const state = cardState(event, now);
   const where = cardWhere(event);
   const dates = datesLabel(event, now);
@@ -93,14 +90,10 @@ export function EventCard({ event, imageUri, now, onPress }: Props) {
         )}
         {/* Over every shade, so none dims it. */}
         {price ? (
-          <View testID="card-price" style={[styles.tag, styles.priceTag]}>
-            <AppText variant="fMono" style={{ color: factColor(fanLook, palette) }}>
-              {price}
-            </AppText>
-          </View>
+          <PriceTag label={price} style={styles.priceTag} />
         ) : null}
         {dates ? (
-          <View testID="card-dates" style={[styles.tag, styles.datesTag]}>
+          <View testID="card-dates" style={[photoTag, styles.datesTag]}>
             <AppText variant="fMono" style={{ color: ON_PHOTO.name }}>
               {dates}
             </AppText>
@@ -134,16 +127,8 @@ const styles = StyleSheet.create({
   card: { rowGap: space(1) },
   photo: { borderRadius: radius.control, overflow: "hidden" },
   topShade: { position: "absolute", left: 0, right: 0, top: 0, height: "25%" },
-  priceTag: { right: space(1.5) },
-  datesTag: { left: space(1.5) },
-  tag: {
-    position: "absolute",
-    top: space(1.5),
-    backgroundColor: "#000000",
-    borderRadius: 4,
-    paddingHorizontal: space(1),
-    paddingVertical: space(0.5),
-  },
+  priceTag: { position: "absolute", top: space(1.5), right: space(1.5) },
+  datesTag: { position: "absolute", top: space(1.5), left: space(1.5) },
   // The words on the photo's foot, 16 in; the shade reaches 48 above them.
   words: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: space(2), paddingBottom: space(2), rowGap: space(0.5) },
   fadeIn: { position: "absolute", left: 0, right: 0, top: -SHADE.fadeIn, height: SHADE.fadeIn },
