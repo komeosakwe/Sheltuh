@@ -20,6 +20,8 @@ interface TitledDrawer extends DrawerBase {
   footer?: ReactNode;
   /** False while its action runs: Escape, the scrim and the ✕ do nothing (as DashDialog's). */
   dismissible?: boolean;
+  /** Asked before Escape, the scrim, the ✕ or a phone's back button closes it: false keeps it open. */
+  mayClose?: () => boolean;
   /** `lg`: 880 wide, for two columns (a person in sales). */
   size?: "md" | "lg";
 }
@@ -52,7 +54,8 @@ interface BareDrawer extends DrawerBase {
 export default function DashDrawer(props: TitledDrawer | BareDrawer) {
   const { open, onClose, children } = props;
   const dismissible = props.side === "left" || props.dismissible !== false;
-  const { ref, scrimProps, keyProps, close } = useModalDialog(open, { dismissible });
+  const mayClose = props.side === "left" ? undefined : props.mayClose;
+  const { ref, scrimProps, keyProps, close, closed } = useModalDialog(open, { dismissible, mayClose });
   const titleId = useId();
   const subtitleId = useId();
 
@@ -81,7 +84,7 @@ export default function DashDrawer(props: TitledDrawer | BareDrawer) {
       ref={ref}
       aria-labelledby={titleId}
       aria-describedby={subtitle ? subtitleId : undefined}
-      onClose={onClose}
+      onClose={closed(onClose)}
       {...scrimProps}
       {...keyProps}
       data-dash-drawer="right"

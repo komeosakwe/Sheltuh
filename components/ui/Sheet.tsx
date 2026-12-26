@@ -16,6 +16,8 @@ interface SheetProps {
   dismissLabel?: "Cancel" | "Close";
   /** For moving focus to the title when the sheet turns into its next step. */
   titleRef?: Ref<HTMLHeadingElement>;
+  /** Asked before Escape, the scrim, the ✕, the dismiss button or a phone's back button closes it: false keeps it open. */
+  mayClose?: () => boolean;
   children: ReactNode;
 }
 
@@ -37,16 +39,17 @@ interface SheetProps {
  * mounted only while it's open, so each opening starts fresh. The page behind
  * doesn't scroll while it's open.
  */
-export default function Sheet({ open, onClose, title, subtitle, dismissLabel = "Close", titleRef, children }: SheetProps) {
-  const { ref, scrimProps, close } = useModalDialog(open);
+export default function Sheet({ open, onClose, title, subtitle, dismissLabel = "Close", titleRef, mayClose, children }: SheetProps) {
+  const { ref, scrimProps, keyProps, close, closed } = useModalDialog(open, { mayClose });
   const titleId = useId();
 
   return (
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onClose={closed(onClose)}
       {...scrimProps}
+      {...(mayClose ? keyProps : {})}
       className="m-0 mt-auto max-h-dvh w-full max-w-none overflow-y-auto rounded-t-sheet bg-card p-0 text-foreground backdrop:bg-ink/50 md:m-auto md:w-120 md:rounded-sheet md:backdrop:bg-ink/40 motion-safe:open:transition-transform motion-safe:open:duration-200 motion-safe:open:ease-out motion-safe:starting:open:translate-y-8"
     >
       {open && (
