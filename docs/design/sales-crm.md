@@ -84,11 +84,13 @@ _____________________________________________________
 
 - `AdminPage` with `title="Sales"`, no intro, and `action`: an outline **Add people** button on every view. It's never orange, so on the page the orange button always means the next task.
 - Under it, `nav aria-label="Sales views"` with a list of four links. They're links, not ARIA tabs: `aria-current="page"` on the current one. Each is `min-h-11`, `T.label`, with a 2px bottom line: `border-foreground text-foreground` when current, otherwise `border-transparent text-muted hover:text-foreground`. A 1px `border-surface-border` line runs under the row.
-- 32px between links from 768px. Below that, `justify-between` across the full width. All four fit at 320px with no scrolling.
+- 32px between links from 768px. Below that, `justify-between` across the full width. All four fit at 320px with no scrolling; at 200% text they wrap onto a second line.
 - 24px from the title to the links, 24px from the links to the view.
 - Gmail, targets and search are not up here. Each lives in the one view that uses it.
 
-**Address:** `/admin/sales` is Today. The others are `?view=pipeline`, `?view=list`, `?view=numbers`. Add `track` (Pipeline, List, Numbers), and on the List also `stage`, `source`, `sort` and `q`. An unknown value falls back to the default. Changing view adds a history entry; changing a filter replaces it. This follows `admin-list-url.ts`.
+**Address:** `/admin/sales` is Today. The others are `?view=pipeline`, `?view=list`, `?view=numbers`. Add `track` (Pipeline, List, Numbers), and on the List also `stage`, `source`, `sort` and `q`. An unknown value falls back to the default. Changing view adds a history entry; changing a filter replaces it. This follows `admin-list-url.ts`. A search still being typed when you leave the List is there when you come back.
+
+**Back** (or a swipe) closes an open record or the Add people sheet before it leaves the view; with a sheet over the record, only that sheet. Closing them any other way leaves no history entry behind (`useBackEntry.ts`). Forward, or loading the page again, opens the record again.
 
 **Loading once:** the four views read the same loaded data. Changing view never shows a loader.
 
@@ -96,7 +98,7 @@ _____________________________________________________
 
 The one filter shared by Today, Pipeline and List: `FilterDropdown`, `label="Whose"`.
 
-Options: **Everyone**, **Mine**, then each other admin's first name, then **No owner**. It's `active` (filled) for anything but Everyone. The choice carries between views and is remembered on the device (`localStorage`, in a `try/catch` as the sender name is now).
+Options: **Everyone**, **Mine**, then each other admin's first name, then **No owner**, which includes people whose owner isn't an admin any more. It's `active` (filled) for anything but Everyone. The choice carries between views and is remembered on the device (`localStorage`, in a `try/catch` as the sender name is now).
 
 It never changes the targets or Numbers, which are for the whole team.
 
@@ -104,20 +106,22 @@ It never changes the targets or Numbers, which are for the whole team.
 
 | State | What shows |
 | --- | --- |
-| Loading, first time | Title, Add people (disabled) and view links stay. `LoadingState text="Loading sales…"` in the view |
+| Loading, first time | Title, Add people (disabled) and view links stay. `LoadingState text="Loading sales…"` in the view: the bar, with those words for screen readers only |
 | Couldn't load | `Notice` danger, `role="alert"`: "Couldn’t load sales. Try again." and an outline **Try again** |
 | Couldn't refresh | Keep what's on screen. `Notice` danger above the view: "Couldn’t refresh. This is from 9:10 am." and an underlined **Try again** |
 | Nobody at all | `AdminEmpty` on Today, Pipeline and List: "Nobody here yet", "Add the first person you want to contact.", action **Add people**. Today still shows the targets |
-| Saved | `Toast`: short and past tense. While the record is open, a polite status line inside it instead: the page's toast is behind the drawer and can't be read out |
+| Saved | `Toast`: short and past tense, once the dialog that did it has closed, or screen readers miss it. A name over 40 letters is cut with "…". While the record is open, a polite status line inside it instead: the page's toast is behind the drawer and can't be read out |
+| Saving | Buttons are `aria-disabled`, never `disabled`, so they keep focus |
 | Couldn't save | Never a toast (it carries a tick). `Notice` danger beside the thing that failed |
+| Half-typed | Closing a record with details, a note or a reminder half-typed, or the Add people sheet with anything in it, asks first: "Discard what you’ve typed?", "It hasn’t been saved.", **Discard** (outline) and **Keep typing** (underlined). An email being written isn't asked about: it's kept for that person until it's sent or the page is left |
 
-Refresh when the browser tab comes back into view, as now. Not while a drawer or sheet is open, or while a card is being dragged.
+Refresh when the browser tab comes back into view, as now. Not while a drawer or sheet is open, or while a card is being dragged. After something is logged or removed, everyone is loaded again when the record closes, so the week's emails and replies are right.
 
 ## 4. Today
 
 ```
 1440 (content 1200)
-New people today                                                     Change targets
+First contacted today                                                Change targets
 Hosts              Venues             Sponsors           Funding
 {n} of {target}    {n} of {target}    {n} of {target}    {n} of {target}
 ▬▬▬▬▬▬──────       ▬▬▬─────────       ────────────       ▬▬▬▬▬▬▬▬▬▬▬▬
@@ -132,7 +136,7 @@ To do  9                                                                [Everyon
 │ Reply                             │     Fernway Hall                          Today
 │ Asked if they can bring their     │     Check in, quiet 9 days · Venues
 │ own door list.                    │     ─────────────────────────────────────────────
-│ [ Reply                         ] │     New people  34
+│ [ Reply                         ] │     Not contacted yet  34
 │ Open their record                 │     Quarter Moon Prints
 └───────────────────────────────────┘     Write email · Sponsors
                                           Show 20 more
@@ -141,13 +145,13 @@ Gmail last checked 9:10 am · Gmail settings
 
 ### 4.1 Targets, side by side
 
-- A `section` named by its `h2` "New people today" (`T.h4`), with **Change targets** (`adminTextButtonClass`) at the right. 16px to the row.
+- A `section` named by its `h2` "First contacted today" (`T.h4`), with **Change targets** (`adminTextButtonClass`) at the right, or under it where they don't both fit (320px). 16px to the row.
 - `dl`, four equal columns, 24px apart. Each: track name (`T.bodySStrong`), 4px, "{n} of {target}" (`T.h3`, tabular figures), 8px, a bar (`ProgressBar`, `track="bg-hover"`, no `label`: the words above it say it).
 - Target met: a 16px `CheckIcon` after the figure, with screen-reader text "target met".
 - No target set (0): "{n}" with no "of" and no bar.
 - 390: still four side by side, 8px apart. Name 12px medium, figure 16px bold. Two by two only when the strip is narrower than 18rem (`@min-[18rem]:grid-cols-4`), which also covers 200% text.
 - The figures aren't buttons. They don't filter anything.
-- **Change targets** opens `SalesTargetsSheet` with a fourth field, Venues. Nothing else changes.
+- **Change targets** opens `SalesTargetsSheet` with a fourth field, Venues. A wrong or empty field is marked, "Enter a whole number from 0 to 99.", and the first gets focus.
 - 24px, then a 1px `border-surface-border` line, then 24px.
 
 ### 4.2 The queue
@@ -158,7 +162,7 @@ One queue across all four tracks. Order:
 2. Everything else that's due (follow-ups, check-ins, reminders, "ask again", suggested moves), longest overdue first.
 3. New people to contact. Tracks still under today's target come first.
 
-`h2` "To do" with a count of groups 1 and 2 only. New people have their own count further down, so pasting a long list doesn't make the day look impossible.
+`h2` "To do" with a count of groups 1 and 2 only, left out when it's 0. New people have their own count further down, so pasting a long list doesn't make the day look impossible.
 
 **From 1024px:** two equal columns, 48px apart, top aligned. **Below:** one column, Next then After this, 32px apart.
 
@@ -169,14 +173,14 @@ One queue across all four tracks. Order:
 | "Next" | `T.monoS text-muted`, 8px below |
 | Name | `h3`, `T.h3`, wraps, never cut |
 | Second line | Contact · track · stage, `T.bodyS text-muted`, 4px below |
-| What to do | 16px below: the step in `T.bodySStrong`, then why in `T.bodyS`. Late ones start with the two dots and "2 days late" in `T.monoS` |
+| What to do | 16px below: the step in `T.bodySStrong`, then why in `T.bodyS`. Late ones start with the two dots and "2 days late" in `T.monoS`. A reminder reads "Reminder: today. Send the venue list." The record says the same words (`StepWords`) |
 | Orange button | Full width, 16px below. Its words are the step: Write email, Reply, Follow up, Last follow-up, Check in, Add email, Open, Mark as closed, Move to Listed |
 | Under it | **Open their record** (`adminTextButtonClass`) |
 
 - The orange button opens the person's record with that step ready (the email open, or the email field). Its accessible name is "{step}: {name}".
 - Two steps finish in one press, without opening anything: **Mark as closed** (after the last unanswered try; the reason is recorded as "No reply") and **Move to {stage}** (§7.5).
 
-**After this:** `h3` in `T.monoS text-muted`. Rows are one button each, at least 56px, 12px above and below, a 1px `border-surface-border` line between, no fill. Left: name (`T.bodySStrong`, underlined), then "{step} · {track}" in 12px `text-muted`. Right: when it's due, `T.monoS`, never wrapping, with the two dots before a late one. Hover: a 2px underline. "New people {n}" is a small heading like "After this".
+**After this:** `h3` in `T.monoS text-muted`. Rows are one button each, at least 56px, 12px above and below, a 1px `border-surface-border` line between, no fill. Left: name (`T.bodySStrong`, underlined), then "{step} · {track}" in 12px `text-muted`. Right: when it's due, `T.monoS`, never wrapping, with the two dots before a late one. Hover: a 2px underline. "Not contacted yet {n}" is a small heading like "After this".
 
 Show 8 due people and 4 new people. **Show 20 more** adds to the group it's under.
 
@@ -192,7 +196,7 @@ Show 8 due people and 4 new people. **Show 20 more** adds to the group it's unde
 | Filtered to nothing | "Nothing for you today." or "Nothing for Alex today.", and **Show everyone** |
 | Do not contact | Never in the queue |
 | Long name | Wraps on the Next card. Two lines then "…" in After this, the full name still read out |
-| Step didn't save | `Notice` danger, `role="alert"`, under the orange button. The person stays Next |
+| Step didn't save | `Notice` danger, `role="alert"`, under the orange button. The person stays Next. If someone else's change means they're no longer Next, it's above the queue: "Someone else changed Fernway Hall just now, so nothing was saved." |
 
 ### 4.4 Gmail
 
@@ -246,7 +250,7 @@ A$2,100         A$1,900         A$860         A$540           A$240         A$1,
 | --- | --- |
 | Name | A button, `T.bodySStrong`, up to 2 lines then "…". It covers the whole card (`after:absolute after:inset-0`) and opens the record |
 | Contact | 12px `text-muted`, one line, cut with "…". Left out when the name is the contact |
-| Needs you | 8px below, only when true: two dots, 4px, 12px medium text, up to 2 lines. One reason only, the first of: "They replied", "Reminder today", "2 days late", "Quiet 9 days" |
+| Needs you | 8px below, only when true: two dots, 4px, 12px medium text, up to 2 lines. One reason only, the first of: "They replied", "Deadline Mon 25 Jan" (funding with a deadline only), "2 days late", "Reminder today", "Quiet 9 days" |
 | Foot | 8px below: value (`T.monoS`), a gap, the owner's initials, then **Move**. It wraps before anything is cut off |
 
 - **Value:** whole dollars. A$100,000 and over is short: "A$120k". Nothing at all when there's no value: never "A$0" for unknown. A free event's worked-out A$0 does show.
@@ -312,8 +316,8 @@ Don't fire a click after a drag. Turn off text selection only while dragging. Yo
 - Title: "Move Harbour Lane Records to".
 - One button per stage in order, at least 48px, `T.label`, in the look of `SheetRow`. The current stage isn't a button: `text-muted`, a 20px check, "Contacted, now".
 - A 1px line, then **Closed**, with the second line "We’ll ask why".
-- Press a stage: it saves and closes, and says "Harbour Lane Records moved to Talking." (toast, or the record's status line). While saving, the rows are disabled. On failure the sheet stays open with a `Notice` danger: "Couldn’t save that. Try again."
-- Moving someone out of Closed asks nothing.
+- Press a stage: it saves and closes, and says "Harbour Lane Records moved to Talking." (toast, or the record's status line). While saving, the rows are `aria-disabled`. On failure the sheet stays open with a `Notice` danger: "Couldn’t save that. Try again."
+- Moving someone out of Closed asks nothing. For someone closed, the last row is "Closed, now" with "Change why", which goes to §5.6.
 
 ### 5.6 Closing, with a reason
 
@@ -323,15 +327,18 @@ Choosing **Closed** changes the same sheet; it doesn't open another.
 - Six radio buttons in a `fieldset`, each a 48px row with its label in `T.bodyM`: **No reply**, **Not now**, **Uses someone else**, **Price**, **Not a fit**, **Other**. None is chosen to begin with.
 - **Not now** shows a required date under it, "Ask again on", from tomorrow onwards, with buttons that fill it in: **1 month**, **3 months**, **6 months** (`AdminChip` look).
 - **Other** shows "What happened?", required, 200 characters.
+- Last, a seventh: **They asked us to stop**. It closes them as "Other" with those words and marks them do not contact.
 - **Mark as closed** (orange, full width) and **Back** (underlined). Not "Close": that's what the ✕ does.
 - Errors sit under the field: "Choose a reason.", "Choose a date after today.", "Say what happened."
 - Then: "Harbour Lane Records marked as closed." For Not now: "Marked as closed. We’ll remind you on Tue 6 Apr."
+
+**Putting it right:** someone closed has **Change** beside the reason in their record. It opens the same form with what was said ("Why is Harbour Lane Records closed?", **Save**, no Back). They stay closed.
 
 When a Not now date arrives, the person is back in Today: step **Write email**, reason "You said to ask again now". Contacting them moves them to Contacted. Until then they stay Closed.
 
 ### 5.7 Quiet people
 
-Quiet isn't a separate alarm. It's the check-in step: nobody has been in touch for that stage's number of days, and there's no reminder set. The same words, "Quiet 9 days", show on the card, in Today, in the List and on the record. A reminder in the future stops it. To contact, won and Closed are never quiet.
+Quiet isn't a separate alarm. It's the check-in step: nobody has been in touch, or moved them, for that stage's number of days, and there's no reminder set. The days count from the later of the last contact and the last move, so someone just moved to Listed isn't quiet the same day. The same words, "Quiet 9 days", show on the card, in Today, in the List and on the record. A reminder in the future stops it. To contact, won and Closed are never quiet.
 
 ### 5.8 Keyboard and screen readers
 
@@ -342,7 +349,7 @@ Quiet isn't a separate alarm. It's the check-in step: nobody has been in touch f
 - **Enter** or **Space** opens the record. On Move, it opens the sheet.
 - No single-letter shortcuts, and no `role="grid"`, `role="application"` or `aria-grabbed`. Dragging isn't announced, because Move does the same job.
 - **After a move,** focus goes to that card's **Move** button in its new column. If it isn't on screen (a closed stage on a phone, or past the first 20), focus goes to the next card in the old stage, or else the old stage's heading (`tabIndex={-1}`).
-- **Closing the sheet or record without moving** returns focus to what opened it.
+- **Closing the sheet or record without moving** returns focus to what opened it. When that has gone (they were moved, or marked do not contact, from their record), focus goes to their card or row where it is now, or else the stage's or the list's heading, or on Today the next person.
 - The toast's polite region says the result once. The count and value headings change silently.
 
 ### 5.9 Pipeline's other states
@@ -373,7 +380,7 @@ Robin Vale
 ────────────────────────────────────────────────────────────────────────────────────────────────────────
 ```
 
-- Search: `AdminSearch`, `flex-1 min-w-64`, filters as you type (name, business, email, link, notes). It keeps the current filters. The dropdowns are `FilterDropdown`s, 8px apart, wrapping under it if they must.
+- Search: `AdminSearch`, 48px high here as the dropdowns are, `flex-1 min-w-64`, filters as you type (name, business, email, link, notes). It keeps the current filters. The dropdowns are `FilterDropdown`s, 8px apart, wrapping under it if they must.
 - **Stage** follows the track. With all tracks: Any stage, To contact, Contacted, In progress, Won, Closed. With a track: its own stage names. Changing track resets a stage that no longer applies.
 - **Source:** Any source, Introduction, Met in person, Cold, They came to us, Not set.
 - `h2` with the count: "143 people", or "12 of 143 people" when filtered, in a polite region that waits 500ms after typing. **Clear filters** shows only when there's something to clear.
@@ -396,7 +403,7 @@ Robin Vale
 
 ### 6.2 Below 1024px
 
-Search across the full width, then one outline button, **Filter and sort**, with "· 2" when two filters are on. It opens a `Sheet` with Track, Stage, Whose, Source and Sort as labelled selects. Each applies as it's changed, and the sheet's subtitle counts: "12 people".
+Search across the full width, then one outline button, **Filter and sort**, with "· 2" when two filters are on. It opens a `Sheet` with Track, Stage, Whose, Source and Sort as labelled selects (`SalesSelect`: the words and the chevron 16px in). Each applies as it's changed, and the sheet's subtitle counts: "12 people".
 
 Rows are a `ul`, one button each, at least 72px, 12px above and below, a line between:
 
@@ -438,7 +445,7 @@ Contacted   [ Move ]
 What happened?                            Source     Met in person
 [ Add a note (optional)            ]      Notes      Runs a monthly night.
 [They replied] [I called] [I messaged]    ──────────────────────────────────────────
-[We met] [Just a note]                    Sheltüh account
+[We met] [Just a note] [They asked us ...] Sheltüh account
                                           Harbour Lane
 History                                   2 live events · 64 tickets sold
 Moved to Contacted      Mon 4 Jan         Next event Sat 13 Mar
@@ -450,22 +457,25 @@ From 1024px: two columns, the left flexible (456px) and the right 320px, 40px ap
 ### 7.1 Top
 
 - Title: the business, or the person's name, or the email (`personTitle`). Wraps fully. Second line: contact, track, owner ("No owner" if none).
-- **Stage and Move** on one line: stage in `T.h4`, 16px, then an outline `btn-sm` **Move**, which opens the same `SalesMoveSheet`. For closed people, the reason is under it: "Not now. Ask again Tue 6 Apr."
+- **Stage and Move** on one line: stage in `T.h4`, 16px, then an outline `btn-sm` **Move**, which opens the same `SalesMoveSheet`. For closed people, the reason is under it with **Change** (§5.6): "Not now. Ask again Tue 6 Apr."
 - Render `SalesMoveSheet` beside the drawer in the React tree, not inside it: key presses in a dialog nested in React reach the outer dialog's Tab handling too.
 
 ### 7.2 Next
 
 - `border-foreground`, radius 16, 16px inside. The same words as Today. Orange button, then **Set a reminder** (underlined).
-- The email button opens the current `EmailWriter` in place, with all its checks: the source of the address, `[gaps]`, the stop line. No change to how it works.
-- **Set a reminder** opens two fields in place: "Remind us on" and "To do what (optional)", with **Save reminder** and **Cancel**. When set: "Reminder: Fri 8 Jan. Send the venue list." with **Change** and **Remove**.
+- **No email address:** the orange button is **Call 0400 000 000** (`tel:`), or without a phone **Open their website** or **Open their Instagram**, then "Then press what happened below.", with **Add email** underlined. With neither, **Add email** is the orange button.
+- The email button opens the current `EmailWriter` in place, with all its checks: the source of the address, `[gaps]`, the stop line. What's wrong is said under its field, which gets focus. Once Gmail has opened, focus goes to **I’ve sent it**.
+- **Set a reminder** opens two fields in place: "Remind us on" and "To do what (optional)", with **Tomorrow**, **1 week** and **1 month** to fill in the date, and **Save reminder** and **Cancel**. When set: "Reminder: Fri 8 Jan. Send the venue list." with **Change** and **Remove**. Once it's due, an outline **Done** takes the place of Remove and finishes the step.
+- **A funding deadline within 7 days comes before a reminder set for after it,** which is still shown under it. A reminder for before the deadline comes first, and so does any reminder once the deadline has passed.
 - Nothing to do: "Nothing to do next." and **Set a reminder**.
 - **Do not contact:** a `Notice` danger replaces the whole box: "They asked us not to contact them." No email, no reminder, and only **They replied** and **Just a note** below. Details stay.
 
 ### 7.3 What happened, and history
 
-- One press logs it: the note field, then the five buttons (as now, 44px, `AdminChip` look, 8px apart). While saving they're disabled. "Saved." shows in a polite status line under them, and the note clears.
-- **History** (`h3`, `T.h4`): newest first, 16px apart, no icons. Each: what happened (`T.bodySStrong`) and who did it ("Alex"), the date at the right (`T.monoS`), the note below (`T.bodyS`, keeps line breaks). Stage moves are entries too: "Moved to Talking", "Marked as closed: Price".
-- **Remove** (underlined, `text-muted`) on entries people logged by hand or Gmail found; never on stage moves. Afterwards focus goes to the History heading.
+- One press logs it: the note field, then the six buttons (44px, `AdminChip` look, 8px apart). While saving they're `aria-disabled`. "Saved." shows in a polite status line under them, and the note clears.
+- **They asked us to stop** marks them do not contact in one press, keeps anything typed as a note, and says "Harbour Lane Records won’t be contacted again." It finishes the step as the others do. The checkbox in Details undoes it.
+- **History** (`h3`, `T.h4`): newest first, 16px apart, no icons. Each: what happened (`T.bodySStrong`) and who did it ("Alex", or "Gmail" for what it read; nothing when that admin's account has gone), the date at the right (`T.monoS`), the note below (`T.bodyS`, keeps line breaks). Stage moves are entries too: "Moved to Talking", "Marked as closed: Price", and with a change of track, "Moved to Venues" or "Moved to Venues, Talking". Being marked or unmarked shows too, "Marked do not contact" and "Can be contacted again": never removable, and with no name when their own email did it.
+- **Remove** (underlined, `text-muted`) on entries people logged by hand or Gmail found; never on stage moves. It takes a second press: "Press again to remove". Afterwards focus goes to the History heading.
 - 10 entries, 3 on phones, then **Show all 24**. None: "Nothing yet."
 
 ### 7.4 Details
@@ -476,7 +486,7 @@ A `dl`, labels 80px wide in `T.bodyS text-muted`, values `T.bodyS`, 12px apart. 
 
 | Fields | Shown for |
 | --- | --- |
-| Business, Person’s name, Email, Where we found their email, Website or Instagram | Everyone |
+| Business, Person’s name, Email, Where we found their email, Phone, Website or Instagram | Everyone |
 | Track, Owner, Source, Notes | Everyone |
 | Type of event, Event month | Hosts, venues, sponsors |
 | Expected tickets, Usual ticket price | Hosts |
@@ -487,6 +497,8 @@ A `dl`, labels 80px wide in `T.bodyS text-muted`, values `T.bodyS`, 12px apart. 
 - **Value for hosts is never typed.** Under the two ticket fields, live as you type: "Worth A$420 to us in booking fees." It comes from `calculateBookingFeeCents(price) × tickets`. One field empty: "Add tickets and a price to see the value." Price 0: "Free tickets have no booking fee."
 - Changing track says before saving: "They’ll move to Contacted in Venues." It's the same stage if the new track has one, or else Contacted.
 - A deadline within 7 days is a step in Today. A passed one shows two dots and "Deadline passed" beside it.
+- **Someone else changed them meanwhile:** "Someone else changed Phone and Notes just now. Check what’s here, then save again." Each of those fields says what it was changed to, and the first gets focus.
+- The board has only the first 500 letters of notes, so they can't be edited until the record has loaded.
 - Field errors as now. "Someone with this email is already in sales." comes from the server.
 - **Delete** (`adminTextButtonClass`, `text-danger`) is last in the form, with today's second press: "Press again to delete them and their history". Deleting is rare, so it isn't on the main record.
 
@@ -520,6 +532,8 @@ Totals only. No buyer names, emails or orders.
 ## 8. Adding people
 
 `Sheet`, "Add people", `dismissLabel="Cancel"`. It starts on the Pipeline's or List's track, otherwise Hosts.
+
+The label of each shows above its chips, in `T.bodySStrong`.
 
 1. `AdminChips label="Add them to"`: the four tracks.
 2. `AdminChips label="How many"`: **One person** (chosen), **Paste a list**. What's typed in one is kept when switching.
@@ -619,8 +633,6 @@ Existing tests check today's wording and the three columns (`SalesTracker.test.t
 - **Search on every view.** It's in the List.
 - **Editing from the List, bulk changes, saved filters, custom columns, export.** Not asked for. Add one when it's missed.
 - Email sending, sequences, call recording and lead scoring, as the brief says.
-
-A proposal, not part of this build: a phone number field. People log calls here, but there's nowhere to keep the number.
 
 ## 14. Checks
 
