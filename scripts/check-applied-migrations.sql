@@ -417,6 +417,20 @@ select version, file, coalesce(applied, false) as applied
       to_regclass('private.sales_people') is not null
       and to_regclass('private.sales_log') is not null
       and to_regclass('private.sales_targets') is not null),
+    ('20261229000300', 'sales_mail',
+      to_regclass('private.sales_mailboxes') is not null
+      and to_regclass('private.sales_mail_checks') is not null
+      and to_regclass('private.sales_found') is not null
+      and exists (select 1 from fn where proname = 'log_sales_mail')
+      and exists (select 1 from fn where proname = 'sort_sales_reply')),
+    ('20261229000400', 'sales_mail_privacy',
+      to_regclass('private.sales_hash_key') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_found') and attname = 'stopped')
+      and to_regclass('private.sales_found_mailbox_idx') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_mailboxes') and attname = 'sorting_failed_since')
+      and exists (select 1 from fn where proname = 'sales_address_hash')
+      and exists (select 1 from fn where proname = 'delete_sales_person')
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_address_changed')),
     ('20261230000000', 'ga_ticket_holds',
       to_regclass('private.ticket_holds') is not null
       and exists (select 1 from fn where proname = 'create_ga_order')

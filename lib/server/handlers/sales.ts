@@ -16,7 +16,9 @@ import { isPlainEmailAddress } from "../email-address";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from "../http";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
+import { salesPrivacyMissing, stoppedAreRemembered } from "../sales-privacy";
 import { fail } from "../validation";
+import { salesMailStatus } from "./sales-mail";
 
 /**
  * The sales tracker (docs/architecture.md, "Sales tracker"): admins only, and
@@ -25,10 +27,13 @@ import { fail } from "../validation";
  */
 const NOT_FOUND = "That person isn’t in the tracker any more.";
 const EMAIL_TAKEN = "Someone with this email is already in the tracker.";
+const STOPPED = "They asked us not to contact them, so they can’t be added.";
+const ASKED_TO_STOP = "They asked us not to contact them.";
+const CANT_REMEMBER = "Someone who asked us to stop can’t be deleted, or their email changed, until the database is updated.";
 
 const PERSON_COLUMNS = `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
   email_source as "emailSource", notes, do_not_contact as "doNotContact", created_at as "createdAt"`;
-const LOG_COLUMNS = `id, person_id as "personId", kind, note, created_at as "createdAt"`;
+const LOG_COLUMNS = `id, person_id as "personId", kind, note, created_at as "createdAt", left(mail_key, 16) as "emailKey"`;
 
 const toIso = <T extends { createdAt: string | Date }>(row: T) => ({ ...row, createdAt: new Date(row.createdAt).toISOString() });
 
@@ -100,18 +105,39 @@ async function readPerson(db: Db, personId: string): Promise<SalesPerson> {
   return toIso(row);
 }
 
-/** GET /api/admin/sales — everyone in the tracker, everything logged, and the daily targets. */
-export const adminGetSales: Handler = async (req, _params, { db, verifyAccessToken }) => {
-  await requireAdmin(req, verifyAccessToken);
-  const [people, log, targets] = await Promise.all([
+/** Which of these addresses belong to someone who asked us to stop and was then deleted. None before the migration: nobody was remembered. */
+async function stoppedAmong(db: Db, emails: (string | undefined)[]): Promise<ReadonlySet<string>> {
+  const given = emails.filter(Boolean);
+  if (given.length === 0) return new Set();
+  try {
+    const rows = await db.query<{ email: string }>(
+      `select e.email from unnest($1::text[]) as e(email)
+         join private.sales_found f on f.address_hash = private.sales_address_hash(e.email)
+        where f.stopped`,
+      [given],
+    );
+    return new Set(rows.map((row) => row.email));
+  } catch (err) {
+    if (await salesPrivacyMissing(db, err)) return new Set();
+    throw err;
+  }
+}
+
+/** GET /api/admin/sales — everyone in the tracker, everything logged, the daily targets, and the Gmail link when it's on. */
+export const adminGetSales: Handler = async (req, _params, deps) => {
+  const { db } = deps;
+  await requireAdmin(req, deps.verifyAccessToken);
+  const [people, log, targets, mail] = await Promise.all([
     db.query<SalesPerson>(`select ${PERSON_COLUMNS} from private.sales_people order by created_at, id`),
-    db.query<SalesLogEntry>(`select ${LOG_COLUMNS} from private.sales_log order by created_at, id`),
+    db.query<SalesLogEntry>(`select ${LOG_COLUMNS} from private.sales_log where not removed order by created_at, id`),
     db.query<{ track: keyof SalesTargets; per_day: number }>(`select track, per_day from private.sales_targets`),
+    salesMailStatus(deps),
   ]);
   const board: SalesBoard = {
     people: people.map(toIso),
     log: log.map(toIso),
     targets: { host: 0, sponsor: 0, funding: 0, ...Object.fromEntries(targets.map((row) => [row.track, row.per_day])) },
+    mail,
   };
   return okPrivate(board);
 };
@@ -119,7 +145,9 @@ export const adminGetSales: Handler = async (req, _params, { db, verifyAccessTok
 /**
  * POST /api/admin/sales/people {people: [...]} — adds 1 to 300 people, all or
  * none. Anyone whose email is already there is left as they are and counted in
- * `skipped`. 400 with the first problem, naming its line.
+ * `skipped`. 400 with the first problem, naming its line. Someone who asked us
+ * to stop and was then deleted isn't added: 409 on their own, left out of a
+ * list and counted in `stopped`.
  */
 export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const admin = await requireAdmin(req, verifyAccessToken);
@@ -141,6 +169,9 @@ export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAcc
     if (!person.name && !person.org && !person.email) fail({ people: `${at}Enter a name, business or email.` });
     return person;
   });
+  const stopped = await stoppedAmong(db, rows.map((row) => row.email));
+  const allowed = rows.filter((row) => !row.email || !stopped.has(row.email));
+  if (rows.length === 1 && allowed.length === 0) throw new HttpError(409, STOPPED, { email: STOPPED });
   const added = await db.query<SalesPerson>(
     `insert into private.sales_people (name, org, email, link, track, email_source, notes, created_by)
      select coalesce(p.name, ''), coalesce(p.org, ''), coalesce(p.email, ''), coalesce(p.link, ''), p.track,
@@ -148,16 +179,28 @@ export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAcc
        from jsonb_to_recordset($1::text::jsonb) as p(name text, org text, email text, link text, track text, "emailSource" text, notes text)
      on conflict (email) where email <> '' do nothing
      returning ${PERSON_COLUMNS}`,
-    [JSON.stringify(rows), admin.userId],
+    [JSON.stringify(allowed), admin.userId],
   );
-  return createdPrivate({ people: added.map(toIso), skipped: rows.length - added.length });
+  return createdPrivate({ people: added.map(toIso), skipped: allowed.length - added.length, stopped: rows.length - allowed.length });
 };
 
-/** PATCH /api/admin/sales/people/[personId] — changes only the fields sent. 404; 409 when another person has the email. */
+/**
+ * PATCH /api/admin/sales/people/[personId] — changes only the fields sent.
+ * 404; 409 when another person has the email, or when it's one that asked us
+ * to stop and they'd no longer be marked so. The old email of someone marked
+ * do not contact, before or by this change, is remembered as stopped, by the database (a trigger, in the
+ * same transaction); before that migration it can't be changed: 409.
+ */
 export const adminUpdateSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
   const person = parsePerson(await readJson(req));
-  await readPerson(db, personId);
+  const before = await readPerson(db, personId);
+  const email = person.email ?? before.email;
+  if ((before.doNotContact || person.doNotContact) && before.email && email !== before.email && !(await stoppedAreRemembered(db))) throw new HttpError(409, CANT_REMEMBER);
+  const mayContact = !(person.doNotContact ?? before.doNotContact);
+  if (mayContact && (email !== before.email || before.doNotContact) && (await stoppedAmong(db, [email])).size > 0) {
+    throw new HttpError(409, ASKED_TO_STOP, { email: ASKED_TO_STOP });
+  }
   const fields = Object.keys(person) as (keyof SalesPersonInput)[];
   if (fields.length > 0) {
     try {
@@ -174,10 +217,29 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = async (req,
   return okPrivate(await readPerson(db, personId));
 };
 
-/** DELETE /api/admin/sales/people/[personId] — the person and everything logged about them. Already gone is fine. */
+/**
+ * DELETE /api/admin/sales/people/[personId] — the person and everything logged
+ * about them (private.delete_sales_person). Already gone is fine. Only a hash
+ * of their address stays: enough not to offer them again, or let them be added
+ * again if they asked us to stop. Before the migration nothing can be kept, so
+ * someone who asked us to stop isn't deleted: 409.
+ */
 export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
-  if (isUuid(personId)) await db.query(`delete from private.sales_people where id = $1`, [personId]);
+  if (!isUuid(personId)) return noContentPrivate();
+  try {
+    await db.query(`select private.delete_sales_person($1)`, [personId]);
+  } catch (err) {
+    if (!(await salesPrivacyMissing(db, err))) throw err;
+    await db.query(
+      `with gone as (delete from private.sales_people where id = $1 and not do_not_contact returning email)
+       update private.sales_found f set state = 'done', email = '', name = '', org = '', track = null, summary = ''
+         from gone where gone.email <> '' and f.email = gone.email`,
+      [personId],
+    );
+    const [kept] = await db.query(`select 1 from private.sales_people where id = $1`, [personId]);
+    if (kept) throw new HttpError(409, CANT_REMEMBER);
+  }
   return noContentPrivate();
 };
 
@@ -197,7 +259,19 @@ export const adminLogSales: Handler<{ personId: string }> = async (req, { person
   if ([...note].length > 1000) fail({ note: "Must be 1000 characters or fewer." });
   if (kind === "note" && !note) fail({ note: "Write a note." });
   const before = await readPerson(db, personId);
-  if (before.doNotContact && kind !== "reply" && kind !== "note") throw new HttpError(409, "They asked us not to contact them.");
+  if (before.doNotContact && kind !== "reply" && kind !== "note") throw new HttpError(409, ASKED_TO_STOP);
+  if (kind === "email" || kind === "reply") {
+    // Gmail got there first: the same email isn't counted twice.
+    const [read] = await db.query<SalesLogEntry>(
+      `update private.sales_log set note = case when $3 <> '' then $3 else note end, unsorted = unsorted and $3 = ''
+        where id = (select id from private.sales_log
+                     where person_id = $1 and kind = $2 and mail_key is not null and not removed and created_at > now() - interval '12 hours'
+                     order by created_at desc limit 1)
+       returning ${LOG_COLUMNS}`,
+      [personId, kind, note],
+    );
+    if (read) return createdPrivate({ entry: toIso(read), person: before });
+  }
   const [row] = await db.query<SalesLogEntry>(
     `with moved as (
        update private.sales_people
@@ -220,10 +294,16 @@ export const adminLogSales: Handler<{ personId: string }> = async (req, { person
   return createdPrivate({ entry: toIso(row), person: await readPerson(db, personId) });
 };
 
-/** DELETE /api/admin/sales/log/[entryId] — something logged by mistake. The person's stage stays. */
+/** DELETE /api/admin/sales/log/[entryId] — something logged by mistake. The person's stage stays. One read from Gmail is hidden, or it would come back. */
 export const adminDeleteSalesLog: Handler<{ entryId: string }> = async (req, { entryId }, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
-  if (isUuid(entryId)) await db.query(`delete from private.sales_log where id = $1`, [entryId]);
+  if (isUuid(entryId)) {
+    await db.query(
+      `with hidden as (update private.sales_log set removed = true, note = '', unsorted = false where id = $1 and mail_key is not null)
+       delete from private.sales_log where id = $1 and mail_key is null`,
+      [entryId],
+    );
+  }
   return noContentPrivate();
 };
 

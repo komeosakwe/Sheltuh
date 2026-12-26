@@ -6505,12 +6505,124 @@ Every admin sees the same tracker.
 - **It sends no email.** "Open in Gmail" opens Gmail's own window with the
   text filled in, in whichever account is signed in there; a follow-up or an
   answer is copied, and Gmail opens on the emails with that person. The admin
-  then says it was sent. It can't see Gmail, so nothing is recorded by itself.
-- **Spam Act:** writing to a host or sponsor needs where their address was
+  then says it was sent, unless Gmail is linked (below).
+- **Spam Act:** writing to anyone needs where their address was
   found and a line saying how to stop; someone marked do not contact can't be
   written to, or logged as contacted (409).
 - **Personal details:** names and work contact details of people we approach.
-  Deleting a person deletes their history. Nothing is deleted by itself.
+  Deleting a person (`private.delete_sales_person`) deletes their history and
+  any offer of them from Gmail. Nothing is deleted by itself.
+- **What outlives a deletion** is a hash of the address, in
+  `private.sales_found` (`20261229000400_sales_mail_privacy.sql`), so Gmail
+  doesn't offer them again. If they were marked do not contact it's marked
+  `stopped`, and adding that address again is refused (409), or skipped and
+  counted in a pasted list. So is their old address when it's changed or
+  cleared, by a trigger (`sales_people_address_changed`), also when the same
+  change unticks do not contact. It's a hash of `private.email_key`, so one
+  Gmail address written with other dots or a `+tag` is the same person. It's
+  keyed with a random key the migration made (`private.sales_hash_key`): it works
+  with the Gmail link off and no setting changes it. Never delete that row, or
+  everyone who asked us to stop is forgotten. If one of them asks us to write
+  after all: `delete from private.sales_found where address_hash =
+  private.sales_address_hash('<their address>')`. Until that migration is
+  applied the tracker works as before with the Gmail link off
+  (`salesPrivacyMissing`), but someone marked do not contact can't be deleted
+  or have their address changed (409), as nothing would remember them.
+
+### Sales tracker: Gmail
+
+Off until `SALES_GOOGLE_CLIENT_ID`, `SALES_GOOGLE_CLIENT_SECRET` and
+`SALES_MAIL_KEY` are set; Claude's part until `SALES_CLAUDE_API_KEY` is
+(docs/DEPLOYMENT.md, "Sales tracker's Gmail link"). Off, the page shows only
+the week's counts and the cron does nothing.
+
+- **Read-only.** The one permission asked for is `gmail.readonly`
+  (`lib/server/sales-mail.ts`). An admin links a mailbox at the site's own
+  domain through Google's page and comes back to `/admin/sales/connected`
+  (never one of the site's own, `Deps.siteAddresses`: `EMAIL_FROM` and the
+  support address. Those are refused, and one that becomes one stops being
+  read. The account in `SMTP_USER` can be a person's own with those as aliases,
+  so it can be linked, and the site's mail in it is left alone as below;
+  `Deps.smtpLogin`); the
+  link is signed for that admin, lasts 10 minutes and uses PKCE. The refresh
+  token is stored encrypted (AES-256-GCM, bound to the mailbox). Disconnecting
+  deletes it with the people only found in that mailbox, and takes back
+  Google's permission; when Google can't be told, the page asks the admin to
+  remove it in the mailbox's Google account.
+- **Only sales mail.** Left alone, whoever is in the tracker:
+  - mail from one of the site's own addresses, or written to one and not to the
+    linked mailbox (tickets, orders, support), and anything marked automatic
+    that we sent;
+  - mail from someone this mailbox hasn't written to before. That's per
+    mailbox: write to someone and have them answer in the same one. Someone who
+    writes first is logged by hand;
+  - in the mailbox that is `SMTP_USER`, everything sent that wasn't written in
+    Gmail itself (a Message-ID at `mail.gmail.com`), and its bounces: the
+    site's older emails aren't marked automatic, and Gmail can put the
+    mailbox's own address in their From;
+  - for Claude, replies from people won, marked do not contact or at an
+    organiser's contact or sign-in address (logged, never opened), and, when looking for new people, answers to someone else's email.
+
+  Known limits: a sender is who Gmail delivered the email as from (bounces only
+  count from Google's own address, and for someone this mailbox wrote to);
+  sales emails sent from the `SMTP_USER` mailbox with another mail app aren't
+  counted, as they look like the site's; and an out-of-office reply without the
+  usual headers counts as a reply until Claude sorts it.
+- **Each run** (`runSalesMail`, `lib/server/sales-sync.ts`; the `sales-mail`
+  cron, and right after linking) takes one mailbox at a time under a lease:
+  1. logs emails to and from the addresses in the tracker (a year back the
+     first time), matched on the headers, once per person by Message-ID
+     (`private.log_sales_mail`), and moves the person on. An email to several
+     of them is logged for each, and counts as one in the week's total. An
+     entry logged by hand takes on its email instead of being counted twice;
+  2. notes automatic replies, newsletters (`List-Unsubscribe`, `List-Id`,
+     `Precedence: bulk`) and bounces, which aren't replies. One that came
+     through a group address at the site's own domain is an ordinary email;
+  3. has Claude sort each reply into a label and one line
+     (`private.sort_sales_reply`); a request to stop sets do not contact. It's
+     given what they wrote, above or below the quoted email, or all of it when
+     that leaves nothing. Its line is kept without links, codes, addresses and
+     phone numbers;
+  4. has Claude look at the start of sent emails (90 days back the first time,
+     or from when it was linked for the `SMTP_USER` mailbox) to one person who isn't in the tracker, and offers the sales ones under
+     "found in Gmail". Members, buyers and organisers are never looked at.
+     Someone added from there has their emails read straight away.
+- **A lot of mail** is read the oldest first, in stretches of at most 100
+  emails (`readSince`). Each finished stretch moves the person's
+  `sales_mail_checks.checked_at`, or the mailbox's `searched_at` for sent mail,
+  so a run that's out of time carries on from there next time.
+- **The site's own emails** all say `Auto-Submitted: auto-generated`
+  (`mailOptions`, `lib/server/email.ts`).
+- **Spam and Trash aren't read:** Gmail leaves them out of a search. A reply
+  that went to Spam is only picked up if someone moves it to the inbox within
+  about an hour.
+- **What's kept:** the date, a hash of the Message-ID, Gmail's id and Claude's
+  line. Never an email's subject or text. An address that isn't sales is kept
+  as a keyed hash only (`private.sales_found`), so it isn't looked at again.
+- **What Claude gets:** the reply's own words, or a sent email's subject and
+  start, and not who it was to; addresses and phone numbers are taken out. It
+  can only answer in a fixed shape, so nothing written in an email can make it
+  do anything (`lib/server/sales-claude.ts`).
+- **Failure:** a check that doesn't finish is tried again next run, from the
+  same place: the mailbox's `checked_at` only moves once everything was read.
+  A token Google refuses shows "connect it again" and is reported to Sentry
+  once. When the last good check is over an hour old (`STALE_MAILBOX`), the
+  page says since when, and Sentry gets a report once a day. Claude failing is
+  separate (`sorting_failed_since`, `SORTING_DOWN`): the emails still count as
+  read, and after an hour the page says replies have no summary, with a Sentry
+  report once a day. Nothing from an email is logged or reported.
+  - One email Gmail can't give (asked twice) is passed over; more than three in
+    a stretch, and the check fails.
+  - Bounces are read from the last good check on, so none is missed when a run
+    is out of time before them. Hostile mail can't hold a run up: the patterns
+    in `sales-mail.ts` take time in step with the length, which is capped.
+  - Claude down, over a limit or refusing the key stops its part for that run
+    and uses up nothing. When it only fails on some emails, it's asked about a
+    fixed test line (`claudeWorks`): if it answers, it was the emails. A reply
+    is then given up on after three tries and stays without a summary; a batch
+    of sent emails is halved until each one behind it is alone, and only those
+    are left out. At most 60 questions a run (`MAX_CLAUDE_CALLS`), plus that
+    test, and one email at a time in the run after a failed one.
 
 ## Hand-sent admin emails
 

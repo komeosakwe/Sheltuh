@@ -41,6 +41,7 @@ import { listPromoCodes } from "@/lib/server/handlers/promo-codes";
 import { adminListReports } from "@/lib/server/handlers/reports";
 import { getSaleEmails } from "@/lib/server/handlers/sale-emails";
 import { adminGetSales } from "@/lib/server/handlers/sales";
+import { runSalesMailCron } from "@/lib/server/handlers/sales-mail";
 import { listTrackingLinks } from "@/lib/server/handlers/tracking-links";
 import { adminGetEventCuration, runTrendingCron } from "@/lib/server/handlers/trending";
 import { adminListTicketTransfers } from "@/lib/server/handlers/ticket-transfers";
@@ -118,6 +119,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "runEmailOutboxCron", handler: h(runEmailOutboxCron), as: asCron },
   { name: "runTrendingCron", handler: h(runTrendingCron), as: asCron },
   { name: "runPayoutsCron", handler: h(runPayoutsCron), as: asCron },
+  { name: "runSalesMailCron", handler: h(runSalesMailCron), as: asCron },
   { name: "runCheckoutExpiryCron", handler: h(runCheckoutExpiryCron), as: asCron },
   // A member's own things
   { name: "listBlocks", handler: h(listBlocks), as: asMember },
