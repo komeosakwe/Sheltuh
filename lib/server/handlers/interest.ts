@@ -4,6 +4,7 @@ import { HttpError, okPrivate, tooManyRequests, windowSeconds } from "../http";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
 import type { MyEventInterest } from "../types";
+import { eventInterestReady } from "./going";
 
 /**
  * A ticketless "I'm going" on a Sheltüh-ticketed event (docs/architecture.md,
@@ -25,8 +26,15 @@ interface StateRow {
   is_interested: boolean;
 }
 
-/** The event's state for `userId`, or undefined when the event isn't published. */
+/**
+ * The event's state for `userId`, or undefined when the event isn't published.
+ * Closed for every event until the migration is applied (eventInterestReady).
+ */
 async function readState(db: Db, eventId: string, userId: string): Promise<StateRow | undefined> {
+  if (!(await eventInterestReady(db))) {
+    const [published] = await db.query(`select 1 from public.events where id = $1 and status = 'published'`, [eventId]);
+    return published ? { open: false, is_interested: false } : undefined;
+  }
   const [row] = await db.query<StateRow>(`select open, is_interested from private.event_interest_state($1, $2)`, [
     eventId,
     userId,
@@ -59,10 +67,14 @@ export const getMyInterest: Handler<{ eventId: string }> = async (req, { eventId
  * (404), Sheltüh-ticketed and not ended (409), all re-checked under a lock by
  * private.set_event_interest. Idempotent. A ticket holder may tap too, and is
  * then in both GET /going numbers (going.ts INTERESTED_COUNT: no exclusion).
+ * 503 `event_interest_unavailable` until the migration is applied.
  */
 export const putMyInterest: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
   const caller = await requireVerifiedCaller(req, verifyAccessToken);
   if (!isUuid(eventId)) throw new HttpError(404, NOT_FOUND);
+  if (!(await eventInterestReady(db))) {
+    throw new HttpError(503, "This isn't available yet. Try again later.", undefined, { code: "event_interest_unavailable" });
+  }
   await takeRateLimit(db, caller.userId);
 
   const [{ result }] = await db.query<{ result: string }>(`select private.set_event_interest($1, $2) as result`, [
@@ -98,6 +110,7 @@ export const deleteMyInterest: Handler<{ eventId: string }> = async (req, { even
   const caller = await requireCaller(req, verifyAccessToken);
   if (!isUuid(eventId)) throw new HttpError(404, NOT_FOUND);
   await takeRateLimit(db, caller.userId);
-  await db.query(`select private.unset_event_interest($1, $2)`, [eventId, caller.userId]);
+  // Before the migration nobody can have tapped: nothing to undo.
+  if (await eventInterestReady(db)) await db.query(`select private.unset_event_interest($1, $2)`, [eventId, caller.userId]);
   return okPrivate({ interested: false, open: (await readState(db, eventId, caller.userId))?.open ?? false } satisfies MyEventInterest);
 };

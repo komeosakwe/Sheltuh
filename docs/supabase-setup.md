@@ -1547,14 +1547,14 @@ admin account): the request number, the organiser's name and dates only.
 The email is skipped (the request is still queued) when the account
 cancelled a request in the last 24 hours, or once 20 have been emailed
 platform-wide in 24 hours, so the queue, not the inbox, is the list to
-work. The host was told it would be done within 30 days
-(`HOST_DELETION_DAYS`, `lib/account-deletion.ts`) and that their account
-and host page work as normal until then. They can cancel from the same
+work. The host was told we'd reply within 30 days (`HOST_REPLY_DAYS`,
+`lib/account-deletion.ts`), that some records of sales must be kept by
+law, and that their account and host page work as normal until then. They can cancel from the same
 page until it's done. Work the queue at least weekly, oldest first
 (read-only):
 
 ```sql
-select r.id, r.user_id, r.requested_at, r.requested_at + interval '30 days' as due_by, u.email,
+select r.id, r.user_id, r.requested_at, r.requested_at + interval '30 days' as reply_by, u.email,
        u.email_change_sent_at,
        o.id as organiser_id, o.display_name, o.stripe_account_id is not null as has_stripe,
        (select count(*) from public.events e where e.organiser_id = o.id) as events,

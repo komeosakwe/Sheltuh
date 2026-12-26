@@ -115,6 +115,15 @@ export function accountKey(email: string, secret: string): string {
 }
 
 /**
+ * The key a Stripe event is counted once under (the app checkout's declines,
+ * ./handlers/orders.ts): a plain SHA-256 of its id, which stands for nobody,
+ * so it works without the secret, as PLATFORM_KEY does.
+ */
+export function stripeEventKey(eventId: string): string {
+  return createHash("sha256").update(`sheltuh/stripe-event/v1:${eventId}`, "utf8").digest("hex");
+}
+
+/**
  * The key of a platform-wide counter (the app checkout's decline breaker,
  * APP_DECLINE_LIMITS.platform in ./handlers/orders.ts): one fixed key, told
  * apart by its bucket. A plain SHA-256 of a label, not keyed: it stands for

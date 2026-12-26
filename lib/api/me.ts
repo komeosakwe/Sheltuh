@@ -98,9 +98,9 @@ export async function deleteAccount(getToken: GetToken): Promise<void> {
 
 /**
  * A host asks for their account to be deleted (POST /api/me/account-deletion;
- * docs/architecture.md, "Account deletion", "Host requests"): support closes
- * the host page and deletes the account within lib/account-deletion.ts
- * HOST_DELETION_DAYS. Resolves to when the open request was made; asking again
+ * docs/architecture.md, "Account deletion", "Host requests"): support replies
+ * within lib/account-deletion.ts HOST_REPLY_DAYS about closing the host page
+ * and the account. Resolves to when the open request was made; asking again
  * answers the same request. ApiError (`body.code`,
  * AccountDeletionRequestErrorCode) 401; 409 `delete_instead` (not a host:
  * delete it with deleteAccount) / `admin_account`; 429; 503 `try_again`.

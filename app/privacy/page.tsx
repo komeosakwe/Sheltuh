@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
-import { DELETED_WITH_ACCOUNT, HOST_DELETION_DAYS, KEPT_AFTER_DELETION } from "@/lib/account-deletion";
+import { DELETED_WITH_ACCOUNT, HOST_REPLY_DAYS, KEPT_AFTER_DELETION, SALES_RECORDS_KEPT } from "@/lib/account-deletion";
 import { DETAILS_VISIBLE_MONTHS } from "@/lib/buyer-details";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 
@@ -329,8 +329,8 @@ export default function PrivacyPage() {
           the web, go to <Link href="/account/delete">Delete your account</Link> (Settings, then
           Delete your account). You&rsquo;ll sign in again to confirm it&rsquo;s you. If you host
           events, you can&rsquo;t delete it yourself, because ticket buyers and payouts come first:
-          request deletion on the same page, and we&rsquo;ll close your host page and delete your
-          account within {HOST_DELETION_DAYS} days. Can&rsquo;t sign in? Email{" "}
+          request deletion on the same page, and we&rsquo;ll reply within {HOST_REPLY_DAYS} days about
+          closing your host page and account. {SALES_RECORDS_KEPT} Can&rsquo;t sign in? Email{" "}
           <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> from the address on your account.
         </p>
         <p>What&rsquo;s deleted straight away:</p>

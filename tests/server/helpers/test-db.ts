@@ -9,14 +9,14 @@ const SUPABASE_DIR = path.resolve(import.meta.dirname, "../../../supabase");
 
 /**
  * Supabase's auth stubs, then every migration in order: what a test database is built from (also the journey harness, journey/).
- * `without`: a migration's file name to leave out.
+ * `without`: the file names of migrations to leave out.
  */
-export function setupSql(without?: string): string[] {
+export function setupSql(without: readonly string[] = []): string[] {
   const migrationsDir = path.join(SUPABASE_DIR, "migrations");
   return [
     readFileSync(path.join(SUPABASE_DIR, "test/supabase-stubs.sql"), "utf8"),
     ...readdirSync(migrationsDir)
-      .filter((f) => f.endsWith(".sql") && f !== without)
+      .filter((f) => f.endsWith(".sql") && !without.includes(f))
       .sort()
       .map((f) => readFileSync(path.join(migrationsDir, f), "utf8")),
   ];
@@ -46,10 +46,10 @@ const RESET_SQL = `truncate private.user_report_additions, private.user_reports,
  * the same suite through the production driver (postgres.js) instead; each
  * test file gets its own throwaway database.
  *
- * `without` leaves one migration out (its file name), for the app on a
- * database that doesn't have it yet; `applyMissing` then applies it.
+ * `without` leaves migrations out (a file name, or several), for the app on a
+ * database that doesn't have them yet; `applyMissing` then applies them, in order.
  */
-export async function createTestDb({ without }: { without?: string } = {}): Promise<{
+export async function createTestDb({ without = [] }: { without?: string | readonly string[] } = {}): Promise<{
   db: Db;
   reset: () => Promise<void>;
   applyMissing: () => Promise<void>;
@@ -57,7 +57,8 @@ export async function createTestDb({ without }: { without?: string } = {}): Prom
   url?: string;
 }> {
   const serverUrl = process.env.TEST_DATABASE_URL;
-  return serverUrl ? createServerTestDb(serverUrl, without) : createPgliteTestDb(without);
+  const missing = typeof without === "string" ? [without] : [...without].sort();
+  return serverUrl ? createServerTestDb(serverUrl, missing) : createPgliteTestDb(missing);
 }
 
 /**
@@ -76,7 +77,7 @@ function undeclaredArrays(arrays: { oid: number; type: string }[]) {
 }
 const ARRAY_TYPES = `select oid::int as oid, format_type(oid, null) as type from pg_type where typcategory = 'A'`;
 
-async function createPgliteTestDb(without?: string) {
+async function createPgliteTestDb(without: readonly string[]) {
   const pg = new PGlite();
   for (const sql of setupSql(without)) await pg.exec(sql);
   const arrayCheck = async () => undeclaredArrays((await pg.query<{ oid: number; type: string }>(ARRAY_TYPES)).rows);
@@ -92,14 +93,13 @@ async function createPgliteTestDb(without?: string) {
     db,
     reset: async () => void (await pg.exec(RESET_SQL)),
     applyMissing: async () => {
-      if (!without) return;
-      await pg.exec(migrationSql(without));
+      for (const file of without) await pg.exec(migrationSql(file));
       check = await arrayCheck();
     },
   };
 }
 
-async function createServerTestDb(serverUrl: string, without?: string) {
+async function createServerTestDb(serverUrl: string, without: readonly string[]) {
   const name = `sheltuh_test_${crypto.randomUUID().replace(/-/g, "")}`;
   const admin = postgres(serverUrl, { max: 1, onnotice: () => {} });
   await admin.unsafe(`create database ${name}`);
@@ -123,9 +123,8 @@ async function createServerTestDb(serverUrl: string, without?: string) {
     },
   };
   const applyMissing = async () => {
-    if (!without) return;
     const sql = postgres(url.toString(), { max: 1, onnotice: () => {} });
-    await sql.unsafe(migrationSql(without));
+    for (const file of without) await sql.unsafe(migrationSql(file));
     await sql.end();
     check = await arrayCheck();
   };

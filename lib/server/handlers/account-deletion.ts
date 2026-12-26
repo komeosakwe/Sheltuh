@@ -1,4 +1,5 @@
 import { DELETE_ACCOUNT_CONFIRM, RECENT_SIGN_IN_MINUTES } from "@/lib/account-deletion";
+import { SUPPORT_EMAIL } from "@/lib/contact";
 import { APPLE_AUTHORIZATION_CODE_PATTERN, isAppleConfigProblem, type AppleSignIn } from "../apple-sign-in";
 import { requireCaller, type Caller } from "../auth";
 import { PG_FOREIGN_KEY_VIOLATION, PG_RESTRICT_VIOLATION, pgErrorCode, type Db } from "../db";
@@ -6,6 +7,7 @@ import type { Deps } from "../deps";
 import { sendReviewEmailsSoon } from "../email-outbox";
 import { HttpError, noContentPrivate, okPrivate, readJson, retryAfterHeader, tooManyRequests, windowSeconds, type RateWindow } from "../http";
 import type { Handler } from "../route";
+import { tablesReady } from "../schema-ready";
 import { MAX_FUTURE_SKEW_SECONDS } from "../token-claims";
 import type { AccountDeletionRequestState, AccountDeletionState } from "../types";
 
@@ -42,7 +44,7 @@ export const TRY_AGAIN_SECONDS = 5;
 const CONFIRM_REQUIRED = `Type ${DELETE_ACCOUNT_CONFIRM} to confirm.`;
 const INVALID_APPLE_CODE = "That Sign in with Apple confirmation isn't valid. Try again.";
 const RECENT_SIGN_IN_REQUIRED = "To delete your account, sign in again on this device first.";
-const HOST_ACCOUNT = "Accounts that host events are deleted by our support team. Ask us to delete it.";
+const HOST_ACCOUNT = "This account hosts events, so it can't be deleted here. Request deletion and our support team will reply.";
 const ADMIN_ACCOUNT = "Admin accounts can't be deleted here.";
 const TRY_AGAIN = "We couldn't delete your account just now. Nothing was changed. Try again in a moment.";
 const DELETE_INSTEAD = "Your account doesn't host events, so you can delete it yourself.";
@@ -62,6 +64,21 @@ export const ACCOUNT_DELETION_REQUEST_RATE_LIMIT = { bucket: "account_deletion_r
   hits: number;
   window: RateWindow;
 };
+
+/** Whether 20261231000200_account_deletion.sql and 20261231000300_account_deletion_requests.sql are applied. */
+const accountDeletionReady = tablesReady("private.account_deletions", "private.account_deletion_requests");
+
+/**
+ * 503 `account_deletion_unavailable` until both migrations are applied:
+ * nothing is read or changed, and the person is sent to support, who delete
+ * accounts by hand meanwhile. Checked after the sign-in on every route here.
+ */
+async function requireAccountDeletion(db: Db): Promise<void> {
+  if (await accountDeletionReady(db)) return;
+  throw new HttpError(503, `You can't delete your account here yet. Email ${SUPPORT_EMAIL} to have it deleted.`, undefined, {
+    code: "account_deletion_unavailable",
+  });
+}
 
 /** Whether this session signed in within RECENT_SIGN_IN_MINUTES (and not implausibly far in the future). */
 export function isRecentSignIn(caller: Pick<Caller, "authenticatedAt">, nowSeconds: number = Math.floor(Date.now() / 1000)): boolean {
@@ -83,7 +100,8 @@ const isoOf = (value: Date | string): string => new Date(value).toISOString();
 /**
  * GET /api/me/account-deletion — signed in (no verified email needed: what
  * deleting your own account does is never gated on verification). 200
- * AccountDeletionState, `private, no-store`; 401 signed out.
+ * AccountDeletionState, `private, no-store`; 401 signed out; 503
+ * `account_deletion_unavailable` before the migrations (as every route here).
  *
  * One statement. `mode`: `admin` for an admin (the token's app_metadata, the
  * rule private.delete_account applies), else `host` when support has to
@@ -104,6 +122,7 @@ const isoOf = (value: Date | string): string => new Date(value).toISOString();
  */
 export const getAccountDeletion: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const caller = await requireCaller(req, verifyAccessToken);
+  await requireAccountDeletion(db);
   const email = caller.emailVerified && caller.email ? caller.email : null;
   const [row] = await db.query<{
     bought: number;
@@ -243,6 +262,7 @@ function revokeAppleAfterDeletion(
  */
 export const deleteMe: Handler = async (req, _params, { db, verifyAccessToken, appleSignIn, defer }) => {
   const caller = await requireCaller(req, verifyAccessToken);
+  await requireAccountDeletion(db);
   const body = await readJson(req);
   if (body.confirm !== DELETE_ACCOUNT_CONFIRM) {
     throw new HttpError(400, CONFIRM_REQUIRED, { confirm: CONFIRM_REQUIRED }, { code: "confirm_required" });
@@ -304,8 +324,8 @@ export const deleteMe: Handler = async (req, _params, { db, verifyAccessToken, a
 /**
  * POST /api/me/account-deletion — a host asks for their account to be
  * deleted (docs/architecture.md, "Account deletion", "Host requests"):
- * support closes the host page and deletes the account within
- * lib/account-deletion.ts HOST_DELETION_DAYS. Signed in; no body, and no
+ * support replies within lib/account-deletion.ts HOST_REPLY_DAYS about
+ * closing the host page and the account. Signed in; no body, and no
  * recent sign-in needed (nothing is deleted here, it can be cancelled, and
  * support checks before closing). One call of private.request_account_deletion,
  * so one transaction. 200 AccountDeletionRequestState, `private, no-store`:
@@ -319,6 +339,7 @@ export const deleteMe: Handler = async (req, _params, { db, verifyAccessToken, a
  */
 export const requestAccountDeletion: Handler = async (req, _params, deps) => {
   const caller = await requireCaller(req, deps.verifyAccessToken);
+  await requireAccountDeletion(deps.db);
   const limit = ACCOUNT_DELETION_REQUEST_RATE_LIMIT;
   let row: { result: string; requested_at: Date | string | null };
   try {
@@ -359,6 +380,7 @@ export const requestAccountDeletion: Handler = async (req, _params, deps) => {
  */
 export const cancelAccountDeletion: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const caller = await requireCaller(req, verifyAccessToken);
+  await requireAccountDeletion(db);
   try {
     await db.query(`select private.withdraw_account_deletion($1)`, [caller.userId]);
   } catch (err) {

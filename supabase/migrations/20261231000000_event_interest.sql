@@ -53,6 +53,12 @@
 -- table (every tap is lost). Deploy an app that doesn't call them first.
 -- ---------------------------------------------------------------------------
 
+-- The site is live: every lock this file needs is waited for at most 5
+-- seconds, so it never queues other writes behind it. Past that it fails with
+-- 55P03 and, run as one query (one transaction), changes nothing: run it
+-- again. Reset at the end of the file.
+set lock_timeout = '5s';
+
 create table private.event_interest (
   event_id uuid not null references public.events (id) on delete cascade,
   user_id uuid not null references auth.users (id) on delete cascade,
@@ -203,3 +209,5 @@ end;
 $$;
 
 revoke all on function private.purge_social_data() from public, anon, authenticated;
+
+reset lock_timeout;

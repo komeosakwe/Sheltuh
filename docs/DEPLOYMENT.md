@@ -709,7 +709,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `20261228000000_promo_codes.sql`.
       70. `20261231000000_event_interest.sql` (the ticketless "I'm going",
           docs/architecture.md "Interested (going without a ticket)").
-          **Apply it before deploying the app**.
+          **Apply it before deploying the app**; an app deployed first
+          shows interest as closed.
       71. `20261231000100_ga_ticket_holds.sql` (docs/architecture.md
           "General admission holds"). **Apply it before deploying the app**;
           the previous app's calls still work.

@@ -30,7 +30,7 @@ export function PrivacyDetailLine() {
 /**
  * What's deleted straight away and what's kept, and for how long, from the shared copy (lib/account-deletion.ts):
  * the web page, the app and the privacy policy say the same. `withdrawsBuyerDetails`: AccountDeletionState's (signed
- * out, the usual case: a confirmed email). `host`: support deletes this account with its host page, so the
+ * out, the usual case: a confirmed email). `host`: support closes this account with its host page, so the
  * organiser-application line goes and HOST_KEPT_ITEM is added. `privacyLine`: "More detail…" under the kept list.
  */
 export default function DeletionLists({
@@ -46,7 +46,7 @@ export default function DeletionLists({
   const kept = keptAfterDeletion(withdrawsBuyerDetails);
   return (
     <>
-      <DeletionSection id={DELETED_TITLE_ID} title={host ? "What we’ll delete" : "What’s deleted straight away"} focusable>
+      <DeletionSection id={DELETED_TITLE_ID} title={host ? "What goes when your account is closed" : "What’s deleted straight away"} focusable>
         <SquareList items={host ? deleted.filter((item) => item !== ORGANISER_APPLICATION_ITEM) : deleted} />
       </DeletionSection>
       <DeletionSection id="deletion-kept-title" title="What’s kept, and for how long">

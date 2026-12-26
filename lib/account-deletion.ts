@@ -14,26 +14,31 @@
 export const RECENT_SIGN_IN_MINUTES = 10;
 
 /**
- * A host's deletion request (POST /api/me/account-deletion) is carried out
- * within this many days of being made: support closes the host page, then
- * deletes the account. The delete page, the app and the admins' email
- * (lib/server/admin-review-email.ts) all state it. The owner's to confirm
- * (plan decision 4; docs/design/account-deletion.md §2.5): suggested 30.
+ * A host's deletion request (POST /api/me/account-deletion) is answered by
+ * support within this many days of being made. A reply, never a deletion by
+ * then: a host with events or sales can't be deleted as a member is, and how
+ * their page is closed isn't settled. The delete page, the privacy policy,
+ * the app and the admins' email (lib/server/admin-review-email.ts) state it.
  */
-export const HOST_DELETION_DAYS = 30;
+export const HOST_REPLY_DAYS = 30;
+
+/** HOST_REPLY_DAYS under the name the app still imports. The same reply, not a deletion date. */
+export const HOST_DELETION_DAYS = HOST_REPLY_DAYS;
+
+/** Why a host's account isn't simply deleted: said wherever a host asks for it. */
+export const SALES_RECORDS_KEPT = "Some records of sales must be kept by law.";
 
 /** What DELETE /api/me must be sent as `confirm`: `{"confirm": "DELETE"}`. */
 export const DELETE_ACCOUNT_CONFIRM = "DELETE";
 
 /**
- * deletedWithAccount's last line. A host's account (deleted by support, with its host page) leaves it out: what
+ * deletedWithAccount's last line. A host's account (support's to close, with its host page) leaves it out: what
  * happens to the host page is HOST_KEPT_ITEM.
  */
 export const ORGANISER_APPLICATION_ITEM = "An organiser application with no events.";
 
-/** Host mode only (AccountDeletionState.mode "host"), after keptAfterDeletion: what support does with the host page. */
-export const HOST_KEPT_ITEM =
-  "Your host page, events and payout account. We close them for you, and keep orders for your events as financial records.";
+/** Host mode only (AccountDeletionState.mode "host"), after keptAfterDeletion: the host page, which support replies about. */
+export const HOST_KEPT_ITEM = `Your host page, events and payout account, until we’ve replied to you about closing them. ${SALES_RECORDS_KEPT}`;
 
 /**
  * Deleting the Who's Going profile is not deleting the account: Settings, the delete page and the app say which
@@ -63,9 +68,9 @@ export function deletedWithAccount(withdrawsBuyerDetails: boolean): readonly str
 }
 
 /**
- * What support deletes when it closes a host's account (a host's request, POST
+ * What goes once support has closed a host's account (a host's request, POST
  * /api/me/account-deletion): deletedWithAccount without the organiser
- * application line (a host's page is closed instead: HOST_KEPT_ITEM).
+ * application line (what happens to a host's page is HOST_KEPT_ITEM).
  */
 export function deletedWithHostAccount(withdrawsBuyerDetails: boolean): readonly string[] {
   return deletedWithAccount(withdrawsBuyerDetails).filter((item) => item !== ORGANISER_APPLICATION_ITEM);

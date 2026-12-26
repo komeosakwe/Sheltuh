@@ -1,5 +1,6 @@
 import type { Db } from "./db";
 import { HttpError } from "./http";
+import { tablesReady } from "./schema-ready";
 
 /**
  * Profile covers, interests and links, and reports about events
@@ -22,23 +23,12 @@ export const extrasOf = (userIdSql: string) =>
                                 from private.profile_covers pc where pc.user_id = ${userIdSql}))
       from (select 1) one left join private.profile_extras x on x.user_id = ${userIdSql})`;
 
-/** Databases seen with the migration applied: never un-applied while an app runs, so asked only until then. */
-const ready = new WeakSet<Db>();
-
 /**
  * Whether the migration is applied. It goes first (docs/DEPLOYMENT.md), but
  * without it profiles and the report queue work as they did, leaving the new
  * fields out, and what needs it answers 503 (requireProfileExtras).
  */
-export async function profileExtrasReady(db: Db): Promise<boolean> {
-  if (ready.has(db)) return true;
-  const [row] = await db.query<{ applied: boolean }>(
-    `select to_regclass('private.profile_covers') is not null and to_regclass('private.profile_extras') is not null as applied`,
-  );
-  if (row?.applied !== true) return false;
-  ready.add(db);
-  return true;
-}
+export const profileExtrasReady = tablesReady("private.profile_covers", "private.profile_extras");
 
 /** 503 `profile_extras_unavailable` until the migration is applied. */
 export async function requireProfileExtras(db: Db): Promise<void> {

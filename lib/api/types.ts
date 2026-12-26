@@ -3965,8 +3965,8 @@ export type AccountDeletionMode = "delete" | "host" | "admin";
  * /api/me/account-deletion (`requestedAt`: when the open request was made,
  * ISO 8601; asking again answers the same one) and of POST
  * /api/me/account-deletion/cancel (`requestedAt` null: none open now). Support
- * closes the host page and deletes the account within lib/account-deletion.ts
- * HOST_DELETION_DAYS of `requestedAt`.
+ * replies within lib/account-deletion.ts HOST_REPLY_DAYS of `requestedAt`
+ * about closing the host page and the account.
  */
 export interface AccountDeletionRequestState {
   requestedAt: string | null;
@@ -3975,10 +3975,11 @@ export interface AccountDeletionRequestState {
 /**
  * POST /api/me/account-deletion's error `code`s: 409 `delete_instead` (not a
  * host: DELETE /api/me deletes it straight away) or `admin_account`; 503
- * `try_again` (with Retry-After: nothing was changed). A 429 has no code.
- * POST /api/me/account-deletion/cancel answers only `try_again` of these.
+ * `try_again` (with Retry-After: nothing was changed) or
+ * `account_deletion_unavailable` (as DELETE /api/me). A 429 has no code.
+ * POST /api/me/account-deletion/cancel answers only the two 503s.
  */
-export type AccountDeletionRequestErrorCode = "delete_instead" | "admin_account" | "try_again";
+export type AccountDeletionRequestErrorCode = "delete_instead" | "admin_account" | "try_again" | "account_deletion_unavailable";
 
 /**
  * DELETE /api/me's body: the word lib/account-deletion.ts DELETE_ACCOUNT_CONFIRM, exactly.
@@ -3999,7 +4000,9 @@ export interface DeleteAccountInput {
  * `invalid_apple_authorization_code` (fieldErrors.appleAuthorizationCode); 403
  * `recent_sign_in_required` (sign in again on this device first); 409
  * `host_account` / `admin_account`; 503 `try_again` (with Retry-After:
- * nothing was changed).
+ * nothing was changed) or `account_deletion_unavailable` (this server can't
+ * delete accounts yet, GET /api/me/account-deletion included: say to contact
+ * support; nothing was changed).
  */
 export type DeleteAccountErrorCode =
   | "confirm_required"
@@ -4007,7 +4010,8 @@ export type DeleteAccountErrorCode =
   | "recent_sign_in_required"
   | "host_account"
   | "admin_account"
-  | "try_again";
+  | "try_again"
+  | "account_deletion_unavailable";
 
 /** One entry of GET /api/me/following. */
 export interface FollowedOrganiser {

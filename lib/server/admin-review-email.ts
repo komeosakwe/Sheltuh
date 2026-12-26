@@ -403,7 +403,7 @@ export function buildOrganiserJoinedEmail(input: {
   return { to, subject: "Organiser joined with a link", text, html, inlineImages: [ticketWordmarkImage()] };
 }
 
-const DELETION_REQUEST_PREHEADER = "Close their host page, then delete the account.";
+const DELETION_REQUEST_PREHEADER = "Reply to them about closing their host page and account.";
 
 /**
  * "Host asked to delete their account", to one admin: a host (an account
@@ -413,8 +413,8 @@ const DELETION_REQUEST_PREHEADER = "Close their host page, then delete the accou
  * (`requestId`, private.account_deletion_requests.id: support finds it in
  * the queue by it), the organiser's name (labelled as theirs;
  * null when the account has no organiser any more), when they asked, and the
- * date they were told it would be done by (`dueBy`: requestedAt +
- * lib/account-deletion.ts HOST_DELETION_DAYS), both as dates in Melbourne.
+ * date they were told they'd have a reply by (`replyBy`: requestedAt +
+ * lib/account-deletion.ts HOST_REPLY_DAYS), both as dates in Melbourne.
  * Never the account's email or id: support reads them from the queue
  * (docs/supabase-setup.md, "Host deletion requests"). The button opens the
  * approved organisers list, where the host page is.
@@ -424,14 +424,14 @@ export function buildAccountDeletionRequestEmail(input: {
   requestId: string;
   organiserName: string | null;
   requestedAt: string;
-  dueBy: string;
+  replyBy: string;
   siteUrl: string;
 }): EmailMessage {
   const { to, siteUrl } = input;
   const organiserName = input.organiserName === null ? "none (no host page any more)" : subjectLine(input.organiserName);
   const lead =
-    `Request ${input.requestId}. They asked on ${formatTicketDate(input.requestedAt)}, and we told them it would be done by ` +
-    `${formatTicketDate(input.dueBy)}. Close their host page, then delete the account: the steps are in ` +
+    `Request ${input.requestId}. They asked on ${formatTicketDate(input.requestedAt)}, and we told them we’d reply by ` +
+    `${formatTicketDate(input.replyBy)}. Reply to them about closing their host page and account: the steps are in ` +
     `docs/supabase-setup.md, “Host deletion requests”. If they cancel first, the request leaves the queue.`;
 
   const { text, html } = renderAdminEmail({

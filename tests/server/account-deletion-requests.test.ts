@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { DELETE_ACCOUNT_CONFIRM, HOST_DELETION_DAYS } from "@/lib/account-deletion";
+import { DELETE_ACCOUNT_CONFIRM, HOST_REPLY_DAYS } from "@/lib/account-deletion";
 import {
   ACCOUNT_DELETION_REQUEST_RATE_LIMIT,
   cancelAccountDeletion,
@@ -264,11 +264,12 @@ describe("the admins' email", () => {
     expect(message.subject).toBe("Host asked to delete their account");
     expect(message.text).toContain("Organiser: Static Collective");
     const requestedAt = res.body.requestedAt as string;
-    const dueBy = new Date(new Date(requestedAt).getTime() + HOST_DELETION_DAYS * 86_400_000).toISOString();
+    const replyBy = new Date(new Date(requestedAt).getTime() + HOST_REPLY_DAYS * 86_400_000).toISOString();
     const [{ id }] = await requestsOf(h.userId);
     expect(message.text).toContain(`Request ${id}. They asked on ${formatTicketDate(requestedAt)}`);
     expect(message.html).toContain(`Request ${id}.`);
-    expect(message.text).toContain(`done by ${formatTicketDate(dueBy)}`);
+    expect(message.text).toContain(`we told them we’d reply by ${formatTicketDate(replyBy)}`);
+    expect(message.text).not.toMatch(/done by|then delete/);
     for (const part of [message.subject, message.text, message.html]) {
       expect(part).not.toContain(h.email);
       expect(part).not.toContain(h.userId);

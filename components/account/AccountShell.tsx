@@ -26,10 +26,10 @@ const NO_WAY_ROUND_SIGNED_OUT = new Set(["/tickets/accept", "/account/delete"]);
 export default function AccountShell({ children, bare }: { children: ReactNode; bare?: boolean }) {
   const pathname = usePathname() ?? "";
   const { account, items, summary } = useAccountNav(pathname);
-  // Signed out (or no accounts here, the demo); not while the session is still loading, so a signed-in
-  // visitor's sidebar doesn't flash away and back.
-  const signedOut = !account.auth.configured || account.auth.status === "signed-out";
-  const noWayRound = NO_WAY_ROUND_SIGNED_OUT.has(pathname) && signedOut;
+  // On those pages the way round comes once a session is known, never while it's loading: they're opened from an
+  // email or a store listing, mostly signed out, and a sidebar that shows then goes would flash.
+  const signedIn = account.auth.configured && account.auth.status === "signed-in";
+  const noWayRound = NO_WAY_ROUND_SIGNED_OUT.has(pathname) && !signedIn;
 
   return (
     <DashFrame

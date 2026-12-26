@@ -244,7 +244,10 @@ describe("/privacy — Deleting your account", () => {
     expect(section).toHaveAttribute("id", "account-deletion");
     expect(within(section).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
     expect(section).toHaveTextContent("in the Sheltüh app, open Me, then the menu (⋯), Account and Delete account");
-    expect(section).toHaveTextContent("we’ll close your host page and delete your account within 30 days");
+    expect(section).toHaveTextContent(
+      "we’ll reply within 30 days about closing your host page and account. Some records of sales must be kept by law.",
+    );
+    expect(section).not.toHaveTextContent(/delete your account within/);
     const items = within(section)
       .getAllByRole("listitem")
       .map((li) => li.textContent);

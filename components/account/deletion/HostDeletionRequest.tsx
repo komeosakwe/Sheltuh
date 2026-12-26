@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Section";
-import { HOST_DELETION_DAYS } from "@/lib/account-deletion";
+import { HOST_REPLY_DAYS } from "@/lib/account-deletion";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import { apiErrorCode } from "@/lib/api/error-code";
 import { cancelAccountDeletion, requestAccountDeletion } from "@/lib/api/me";
@@ -42,8 +42,8 @@ function requestFailure(err: unknown, fallback: string): { outcome: HostRequestO
 
 /**
  * A host's way to have their account deleted (docs/design/account-deletion.md §5.2, State F, item 8): support
- * closes the host page, then deletes the account, within HOST_DELETION_DAYS. Not requested: Request deletion
- * (no confirm step: it can be cancelled). Requested: when, when we'll finish by, and Cancel request. Both answer
+ * replies within HOST_REPLY_DAYS about closing the host page and the account. Not requested: Request deletion
+ * (no confirm step: it can be cancelled). Requested: when, when we'll reply by, and Cancel request. Both answer
  * with the open request's time (`onChange`); a refusal that changes the page is `onOutcome`.
  *
  * `hostPage` false: delete mode, for an account with a request still open whose host page support has already
@@ -124,7 +124,7 @@ export default function HostDeletionRequest({
           <span className="flex flex-col gap-2">
             <span className="body-m font-semibold">Deletion requested on {formatLongDate(requestedAt)}</span>
             <span className="body-m">
-              We&rsquo;ll finish by {formatLongDateAfterDays(requestedAt, HOST_DELETION_DAYS)}. Until then your account
+              We&rsquo;ll reply by {formatLongDateAfterDays(requestedAt, HOST_REPLY_DAYS)}. Until then your account
               {hostPage ? " and host page work" : " works"} as normal.
             </span>
           </span>

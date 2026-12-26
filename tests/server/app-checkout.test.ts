@@ -1283,6 +1283,31 @@ describe("declined payments (payment_intent.payment_failed)", () => {
     expect(counters[2].client_key).toBe(PLATFORM_KEY);
   });
 
+  it("the same event delivered again is one decline; one whose counting failed counts on its redelivery", async () => {
+    const orderId = await appOrder();
+    for (let i = 0; i < 6; i++) await decline(orderId, 1, "evt_same");
+    expect((await declineCounters()).map((c) => [c.bucket, c.hits])).toEqual([
+      ["app_payment_declines:account", 1],
+      ["app_payment_declines:order", 1],
+      ["app_payment_declines:platform", 1],
+    ]);
+    expect((await orderRow(orderId)).status).toBe("pending");
+
+    // The database fails as it's counted: a 500, so Stripe sends it again, and then it counts.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing: Deps = {
+      ...api.deps,
+      db: {
+        query: (text, params, options) =>
+          params?.[1] === APP_DECLINE_LIMITS.platform.bucket ? Promise.reject(new Error("simulated")) : api.db.query(text, params, options),
+      },
+    };
+    const event2 = () => intentEvent("payment_intent.payment_failed", orderId, { status: "requires_payment_method" }, "evt_retry");
+    expect((await runHandler(stripeWebhook, await event2(), {}, failing)).status).toBe(500);
+    expect((await webhook(event2())).status).toBe(200);
+    expect((await declineCounters()).filter((c) => c.bucket.endsWith(":order"))).toEqual([expect.objectContaining({ hits: 2 })]);
+  });
+
   it("seated: the 5th decline releases the seats", async () => {
     const { event: seated } = await seatedEvent(api, organiser, admin, { overrides: { title: "Rush Hall" } });
     const orderId = await appOrder({ seats: { mapVersion: seated.seating!.version, seatIds: ["A1", "A2"] }, ...APP }, seated);
@@ -1514,6 +1539,44 @@ describe("one open app checkout per account", () => {
   });
 });
 
+describe("a refused app checkout doesn't use up the account's hourly limit", () => {
+  const counted = () => api.db.query(`select hits from private.client_rate_limits where bucket = 'app_checkouts:account'`);
+  /** Refuses the order as it's made (after the early checks), as when the last tickets or seats go meanwhile. */
+  const refusing = (fn: string): Deps => ({
+    ...api.deps,
+    db: {
+      query: (text, params, options) =>
+        text.includes(fn) ? Promise.reject(new Error("simulated")) : api.db.query(text, params, options),
+    },
+  });
+  const post = (body: Record<string, unknown>, on: EventRecord, deps: Deps) =>
+    runHandler(
+      createCheckout,
+      new Request("https://sheltuh.test/api", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${fan.token}`, "x-forwarded-for": IP, "idempotency-key": crypto.randomUUID() },
+        body: JSON.stringify(body),
+      }),
+      { eventId: on.eventId },
+      deps,
+    );
+
+  it("general admission and seated: only an order that was made counts, the first of the hour included", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { event: seated } = await seatedEvent(api, organiser, admin, { overrides: { title: "Rush Hall" } });
+    const seatBody = { seats: { mapVersion: seated.seating!.version, seatIds: ["A1"] }, ...APP };
+    for (let i = 0; i < 6; i++) expect((await post(BASKET, event, refusing("create_ga_order"))).status).toBe(500);
+    expect(await counted()).toEqual([]);
+    await appOrder();
+    expect(await counted()).toEqual([{ hits: 1 }]);
+    expect((await post(seatBody, seated, refusing("hold_seats"))).status).toBe(500);
+    await appOrder();
+    expect(await counted()).toEqual([{ hits: 2 }]);
+    expect((await post(seatBody, seated, api.deps)).status).toBe(201);
+    expect(await counted()).toEqual([{ hits: 3 }]);
+  });
+});
+
 describe("the platform's decline breaker (APP_DECLINE_LIMITS.platform)", () => {
   /** The platform's decline counter, as if `hits` counted declines had happened just now. */
   async function platformDeclines(hits: number) {
@@ -1539,16 +1602,19 @@ describe("the platform's decline breaker (APP_DECLINE_LIMITS.platform)", () => {
     expect(warned()).toHaveLength(1);
     expect(warned()[0]).toContain("OPS: app payment breaker tripped: 50 declined app payments within 10 minutes");
 
-    // Every account, general admission and seated, signed in or not: the switched-off 503 (the app goes to the web).
+    // Every account's new checkout, general admission and seated: the switched-off 503 (the app goes to the web).
     const { event: seated } = await seatedEvent(api, organiser, admin, { overrides: { title: "Rush Hall" } });
     const stranger = await newMember();
     const limitsBefore = await rateLimits();
-    for (const token of [undefined, null, stranger.token]) {
-      const res = await checkout(BASKET, { key: crypto.randomUUID(), token });
+    for (const as of [fan, stranger]) {
+      const res = await checkout({ ...BASKET, buyerEmail: as.email }, { key: crypto.randomUUID(), token: as.token });
       expect([res.status, res.body.error, res.body.fieldErrors]).toEqual([503, PAYMENT_SHEET_OFF, { paymentUi: PAYMENT_SHEET_OFF }]);
     }
     const seatRes = await checkout({ seats: { mapVersion: seated.seating!.version, seatIds: ["A1"] }, ...APP }, { key: crypto.randomUUID(), on: seated });
     expect(seatRes.status).toBe(503);
+    // Who's buying comes first: signed out, or someone else's email, is told that instead.
+    expect((await checkout(BASKET, { key: crypto.randomUUID(), token: null })).status).toBe(401);
+    expect((await checkout(BASKET, { key: crypto.randomUUID(), token: stranger.token })).status).toBe(400);
     expect(await rateLimits()).toEqual(limitsBefore);
     // Open checkouts carry on (their own limits apply); the web's checkout is unaffected.
     expect((await allOrders()).filter((o) => o.status === "pending").map((o) => o.id)).toEqual(open);
@@ -1564,6 +1630,22 @@ describe("the platform's decline breaker (APP_DECLINE_LIMITS.platform)", () => {
       [PLATFORM_KEY],
     );
     expect((await checkout(BASKET, { key: crypto.randomUUID() })).status).toBe(201);
+  });
+
+  it("a repeat of an answered request gets the same answer, tripped or over the account's limit; a new one doesn't", async () => {
+    const { event: seated } = await seatedEvent(api, organiser, admin, { overrides: { title: "Rush Hall" } });
+    const seatBody = { seats: { mapVersion: seated.seating!.version, seatIds: ["A1"] }, ...APP };
+    for (const [body, on] of [[BASKET, event], [seatBody, seated]] as const) {
+      const key = crypto.randomUUID();
+      const first = await checkout(body, { key, on });
+      expect(first.status).toBe(201);
+      await platformDeclines(50);
+      const again = await checkout(body, { key, on });
+      expect([again.status, again.body.orderId]).toEqual([200, first.body.orderId]);
+      expect((await checkout(body, { key, on, token: null })).status).toBe(401);
+      expect((await checkout(body, { key: crypto.randomUUID(), on })).status).toBe(on === seated ? 409 : 503);
+      await api.db.query(`delete from private.client_rate_limits where client_key = $1`, [PLATFORM_KEY]);
+    }
   });
 
   it("counts even without the rate-limit secret (the per-order and per-account limits then fail open)", async () => {

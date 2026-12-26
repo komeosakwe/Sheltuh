@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { HOST_DELETION_DAYS } from "@/lib/account-deletion";
+import { HOST_REPLY_DAYS } from "@/lib/account-deletion";
 import type { EmailOutboxKind, PaymentExceptionKind } from "@/lib/api/types";
 import { TICKET_TRANSFER_RULES } from "@/lib/ticket-transfer-rules";
 import { formatAudExact } from "@/lib/format";
@@ -1045,7 +1045,7 @@ async function reviewEmailBuilder(
     if (!row) return { skip: "the request no longer exists" };
     if (!row.open) return { skip: "the request was cancelled or carried out first" };
     const requestedAt = new Date(row.requested_at);
-    const dueBy = new Date(requestedAt.getTime() + HOST_DELETION_DAYS * 86_400_000).toISOString();
+    const replyBy = new Date(requestedAt.getTime() + HOST_REPLY_DAYS * 86_400_000).toISOString();
     return {
       build: (to) =>
         buildAccountDeletionRequestEmail({
@@ -1053,7 +1053,7 @@ async function reviewEmailBuilder(
           requestId: row.id,
           organiserName: row.organiser_name,
           requestedAt: requestedAt.toISOString(),
-          dueBy,
+          replyBy,
           siteUrl,
         }),
     };

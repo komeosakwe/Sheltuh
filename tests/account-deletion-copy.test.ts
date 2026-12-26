@@ -4,12 +4,15 @@ import {
   DELETED_WITH_ACCOUNT,
   deletedWithAccount,
   deletedWithHostAccount,
+  HOST_DELETION_DAYS,
   HOST_KEPT_ITEM,
+  HOST_REPLY_DAYS,
   KEPT_AFTER_DELETION,
   keptAfterDeletion,
   ORGANISER_APPLICATION_ITEM,
   PROFILE_VS_ACCOUNT,
   RECENT_SIGN_IN_MINUTES,
+  SALES_RECORDS_KEPT,
 } from "@/lib/account-deletion";
 import { ACCOUNT_DELETION_LOG_DAYS, ACCOUNT_INVITE_DAYS, RESOLVED_REPORT_YEARS, USERNAME_HOLD_DAYS } from "@/lib/retention";
 
@@ -64,22 +67,25 @@ describe("account deletion copy", () => {
     expect(deletedWithAccount(false).join("\n")).not.toMatch(/its email/);
   });
 
-  it("a host's account: no organiser application line (the host page is closed instead, and says so)", () => {
+  it("a host's account: no organiser application line (what happens to the host page is its own line)", () => {
     for (const confirmed of [true, false]) {
       expect(deletedWithAccount(confirmed)).toContain(ORGANISER_APPLICATION_ITEM);
       expect(deletedWithHostAccount(confirmed)).toEqual(deletedWithAccount(confirmed).filter((item) => item !== ORGANISER_APPLICATION_ITEM));
       expect(deletedWithHostAccount(confirmed)).not.toContain(ORGANISER_APPLICATION_ITEM);
     }
-    expect(HOST_KEPT_ITEM).toMatch(/close them for you/);
+    // A reply is promised, never a deletion: how a host with sales is closed isn't settled.
+    expect(HOST_KEPT_ITEM).toMatch(/until we’ve replied to you about closing them/);
+    expect(HOST_KEPT_ITEM).toContain(SALES_RECORDS_KEPT);
+    expect(HOST_KEPT_ITEM).not.toMatch(/We close them|\d+ days/);
+    expect(HOST_DELETION_DAYS).toBe(HOST_REPLY_DAYS);
   });
 
-  // A host's page (support deletes the account) leaves out the organiser-application line and adds HOST_KEPT_ITEM.
+  // A host's page (support closes the account) leaves out the organiser-application line and adds HOST_KEPT_ITEM.
   it("the host lines: the organiser-application line is in both deleted lists, once; the host's kept line is its own", () => {
     for (const confirmed of [true, false]) {
       expect(deletedWithAccount(confirmed).filter((item) => item === ORGANISER_APPLICATION_ITEM)).toHaveLength(1);
       expect(keptAfterDeletion(confirmed)).not.toContain(HOST_KEPT_ITEM);
     }
-    expect(HOST_KEPT_ITEM).toMatch(/We close them for you/);
   });
 
   it("says deleting the profile is not deleting the account, and the other way round", () => {

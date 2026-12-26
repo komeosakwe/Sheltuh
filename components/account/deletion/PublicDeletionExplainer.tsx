@@ -1,6 +1,6 @@
 import DemoNotice from "@/components/DemoNotice";
 import { ButtonLink } from "@/components/ui/Button";
-import { HOST_DELETION_DAYS } from "@/lib/account-deletion";
+import { HOST_REPLY_DAYS, SALES_RECORDS_KEPT } from "@/lib/account-deletion";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { withNext } from "@/lib/safe-next-path";
 import { DELETE_PUBLIC_HEAD } from "../account-heads";
@@ -51,7 +51,7 @@ export default function PublicDeletionExplainer({ demo = false }: { demo?: boole
           <p className="body-m">
             Run a host page? You can&rsquo;t delete it yourself, because ticket buyers and payouts come first.{" "}
             {demo ? "Sign in on the live site to request deletion" : "Sign in and request deletion here"}, and
-            we&rsquo;ll close it within {HOST_DELETION_DAYS} days.
+            we&rsquo;ll reply within {HOST_REPLY_DAYS} days. {SALES_RECORDS_KEPT}
           </p>
           <p className="body-m">
             Can&rsquo;t sign in? Email <SupportLink /> from the address on your account. We&rsquo;ll confirm it&rsquo;s

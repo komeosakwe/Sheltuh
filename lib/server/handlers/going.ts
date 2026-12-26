@@ -3,6 +3,7 @@ import type { Db } from "../db";
 import { HttpError, okPrivate, okPublic, tooManyRequests, windowSeconds } from "../http";
 import { hidesGoing, memberSocialReady } from "../member-social";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
+import { tablesReady } from "../schema-ready";
 import { avatarVersionOf, toGoingAttendee } from "../records";
 import type { Handler } from "../route";
 import type { GoingSummary, MyGoingStatus } from "../types";
@@ -64,6 +65,9 @@ export const INTERESTED_COUNT = `case when ${INTEREST_OPEN} then (
              select count(*)::int from private.event_interest i where i.event_id = e.id)
            end`;
 
+/** Whether 20261231000000_event_interest.sql is applied. Until it is, interest reads as closed and has no count. */
+export const eventInterestReady = tablesReady("private.event_interest");
+
 /**
  * GET /going's shared cache: the event page's window (public-events.ts
  * PUBLIC_EVENT_CACHE_CONTROL, and external-going's), at most about a minute
@@ -96,11 +100,12 @@ export const ATTENDEE_LIST_RATE_LIMIT = { hits: 30, window: "10 minutes" } as co
  */
 export const getGoingSummary: Handler<{ eventId: string }> = async (_req, { eventId }, { db }) => {
   if (!isUuid(eventId)) throw new HttpError(404, NOT_FOUND);
+  const interestedCount = (await eventInterestReady(db)) ? INTERESTED_COUNT : "null::int";
   const [row] = await db.query<{ open: boolean; count: number; interested_count: number | null }>(
     `select ${OPEN} as open,
             (select count(*)::int from public.event_attendees a
               where a.event_id = e.id and not ${SUSPENDED_ATTENDEE}) as count,
-            ${INTERESTED_COUNT} as interested_count
+            ${interestedCount} as interested_count
        from public.events e
       where e.id = $1 and e.status = 'published'`,
     [eventId],

@@ -5,8 +5,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { Notice } from "@/components/ui/Section";
-import { HOST_DELETION_DAYS, PROFILE_VS_ACCOUNT } from "@/lib/account-deletion";
+import { HOST_REPLY_DAYS, PROFILE_VS_ACCOUNT, SALES_RECORDS_KEPT } from "@/lib/account-deletion";
 import { ApiError } from "@/lib/api/client";
+import { apiErrorCode } from "@/lib/api/error-code";
 import { getAccountDeletion } from "@/lib/api/me";
 import type { AccountDeletionState } from "@/lib/api/types";
 import { sameAccount } from "@/lib/auth/account";
@@ -26,11 +27,15 @@ const SIGN_IN_AGAIN_TITLE_ID = "deletion-sign-in-again-title";
 const SWITCHED_TITLE_ID = "deletion-switched-title";
 const HOST_TITLE_ID = "deletion-host-title";
 const ADMIN_TITLE_ID = "deletion-admin-title";
+const UNAVAILABLE_TITLE_ID = "deletion-unavailable-title";
 /** The notice that explains why the page changed (a 409): focus goes there. */
 const PAGE_NOTICE_ID = "deletion-page-notice";
 
-/** GET /api/me/account-deletion's answer: the state, a failure (State C), or signed out by the server (State G). */
-type Loaded = { kind: "ready"; state: AccountDeletionState } | { kind: "error" } | { kind: "signed-out" };
+/**
+ * GET /api/me/account-deletion's answer: the state, a failure (State C), signed out by the server (State G), or
+ * `unavailable`: this server can't delete accounts yet (503 `account_deletion_unavailable`), so support does.
+ */
+type Loaded = { kind: "ready"; state: AccountDeletionState } | { kind: "error" } | { kind: "signed-out" } | { kind: "unavailable" };
 
 /**
  * Why the page is loading again, for where focus goes once it has: `retry` (Try again, or opened for a newly chosen
@@ -43,6 +48,7 @@ type Reload = "retry" | "reauthed" | "outcome" | "host-notice" | "delete-instead
 function loadFailure(err: unknown): Loaded {
   if (err instanceof SessionExpiredError) return { kind: "signed-out" };
   if (err instanceof ApiError && err.status === 401) return { kind: "signed-out" };
+  if (err instanceof ApiError && apiErrorCode(err) === "account_deletion_unavailable") return { kind: "unavailable" };
   return { kind: "error" };
 }
 
@@ -170,6 +176,7 @@ export default function MemberDeletion({
         return;
       }
       if (value.kind === "signed-out") return focusById(SIGN_IN_AGAIN_TITLE_ID);
+      if (value.kind === "unavailable") return focusById(UNAVAILABLE_TITLE_ID);
       const { mode, recentSignIn } = value.state;
       if (why === "reauthed" && mode === "delete") {
         if (recentSignIn) {
@@ -360,6 +367,23 @@ export default function MemberDeletion({
 
     if (value.kind === "signed-out") return signInAgain;
 
+    if (value.kind === "unavailable") {
+      return (
+        <>
+          {head}
+          <DeletionSection id={UNAVAILABLE_TITLE_ID} title="Contact support" focusable>
+            <p className="body-m">
+              You can&rsquo;t delete your account here yet. Email{" "}
+              <a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>
+                {SUPPORT_EMAIL}
+              </a>{" "}
+              from <span className="break-words">{shownEmail}</span> to have it deleted.
+            </p>
+          </DeletionSection>
+        </>
+      );
+    }
+
     const { state } = value;
     const hostName = state.host?.name || undefined;
 
@@ -394,13 +418,13 @@ export default function MemberDeletion({
           {state.mode === "host" && (
             <DeletionSection id={HOST_TITLE_ID} title={hostName ? `Your host page: ${hostName}` : "Your host page"} focusable>
               <p className="body-m">
-                Because you host on Sheltüh, we close your account for you. That way ticket buyers, refunds and payouts
-                are looked after first.
+                Because you host on Sheltüh, you can&rsquo;t delete your account yourself. That way ticket buyers,
+                refunds and payouts are looked after first.
               </p>
               <p className="body-m">
-                We&rsquo;ll close {hostName ?? "your host page"} and delete your account within {HOST_DELETION_DAYS} days
-                of your request, and email <span className="break-words">{shownEmail}</span> when it&rsquo;s done. If you
-                have upcoming events with tickets sold, we&rsquo;ll contact you first about them.
+                We&rsquo;ll reply to <span className="break-words">{shownEmail}</span> within {HOST_REPLY_DAYS} days of
+                your request about closing {hostName ?? "your host page"} and your account. {SALES_RECORDS_KEPT} If you have
+                upcoming events with tickets sold, we&rsquo;ll ask you about them first.
               </p>
             </DeletionSection>
           )}

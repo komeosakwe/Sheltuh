@@ -41,6 +41,31 @@ export async function giveBackOneHit(db: Db, key: string, limit: KeyedLimit): Pr
 }
 
 /**
+ * Runs `work` with one hit on a counter that only finished work uses up:
+ * taken first, so requests at once can't pass the limit together, and given
+ * back when `work` throws (the window's first hit included). Over the limit:
+ * `refused()` is thrown and `work` never runs.
+ */
+export async function countedIfDone<T>(db: Db, key: string, limit: KeyedLimit, refused: () => Error, work: () => Promise<T>): Promise<T> {
+  if (!(await takeKeyedLimit(db, key, limit))) throw refused();
+  try {
+    return await work();
+  } catch (err) {
+    try {
+      const [first] = await db.query(
+        `delete from private.client_rate_limits where client_key = $1 and bucket = $2 and hits = 1 returning 1`,
+        [key, limit.bucket],
+      );
+      if (!first) await giveBackOneHit(db, key, limit);
+    } catch {
+      // The work's own error matters more; the hit goes with its window.
+      console.error(`Couldn't give back a hit on ${limit.bucket}.`);
+    }
+    throw err;
+  }
+}
+
+/**
  * A read of a keyed fixed-window counter, taking no hit: the seconds left in
  * its window (at least 1) when the counter is over `limit` (its last
  * takeKeyedLimit was refused: `hits` stops at `limit.hits + 1`), else null

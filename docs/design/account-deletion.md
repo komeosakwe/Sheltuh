@@ -87,7 +87,7 @@ None. Nothing on this page animates (§6).
 | Constant | Used in copy as | Status | Plan |
 | --- | --- | --- | --- |
 | `ORDER_RETENTION_YEARS` | "for {n} years" | **[OWNER] [COUNSEL]** 5 (tax) or 7 (Corporations Act s286) | §6 #1 |
-| `HOST_DELETION_DAYS` | "within {n} days" | **[OWNER]** suggested 30 | §6 #4 |
+| `HOST_REPLY_DAYS` | "we'll reply within {n} days" (hosts; never a deletion by then) | 30 | §6 #4 |
 | `SUPPORT_DELETION_DAYS` | "within {n} days" (can't sign in) | **[OWNER]** suggested the same as hosts | new |
 | `CONFIRMATION_EMAIL` | "We've emailed {email} to confirm." shown only when `true` | **[OWNER]** recommended `true` | §6 #7 |
 | `ANALYTICS_ERASE_DAYS` | "within {n} days" | **[OWNER]** 7 if the weekly manual erase stands | §6 #8 |
@@ -213,7 +213,7 @@ Then, 32 below, sections 40 apart:
 3. h2 "What's kept, and for how long" + `KEPT_ITEMS`.
 4. h2 "Other situations", three `body-m` paragraphs 12 apart:
    - "Run a host page? You can't delete it yourself, because ticket buyers and payouts come first. Sign in and
-     request deletion here, and we'll close it within {HOST_DELETION_DAYS} days."
+     request deletion here, and we'll reply within {HOST_REPLY_DAYS} days. Some records of sales must be kept by law."
    - "Can't sign in? Email {SUPPORT_EMAIL} from the address on your account. We'll confirm it's you and delete it
      within {SUPPORT_DELETION_DAYS} days."
    - "Bought tickets without an account? There's no account to delete. Email {SUPPORT_EMAIL} and we'll remove your
@@ -334,11 +334,12 @@ Head as State D. Then:
    yourself. Request deletion below."
 3. Upcoming tickets block (as D), when any.
 4. h2 "Your host page: {host}", `body-m`, 12 apart:
-   - "Because you host on Sheltüh, we close your account for you. That way ticket buyers, refunds and payouts are
-     looked after first."
-   - "We'll close {host} and delete your account within {HOST_DELETION_DAYS} days of your request, and email {email}
-     when it's done. If you have upcoming events with tickets sold, we'll contact you first about them."
-5. h2 "What's deleted straight away" + `DELETED_ITEMS` minus item 6, with the heading changed to "What we'll delete".
+   - "Because you host on Sheltüh, you can't delete your account yourself. That way ticket buyers, refunds and
+     payouts are looked after first."
+   - "We'll reply to {email} within {HOST_REPLY_DAYS} days of your request about closing {host} and your account.
+     Some records of sales must be kept by law. If you have upcoming events with tickets sold, we'll ask you about
+     them first."
+5. h2 "What's deleted straight away" + `DELETED_ITEMS` minus item 6, with the heading changed to "What goes when your account is closed".
 6. h2 "What's kept, and for how long" + `KEPT_ITEMS` + `HOST_KEPT_ITEM`.
 7. Profile-instead line (as D).
 8. Action, by `host.requestedAt`:
@@ -346,7 +347,7 @@ Head as State D. Then:
      size="lg"` "Request deletion" (busy "Sending…"). No confirm step: it's reversible. Success: the status region
      says "Request sent.", the section becomes "Requested", focus to its notice.
    - **Requested:** `<Notice tone="info">` with `tabIndex={-1}`: `body-m font-semibold` "Deletion requested on
-     {requestedAt date}", then `body-m` "We'll finish by {requestedAt + HOST_DELETION_DAYS date}. Until then your
+     {requestedAt date}", then `body-m` "We'll reply by {requestedAt + HOST_REPLY_DAYS date}. Until then your
      account and host page work as normal." 12 below, `Button variant="outline" size="lg"` "Cancel request" (busy
      "Cancelling…"). Success: the status region says "Request cancelled.", back to "Not requested", focus to Request
      deletion.

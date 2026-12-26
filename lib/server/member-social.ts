@@ -1,5 +1,6 @@
 import type { Db } from "./db";
 import { HttpError } from "./http";
+import { tablesReady } from "./schema-ready";
 
 /**
  * Member privacy, member follows and "Been to" (docs/architecture.md, "Member
@@ -45,24 +46,13 @@ export const followsMe = (meSql: string, otherSql: string) =>
   `exists (select 1 from private.member_follows tf
      where tf.follower_id = ${otherSql} and tf.followed_id = ${meSql} and tf.status = 'accepted')`;
 
-/** Databases seen with the migration applied: never un-applied while an app runs, so asked only until then. */
-const ready = new WeakSet<Db>();
-
 /**
  * Whether the migration is applied. It goes first (docs/DEPLOYMENT.md), but an
  * app that starts before it must not break the event page: the reads that
  * existed before leave this feature out (nobody can have turned anything off
  * yet), and the new routes answer 503 (requireMemberSocial).
  */
-export async function memberSocialReady(db: Db): Promise<boolean> {
-  if (ready.has(db)) return true;
-  const [row] = await db.query<{ applied: boolean }>(
-    `select to_regclass('private.member_privacy') is not null and to_regclass('private.member_follows') is not null as applied`,
-  );
-  if (row?.applied !== true) return false;
-  ready.add(db);
-  return true;
-}
+export const memberSocialReady = tablesReady("private.member_privacy", "private.member_follows");
 
 /** 503 `member_social_unavailable` until the migration is applied. */
 export async function requireMemberSocial(db: Db): Promise<void> {

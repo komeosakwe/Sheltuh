@@ -38,6 +38,10 @@ export const DELETE_ERRORS = {
   /** A 401 whose account couldn't be checked (lib/auth/account-status.ts `unknown`): followed by the support email. */
   cantTell:
     "Couldn’t reach Sheltüh, so we can’t tell whether your account was deleted. Check your connection, then reload this page, or email",
+  /** A 5xx, or an answer that couldn't be read: the deletion may have gone through. Followed by the support email. */
+  unsure: "Something went wrong, so we can’t tell whether your account was deleted. Reload this page to check, or email",
+  /** 503 `account_deletion_unavailable`: this server can't delete accounts yet. Followed by the support email. */
+  unavailable: "You can’t delete your account here yet, so nothing was deleted. To have it deleted, email",
 } as const;
 
 /** A line under the buttons; `support`: it ends with the support email ("… or email support@…."). */
@@ -49,23 +53,29 @@ interface ErrorText {
 type Failure = { outcome: DeleteOutcome } | { error: ErrorText };
 
 /**
- * Where a failed DELETE /api/me leads: to another state of the page (`outcome`), a line here (`error`), or, for a
- * 401, a check of whether the account is in fact gone (`check`: its deletion may have gone through on a try whose
- * answer never arrived). The 429 has no Retry-After to read (lib/api/client.ts doesn't pass headers on, and the
+ * Where a failed DELETE /api/me leads: to another state of the page (`outcome`), a line here (`error`), or a check
+ * of whether the account is in fact gone (`check`), since its deletion may have gone through: a 401 (on a try whose
+ * answer never arrived), no answer or a 5xx (on this one). `exists` and `unknown` are what to say when the check
+ * doesn't find it gone. "Nothing was deleted" is said only for a refusal that means it. The 429 has no Retry-After to read (lib/api/client.ts doesn't pass headers on, and the
  * allowance is a whole hour from its first try anyway), so it says the hour.
  */
-function deleteFailure(err: unknown): Failure | { check: true } {
+function deleteFailure(err: unknown): Failure | { check: { exists: Failure; unknown: Failure } } {
   // No session here, or another account's by now (signed in in another tab): nothing was sent.
   if (err instanceof SessionExpiredError) return { outcome: "signed-out" };
-  if (!(err instanceof ApiError)) return { error: { text: DELETE_ERRORS.failed } };
+  const either = (error: ErrorText) => ({ check: { exists: { error }, unknown: { error } } });
+  if (!(err instanceof ApiError)) return either({ text: DELETE_ERRORS.unsure, support: true });
   const code = apiErrorCode(err);
-  if (err.status === 0) return { error: { text: DELETE_ERRORS.unreachable } };
-  if (err.status === 401) return { check: true };
+  if (err.status === 0) return either({ text: DELETE_ERRORS.unreachable });
+  if (err.status === 401) {
+    return { check: { exists: { outcome: "signed-out" }, unknown: { error: { text: DELETE_ERRORS.cantTell, support: true } } } };
+  }
   if (err.status === 403 && code === "recent_sign_in_required") return { outcome: "stale" };
   if (err.status === 409 && code === "host_account") return { outcome: "host" };
   if (err.status === 409 && code === "admin_account") return { outcome: "admin" };
   if (err.status === 429) return { error: { text: DELETE_ERRORS.tooMany } };
   if (err.status === 503 && code === "try_again") return { error: { text: DELETE_ERRORS.busy } };
+  if (err.status === 503 && code === "account_deletion_unavailable") return { error: { text: DELETE_ERRORS.unavailable, support: true } };
+  if (err.status >= 500) return either({ text: DELETE_ERRORS.unsure, support: true });
   return { error: { text: DELETE_ERRORS.failed } };
 }
 
@@ -121,9 +131,9 @@ export function ReauthBody({
  * The delete page's action, in delete mode (docs/design/account-deletion.md §5.2, States D1–D3), one step at a
  * time: "Confirm it's you" (ReauthBody) when this session didn't sign in within RECENT_SIGN_IN_MINUTES or the
  * server said so (`needsReauth`); then Delete account; then an inline confirm (focus on Cancel; Cancel or Escape go
- * back) whose "Yes, delete my account" sends DELETE /api/me. A 204 is `onDeleted`; so is a 401 for an account
- * Supabase Auth says no longer exists (lib/auth/account-status.ts, asked with the token that was sent); any other
- * 401 or a refusal that changes the page is `onOutcome`; anything else is said under the buttons, focus staying on
+ * back) whose "Yes, delete my account" sends DELETE /api/me. A 204 is `onDeleted`; so is a 401, a 5xx or
+ * no answer for an account Supabase Auth says no longer exists (lib/auth/account-status.ts, asked with the token that
+ * was sent); any other 401 or a refusal that changes the page is `onOutcome`; anything else is said under the buttons, focus staying on
  * "Yes, delete my account" to try again.
  */
 export default function DeleteAccountAction({
@@ -205,10 +215,11 @@ export default function DeleteAccountAction({
       const found = deleteFailure(err);
       let failure: Failure;
       if ("check" in found) {
-        // Still busy while Supabase Auth is asked: a gone account was deleted, so it's never told to sign in again.
+        // Still busy while Supabase Auth is asked: a gone account was deleted, so it's never told to sign in again or
+        // that nothing was deleted. An account still there after a 5xx or a timeout may yet be on its way out.
         const status = sent.token === null ? "exists" : await accountStatusForToken(sent.token);
         if (status === "gone") return onDeleted();
-        failure = status === "unknown" ? { error: { text: DELETE_ERRORS.cantTell, support: true } } : { outcome: "signed-out" };
+        failure = found.check[status];
       } else {
         failure = found;
       }

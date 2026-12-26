@@ -24,8 +24,8 @@ import {
   stripeOutcomeUnknown,
   stripeUnavailable,
 } from "../checkout-attempts";
-import { accountKey, orderKey, PLATFORM_KEY } from "../client-key";
-import { keyedLimitOver, type KeyedLimit, rateLimitSecret, takeClientLimit, takeKeyedLimit } from "../client-limits";
+import { accountKey, orderKey, PLATFORM_KEY, stripeEventKey } from "../client-key";
+import { countedIfDone, giveBackKeyedLimit, keyedLimitOver, type KeyedLimit, rateLimitSecret, takeClientLimit, takeKeyedLimit } from "../client-limits";
 import { refuseUndeliverableEmail } from "../email-domain";
 import { HttpError, ok, okPrivate, type RateWindow, readJson, retryAfterHeader, tooManyRequests, windowSeconds } from "../http";
 import { changeLogMissing, withOrderEmail } from "../order-email-view";
@@ -1022,56 +1022,63 @@ type AppBuyer = { email: string; accountKey: string | null };
  * Card-testing protection for the native app's payment sheet (`paymentUi:
  * "payment_sheet"`; docs/architecture.md, "App checkout"): its checkout hands
  * out a payment intent's client secret, which could be confirmed again and
- * again, so, in this order:
+ * again. First, who's buying (requireAppBuyer): a signed-in member whose
+ * email Supabase Auth has confirmed (401 without a valid token, 403
+ * unconfirmed: requireVerifiedCaller), buying for that very address (`buyerEmail`, compared trimmed and case-insensitively; 400
+ * `fieldErrors.buyerEmail` otherwise), so every app order's buyer is a
+ * verified account and its declines count against that account. Then a repeat
+ * of a request already answered gets that answer again, whatever the limits
+ * say now. Then, for a new checkout (refuseLimitedAppBuyer):
  * - while the platform-wide decline breaker is tripped
  *   (APP_DECLINE_LIMITS.platform), the 503 of paying in the app being off
  *   (PAYMENT_SHEET_OFF), so the app sends the buyer to the web's checkout;
- * - a signed-in member whose email Supabase Auth has confirmed (401 without
- *   a valid token, 403 unconfirmed: requireVerifiedCaller), buying for that
- *   very address (`buyerEmail`, compared trimmed and case-insensitively; 400
- *   `fieldErrors.buyerEmail` otherwise), so every app order's buyer is a
- *   verified account and its declines count against that account;
  * - 429 `account_declines_limited` (Retry-After: the rest of the window)
  *   while the account's decline counter is over APP_DECLINE_LIMITS.perAccount
  *   (a read: no hit).
- * Called only with `paymentUi`, after parsePaymentUi (its 503 when paying in
- * the app is off comes first) and requirePaymentSheetDetails, and before an
- * attempt's replay, any write or any Stripe call. The per-account creation
- * limit (takeAppCheckout) and closing the account's other open app checkouts
+ * Both only with `paymentUi`, after parsePaymentUi (its 503 when paying in
+ * the app is off comes first) and requirePaymentSheetDetails, and before any
+ * write or any Stripe call. The per-account creation
+ * limit (countAppCheckout) and closing the account's other open app checkouts
  * (closeOtherAppCheckouts) come later, only for a new order. Paid orders
  * only: a free order ignores `paymentUi`, and the web's checkout (no
  * `paymentUi`) stays a guest checkout. Without the rate-limit secret the
  * per-account limits fail open (logged); the breaker never needs it.
  */
 async function requireAppBuyer(req: Request, deps: Deps, buyerEmail: string | null): Promise<AppBuyer> {
-  if ((await keyedLimitOver(deps.db, PLATFORM_KEY, declineCounter(APP_DECLINE_LIMITS.platform))) !== null) {
-    throw new HttpError(503, PAYMENT_SHEET_OFF, { paymentUi: PAYMENT_SHEET_OFF });
-  }
   const caller = await requireVerifiedCaller(req, deps.verifyAccessToken);
   if (!buyerEmail || caller.email.trim().toLowerCase() !== buyerEmail.trim().toLowerCase()) {
     fail({ buyerEmail: APP_BUYER_EMAIL_MISMATCH });
   }
   const secret = rateLimitSecret(deps, "the app checkout's per-account limits were skipped");
-  const key = secret ? accountKey(caller.email, secret) : null;
-  if (key) {
-    const wait = await keyedLimitOver(deps.db, key, declineCounter(APP_DECLINE_LIMITS.perAccount));
-    if (wait !== null) throw tooManyRequests(APP_DECLINES_LIMITED, wait, undefined, { code: "account_declines_limited" });
+  return { email: caller.email, accountKey: secret ? accountKey(caller.email, secret) : null };
+}
+
+/** The decline limits on a new app checkout (requireAppBuyer's comment): reads only, no hit taken. */
+async function refuseLimitedAppBuyer(deps: Deps, buyer: AppBuyer): Promise<void> {
+  if ((await keyedLimitOver(deps.db, PLATFORM_KEY, declineCounter(APP_DECLINE_LIMITS.platform))) !== null) {
+    throw new HttpError(503, PAYMENT_SHEET_OFF, { paymentUi: PAYMENT_SHEET_OFF });
   }
-  return { email: caller.email, accountKey: key };
+  if (!buyer.accountKey) return;
+  const wait = await keyedLimitOver(deps.db, buyer.accountKey, declineCounter(APP_DECLINE_LIMITS.perAccount));
+  if (wait !== null) throw tooManyRequests(APP_DECLINES_LIMITED, wait, undefined, { code: "account_declines_limited" });
 }
 
 /**
- * One hit on the account's app checkout counter (APP_CHECKOUT_LIMITS.perAccount), taken only when a new app
- * order is about to be made (the attempt's createOrder: never for a replay or a reused order): 429
- * `account_rate_limited` over it, before the order is written. Nothing without the account key (fails open, logged
- * by requireAppBuyer).
+ * Makes a new app order (`createOrder`: the attempt's, never for a replay or a reused order) as one of the account's
+ * hourly app checkouts (APP_CHECKOUT_LIMITS.perAccount): 429 `account_rate_limited` over it, before the order is
+ * written. Only an order that was made counts: one refused (sold out, seats taken, the event closed) doesn't use up
+ * the allowance. Uncounted without the account key (fails open, logged by requireAppBuyer).
  */
-async function takeAppCheckout(deps: Deps, buyer: AppBuyer): Promise<void> {
-  if (!buyer.accountKey) return;
+async function countAppCheckout(deps: Deps, buyer: AppBuyer | null, createOrder: () => Promise<void>): Promise<void> {
+  if (!buyer?.accountKey) return createOrder();
   const limit = APP_CHECKOUT_LIMITS.perAccount;
-  if (!(await takeKeyedLimit(deps.db, buyer.accountKey, limit))) {
-    throw tooManyRequests(APP_CHECKOUTS_LIMITED, windowSeconds(limit.window), undefined, { code: "account_rate_limited" });
-  }
+  return countedIfDone(
+    deps.db,
+    buyer.accountKey,
+    limit,
+    () => tooManyRequests(APP_CHECKOUTS_LIMITED, windowSeconds(limit.window), undefined, { code: "account_rate_limited" }),
+    createOrder,
+  );
 }
 
 /**
@@ -1272,7 +1279,7 @@ export const APP_DECLINE_LIMITS = {
 const APP_BREAKER_LOG: KeyedLimit = { bucket: "app_payment_breaker_log", hits: 1, window: APP_DECLINE_LIMITS.platform.window };
 
 /**
- * New app checkouts per account (requireAppBuyer's account key; takeAppCheckout), taken only when a new app
+ * New app checkouts per account (requireAppBuyer's account key; countAppCheckout), taken only when a new app
  * order is about to be made: 5 an hour. With at most one open at a time (closeOtherAppCheckouts) it bounds how
  * many payment intents one account can have handed out, and so how many per-order decline allowances
  * (APP_DECLINE_LIMITS.perOrder) it can collect, while leaving a buyer room to go Back and change their basket a
@@ -1368,8 +1375,9 @@ const PAYMENT_BUSY = "This checkout has been loaded a lot in the last minute. Wa
  * database refuses the order too: orders_not_ended).
  *
  * A paid app checkout (`paymentUi: "payment_sheet"`) adds requireAppBuyer's
- * 503 (the platform's decline breaker) / 401 / 403 / 400 / 429
- * `account_declines_limited`, before anything is written, and for a new
+ * 401 / 403 / 400 (a replay too), then for a new checkout
+ * refuseLimitedAppBuyer's 503 (the platform's decline breaker) / 429
+ * `account_declines_limited`, all before anything is written, and for a new
  * order the account's 429 `account_rate_limited` (APP_CHECKOUT_LIMITS);
  * once it's open, the account's other open app checkouts are closed
  * (closeOtherAppCheckouts).
@@ -1440,6 +1448,7 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
   const buyerEmail = isFree ? parseBuyerEmail(body, true) : parseBuyerEmail(body, false);
   // The app has no Stripe form to take an email in, and always asks for the name: both required there.
   // Card-testing protection: the app's checkout is a verified member's own, before any replay, write or Stripe call.
+  // Its limits come after the replay (refuseLimitedAppBuyer).
   let appBuyer: AppBuyer | null = null;
   if (paymentUi && !isFree) {
     requirePaymentSheetDetails(buyerEmail, buyerName);
@@ -1508,6 +1517,7 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
       );
     });
   }
+  if (appBuyer) await refuseLimitedAppBuyer(deps, appBuyer);
   await checkBuyerEmail(req, deps, buyerEmail);
 
   // Free lines in a paid order: the same per-order cap. The Stripe payment identifies the buyer, so there's
@@ -1587,10 +1597,7 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
     sessionSeconds: GA_CHECKOUT_SESSION_MINUTES * 60,
     paymentUi,
     // The order (and its holds) exists before Stripe does, so no payment can ever arrive without an order to attach it to.
-    createOrder: async (orderId) => {
-      if (appBuyer) await takeAppCheckout(deps, appBuyer);
-      await refuseIfClosed(() => createGaOrder(orderId));
-    },
+    createOrder: (orderId) => countAppCheckout(deps, appBuyer, () => refuseIfClosed(() => createGaOrder(orderId))),
     afterOpen: async (orderId) => {
       recordOrderAccountSoon(deps, orderId, optionalCaller(req, deps));
       if (appBuyer) await closeOtherAppCheckouts(deps, appBuyer, orderId);
@@ -2158,7 +2165,7 @@ async function handlePaymentIntentEvent(
   }
   // A decline: counted only while the order can still be paid (a closed or settled order's declines mean nothing).
   if (type === "payment_intent.payment_failed") {
-    if (order.status === "pending") await limitAppDeclines(deps, order, intentId);
+    if (order.status === "pending") await countDeclineOnce(deps, eventId, () => limitAppDeclines(deps, order, intentId));
     return;
   }
   // A redelivery after a refund attempt failed: try the refund again.
@@ -2188,6 +2195,24 @@ async function handlePaymentIntentEvent(
     buyerEmail: null,
     request,
   });
+}
+
+/**
+ * A declined payment's event, counted once however often Stripe delivers it (its event id, hashed, is claimed for a
+ * day: a pending order's declines stop at its pay deadline, minutes away). Given back if counting it throws, so the
+ * redelivery after our 500 counts. An event without an id is counted as it comes.
+ */
+const APP_DECLINE_EVENT: KeyedLimit = { bucket: "app_payment_decline_events", hits: 1, window: "1 day" };
+async function countDeclineOnce(deps: Deps, eventId: string | undefined, count: () => Promise<void>): Promise<void> {
+  if (!eventId) return count();
+  const key = stripeEventKey(eventId);
+  if (!(await takeKeyedLimit(deps.db, key, APP_DECLINE_EVENT))) return;
+  try {
+    await count();
+  } catch (err) {
+    await giveBackKeyedLimit(deps.db, key, APP_DECLINE_EVENT);
+    throw err;
+  }
 }
 
 /** One hit on a decline counter: whether this decline reaches the limit (the counter allows the ones before it). */
@@ -2461,6 +2486,7 @@ async function createSeatedCheckout(
   const buyerEmail = parseBuyerEmail(body, false);
   if (paymentUi) requirePaymentSheetDetails(buyerEmail, buyerName);
   const buyer = await checkAppBuyer();
+  if (buyer) await refuseLimitedAppBuyer(deps, buyer);
   await checkBuyerEmail(req, deps, buyerEmail);
   await assertFreeTicketsPerOrder(deps, lineItems);
   // The general admission lines' stock, net of other checkouts' holds (not this attempt's own earlier order's).
@@ -2472,8 +2498,7 @@ async function createSeatedCheckout(
   }
   refuseWithoutCardPayments(deps);
 
-  const createOrder = async (orderId: string) => {
-    if (buyer) await takeAppCheckout(deps, buyer);
+  const holdSeats = async (orderId: string) => {
     const [hold] = await refuseIfClosed(() =>
       db.query<{ result: string; unavailable_seat_ids: string[] | null; ticket_type_id: string | null }>(
         `select result, unavailable_seat_ids, ticket_type_id
@@ -2551,7 +2576,7 @@ async function createSeatedCheckout(
     stripeAccountId: organiser.stripeAccountId,
     sessionSeconds: SEAT_HOLD_LIMITS.stripeSessionMinutes * 60,
     paymentUi,
-    createOrder,
+    createOrder: (orderId) => countAppCheckout(deps, buyer, () => holdSeats(orderId)),
     afterOpen: async (orderId) => {
       recordOrderAccountSoon(deps, orderId, optionalCaller(req, deps));
       if (buyer) await closeOtherAppCheckouts(deps, buyer, orderId);

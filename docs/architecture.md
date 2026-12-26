@@ -2517,13 +2517,15 @@ Stripe's PaymentSheet and are kept for compatibility: the app sends
     deadline; the new checkout is made all the same.
   - **5 new app checkouts an hour per account**
     (`APP_CHECKOUT_LIMITS.perAccount`, bucket `app_checkouts:account`,
-    keyed `accountKey`; `takeAppCheckout`), taken in the attempt's
+    keyed `accountKey`; `countAppCheckout`), taken in the attempt's
     `createOrder`, so only when a new order is about to be made (never for
-    a replay or a reused order). Over it: 429 `code:
+    a replay or a reused order), and given back when the order is refused
+    (sold out, seats taken, the event closed), so only orders that were
+    made count. Over it: 429 `code:
     "account_rate_limited"`, `Retry-After` 3600, before the order is
     written.
   - **No new app checkout while the account is over its decline limit.**
-    `requireAppBuyer` reads (`keyedLimitOver`, a primary-key read of
+    `refuseLimitedAppBuyer` reads (`keyedLimitOver`, a primary-key read of
     `private.client_rate_limits`, no hit) the account's
     `app_payment_declines:account` counter: once its 10th decline in the
     day has landed, a new app checkout is a 429 `code:
@@ -2536,16 +2538,18 @@ Stripe's PaymentSheet and are kept for compatibility: the app sends
     needs no secret). Every counted decline, all accounts together, hits
     it; the 50th within 10 minutes of the window's first trips it. Until
     the window ends, every new app checkout gets the 503 `PAYMENT_SHEET_OFF`
-    (as with `APP_PAYMENT_SHEET` unset; checked first in `requireAppBuyer`,
-    before the token, so the app falls back to the web checkout for
-    everyone), and the logs get one warning per window starting `OPS: app
+    (as with `APP_PAYMENT_SHEET` unset, so the app falls back to the web
+    checkout; checked in `refuseLimitedAppBuyer`, once the buyer is known
+    and any replay answered), and the logs get one warning per window starting `OPS: app
     payment breaker tripped` (bucket `app_payment_breaker_log`). Checkouts
     already open keep their own limits. It bounds an attack spread over
     many verified accounts, each within its own limits.
   Order in a paid app checkout: the 400 / switch-off 503 of
-  `parsePaymentUi`, `requirePaymentSheetDetails`'s 400s, the breaker's
-  503, the 401 / 403 / 400 of the verified buyer, the account's decline
-  429, then (new orders only) the per-client limits in the attempt, the
+  `parsePaymentUi`, `requirePaymentSheetDetails`'s 400s, the 401 / 403 /
+  400 of the verified buyer, the answer again for a repeat of an answered
+  request (whatever the limits say by then: its checkout is already open,
+  under its own limits), the breaker's 503, the account's decline 429,
+  then (new orders only) the per-client limits in the attempt, the
   account's checkout 429, the order, Stripe, and closing the account's
   other app checkouts. All the counters are fixed windows on
   `private.take_client_rate_limit` (no migration); without
@@ -2560,7 +2564,9 @@ Stripe's PaymentSheet and are kept for compatibility: the app sends
   `private.take_client_rate_limit` (no migration: new bucket names in
   `private.client_rate_limits`, salted from `STRIPE_WEBHOOK_SECRET`, purged
   a day after their window starts), and one on the platform's breaker
-  (above). The 5th decline within an hour of the order's first, or the
+  (above). Each Stripe event counts once, however often it's delivered
+  (`countDeclineOnce`: its id, hashed, claimed for a day in bucket
+  `app_payment_decline_events`; given back if counting fails). The 5th decline within an hour of the order's first, or the
   10th within a day of the account's first (across its orders; from then
   until the day's window ends the account can't start an app checkout at
   all, above, and any still open closes on its next decline), closes the
@@ -3832,9 +3838,12 @@ client in `lib/api/going.ts`).
     stale-while-revalidate=45` (`GOING_SUMMARY_CACHE_CONTROL`, the event
     page's and external-going's window): nothing in it depends on the
     caller. So `count` and `interestedCount` can lag by up to about a
-    minute, including behind the live Who's Going names list and right
-    after the viewer's own tap or opt-in (the web Who's Going card applies
-    its own change locally).
+    minute, including behind the live Who's Going names list. After the
+    viewer's own tap or opt-in the web Who's Going card applies the change
+    locally, and for a minute after it `lib/api/going.ts` reads the count
+    past the shared copy (`?changed=<when>`, which the server ignores), so
+    the next page in the same tab shows it too. A full reload within that
+    minute can still show the old count.
   - `GET`, `PUT` and `DELETE /events/{id}/interested/me` return
     `{interested, open}` (`MyEventInterest`), `private, no-store`.
     `interested` is the caller's tap (always false once `open` is false);
@@ -3856,6 +3865,11 @@ client in `lib/api/going.ts`).
   `interestedCount` as the people who said they're going. Never add them
   (a person can be in both) or show a difference between them. A web UI
   isn't built yet.
+- **Deploy order.** Migration first. Until it's applied (`eventInterestReady`,
+  `lib/server/schema-ready.ts`), interest reads as closed and has no count
+  (`interestedCount` null; `GET` and `DELETE /interested/me`
+  `{interested: false, open: false}`), and `PUT` answers 503
+  `event_interest_unavailable`.
 - **Privacy Policy wording needed before go-live** (owner/legal), as for
   external events: tapping "I'm going" records the member's account against
   the event and shows other people only a total, from three, never their
@@ -8146,6 +8160,14 @@ revocation" below). Other
 devices' sessions stop working on their next API call (`verifyAccessToken`
 asks Supabase Auth, which no longer knows the user).
 
+- **Deploy order.** Both migrations first. Until they're applied
+  (`accountDeletionReady`), every route here answers 503
+  `account_deletion_unavailable`, nothing read or changed, and the delete
+  page shows "Contact support" with the support email instead.
+- **Not knowing.** After no answer or a 5xx the deletion may have gone
+  through, so the delete page asks Supabase Auth whether the account is gone
+  and otherwise says it can't tell. "Nothing was deleted" is said only for a
+  refusal that means it.
 - **What goes.** The sign-in record (Supabase's identities, sessions and
   refresh tokens cascade), the profile, its photos, the username-change
   clock and the profile moderation log; Who's Going opt-ins, conversations
@@ -8198,8 +8220,11 @@ asks Supabase Auth, which no longer knows the user).
   /api/me/account-deletion/cancel` withdraws it (`withdraw_account_deletion`,
   idempotent); a waiting email is dropped with it, and one already being
   sent is skipped by the sender, which checks the request is still open.
-  Support works the queue by hand within `HOST_DELETION_DAYS`
-  (`lib/account-deletion.ts`, 30, the owner's to confirm): it checks the
+  Every page and email promises a reply within `HOST_REPLY_DAYS`
+  (`lib/account-deletion.ts`, 30), never a deletion by then, and says some
+  records of sales must be kept by law: a host with orders can't be deleted
+  as a member is, and how one is closed isn't decided. Support works the
+  queue by hand: it checks the
   account's email wasn't changed just before the request, confirms with
   the person, checks the request is still open before any closing work it
   can't undo, closes the host page, then runs `complete_account_deletion`,

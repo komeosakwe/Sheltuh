@@ -444,7 +444,7 @@ describe.each(["/tickets/accept", "/account/delete"])("AccountShell on %s", (pat
     expect(screen.getByRole("heading", { level: 1, name: "Page" })).toBeInTheDocument();
   });
 
-  it("while the session loads: the sidebar and tabs stay (no flash away and back for a signed-in visitor)", () => {
+  it("while the session loads: no sidebar or tabs yet, so they don't flash for a signed-out visitor", () => {
     pathname = path;
     const { container } = render(
       <FakeAuthProvider value={fakeAuthValue({ status: "loading", email: undefined })}>
@@ -455,8 +455,9 @@ describe.each(["/tickets/accept", "/account/delete"])("AccountShell on %s", (pat
         </NavAccountProvider>
       </FakeAuthProvider>,
     );
-    expect(container.querySelector("[data-account-sidebar]")).not.toBeNull();
-    expect(container.querySelector("[data-account-tabs]")).not.toBeNull();
+    expect(container.querySelector("[data-account-shell]")).not.toBeNull();
+    expect(container.querySelector("[data-account-sidebar]")).toBeNull();
+    expect(container.querySelector("[data-account-tabs]")).toBeNull();
   });
 
   it("signed in: the sidebar and tabs as on any account page", async () => {
@@ -465,6 +466,21 @@ describe.each(["/tickets/accept", "/account/delete"])("AccountShell on %s", (pat
     expect(sidebar).toBeInTheDocument();
     expect(tabs).toBeInTheDocument();
   });
+});
+
+it("any other account page keeps the sidebar and tabs while the session loads", () => {
+  pathname = "/saved";
+  const { container } = render(
+    <FakeAuthProvider value={fakeAuthValue({ status: "loading", email: undefined })}>
+      <NavAccountProvider>
+        <AccountShell>
+          <h1>Page</h1>
+        </AccountShell>
+      </NavAccountProvider>
+    </FakeAuthProvider>,
+  );
+  expect(container.querySelector("[data-account-sidebar]")).not.toBeNull();
+  expect(container.querySelector("[data-account-tabs]")).not.toBeNull();
 });
 
 describe("AccountTabs", () => {

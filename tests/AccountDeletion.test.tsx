@@ -121,7 +121,7 @@ describe("/account/delete signed out (State A) and in the demo", () => {
     expect(listItems("What’s kept, and for how long")).toEqual([...KEPT_AFTER_DELETION]);
     const other = screen.getByRole("heading", { name: "Other situations" }).closest("section");
     if (!other) throw new Error("no Other section");
-    expect(other).toHaveTextContent("Sign in and request deletion here, and we’ll close it within 30 days.");
+    expect(other).toHaveTextContent("Sign in and request deletion here, and we’ll reply within 30 days. Some records of sales must be kept by law.");
     expect(other).toHaveTextContent("organisers will no longer see your name or email on their orders.");
     expect(within(other).getAllByRole("link", { name: "support@sheltuh.com.au" })[0]).toHaveAttribute(
       "href",
@@ -136,7 +136,7 @@ describe("/account/delete signed out (State A) and in the demo", () => {
     expect(screen.getByRole("note")).toHaveTextContent("Accounts aren’t available in this demo.");
     expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Other situations" }).closest("section")).toHaveTextContent(
-      "Run a host page? You can’t delete it yourself, because ticket buyers and payouts come first. Sign in on the live site to request deletion, and we’ll close it within 30 days.",
+      "Run a host page? You can’t delete it yourself, because ticket buyers and payouts come first. Sign in on the live site to request deletion, and we’ll reply within 30 days. Some records of sales must be kept by law.",
     );
     expect(getAccountDeletion).not.toHaveBeenCalled();
   });
@@ -167,6 +167,17 @@ describe("/account/delete signed in: loading (B), error (C), signed out by the s
     expect(await screen.findByRole("button", { name: "Trying again…" })).toHaveAttribute("aria-disabled", "true");
     await act(async () => resolve(DELETE_MODE));
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Delete your account" })).toHaveFocus());
+  });
+
+  it("the server can't delete accounts yet (503 account_deletion_unavailable): Contact support, with no button", async () => {
+    getAccountDeletion.mockRejectedValue(new ApiError(503, "Not here yet.", undefined, { code: "account_deletion_unavailable" }));
+    renderPage();
+    const heading = await screen.findByRole("heading", { name: "Contact support" });
+    expect(heading.closest("section")).toHaveTextContent(
+      "You can’t delete your account here yet. Email support@sheltuh.com.au from mia@example.com to have it deleted.",
+    );
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("a failed Try again is said again: a new alert, not the same one", async () => {
@@ -379,7 +390,14 @@ describe("/account/delete in delete mode (State D)", () => {
       new ApiError(503, "Busy.", undefined, { code: "try_again" }),
       "Your account was busy with something else, so nothing was deleted. Try again in a few seconds.",
     ],
-    [new ApiError(500, "boom"), "Couldn’t delete your account. Nothing was deleted. Try again."],
+    [
+      new ApiError(500, "boom"),
+      "Something went wrong, so we can’t tell whether your account was deleted. Reload this page to check, or email support@sheltuh.com.au.",
+    ],
+    [
+      new ApiError(503, "Not here yet.", undefined, { code: "account_deletion_unavailable" }),
+      "You can’t delete your account here yet, so nothing was deleted. To have it deleted, email support@sheltuh.com.au.",
+    ],
     [new ApiError(400, "Type DELETE to confirm.", { confirm: "Type DELETE to confirm." }, { code: "confirm_required" }), "Couldn’t delete your account. Nothing was deleted. Try again."],
     [
       new ApiError(0, "Couldn't reach the server."),
@@ -402,15 +420,16 @@ describe("/account/delete in delete mode (State D)", () => {
 });
 
 describe("/account/delete in host mode (State F)", () => {
-  it("explains support closes it, without the organiser-application line, with the host's kept line", async () => {
+  it("explains support replies about closing it, promising no deletion date, without the organiser-application line, with the host's kept line", async () => {
     getAccountDeletion.mockResolvedValue({ ...HOST_MODE, upcoming: { bought: 1, received: 0 } });
     renderPage();
     const heading = await screen.findByRole("heading", { name: "Your host page: Northside Noise" });
     expect(heading.closest("section")).toHaveTextContent(
-      "We’ll close Northside Noise and delete your account within 30 days of your request, and email mia@example.com when it’s done.",
+      "We’ll reply to mia@example.com within 30 days of your request about closing Northside Noise and your account. Some records of sales must be kept by law.",
     );
+    expect(document.body).not.toHaveTextContent(/delete your account within|we’ll finish by/i);
     expect(screen.getByText("Bought: 1 event")).toBeInTheDocument();
-    const deleted = listItems("What we’ll delete");
+    const deleted = listItems("What goes when your account is closed");
     expect(deleted).toEqual(DELETED_WITH_ACCOUNT.filter((item) => item !== ORGANISER_APPLICATION_ITEM));
     expect(deleted).not.toContain(ORGANISER_APPLICATION_ITEM);
     expect(listItems("What’s kept, and for how long")).toEqual([...KEPT_AFTER_DELETION, HOST_KEPT_ITEM]);
@@ -424,8 +443,8 @@ describe("/account/delete in host mode (State F)", () => {
     requestAccountDeletion.mockResolvedValueOnce({ requestedAt: "2026-12-08T03:00:00.000Z" });
     fireEvent.click(await screen.findByRole("button", { name: "Request deletion" }));
     const requested = await screen.findByText("Deletion requested on 8 December 2026");
-    expect(screen.getByText(/^We’ll finish by/)).toHaveTextContent(
-      "We’ll finish by 7 January 2027. Until then your account and host page work as normal.",
+    expect(screen.getByText(/^We’ll reply by/)).toHaveTextContent(
+      "We’ll reply by 7 January 2027. Until then your account and host page work as normal.",
     );
     await waitFor(() => expect(requested.closest("[tabindex='-1']")).toHaveFocus());
     expect(status()).toHaveTextContent("Request sent.");
@@ -439,7 +458,7 @@ describe("/account/delete in host mode (State F)", () => {
     expect(status()).toHaveTextContent("Request cancelled.");
   });
 
-  it("already requested: shows when, and when we'll finish by", async () => {
+  it("already requested: shows when, and when we'll reply by", async () => {
     getAccountDeletion.mockResolvedValue({ ...HOST_MODE, host: { name: "Northside Noise", requestedAt: "2026-12-01T00:00:00.000Z" } });
     renderPage();
     expect(await screen.findByText("Deletion requested on 1 December 2026")).toBeInTheDocument();
@@ -640,6 +659,26 @@ describe("/account/delete: a 401 may mean the account is already gone", () => {
     expect(screen.queryByRole("heading", { name: "Sign in again" })).toBeNull();
   });
 
+  it.each([
+    ["a 500", new ApiError(500, "boom")],
+    ["a gateway timeout", new ApiError(504, "timeout")],
+    ["no answer", new ApiError(0, "The server took too long to respond.")],
+    ["an answer that can't be read", new TypeError("bad json")],
+  ])("DELETE answered with %s: deleted if Supabase Auth says the account is gone, else never \"Nothing was deleted\"", async (_what, err) => {
+    const group = await openConfirm();
+    deleteAccount.mockImplementation(sendsToken(() => Promise.reject(err)));
+    const yes = within(group).getByRole("button", { name: "Yes, delete my account" });
+    for (const status of ["exists", "unknown"] as const) {
+      accountStatusForToken.mockResolvedValueOnce(status);
+      fireEvent.click(yes);
+      await waitFor(() => expect(within(group).getByRole("alert")).toHaveTextContent(/we can’t tell whether your account was deleted/));
+      expect(document.body).not.toHaveTextContent(/nothing was deleted/i);
+    }
+    accountStatusForToken.mockResolvedValueOnce("gone");
+    fireEvent.click(yes);
+    expect(await screen.findByRole("heading", { level: 1, name: "Your account is deleted" })).toBeInTheDocument();
+  });
+
   it("GET 401: gone is deleted; unknown is the load error; exists is sign in again", async () => {
     getAccountDeletion.mockImplementation(sendsToken(() => Promise.reject(new ApiError(401, "Sign in required."))));
     accountStatusForToken.mockResolvedValueOnce("gone");
@@ -770,7 +809,7 @@ describe("/account/delete in delete mode with a request still open (support clos
     renderPage();
     const section = (await screen.findByRole("heading", { name: "Your deletion request" })).closest("section") as HTMLElement;
     expect(section).toHaveTextContent("Deletion requested on 1 December 2026");
-    expect(section).toHaveTextContent("We’ll finish by 31 December 2026. Until then your account works as normal.");
+    expect(section).toHaveTextContent("We’ll reply by 31 December 2026. Until then your account works as normal.");
     expect(section).toHaveTextContent("Your host page is already closed, so you can also delete your account yourself");
     expect(within(section).getByRole("button", { name: "Cancel request" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete account" })).toBeInTheDocument();
