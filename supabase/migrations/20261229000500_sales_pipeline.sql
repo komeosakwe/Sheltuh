@@ -8,7 +8,8 @@
 --   * private.sales_moves: every change of column, when and by whom.
 --   * A trigger keeps those true whoever writes: the page, Gmail, or the code
 --     that was live before this.
---   * log_sales_mail and sort_sales_reply know about "ask again" and steps.
+--   * log_sales_mail and sort_sales_reply know about "ask again" and steps, and
+--     put back someone closed whom an automatic reply had opened.
 --
 -- Access model as everywhere: RLS on, no policies, no grants to anon or
 -- authenticated. Additive: the live code names its columns, so it carries on
@@ -52,6 +53,10 @@ alter table private.sales_people
   add column deadline date,
   -- Their account on Sheltüh.
   add column organiser_id uuid references public.organisers (id) on delete set null,
+  -- How they were closed, while a reply Gmail found has them open and nobody
+  -- has moved them or set a reminder since: put back if the reply turns out
+  -- to be automatic.
+  add column reopened_from jsonb check (reopened_from is null or stage = 'talking'),
   add constraint sales_people_step_check check (step = '' or (stage = 'talking' and (track, step) in
     (('host', 'agreed'), ('host', 'listed'), ('venue', 'visit'), ('venue', 'trial'), ('sponsor', 'proposal'), ('funding', 'applied')))),
   -- Someone closed before this has no reason, and none is made up.
@@ -78,8 +83,10 @@ create table private.sales_moves (
   step text not null,
   close_reason text not null,
   close_note text not null,
-  -- Null when Gmail did it.
+  -- Null when Gmail did it, and once the admin's account is gone.
   moved_by uuid references auth.users (id) on delete set null,
+  -- An admin did it, whether or not their account is still there.
+  by_hand boolean not null,
   moved_at timestamptz not null default now()
 );
 create index sales_moves_person_idx on private.sales_moves (person_id, moved_at);
@@ -111,10 +118,15 @@ begin
   if new.close_reason <> 'not_now' then
     new.ask_again_on := null;
   end if;
+  -- Someone's own change wins over how they were closed before a reply.
+  if tg_op = 'UPDATE' and new.reopened_from is not distinct from old.reopened_from
+     and (new.track, new.stage, new.step, new.next_step, new.next_date) is distinct from (old.track, old.stage, old.step, old.next_step, old.next_date) then
+    new.reopened_from := null;
+  end if;
 
   if tg_op = 'UPDATE' and (new.track, new.stage, new.step) is distinct from (old.track, old.stage, old.step) then
-    insert into private.sales_moves (person_id, from_track, from_stage, from_step, track, stage, step, close_reason, close_note, moved_by)
-    values (new.id, old.track, old.stage, old.step, new.track, new.stage, new.step, new.close_reason, new.close_note, new.moved_by);
+    insert into private.sales_moves (person_id, from_track, from_stage, from_step, track, stage, step, close_reason, close_note, moved_by, by_hand)
+    values (new.id, old.track, old.stage, old.step, new.track, new.stage, new.step, new.close_reason, new.close_note, new.moved_by, new.moved_by is not null);
   end if;
   -- Or Gmail's next move would be credited to them.
   new.moved_by := null;
@@ -130,6 +142,8 @@ create trigger sales_people_rules before insert or update on private.sales_peopl
 --   * our email to someone closed as "not now" opens them again on or after
 --     the day they said to ask, and before it leaves them closed, or a
 --     thank-you note would lose the reminder;
+--   * a reply opens someone closed straight away, whether or not Claude is
+--     there to sort it, and how they were closed is kept until it has;
 --   * a move is dated when the email was, not when it was read.
 create or replace function private.log_sales_mail(
   p_person_id uuid, p_kind text, p_mail_key text, p_mailbox_id uuid, p_gmail_id text, p_at timestamptz
@@ -181,6 +195,11 @@ begin
              when v_kind = 'email' and stage = 'todo' then 'contacted'
              when v_kind = 'email' and stage = 'closed' and (p_at at time zone 'Australia/Melbourne')::date >= ask_again_on then 'contacted'
              else stage end,
+           reopened_from = case
+             when v_kind = 'reply' and stage = 'closed' and p_at > v_person.updated_at then
+               jsonb_build_object('since', updated_at, 'at', p_at, 'close_reason', close_reason, 'close_note', close_note,
+                                  'ask_again_on', ask_again_on, 'next_step', next_step, 'next_date', next_date)
+             else reopened_from end,
            -- An email since the date was set is what the date was for; an old one read late isn't.
            next_date = case when p_at > v_person.updated_at then null else next_date end,
            next_step = case when p_at > v_person.updated_at then '' else next_step end,
@@ -194,34 +213,72 @@ begin
 end;
 $$;
 
--- As in 20261229000300, but an out-of-office reply moves back only someone who
--- was just talking, not someone we've since sent a proposal, say.
+-- As in 20261229000300, but an automatic reply:
+--   * moves back only someone who was just talking, not someone we've since
+--     sent a proposal, say, and nobody when an admin logged it as a reply;
+--   * leaves someone it had opened closed exactly as they were, as if it had
+--     never come, unless an admin has moved them or set a reminder since.
 create or replace function private.sort_sales_reply(p_entry_id uuid, p_label text, p_summary text) returns boolean
 language plpgsql
 set search_path = ''
 as $$
 declare
-  v_person_id uuid;
+  v_person private.sales_people;
+  v_was jsonb;
+  v_since timestamptz;
+  v_by_hand boolean;
 begin
   -- The person first, as log_sales_mail locks them.
-  select p.id into v_person_id from private.sales_people p
+  select p.* into v_person from private.sales_people p
     join private.sales_log l on l.person_id = p.id
    where l.id = p_entry_id for update of p;
   update private.sales_log
      set unsorted = false,
          kind = case when p_label = 'automatic' then 'note' else kind end,
          note = case when note <> '' then note else left(p_summary, 300) end
-   where id = p_entry_id and unsorted;
+   where id = p_entry_id and unsorted
+  returning created_by is not null into v_by_hand;
   if not found then
     return false;
   end if;
-  if p_label = 'automatic' then
+  v_was := v_person.reopened_from;
+  v_since := (v_was ->> 'since')::timestamptz;
+
+  if p_label <> 'automatic' then
+    -- They did write back.
+    update private.sales_people
+       set reopened_from = null,
+           do_not_contact = do_not_contact or p_label = 'stop',
+           updated_at = case when p_label = 'stop' then now() else updated_at end
+     where id = v_person.id and (p_label = 'stop' or v_was is not null);
+  elsif v_by_hand then
+    null;
+  elsif v_was is null then
     update private.sales_people p set stage = 'contacted', updated_at = now()
-     where p.id = v_person_id and p.stage = 'talking' and p.step = ''
+     where p.id = v_person.id and p.stage = 'talking' and p.step = ''
        and not exists (select 1 from private.sales_log l
                         where l.person_id = p.id and not l.removed and l.kind in ('reply', 'meeting'));
-  elsif p_label = 'stop' then
-    update private.sales_people set do_not_contact = true, updated_at = now() where id = v_person_id;
+  elsif exists (select 1 from private.sales_log l
+                 where l.person_id = v_person.id and not l.removed and l.kind in ('reply', 'meeting') and l.created_at > v_since) then
+    -- Another reply hasn't been sorted yet, or is a real one.
+    null;
+  elsif exists (select 1 from private.sales_log l
+                 where l.person_id = v_person.id and not l.removed and l.kind in ('email', 'call', 'message') and l.created_at > v_since
+                   and (l.created_at at time zone 'Australia/Melbourne')::date >= (v_was ->> 'ask_again_on')::date) then
+    -- We've since been in touch on or after the day they said, which would have opened them.
+    update private.sales_people set stage = 'contacted', updated_at = now() where id = v_person.id;
+  else
+    update private.sales_people
+       set stage = 'closed', close_reason = v_was ->> 'close_reason', close_note = v_was ->> 'close_note',
+           ask_again_on = (v_was ->> 'ask_again_on')::date,
+           next_step = v_was ->> 'next_step', next_date = (v_was ->> 'next_date')::date,
+           -- Or a real reply from before this one, read later, wouldn't open them.
+           updated_at = case when updated_at = (v_was ->> 'at')::timestamptz then v_since else updated_at end
+     where id = v_person.id;
+    -- They never moved: neither opening them nor this is in their history.
+    delete from private.sales_moves
+     where person_id = v_person.id and not by_hand
+       and ((from_stage = 'closed' and stage = 'talking' and moved_at > v_since) or (stage = 'closed' and moved_at = now()));
   end if;
   return true;
 end;

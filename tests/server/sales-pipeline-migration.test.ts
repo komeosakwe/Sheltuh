@@ -16,6 +16,7 @@ const MIGRATION = "20261229000500_sales_pipeline.sql";
 const NEW_COLUMNS = {
   step: "", close_reason: "", close_note: "", ask_again_on: null, phone: "", moved_by: null, source: "", event_type: null, event_month: "",
   expected_tickets: null, ticket_price_cents: null, value_cents: null, deadline: null, organiser_id: null,
+  reopened_from: null,
 };
 
 let db: Db;

@@ -6325,7 +6325,11 @@ filters) and Numbers. Every admin sees the same people.
   hide a reply that hasn't been read yet.
 - **Someone closed** opens again when they reply or we meet, logged by hand or
   read from Gmail. Our own email, call or message opens only someone who said
-  "not now", from the day they said.
+  "not now", from the day they said. Gmail's reply opens them at once, even with
+  Claude off or down. If Claude then says it was automatic, `sort_sales_reply`
+  closes them exactly as they were (`sales_people.reopened_from`), as if it had
+  never come, unless an admin has moved them or set a reminder since. A reply
+  Claude never sorts, like an organiser's, leaves them open.
 - **Without that migration** the page and its API answer 503. Emails with people
   in the tracker are still logged. Run the SQL before deploying the code.
 - **Personal details:** names and work contact details of people we approach.
