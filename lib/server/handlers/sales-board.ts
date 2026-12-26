@@ -73,8 +73,9 @@ interface CardRow {
   next_event_on: string | null;
 }
 
-/** Whether a move's column counts as reached. Gmail's move to Talking is undone by removing its reply, or finding it was automatic. */
-const counts = (stage: string, step: string) => `(${stage} <> 'closed' and (${stage} <> 'talking' or ${step} <> '' or v.moved_by is not null or a.talked))`;
+/** Whether a move's column counts as reached. One Gmail made only does while what it read is still in the log. */
+const counts = (stage: string, step: string) => `(${stage} <> 'closed' and (v.by_hand or ${step} <> '' or case ${stage}
+  when 'talking' then a.talked when 'contacted' then a.tries > 0 else true end))`;
 
 const cardSql = (where: string) => `
   with p as (select ${PERSON_COLUMNS} from private.sales_people ${where})
@@ -94,7 +95,7 @@ const cardSql = (where: string) => `
     ) l on true
     cross join lateral (
       select max(v.moved_at) filter (where v.track = p.track and v.stage = p.stage and v.step = p.step) as stage_at,
-             min(v.moved_at) filter (where v.from_stage in ('todo', 'closed') and v.stage in ('contacted', 'talking', 'won')
+             min(v.moved_at) filter (where v.by_hand and v.from_stage in ('todo', 'closed') and v.stage in ('contacted', 'talking', 'won')
                                        and (v.back_at is null or v.moved_at > v.back_at)) as started_at,
              array_agg(distinct coalesce(nullif(v.step, ''), v.stage)) filter (where v.track = p.track and ${counts("v.stage", "v.step")})
                -- Where they already were when moves began to be recorded.
@@ -117,7 +118,7 @@ function toCard(row: SalesPerson & CardRow): SalesCard {
     tries, emails, first_try, last_try, first_contact, replied, talked, latest_kind, latest_note, latest_at, stage_at, started_at, been,
     account_name, account_approved, live_events, tickets_sold, next_event_on, ...person
   } = row;
-  // Moved past To contact with nothing logged by that day: whoever moved them had been in touch.
+  // Moved past To contact by hand with nothing logged by that day: whoever moved them had been in touch.
   const moved = started_at && person.stage !== "todo" && !(first_contact && salesDay(first_contact) <= salesDay(started_at)) ? [started_at] : [];
   const contacted = [...moved, ...(first_try && last_try ? [first_try, last_try] : [])].map((at) => new Date(at).getTime());
   const reached = [

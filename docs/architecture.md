@@ -6309,8 +6309,10 @@ filters) and Numbers. Every admin sees the same people.
   unowned one to whoever first contacts them, and records each change of track,
   stage or step in `private.sales_moves`. Who did it travels in
   `sales_people.moved_by`, which is always emptied again: a query is one
-  statement (`lib/server/db.ts`), so nothing else could carry it. Null in
-  `sales_moves` means Gmail did it.
+  statement (`lib/server/db.ts`), so nothing else could carry it.
+  `sales_moves.by_hand` says whether an admin did it, also once their account
+  is gone. A move Gmail made isn't contact by itself: only what it logged is,
+  so removing that entry takes the contact back.
 - **Its API** (`/api/admin/sales`, admins only, `private, no-store`):
   `GET board` is everyone as a card, with what's been done summed up
   (`SalesActivity`) but no history; `GET people/{id}` adds their log and moves;
