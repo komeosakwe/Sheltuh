@@ -6313,7 +6313,7 @@ Every admin sees the same tracker.
   private.sales_address_hash('<their address>')`. Until that migration is
   applied the tracker works as before with the Gmail link off
   (`salesPrivacyMissing`), but someone marked do not contact can't be deleted
-  or have their address changed (503), as nothing would remember them.
+  or have their address changed (409), as nothing would remember them.
 
 ### Sales tracker: Gmail
 

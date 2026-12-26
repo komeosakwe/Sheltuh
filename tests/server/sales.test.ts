@@ -173,6 +173,12 @@ describe("someone who asked us to stop, whose address is changed", () => {
     },
   );
 
+  it("is remembered by the old one when both are saved at once", async () => {
+    const person = await addOne();
+    expect((await update(person.id, { doNotContact: true, email: "new@night.test" })).status).toBe(200);
+    expect((await add([{ track: "host", email: "hi@night.test" }])).body.error).toBe(STOPPED);
+  });
+
   it("nothing is remembered when the change is refused, or they never asked", async () => {
     const [stopped, other] = [await addOne(), await addOne({ org: "Other", email: "other@night.test" })];
     await update(stopped.id, { doNotContact: true });

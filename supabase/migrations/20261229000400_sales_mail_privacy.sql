@@ -81,7 +81,8 @@ end;
 $$;
 
 -- Someone who asked us to stop gets another address, or none: the old one is
--- still one that asked. Also when the same change says they may be contacted.
+-- still one that asked. Also when the same change marks them, or says they may
+-- be contacted.
 create function private.sales_people_address_changed() returns trigger
 language plpgsql
 set search_path = ''
@@ -92,7 +93,7 @@ begin
 end;
 $$;
 create trigger sales_people_address_changed after update of email on private.sales_people
-  for each row when (old.do_not_contact and old.email <> '' and private.email_key(old.email) is distinct from private.email_key(new.email))
+  for each row when ((old.do_not_contact or new.do_not_contact) and old.email <> '' and private.email_key(old.email) is distinct from private.email_key(new.email))
   execute function private.sales_people_address_changed();
 
 revoke all on function private.sales_address_hash(text), private.keep_sales_address(text, boolean),

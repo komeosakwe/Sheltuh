@@ -188,15 +188,15 @@ export const adminAddSalesPeople: Handler = async (req, _params, { db, verifyAcc
  * PATCH /api/admin/sales/people/[personId] — changes only the fields sent.
  * 404; 409 when another person has the email, or when it's one that asked us
  * to stop and they'd no longer be marked so. The old email of someone marked
- * do not contact is remembered as stopped, by the database (a trigger, in the
- * same transaction); before that migration it can't be changed: 503.
+ * do not contact, before or by this change, is remembered as stopped, by the database (a trigger, in the
+ * same transaction); before that migration it can't be changed: 409.
  */
 export const adminUpdateSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
   const person = parsePerson(await readJson(req));
   const before = await readPerson(db, personId);
   const email = person.email ?? before.email;
-  if (before.doNotContact && before.email && email !== before.email && !(await stoppedAreRemembered(db))) throw new HttpError(503, CANT_REMEMBER);
+  if ((before.doNotContact || person.doNotContact) && before.email && email !== before.email && !(await stoppedAreRemembered(db))) throw new HttpError(409, CANT_REMEMBER);
   const mayContact = !(person.doNotContact ?? before.doNotContact);
   if (mayContact && (email !== before.email || before.doNotContact) && (await stoppedAmong(db, [email])).size > 0) {
     throw new HttpError(409, ASKED_TO_STOP, { email: ASKED_TO_STOP });
@@ -222,7 +222,7 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = async (req,
  * about them (private.delete_sales_person). Already gone is fine. Only a hash
  * of their address stays: enough not to offer them again, or let them be added
  * again if they asked us to stop. Before the migration nothing can be kept, so
- * someone who asked us to stop isn't deleted: 503.
+ * someone who asked us to stop isn't deleted: 409.
  */
 export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
@@ -238,7 +238,7 @@ export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req,
       [personId],
     );
     const [kept] = await db.query(`select 1 from private.sales_people where id = $1`, [personId]);
-    if (kept) throw new HttpError(503, CANT_REMEMBER);
+    if (kept) throw new HttpError(409, CANT_REMEMBER);
   }
   return noContentPrivate();
 };
