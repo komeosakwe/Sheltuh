@@ -392,7 +392,9 @@ for (const vp of [
     await page.goto("/account/delete");
     await expect(page.getByRole("heading", { level: 1, name: "Delete your Sheltüh account" })).toBeVisible();
     await expect(page.getByText("Accounts aren’t available in this demo.")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "What’s deleted straight away" })).toBeVisible();
+    // Deleting it yourself is off in this build, as by default (ACCOUNT_DELETION): support does it. e2e/account-delete.spec.ts has it on.
+    await expect(page.getByText(/^Email support@sheltuh\.com\.au from the address on your account/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "What’s deleted", exact: true })).toBeVisible();
     await expect(page.getByRole("main").getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
     await expect(page.locator("[data-account-sidebar]")).toHaveCount(0);
     await noSidewaysScroll(page);

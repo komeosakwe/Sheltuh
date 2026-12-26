@@ -103,6 +103,8 @@ export default defineConfig({
         NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_e2e_placeholder",
         // As the Vercel previews: no Apple / Google sign-in (e2e/demo.spec.ts checks there are no buttons).
         NEXT_PUBLIC_AUTH_PROVIDERS: "",
+        // Off, as by default: the demo's delete page sends people to support (e2e/demo.spec.ts).
+        ACCOUNT_DELETION: "",
       },
       url: `http://127.0.0.1:${DEMO_PORT}`,
       reuseExistingServer: !process.env.CI,
