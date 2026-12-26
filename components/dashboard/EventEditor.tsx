@@ -2825,8 +2825,8 @@ export default function EventEditor(props: Props) {
   function fieldError(name: string) {
     if (!errors[name]) return null;
     return (
-      // The frames' error: the field's stroke turns Signal Orange (FORM_INPUT) and this says what to do, in Body/S.
-      <p id={errorId(name)} className="text-sm leading-[1.3] tracking-[-0.0075em] text-foreground">
+      // The frames' error: the field's stroke turns Signal Orange (FORM_INPUT) and this says what to do, in Body/S, after the alert glyph (error-icon: never colour alone, brand-supplement.md §2.2).
+      <p id={errorId(name)} className="text-sm leading-[1.3] tracking-[-0.0075em] text-foreground error-icon">
         {errors[name]}
       </p>
     );
@@ -3194,7 +3194,7 @@ export default function EventEditor(props: Props) {
       )}
       {!reauthInPublishPanel && reauthNotice}
       {submitError && !sessionExpired && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-danger error-icon">
           {submitError}
         </p>
       )}
@@ -3668,7 +3668,7 @@ export default function EventEditor(props: Props) {
                     className={FORM_INPUT}
                   />
                   {errors.externalTicketUrl && (
-                    <p id="externalTicketUrl-error" className="text-sm text-danger">
+                    <p id="externalTicketUrl-error" className="text-sm text-danger error-icon">
                       {errors.externalTicketUrl}
                     </p>
                   )}
@@ -3743,7 +3743,7 @@ export default function EventEditor(props: Props) {
         >
           {payoutsNeeded && <PayoutsNeededNotice />}
           {errors.ticketTypes && (
-            <p id="ticketTypes-error" className="text-sm text-danger">
+            <p id="ticketTypes-error" className="text-sm text-danger error-icon">
               {errors.ticketTypes}
             </p>
           )}
@@ -3999,7 +3999,7 @@ export default function EventEditor(props: Props) {
                 className={FORM_INPUT}
               />
               {errors.reason ? (
-                <p id="admin-reason-error" className="text-sm text-danger">
+                <p id="admin-reason-error" className="text-sm text-danger error-icon">
                   {errors.reason}
                 </p>
               ) : (

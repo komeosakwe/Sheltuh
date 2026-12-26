@@ -13,12 +13,12 @@ export const PRICING_HREF = "/pricing";
  * Pro's monthly price, in integer cents: the one place to change it. The Stripe price Pro is sold at has to be the same
  * (checked before every checkout, lib/server/pro-billing.ts), so nobody is charged anything but what's shown.
  */
-export const PRO_PRICE_CENTS = 1900;
+export const PRO_PRICE_CENTS = 3500;
 
 /** How long a host keeps Pro after a payment fails, in days. */
 export const PRO_GRACE_DAYS = 14;
 
-/** "A$19 a month". */
+/** "A$35 a month". */
 export function monthlyPrice(cents: number): string {
   return `${formatAud(cents)} a month`;
 }

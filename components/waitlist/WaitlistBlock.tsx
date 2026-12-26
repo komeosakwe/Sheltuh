@@ -311,7 +311,7 @@ export default function WaitlistBlock({
             : "We’ll email a confirm link."}
         </p>
         {emailError && (
-          <p id="waitlist-email-error" className="text-sm text-danger">
+          <p id="waitlist-email-error" className="text-sm text-danger error-icon">
             {emailError}
           </p>
         )}

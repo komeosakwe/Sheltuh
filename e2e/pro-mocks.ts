@@ -221,7 +221,7 @@ export function comparison(ids: string[]) {
   };
 }
 
-const PRICE = 1900;
+const PRICE = 3500;
 const billing = (available: boolean, canManage: boolean) => ({ available, canManage, priceCents: PRICE });
 export const PLANS = {
   free: { plan: "free", access: null, subscription: null, billing: billing(false, false) },
@@ -269,6 +269,7 @@ export async function signedInHost(page: Page, answers: Answers = {}, { status =
     ownerUserId: "u1",
     organiserId: "org-1",
     displayName: "Night Market",
+    logoUrl: "/api/organisers/org-1/logo?v=1",
     contactEmail: "hello@nightmarket.example",
     description: "Stalls and bands.",
     categories: ["live-music"],
@@ -316,6 +317,7 @@ export const adminRecord = (overrides: Record<string, unknown> = {}) => ({
   description: "Stalls and bands.",
   categories: ["live-music"],
   status: "approved",
+  logoUrl: "/api/organisers/org-1/logo?v=1",
   createdAt: iso(NOW - 400 * DAY),
   updatedAt: iso(NOW - 20 * DAY),
   recentEdits: [],

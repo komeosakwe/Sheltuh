@@ -44,6 +44,7 @@ describe("AdminSubNav", () => {
       ["Payouts", "/admin/payouts"],
       ["Trending", "/admin/trending"],
       ["Invites", "/admin/invites"],
+      ["Sales", "/admin/sales"],
     ]);
     expect(within(nav).getByRole("link", { name: "Reports, 3 open" })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Events, 2 waiting" })).toBeInTheDocument();
@@ -93,6 +94,7 @@ describe("AdminSubNav", () => {
       "/admin/payouts": await import("@/app/admin/payouts/page"),
       "/admin/trending": await import("@/app/admin/trending/page"),
       "/admin/invites": await import("@/app/admin/invites/page"),
+      "/admin/sales": await import("@/app/admin/sales/page"),
     };
     for (const link of ADMIN_SUB_NAV.filter((l) => l.href !== "/admin")) {
       expect(pages[link.href]?.metadata.title).toBe(`${link.label} — Sheltüh admin`);

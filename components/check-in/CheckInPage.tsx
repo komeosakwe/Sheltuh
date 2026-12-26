@@ -75,7 +75,7 @@ function Gate({ eventId, doorRef }: { eventId: string; doorRef: RefObject<HTMLDi
     return (
       <Shell>
         <h1 className="display-md mb-6">Door check-in</h1>
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-danger error-icon">
           {error}
         </p>
       </Shell>

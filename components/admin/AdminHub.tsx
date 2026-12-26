@@ -216,6 +216,12 @@ function manageCards(summary: AdminSummary | null): ManageCard[] {
       description: "A tracked link or QR code for a post, bio or poster.",
     },
     {
+      href: "/admin/sales",
+      title: "Sales",
+      status: null,
+      description: "Who to contact next: hosts, sponsors and funding.",
+    },
+    {
       href: DOOR_EVENTS_HREF,
       title: "Door check-in",
       status: door

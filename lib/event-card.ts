@@ -62,13 +62,24 @@ export function cardGoing(event: SheltuhEvent, mode: "demo" | "live", signal?: T
 }
 
 /**
- * Whether a card has its going row: with a count (cardGoing), or "Who’s going?" while people could still be
- * going. Never once it's over, for an event ticketed elsewhere (no Who's Going), or when the host has
- * switched Who's Going off (`whosGoingShown: false`).
+ * The count in a card's going row: cardGoing's, or, for an event ticketed elsewhere, how many tapped "I'm
+ * going" on its page (the feed's `goingCount`; the demo's sample). Same threshold, and still a count only.
+ */
+export function cardRowGoing(event: SheltuhEvent, mode: "demo" | "live", signal?: TrendingSignal): CardGoing | null {
+  if (event.ticketingMode !== "external") return cardGoing(event, mode, signal);
+  if (event.whosGoingShown === false) return null;
+  const count = mode === "demo" ? demoGoing(event.id).count : (event.goingCount ?? 0);
+  return count >= GOING_COUNT_MIN ? { count, sample: mode === "demo" } : null;
+}
+
+/**
+ * Whether a card has its going row: with a count (cardRowGoing), or "Who’s going?" while people could still be
+ * going. Every upcoming event has it, those ticketed elsewhere too (owner, 25 Dec 2026). Never once it's
+ * over, or when the host has switched Who's Going off (`whosGoingShown: false`).
  */
 export function cardHasGoingRow(event: SheltuhEvent, state: CardState, going: CardGoing | null): boolean {
   if (event.whosGoingShown === false) return false;
-  return going !== null || (state !== "ended" && state !== "external");
+  return going !== null || state !== "ended";
 }
 
 /** The This weekend card's going strip and the event page's Who's going? card show at most this many faces. */
@@ -81,7 +92,8 @@ export const CARD_FACES_MAX = 3;
  * (`going`, from cardGoing): never on their own.
  */
 export function cardGoingFaces(event: SheltuhEvent, going: CardGoing | null): string[] {
-  if (!going?.sample) return [];
+  // An event ticketed elsewhere has a count only, never who.
+  if (!going?.sample || event.ticketingMode === "external") return [];
   return getSampleGoing(event.id)
     .attendees.slice(0, CARD_FACES_MAX)
     .map((attendee) => attendee.displayName);

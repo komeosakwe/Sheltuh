@@ -786,21 +786,21 @@ describe("Pro's payments and ticket orders", () => {
     const session = { id: "cs_pro_1", object: "checkout.session", mode: "subscription", customer, payment_status: "paid", client_reference_id: orderId };
     for (const type of ["checkout.session.completed", "checkout.session.expired"]) expect((await webhook(type, session)).status).toBe(200);
     expect((await webhook("payment_intent.succeeded", { id: "pi_plan", object: "payment_intent", customer, metadata: {} })).status).toBe(200);
-    const charge = { id: "ch_plan", object: "charge", payment_intent: "pi_plan", customer, amount: 1900, amount_refunded: 1900, refunded: true, metadata: {} };
+    const charge = { id: "ch_plan", object: "charge", payment_intent: "pi_plan", customer, amount: 3500, amount_refunded: 3500, refunded: true, metadata: {} };
     expect((await webhook("charge.refunded", charge)).status).toBe(200);
-    expect((await webhook("refund.failed", { id: "re_plan", object: "refund", payment_intent: "pi_plan", status: "failed", amount: 1900 })).status).toBe(200);
+    expect((await webhook("refund.failed", { id: "re_plan", object: "refund", payment_intent: "pi_plan", status: "failed", amount: 3500 })).status).toBe(200);
     expect(await orders()).toEqual(before);
     expect(await exceptions()).toEqual([]);
     expect(api.stripe.refunds.create).not.toHaveBeenCalled();
   });
 
   const dispute = (type: string, status: string) =>
-    webhook(type, { id: "du_plan", object: "dispute", amount: 1900, currency: "aud", payment_intent: "pi_plan", reason: "fraudulent", status });
+    webhook(type, { id: "du_plan", object: "dispute", amount: 3500, currency: "aud", payment_intent: "pi_plan", reason: "fraudulent", status });
   const subjects = () => api.sendEmail.mock.calls.map(([m]) => m.subject);
 
   it("a disputed one is reported as a host's, not as an order that can't be found", async () => {
     const customer = await customerOf();
-    api.stripe.payments.intents.set("pi_plan", { ...api.stripe.payments.set("pi_plan", { amount: 1900 }), customer });
+    api.stripe.payments.intents.set("pi_plan", { ...api.stripe.payments.set("pi_plan", { amount: 3500 }), customer });
     expect((await dispute("charge.dispute.created", "needs_response")).status).toBe(200);
     expect(subjects()).toEqual([expect.stringContaining("Pro payment was disputed")]);
     const { text } = api.sendEmail.mock.calls[0][0];

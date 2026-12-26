@@ -47,9 +47,9 @@ describe("Brand headline: a display headline, read plainly", () => {
   });
 
   it("shows a line with the brand's Ü but reads the plain sentence", () => {
-    render(<PageHeader brand title={<BrandU spoken="Sheltüh near you.">SHELTÜH NEAR YOÜ.</BrandU>} />);
+    render(<PageHeader brand title={<BrandU spoken="Sheltuh near you.">SHELTÜH NEAR YOÜ.</BrandU>} />);
     const h1 = screen.getByRole("heading", { level: 1 });
-    expect(h1).toHaveAccessibleName("Sheltüh near you.");
+    expect(h1).toHaveAccessibleName("Sheltuh near you.");
     expect(h1.querySelector('[aria-hidden="true"]')).toHaveTextContent("SHELTÜH NEAR YOÜ.");
   });
 

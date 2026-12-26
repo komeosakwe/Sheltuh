@@ -242,7 +242,7 @@ describe("Nav — phone menu", () => {
     menu.hidePopover = hidePopover;
     const scrollTo = vi.fn();
     window.scrollTo = scrollTo as unknown as typeof window.scrollTo;
-    for (const logo of screen.getAllByRole("link", { name: "Sheltüh home", hidden: true })) {
+    for (const logo of screen.getAllByRole("link", { name: "Sheltuh home", hidden: true })) {
       hidePopover.mockClear();
       scrollTo.mockClear();
       fireEvent.click(logo);
@@ -320,7 +320,7 @@ describe("Nav — desktop row", () => {
     renderNav(fakeAuthValue({ status: "signed-out" }));
     const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
     for (const [name] of PLACES) {
-      expect(within(desktopNav).getByRole("link", { name })).toHaveClass("umlaut", "umlaut-nav", "label-header", "min-h-10");
+      expect(within(desktopNav).getByRole("link", { name })).toHaveClass("umlaut", "umlaut-nav", "label-header", "min-h-11", "lg-fine:min-h-10");
       expect(within(desktopNav).getByRole("link", { name })).not.toHaveClass("label-nav");
     }
     expect(within(desktopNav).getByRole("link", { name: "Discover" })).toHaveAttribute("aria-current", "page");
@@ -393,8 +393,9 @@ describe("Nav — the header search", () => {
       expect(search.parentElement).toHaveAttribute("data-header-search-slot");
       expect(search.parentElement).toHaveClass("flex-1", "justify-end");
       expect(search.parentElement?.className).not.toMatch(/\bhidden\b/);
-      // One icon: below lg it opens the sheet; from lg (a 40px button) it grows into the bar, which the sheet is there.
-      expect(within(search).getByRole("button", { name: "Search events" })).toHaveClass("lg:size-10");
+      // One icon: below lg it opens the sheet; from lg (a 44px button, 40px with a fine pointer: brand-supplement.md §1.4)
+      // it grows into the bar, which the sheet is there.
+      expect(within(search).getByRole("button", { name: "Search events" })).toHaveClass("lg:size-11", "lg-fine:size-10");
       expect(search.querySelector("[data-search-sheet]")).toHaveClass("lg:contents");
       // One search per page.
       expect(within(headerRow(container)).getAllByRole("search")).toHaveLength(1);
@@ -415,7 +416,7 @@ describe("Nav — the header search", () => {
 });
 
 describe("Nav — header", () => {
-  it("is black at every width in both themes (an ink section, as the footer), one 64px row, with its 1px rule drawn inside it: #a3a3a3 from lg (white in the admin), Dark-only below lg, never on the home", () => {
+  it("is black at every width in both themes (an ink section, as the footer), one 64px row, with its 1px rule drawn inside it: #a3a09a from lg (white in the admin), Dark-only below lg, never on the home", () => {
     pathname = "/events";
     const { container, menu } = renderNav(fakeAuthValue({ status: "signed-out" }));
     const header = container.querySelector("header");
@@ -428,7 +429,7 @@ describe("Nav — header", () => {
     const [primary] = screen.getAllByRole("navigation", { name: "Primary" });
     expect(primary.closest("[data-surface]")).toBe(header);
     // The rule is an ::after inside the header, so it never adds to --header-h. From lg, the 1201 "Site header"'s
-    // foot rule in text/secondary (ink's --muted, #a3a3a3) in both themes; below lg ("Header / Mobile" draws none)
+    // foot rule in text/secondary (ink's --muted, #a3a09a) in both themes; below lg ("Header / Mobile" draws none)
     // Dark only (black bar on the black page), in ink's --surface-border (#333).
     expect(header).toHaveClass("after:absolute", "after:bottom-0", "after:h-px", "after:hidden", "after:bg-surface-border", "dark:after:block", "lg:after:block", "lg:after:bg-muted");
     expect(header).not.toHaveClass("lg:after:bg-foreground");
@@ -466,13 +467,14 @@ describe("Nav — header", () => {
     pathname = "/events";
     const { container } = renderNav(fakeAuthValue({ status: "signed-out" }));
     const bar = headerRow(container);
-    const logo = within(bar).getByRole("link", { name: "Sheltüh home" });
+    const logo = within(bar).getByRole("link", { name: "Sheltuh home" });
     expect(logo).toHaveClass("h-12");
     expect(logo.querySelector("svg")).toHaveClass("h-4.75", "text-signal");
     // Below 1024px the row shows the logo, the search icon and Menu (the places and account area are lg:flex).
     const search = within(bar).getByRole("button", { name: "Search events" });
     const menu = screen.getByRole("button", { name: "Menu" });
-    for (const control of [search, menu]) expect(control).toHaveClass("h-12", "w-10");
+    // 44px wide at least (brand-supplement.md §1.4).
+    for (const control of [search, menu]) expect(control).toHaveClass("h-12", "w-11");
     // The bare icon (the frames' "Icon/Search"), kept from lg, where it grows into the header's search bar.
     expect(search.closest("[role='search']")?.parentElement).toHaveAttribute("data-header-search-slot");
     expect(menu).toHaveClass("lg:hidden");

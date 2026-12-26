@@ -35,7 +35,7 @@ export interface PlanView {
 /** What a host's plan is, in words: where they stand, until when, and whether they'll be charged. */
 export function describePlan(plan: HostPlan, status: OrganiserStatus | null, now: number = Date.now()): PlanView {
   const { access, subscription } = plan;
-  /** "A$19 a month", as /pricing words it. */
+  /** "A$35 a month", as /pricing words it. */
   const price = monthlyPrice(plan.billing.priceCents);
   const view = standing();
   // Approval has gone (suspended, or applying again), so the reports are off; a subscription isn't, until it's cancelled.

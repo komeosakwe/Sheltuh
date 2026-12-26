@@ -829,7 +829,7 @@ function ChangeEmailForm({
           className={adminInputClass}
         />
         {emailError && (
-          <p id={`${emailId}-error`} role="alert" className="text-sm text-danger">
+          <p id={`${emailId}-error`} role="alert" className="text-sm text-danger error-icon">
             {emailError}
           </p>
         )}
@@ -859,7 +859,7 @@ function ChangeEmailForm({
           What the buyer confirmed. Leave email addresses out.
         </p>
         {reasonError && (
-          <p id={`${reasonId}-error`} role="alert" className="text-sm text-danger">
+          <p id={`${reasonId}-error`} role="alert" className="text-sm text-danger error-icon">
             {reasonError}
           </p>
         )}

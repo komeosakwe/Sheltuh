@@ -291,8 +291,8 @@ describe("SaveButton — focus on a photo (overlay)", () => {
     const button = await readyHeart();
     const mark = button.firstElementChild as HTMLElement;
     expect(button).toHaveClass("group/save", "focus-visible:outline-hidden!");
-    // A 48px target on phones and 40px from 768px (the rules' icon button), around a white 32px mark.
-    expect(button).toHaveClass("size-12", "md:size-10");
+    // A 48px target, and 40px from 1024px with a fine pointer (brand-supplement.md §1.4), around a white 32px mark.
+    expect(button).toHaveClass("size-12", "lg-fine:size-10");
     expect(mark).toHaveClass("bg-paper", "text-ink", "rounded-control");
     expect(mark).toHaveClass(
       "size-8",

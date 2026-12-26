@@ -1206,10 +1206,12 @@ after the fact, and a few kinds go to the review queue first.
   call, so **no migration**: nothing already live is touched. Only a draft
   or rejected event is refused, so a repeat publish of a live event is
   still the idempotent 200 and one waiting for review still gets its 409.
-  Organisers from before the rule keep their dashboard and their live
-  events (live edits, check-in, orders and messages need no picture); the
-  Overview asks them for one (`ProfilePictureBanner`; its get-started
-  profile step doesn't say it again), and in the editor the picture is
+  **Nobody gets round it** (owner, 25 Dec 2026): for an approved organiser
+  without one every dashboard page is the picture field (`PictureRequired`,
+  from `OrganiserShell`) but the door scanner and the Profile page
+  (`pathNeedsPicture`). It's the dashboard's rule, not the API's: their live
+  events, tickets and door carry on. A page already open stays open if the
+  picture is removed meanwhile, so in the editor the picture is
   added in place, never on another page (the editor has no autosave, so
   leaving would lose an unsaved event): Check it has a Profile picture row
   to fix and the picture field (`OrganiserLogoField`) under the list, and
@@ -5187,9 +5189,9 @@ signal. Not for Sheltüh-ticketed events, which keep the real Who's Going.
 - **UI.** `components/ExternalGoing.tsx` sits where Who's Going sits on a
   Sheltüh event (tickets, About, "Who's going", Location, Refunds). Signed
   out, "I'm going" links to sign-in with `next` back to the event. The demo
-  shows a sample count and a disabled button. The web's event cards show no
-  count for an external event (their going signal comes from the trending
-  snapshot, which has none for them; the feed's `goingCount` is for the app).
+  shows a sample count and a disabled button. The web's event cards have the
+  same going row as every other event's (owner, 25 Dec 2026): the feed's
+  `goingCount` from three, else "Who's going?" (`cardRowGoing`), never faces.
 - **Privacy Policy wording needed before go-live** (owner/legal to add; the
   legal pages are not edited here): that tapping "I'm going" on an event
   whose tickets are sold elsewhere records the member's account against
@@ -5915,7 +5917,8 @@ Admins create events themselves, for any organiser
   queue) and the public profile; `organiserLogoThumbUrl` on every event
   (public shapes included) while the organiser is approved. Absent with no
   logo.
-  **Moderation**: admins remove it with a reason
+  **Moderation**: admins add one for an approved organiser that has none
+  (`POST /admin/organisers/{id}/logo`), and remove it with a reason
   (`POST /admin/organisers/{id}/remove-logo`), logged as the Sheltüh team's
   edit; a takedown hides it (the route needs approved). The organiser can
   delete it at any time, also when suspended (`DELETE /organisers/me/logo`,
@@ -6484,6 +6487,30 @@ link to the event's Orders tab. It never names a buyer or an order.
   private.email_outbox where kind = 'host_sale' and status = 'pending';`.
   Sales recorded meanwhile are only emailed if the app is back within 48
   hours of them.
+
+## Sales tracker
+
+`/admin/sales` (`components/admin/sales/`, `lib/sales.ts`): who the team is
+talking to about selling tickets, sponsoring or funding. Three columns, each
+with the day's target, the one person to contact next, and who comes after.
+Every admin sees the same tracker.
+
+- **Tables** (`20261229000200_sales_crm.sql`): `private.sales_people`,
+  `private.sales_log` (what happened, by hand) and `private.sales_targets`.
+  RLS on, no grants; read and written only by `/api/admin/sales*`
+  (`lib/server/handlers/sales.ts`), which `requireAdmin` guards.
+- **What's next** is worked out, not stored (`nextStep`): a reply or a date
+  someone set first, then a follow-up on day 4 and day 11, then stop. A day's
+  target counts people first contacted that day in Melbourne, once each.
+- **It sends no email.** "Open in Gmail" opens Gmail's own window with the
+  text filled in, in whichever account is signed in there; a follow-up or an
+  answer is copied, and Gmail opens on the emails with that person. The admin
+  then says it was sent. It can't see Gmail, so nothing is recorded by itself.
+- **Spam Act:** writing to a host or sponsor needs where their address was
+  found and a line saying how to stop; someone marked do not contact can't be
+  written to, or logged as contacted (409).
+- **Personal details:** names and work contact details of people we approach.
+  Deleting a person deletes their history. Nothing is deleted by itself.
 
 ## Hand-sent admin emails
 
@@ -7901,6 +7928,8 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `POST /admin/organisers/{organiserId}/remove-video` `{reason}` | admin. 200 `AdminOrganiserRecord` (unchanged, nothing logged, without a video); 400; 404 |
 | `PUT /organisers/me/logo` (raw JPEG/PNG/WebP) · `DELETE /organisers/me/logo` | PUT: an approved organiser (403 otherwise, before the body is read); 200 the organiser record (`logoUrl`), `private, no-store`; 400 `fieldErrors.logo` (not a supported image, or over 24 megapixels); 409 no longer approved by the time it's written; 413 over 2 MB; 429 over 20 a day; 503 too many images being decoded on the instance. DELETE: signed in, any status; 200 the record without `logoUrl` (idempotent); 404 no organiser |
 | `GET /organisers/{organiserId}/logo[?size=thumb][&v=…]` | public while the organiser is approved: at the current `v` `public, max-age=3600, s-maxage=3600`, otherwise `private, max-age=3600` (the current logo whatever `v` says); otherwise an admin or the owner with a bearer token (`private, no-store`). WebP 512 px (96 px thumbnail), `x-content-type-options: nosniff`, ETag (304). 404 for anything else: unknown, no logo, not approved without the right token, not a uuid |
+| `POST /admin/organisers/{organiserId}/logo` (raw JPEG/PNG/WebP) | admin. An approved organiser's first logo (a platform-managed one has no owner to add it), logged as the Sheltüh team's edit (`private.admin_add_organiser_logo`). 200 `AdminOrganiserRecord`; 400 `fieldErrors.logo`, 413, 503 as the organiser's own upload; 403; 404; 409 not approved, or `code: "has_logo"` (never replaced: remove it first); 429 over 200 a day |
+| `POST /admin/organisers/{organiserId}/picture-email` | admin. Emails an approved organiser without a logo, at its contact address, to add one (in the hand-sent emails' allowance). 200 `{sent: true}`; 403; 404; 409 has one, not approved, or platform-managed; 429; 503 not sent |
 | `POST /admin/organisers/{organiserId}/remove-logo` `{reason}` | admin. 200 `AdminOrganiserRecord` (unchanged, nothing logged, without a logo); 400 `fieldErrors.reason` (1–500 characters, cleaned like a message); 403; 404 |
 | `PUT /organisers/me/cover` (raw JPEG/PNG/WebP) · `DELETE /organisers/me/cover` | As the logo's: PUT an approved organiser (403 otherwise, before the body is read); 200 the organiser record (`coverUrl`, `coverSmallUrl`), `private, no-store`; 400 `fieldErrors.cover` (not a supported image, over 24 megapixels, or too detailed to fit); 409 no longer approved by the time it's written; 413 over 4 MB; 429 over 20 a day; 503 too many images being decoded. DELETE: signed in, any status; 200 the record without them (idempotent); 404 no organiser |
 | `GET /organisers/{organiserId}/cover[?size=small][&v=…]` | As the logo's: public while approved (current `v`: `public, max-age=3600, s-maxage=3600`; otherwise `private, max-age=3600`), else an admin or the owner with a bearer token (`private, no-store`). WebP 2240 × 640 (1120 × 320 small), `nosniff`, ETag (304). 404 for anything else |

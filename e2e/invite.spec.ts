@@ -113,6 +113,7 @@ async function mockInvite(page: Page, { view = VIEW, viewStatus = 200, viewBody 
           description: "Loud nights.",
           categories: ["live-music"],
           status: "approved",
+          logoUrl: "/api/organisers/org-1/logo?v=1",
           createdAt: new Date(now).toISOString(),
           updatedAt: new Date(now).toISOString(),
         },

@@ -351,7 +351,7 @@ export default function SendEmailForm() {
               className={inputClass}
             />
             {errors.to && (
-              <p id={`${fieldId("to")}-error`} className="text-sm text-danger">
+              <p id={`${fieldId("to")}-error`} className="text-sm text-danger error-icon">
                 {errors.to}
               </p>
             )}
@@ -376,7 +376,7 @@ export default function SendEmailForm() {
                   className={inputClass}
                 />
                 {errors[key] && (
-                  <p id={`${id}-error`} className="text-sm text-danger">
+                  <p id={`${id}-error`} className="text-sm text-danger error-icon">
                     {errors[key]}
                   </p>
                 )}

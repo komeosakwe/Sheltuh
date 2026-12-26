@@ -23,7 +23,7 @@ const push = vi.fn();
 vi.mock("next/navigation", () => ({ usePathname: () => pathname, useRouter: () => ({ push }) }));
 
 type Organiser = Pick<OrganiserRecord, "organiserId" | "status" | "displayName" | "logoUrl">;
-const APPROVED: Organiser = { organiserId: "org-1", status: "approved", displayName: "Here & Now Collective" };
+const APPROVED: Organiser = { organiserId: "org-1", status: "approved", displayName: "Here & Now Collective", logoUrl: "/logo?v=1" };
 let organiser: Organiser | null = APPROVED;
 let organiserLoading = false;
 vi.mock("@/lib/auth/useOrganiser", () => ({
@@ -191,6 +191,7 @@ describe("OrganiserShell — an approved organiser", () => {
   });
 
   it("the sidebar: an ink card with their initials tile, name and 'Organiser', «, the places, and an orange Log out", () => {
+    organiser = { ...APPROVED, logoUrl: undefined };
     renderShell();
     const aside = sidebar();
     expect(aside.querySelector("[data-dash-side-card]")).toHaveAttribute("data-surface", "ink");
@@ -420,6 +421,64 @@ describe("OrganiserShell — an approved organiser", () => {
       </FakeAuthProvider>,
     );
     expect(document.querySelector("[data-organiser-main]")).toContainElement(screen.getByRole("heading", { name: "Payouts" }));
+  });
+});
+
+describe("OrganiserShell — an approved organiser without a profile picture", () => {
+  const NO_PICTURE: Organiser = { ...APPROVED, logoUrl: undefined };
+  const wall = () => screen.queryByRole("heading", { level: 1, name: "Add your profile picture" });
+  const tree = () => (
+    <FakeAuthProvider value={fakeAuthValue()}>
+      <OrganiserShell>
+        <h1>Your events</h1>
+      </OrganiserShell>
+    </FakeAuthProvider>
+  );
+
+  it.each(["/dashboard", "/dashboard/new", "/dashboard/events", "/dashboard/evt-1", "/dashboard/evt-1/seat-map", "/dashboard/payouts", "/dashboard/settings"])(
+    "%s is the picture field, not the page",
+    (path) => {
+      organiser = NO_PICTURE;
+      renderShell(path);
+      expect(wall()).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Profile picture or logo/, { selector: "input" })).toBeRequired();
+      expect(screen.queryByRole("heading", { name: "Your events" })).toBeNull();
+      expect(screen.queryByRole("link", { name: /later|skip/i })).toBeNull();
+    },
+  );
+
+  it.each(["/dashboard/evt-1/check-in", "/dashboard/profile"])("%s opens without one", (path) => {
+    organiser = NO_PICTURE;
+    renderShell(path);
+    expect(wall()).toBeNull();
+    expect(screen.getByRole("heading", { name: "Your events" })).toBeInTheDocument();
+  });
+
+  it("opens the page once there's a picture", () => {
+    organiser = NO_PICTURE;
+    const { rerender } = render(tree());
+    expect(wall()).toBeInTheDocument();
+    organiser = APPROVED;
+    rerender(tree());
+    expect(wall()).toBeNull();
+    expect(screen.getByRole("heading", { name: "Your events" })).toBeInTheDocument();
+  });
+
+  it("a page already open keeps its unsaved work if the picture is removed; the next page waits", () => {
+    pathname = "/dashboard/evt-1";
+    const { rerender } = render(tree());
+    organiser = NO_PICTURE;
+    rerender(tree());
+    expect(wall()).toBeNull();
+    pathname = "/dashboard/events";
+    rerender(tree());
+    expect(wall()).toBeInTheDocument();
+  });
+
+  it("someone whose application isn't approved sees the page's own words, not the picture field", () => {
+    organiser = { ...NO_PICTURE, status: "pending" };
+    renderShell("/dashboard");
+    expect(wall()).toBeNull();
   });
 });
 

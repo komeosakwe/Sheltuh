@@ -97,7 +97,7 @@ describe("/dashboard/pro — what the host has", () => {
   it("the price is the shared one, a month", async () => {
     api.getMyPlan.mockResolvedValue(PLANS.offered);
     show();
-    expect(await screen.findByText("Pro is A$19 a month.")).toBeInTheDocument();
+    expect(await screen.findByText("Pro is A$35 a month.")).toBeInTheDocument();
     expect(screen.getByText(/If you cancel, you keep Pro until the end of the month you’ve paid for\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Terms of Use" })).toHaveAttribute("href", "/terms");
   });
@@ -112,7 +112,7 @@ describe("/dashboard/pro — what the host has", () => {
     api.getMyPlan.mockResolvedValue(PLANS.stopped);
     const { container } = show();
     await screen.findByText("Pro is off");
-    expect(container).not.toHaveTextContent("A$19");
+    expect(container).not.toHaveTextContent("A$35");
   });
 
   it.each([

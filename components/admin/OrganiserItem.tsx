@@ -24,6 +24,7 @@ import { formatDayTime, formatTimeAgo } from "@/lib/format";
 import { validateMessage } from "@/lib/message-text";
 import { SOCIAL_HANDLE_FIELDS, websiteHostname } from "@/lib/organiser-profile";
 import { EVENT_CATEGORIES } from "@/lib/types";
+import AddOrganiserPicture from "./AddOrganiserPicture";
 import AdminOrganiserCover from "./AdminOrganiserCover";
 import AdminOrganiserLogo from "./AdminOrganiserLogo";
 import { actionErrorText } from "./action-error";
@@ -66,8 +67,8 @@ export function suspendButtonId(organiserId: string) {
   return `suspend-open-${organiserId}`;
 }
 
-/** An action that changes the record in place: a removal, whether their events are reviewed first, or their log after free Pro access changed. */
-type RecordAction = keyof typeof REMOVABLE | "eventReview" | "proAccess";
+/** An action that changes the record in place: a removal, a picture added, whether their events are reviewed first, or their log after free Pro access changed. */
+type RecordAction = keyof typeof REMOVABLE | "addLogo" | "eventReview" | "proAccess";
 
 /**
  * One record change at a time for an organiser: each response replaces their
@@ -298,6 +299,15 @@ export default function OrganiserItem({
               <dt className={DT_CLASS}>{ORGANISER_FIELD_LABELS.logo}</dt>
               <dd className="flex min-w-0 flex-col items-start">
                 <AdminOrganiserLogo logoUrl={item.logoUrl} organiserName={item.displayName} getToken={getToken} />
+              </dd>
+            </div>
+          )}
+          {!item.logoUrl && item.status === "approved" && onUpdated && (
+            <div className={ROW_CLASS}>
+              <dt className={DT_CLASS}>{ORGANISER_FIELD_LABELS.logo}</dt>
+              <dd className="flex min-w-0 flex-col items-start gap-2">
+                <span>No picture yet</span>
+                <AddOrganiserPicture item={item} getToken={getToken} onUpdated={onUpdated} lock={lock} />
               </dd>
             </div>
           )}

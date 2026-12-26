@@ -35,7 +35,7 @@ export default function HighlightBanner({ event, now }: { event: OrganiserEventS
           title={event.title}
           label="Share event"
           className="col-start-2 row-start-1 max-w-full justify-self-end"
-          buttonClassName="dash-body-s md:dash-tag inline-flex max-w-full items-center gap-1 rounded-control bg-ink px-[16px] py-[8px] font-medium text-left whitespace-normal text-paper hover:bg-accent-strong pointer-coarse:min-h-11"
+          buttonClassName="dash-body-s md:dash-tag inline-flex max-w-full items-center gap-1 rounded-control bg-ink px-[16px] py-[8px] font-medium text-left whitespace-normal text-paper hover:bg-accent-strong min-h-11 lg-fine:min-h-10"
         />
       ) : null}
       <p className="dash-body-s col-span-2 min-w-0 break-words md:dash-body-m md:col-span-1">{highlightLine(event, now)}</p>

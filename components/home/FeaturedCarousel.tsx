@@ -71,10 +71,11 @@ type Slide =
  * the last is For organisers. Each slide is its photo, cropped to cover (or, when the event's banner fit is "whole",
  * the whole photo on its blurred backdrop), under the frames' two black gradients over the whole slide (banner-shade;
  * no blur, no scrim box), with the slogan's space kept free at its top (BannerSlogan's spacer: the real slogan sits
- * over the slides, the same on each) and its words at the bottom, in one row: on the left the category (orange), the
- * title (banner-title, as entered) and "date · venue" (banner-meta), 8px apart; on the right the event's own ticket
- * action (Buy tickets, Free tickets, Choose seats or Join waitlist, as its card would say; none when there's nothing
- * to buy yet), bottom-aligned with the date line. Below 768px the words take the width beside it.
+ * over the slides, the same on each) and its words at the bottom, in one row: on the left the category (white: small
+ * orange text fails over the shade on a bright photo, brand-supplement.md §1.1), the title (banner-title, as entered)
+ * and "date · venue" (banner-meta), 8px apart; on the right the event's own ticket action (Buy tickets, Free tickets,
+ * Choose seats or Join waitlist, as its card would say; none when there's nothing to buy yet), bottom-aligned with the
+ * date line. Below 768px the words take the width beside it.
  *
  * The whole slide opens the event: the title's link is stretched over it (`::after`), and the ticket
  * action is a sibling raised above it (z-10), never nested in the link. Hovering the slide underlines
@@ -92,10 +93,11 @@ type Slide =
  * region off while it plays (so it isn't announced every few seconds) and polite otherwise.
  * Slides out of view are inert: out of the tab order and hidden from assistive tech.
  *
- * The controls, bare on the photo as the frames draw them: the dots at the bottom centre, 24px from the bottom edge
- * (the current one a 28 × 8px orange bar, the rest 8px white squares, radius 8), each in a 24px target (WCAG 2.5.8, so
- * they sit 16px apart rather than the frames' 8); Pause/Play (WCAG 2.2.2), a small white icon in its own 24px target
- * just left of the dots. Before the slides in the DOM (tab order: Pause, the dots, the title, the ticket action). A
+ * The controls, bare on the photo as the frames draw them: the dots at the bottom centre (the current one a 28 × 8px
+ * orange bar, the rest 8px white squares, radius 8), each in a 44px target 12px from the bottom edge below 1024px or
+ * with a touch screen (brand-supplement.md §1.4; the dots 30px up, in the banner's 56px bottom padding) and a 24px one
+ * 24px from it from 1024px with a fine pointer (WCAG 2.5.8, so they sit 16px apart rather than the frames' 8);
+ * Pause/Play (WCAG 2.2.2), a small white icon in its own target (44px, or 24px as the dots') just left of the dots. Before the slides in the DOM (tab order: Pause, the dots, the title, the ticket action). A
  * touch on it (other than on Pause/Play), or a swipe or any scroll the carousel didn't make, stops it; new slides start
  * again from the first.
  */
@@ -271,7 +273,7 @@ export default function FeaturedCarousel({
       {count > 1 && (
         <div
           data-carousel-controls=""
-          className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center [--foreground:var(--paper)]"
+          className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center [--foreground:var(--paper)] lg-fine:bottom-6"
         >
           {inBrowser && (
             <button
@@ -284,7 +286,7 @@ export default function FeaturedCarousel({
                 // Play moves on at once, so the press is seen to work; then every CAROUSEL_INTERVAL_MS as usual.
                 if (!playing && count > 1) goTo(indexRef.current + 1);
               }}
-              className="absolute top-0 right-full mr-1 flex size-6 items-center justify-center rounded-control text-paper"
+              className="absolute top-0 right-full flex size-11 items-center justify-center rounded-control text-paper lg-fine:mr-1 lg-fine:size-6"
             >
               {playing ? <PauseIcon className="size-3.5" /> : <PlayIcon className="size-3.5" />}
             </button>
@@ -301,7 +303,7 @@ export default function FeaturedCarousel({
                     setChosen(false);
                     goTo(i);
                   }}
-                  className="flex h-6 items-center justify-center rounded-control px-2"
+                  className="flex h-11 min-w-11 items-center justify-center rounded-control px-2 lg-fine:h-6 lg-fine:min-w-0"
                 >
                   <span
                     aria-hidden="true"
@@ -381,7 +383,7 @@ function EventSlide({ event, now, priority }: { event: SheltuhEvent; now: Date; 
       {/* Not positioned (nor is anything between it and the slide), so the title's stretched link covers the slide. */}
       <div data-slide-content="" className="mt-auto flex items-end justify-between gap-4 pt-6 md:gap-8">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <p data-slide-category="" className="banner-meta text-signal">
+          <p data-slide-category="" className="banner-meta text-foreground">
             {[categoryLabel(event), datesLabel(event, now)].filter(Boolean).join(" · ")}
           </p>
           {/* The clamp is on the link, not the h3: its overflow would clip the link's focus ring. The link stays
@@ -441,7 +443,7 @@ function OrganisersSlide({ priority }: { priority: boolean }) {
       </SlideArt>
       <div data-slide-content="" className="mt-auto flex items-end justify-between gap-4 pt-6 md:gap-8">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <p data-slide-category="" className="banner-meta text-signal">
+          <p data-slide-category="" className="banner-meta text-foreground">
             {tag}
           </p>
           <h3 className="banner-title break-words">{title}</h3>

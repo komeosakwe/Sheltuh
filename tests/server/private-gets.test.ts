@@ -40,6 +40,7 @@ import { getMyProfile, putMyProfile } from "@/lib/server/handlers/profiles";
 import { listPromoCodes } from "@/lib/server/handlers/promo-codes";
 import { adminListReports } from "@/lib/server/handlers/reports";
 import { getSaleEmails } from "@/lib/server/handlers/sale-emails";
+import { adminGetSales } from "@/lib/server/handlers/sales";
 import { listTrackingLinks } from "@/lib/server/handlers/tracking-links";
 import { adminGetEventCuration, runTrendingCron } from "@/lib/server/handlers/trending";
 import { adminListTicketTransfers } from "@/lib/server/handlers/ticket-transfers";
@@ -110,6 +111,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "adminListPaymentExceptions", handler: h(adminListPaymentExceptions), as: asAdmin },
   { name: "adminGetMemberProfile", handler: h(adminGetMemberProfile), as: asAdmin, params: () => ({ profileId }) },
   { name: "adminListReports", handler: h(adminListReports), as: asAdmin },
+  { name: "adminGetSales", handler: h(adminGetSales), as: asAdmin },
   { name: "adminSummary", handler: h(adminSummary), as: asAdmin },
   { name: "adminListTransfers", handler: h(adminListTransfers), as: asAdmin },
   // Cron

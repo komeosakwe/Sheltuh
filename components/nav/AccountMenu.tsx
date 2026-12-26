@@ -12,12 +12,13 @@ import { MY_TICKETS_HREF, type NavAccount } from "./useNavAccount";
 export const ACCOUNT_MENU_ID = "account-menu";
 
 /**
- * A row (navigation-search.md §5.2 and §5.16, the "Avatar menu" board): 40px as drawn, 16px
+ * A row (navigation-search.md §5.2 and §5.16, the "Avatar menu" board): 44px, and 40px as drawn from 1024px with a
+ * fine pointer (brand-supplement.md §1.4), 16px
  * semibold, the label 16px in from the panel's padding; --menu-hover (cream in Light, #2e2b26 in
  * Dark) under the pointer, on keyboard focus and while pressed.
  */
 const rowClass =
-  "group flex min-h-10 w-full items-center justify-between gap-3 rounded-control px-4 text-left text-base leading-6 font-semibold hover:bg-menu-hover focus-visible:bg-menu-hover active:bg-menu-hover";
+  "group flex min-h-11 w-full items-center justify-between gap-3 rounded-control px-4 text-left text-base leading-6 font-semibold hover:bg-menu-hover focus-visible:bg-menu-hover active:bg-menu-hover lg-fine:min-h-10";
 
 /** The menu's two hairlines, edge to edge across the panel as drawn (through its 8px padding). */
 const dividerClass = "-mx-2 h-px bg-surface-border";
@@ -253,8 +254,8 @@ export default function AccountMenu({ account }: { account: NavAccount }) {
               error={signOut.error}
               onThisDeviceOnly={() => void signOut.signOutThisDevice()}
               className="pt-2"
-              errorClassName="px-4"
-              actionClassName={rowClass.replace("min-h-10", "min-h-11")}
+              errorClassName="mx-4"
+              actionClassName={rowClass.replace(" lg-fine:min-h-10", "")}
             />
           )}
         </nav>

@@ -177,7 +177,7 @@ export function AdminSearch({
         {trailing && <div className="absolute right-1.5 flex items-center">{trailing}</div>}
       </div>
       {error && (
-        <p id={errorId} role="alert" className="text-sm text-danger">
+        <p id={errorId} role="alert" className="text-sm text-danger error-icon">
           {error}
         </p>
       )}
