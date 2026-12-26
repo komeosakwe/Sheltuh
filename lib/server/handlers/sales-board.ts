@@ -10,6 +10,7 @@ import {
   type SalesCrm,
   type SalesLogEntry,
   type SalesLogKind,
+  type SalesMark,
   type SalesMove,
   type SalesPerson,
   type SalesRecord,
@@ -208,15 +209,6 @@ export const adminGetSalesCrm: Handler = withSalesPipeline(async (req, _params, 
   return okPrivate(crm);
 });
 
-/** Someone being marked do not contact, or unmarked. */
-export interface SalesMark {
-  id: string;
-  doNotContact: boolean;
-  at: string;
-  /** The name of the admin who did it; null when their email did, and once that admin's account is gone. */
-  by: string | null;
-}
-
 /** GET /api/admin/sales/people/[personId] — one person, everything logged about them, every move and every do-not-contact mark, oldest first. 404. */
 export const adminGetSalesPerson: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
@@ -234,7 +226,7 @@ export const adminGetSalesPerson: Handler<{ personId: string }> = withSalesPipel
       [person.id],
     ),
   ]);
-  const record: SalesRecord & { marks: SalesMark[] } = {
+  const record: SalesRecord = {
     person,
     log: log.map(toIso),
     moves: moves.map((move) => ({ ...move, at: iso(move.at) })),

@@ -191,12 +191,22 @@ export interface SalesCrm {
   mail?: SalesMailStatus;
 }
 
+/** Someone being marked do not contact, or unmarked. */
+export interface SalesMark {
+  id: string;
+  doNotContact: boolean;
+  at: string;
+  /** The name of the admin who did it; null when their email did, and once that admin's account is gone. */
+  by: string | null;
+}
+
 /** One person with their history: GET /api/admin/sales/people/{id}. */
 export interface SalesRecord {
   person: SalesCard;
-  /** Both oldest first. */
+  /** All oldest first. */
   log: SalesLogEntry[];
   moves: SalesMove[];
+  marks: SalesMark[];
 }
 
 export interface SalesMailbox {

@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SalesCard, SalesRecord } from "@/lib/sales";
 import type { Db } from "@/lib/server/db";
 import { adminAddSalesPeople, adminDeleteSalesPerson, adminLogSales, adminUpdateSalesPerson } from "@/lib/server/handlers/sales";
-import { adminGetSalesPerson, type SalesMark } from "@/lib/server/handlers/sales-board";
+import { adminGetSalesPerson } from "@/lib/server/handlers/sales-board";
 import { adminAnswerSalesFound } from "@/lib/server/handlers/sales-mail";
 import { TestApi } from "./helpers/api";
 import { signUpAdmin } from "./helpers/fixtures";
@@ -48,7 +48,7 @@ const addOne = async (person: object): Promise<SalesCard> => (await add(person))
 const update = (personId: string, body: object) => api.call(adminUpdateSalesPerson, { token: admin.token, method: "PATCH", params: { personId }, body });
 const remove = (personId: string) => api.call(adminDeleteSalesPerson, { token: admin.token, method: "DELETE", params: { personId } });
 const log = (personId: string, kind: string) => api.call(adminLogSales, { token: admin.token, method: "POST", params: { personId }, body: { kind } });
-const record = async (personId: string): Promise<SalesRecord & { marks: SalesMark[] }> =>
+const record = async (personId: string): Promise<SalesRecord> =>
   (await api.call(adminGetSalesPerson, { token: admin.token, params: { personId } })).body;
 const marked = async (person: object) => {
   const { id } = await addOne(person);
