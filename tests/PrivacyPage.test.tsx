@@ -218,6 +218,39 @@ describe("/privacy — Usage analytics", () => {
   });
 });
 
+// The app's door scanner (mobile/, checked line by line in app/privacy/page.tsx's comment).
+describe("/privacy — Door check-in in the app", () => {
+  it("is linkable as #door-app and says what's collected, what stays on the phone and what isn't used", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Door check-in in the app" }).closest("section");
+    if (!section) throw new Error("Door check-in section not rendered");
+    expect(section).toHaveAttribute("id", "door-app");
+    // The door is part of the Sheltüh app: there's no separate door app.
+    expect(section).not.toHaveTextContent("Door app");
+    expect(section).toHaveTextContent("keeps you signed in on the phone, encrypted, until you sign out");
+    expect(section).toHaveTextContent("only to read ticket QR codes, on the phone. Nothing is recorded");
+    expect(section).toHaveTextContent("You can leave camera access off and type codes instead.");
+    expect(section).toHaveTextContent("your reasons when you undo a check-in, and which account checked each ticket in, and when");
+    expect(section).toHaveTextContent("A code that isn’t one of the organiser’s tickets is checked, then not kept.");
+    expect(section).toHaveTextContent("It’s deleted 25 months after the event ends.");
+    expect(section).toHaveTextContent(
+      "24 hours after Sheltüh has answered for a code (or the next time Door check-in is opened after that), only its last 4 characters are kept.",
+    );
+    // A session ended elsewhere doesn't wipe the phone (mobile/src/door/sign-out.ts).
+    expect(section).toHaveTextContent("stays there, encrypted, until you sign out in the app, another account opens Door check-in on it, or you delete the app");
+    expect(section).toHaveTextContent("Signing out in the app deletes all of it.");
+    expect(section).toHaveTextContent("the app asks only sheltuh.com.au");
+    expect(section).toHaveTextContent("sends Google diagnostic data");
+    // The rest of the app does use a location and photos, so the section can't say the app never does.
+    expect(section).toHaveTextContent("Door check-in doesn’t use your location, contacts, photos or microphone");
+    expect(section).toHaveTextContent("your location is used only if you ask for it, to centre the map or find events near you, and it isn’t sent to us");
+    expect(section).toHaveTextContent("never your name or email");
+    const collect = screen.getByRole("heading", { name: "What we collect" }).closest("section");
+    if (!collect) throw new Error("What we collect not rendered");
+    expect(within(collect).getByRole("link", { name: "Door check-in in the app" })).toHaveAttribute("href", "#door-app");
+  });
+});
+
 describe("/privacy — Error reports", () => {
   it("is linkable as #error-reports, names Sentry and where the reports are kept, and says what's left out", () => {
     render(<PrivacyPage />);

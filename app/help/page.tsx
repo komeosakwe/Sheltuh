@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
+import { APP_STORE_LINKS } from "@/lib/door-app";
 import { describeBookingFee } from "@/lib/fees";
 
 export const metadata: Metadata = { title: "Help & FAQs — Sheltüh" };
@@ -44,6 +45,30 @@ export default function HelpPage() {
           publish events. Paid tickets need a Stripe account for payouts.
         </p>
       </ContentSection>
+      {/* Keep this true to mobile/src/door and mobile/README.md ("Accepted risks"). */}
+      <ContentSection id="door-app" title="How do I check tickets at the door?">
+        <p>
+          Use Door check-in in the Sheltüh app: open Me, then Door check-in, and pick your event. Scan each
+          ticket&rsquo;s QR code, or type its code, and it tells you whether to let them in. Turn on Offline door to
+          keep the line moving if the connection drops. It&rsquo;s for approved organisers, from 12 hours before an
+          event starts until it ends.
+        </p>
+        <p>
+          <AppLinks />
+        </p>
+        <p>
+          Sign in on each door phone yourself, and don&rsquo;t share your password. There are no separate door
+          logins yet, so anyone using a phone signed in to your account is signed in as you. On a phone you share,
+          sign in with your email and password, not Google. When the night&rsquo;s done, let any offline let-ins
+          sync, then sign out in the app.
+        </p>
+        <p>
+          Lost a phone? Sign out on the website, or reset your password: either signs out every phone. What Door
+          check-in saved on it stays there, encrypted, until someone signs out in the app, another account opens
+          Door check-in on it, or the app is deleted. See what it keeps in our{" "}
+          <Link href="/privacy#door-app">privacy policy</Link>.
+        </p>
+      </ContentSection>
       <ContentSection title="How do I report an event?">
         <p>
           Use Report this event at the bottom of its page, or email{" "}
@@ -63,5 +88,18 @@ export default function HelpPage() {
         </p>
       </ContentSection>
     </ContentPage>
+  );
+}
+
+/** Where to get the app: its store links once they're set (lib/door-app.ts), until then that it's coming. */
+function AppLinks() {
+  const { appStore, googlePlay } = APP_STORE_LINKS;
+  if (!appStore && !googlePlay) return <>The app is coming soon to the App Store and Google Play.</>;
+  return (
+    <>
+      Get the app on {appStore && <a href={appStore}>the App Store</a>}
+      {appStore && googlePlay && " or "}
+      {googlePlay && <a href={googlePlay}>Google Play</a>}.
+    </>
   );
 }
