@@ -194,7 +194,11 @@ async function stoppedAmong(db: Db, emails: (string | undefined)[]): Promise<Rea
   }
 }
 
-/** GET /api/admin/sales — for the three-column page and tabs still open on it: everyone, everything logged, the daily targets, and the Gmail link when it's on. */
+/**
+ * GET /api/admin/sales — what the page before the pipeline loads: everyone,
+ * everything logged, the daily targets, and the Gmail link when it's on. Kept
+ * only for tabs open on it during the deploy; it can go in the release after.
+ */
 export const adminGetSales: Handler = withSalesPipeline(async (req, _params, deps) => {
   const { db } = deps;
   await requireAdmin(req, deps.verifyAccessToken);

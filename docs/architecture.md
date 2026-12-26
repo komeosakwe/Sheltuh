@@ -6286,8 +6286,8 @@ filters) and Numbers. Every admin sees the same people.
   `private.sales_log` (what happened, by hand) and `private.sales_targets`.
   RLS on, no grants; read and written only by `/api/admin/sales*`
   (`lib/server/handlers/sales.ts`), which `requireAdmin` guards.
-- **What's next** is worked out, not stored (`nextStep`): a reply or a date
-  someone set first, then a follow-up on day 4 and day 11, then stop. A day's
+- **What's next** is worked out, not stored (`stepFor`): a date someone set or
+  a reply first, then a follow-up on day 4 and day 11, then stop. A day's
   target counts people first contacted that day in Melbourne, once each.
 - **It sends no email.** "Open in Gmail" opens Gmail's own window with the
   text filled in, in whichever account is signed in there; a follow-up or an
