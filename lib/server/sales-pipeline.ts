@@ -6,7 +6,7 @@ import type { Handler } from "./route";
  * True when the catalogue confirms 20261229000500_sales_pipeline.sql isn't
  * applied, after an error that could mean it (as salesPrivacyMissing, ./sales-privacy.ts).
  */
-async function salesPipelineMissing(db: Db, err: unknown): Promise<boolean> {
+export async function salesPipelineMissing(db: Db, err: unknown): Promise<boolean> {
   const code = pgErrorCode(err);
   if (code !== PG_UNDEFINED_TABLE && code !== PG_UNDEFINED_COLUMN && code !== PG_CHECK_VIOLATION) return false;
   try {

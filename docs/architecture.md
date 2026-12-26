@@ -6333,7 +6333,8 @@ filters) and Numbers. Every admin sees the same people.
   never come, unless an admin has moved them or set a reminder since. A reply
   Claude never sorts, like an organiser's, leaves them open.
 - **Without that migration** the page and its API answer 503. Emails with people
-  in the tracker are still logged. Run the SQL before deploying the code.
+  in the tracker are still logged, and a venue found in Gmail is offered as a
+  sponsor. Run the SQL before deploying the code.
 - **Personal details:** names and work contact details of people we approach.
   Deleting a person (`private.delete_sales_person`) deletes their history and
   any offer of them from Gmail. Nothing is deleted by itself.

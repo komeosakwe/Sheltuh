@@ -3,6 +3,7 @@ import { isPlainEmailAddress } from "./email-address";
 import { reportOpsNotice } from "./monitoring";
 import { SalesClaudeError, type FoundSale, type ReplyLabel, type SalesClaude } from "./sales-claude";
 import { SalesMailError, type Mailbox, type MailSummary } from "./sales-mail";
+import { salesPipelineMissing } from "./sales-pipeline";
 import { salesPrivacyMissing } from "./sales-privacy";
 
 /**
@@ -621,13 +622,20 @@ class MailboxReader {
       track: sale?.track ?? null,
       summary: sale?.summary ?? "",
     }));
-    await this.deps.db.query(
+    const save = (found: typeof rows) => this.deps.db.query(
       `insert into private.sales_found (address_hash, state, email, name, org, track, summary, mailbox_id)
        select private.sales_address_hash(r.address), r.state, r.email, r.name, r.org, r.track, r.summary, case when r.state = 'offered' then $2::uuid end
          from jsonb_to_recordset($1::text::jsonb) as r(address text, state text, email text, name text, org text, track text, summary text)
        on conflict (address_hash) do nothing`,
-      [JSON.stringify(rows), this.box.id],
+      [JSON.stringify(found), this.box.id],
     );
+    try {
+      await save(rows);
+    } catch (err) {
+      if (!(await salesPipelineMissing(this.deps.db, err))) throw err;
+      // No venues before that migration: they were sponsors.
+      await save(rows.map((row) => (row.track === "venue" ? { ...row, track: "sponsor" } : row)));
+    }
     this.run.found += rows.filter((row) => row.state === "offered").length;
   }
 }

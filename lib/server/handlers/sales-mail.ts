@@ -7,6 +7,7 @@ import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from
 import { CRON_MONITORS, reportOpsNotice, withCronMonitor } from "../monitoring";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
+import { withSalesPipeline } from "../sales-pipeline";
 import { SalesMailError, type SalesMail } from "../sales-mail";
 import { ownDomain, runSalesMail, SORTING_DOWN, STALE_MAILBOX, type SalesMailRun } from "../sales-sync";
 import { salesPrivacyMissing } from "../sales-privacy";
@@ -136,7 +137,7 @@ export const adminDisconnectSalesMailbox: Handler<{ mailboxId: string }> = async
 };
 
 /** POST /api/admin/sales/found/[foundId] {track} adds them to the tracker; {track: null} says they aren't sales. Either way they aren't offered again. Someone added has their emails read after the response. */
-export const adminAnswerSalesFound: Handler<{ foundId: string }> = async (req, { foundId }, deps) => {
+export const adminAnswerSalesFound: Handler<{ foundId: string }> = withSalesPipeline(async (req, { foundId }, deps) => {
   const { db, verifyAccessToken } = deps;
   const admin = await requireAdmin(req, verifyAccessToken);
   const body = await readJson(req);
@@ -164,7 +165,7 @@ export const adminAnswerSalesFound: Handler<{ foundId: string }> = async (req, {
     });
   }
   return noContentPrivate();
-};
+});
 
 /** Reports, once a day each, a mailbox with no good check for over an hour, and Claude not having sorted one for as long. */
 async function reportLastingFailures(deps: Deps, run: SalesMailRun): Promise<void> {
