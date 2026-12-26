@@ -323,6 +323,17 @@ describe("the API client", () => {
     expect(headerOf(plain.calls, 0, "user-agent")).toBeUndefined();
   });
 
+  it("tells of an HTTP error's status and body (the update screen's cue), and still throws it", async () => {
+    const refusal = { error: "Update the Sheltüh app to keep using it.", code: "app_update_required" };
+    const onHttpError = jest.fn();
+    const refused = fakeFetch(async () => json(426, refusal));
+    await expect(createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch: refused.fetch, onHttpError }).request("/x")).rejects.toMatchObject({ status: 426, message: refusal.error });
+    expect(onHttpError.mock.calls).toEqual([[426, refusal]]);
+    const fine = fakeFetch(async () => json(200, {}));
+    await createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch: fine.fetch, onHttpError }).request("/x");
+    expect(onHttpError).toHaveBeenCalledTimes(1);
+  });
+
   it("builds the app's user-agent without okhttp (which the API's view counter reads as a bot)", () => {
     expect(appUserAgent("0.1.0", "ios")).toBe("Sheltuh-app/0.1.0 (ios)");
     expect(appUserAgent("0.1.0", "android")).toBe("Sheltuh-app/0.1.0 (android)");

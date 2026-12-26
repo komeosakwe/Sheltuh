@@ -1,3 +1,4 @@
+import { refuseOldApp } from "./app-min-version";
 import { getDeps, type Deps } from "./deps";
 import { redactForLog } from "./email-address";
 import { DEFAULT_RETRY_AFTER_SECONDS, errorJson, HttpError, retryAfterHeader } from "./http";
@@ -43,6 +44,7 @@ export function isReportedHttpError(err: HttpError): boolean {
  * else into a bare 500. Error responses are `private, no-store`: many are
  * about the caller (their conversation, their block), and none is worth caching.
  * Every 429 carries Retry-After, except a lifetime cap (errorHeaders).
+ * An app version below APP_MIN_VERSION is refused first (app-min-version.ts).
  * Unexpected errors, and the HttpErrors isReportedHttpError picks, go to
  * error tracking (lib/server/monitoring.ts; nothing without SENTRY_DSN),
  * with the method, path and status only, never the request's body or headers.
@@ -53,6 +55,8 @@ export async function runHandler<P extends Params>(
   params: P,
   deps: Deps,
 ): Promise<Response> {
+  const refused = refuseOldApp(req);
+  if (refused) return refused;
   try {
     return await handler(req, params, deps);
   } catch (err) {

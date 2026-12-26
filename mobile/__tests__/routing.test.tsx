@@ -1,9 +1,11 @@
 import { router, Stack } from "expo-router";
 import { act, fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
-import { AccessibilityInfo, Alert, StyleSheet, type AlertButton } from "react-native";
+import { AccessibilityInfo, Alert, Linking, Platform, StyleSheet, type AlertButton } from "react-native";
 import { figma } from "~/theme/tokens";
 import { TAB_SPRING, tintAt } from "~/ui/TabBar";
 import { ApiError, type ApiClient } from "~/api/client";
+import { UPDATE_BODY, UPDATE_TITLE } from "~/app-update/UpdateScreen";
+import { updateRequired } from "~/app-update/update-required";
 import type { AuthState } from "~/auth/AuthProvider";
 import * as RootLayout from "~/app/_layout";
 import * as Acknowledgements from "~/app/acknowledgements";
@@ -175,6 +177,45 @@ async function openDoorFromMe(signedIn = true) {
 }
 
 const SIGNED_IN: AuthState = { status: "signed-in", userId: "u", email: "door@example.com", isAdmin: false, emailConfirmed: true };
+
+describe("a version the server no longer answers", () => {
+  afterEach(async () => {
+    await act(async () => updateRequired.clear());
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    ["ios", "https://apps.apple.com/au/app/sheltuh/id1", "Open the App Store", "https://apps.apple.com/au/app/sheltuh/id1"],
+    ["android", undefined, "Open Google Play", "https://play.google.com/store/apps/details?id=au.com.sheltuh.app"],
+    ["ios", "https://evil.example/app", "Open the App Store", "itms-apps://itunes.apple.com/search?media=software&term=sheltuh"],
+  ] as const)("%s, told %j: the whole app is the update screen, and its button opens the store", async (os, storeUrl, label, opened) => {
+    jest.replaceProperty(Platform, "OS", os);
+    const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    await openApp(SIGNED_IN);
+    expect(await screen.findByRole("tab", { name: "Me" })).toBeTruthy();
+    // Any other error leaves the app alone, a 426 without the code included.
+    await act(async () => {
+      updateRequired.note(503, { code: "app_update_required" });
+      updateRequired.note(426, undefined);
+    });
+    expect(screen.queryByText(UPDATE_TITLE)).toBeNull();
+    await act(async () => updateRequired.note(426, { error: "Update.", code: "app_update_required", storeUrl }));
+    expect(screen.getByRole("header", { name: UPDATE_TITLE })).toBeTruthy();
+    expect(screen.getByText(UPDATE_BODY)).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: label }));
+    expect(open).toHaveBeenCalledWith(opened);
+  });
+
+  it("the store won't open: says to search for it", async () => {
+    jest.spyOn(Linking, "openURL").mockRejectedValue(new Error("no store"));
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    await openApp(SIGNED_IN);
+    await act(async () => updateRequired.note(426, { code: "app_update_required" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Open the App Store" }));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Couldn’t open the store", "Open the App Store and search for Sheltüh."));
+  });
+});
 
 describe("the app's routes", () => {
   beforeEach(() => eventCache.clear());

@@ -165,6 +165,8 @@ export interface ApiClientConfig {
    * the API's view counter, so the app names itself. Absent: the platform's own.
    */
   userAgent?: string;
+  /** Told each HTTP error's status and body before it's thrown (src/app-update: "please update"). */
+  onHttpError?: (status: number, body: Record<string, unknown> | undefined) => void;
 }
 
 function fieldErrorsOf(data: Record<string, unknown> | undefined): Record<string, string> | undefined {
@@ -183,7 +185,7 @@ function untilAborted(signal: AbortSignal): Promise<never> {
   });
 }
 
-export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThis.fetch, now = Date.now, userAgent }: ApiClientConfig): ApiClient {
+export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThis.fetch, now = Date.now, userAgent, onHttpError }: ApiClientConfig): ApiClient {
   async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
     // One signal for the request: the caller's, plus the timeout.
     const controller = new AbortController();
@@ -263,6 +265,7 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
       }
       if (!res.ok) {
         const body = isRecord(data) ? data : undefined;
+        onHttpError?.(res.status, body);
         const apiMessage = typeof body?.error === "string" && body.error !== "" ? body.error : null;
         const retryAfterMs = res.status === 429 || res.status === 503 ? parseRetryAfter(res.headers.get("retry-after"), now()) : null;
         throw new ApiError(res.status, apiMessage ?? wordsFor(res.status), fieldErrorsOf(body), body, retryAfterMs, apiMessage === null);

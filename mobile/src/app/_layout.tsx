@@ -6,6 +6,8 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { UpdateScreen } from "~/app-update/UpdateScreen";
+import { useUpdateRequired } from "~/app-update/update-required";
 import { AuthProvider, useAuth, type AuthState } from "~/auth/AuthProvider";
 import { useStripeRedirects } from "~/fan/checkout/stripe-redirect";
 import { useSiteLinks } from "~/fan/site-link";
@@ -37,6 +39,9 @@ export default function RootLayout() {
   // The app underneath has rendered (Routes' first effect, after all its screens'): the opening's clock can start.
   const [appReady, setAppReady] = useState(false);
   const routesReady = useCallback(() => setAppReady(true), []);
+  // The server no longer answers this version: nothing but the way to the store.
+  const update = useUpdateRequired();
+  const fontsReady = fontsLoaded || Boolean(fontError);
   return (
     // Gesture Handler's root: the map home's sheet drags on the UI thread (src/fan/map/FeedSheet.tsx).
     <GestureHandlerRootView style={rootStyle}>
@@ -44,8 +49,14 @@ export default function RootLayout() {
         {/* Fan screens are black and the door's header is black: light text in the status bar everywhere. */}
         <StatusBar style="light" />
         <AuthProvider>
-          {fontsLoaded || fontError ? <Routes onReady={routesReady} /> : <Waiting />}
-          {intro ? <OpeningFor fontsReady={fontsLoaded || Boolean(fontError)} appReady={appReady} onDone={introDone} /> : null}
+          {update && fontsReady ? (
+            <UpdateScreen storeUrl={update.storeUrl} />
+          ) : (
+            <>
+              {fontsReady ? <Routes onReady={routesReady} /> : <Waiting />}
+              {intro ? <OpeningFor fontsReady={fontsReady} appReady={appReady} onDone={introDone} /> : null}
+            </>
+          )}
         </AuthProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
