@@ -179,6 +179,7 @@ describe("the same Idempotency-Key and basket", () => {
       orderId: first.body.orderId,
       // The order access token, for this client only (lib/server/order-access.ts).
       orderAccess: orderAccessToken(first.body.orderId as string, WEBHOOK_SECRET),
+      ticketsHeld: true,
     });
 
     const again = await checkout({ ...BASKET, buyerEmail: " fan@example.com " }, { ip: IP }); // the same email, normalised
@@ -496,7 +497,7 @@ describe("Stripe failures and retries", () => {
     const retry = await checkout();
     expect(retry.status).toBe(201);
     // A reused order is a replay: bound to no client (no client IP), so whoever retries it gets no order access token.
-    expect(retry.body).toEqual({ url: payPage(kept.id), orderId: kept.id });
+    expect(retry.body).toEqual({ url: payPage(kept.id), orderId: kept.id, ticketsHeld: true });
     expect(stripe.made()).toBe(1); // Stripe made one session in all
     expect(await orders()).toEqual([{ id: kept.id, status: "pending", stripe_checkout_session_id: "cs_test_1" }]);
     // The same order, so the same idempotency key and the very same parameters.

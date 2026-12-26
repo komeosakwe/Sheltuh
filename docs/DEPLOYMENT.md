@@ -1318,7 +1318,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
        step 4.
 3. [ ] Payment methods (`supabase-setup.md` §2, step 5): Cards, Apple Pay,
        Google Pay and Link **on**; Afterpay, Klarna, Zip, PayPal and other
-       buy-now-pay-later **off**; Adaptive Pricing **off** (the code pins it
+       buy-now-pay-later **off**; BECS Direct Debit, PayTo and anything else
+       that takes hours or days to clear **off**; Adaptive Pricing **off** (the code pins it
        off too, so buyers pay exactly the A$ total shown).
 4. [ ] Payment method domains: `npm run payment-domains -- --register
        sheltuh.com.au preview.sheltuh.com.au` with a **test** restricted
@@ -1402,6 +1403,10 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        **Leave it unset** until the migration is applied, it has been tried in
        Stripe test mode on a Preview deployment, and the platform's Stripe
        payouts are set to manual (Stripe step 7). Unset = today's behaviour.
+
+       Optional: `TICKET_HOLDS_OFF=1` (server-only): new checkouts hold no
+       general admission tickets, on any event (docs/architecture.md, "General
+       admission holds"). Leave it unset; for one event, use Admin.
        Optional: `EMAIL_DOMAIN_CHECKS=off` (server-only, never `NEXT_PUBLIC_`)
        turns every buyer email domain check off (the typo list, the
        special-use names such as `.test`, and the DNS lookup), leaving the

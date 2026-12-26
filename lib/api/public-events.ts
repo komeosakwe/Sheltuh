@@ -33,10 +33,12 @@ export interface PublicTicketType extends TicketTypeInput {
   /** None left (every ticket sold). Always sent by the API; optional so older fixtures stay valid. */
   soldOut?: boolean;
   /**
-   * Tickets left, only when REMAINING_SHOWN_AT_MOST or fewer (0 when sold
-   * out); absent when more are left. In PEOPLE: for a group ticket it is sent up to
-   * MAX_PEOPLE_PER_TYPE (see remainingShownAtMost). First come, first served: no ticket is
-   * held while someone checks out.
+   * Tickets a buyer can have right now (unsold, less those held in other
+   * people's checkouts: docs/architecture.md, "General admission holds"),
+   * only when the unsold stock is REMAINING_SHOWN_AT_MOST or fewer (0 when
+   * sold out); absent when more are unsold, except 0 when every unsold ticket
+   * is held. In PEOPLE: for a group ticket the threshold is MAX_PEOPLE_PER_TYPE
+   * (see remainingShownAtMost). 0 without `soldOut`: they may come back.
    */
   remaining?: number;
 }
@@ -254,9 +256,15 @@ export function listPublicEvents(params: ListPublicEventsParams = {}) {
  * version) adds `?seatMapVersion=` to the URL: the server ignores it, but it
  * makes a different cache key, so the CDN's copy from before the map changed
  * isn't served and the tiers and prices match the new map. Everyone who
- * reloads for the same version still shares one copy.
+ * reloads for the same version still shares one copy. `fresh` (the ticket
+ * selector and the seat page, once this buyer's own held tickets are released
+ * or a checkout is refused for what's on sale) does the same with a value used
+ * once, so what's left is what it is now.
  */
-export function getPublicEventBySlug(slug: string, options: { seatMapVersion?: number } = {}) {
-  const suffix = options.seatMapVersion === undefined ? "" : `?seatMapVersion=${encodeURIComponent(String(options.seatMapVersion))}`;
+export function getPublicEventBySlug(slug: string, options: { seatMapVersion?: number; fresh?: string } = {}) {
+  const qs = new URLSearchParams();
+  if (options.seatMapVersion !== undefined) qs.set("seatMapVersion", String(options.seatMapVersion));
+  if (options.fresh !== undefined) qs.set("fresh", options.fresh);
+  const suffix = qs.size > 0 ? `?${qs.toString()}` : "";
   return apiFetch<PublicEvent>(`/events/slug/${encodeURIComponent(slug)}${suffix}`);
 }

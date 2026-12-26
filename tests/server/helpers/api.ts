@@ -672,6 +672,8 @@ export class TestApi {
   testPaymentsAllowed = true;
   /** DELAYED_PAYOUTS as Deps reports it: false (today's destination charges) unless a test turns it on. */
   delayedPayouts = false;
+  /** TICKET_HOLDS_OFF: new checkouts hold no general admission tickets. */
+  ticketHoldsOff = false;
   /** Selling Pro (PRO_BILLING, STRIPE_PRO_PRICE_ID); undefined (the default): off. */
   proBilling: { priceId: string } | undefined;
   /** Event clips' Storage; undefined to simulate SUPABASE_CLIP_STORAGE_KEY being unset. */
@@ -741,6 +743,7 @@ export class TestApi {
       },
       cronSecret: () => this.cronSecret,
       delayedPayouts: () => this.delayedPayouts,
+      ticketHoldsOff: () => this.ticketHoldsOff,
       proBilling: () => this.proBilling,
       clipStorage: () => this.clipStorage,
       authAdmin: () => this.authAdmin,

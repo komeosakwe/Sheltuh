@@ -536,7 +536,7 @@ describe("looking a code up", () => {
     const ip = "203.0.113.7";
     for (let i = 0; i < PROMO_CODE_LIMIT.hits + 5; i++) {
       expect((await lookUp("EARLY20", { ip })).status).toBe(200);
-      // The address's other limit (20 card checkouts an event) is not this one's business.
+      // The address's other limits (20 card checkouts an event) are not this one's business.
       await api.db.query(`delete from private.client_rate_limits where bucket <> $1`, [PROMO_CODE_LIMIT.bucket]);
       expect((await checkout(basket("EARLY20"), { ip, key: uuid() })).status).toBe(201);
     }

@@ -172,7 +172,7 @@ describe("the embedded Checkout Session", () => {
     expect(params.expires_at).toBeGreaterThanOrEqual(Math.floor(before / 1000) + 33 * 60 - 1);
     expect(params.expires_at).toBeLessThanOrEqual(Math.floor(after / 1000) + 33 * 60);
     // POST /checkout keeps its shape; only url's meaning changed (our page). No client secret in it.
-    expect(res.body).toStrictEqual({ url: `/checkout/pay?order=${orderId}`, orderId, orderAccess: orderAccessToken(orderId, WEBHOOK_SECRET) });
+    expect(res.body).toStrictEqual({ url: `/checkout/pay?order=${orderId}`, orderId, orderAccess: orderAccessToken(orderId, WEBHOOK_SECRET), ticketsHeld: true });
     expect(JSON.stringify(res.body)).not.toContain("secret");
     const [order] = await api.db.query(`select status::text as status, stripe_checkout_session_id from public.orders`);
     expect(order).toEqual({ status: "pending", stripe_checkout_session_id: "cs_test_1" });
@@ -336,6 +336,7 @@ describe("GET /orders/by-session/{id}/payment", () => {
       venueName: "The Tote",
       suburb: "Collingwood",
       seated: false,
+      ticketsHeld: true,
       refundPolicy: "no_change_of_mind",
       lines: [
         { ticketTypeName: "GA", quantity: 2, unitTotalCents: 3230, lineTotalCents: 6460, buyerPaysFee: true },

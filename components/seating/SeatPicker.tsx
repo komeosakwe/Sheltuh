@@ -54,7 +54,7 @@ import {
 import { rememberSharePrompt } from "@/lib/share-prompt";
 import { isSupportSheltuhEnabled } from "@/lib/support";
 import { flattenSeats, MAX_SEATS_PER_ORDER, type FlatSeat, type SeatKind, type SeatMapTemplate } from "@/lib/seating/template";
-import { freeTicketsIn, ownLimit, ownLimitHint, type Quantities } from "@/lib/ticket-limits";
+import { freeTicketsIn, ownLimit, ownLimitHint, stillBookable, takenOutText, type Quantities } from "@/lib/ticket-limits";
 import { getTrackingRef } from "@/lib/tracking-ref";
 import type { SheltuhEvent, TicketType } from "@/lib/types";
 import { useVisibleInterval } from "@/lib/use-visible-interval";
@@ -141,6 +141,8 @@ export interface SeatPickerProps {
    * a checkout's 409).
    */
   onMapStale?: (version?: number) => void;
+  /** A checkout was refused because the general admission tickets on sale have changed: read the event again. */
+  onTicketsChanged?: () => void;
   /** Where "back" goes (default: the event page). */
   backHref?: string;
 }
@@ -159,6 +161,7 @@ export default function SeatPicker({
   initialUnavailable,
   poll = false,
   onMapStale,
+  onTicketsChanged,
   backHref = `/events/${event.slug}`,
 }: SeatPickerProps) {
   const idPrefix = useId();
@@ -308,6 +311,16 @@ export default function SeatPicker({
           : `The seat map has been updated. ${sortSeats(gone).map(speakSeatLine).join("; ")} are no longer on it and have been removed from your seats.`;
       announce(text);
       setInline({ text });
+    }
+  }
+  // The event read again: a general admission ticket type that can't be booked any more leaves the order, said.
+  const [shownTickets, setShownTickets] = useState(event.ticketTypes);
+  if (shownTickets !== event.ticketTypes) {
+    setShownTickets(event.ticketTypes);
+    const { selection, gone } = stillBookable(gaTiers, gaQuantities);
+    if (gone.length > 0) {
+      setGaQuantities(selection);
+      announce(takenOutText(gone));
     }
   }
   const selectedIdsRef = useRef(selectedIds);
@@ -727,6 +740,7 @@ export default function SeatPicker({
         text = Object.values(err.fieldErrors).filter(Boolean).join(" ") || err.message;
       } else {
         text = err instanceof Error ? err.message : "Couldn’t start checkout. Try again.";
+        if (details?.code === "tickets_held" || details?.code === "ticket_locked") onTicketsChanged?.();
       }
       setCheckoutError((prev) => ({ text, n: (prev?.n ?? 0) + 1 }));
     }

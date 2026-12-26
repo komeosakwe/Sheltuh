@@ -73,6 +73,13 @@ export interface Deps {
    */
   delayedPayouts(): boolean;
   /**
+   * TICKET_HOLDS_OFF=1 (server-only): new paid checkouts hold no general
+   * admission tickets, on any event; they go to whoever pays first, as before
+   * holds. Holds already made run out as usual. An admin can do the same for
+   * one event, for a while (adminReleaseTicketHolds, ./handlers/admin.ts).
+   */
+  ticketHoldsOff(): boolean;
+  /**
    * Selling Pro (./pro-billing.ts): the Stripe price it's sold at, or
    * undefined while it's off (proBillingFromEnv). Off, nobody can subscribe;
    * hosts who already have can still manage and cancel.
@@ -284,6 +291,7 @@ export function getDeps(): Deps {
     },
     cronSecret: () => process.env.CRON_SECRET || undefined,
     delayedPayouts: () => process.env.DELAYED_PAYOUTS?.trim() === "1",
+    ticketHoldsOff: () => process.env.TICKET_HOLDS_OFF?.trim() === "1",
     proBilling: () => proBillingFromEnv(process.env),
     clipStorage() {
       if (clipStorage === undefined) clipStorage = createClipStorage() ?? null;

@@ -68,7 +68,8 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const PAID = [{ id: "ga", name: "GA", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 10 }];
+// Room for the many pending orders a test makes: each paid checkout holds its tickets (general admission holds).
+const PAID = [{ id: "ga", name: "GA", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 40 }];
 const FREE = [{ id: "rsvp", name: "RSVP", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 5 }];
 
 async function paidEvent(overrides: Record<string, unknown> = {}): Promise<EventRecord> {
@@ -105,6 +106,10 @@ async function age(orderId: string, minutes: number) {
   ]);
   await api.db.query(
     `update public.event_seats set hold_expires_at = hold_expires_at - make_interval(secs => $2::float8) where hold_order_id = $1`,
+    [orderId, minutes * 60],
+  );
+  await api.db.query(
+    `update private.ticket_holds set expires_at = expires_at - make_interval(secs => $2::float8) where order_id = $1`,
     [orderId, minutes * 60],
   );
 }
@@ -518,6 +523,7 @@ describe("the sweeper (GET /api/cron/checkout-expiry)", () => {
       leaseLost: 0,
       gaveUp: 0,
       staleComplete: 0,
+      holdsHigh: 0,
     });
     expect(expireCalls().sort()).toEqual([sessions.ga, sessions.seated].sort());
     // Bounded: each Stripe call has the sweeper's timeout and no automatic retry.
@@ -586,6 +592,7 @@ describe("the sweeper (GET /api/cron/checkout-expiry)", () => {
       leaseLost: 0,
       gaveUp: 0,
       staleComplete: 0,
+      holdsHigh: 0,
     });
     expect(api.stripe.checkout.sessions.expire).not.toHaveBeenCalled();
     expect(api.stripe.checkout.sessions.retrieve).not.toHaveBeenCalled();

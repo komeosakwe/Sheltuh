@@ -3,8 +3,10 @@ import { isPaymentIntentId, stripeErrorLabel } from "../checkout-attempts";
 import { requireCronSecret } from "../cron-auth";
 import { CRON_MONITORS, withCronMonitor } from "../monitoring";
 import type { Deps } from "../deps";
+import { raiseOpsNotice } from "../ops-notice";
 import { okPrivate } from "../http";
 import type { Handler } from "../route";
+import { orBeforeTicketHolds } from "../ticket-holds";
 import { closeStripeSession, isStripeNotFound, type StripeSessionClose } from "./orders";
 import { runPaymentRecovery } from "./payment-recovery";
 
@@ -24,7 +26,8 @@ import { runPaymentRecovery } from "./payment-recovery";
  *
  * - Only `pending` card checkouts (never a guest's free booking) are claimed,
  *   and Stripe is asked first: a session Stripe reports complete (it has the
- *   payment) is left to the webhook and never looked at again; one Stripe
+ *   payment) is left to the webhook, its tickets held for it meanwhile once
+ *   it's paid (PAID_HOLD_FOR), and never looked at again; one Stripe
  *   can't be asked about, or won't expire, is retried later (backing off
  *   from 2 minutes to an hour) and nothing is released meanwhile. One Stripe
  *   says doesn't exist (404 resource_missing: say, the wrong Stripe account
@@ -60,6 +63,34 @@ export const CHECKOUT_EXPIRY_MAX_MISSING = 24;
 /** A session Stripe reported complete whose order is still pending this long after it was made: warned about. */
 export const CHECKOUT_EXPIRY_STALE_COMPLETE = "60 minutes";
 
+/**
+ * An order Stripe already has the payment for (complete, or the app's intent
+ * still processing) whose webhook is late: its tickets and seats are held
+ * until it's settled, at most this long after it was made
+ * (private.extend_order_hold). Long enough for the payment checks after this
+ * sweep (./payment-recovery.ts, from 30 minutes) to settle it.
+ */
+export const PAID_HOLD_FOR = "2 hours";
+
+/**
+ * When an event's ticket holds are worth an ops notice (docs/architecture.md,
+ * "General admission holds"; the arguments of private.watch_ticket_holds, and
+ * at most one notice per event per `alertEvery`): at least `minPeople` and
+ * more than `share` of a ticket type held on `readings` runs `within`, by more
+ * than one connection; or on `allReadings`, by one connection, or, however few
+ * are left, all of them. The sweep runs every 2 minutes and a hold lasts 20 at
+ * most, so one checkout for the last ticket or table (a normal sale) is never
+ * enough.
+ */
+export const TICKET_HOLDS_WATCH = {
+  share: 0.5,
+  minPeople: 8,
+  readings: 5,
+  allReadings: 12,
+  within: "30 minutes",
+  alertEvery: "1 hour",
+} as const;
+
 /** What one run did, counts only. */
 export interface CheckoutExpirySummary {
   /** Overdue orders this run leased. */
@@ -78,6 +109,8 @@ export interface CheckoutExpirySummary {
   gaveUp: number;
   /** Sessions Stripe reported complete whose order is still pending after CHECKOUT_EXPIRY_STALE_COMPLETE (all runs). */
   staleComplete: number;
+  /** Events whose ticket holds are high (TICKET_HOLDS_WATCH): an ops notice each. */
+  holdsHigh: number;
 }
 
 interface ClaimedCheckout {
@@ -99,6 +132,24 @@ async function finish(deps: Deps, job: ClaimedCheckout, outcome: Outcome): Promi
 /** What happened to one claimed order: the summary count it adds to (`gaveUp` also counts as failed). */
 type Counted = "released" | "complete" | "settled" | "failed" | "leaseLost" | "gaveUp";
 
+/**
+ * Keeps an order's tickets and seats for it until its payment is settled
+ * (PAID_HOLD_FOR). `paid`: it no longer counts against its client's limits,
+ * and is held even if it wasn't; still processing, it may yet fail, so it
+ * goes on counting. A failure leaves the order for a later run.
+ */
+async function holdUntilSettled(deps: Deps, orderId: string, paid: boolean): Promise<void> {
+  await orBeforeTicketHolds(
+    deps.db,
+    () =>
+      deps.db.query(
+        `select private.extend_order_hold(o.id, o.created_at + $2::interval, $3, not $3) from public.orders o where o.id = $1`,
+        [orderId, PAID_HOLD_FOR, paid],
+      ),
+    async () => [],
+  );
+}
+
 async function closeOne(deps: Deps, job: ClaimedCheckout): Promise<Counted> {
   let closed: StripeSessionClose = { state: "expired" };
   if (job.claimed_session_id) {
@@ -113,9 +164,13 @@ async function closeOne(deps: Deps, job: ClaimedCheckout): Promise<Counted> {
     }
   }
   if (closed.state === "complete") {
+    const intent = job.claimed_session_id !== null && isPaymentIntentId(job.claimed_session_id);
+    // A Checkout Session that's complete but not paid (a payment method that takes days to clear; docs/supabase-setup.md
+    // keeps those off) isn't held any longer than it was: it's fulfilled if its tickets are still there once it's paid.
+    if (closed.paid || intent) await holdUntilSettled(deps, job.claimed_order_id, closed.paid);
     // The app's payment intent still processing: not settled either way, so looked at again (backing off as for an
     // error) until it succeeds (complete, left to the webhook) or fails (cancelled then, and released).
-    if (!closed.paid && job.claimed_session_id && isPaymentIntentId(job.claimed_session_id)) {
+    if (!closed.paid && intent) {
       return (await finish(deps, job, "error")) === "lost" ? "leaseLost" : "failed";
     }
     return (await finish(deps, job, "complete")) === "lost" ? "leaseLost" : "complete";
@@ -166,6 +221,7 @@ export async function runCheckoutExpiry(
     leaseLost: 0,
     gaveUp: 0,
     staleComplete: 0,
+    holdsHigh: 0,
   };
   const deadline = Date.now() + budgetMs;
   let reserved = 0;
@@ -216,6 +272,7 @@ export async function runCheckoutExpiry(
         `${CHECKOUT_EXPIRY_STALE_COMPLETE} after their checkout started: a webhook may have been lost (Stripe dashboard, Webhooks).`,
     );
   }
+  summary.holdsHigh = await noticeTicketHoldsHigh(deps);
   if (summary.claimed > 0) {
     console.info(
       `Checkout expiry: ${summary.claimed} overdue, ${summary.released} released, ${summary.complete} complete, ` +
@@ -223,6 +280,69 @@ export async function runCheckoutExpiry(
     );
   }
   return summary;
+}
+
+/**
+ * TICKET_HOLDS_WATCH's check: one statement (private.watch_ticket_holds, a
+ * scan of the live holds, which stay few), then an ops notice per event it
+ * returns (raiseOpsNotice: log, Sentry, email). Counts, and the event and
+ * ticket type (both public): never an order, email or client key. A failure is logged
+ * and doesn't stop the sweep (it's a notice, not a release).
+ */
+async function noticeTicketHoldsHigh(deps: Deps): Promise<number> {
+  let rows: { event_id: string; title: string; ticket_type: string; held: number; unsold: number; clients: number }[];
+  try {
+    rows = await orBeforeTicketHolds(
+      deps.db,
+      () =>
+        deps.db.query(
+          `select w.event_id, e.title, t.name as ticket_type, w.held, w.unsold, w.clients
+             from private.watch_ticket_holds($1, $2, $3, $4, $5::interval) w
+             join public.events e on e.id = w.event_id
+             join public.ticket_types t on t.event_id = w.event_id and t.id = w.ticket_type_id
+            order by w.event_id`,
+          [
+            TICKET_HOLDS_WATCH.share,
+            TICKET_HOLDS_WATCH.minPeople,
+            TICKET_HOLDS_WATCH.readings,
+            TICKET_HOLDS_WATCH.allReadings,
+            TICKET_HOLDS_WATCH.within,
+          ],
+        ),
+      async () => [],
+    );
+  } catch (err) {
+    console.error(`Checkout expiry: couldn't check ticket holds (${err instanceof Error ? err.name : "unknown error"}).`);
+    return 0;
+  }
+  for (const r of rows) {
+    await raiseOpsNotice(deps, `ticket-holds-${r.event_id}`, TICKET_HOLDS_WATCH.alertEvery, {
+      title: "Many tickets are held in checkouts",
+      lead:
+        r.held >= r.unsold
+          ? "Every ticket left of a type has been in unpaid checkouts for a while."
+          : "Much of what's left of a ticket type has been in unpaid checkouts for a while.",
+      facts: [
+        `Event: ${r.title}`,
+        `Event id: ${r.event_id}`,
+        `Ticket type: ${r.ticket_type}`,
+        `Held now: ${r.held} of ${r.unsold} unsold`,
+        `Connections holding them: ${r.clients}`,
+      ],
+      todo: [
+        "A busy sale looks like this too, and settles by itself: held tickets come back when a checkout isn't paid for.",
+        "If they don't look like real buyers: Admin, the event's Details, Ticket holds. You can stop new holds for a while, and release the ones there are.",
+      ],
+      area: { banner: "Tickets", status: "Tickets · Needs a look", path: "Admin → Events → Published" },
+      // The event's row in the queue: its Details has Ticket holds.
+      button: {
+        label: "Open event in Admin",
+        path: `/admin/events?${new URLSearchParams({ status: "published", view: "all", q: r.title.slice(0, 100) })}`,
+      },
+      raisedAt: new Date(),
+    });
+  }
+  return rows.length;
 }
 
 /**

@@ -39,6 +39,8 @@ import type {
   TicketingMode,
   TransferAction,
   TransferStatus,
+  ReleaseTicketHoldsInput,
+  TicketHoldsState,
 } from "./types";
 
 /** POST /api/admin/events: an organiser's event body plus the organiser and an optional publish. */
@@ -252,6 +254,25 @@ export async function adminUnpublishEvent(
     ...(Object.keys(body).length > 0 ? { body } : {}),
     token,
   });
+}
+
+/** An event's general admission ticket holds now (GET /admin/events/{id}/release-holds). ApiError 401, 403, 404. */
+export async function adminGetTicketHolds(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<TicketHoldsState>(`/admin/events/${eventId}/release-holds`, { token });
+}
+
+/**
+ * Releases an event's general admission ticket holds, stops new ones for a
+ * while, or lets them start again (POST /admin/events/{id}/release-holds; see
+ * ReleaseTicketHoldsInput). The orders stay open and go to whoever pays first;
+ * nothing is cancelled or refunded. Logged on the event's moderation log (not
+ * shown in its history). `orders` and `people` are what was released.
+ * ApiError 400 (fieldErrors), 401, 403, 404.
+ */
+export async function adminReleaseTicketHolds(eventId: string, input: ReleaseTicketHoldsInput, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<TicketHoldsState>(`/admin/events/${eventId}/release-holds`, { method: "POST", body: input, token });
 }
 
 /**
