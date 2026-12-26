@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { salesCard } from "../tests/test-utils/sales";
+import type { SalesActivity, SalesCard, SalesCrm } from "@/lib/sales";
 import type { AdminEventRecord, AdminInviteRecord, AdminOrganiserRecord, AdminSummary, CheckInSummary } from "@/lib/api/types";
 
 /**
@@ -8,7 +10,8 @@ import type { AdminEventRecord, AdminInviteRecord, AdminOrganiserRecord, AdminSu
  * the URL, confirm before Approve, and focus and the status line after it;
  * the organiser list's filter and search in the URL; an admin's way back
  * from door check-in; inviting someone, then resending and revoking the
- * invite; no sideways scrolling at 320px. Live mode, signed in as an admin with a
+ * invite; the sales pages by keyboard and by dragging; no sideways scrolling
+ * at 320px. Live mode, signed in as an admin with a
  * stored test session (the Supabase URL is a local placeholder), with every
  * /api/* request answered here.
  */
@@ -185,6 +188,34 @@ async function noSidewaysScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
+/** Three made-up people in sales, answered as the server would. `changes`: what the page asked to change. */
+async function salesPeople(page: Page) {
+  await signedInAsAdmin(page);
+  const ago = (days: number) => new Date(now - days * DAY).toISOString();
+  const emailed: Partial<SalesActivity> = { tries: 1, emails: 1, contactedAt: ago(5), lastTryAt: ago(5), latest: { kind: "email", note: "", at: ago(5) }, reached: "contacted" };
+  const people = [
+    salesCard({ id: "p1", email: "sam@night.example", emailSource: "Their website", stage: "contacted", createdAt: ago(9), activity: emailed }),
+    salesCard({ id: "p2", org: "Quiet Bar", email: "jo@quiet.example", createdAt: ago(8) }),
+    salesCard({ id: "p3", org: "Harbour Hall", email: "hi@harbour.example", createdAt: ago(7), doNotContact: true }),
+  ];
+  const changes: unknown[] = [];
+  const crm = (): SalesCrm => ({ me: "admin-1", admins: [{ id: "admin-1", name: "Alex Kim" }], people, targets: { host: 4, venue: 2, sponsor: 2, funding: 1 }, emails: { week: 1, replies: 0 } });
+  await page.route("**/api/admin/sales/board", (route) => route.fulfill({ json: crm() }));
+  await page.route("**/api/admin/sales/people/*", (route) => {
+    const index = people.findIndex((person) => route.request().url().endsWith(`/${person.id}`));
+    if (route.request().method() === "PATCH") {
+      const body = route.request().postDataJSON() as Partial<SalesCard> & { was?: unknown };
+      changes.push(body);
+      const changed = { ...body };
+      delete changed.was;
+      people[index] = { ...people[index], ...changed };
+      return route.fulfill({ json: people[index] });
+    }
+    return route.fulfill({ json: { person: people[index], log: [], moves: [] } });
+  });
+  return { changes };
+}
+
 for (const vp of [
   { width: 320, height: 640 },
   { width: 1280, height: 900 },
@@ -309,35 +340,39 @@ for (const vp of [
       await expect(page.getByRole("link", { name: "Door check-in: Event 3" })).toBeVisible();
     });
 
-    test("Sales tracker: three columns, one person's sheet, no sideways scrolling", async ({ page }) => {
-      await signedInAsAdmin(page);
-      await page.route("**/api/admin/sales", (route) =>
-        route.fulfill({
-          json: {
-            people: [
-              {
-                id: "p1", name: "Sam Lee", org: "Night Market", email: "sam@night.example", link: "", track: "host", stage: "todo", nextStep: "", nextDate: null,
-                emailSource: "", notes: "", doNotContact: false, createdAt: new Date(now - DAY).toISOString(),
-              },
-            ],
-            log: [],
-            targets: { host: 6, sponsor: 2, funding: 1 },
-          },
-        }),
-      );
+    test("Sales: the next thing to do, a person's record and moving them, by keyboard", async ({ page }) => {
+      const { changes } = await salesPeople(page);
       await page.goto("/admin/sales");
-      for (const name of ["Hosts", "Sponsors", "Funding"]) {
-        await expect(page.getByRole("heading", { level: 2, name })).toBeVisible({ timeout: 30_000 });
-      }
+      const write = page.getByRole("button", { name: "Follow up: Night Market" });
+      await expect(write).toBeVisible({ timeout: 30_000 });
       await noSidewaysScroll(page);
-      const write = page.getByRole("button", { name: "Write email: Night Market" });
-      await write.click();
-      const sheet = page.getByRole("dialog", { name: "Night Market" });
-      await expect(sheet.getByRole("button", { name: "Open in Gmail" })).toBeVisible();
+
+      await write.press("Enter");
+      const record = page.getByRole("dialog", { name: "Night Market" });
+      await expect(record.getByRole("textbox", { name: "Email", exact: true })).toHaveValue(/Reply “stop” and I won’t email again\./);
       await noSidewaysScroll(page);
       await page.keyboard.press("Escape");
-      await expect(sheet).toBeHidden();
+      await expect(record).toBeHidden();
       await expect(write).toBeFocused();
+
+      const views = page.getByRole("navigation", { name: "Sales views" });
+      await views.getByRole("link", { name: "Pipeline" }).press("Enter");
+      await expect(page).toHaveURL(/\/admin\/sales\?view=pipeline/);
+      await page.getByRole("button", { name: "Move Night Market" }).press("Enter");
+      const sheet = page.getByRole("dialog", { name: "Move Night Market to" });
+      await noSidewaysScroll(page);
+      await sheet.getByRole("button", { name: "Talking" }).press("Enter");
+      await expect(sheet).toBeHidden();
+      await expect(page.getByText("Night Market moved to Talking.").first()).toBeVisible();
+      await expect(page.getByRole("region", { name: /^Talking/ })).toContainText("1");
+      expect(changes).toEqual([{ stage: "talking", step: "", was: { stage: "contacted", step: "" } }]);
+      await noSidewaysScroll(page);
+
+      for (const [view, seen] of [["List", "3 people"], ["Numbers", "Against targets"]]) {
+        await views.getByRole("link", { name: view }).press("Enter");
+        await expect(page.getByRole("heading", { level: 2, name: seen })).toBeVisible();
+        await noSidewaysScroll(page);
+      }
     });
 
     test("Trending page: no sideways scrolling", async ({ page }) => {
@@ -562,5 +597,39 @@ test.describe("main nav", () => {
     await expect(admin).toHaveText("Admin");
     await expect(page.locator("[data-admin-badge]")).toHaveCount(0);
     await noSidewaysScroll(page);
+  });
+});
+
+test.describe("the sales pipeline with a mouse at 1280×900", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test("dragging someone to another stage moves them, and Escape puts them back", async ({ page }) => {
+    const { changes } = await salesPeople(page);
+    await page.goto("/admin/sales?view=pipeline");
+    const card = page.locator('[data-sales-card="p1"]').first();
+    const contacted = page.getByRole("region", { name: /^Contacted/ });
+    const talking = page.getByRole("region", { name: /^Talking/ });
+    await expect(contacted.getByText("Night Market")).toBeVisible({ timeout: 30_000 });
+
+    async function drag() {
+      const from = await card.boundingBox();
+      const to = await talking.boundingBox();
+      if (!from || !to) throw new Error("The card or the column isn't on the page");
+      await page.mouse.move(from.x + 40, from.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(to.x + to.width / 2, to.y + 80, { steps: 8 });
+    }
+    await drag();
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await expect(contacted.getByText("Night Market")).toBeVisible();
+    expect(changes).toEqual([]);
+
+    await drag();
+    await page.mouse.up();
+    await expect(talking.getByText("Night Market")).toBeVisible();
+    await expect(contacted.getByText("Night Market")).toBeHidden();
+    await expect.poll(() => changes).toEqual([{ stage: "talking", step: "", was: { stage: "contacted", step: "" } }]);
+    await expect(page.getByRole("dialog")).toBeHidden();
   });
 });
