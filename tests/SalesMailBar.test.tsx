@@ -13,7 +13,7 @@ vi.mock("@/lib/api/sales", () => api);
 const TODAY = "2027-01-06"; // a Wednesday
 const entry = (kind: SalesLogEntry["kind"], day: string): SalesLogEntry => ({ id: `${kind}${day}`, personId: "p", kind, note: "", createdAt: `${day}T01:00:00Z` });
 const LOG = [entry("email", "2027-01-03"), entry("email", "2027-01-04"), entry("email", TODAY), entry("reply", "2027-01-05"), entry("call", TODAY)];
-const BOX = { id: "b1", email: "sales@sheltuh.test", problem: null, checkedAt: "2027-01-06T01:00:00Z" };
+const BOX = { id: "b1", email: "sales@sheltuh.test", problem: null, checkedAt: "2027-01-06T01:00:00Z", stale: false };
 const FOUND = { id: "f1", email: "kim@brew.test", name: "Kim", org: "Brew Co", track: "sponsor" as const, summary: "Asked them to sponsor an event" };
 const boardWith = (mail?: Partial<SalesMailStatus>): SalesBoard => ({
   people: [], log: LOG, targets: { host: 0, sponsor: 0, funding: 0 },
@@ -45,6 +45,11 @@ describe("sales emails on the page", () => {
     expect(emailCounts([entry("email", "2027-01-10")], "2027-01-10")).toEqual({ today: 1, week: 1, replies: 0 });
   });
 
+  it("counts one email to several people once", () => {
+    const [a, b] = ["p1", "p2"].map((personId) => ({ ...entry("email", TODAY), id: personId, personId, emailKey: "k1" }));
+    expect(emailCounts([a, b, { ...entry("email", TODAY), emailKey: null }, entry("email", TODAY)], TODAY)).toEqual({ today: 3, week: 3, replies: 0 });
+  });
+
   it("shows only the counts while the link is switched off", () => {
     show();
     expect(screen.getByText("2 sales emails this week")).toBeTruthy();
@@ -60,6 +65,7 @@ describe("sales emails on the page", () => {
   });
 
   it("disconnects on the second press, and says when a mailbox needs connecting again", async () => {
+    api.disconnectSalesMailbox.mockResolvedValue({ revoked: false });
     show({ mailboxes: [{ ...BOX, problem: "reconnect" }] });
     expect(screen.getByText(/We can’t read sales@sheltuh.test/)).toBeTruthy();
     await press("Gmail settings");
@@ -69,6 +75,18 @@ describe("sales emails on the page", () => {
     await press("Press again to disconnect sales@sheltuh.test");
     expect(api.disconnectSalesMailbox).toHaveBeenCalledWith("b1", expect.any(Function));
     expect(onChanged).toHaveBeenCalledOnce();
+    // Google couldn't be told: the admin has to.
+    expect(screen.getByRole("alert").textContent).toContain("We’ve stopped reading sales@sheltuh.test, but Google still lists our access.");
+    expect(screen.getByRole("link").getAttribute("href")).toBe("https://myaccount.google.com/connections");
+  });
+
+  it("says when a mailbox hasn't had a good check for a while, and not before", async () => {
+    show({ mailboxes: [{ ...BOX, problem: "failed" }] });
+    expect(screen.queryByText(/last finished checking/)).toBeNull();
+    cleanup();
+    show({ mailboxes: [{ ...BOX, problem: "failed", stale: true }, { ...BOX, id: "b2", email: "new@sheltuh.test", checkedAt: null, stale: true }] });
+    expect(screen.getByText(/We last finished checking sales@sheltuh.test on Wed,? 6 Jan,? (at )?12:00\s?pm/)).toBeTruthy();
+    expect(screen.getByText(/We haven’t been able to read new@sheltuh.test yet/)).toBeTruthy();
   });
 
   it("adds someone Claude found, or leaves them out", async () => {

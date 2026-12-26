@@ -691,6 +691,8 @@ export class TestApi {
   /** The sales tracker's Gmail link and Claude; undefined (the default) to simulate them switched off. */
   salesMail: SalesMail | undefined;
   salesClaude: SalesClaude | undefined;
+  /** The addresses the site's own emails and support come from. */
+  siteAddresses: string[] = [];
   /** EMAIL_DOMAIN_CHECKS as Deps reports it: on unless a test turns it off. */
   emailDomainChecks = true;
   /**
@@ -747,6 +749,7 @@ export class TestApi {
       places: () => this.places,
       salesMail: () => this.salesMail,
       salesClaude: () => this.salesClaude,
+      siteAddresses: () => this.siteAddresses,
       emailDomainChecks: () => this.emailDomainChecks,
       mailDomain: async (domain) => {
         this.mailDomainLookups.push(domain);

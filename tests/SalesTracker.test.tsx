@@ -121,6 +121,15 @@ describe("writing to someone", () => {
     expect(within(column("Sponsors")).getByText("1 of 2 new today")).toBeInTheDocument();
   });
 
+  it("shows what Gmail had already logged once, not twice", async () => {
+    api.logSales.mockResolvedValue({ entry: { ...entry("Art Club", "reply", 1), note: "Asked about payouts" }, person: person("Art Club", { stage: "talking" }) });
+    await show();
+    await press(within(column("Hosts")).getByRole("button", { name: "Reply: Art Club" }));
+    await press(screen.getByRole("button", { name: "They replied" }));
+    expect(screen.getAllByRole("button", { name: /^Remove: They replied/ })).toHaveLength(1);
+    expect(screen.getAllByText("Asked about payouts").length).toBeGreaterThan(0);
+  });
+
   it("copies an answer and opens the emails with them, rather than starting a new one", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));

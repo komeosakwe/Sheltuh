@@ -422,6 +422,12 @@ select version, file, coalesce(applied, false) as applied
       and to_regclass('private.sales_mail_checks') is not null
       and to_regclass('private.sales_found') is not null
       and exists (select 1 from fn where proname = 'log_sales_mail')
-      and exists (select 1 from fn where proname = 'sort_sales_reply'))
+      and exists (select 1 from fn where proname = 'sort_sales_reply')),
+    ('20261229000400', 'sales_mail_privacy',
+      to_regclass('private.sales_hash_key') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_found') and attname = 'stopped')
+      and to_regclass('private.sales_found_mailbox_idx') is not null
+      and exists (select 1 from fn where proname = 'sales_address_hash')
+      and exists (select 1 from fn where proname = 'delete_sales_person'))
   ) as m(version, file, applied)
  order by version;

@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import Stripe from "stripe";
+import { SUPPORT_EMAIL } from "@/lib/contact";
 import { parseAdminNotifyEmails } from "./admin-review-email";
 import { tokenChecks, type VerifyAccessToken } from "./auth";
 import { createAuthAdmin, type AuthAdmin } from "./auth-admin";
@@ -12,7 +13,7 @@ import { isPlainEmailAddress, redactForLog } from "./email-address";
 import { createMailDomainLookup, type MailDomainAnswer } from "./mail-domain";
 import { createPlaces, type Places } from "./places";
 import { createSalesClaude, type SalesClaude } from "./sales-claude";
-import { createSalesMail, type SalesMail } from "./sales-mail";
+import { addressesIn, createSalesMail, type SalesMail } from "./sales-mail";
 import { matchingPublishableKey, stripeSecretKeyMode, testPaymentsAllowed, type StripeMode } from "./stripe-keys";
 import {
   appleWalletGetter,
@@ -136,6 +137,8 @@ export interface Deps {
   salesMail(): SalesMail | undefined;
   /** Claude sorting those emails (./sales-claude.ts); undefined until SALES_CLAUDE_API_KEY is set. */
   salesClaude(): SalesClaude | undefined;
+  /** The addresses the site's own emails and support come from, lower case: the sales tracker never reads their mail. */
+  siteAddresses(): readonly string[];
   /**
    * The buyer email checks beyond the format (lib/server/email-domain.ts):
    * the typo list and the DNS lookup. On unless EMAIL_DOMAIN_CHECKS is "off"
@@ -319,6 +322,7 @@ export function getDeps(): Deps {
       if (salesClaude === undefined) salesClaude = createSalesClaude(process.env) ?? null;
       return salesClaude ?? undefined;
     },
+    siteAddresses: () => addressesIn([process.env.SMTP_USER, process.env.EMAIL_FROM, SUPPORT_EMAIL].filter(Boolean).join(", ")),
     emailDomainChecks: () => process.env.EMAIL_DOMAIN_CHECKS?.trim().toLowerCase() !== "off",
     mailDomain: createMailDomainLookup(),
     eventReminderFromHour() {

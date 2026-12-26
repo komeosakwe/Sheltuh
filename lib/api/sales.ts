@@ -18,8 +18,9 @@ export async function connectSalesMailbox(code: string, state: string, getToken:
   return apiFetch<{ email: string }>("/admin/sales/mailboxes", { method: "POST", body: { code, state }, token: await getToken() });
 }
 
+/** `revoked` is false when Google still has our permission on its books: the admin removes it there. */
 export async function disconnectSalesMailbox(mailboxId: string, getToken: GetToken) {
-  return apiFetch<void>(`/admin/sales/mailboxes/${encodeURIComponent(mailboxId)}`, { method: "DELETE", token: await getToken() });
+  return apiFetch<{ revoked: boolean }>(`/admin/sales/mailboxes/${encodeURIComponent(mailboxId)}`, { method: "DELETE", token: await getToken() });
 }
 
 /** Adds someone Claude found to a column, or (null) says they aren't sales. */

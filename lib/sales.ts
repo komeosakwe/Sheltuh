@@ -51,6 +51,8 @@ export interface SalesLogEntry {
   kind: SalesLogKind;
   note: string;
   createdAt: string;
+  /** The same for every entry of one email read from Gmail: one to several people has an entry each. */
+  emailKey?: string | null;
 }
 
 export type SalesTargets = Record<SalesTrack, number>;
@@ -70,6 +72,8 @@ export interface SalesMailbox {
   /** `reconnect`: Google stopped accepting it. `failed`: the last check didn't finish, and is tried again. */
   problem: "reconnect" | "failed" | null;
   checkedAt: string | null;
+  /** The last good check is over an hour old. */
+  stale: boolean;
 }
 
 /** Someone we emailed about sales who isn't in the tracker. */
@@ -211,15 +215,17 @@ export function trackSummary(board: Pick<SalesBoard, "people" | "log">, track: S
   return summary;
 }
 
-/** Sales emails sent today and this week (Monday to Sunday, Melbourne), and this week's replies. */
+/** Sales emails sent today and this week (Monday to Sunday, Melbourne), and this week's replies. One email to several people counts once. */
 export function emailCounts(log: readonly SalesLogEntry[], today: string): { today: number; week: number; replies: number } {
   const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
   const counts = { today: 0, week: 0, replies: 0 };
+  const seen = new Set<string>();
   for (const entry of log) {
     const day = salesDay(entry.createdAt);
     if (day < monday || day > today) continue;
     if (entry.kind === "reply") counts.replies += 1;
-    if (entry.kind !== "email") continue;
+    if (entry.kind !== "email" || (entry.emailKey && seen.has(entry.emailKey))) continue;
+    if (entry.emailKey) seen.add(entry.emailKey);
     counts.week += 1;
     if (day === today) counts.today += 1;
   }

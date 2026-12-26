@@ -4,11 +4,11 @@ import { requireCronSecret } from "../cron-auth";
 import type { Db } from "../db";
 import type { Deps } from "../deps";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from "../http";
-import { CRON_MONITORS, withCronMonitor } from "../monitoring";
+import { CRON_MONITORS, reportOpsNotice, withCronMonitor } from "../monitoring";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
 import { SalesMailError, type SalesMail } from "../sales-mail";
-import { ownDomain, runSalesMail } from "../sales-sync";
+import { ownDomain, runSalesMail, STALE_MAILBOX } from "../sales-sync";
 import { fail } from "../validation";
 
 /**
@@ -28,8 +28,8 @@ function salesMailOf(deps: Deps): SalesMail {
 export async function salesMailStatus(deps: Pick<Deps, "salesMail" | "salesClaude"> & { db: Db }): Promise<SalesMailStatus | undefined> {
   if (!deps.salesMail()) return undefined;
   const [mailboxes, found] = await Promise.all([
-    deps.db.query<{ id: string; email: string; problem: "reconnect" | "failed" | null; checked_at: Date | null }>(
-      `select id, email, problem, checked_at from private.sales_mailboxes order by email`,
+    deps.db.query<{ id: string; email: string; problem: "reconnect" | "failed" | null; checked_at: Date | null; stale: boolean }>(
+      `select id, email, problem, checked_at, ${STALE_MAILBOX} as stale from private.sales_mailboxes order by email`,
     ),
     deps.db.query<SalesMailStatus["found"][number]>(
       `select f.address_hash as id, f.email, f.name, f.org, f.track, f.summary from private.sales_found f
@@ -44,6 +44,7 @@ export async function salesMailStatus(deps: Pick<Deps, "salesMail" | "salesClaud
       email: box.email,
       problem: box.problem,
       checkedAt: box.checked_at && new Date(box.checked_at).toISOString(),
+      stale: box.stale,
     })),
     found,
   };
@@ -58,7 +59,8 @@ export const adminStartSalesMailbox: Handler = async (req, _params, deps) => {
 /**
  * POST /api/admin/sales/mailboxes {code, state} — back from Google. Only the
  * admin who started it, within 10 minutes, and only a mailbox at our own
- * domain. Linking one that's already there replaces its token.
+ * domain that isn't the site's own: tickets and support aren't sales.
+ * Linking one that's already there replaces its token.
  */
 export const adminConnectSalesMailbox: Handler = async (req, _params, deps) => {
   const admin = await requireAdmin(req, deps.verifyAccessToken);
@@ -83,6 +85,10 @@ export const adminConnectSalesMailbox: Handler = async (req, _params, deps) => {
     await mail.revoke(linked.email, linked.token);
     throw new HttpError(400, `Choose a mailbox that ends in @${domain}.`);
   }
+  if (deps.siteAddresses().includes(linked.email)) {
+    await mail.revoke(linked.email, linked.token);
+    throw new HttpError(400, "That mailbox is for tickets and support, so we don’t read it. Choose another.");
+  }
   await deps.db.query(
     `insert into private.sales_mailboxes (email, refresh_token_encrypted, connected_by) values ($1, $2, $3)
      on conflict (email) do update set refresh_token_encrypted = excluded.refresh_token_encrypted,
@@ -95,24 +101,30 @@ export const adminConnectSalesMailbox: Handler = async (req, _params, deps) => {
   return createdPrivate({ email: linked.email });
 };
 
-/** DELETE /api/admin/sales/mailboxes/[mailboxId] — stops reading it and takes back Google's permission. What was logged stays. */
+/**
+ * DELETE /api/admin/sales/mailboxes/[mailboxId] — stops reading it and takes
+ * back Google's permission: {revoked}, false when Google couldn't be told and
+ * the admin has to. What was logged stays; people found in it who haven't been
+ * added go.
+ */
 export const adminDisconnectSalesMailbox: Handler<{ mailboxId: string }> = async (req, { mailboxId }, deps) => {
   await requireAdmin(req, deps.verifyAccessToken);
   const [box] = isUuid(mailboxId)
     ? await deps.db.query<{ email: string; token: string }>(
-        `delete from private.sales_mailboxes where id = $1 returning email, refresh_token_encrypted as token`,
+        `with offers as (delete from private.sales_found where mailbox_id = $1 and state = 'offered')
+         delete from private.sales_mailboxes where id = $1 returning email, refresh_token_encrypted as token`,
         [mailboxId],
       )
     : [];
-  if (box) {
-    const revoked = (await deps.salesMail()?.revoke(box.email, box.token)) ?? false;
-    if (!revoked) console.error("Sales mailbox unlinked, but Google couldn’t be told.");
-  }
-  return noContentPrivate();
+  if (!box) return okPrivate({ revoked: true });
+  const revoked = (await deps.salesMail()?.revoke(box.email, box.token)) ?? false;
+  if (!revoked) console.error("Sales mailbox unlinked, but Google couldn’t be told.");
+  return okPrivate({ revoked });
 };
 
-/** POST /api/admin/sales/found/[foundId] {track} adds them to the tracker; {track: null} says they aren't sales. Either way they aren't offered again. */
-export const adminAnswerSalesFound: Handler<{ foundId: string }> = async (req, { foundId }, { db, verifyAccessToken }) => {
+/** POST /api/admin/sales/found/[foundId] {track} adds them to the tracker; {track: null} says they aren't sales. Either way they aren't offered again. Someone added has their emails read after the response. */
+export const adminAnswerSalesFound: Handler<{ foundId: string }> = async (req, { foundId }, deps) => {
+  const { db, verifyAccessToken } = deps;
   const admin = await requireAdmin(req, verifyAccessToken);
   const body = await readJson(req);
   const track = body.track === null ? null : SALES_TRACKS.find((value) => value === body.track);
@@ -126,18 +138,40 @@ export const adminAnswerSalesFound: Handler<{ foundId: string }> = async (req, {
        select f.name, f.org, f.email, $2, 'We were already emailing them', $3 from f where $2::text is not null
        on conflict (email) where email <> '' do nothing
      ), closed as (
-       update private.sales_found s set state = 'done', email = '', name = '', org = '', summary = '' from f where s.address_hash = f.address_hash
+       update private.sales_found s set state = 'done', email = '', name = '', org = '', track = null, summary = '', mailbox_id = null from f where s.address_hash = f.address_hash
        returning 1
      )
      select count(*)::int as done from closed`,
     [foundId, track, admin.userId],
   );
   if (!row?.done) throw new HttpError(404, "That one’s already done.");
+  if (track) {
+    deps.defer(async () => {
+      await runSalesMail(deps);
+    });
+  }
   return noContentPrivate();
 };
+
+/**
+ * Reports a mailbox with no good check for over an hour, about once an hour
+ * while it lasts: how far into its hour it is picks one run of the six.
+ */
+async function reportStaleMailboxes(deps: Deps): Promise<void> {
+  if (!deps.salesMail()) return;
+  const [row] = await deps.db.query<{ due: boolean }>(
+    `select exists (select 1 from private.sales_mailboxes
+                     where ${STALE_MAILBOX} and extract(epoch from now() - coalesce(checked_at, connected_at))::bigint % 3600 < 600) as due`,
+  );
+  if (row?.due) await reportOpsNotice("sales-mailbox-stale", "A sales mailbox hasn't been fully read for over an hour", deps.defer);
+}
 
 /** GET /api/cron/sales-mail — Vercel Cron, every 10 minutes. Counts only; does nothing while the link is off. */
 export const runSalesMailCron: Handler = async (req, _params, deps) => {
   requireCronSecret(req, deps.cronSecret());
-  return withCronMonitor(CRON_MONITORS.salesMail, deps, async () => okPrivate(await runSalesMail(deps)));
+  return withCronMonitor(CRON_MONITORS.salesMail, deps, async () => {
+    const run = await runSalesMail(deps);
+    await reportStaleMailboxes(deps);
+    return okPrivate(run);
+  });
 };
