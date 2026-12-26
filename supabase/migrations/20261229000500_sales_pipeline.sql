@@ -42,7 +42,7 @@ begin
     raise exception 'Nothing was changed. Run 20261229000400_sales_mail_privacy.sql first, then this again.';
   end if;
   if exists (select 1 from private.sales_people where email <> '' group by private.email_key(email) having count(*) > 1) then
-    raise exception 'Nothing was changed. Some people in sales share one inbox, written differently. Delete one of each, or change its email, then run this again. To find them: %',
+    raise exception 'Nothing was changed. Some people in sales share one inbox, written differently. Delete one of each, or change its email, keeping any marked do not contact, then run this again. To find them: %',
       'select private.email_key(email) as inbox, array_agg(email order by created_at) as emails from private.sales_people where email <> '''' group by 1 having count(*) > 1;';
   end if;
 end;
