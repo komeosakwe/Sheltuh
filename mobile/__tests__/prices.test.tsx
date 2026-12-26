@@ -51,7 +51,7 @@ it("the seat picker", () => {
   const { ticketTypes } = event();
   expect(tierPrice(ticketTypes[0])).toBe("A$1,108.20");
   expect(fromPrice(ticketTypes)).toContain("A$1,108.20");
-  expect(continueLabel(1, selectionTotals(ticketTypes, { box: 1 }), false)).toBe("Continue · A$1,108.20");
+  expect(continueLabel(1, selectionTotals(ticketTypes, { box: 1 }))).toBe("Continue · A$1,108.20");
 });
 
 it("the order: each line, the booking fee and the total", async () => {

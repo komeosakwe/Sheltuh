@@ -1,9 +1,7 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { useApiClient } from "~/api/useApiClient";
-import { withRef } from "~/fan/checkout-link";
 import { openNativeCheckout } from "~/fan/checkout/checkout-draft";
 import { seatDraftSelection } from "~/fan/seats/handoff";
 import { SeatScreen } from "~/fan/seats/SeatScreen";
@@ -11,7 +9,6 @@ import { trackingRefs } from "~/fan/tracking-refs";
 import { useEvent } from "~/fan/useEvent";
 import { parseTrackingRef } from "~/shared";
 import { usePalette } from "~/theme/palette";
-import { siteUrl } from "~/ui/legal";
 import { StateMessage } from "~/ui/StateMessage";
 import { useNow } from "~/ui/useNow";
 
@@ -21,10 +18,9 @@ import { useNow } from "~/ui/useNow";
  * once (useEvent), then its map and availability. Behind the fan side's sign-in, as the event page is
  * (src/app/(fan)/_layout.tsx).
  *
- * Continue (seatPickerLook.continueOpensWeb false, as shipped): the chosen seats go to the native checkout through
+ * Continue: the chosen seats go to the native checkout through
  * handoff.ts seatDraftSelection, with the event's tracking code; the checkout hands back how it ended
  * (seatCheckout.finish), which the picker says as it comes back into view. Nothing goes in a route's params.
- * With the switch on, Continue opens the web's seat page in the in-app browser instead.
  */
 export default function SeatsRoute() {
   const router = useRouter();
@@ -72,10 +68,6 @@ export default function SeatsRoute() {
       onBack={back}
       onContinue={(request) => {
         void openNativeCheckout(router, event, seatDraftSelection(request), linkRef ?? trackingRefs.get(event.id));
-      }}
-      onOpenWeb={async () => {
-        await WebBrowser.openBrowserAsync(withRef(siteUrl(""), `/events/${event.slug}/seats`, linkRef ?? trackingRefs.get(event.id)));
-        reload({ silent: true });
       }}
     />
   );

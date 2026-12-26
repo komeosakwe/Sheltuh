@@ -1,6 +1,5 @@
 import { checkoutBody } from "~/api/checkout";
 import { checkoutDraft, draftFigures, draftLines, draftSeats, openNativeCheckout } from "~/fan/checkout/checkout-draft";
-import { seatPickerLook } from "~/fan/seats/options";
 import { seatCheckoutRequest, seatDraftSelection, seatReturnFromCancel, seatReturnFromOutcome } from "~/fan/seats/handoff";
 import { buildSeatModel } from "~/fan/seats/model";
 import type { CustomerOrder } from "~/shared";
@@ -16,10 +15,6 @@ const model = (ga = false) => buildSeatModel(SEATED_ID, seatMapRecord(), event(g
 afterEach(() => checkoutDraft.clear());
 
 describe("the seat picker → native checkout adapter", () => {
-  it("ships with Continue opening the native checkout", () => {
-    expect(seatPickerLook.continueOpensWeb).toBe(false);
-  });
-
   it("turns the picker's request into the checkout's seats, each with its tier and its line, in map order", () => {
     const request = seatCheckoutRequest(model(), "event-7", ["BX1", "B2", "A3"], {});
     expect(seatDraftSelection(request)).toEqual({

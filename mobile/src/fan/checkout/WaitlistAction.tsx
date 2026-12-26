@@ -69,8 +69,6 @@ interface Props {
   error?: string | null;
   onJoin: () => void;
   onLeave?: () => void;
-  /** The panel is collapsed: the button alone. */
-  compact?: boolean;
   /** The last join's or leave's result: focus moves when a new one lands. */
   outcome?: WaitlistOutcome | null;
   /** Join waitlist (focus comes back here after a leave); the page's, so the sign-in prompt can hand focus back. */
@@ -79,7 +77,7 @@ interface Props {
 
 /**
  * Where focus goes when `outcome` lands, and what's said after it (only what the focused element doesn't say):
- * - joined: the title, then its line ("We’ll email …"); collapsed (no title), Leave the waitlist, then title and line;
+ * - joined: the title, then its line ("We’ll email …");
  * - "Check your inbox": the title, then its line;
  * - closed: the message (it says it all);
  * - left: Join waitlist, then "You’ve left the waitlist.".
@@ -87,13 +85,10 @@ interface Props {
 function landing(
   outcome: WaitlistOutcome,
   state: WaitlistState,
-  compact: boolean,
-  refs: { title: RefObject<TextInstance | null>; leave: RefObject<PressableInstance | null>; closed: RefObject<TextInstance | null>; join: RefObject<PressableInstance | null> },
+  refs: { title: RefObject<TextInstance | null>; closed: RefObject<TextInstance | null>; join: RefObject<PressableInstance | null> },
 ): { to: RefObject<HostInstance | null>; say: string | null } | null {
   if (outcome.kind === "joined" && state.kind === "joined") {
-    return compact
-      ? { to: refs.leave, say: `${joinedTitle(state.already)}. ${joinedLine(state.maskedEmail)}` }
-      : { to: refs.title, say: joinedLine(state.maskedEmail) };
+    return { to: refs.title, say: joinedLine(state.maskedEmail) };
   }
   if (outcome.kind === "confirmation-sent" && state.kind === "confirmation-sent") return { to: refs.title, say: confirmationLine(state.email, state.hours) };
   if (outcome.kind === "closed" && state.kind === "closed") return { to: refs.closed, say: null };
@@ -107,21 +102,20 @@ function landing(
  * live regions: when a join or leave lands, focus moves to what replaced the button (landing), so nothing is read
  * twice.
  */
-export function WaitlistAction({ state, busy = false, error = null, onJoin, onLeave, compact = false, outcome = null, joinRef }: Props) {
+export function WaitlistAction({ state, busy = false, error = null, onJoin, onLeave, outcome = null, joinRef }: Props) {
   const titleRef = useRef<TextInstance>(null);
-  const leaveRef = useRef<PressableInstance>(null);
   const closedRef = useRef<TextInstance>(null);
   const ownJoinRef = useRef<PressableInstance>(null);
   const joinTarget = joinRef ?? ownJoinRef;
-  // What the outcome effect reads: the state and layout it landed in.
-  const shown = useRef({ state, compact, joinTarget });
+  // What the outcome effect reads: the state it landed in.
+  const shown = useRef({ state, joinTarget });
   useEffect(() => {
-    shown.current = { state, compact, joinTarget };
+    shown.current = { state, joinTarget };
   });
   useEffect(() => {
     if (!outcome) return;
     const now = shown.current;
-    const to = landing(outcome, now.state, now.compact, { title: titleRef, leave: leaveRef, closed: closedRef, join: now.joinTarget });
+    const to = landing(outcome, now.state, { title: titleRef, closed: closedRef, join: now.joinTarget });
     if (!to) return;
     const say = to.say;
     return focusOn(to.to, say ? () => announceQueued(say) : undefined);
@@ -153,28 +147,22 @@ export function WaitlistAction({ state, busy = false, error = null, onJoin, onLe
   if (state.kind === "joined") {
     return (
       <View style={styles.block}>
-        {compact ? null : (
-          <>
-            <AppText ref={titleRef} variant="itemTitle" style={styles.centred}>
-              {joinedTitle(state.already)}
-            </AppText>
-            <AppText variant="bodyS" tone="muted" style={styles.centred}>
-              {joinedLine(state.maskedEmail)}
-            </AppText>
-          </>
-        )}
+        <AppText ref={titleRef} variant="itemTitle" style={styles.centred}>
+          {joinedTitle(state.already)}
+        </AppText>
+        <AppText variant="bodyS" tone="muted" style={styles.centred}>
+          {joinedLine(state.maskedEmail)}
+        </AppText>
         {errorLine}
-        {onLeave ? <Button ref={leaveRef} variant="outline" label="Leave the waitlist" busy={busy} busyLabel="Leaving…" onPress={onLeave} /> : null}
+        {onLeave ? <Button variant="outline" label="Leave the waitlist" busy={busy} busyLabel="Leaving…" onPress={onLeave} /> : null}
       </View>
     );
   }
   return (
     <View style={styles.block}>
-      {compact ? null : (
-        <AppText variant="metaS" tone="muted" style={styles.centred}>
-          {WAITLIST_NOTE}
-        </AppText>
-      )}
+      <AppText variant="metaS" tone="muted" style={styles.centred}>
+        {WAITLIST_NOTE}
+      </AppText>
       {errorLine}
       <Button ref={joinTarget} variant="signal" label="Join waitlist" busy={busy} busyLabel="Joining…" onPress={onJoin} />
     </View>

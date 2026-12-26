@@ -129,15 +129,13 @@ describe("the refund line (E3, E4)", () => {
 });
 
 describe("the Tickets sheet (E3)", () => {
-  it("has the refund line under the tickets, in the sheet only", async () => {
+  it("has the refund line under the tickets, before the total", async () => {
     const event = adaptPublicEvent(publicEvent(1, { refundPolicy: "no_change_of_mind", ticketTypes: [ticket({ id: "t1", name: "Early", priceCents: 2300 })] }));
     const target = ticketTarget(event, "https://sheltuh.example", null, new Date("2026-11-01T00:00:00.000Z"));
-    if (!target) throw new Error("expected a ticket target");
-    const panel = ticketPanel(event, target);
-    await render(shown(<BuyBar inSheet event={event} target={target} panel={panel} onOpen={async () => undefined} onCheckout={async () => undefined} />));
-    expect(screen.getByTestId("sheet-refund-line")).toHaveTextContent(NO_REFUNDS_LINE);
+    const panel = target && ticketPanel(event, target);
+    if (!target || !panel) throw new Error("expected tickets");
     await render(shown(<BuyBar event={event} target={target} panel={panel} onOpen={async () => undefined} onCheckout={async () => undefined} />));
-    expect(screen.queryByTestId("sheet-refund-line")).toBeNull();
+    expect(screen.getByTestId("sheet-refund-line")).toHaveTextContent(NO_REFUNDS_LINE);
   });
 });
 

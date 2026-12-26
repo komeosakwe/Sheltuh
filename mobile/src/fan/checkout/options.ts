@@ -8,12 +8,3 @@
  * A$24.88"), as Latte's B1 draws it. `false`: always start at 0, as the web's selector does.
  */
 export const PRESELECT_SINGLE = true;
-
-/**
- * Where Checkout goes (not an owner choice: a build stage). `opensWeb: false`: the app's own checkout screen
- * (src/app/(fan)/checkout.tsx) is plugged into BuyBar's onCheckout and keeps the selection, so the total is the button
- * ("Checkout · A$51.88", §5.3). `true` (an earlier stage, kept for its tests): Checkout opened the web's checkout in a
- * browser, where the buyer chose again, so the button said plain "Checkout" with "You’ll choose tickets again on
- * sheltuh.com.au." under it. An object, so tests can switch it.
- */
-export const checkoutLook = { opensWeb: false };

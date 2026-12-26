@@ -30,11 +30,12 @@ async function open(answer: () => unknown, event: SheltuhEvent = EVENT) {
   const api = fakeApi(() => answer());
   const onCheckout = jest.fn(async (selection: CheckoutSelection) => void selection);
   const target = ticketTarget(event, "https://sheltuh.example", null, NOW);
-  if (!target) throw new Error("expected a ticket target");
+  const panel = target && ticketPanel(event, target);
+  if (!target || !panel) throw new Error("expected tickets");
   await render(
     <SafeAreaProvider initialMetrics={metrics()}>
       <PaletteScope palette={dark}>
-        <BuyBar event={event} target={target} panel={ticketPanel(event, target)} onOpen={async () => undefined} onCheckout={onCheckout} promoApi={api} inSheet />
+        <BuyBar event={event} target={target} panel={panel} onOpen={async () => undefined} onCheckout={onCheckout} promoApi={api} />
       </PaletteScope>
     </SafeAreaProvider>,
   );

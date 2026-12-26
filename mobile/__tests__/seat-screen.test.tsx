@@ -4,7 +4,6 @@ import { AccessibilityInfo } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
 import { EXPIRED_MESSAGE, RELEASED_MESSAGE, seatCheckout, type SeatCheckoutRequest } from "~/fan/seats/handoff";
-import { seatPickerLook } from "~/fan/seats/options";
 import { NONE_CHOSEN, OFFLINE_BLOCK, SeatScreen } from "~/fan/seats/SeatScreen";
 import { LIMIT_MESSAGE } from "~/fan/seats/selection";
 import { AVAILABILITY_POLL_MS, seatMapCache } from "~/fan/seats/useSeatMap";
@@ -43,7 +42,6 @@ let mockMapAnswer: () => unknown = () => seatMapRecord();
 let mockAvailabilityAnswer: () => unknown = () => availability(mockUnavailable);
 let api: ApiClient & { calls: Call[] };
 let onContinue: jest.Mock;
-let onOpenWeb: jest.Mock;
 let announce: jest.SpyInstance;
 
 beforeEach(() => {
@@ -56,12 +54,10 @@ beforeEach(() => {
     throw new Error(`unexpected ${path}`);
   });
   onContinue = jest.fn();
-  onOpenWeb = jest.fn(async () => undefined);
   announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
   // The same spy comes back in every test: only this test's announcements count.
   announce.mockClear();
   jest.spyOn(AccessibilityInfo, "isScreenReaderEnabled").mockResolvedValue(false);
-  seatPickerLook.continueOpensWeb = true;
 });
 
 afterEach(() => {
@@ -82,7 +78,6 @@ async function show(options: { free?: boolean; ga?: boolean; now?: Date } = {}) 
           now={options.now ?? NOW}
           onBack={jest.fn()}
           onContinue={onContinue}
-          onOpenWeb={onOpenWeb}
         />
       </PaletteScope>
     </SafeAreaProvider>,
@@ -140,8 +135,7 @@ describe("the seat picker", () => {
     expect(seatBox(/^Stalls, Row A, Seat 3/)).toBeTruthy();
   });
 
-  it("chooses and removes seats, saying the total, and puts the total on Continue once it goes native", async () => {
-    seatPickerLook.continueOpensWeb = false;
+  it("chooses and removes seats, saying the total, and puts the total on Continue", async () => {
     await show();
     await openList();
     await fireEvent.press(seatBox(/Row B, Seat 2,/));
@@ -225,7 +219,6 @@ describe("the seat picker", () => {
   });
 
   it("hands the chosen seats to checkout (native), keeping them for the way back", async () => {
-    seatPickerLook.continueOpensWeb = false;
     await show();
     await openList();
     await fireEvent.press(seatBox(/Row C, Seat 1,/));
@@ -235,22 +228,9 @@ describe("the seat picker", () => {
     expect(request.seats).toEqual({ mapVersion: MAP_VERSION, seatIds: ["B4", "C1"] });
     expect(seatCheckout.get(SEATED_ID)).toEqual(request);
     expect(seatCheckout.kept(SEATED_ID)?.selectedIds).toEqual(["C1", "B4"]);
-    expect(onOpenWeb).not.toHaveBeenCalled();
-  });
-
-  it("opens the web's seat page while the native checkout isn't plugged in, saying they'll choose again", async () => {
-    await show();
-    await openList();
-    await fireEvent.press(seatBox(/Row B, Seat 2,/));
-    expect(screen.getByText("You’ll choose seats again on sheltuh.com.au.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Continue" })).toBeTruthy();
-    await fireEvent.press(continueButton());
-    expect(onOpenWeb).toHaveBeenCalledTimes(1);
-    expect(onContinue).not.toHaveBeenCalled();
   });
 
   it("back from checkout: seats taken there leave the selection and show as taken", async () => {
-    seatPickerLook.continueOpensWeb = false;
     await show();
     await openList();
     await fireEvent.press(seatBox(/Row B, Seat 2,/));
@@ -269,7 +249,6 @@ describe("the seat picker", () => {
 
   it("back from checkout after the pay window ran out: keeps the seats and says they were released, not charged", async () => {
     jest.useFakeTimers();
-    seatPickerLook.continueOpensWeb = false;
     await show();
     await openList();
     await fireEvent.press(seatBox(/Row B, Seat 2,/));
@@ -287,7 +266,6 @@ describe("the seat picker", () => {
   });
 
   it("back from checkout by going back: says the seats were released", async () => {
-    seatPickerLook.continueOpensWeb = false;
     await show();
     await openList();
     await fireEvent.press(seatBox(/Row B, Seat 2,/));
@@ -298,7 +276,6 @@ describe("the seat picker", () => {
   });
 
   it("forgets the seats once tickets are issued", async () => {
-    seatPickerLook.continueOpensWeb = false;
     await show();
     await openList();
     await fireEvent.press(seatBox(/Row B, Seat 2,/));

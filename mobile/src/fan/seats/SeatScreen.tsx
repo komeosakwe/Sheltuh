@@ -25,7 +25,6 @@ import { StateMessage } from "~/ui/StateMessage";
 import { useReducedMotion } from "~/ui/useReducedMotion";
 import { returnMessage, seatCheckout, seatCheckoutRequest, type SeatCheckoutRequest } from "./handoff";
 import { availableCount, fromPrice, isSeatUnavailable, type AvailabilityRead, type SeatModel } from "./model";
-import { CHOOSE_SEATS_AGAIN_ON_WEB, seatPickerLook } from "./options";
 import { SeatBar, SeatDetails, continueLabel } from "./SeatBar";
 import { SeatLegend } from "./SeatLegend";
 import { SeatList } from "./SeatList";
@@ -59,22 +58,19 @@ interface Props {
   event: SheltuhEvent;
   now: Date;
   onBack: () => void;
-  /** Continue with the chosen seats (seatPickerLook.continueOpensWeb false): the route hands them to the native checkout. */
+  /** Continue with the chosen seats: the route hands them to the native checkout. */
   onContinue: (request: SeatCheckoutRequest) => void;
-  /** Continue while it opens the web's seat page (seatPickerLook.continueOpensWeb true). */
-  onOpenWeb: () => Promise<void>;
 }
 
 type Message = { text: string; alert: boolean };
 
 /**
  * The native seat picker (docs/design/seating.md, adapted to the app's dark fan side): the map or the list, the legend,
- * and the seat bar with Continue. Nothing is held while choosing; Continue hands the seats to the checkout (or, for
- * now, opens the web's seat page), which holds them. Availability is read every 10 seconds while the picker is in
+ * and the seat bar with Continue. Nothing is held while choosing; Continue hands the seats to the checkout, which holds them. Availability is read every 10 seconds while the picker is in
  * front; seats taken meanwhile leave the selection with a message. A checkout that ends without tickets hands back how
  * it ended (handoff.ts), and the picker says it.
  */
-export function SeatScreen({ api, event, now, onBack, onContinue, onOpenWeb }: Props) {
+export function SeatScreen({ api, event, now, onBack, onContinue }: Props) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
@@ -234,7 +230,6 @@ export function SeatScreen({ api, event, now, onBack, onContinue, onOpenWeb }: P
   const gaCount = Object.values(gaQuantities).reduce((n, q) => n + q, 0);
   const count = seats.length;
   const free = count + gaCount > 0 && totals.totalCents === 0;
-  const opensWeb = seatPickerLook.continueOpensWeb;
   const available = availableCount(model.seats, unavailable, model.tierById);
   const everySeatTaken = available === 0 && count === 0;
   const takenLine = everySeatTaken
@@ -243,7 +238,7 @@ export function SeatScreen({ api, event, now, onBack, onContinue, onOpenWeb }: P
       : `Every seat is held by people checking out. Unbought seats return within ${SEAT_HOLD_MINUTES} minutes.`
     : null;
   const blocked = count === 0 ? NONE_CHOSEN : !online ? OFFLINE_BLOCK : null;
-  const note = opensWeb ? CHOOSE_SEATS_AGAIN_ON_WEB : holdCopy(free);
+  const note = holdCopy(free);
 
   const onSeat = (seat: FlatSeat, confirmed = false) => {
     if (ended) return;
@@ -270,18 +265,9 @@ export function SeatScreen({ api, event, now, onBack, onContinue, onOpenWeb }: P
     onSeat(seat, true);
   };
 
-  const proceed = async () => {
+  const proceed = () => {
     if (blocked || busy) return;
     seatCheckout.keep(event.id, { mapVersion: model.version, selectedIds, gaQuantities });
-    if (opensWeb) {
-      setBusy(true);
-      try {
-        await onOpenWeb();
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
     setBusy(true);
     const request = seatCheckoutRequest(model, event.slug, selectedIds, gaQuantities);
     seatCheckout.put(request);
@@ -387,11 +373,11 @@ export function SeatScreen({ api, event, now, onBack, onContinue, onOpenWeb }: P
           emptyLine={takenLine}
           onDetails={() => setDetailsOpen(true)}
           detailsRef={detailsRef}
-          continueLabel={continueLabel(count, totals, opensWeb)}
-          continueHint={opensWeb ? "Opens sheltuh.com.au in a browser" : "Opens checkout"}
+          continueLabel={continueLabel(count, totals)}
+          continueHint="Opens checkout"
           blocked={blocked}
           busy={busy}
-          onContinue={() => void proceed()}
+          onContinue={proceed}
           note={note}
         />
       )}

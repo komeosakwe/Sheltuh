@@ -13,9 +13,9 @@ import { TICKETS_IN_BASKETS, ticketsHeld } from "../tickets-held";
 import { kindWords, tierPrice } from "./model";
 import { plural } from "./selection";
 
-/** "Continue · A$130.60", "Continue · Free", or plain "Continue" (nothing chosen, or it opens the web). */
-export function continueLabel(count: number, totals: OrderSummary, opensWeb: boolean): string {
-  if (count === 0 || opensWeb) return "Continue";
+/** "Continue · A$130.60", "Continue · Free", or plain "Continue" (nothing chosen). */
+export function continueLabel(count: number, totals: OrderSummary): string {
+  if (count === 0) return "Continue";
   return totals.totalCents === 0 ? "Continue · Free" : `Continue · ${formatAudExact(totals.totalCents)}`;
 }
 
@@ -34,7 +34,7 @@ interface BarProps {
   blocked: string | null;
   busy: boolean;
   onContinue: () => void;
-  /** Under the button: the hold copy, or the "choose again on the web" note. */
+  /** Under the button: the hold copy. */
   note: string;
 }
 

@@ -14,7 +14,7 @@ import {
   type TicketType,
 } from "~/shared";
 import { TICKETS_IN_BASKETS, ticketsHeld } from "../tickets-held";
-import { checkoutLook, PRESELECT_SINGLE } from "./options";
+import { PRESELECT_SINGLE } from "./options";
 
 /**
  * The buy panel's selection (docs/design/app-fan-b4.md §5.2): how many of each general admission ticket type the
@@ -119,22 +119,10 @@ export function feeInclusionLine(totals: Pick<OrderSummary, "buyerFeeCents">): s
   return totals.buyerFeeCents > 0 ? `Includes ${formatAudExact(totals.buyerFeeCents)} in booking fees.` : "No booking fee.";
 }
 
-/** Shown under Checkout while it opens the web's checkout (checkoutLook.opensWeb), where the buyer chooses again. */
-export const CHOOSE_AGAIN_ON_WEB = "You’ll choose tickets again on sheltuh.com.au.";
-
-/**
- * The panel's one orange button: the total is the button (§1.1, §5.3). While Checkout opens the web's checkout
- * (`opensWeb`), whose selection starts afresh, it's plain "Checkout": the total can't carry over, so the button
- * doesn't promise it (the page shows CHOOSE_AGAIN_ON_WEB under it).
- */
-export function checkoutButton(
-  ticketTypes: TicketType[],
-  quantities: Quantities,
-  opensWeb: boolean = checkoutLook.opensWeb,
-): { label: string; hint: string } {
+/** The panel's one orange button as a screen reader says it: the total, with the booking fee in its hint. */
+export function checkoutButton(ticketTypes: TicketType[], quantities: Quantities): { label: string; hint: string } {
   if (chosenCount(quantities) === 0) return { label: "Checkout", hint: "Choose tickets first" };
   const totals = selectionTotals(ticketTypes, quantities);
-  if (opensWeb) return { label: "Checkout", hint: `${feeInclusionLine(totals)} Opens checkout in a browser` };
   const hint = `${feeInclusionLine(totals)} Opens checkout`;
   if (totals.totalCents === 0) return { label: "Checkout · Free", hint };
   return { label: `Checkout · ${formatAudExact(totals.totalCents)}`, hint };

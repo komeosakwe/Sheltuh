@@ -5,7 +5,6 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient, type RequestOptions } from "~/api/client";
 import EventScreen from "~/app/(fan)/events/[slug]";
 import { AuthContext, type AuthState } from "~/auth/AuthProvider";
-import { DETAILS_TOGGLE_LABEL } from "~/fan/BuyBar";
 import { checkoutSelections } from "~/fan/checkout/checkout-store";
 import { WAITLIST_JOIN_FAILED, WAITLIST_LEAVE_FAILED, WAITLIST_LEFT, WAITLIST_NOTE } from "~/fan/checkout/WaitlistAction";
 import { eventCache } from "~/fan/event-cache";
@@ -208,12 +207,6 @@ describe("the event page's waitlist", () => {
     await nextFrame();
     expect(focusedOn()).toBe("Join waitlist");
     expect(saidQueued(WAITLIST_LEFT)).toBe(true);
-  });
-
-  it("in the Tickets sheet the panel is always expanded: no chevron to collapse it", async () => {
-    const panel = await openSoldOut(SIGNED_IN);
-    expect(panel.queryByRole("button", { name: DETAILS_TOGGLE_LABEL })).toBeNull();
-    expect(screen.getByRole("header", { name: "Tickets" })).toBeTruthy();
   });
 
   it("says when the account was already on the list", async () => {

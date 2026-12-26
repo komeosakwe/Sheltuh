@@ -14,13 +14,14 @@ import type { CheckoutSelection } from "./checkout/selection";
 import { FollowButton } from "./FollowButton";
 import { whenLine } from "./figma-labels";
 import { useLargeText } from "./large-text";
+import type { TicketPanel } from "./ticket-panel";
 
 /** What the page can ask of the bar: open the tickets (the going prompt's Get tickets), as its button does. */
 export interface EventActionBarHandle {
   openTickets(): void;
 }
 
-type Props = Omit<ComponentProps<typeof BuyBar>, "inSheet"> & { now: Date; ref?: Ref<EventActionBarHandle> };
+type Props = Omit<ComponentProps<typeof BuyBar>, "panel"> & { panel: TicketPanel | null; now: Date; ref?: Ref<EventActionBarHandle> };
 
 /** App v8's border/subtle. */
 const DIVIDER = "#333333";
@@ -133,7 +134,7 @@ export function EventActionBar({ ref, ...props }: Props) {
       </View>
       {panel ? (
         <Sheet visible={open} keyboard title="Tickets" subtitle={`${event.title} · ${whenLine(event, now)}`} onClose={() => setOpen(false)} onClosed={leave} returnFocusTo={button}>
-          <BuyBar {...props} onChooseSeats={chooseSeats} onCheckout={checkout} inSheet />
+          <BuyBar {...props} panel={panel} onChooseSeats={chooseSeats} onCheckout={checkout} />
         </Sheet>
       ) : null}
     </View>

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react-n
 import type { ReactElement } from "react";
 import { AccessibilityInfo, StyleSheet } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { BuyBar, CHECKOUT_UNAVAILABLE, DETAILS_TOGGLE_LABEL, OPEN_FAILED_MESSAGE, SEAT_PICKER_HINT } from "~/fan/BuyBar";
+import { BuyBar, CHECKOUT_UNAVAILABLE, OPEN_FAILED_MESSAGE, SEAT_PICKER_HINT } from "~/fan/BuyBar";
 import { checkoutSelections } from "~/fan/checkout/checkout-store";
 import { QuantityStepper } from "~/fan/checkout/QuantityStepper";
 import type { CheckoutSelection } from "~/fan/checkout/selection";
@@ -55,13 +55,14 @@ interface Handlers {
 async function showPanel(raw: PublicEvent, handlers: Handlers = {}) {
   const event: SheltuhEvent = adaptPublicEvent(raw);
   const target = ticketTarget(event, "https://sheltuh.example", null, NOW);
-  if (!target) throw new Error("expected a ticket target");
+  const panel = target && ticketPanel(event, target);
+  if (!target || !panel) throw new Error("expected tickets");
   await render(
     shown(
       <BuyBar
         event={event}
         target={target}
-        panel={ticketPanel(event, target)}
+        panel={panel}
         onOpen={handlers.onOpen ?? (async () => undefined)}
         onCheckout={handlers.onCheckout}
         onChooseSeats={handlers.onChooseSeats}
@@ -95,15 +96,6 @@ describe("the buy panel's Choose seats", () => {
     expect(button).toHaveProp("accessibilityHint", "Opens checkout in a browser");
     await fireEvent.press(button);
     expect(onOpen).toHaveBeenCalledTimes(1);
-  });
-
-  it("never sends an external event's button to the seat picker", async () => {
-    const onOpen = jest.fn(async () => undefined);
-    const onChooseSeats = jest.fn();
-    const panel = await showPanel(publicEvent(1, { ticketingMode: "external", ticketTypes: [], externalTicketUrl: "https://tickets.example/x" }), { onOpen, onChooseSeats });
-    await fireEvent.press(panel.getByRole("button", { name: "Buy tickets" }));
-    expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(onChooseSeats).not.toHaveBeenCalled();
   });
 });
 
@@ -141,24 +133,9 @@ describe("the buy panel's checkout", () => {
   it("with no API, keeps the steppers and the live total but says checkout isn't available", async () => {
     const panel = await showPanel(publicEvent(1));
     expect(panel.getByRole("button", { name: "Add one General admission" })).toBeTruthy();
-    expect(panel.getByText("Includes A$1.88 in booking fees.", { includeHiddenElements: true })).toBeTruthy();
+    expect(panel.getByText("1 ticket · incl. fees", { includeHiddenElements: true })).toBeTruthy();
     expect(panel.getByText(CHECKOUT_UNAVAILABLE)).toHaveStyle({ color: dark.muted });
     expect(panel.queryByRole("button", { name: /^Checkout/ })).toBeNull();
-  });
-
-  it("starts another event's panel expanded, though this one was collapsed", async () => {
-    const element = (raw: PublicEvent) => {
-      const event = adaptPublicEvent(raw);
-      const target = ticketTarget(event, "https://sheltuh.example", null, NOW);
-      if (!target) throw new Error("expected a ticket target");
-      return shown(<BuyBar event={event} target={target} panel={ticketPanel(event, target)} onOpen={async () => undefined} />);
-    };
-    await render(element(publicEvent(1)));
-    await fireEvent.press(screen.getByRole("button", { name: DETAILS_TOGGLE_LABEL }));
-    expect(screen.getByRole("button", { name: DETAILS_TOGGLE_LABEL })).toHaveProp("accessibilityState", { expanded: false });
-    await screen.rerender(element(publicEvent(2)));
-    expect(screen.getByRole("button", { name: DETAILS_TOGGLE_LABEL })).toHaveProp("accessibilityState", { expanded: true });
-    expect(screen.getByText("Tickets")).toBeTruthy();
   });
 
   it("stacks a row at large text, the stepper under its words", async () => {
