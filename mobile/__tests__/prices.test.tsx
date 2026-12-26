@@ -44,7 +44,7 @@ it("the event page's tickets and the ticket sheet", () => {
   const totals = selectionTotals(ticketTypes, quantities);
   expect(totalWords(totals)).toBe("Total A$27,609.20 incl. booking fees.");
   expect(feeInclusionLine(totals)).toBe("Includes A$1,564.20 in booking fees.");
-  expect(checkoutButton(ticketTypes, quantities, false).label).toBe("Checkout · A$27,609.20");
+  expect(checkoutButton(ticketTypes, quantities).label).toBe("Checkout · A$27,609.20");
 });
 
 it("the seat picker", () => {

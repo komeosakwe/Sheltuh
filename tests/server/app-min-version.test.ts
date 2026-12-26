@@ -4,9 +4,11 @@ import { UPDATE_REQUIRED } from "@/lib/server/app-min-version";
 import { APP_STORE_LINKS } from "@/lib/door-app";
 import { okPrivate } from "@/lib/server/http";
 import { runHandler } from "@/lib/server/route";
-import { appUserAgent } from "@/mobile/src/api/user-agent";
 
 // Old app versions (docs/architecture.md): one check, in runHandler, that every API route goes through.
+
+/** As the app writes it (mobile/src/api/user-agent.ts, pinned in mobile/__tests__/api-client.test.ts). The web's tests can't load the app's files. */
+const appUserAgent = (version: string, os: "ios" | "android") => `Sheltuh-app/${version} (${os})`;
 
 const handler = vi.fn(async () => okPrivate({ ok: true }));
 const links = { ...APP_STORE_LINKS };
