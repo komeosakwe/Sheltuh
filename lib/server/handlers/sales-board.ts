@@ -31,11 +31,22 @@ import { salesMailStatus } from "./sales-mail";
  */
 export const NOT_FOUND = "That person isn’t in sales any more.";
 
-export const PERSON_COLUMNS = `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
-  email_source as "emailSource", notes, do_not_contact as "doNotContact", created_at as "createdAt",
+const personColumns = (notes: string) => `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
+  email_source as "emailSource", ${notes}, do_not_contact as "doNotContact", created_at as "createdAt",
   step, close_reason as "closeReason", close_note as "closeNote", to_char(ask_again_on, 'YYYY-MM-DD') as "askAgainOn", phone, owner_id as "ownerId",
   source, coalesce(event_type::text, '') as "eventType", event_month as "eventMonth", expected_tickets as "expectedTickets",
   ticket_price_cents as "ticketPriceCents", value_cents as "valueCents", to_char(deadline, 'YYYY-MM-DD') as "deadline", organiser_id as "organiserId"`;
+export const PERSON_COLUMNS = personColumns("notes");
+/**
+ * How much of someone's notes, and of their latest reply, the board has: only
+ * the List's search reads the first there, and Today shows the second. Whole
+ * ones (up to 5,000 and 1,000 characters) would take a big tracker past
+ * Vercel's 4.5 MB limit on an answer. `notesCut` says there are more notes; all
+ * of it comes with the person's record and after every change.
+ */
+const BOARD_NOTES = 500;
+const BOARD_LATEST = 300;
+const BOARD_COLUMNS = personColumns(`left(notes, ${BOARD_NOTES}) as notes, nullif(char_length(notes) > ${BOARD_NOTES}, false) as "notesCut"`);
 
 /** What an admin (`u`, and their profile `pr`) is called: their profile's name, or one made from their email address, which is never sent. */
 const NAME = `coalesce(pr.display_name, nullif(btrim(initcap(regexp_replace(split_part(u.email, '@', 1), '[^[:alnum:]]+', ' ', 'g'))), ''), 'Admin')`;
@@ -77,9 +88,11 @@ interface CardRow {
 const counts = (stage: string, step: string) => `(${stage} <> 'closed' and (v.by_hand or ${step} <> '' or case ${stage}
   when 'talking' then a.talked when 'contacted' then a.tries > 0 else true end))`;
 
-const cardSql = (where: string) => `
-  with p as (select ${PERSON_COLUMNS} from private.sales_people ${where})
-  select p.*, a.*, l.kind as latest_kind, l.note as latest_note, l.created_at as latest_at, m.*,
+/** The board's everyone, or the whole of who `where` finds. */
+const cardSql = (where?: string) => `
+  with p as (select ${where ? PERSON_COLUMNS : BOARD_COLUMNS} from private.sales_people ${where ?? ""})
+  select p.*, a.*, l.kind as latest_kind,
+         ${where ? "l.note" : `case when char_length(l.note) > ${BOARD_LATEST} then left(l.note, ${BOARD_LATEST}) || '…' else l.note end`} as latest_note, l.created_at as latest_at, m.*,
          o.display_name as account_name, o.status = 'approved' as account_approved, e.live_events, e.tickets_sold, e.next_event_on
     from p
     cross join lateral (
@@ -146,9 +159,12 @@ function toCard(row: SalesPerson & CardRow): SalesCard {
   };
 }
 
-/** Everyone, oldest first; or these people, in this order, without any who are gone. */
+/** Everyone, oldest first, with long notes cut (BOARD_NOTES); or these people, whole and in this order, without any who are gone. */
 export async function salesCards(db: Db, ids?: readonly string[]): Promise<SalesCard[]> {
-  if (!ids) return (await db.query<SalesPerson & CardRow>(cardSql(""))).map(toCard);
+  if (!ids) {
+    const everyone = await db.query<SalesPerson & CardRow & { notesCut: true | null }>(cardSql());
+    return everyone.map(({ notesCut, ...row }) => ({ ...toCard(row), ...(notesCut && { notesCut }) }));
+  }
   const rows = await db.query<SalesPerson & CardRow>(cardSql("where id = any($1::uuid[])"), [ids]);
   const cards = new Map(rows.map((row) => [row.id, toCard(row)]));
   return ids.flatMap((id) => cards.get(id) ?? []);

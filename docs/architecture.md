@@ -6320,7 +6320,13 @@ filters) and Numbers. Every admin sees the same people.
   saves nothing if one has changed since (409, `code: "person_changed"`).
   Closing needs a reason, "not now" a later day, and "other" a note. A linked
   organiser account shows totals from `organisers`, `events` and
-  `ticket_types`: orders and buyers are never read.
+  `ticket_types`: orders and buyers are never read. The board has the first 500
+  characters of someone's notes (`notesCut` says there's more), which only the
+  List's search reads, and the first 300 of their latest entry's: whole ones
+  could pass Vercel's 4.5 MB limit on an answer. Every other answer has them
+  whole, and only those may be shown as the notes or edited. `GET /api/admin/sales` is what the page
+  before this one loads: it's kept only for tabs open during the deploy, and
+  can go in the release after.
 - **`updated_at`** is what Gmail compares an email's time with, so only a change
   an email could undo moves it: stage, closing, reminder and address
   (`TIMED_FIELDS`, `lib/server/handlers/sales.ts`). Moving it for a note would
