@@ -55,6 +55,14 @@ export const SORTING_DOWN = `(problem is distinct from 'reconnect' and sorting_f
 const ORGANISER_KEYS = `select private.email_key(contact_email) as key from public.organisers
   union select private.email_key(u.email) from public.organisers o join auth.users u on u.id = o.owner_user_id where u.email is not null`;
 
+/**
+ * Whose replies (`p`) Claude may read: not someone won or with an account on
+ * Sheltüh, who may be writing about their event, or who asked us to stop. Read
+ * as JSON, the link to an account is null before 20261229000500_sales_pipeline.sql too.
+ */
+const MAY_BE_READ = `p.stage <> 'won' and not p.do_not_contact and to_jsonb(p) ->> 'organiser_id' is null
+  and not exists (select 1 from (${ORGANISER_KEYS}) o where o.key = private.email_key(p.email))`;
+
 /** How a sorted reply starts in the history. */
 const LABEL_WORDS: Record<ReplyLabel, string> = {
   interested: "Interested",
@@ -455,11 +463,9 @@ class MailboxReader {
     const claude = this.deps.salesClaude();
     if (!claude) return;
     const entries = await this.deps.db.query<{ id: string; gmail_id: string; email: string }>(
-      // Not from someone won or an organiser, who may be writing about their event, or who asked us to stop.
       `select l.id, l.gmail_id, p.email from private.sales_log l join private.sales_people p on p.id = l.person_id
         where l.unsorted and not l.removed and l.mailbox_id = $1 and l.sort_tries < ${MAX_SORT_TRIES}
-          and p.stage <> 'won' and not p.do_not_contact
-          and not exists (select 1 from (${ORGANISER_KEYS}) o where o.key = private.email_key(p.email))
+          and ${MAY_BE_READ}
         order by l.created_at desc limit $2`,
       [this.box.id, SALES_MAIL_RUN.replies],
     );
@@ -468,8 +474,13 @@ class MailboxReader {
     await eachOf(entries, 4, async (entry) => {
       if (this.outOfTime || this.claudeDown) return;
       let answer: { label: ReplyLabel; summary: string } = { label: "other", summary: "" };
-      // Counted before it's opened: one that stops the whole run is given up on too.
-      await this.deps.db.query(`update private.sales_log set sort_tries = sort_tries + 1 where id = $1`, [entry.id]);
+      // Counted before it's opened: one that stops the whole run is given up on too. And only if it may still be read.
+      const mayRead = await this.deps.db.query(
+        `update private.sales_log l set sort_tries = l.sort_tries + 1 from private.sales_people p
+          where l.id = $1 and l.unsorted and not l.removed and p.id = l.person_id and ${MAY_BE_READ} returning l.id`,
+        [entry.id],
+      );
+      if (mayRead.length === 0) return;
       try {
         // From an address they've since changed: whose it is now wasn't looked up, so it stays closed.
         const mail = this.summaries.get(entry.gmail_id) ?? (await twice(() => this.mailbox.summary(entry.gmail_id)));

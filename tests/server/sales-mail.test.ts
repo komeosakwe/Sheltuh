@@ -430,6 +430,65 @@ describe("a reply from someone closed that turns out to be automatic", () => {
   });
 });
 
+describe("replies Claude isn't given", () => {
+  const reply = async (email: string, text: string) => {
+    google.mails.push(...wroteTo(email), theirs(email, Date.now() - HOUR / 2, { text }));
+  };
+
+  it("someone linked to an account, at whatever address", async () => {
+    const { organiserId } = await approvedOrganiser(api, admin);
+    const { id } = await add("sam@night.test");
+    const linked = await api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: id }, body: { organiserId, was: { organiserId: null } } });
+    expect(linked.status).toBe(200);
+    await reply("sam@night.test", "Jo Smith says her order never arrived");
+    await connect();
+    await run();
+    expect((await board()).log.filter(({ kind }) => kind === "reply")).toHaveLength(1);
+    expect(claude.sortReply).not.toHaveBeenCalled();
+    expect(google.calls.filter(({ url }) => url.includes("format=full"))).toEqual([]);
+  });
+
+  it("nor someone linked, or marked, while the run was on its way to theirs", async () => {
+    const { organiserId } = await approvedOrganiser(api, admin);
+    const [linked, marked] = [await add("a@night.test"), await add("b@night.test", { org: "B" })];
+    await reply("a@night.test", "One");
+    await reply("b@night.test", "Two");
+    await connect();
+    const db = api.db;
+    api = new TestApi({
+      query: async <T,>(text: string, params?: unknown[], options?: Parameters<typeof db.query>[2]) => {
+        const rows = await db.query<T>(text, params, options);
+        if (text.includes("select l.id, l.gmail_id")) {
+          expect(rows).toHaveLength(2);
+          await db.query(`update private.sales_people set organiser_id = $2 where id = $1`, [linked.id, organiserId]);
+          await db.query(`update private.sales_people set do_not_contact = true where id = $1`, [marked.id]);
+        }
+        return rows;
+      },
+    });
+    api.salesMail = createSalesMail(ENV, google.fetch);
+    api.salesClaude = claude;
+    await run();
+    api = new TestApi(db);
+    expect(claude.sortReply).not.toHaveBeenCalled();
+  });
+});
+
+describe("one inbox written two ways", () => {
+  it("isn't offered when the person is in the tracker, and can't be added from an offer", async () => {
+    google.mails = [ours("sam.lee@gmail.com", Date.now() - HOUR)];
+    claude.findSales.mockImplementation(async (mails) => mails.map(() => ({ track: "host", org: "Night", summary: "" })));
+    await connect();
+    await run();
+    const [{ id }] = (await board()).mail!.found;
+    const person = await add("samlee@gmail.com");
+    await api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: person.id }, body: { doNotContact: true } });
+    expect((await board()).mail!.found).toEqual([]);
+    expect((await api.call(adminAnswerSalesFound, { ...as(), method: "POST", params: { foundId: id }, body: { track: "host" } })).status).toBe(204);
+    expect((await board()).people.map(({ email }) => email)).toEqual(["samlee@gmail.com"]);
+  });
+});
+
 describe("when something is down", () => {
   it("a reply Claude can't sort is still logged, and given up on after three tries", async () => {
     await add("hi@night.test");

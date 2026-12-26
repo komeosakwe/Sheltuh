@@ -6407,8 +6407,9 @@ the week's counts and the cron does nothing.
     Gmail itself (a Message-ID at `mail.gmail.com`), and its bounces: the
     site's older emails aren't marked automatic, and Gmail can put the
     mailbox's own address in their From;
-  - for Claude, replies from people won, marked do not contact or at an
-    organiser's contact or sign-in address (logged, never opened), and, when looking for new people, answers to someone else's email.
+  - for Claude, replies from people won, marked do not contact, linked to an
+    organiser account or at an organiser's contact or sign-in address (logged,
+    never opened; checked again just before each is), and, when looking for new people, answers to someone else's email.
 
   Known limits: a sender is who Gmail delivered the email as from (bounces only
   count from Google's own address, and for someone this mailbox wrote to);

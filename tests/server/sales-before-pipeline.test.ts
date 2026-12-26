@@ -7,7 +7,7 @@ import { CRON_SECRET, TestApi } from "./helpers/api";
 import { signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-/** The Gmail link on a database that doesn't have 20261229000500_sales_pipeline.sql yet: a venue found in it stops nothing. */
+/** The Gmail link on a database that doesn't have 20261229000500_sales_pipeline.sql yet: it's still read, and a venue found in it stops nothing. */
 
 const ENV = { SALES_GOOGLE_CLIENT_ID: "a", SALES_GOOGLE_CLIENT_SECRET: "b", SALES_MAIL_KEY: randomBytes(32).toString("base64") };
 const SENT = [
@@ -15,20 +15,27 @@ const SENT = [
   { id: "m2", to: "kim@brew.test", subject: "Sponsoring our next event" },
 ];
 
-/** A mailbox with those two sent emails and nothing else. */
+const REPLY = { id: "m3", from: "sam@night.test" };
+
+/** A mailbox with those two sent emails, and one answer to an earlier email. */
 const google = (async (input: string) => {
   const url = new URL(input);
   if (url.pathname === "/token") return Response.json({ access_token: "access", refresh_token: "refresh", scope: GMAIL_SCOPE });
   if (url.pathname.endsWith("/profile")) return Response.json({ emailAddress: "sales@sheltuh.test" });
-  if (url.pathname.endsWith("/messages")) return Response.json({ messages: url.searchParams.get("q")?.includes("in:sent") ? SENT.map(({ id }) => ({ id })) : [] });
-  const mail = SENT.find(({ id }) => url.pathname.endsWith(`/messages/${id}`));
+  if (url.pathname.endsWith("/messages")) {
+    const q = url.searchParams.get("q") ?? "";
+    if (q.includes("in:sent")) return Response.json({ messages: (q.includes(REPLY.from) ? [{ id: "m0" }] : SENT).map(({ id }) => ({ id })) });
+    return Response.json({ messages: q.includes(REPLY.from) ? [{ id: REPLY.id }] : [] });
+  }
+  const mail = [...SENT, { id: "m0", to: REPLY.from, subject: "Hi" }, { ...REPLY, to: "sales@sheltuh.test", subject: "Re: Hi" }].find(({ id }) => url.pathname.endsWith(`/messages/${id}`));
   if (!mail) return Response.json({}, { status: 404 });
-  const headers = { From: "sales@sheltuh.test", To: mail.to, Subject: mail.subject, "Message-ID": `<${mail.id}@mail.test>` };
+  const answer = mail.id === REPLY.id;
+  const headers = { From: answer ? REPLY.from : "sales@sheltuh.test", To: mail.to, Subject: mail.subject, "Message-ID": `<${mail.id}@mail.test>` };
   return Response.json({
-    labelIds: ["SENT"],
-    internalDate: String(Date.now() - 3_600_000),
+    labelIds: [answer ? "INBOX" : "SENT"],
+    internalDate: String(Date.now() - (mail.id === "m0" ? 48 : 1) * 3_600_000),
     snippet: "Hello",
-    payload: { mimeType: "text/plain", body: { data: "" }, headers: Object.entries(headers).map(([name, value]) => ({ name, value })) },
+    payload: { mimeType: "text/plain", body: { data: Buffer.from(answer ? "Tell me more" : "").toString("base64url") }, headers: Object.entries(headers).map(([name, value]) => ({ name, value })) },
   });
 }) as unknown as typeof fetch;
 
@@ -44,7 +51,7 @@ beforeAll(async () => {
   admin = await signUpAdmin(api);
   api.salesMail = createSalesMail(ENV, google);
   api.salesClaude = {
-    sortReply: vi.fn<SalesClaude["sortReply"]>(),
+    sortReply: vi.fn<SalesClaude["sortReply"]>().mockResolvedValue({ label: "interested", summary: "Wants more" }),
     findSales: async (mails) => mails.map(({ subject }) => ({ track: subject === "Your room" ? "venue" : "sponsor", org: "", summary: "" })),
   };
 }, 120_000);
@@ -56,13 +63,15 @@ const found = () => api.db.query<{ id: string; email: string; track: string }>(`
 const answer = (foundId: string, track: string | null) => api.call(adminAnswerSalesFound, { token: admin.token, method: "POST", params: { foundId }, body: { track } });
 
 describe("before the migration", () => {
-  it("a venue is offered as a sponsor, and the mailbox's run doesn't fail", async () => {
+  it("a venue is offered as a sponsor, a reply is logged and sorted, and the mailbox's run doesn't fail", async () => {
+    await api.db.query(`insert into private.sales_people (track, email) values ('host', $1)`, [REPLY.from]);
     const { url } = (await api.call(adminStartSalesMailbox, { token: admin.token, method: "POST" })).body;
     const state = new URL(url).searchParams.get("state");
     expect((await api.call(adminConnectSalesMailbox, { token: admin.token, method: "POST", body: { code: "c", state } })).status).toBe(201);
     api.deferred.length = 0;
     const run = await api.call(runSalesMailCron, { headers: { authorization: `Bearer ${CRON_SECRET}` } });
-    expect([run.status, run.body]).toMatchObject([200, { mailboxes: 1, failed: 0, found: 2 }]);
+    expect([run.status, run.body]).toMatchObject([200, { mailboxes: 1, failed: 0, found: 2, sorted: 1 }]);
+    expect(await api.db.query(`select kind, note from private.sales_log where kind = 'reply'`)).toEqual([{ kind: "reply", note: "Interested: Wants more" }]);
     expect(await found()).toMatchObject([{ email: "hall@venue.test", track: "sponsor" }, { email: "kim@brew.test", track: "sponsor" }]);
   });
 
@@ -77,6 +86,7 @@ describe("before the migration", () => {
     expect(await api.db.query(`select email, track from private.sales_people order by email`)).toEqual([
       { email: "hall@venue.test", track: "venue" },
       { email: "kim@brew.test", track: "sponsor" },
+      { email: REPLY.from, track: "host" },
     ]);
   });
 });
