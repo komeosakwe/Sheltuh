@@ -27,7 +27,8 @@ export default function EventTable({ caption, rows }: { caption: string; rows: E
           <span className="flex flex-col">
             <Link
               href={row.href}
-              className="inline-flex min-h-6 items-center self-start font-semibold wrap-anywhere underline-offset-4 hover:underline"
+              // 44px to the touch: the row has the room, and no other control.
+              className="relative inline-flex min-h-6 items-center self-start font-semibold before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] wrap-anywhere underline-offset-4 hover:underline"
             >
               {row.title}
             </Link>

@@ -204,6 +204,19 @@ for (const width of [390, 1440]) {
       await expect(event("Late Bloom Markets")).toBeVisible();
       await expect(event("Neon Static: warehouse night")).toHaveCount(0);
       await noSidewaysScroll(page);
+      const field = page.getByRole("searchbox", { name: "Search your events" });
+      if (width === 390) {
+        // × clears the search, brings the chips back and leaves the focus on the magnifier.
+        await page.getByRole("button", { name: "Close search" }).click();
+        await expect(field).toBeHidden();
+        await expect(page.getByRole("button", { name: "Search your events" })).toBeFocused();
+        await expect(event("Neon Static: warehouse night")).toBeVisible();
+      } else {
+        // A window made narrow keeps the field while its words are being deleted.
+        await page.setViewportSize({ width: 390, height: 844 });
+        await field.fill("");
+        await expect(field).toBeFocused();
+      }
     });
   });
 }

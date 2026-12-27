@@ -59,7 +59,7 @@ export default function EventRows({
               aria-expanded={isOpen}
               aria-controls={panelId}
               onClick={() => onToggle(row.eventId)}
-              className="group/row flex min-h-11 w-full items-center gap-3 py-2.5 text-left"
+              className="flex min-h-11 w-full items-center gap-3 py-2.5 text-left"
             >
               <span className="flex min-w-0 flex-1 flex-col gap-0.5 @xl:grid @xl:grid-cols-[minmax(0,1fr)_7.75rem_6rem_6rem] @xl:gap-x-4">
                 {/* Short names share one column, so the pills line up; a long one takes the room there is and wraps, and one that

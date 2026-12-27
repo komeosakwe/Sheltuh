@@ -87,7 +87,11 @@ export default function AnalyticsTopBar({
             id={`${id}-search`}
             type="search"
             value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
+            // Open from the first letter, so a phone turned upright keeps the field while its words are being deleted.
+            onChange={(e) => {
+              setSearchOpen(true);
+              onQueryChange(e.target.value);
+            }}
             onKeyDown={onSearchKeyDown}
             placeholder="Search your events"
             aria-label="Search your events"

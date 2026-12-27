@@ -201,9 +201,7 @@ function OverviewBody({
   openEvents: ReadonlySet<string>;
   onToggleEvent: (eventId: string) => void;
 }) {
-  const shown = eventsMatching(data.events, search);
   const comparable = data.events.filter((event) => event.ticketingMode !== "external").length;
-  const searching = shown.length !== data.events.length;
   const coverage = viewsCoverage(data.range, data.viewsTrackedSince);
   const counted = coverage !== "none";
   const previousCounted = data.previous ? viewsCoverage(data.previous.range, data.viewsTrackedSince) !== "none" : false;
@@ -221,8 +219,8 @@ function OverviewBody({
   const rows = data.events.map((event) => eventRow(event, counted, days));
   // Every event's, not only the ones a search shows, so the columns don't move while typing.
   const digits = widestValue([...stats, ...rows.flatMap((row) => row.stats)]);
-  const shownIds = new Set(shown.map((event) => event.eventId));
-  const shownRows = rows.filter((row) => shownIds.has(row.eventId));
+  const shownRows = eventsMatching(rows, search);
+  const searching = shownRows.length !== rows.length;
 
   return (
     <div aria-busy={busy || undefined} className={`@container flex flex-col gap-5 ${busy ? "opacity-60" : ""}`.trim()}>
