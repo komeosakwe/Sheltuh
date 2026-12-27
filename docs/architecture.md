@@ -4712,11 +4712,12 @@ The home page's Trending section (`lib/server/handlers/trending.ts`,
 Computed in the database into a snapshot, which the public endpoint serves.
 
 **Sheltüh-ticketed first** (owner decision, December 2026). On the home page,
-Popular right now gives its first two places to trending events ticketed
-through Sheltüh (not `external`), the best-ranked of them after the visitor's
-state preference; everything else keeps its order
-(`sheltuhTicketedFirst`, `lib/home-sections.ts`). The snapshot and the API
-order are unchanged.
+events ticketed through Sheltüh (not `external`) lead the carousel, both as
+Popular right now and as its Coming up fallback; everything else keeps its
+order (`sheltuhFirst`, `lib/home-sections.ts`). With a saved state, every one
+of ours in that state leads, but at most two from elsewhere, so the carousel
+still shows events near the visitor. The snapshot and the API order are
+unchanged.
 
 **Score** `S = R · P · B`, defined only in SQL (`private.trending_*`):
 

@@ -110,16 +110,19 @@ export function preferState<T>(items: T[], state: StateCode | null | undefined, 
 
 const itself = (event: SheltuhEvent) => event;
 
-/** How many of Popular right now's first places go to events ticketed through Sheltüh (not on another site). */
-export const SHELTUH_TICKETED_FIRST = 2;
+/** The most events ticketed through Sheltüh from outside the visitor's saved state that lead the carousel. */
+export const SHELTUH_ELSEWHERE_FIRST = 2;
 
 /**
- * The trending list with its best events ticketed through Sheltüh moved to the front: the first
- * SHELTUH_TICKETED_FIRST of them (in the list's order, so the visitor's state still comes first among them),
- * then everything else in its order. Fewer Sheltüh-ticketed events: as many as there are.
+ * `items` with the events ticketed through Sheltüh (not on another site) first, each part in its own order: the
+ * carousel's priority (owner decision, December 2026). With a saved state, all of ours in it, but only
+ * SHELTUH_ELSEWHERE_FIRST at most from elsewhere, and only while ours in the state don't already fill those places, so
+ * a visitor in another state still sees events near them.
  */
-export function sheltuhTicketedFirst(items: TrendingItem[]): TrendingItem[] {
-  const ours = items.filter(({ event }) => event.ticketingMode !== "external").slice(0, SHELTUH_TICKETED_FIRST);
+export function sheltuhFirst<T>(items: T[], state: StateCode | null | undefined, eventOf: (item: T) => SheltuhEvent): T[] {
+  const ours = preferState(items, state, eventOf)
+    .filter((item) => eventOf(item).ticketingMode !== "external")
+    .filter((item, index) => !state || eventState(eventOf(item)) === state || index < SHELTUH_ELSEWHERE_FIRST);
   return [...ours, ...items.filter((item) => !ours.includes(item))];
 }
 
@@ -181,7 +184,7 @@ export const FEATURED_MAX = 5;
  * 1. The featured carousel picks its events without claiming them: Popular right now, the trending
  *    events in the server's order, with three or more left (TRENDING_MIN); otherwise "Coming up",
  *    the soonest upcoming (not yet started, then any still running), with even one, so the carousel
- *    shows whenever anything is upcoming. At most FEATURED_MAX. An event in the banner can be in
+ *    shows whenever anything is upcoming. Events ticketed through Sheltüh lead both (sheltuhFirst). At most FEATURED_MAX. An event in the banner can be in
  *    the sections below too (with few events, its soonest-five fallback would otherwise empty This
  *    weekend).
  * The sections below then claim events in page order, and a later one never shows an event an
@@ -218,10 +221,9 @@ export function selectHomeSections(
   const unclaimed = (event: SheltuhEvent) => !claimed.has(claimKey(event));
   const claim = (list: SheltuhEvent[]) => list.forEach((event) => claimed.add(claimKey(event)));
 
-  // 1. The carousel: Popular right now (trending, in the server's order, three or more, the first two places going to
-  // events ticketed through Sheltüh), otherwise Coming up (the soonest: not yet started, then any still running), with
-  // even one.
-  const trendingUpcoming = sheltuhTicketedFirst(
+  // 1. The carousel: Popular right now (trending, in the server's order, three or more), otherwise Coming up (the
+  // soonest: not yet started, then any still running), with even one. In both, events ticketed through Sheltüh lead.
+  const trendingUpcoming = sheltuhFirst(
     onePerGroup(
       preferState(
         trending.filter(({ event }) => isUpcomingEvent(event, now)),
@@ -232,12 +234,15 @@ export function selectHomeSections(
       (item) => item.event,
       areaOf,
     ),
+    preferredState,
+    (item) => item.event,
   );
   const running = upcoming.filter((event) => startMs(event) <= nowMs);
-  const soonest = onePerGroup(preferState([...notStarted, ...running], preferredState, itself), now, itself, areaOf).slice(
-    0,
-    FEATURED_MAX,
-  );
+  const soonest = sheltuhFirst(
+    onePerGroup(preferState([...notStarted, ...running], preferredState, itself), now, itself, areaOf),
+    preferredState,
+    itself,
+  ).slice(0, FEATURED_MAX);
   const popular: PopularSection | null =
     trendingUpcoming.length >= TRENDING_MIN
       ? { kind: "popular", items: trendingUpcoming.slice(0, FEATURED_MAX) }
