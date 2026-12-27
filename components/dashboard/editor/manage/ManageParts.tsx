@@ -78,7 +78,7 @@ const TAB = `inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-c
 
 /**
  * The tabs row (frame: "Tabs"): Overview (this page, black with a white label), then the event's other
- * pages (Insights, Orders · N, Attendees · N, Check-in), outlined. Each is its own page, so they're links in
+ * pages (Insights, Orders · N, Check-in), outlined. Each is its own page, so they're links in
  * a nav, the current one aria-current="page" (not an ARIA tablist, which would promise panels here). A tab
  * with nothing to show yet is text, in text/disabled.
  */

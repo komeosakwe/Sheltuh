@@ -12,7 +12,7 @@ import type { EventRecord } from "@/lib/api/types";
 import { accountKey } from "@/lib/auth/account";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useKeptWhileSignedOut } from "@/lib/auth/useKeptWhileSignedOut";
-import { useOrganiser } from "@/lib/auth/useOrganiser";
+import { recheckOrganiser, useOrganiser } from "@/lib/auth/useOrganiser";
 import { EVENTS_HREF } from "@/lib/organiser-nav";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 
@@ -104,6 +104,7 @@ export default function EditEventPageContent() {
           event={event}
           getToken={getToken}
           payoutsEnabled={organiser ? organiser.payoutsEnabled === true : undefined}
+          onCheckPayouts={async () => (await recheckOrganiser(getToken)).payoutsEnabled === true}
           organiserHasLogo={organiser ? Boolean(organiser.logoUrl) : undefined}
           eventReviewRequired={organiser?.eventReviewRequired === true}
           onSaved={(record) => setLoaded({ account: as, event: record, error: null })}
@@ -147,6 +148,7 @@ function EditorView({
   event,
   getToken,
   payoutsEnabled,
+  onCheckPayouts,
   organiserHasLogo,
   eventReviewRequired,
   onSaved,
@@ -155,6 +157,8 @@ function EditorView({
   getToken: GetToken;
   /** The organiser's, once known (the editor says when paid tickets need payouts before publishing). */
   payoutsEnabled: boolean | undefined;
+  /** Reads the organiser again: whether their payouts are on now (rejects if it couldn't be read). */
+  onCheckPayouts: () => Promise<boolean>;
   /** The organiser has no logo (false) or one (true), once known: the checklist suggests adding one. */
   organiserHasLogo: boolean | undefined;
   /** An admin checks this organiser's events before they go live (the editor's Publish… says so). */
@@ -167,6 +171,7 @@ function EditorView({
       getToken={getToken}
       initial={event}
       payoutsEnabled={payoutsEnabled}
+      onCheckPayouts={onCheckPayouts}
       organiserHasLogo={organiserHasLogo}
       eventReviewRequired={eventReviewRequired}
       onSaved={onSaved}

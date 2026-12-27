@@ -6,6 +6,7 @@ import EventEditor from "@/components/dashboard/EventEditor";
 import { ApiError } from "@/lib/api/client";
 import type { AdminEventRecord, AdminOrganiserRecord, EventRecord } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/session-token";
+import { showStep } from "./test-utils/editorSteps";
 import { callsTokenFirst, fakeAuthValue, FakeAuthProvider, switchableSession } from "./test-utils/fakeAuth";
 
 const push = vi.fn();
@@ -120,6 +121,19 @@ async function pickOrganiser(organiserId: string) {
   await waitFor(() => expect(select).not.toBeDisabled());
   fireEvent.change(select, { target: { value: organiserId } });
 }
+
+describe("Admin event editor — a ticket's price line", () => {
+  it("says what the organiser gets, for each choice", () => {
+    renderEditor({ initial: EVENT });
+    const line = document.querySelector("[data-ticket-fee-line]");
+    // A$30: the fee is 6% + A$0.50 = A$2.30.
+    expect(line).toHaveTextContent("Buyer pays A$32.30. Organiser gets A$30.");
+    showStep(2);
+    fireEvent.click(screen.getByRole("radio", { name: "I absorb it" }));
+    expect(line).toHaveTextContent("Buyer pays A$30. Organiser gets A$27.70.");
+    expect(line).not.toHaveTextContent("You get");
+  });
+});
 
 describe("EventEditor (admin) — a new event", () => {
   beforeEach(() => {

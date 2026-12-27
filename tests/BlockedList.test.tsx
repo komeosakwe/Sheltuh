@@ -62,6 +62,7 @@ describe("Blocked members", () => {
     renderBlocked();
     fireEvent.click(await screen.findByRole("button", { name: "Unblock Sam K." }));
     const empty = await screen.findByText("You haven’t blocked anyone.");
+    expect(screen.queryByText(/Unblocking brings/)).toBeNull();
     await waitFor(() => expect(empty).toHaveFocus());
   });
 
@@ -99,5 +100,8 @@ describe("Blocked members", () => {
     expect(screen.getAllByText(/message you/)).toHaveLength(1);
     expect(screen.getByText("They can’t message you, and you won’t see each other on Who’s Going lists.")).toBeInTheDocument();
     expect(within(list).getByText(/^Blocked .* 2024$/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Unblock Sam K." })).toHaveAccessibleDescription(
+      "Unblocking brings a conversation back if it’s still there.",
+    );
   });
 });

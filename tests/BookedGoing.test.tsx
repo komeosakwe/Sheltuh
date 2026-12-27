@@ -217,7 +217,8 @@ describe("with a profile", () => {
     await offer();
     fireEvent.click(showMe());
     expect(await screen.findByLabelText("Display name")).toBeInTheDocument();
-    expect(screen.getByRole("heading", OFFER)).toHaveFocus();
+    // Focus moves in an effect after the form shows.
+    await waitFor(() => expect(screen.getByRole("heading", OFFER)).toHaveFocus());
     expect(screen.getByRole("alert")).toHaveTextContent("Create a profile before you show that you're going.");
   });
 });

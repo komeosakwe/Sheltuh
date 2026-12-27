@@ -35,8 +35,9 @@ export type BuyBarState =
       ticketCount: number;
       /** Focus the first field still to fill in (name, email, an Other amount), else the section's Checkout. */
       onReview: () => void;
-      /** The section's own Checkout: the phone bar gives way to it while it's on screen. */
+      /** The section's own Checkout and the summary's Total: the phone bar gives way to them while both are on screen. */
       panelCheckout: RefObject<HTMLButtonElement | null>;
+      panelTotal: RefObject<HTMLElement | null>;
     }
   | { kind: "status"; amount: string; note: string; label: string }
   | { kind: "choose"; onPress: () => void };
@@ -69,8 +70,9 @@ export function useSetBuyBar(): ((state: BuyBarState | null) => void) | null {
  * (its class is the page's, shared with the seated and external bars) and its
  * content. It stays out of sight, but in place, while the on-screen keyboard
  * is up over a text field, so it never covers what's being typed in, and while
- * the section's own Checkout is on screen (useOnScreen), so there's one way to
- * check out at a time. Never while focus is in the bar: it goes once focus does.
+ * the section's own Checkout and its Total are both on screen (useOnScreen), so there's one way to
+ * check out at a time, and never one without its total in view (a short screen or large text may not fit both).
+ * Never while focus is in the bar: it goes once focus does.
  *
  * Its height is measured (`--buybar-measured` on <html>, which globals.css scroll-padding reads), because
  * it isn't fixed: the note wraps (two lines at most), and below about 360px of screen, or with large text
@@ -96,9 +98,10 @@ export function GaBuyBar({
 }) {
   const state = useContext(StateContext);
   const keyboardOpen = useSoftKeyboardOpen();
-  const panelCheckoutShown = useOnScreen(state?.kind === "checkout" ? state.panelCheckout : null);
+  const checkoutShown = useOnScreen(state?.kind === "checkout" ? state.panelCheckout : null, CHECKOUT_SHOWN);
+  const totalShown = useOnScreen(state?.kind === "checkout" ? state.panelTotal : null, TOTAL_SHOWN);
   const [focusInBar, setFocusInBar] = useState(false);
-  const hidden = keyboardOpen || (panelCheckoutShown && !focusInBar);
+  const hidden = keyboardOpen || (checkoutShown && totalShown && !focusInBar);
   const barRef = useRef<HTMLDivElement>(null);
   const id = useId();
   const amountId = `${id}-amount`;
@@ -200,29 +203,30 @@ export function GaBuyBar({
   );
 }
 
-/** How much of the section's Checkout must show for the bar to give way to it. */
-const HALF = 0.5;
+/** How much of the section's Checkout, and of the summary's Total (a figure to read), must show for the bar to give way. */
+const CHECKOUT_SHOWN = 0.5;
+const TOTAL_SHOWN = 0.9;
 
 /**
- * Whether at least half of `target` is on screen, under the page's sticky header (its scroll-padding). The buy bar
+ * Whether at least `ratio` of `target` is on screen, under the page's sticky header (its scroll-padding). The buy bar
  * isn't counted as covering it, so hiding the bar can't change the answer. False without IntersectionObserver.
  */
-function useOnScreen(target: RefObject<HTMLElement | null> | null): boolean {
+function useOnScreen(target: RefObject<HTMLElement | null> | null, ratio: number): boolean {
   const [shown, setShown] = useState(false);
   useEffect(() => {
     const element = target?.current;
     if (!element || typeof IntersectionObserver === "undefined") return;
     const header = Math.round(parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0);
-    const observer = new IntersectionObserver((entries) => setShown(entries[entries.length - 1].intersectionRatio >= HALF), {
+    const observer = new IntersectionObserver((entries) => setShown(entries[entries.length - 1].intersectionRatio >= ratio), {
       rootMargin: `-${header}px 0px 0px 0px`,
-      threshold: HALF,
+      threshold: ratio,
     });
     observer.observe(element);
     return () => {
       observer.disconnect();
       setShown(false);
     };
-  }, [target]);
+  }, [target, ratio]);
   return shown;
 }
 

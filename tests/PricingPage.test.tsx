@@ -74,6 +74,8 @@ describe("/pricing", () => {
     const free = plan("Everything in Free");
     const table = screen.getByRole("table", { name: "Compare plans" });
     expect(within(free).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(FREE_GROUPS.map((g) => g.title));
+    // Said once on the page: the other plans have all of it too.
+    expect(within(free).getByText("Included in every plan.")).toBeInTheDocument();
     const features = FREE_GROUPS.flatMap((g) => g.features);
     expect(within(free).getAllByRole("listitem").map((li) => li.textContent)).toEqual(features);
     for (const feature of features) expect(within(table).queryByText(feature)).toBeNull();
@@ -91,6 +93,9 @@ describe("/pricing", () => {
       within(within(table).getByRole("row", { name: new RegExp(`^${name}`) }))
         .getAllByRole("cell")
         .map((td) => within(td).queryByText(/planned|available|included|ask us/i)?.textContent);
+    // Pro's price can't be read as on sale.
+    const price = within(within(table).getByRole("row", { name: /^Price a month/ })).getAllByRole("cell");
+    expect(price.map((td) => td.textContent)).toEqual(["A$0", `${formatAud(PRO_PRICE_CENTS)} Planned`, "Ask us"]);
     expect(cells("Returning buyers")).toEqual(["Not included", "Planned", "Ask us"]);
     expect(cells("Team logins with roles")).toEqual(["Not included", "Not included", "Planned"]);
     for (const row of within(table).getAllByRole("row").slice(1)) {

@@ -343,7 +343,8 @@ in the "Signed in as" panel here (§0).
 between sections, each `border-t border-foreground pt-4` with an `h2` `font-heading text-xl`.
 Settings as it looks now is in `account-dashboard.md`, which wins where the two differ.
 
-1. **Your profile** (`section#member-profile`, a region named by its h2): the photo, then one form. How it
+1. **Your profile** (`section#member-profile`, now on `/profile` only, a region with an `aria-label`: the page's h1 is
+   the one heading; Settings has a row to it): the photo, then one form. How it
    looks and behaves now (fields, counts, the @, the photo actions, Save changes) is in
    `account-dashboard.md`, "The profile editor". Still as first built: the photo saves as soon as it's chosen;
    the form sends only what changed in a single `PATCH /profiles/me` (which takes the name too); the API's

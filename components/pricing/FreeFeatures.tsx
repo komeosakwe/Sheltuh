@@ -7,6 +7,7 @@ export default function FreeFeatures({ className = "" }: { className?: string })
       <h2 id="free-features-title" className="heading-xl">
         Everything in Free
       </h2>
+      <p className="mt-4 body-l font-medium text-muted">Included in every plan.</p>
       <div className="mt-8 grid gap-x-8 gap-y-10 md:grid-cols-3">
         {FREE_GROUPS.map((group) => (
           <div key={group.title} className="border-t border-foreground pt-4">

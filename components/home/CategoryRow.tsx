@@ -14,13 +14,15 @@ export const HOME_CATEGORIES: { label: string; category: EventCategory; icon: Ca
   { label: "Workshops", category: "workshop", icon: "workshop" },
   { label: "Pop-ups", category: "pop-up", icon: "pop-up" },
   { label: "Theatre", category: "theatre", icon: "theatre" },
+  { label: "Fashion", category: "fashion", icon: "fashion" },
 ];
 
 /**
  * A category chip, the 1203 frames' "Category chip" (L): 64px tall, the 1.5px foreground stroke (border/strong),
  * radius 8, 24px sides, the 24px icon 8px from its label in Instrument Sans Medium 18, on the page colour, cream on
- * hover (surface/card-hover: #1A1A1A in Dark), so it turns white on black in Dark. From 1280px the seven share the
- * row equally, with 12px sides at 1280–1439px so "Live music" and "Workshops" fit as the frames draw them.
+ * hover (surface/card-hover: #1A1A1A in Dark), so it turns white on black in Dark. From 1280px all eight are on
+ * one line, each as wide as its label with 12px sides; from 1440px they share the row equally and the column sets
+ * their sides. The longest label fits at this size with the selected dots too.
  *
  * The frames draw no selected state ("Each opens its own What's on page. No selected state on the homepage"), but
  * the chips still filter the page below (the owner hasn't chosen between filters and separate pages), so a pressed
@@ -29,7 +31,7 @@ export const HOME_CATEGORIES: { label: string; category: EventCategory; icon: Ca
  * frames draw it.
  */
 export function categoryChipClass(className = "") {
-  return `inline-flex h-16 shrink-0 items-center justify-center gap-2 rounded-control border-control border-foreground bg-background px-6 text-lg font-medium whitespace-nowrap text-foreground hover:bg-hover motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out xl:w-full xl:px-3 min-[90rem]:px-6 ${className}`.trim();
+  return `inline-flex h-16 shrink-0 items-center justify-center gap-2 rounded-control border-control border-foreground bg-background px-6 text-lg font-medium whitespace-nowrap text-foreground hover:bg-hover motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out xl:w-full xl:px-3 min-[90rem]:px-0 ${className}`.trim();
 }
 
 function CategoryChip({
@@ -58,8 +60,8 @@ function CategoryChip({
  * the two always agree), and they narrow every event listing below them: This weekend, From organisers you follow and All events. Toggle
  * buttons (`aria-pressed`), so the choice is announced, not shown by colour alone. A category chip pressed again goes
  * back to all categories; "All events" clears the category and Free. Below 1280px the row scrolls sideways inside
- * its own container (bleeding to the page's edges, so the page never does), and from 1280px the seven chips are one
- * row of seven equal columns. A labelled group with no heading: the chips say what they are.
+ * its own container (bleeding to the page's edges, so the page never does), and from 1280px the eight chips are one
+ * row, 12px apart (equal columns from 1440px). A labelled group with no heading: the chips say what they are.
  */
 export default function CategoryRow({
   filters,
@@ -78,35 +80,35 @@ export default function CategoryRow({
   return (
     <div role="group" aria-label="Browse by category" className={className}>
       <ScrollHint className="-mx-4 md:-mx-8 xl:mx-0" fadeClassName="xl:hidden">
-        <ul className="no-scrollbar flex gap-4 overflow-x-auto overscroll-x-contain px-4 py-1 md:px-8 xl:grid xl:grid-cols-7 xl:overflow-visible xl:px-0">
-          <li className="flex shrink-0 xl:min-w-0">
+        <ul className="no-scrollbar flex gap-4 overflow-x-auto overscroll-x-contain px-4 py-1 md:px-8 xl:gap-3 xl:overflow-visible xl:px-0 min-[90rem]:grid min-[90rem]:grid-cols-8">
+          <li className="flex shrink-0 xl:min-w-0 xl:flex-auto">
             <CategoryChip
               pressed={all}
               controls={controls}
               onClick={() => onChange({ ...filters, category: "all", price: free ? "all" : filters.price })}
             >
-              <CategoryIcon name="all" className="size-6" />
+              <CategoryIcon name="all" className="size-6 shrink-0" />
               All events
             </CategoryChip>
           </li>
           {HOME_CATEGORIES.map((item) => {
             const pressed = filters.category === item.category;
             return (
-              <li key={item.category} className="flex shrink-0 xl:min-w-0">
+              <li key={item.category} className="flex shrink-0 xl:min-w-0 xl:flex-auto">
                 <CategoryChip
                   pressed={pressed}
                   controls={controls}
                   onClick={() => onChange({ ...filters, category: pressed ? "all" : item.category })}
                 >
-                  <CategoryIcon name={item.icon} className="size-6" />
+                  <CategoryIcon name={item.icon} className="size-6 shrink-0" />
                   {item.label}
                 </CategoryChip>
               </li>
             );
           })}
-          <li className="flex shrink-0 xl:min-w-0">
+          <li className="flex shrink-0 xl:min-w-0 xl:flex-auto">
             <CategoryChip pressed={free} controls={controls} onClick={() => onChange({ ...filters, price: free ? "all" : "free" })}>
-              <CategoryIcon name="free" className="size-6" />
+              <CategoryIcon name="free" className="size-6 shrink-0" />
               Free
             </CategoryChip>
           </li>

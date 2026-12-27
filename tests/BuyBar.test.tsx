@@ -467,19 +467,18 @@ describe("while the section's own Checkout is on screen", () => {
   /** Stands in for the browser's observer: `show(ratio)` says how much of what's watched is on screen. */
   function stubObserver() {
     const watching = new Map<Element, (ratio: number) => void>();
-    let options: IntersectionObserverInit | undefined;
+    const thresholds = new Map<Element, IntersectionObserverInit["threshold"]>();
     vi.stubGlobal(
       "IntersectionObserver",
       class {
         private readonly mine = new Set<Element>();
         constructor(
           private readonly callback: IntersectionObserverCallback,
-          init?: IntersectionObserverInit,
-        ) {
-          options = init;
-        }
+          private readonly init?: IntersectionObserverInit,
+        ) {}
         observe(element: Element) {
           this.mine.add(element);
+          thresholds.set(element, this.init?.threshold);
           watching.set(element, (intersectionRatio) =>
             this.callback([{ target: element, intersectionRatio } as IntersectionObserverEntry], this as unknown as IntersectionObserver),
           );
@@ -491,19 +490,23 @@ describe("while the section's own Checkout is on screen", () => {
       },
     );
     return {
-      options: () => options,
+      threshold: (element: Element) => thresholds.get(element),
       watches: (element: Element) => watching.has(element),
       show: (element: Element, ratio: number) => act(() => watching.get(element)?.(ratio)),
     };
   }
   const checkout = () => screen.getByRole("button", { name: "Checkout" });
+  /** The Order summary's Total row. */
+  const total = () => screen.getByText("Total", { selector: "dt" }).parentElement as HTMLElement;
 
-  it("the bar gives way to it, in place, and comes back once it's gone", () => {
+  it("the bar gives way to it and its Total, in place, and comes back once either's gone", () => {
     const observer = stubObserver();
     render(<EventDetailsView event={live("neon-static")} demo={false} />);
     fireEvent.click(more("General admission"));
     expect(observer.watches(checkout())).toBe(true);
-    expect(observer.options()?.threshold).toBe(0.5);
+    expect(observer.threshold(checkout())).toBe(0.5);
+    expect(observer.threshold(total())).toBe(0.9);
+    observer.show(total(), 1);
     // Off screen, or only its edge showing: the bar is the way to check out.
     observer.show(checkout(), 0);
     expect(bar()).not.toHaveClass("invisible");
@@ -517,10 +520,27 @@ describe("while the section's own Checkout is on screen", () => {
     expect(bar()).not.toHaveClass("invisible");
   });
 
+  it("stays, with the total, while Checkout is on screen without its Total (a short screen, large text)", () => {
+    const observer = stubObserver();
+    render(<EventDetailsView event={live("neon-static")} demo={false} />);
+    fireEvent.click(more("General admission"));
+    observer.show(checkout(), 1);
+    expect(bar()).not.toHaveClass("invisible");
+    expect(bar()).toHaveTextContent("Total · incl. booking fee");
+    // Half a figure can't be read.
+    observer.show(total(), 0.5);
+    expect(bar()).not.toHaveClass("invisible");
+    observer.show(total(), 1);
+    expect(bar()).toHaveClass("invisible");
+    observer.show(total(), 0);
+    expect(bar()).not.toHaveClass("invisible");
+  });
+
   it("with the last ticket taken out it's back at once, as Choose tickets, and gives way again to the next Checkout", () => {
     const observer = stubObserver();
     render(<EventDetailsView event={live("neon-static")} demo={false} />);
     fireEvent.click(more("General admission"));
+    observer.show(total(), 1);
     observer.show(checkout(), 1);
     expect(bar()).toHaveClass("invisible");
     fireEvent.click(less("General admission"));
@@ -528,6 +548,7 @@ describe("while the section's own Checkout is on screen", () => {
     expect(within(bar()).getByRole("link", { name: "Choose tickets" })).toBeInTheDocument();
     fireEvent.click(more("General admission"));
     expect(bar()).not.toHaveClass("invisible");
+    observer.show(total(), 1);
     observer.show(checkout(), 1);
     expect(bar()).toHaveClass("invisible");
   });
@@ -538,6 +559,7 @@ describe("while the section's own Checkout is on screen", () => {
     fireEvent.click(more("General admission"));
     const buy = within(bar()).getByRole("button", { name: "Buy tickets" });
     act(() => buy.focus());
+    observer.show(total(), 1);
     observer.show(checkout(), 1);
     expect(bar()).not.toHaveClass("invisible");
     expect(buy).toHaveFocus();

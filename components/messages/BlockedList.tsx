@@ -134,37 +134,43 @@ export default function BlockedList({ getToken }: { getToken: GetToken }) {
       )}
 
       {state.status === "ready" && state.items.length > 0 && (
-        <ul aria-label="People you’ve blocked" className="border-t border-foreground">
-          {state.items.map((block, index, items) => {
-            const name = block.displayName ?? NO_NAME;
-            return (
-              <li key={block.blockId} className="flex flex-col gap-3 border-b border-surface-border py-4">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex min-w-0 flex-col">
-                    <span className={`truncate text-base ${block.displayName ? "" : "text-muted italic"}`.trim()}>
-                      {name}
-                    </span>
-                    <span className="text-xs text-muted">Blocked {formatDayWithYear(block.createdAt)}</span>
+        <>
+          <p id="unblock-note" className="mb-4 body-s text-muted">
+            Unblocking brings a conversation back if it&rsquo;s still there.
+          </p>
+          <ul aria-label="People you’ve blocked" className="border-t border-foreground">
+            {state.items.map((block, index, items) => {
+              const name = block.displayName ?? NO_NAME;
+              return (
+                <li key={block.blockId} className="flex flex-col gap-3 border-b border-surface-border py-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex min-w-0 flex-col">
+                      <span className={`truncate text-base ${block.displayName ? "" : "text-muted italic"}`.trim()}>
+                        {name}
+                      </span>
+                      <span className="text-xs text-muted">Blocked {formatDayWithYear(block.createdAt)}</span>
+                    </div>
+                    <Button
+                      id={`unblock-${block.blockId}`}
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11 shrink-0"
+                      busy={busyId !== null}
+                      aria-label={`Unblock ${name}`}
+                      aria-describedby="unblock-note"
+                      onClick={() => unblock(block, index, items)}
+                    >
+                      {busyId === block.blockId ? "Unblocking…" : "Unblock"}
+                    </Button>
                   </div>
-                  <Button
-                    id={`unblock-${block.blockId}`}
-                    variant="outline"
-                    size="sm"
-                    className="min-h-11 shrink-0"
-                    busy={busyId !== null}
-                    aria-label={`Unblock ${name}`}
-                    onClick={() => unblock(block, index, items)}
-                  >
-                    {busyId === block.blockId ? "Unblocking…" : "Unblock"}
-                  </Button>
-                </div>
-                {rowError?.blockId === block.blockId && (
-                  <ActionErrorNotice message={rowError.message} returnTo={RETURN_TO} />
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                  {rowError?.blockId === block.blockId && (
+                    <ActionErrorNotice message={rowError.message} returnTo={RETURN_TO} />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
 
       {state.status === "ready" && state.nextCursor && (

@@ -6,7 +6,7 @@ import { stubStripeJs } from "./stripe-stub";
 /**
  * The phone's sticky buy bar (owner, 6 Nov 2026), in a real browser on `next dev` with /api intercepted: at
  * 390×844 the bar and the panel's Checkout (shown on phones too, owner request 7 Nov) press one handler, and the bar
- * gives way while that Checkout is on screen; pressing
+ * gives way while that Checkout and the summary's Total are on screen; pressing
  * the bar with no name focuses the field
  * (and says so); the bar never covers the name field when it has focus; and a press posts the checkout with
  * the buyer's name. The event is Cinder Warehouse Sessions with its first release sold out and its second on
@@ -144,12 +144,19 @@ test.describe("the sticky buy bar at 390×844", () => {
     await expect(tickets.getByText("Total").locator("xpath=following-sibling::dd")).toHaveText("A$37.60");
 
     // One way to check out at a time: the bar's Buy tickets while the panel's Checkout is off screen, and only that
-    // Checkout once it's on.
+    // Checkout once it and its Total are on.
     const checkout = tickets.getByRole("button", { name: "Checkout" });
     const buy = bar.getByRole("button", { name: "Buy tickets" });
-    await checkout.scrollIntoViewIfNeeded();
+    const toBottom = () => checkout.evaluate((el) => el.scrollIntoView({ block: "end", behavior: "instant" }));
+    const totalRow = tickets.getByText("Total", { exact: true }).locator("xpath=..");
+    await toBottom();
     await expect(checkout).toBeInViewport({ ratio: 1 });
+    await expect(totalRow).toBeInViewport({ ratio: 1 });
     await expect(bar).toBeHidden();
+    // Scrolled on until the summary's Total has gone, the bar's is back.
+    await checkout.evaluate((el) => window.scrollBy({ top: el.getBoundingClientRect().top - 200, behavior: "instant" }));
+    await expect(checkout).toBeInViewport({ ratio: 1 });
+    await expect(bar).toBeVisible();
     // Its place is kept, so the page is no shorter.
     expect((await bar.boundingBox())?.height ?? 0).toBeGreaterThan(48);
     const top = () => page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
@@ -158,7 +165,7 @@ test.describe("the sticky buy bar at 390×844", () => {
     await expect(bar).toBeVisible();
     // With focus in the bar it stays while Checkout scrolls into view, and goes when focus moves on.
     await buy.focus();
-    await checkout.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await toBottom();
     await expect(checkout).toBeInViewport({ ratio: 1 });
     await expect(buy).toBeFocused();
     await expect(bar).toBeVisible();
@@ -313,6 +320,38 @@ test.describe("the bar's height and layout (WCAG 1.4.4, 1.4.10, 2.4.11)", () => 
       expect(box.height).toBeLessThanOrEqual(844 / 3 + 1);
     });
   });
+});
+
+test.describe("the panel's Checkout never stands alone without a total (a short screen, large text)", () => {
+  for (const { name, viewport, text } of [
+    { name: "844×390", viewport: { width: 844, height: 390 }, text: "100%" },
+    { name: "390×844 at 200% text", viewport: { width: 390, height: 844 }, text: "200%" },
+  ]) {
+    test.describe(name, () => {
+      test.use({ viewport, hasTouch: true });
+
+      test("Checkout and the summary's Total don't fit together: the bar stays with the total", async ({ page }) => {
+        await mockApi(page);
+        await page.goto(`/events/${sample!.slug}`);
+        const tickets = page.locator("#tickets");
+        const bar = page.locator("[data-buy-bar]");
+        await expect(bar).toBeVisible({ timeout: 30_000 });
+        await page.addStyleTag({ content: `html { font-size: ${text} !important; }` });
+        await tickets.getByRole("button", { name: "Increase quantity for Second release" }).click();
+        const checkout = tickets.getByRole("button", { name: "Checkout" });
+        await checkout.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+        await expect(checkout).toBeInViewport({ ratio: 1 });
+        await expect(tickets.getByText("Total", { exact: true })).not.toBeInViewport();
+        // Two frames on, once the observers have answered.
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await expect(bar).toBeVisible();
+        await expect(bar.locator("[data-bar-amount]")).toHaveText("A$37.60");
+        // It doesn't cover the Checkout it stands beside.
+        const [button, over] = [await checkout.boundingBox(), await bar.boundingBox()];
+        expect((button?.y ?? 0) + (button?.height ?? 0)).toBeLessThanOrEqual(over?.y ?? 0);
+      });
+    });
+  }
 });
 
 test.describe("the bar before anything is chosen, at 390×844", () => {

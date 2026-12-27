@@ -150,9 +150,9 @@ describe("what to pick in the share menu", () => {
 });
 
 describe("the desktop dialog (805:11132)", () => {
-  it("Tell people you’re going: the words, the picker, Download image for the chosen template, Copy event link and the phone's QR", () => {
+  it("Share to your story: the words, the picker, Download image for the chosen template, Copy event link and the phone's QR", () => {
     render(<StoryShareDialog open onClose={vi.fn()} event={WITH_PHOTO} />);
-    const dialog = screen.getByRole("dialog", { name: "Tell people you’re going" });
+    const dialog = screen.getByRole("dialog", { name: "Share to your story" });
     expect(dialog).toHaveTextContent("Instagram stories are posted from your phone. Download the card here, or scan to open it on your phone.");
     const download = within(dialog).getByRole("link", { name: "Download image" });
     expect(download).toHaveAttribute("href", "/events/here-now/story-card?format=story&template=photo");
@@ -170,8 +170,8 @@ describe("the ticket page's box (805:9140, 805:9073)", () => {
     const box = screen.getByRole("heading", { level: 2, name: "Share to your story" }).closest("section") as HTMLElement;
     expect(box).toHaveAttribute("data-surface", "paper");
     fireEvent.click(within(box).getByRole("button", { name: "Share to story" }));
-    expect(screen.getByRole("dialog", { name: "Tell people you’re going" })).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Tell people you’re going" })).getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("dialog", { name: "Share to your story" })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Share to your story" })).getByRole("button", { name: "Close" }));
     fireEvent.click(within(box).getByRole("button", { name: "More ways" }));
     const more = screen.getByRole("dialog", { name: "More ways to share" });
     expect(more).toHaveTextContent("Send them the event so you can go together.");

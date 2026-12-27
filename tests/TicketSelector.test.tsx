@@ -454,6 +454,31 @@ describe("TicketSelector (free tickets)", () => {
     expect(email).toHaveValue("fan@example.com");
   });
 
+  it("Use a different email once the tickets have gone (the event read again): focus goes to the tickets' heading, never nowhere", async () => {
+    createCheckoutSession.mockResolvedValue({ status: "confirmation_sent", expiresInHours: 24 });
+    const event = freeEvent();
+    const view = (e: SheltuhEvent) => (
+      <>
+        <h2 id={TICKETS_HEADING_ID} tabIndex={-1}>
+          Choose your tickets
+        </h2>
+        <TicketSelector event={e} />
+      </>
+    );
+    const { rerender } = render(view(event));
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for Free entry" }));
+    fireEvent.change(screen.getByLabelText("Email for your tickets"), { target: { value: "fan@example.com" } });
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));
+    await waitFor(async () => expect(await screen.findByRole("heading", { name: "Check your inbox" })).toHaveFocus());
+    rerender(view({ ...event, ticketTypes: event.ticketTypes.map((t) => ({ ...t, soldOut: true, remaining: 0 })) }));
+    const different = screen.getByRole("button", { name: "Use a different email" });
+    act(() => different.focus());
+    fireEvent.click(different);
+    expect(screen.queryByLabelText("Email for your tickets")).toBeNull();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Choose your tickets" })).toHaveFocus());
+  });
+
   it("shows the server's reason when a free booking is refused", async () => {
     createCheckoutSession.mockRejectedValue(new ApiError(409, "This email address already has them."));
     render(<TicketSelector event={freeEvent()} />);

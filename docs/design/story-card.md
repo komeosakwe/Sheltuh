@@ -1,7 +1,7 @@
 # Story card ("I’m going."): render spec and share UI
 
 Status: approved design (owner, 24 Nov 2026: the full-bleed card, with four changes) · Owner: ui-design-director ·
-Scope: the 1080×1920 story card and the 1080×1080 post card made on the server, and the "Tell people you’re going"
+Scope: the 1080×1920 story card and the 1080×1080 post card made on the server, and the "Share to your story"
 section on the ticket pages, the share page and the ticket email.
 
 **Who builds what.** §2–§8 are for the renderer (next/og `ImageResponse` = Satori + resvg, with every photo operation
@@ -417,7 +417,7 @@ It's a right-column card in the same style as "Add to calendar" (`cardClass` in 
 
 ```
 section[aria-labelledby=story-card-title]  flex flex-col gap-4 rounded-control border border-surface-border bg-card p-6 print:hidden
-  h2#story-card-title   text-xl/7 font-semibold                        "Tell people you’re going"
+  h2#story-card-title   text-xl/7 font-semibold                        "Share to your story"
   div  flex gap-4 items-start
     preview  w-24 (96) lg:w-40 (160) shrink-0 rounded-control bg-surface overflow-hidden
              aspect-[9/16] (Story) | aspect-square (Post); <img> object-cover, the prepared Blob's object URL

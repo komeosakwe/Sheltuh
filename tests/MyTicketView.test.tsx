@@ -265,7 +265,7 @@ describe("MyTicketView (Latte's 1201 My ticket frames)", () => {
     expect(box).toHaveTextContent("Share a card to your Instagram story — friends can find the event on Sheltüh.");
     expect(box.querySelector("[data-story-preview]")).not.toBeNull();
     fireEvent.click(within(box).getByRole("button", { name: "Share to story" }));
-    const dialog = screen.getByRole("dialog", { name: "Tell people you’re going" });
+    const dialog = screen.getByRole("dialog", { name: "Share to your story" });
     expect(within(dialog).getByRole("radio", { name: "Photo" })).toBeChecked();
     fireEvent.click(within(dialog).getByRole("radio", { name: "Statement" }));
     expect(within(dialog).getByRole("link", { name: "Download image" })).toHaveAttribute("href", "/events/here-now/story-card?format=story&template=statement");

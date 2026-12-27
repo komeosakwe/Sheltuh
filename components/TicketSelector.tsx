@@ -78,6 +78,13 @@ function quantityWords(ticket: TicketType, quantity: number): string {
   return `${quantity} ${quantity === 1 ? "group" : "groups"}, ${groupTicketsLabel(peopleFor(ticket, quantity))}`;
 }
 
+/** Focus to the tickets section's heading, when what had it has gone from the page. */
+function focusTicketsTitle() {
+  const heading = document.getElementById(TICKETS_HEADING_ID);
+  heading?.focus({ preventScroll: true });
+  heading?.scrollIntoView?.({ block: "nearest" });
+}
+
 function orderTotalCents(ticketTypes: TicketType[], quantities: Quantities): number {
   return sumOrderSummaries(
     ticketTypes.map((t) => calculateOrderSummary(t.priceCents, quantities[t.id] ?? 0, t.feePolicy)),
@@ -183,6 +190,8 @@ export default function TicketSelector({
   const errorRef = useRef<HTMLDivElement>(null);
   // Focus is somewhere in the order's details (its summary, fields or Checkout), which go with the last ticket.
   const orderFocused = useRef(false);
+  // The summary's Total row: the phone bar stays while it's out of sight (GaBuyBar).
+  const totalRowRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -190,7 +199,9 @@ export default function TicketSelector({
       sentHeadingRef.current?.focus();
     } else if (focusEmailField.current) {
       focusEmailField.current = false;
-      emailInputRef.current?.focus();
+      // No email field if the tickets have since gone (the event read again): the tickets are what's left to do.
+      if (emailInputRef.current) emailInputRef.current.focus();
+      else focusTicketsTitle();
     }
   }, [sentTo]);
 
@@ -420,9 +431,7 @@ export default function TicketSelector({
     if (hasAnyTickets || !orderFocused.current) return;
     orderFocused.current = false;
     if (document.activeElement && document.activeElement !== document.body) return;
-    const heading = document.getElementById(TICKETS_HEADING_ID);
-    heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView?.({ block: "nearest" });
+    focusTicketsTitle();
   }, [hasAnyTickets]);
 
   /** A promo code was just accepted: a basket it makes free keeps at most 4 free tickets, and the new total is said. */
@@ -691,6 +700,7 @@ export default function TicketSelector({
         ticketCount,
         onReview: pressReview,
         panelCheckout: checkoutButtonRef,
+        panelTotal: totalRowRef,
       });
     }
   }, [setBuyBar, barActive, sentTo, hasAnyTickets, barAmount, barNote, barLabel, barBusyLabel, loading, pressBuyBar, pressChoose, ticketCount, pressReview]);
@@ -1054,7 +1064,7 @@ export default function TicketSelector({
                 </div>
                 <SupportSummaryLine cents={supportCents} />
                 {/* The total is the largest number in the panel, in a grey box. */}
-                <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-4 rounded-card bg-surface px-4 py-3">
+                <div ref={totalRowRef} className="mt-1 flex flex-wrap items-baseline justify-between gap-x-4 rounded-card bg-surface px-4 py-3">
                   <dt id={totalLabelId} className="text-lg leading-6 font-semibold text-foreground">
                     Total
                   </dt>

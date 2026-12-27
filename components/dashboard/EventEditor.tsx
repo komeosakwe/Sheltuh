@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type Ref } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import InlineReauth, { signedInAgainMessage } from "@/components/auth/InlineReauth";
@@ -280,6 +280,12 @@ interface OrganiserProps {
    * never needs them.
    */
   payoutsEnabled?: boolean;
+  /**
+   * Reads the organiser again (they may have set payouts up in another tab): `payoutsEnabled` follows, and it resolves
+   * with whether they're on. Rejects when it couldn't be read. Called while payouts are what's stopping a publish, when
+   * the Publish panel opens and when the tab is shown again.
+   */
+  onCheckPayouts?: () => Promise<boolean>;
   /** False: the organiser has no logo yet, so "Before you publish" suggests adding one (advisory). Unset: not shown. */
   organiserHasLogo?: boolean;
   /**
@@ -315,6 +321,7 @@ interface AdminProps {
   initial?: AdminEventRecord;
   onSaved: (record: AdminEventRecord) => void;
   payoutsEnabled?: never;
+  onCheckPayouts?: never;
   organiserHasLogo?: never;
   eventReviewRequired?: never;
   organiserName?: never;
@@ -897,6 +904,9 @@ export default function EventEditor(props: Props) {
   // so they're known to be off whatever the page loaded. Focus goes to the message once it's shown.
   const [payoutsError, setPayoutsError] = useState<string | null>(null);
   const [payoutsRefused, setPayoutsRefused] = useState(false);
+  // Organisers: the last check on payouts here (onCheckPayouts). Failed: whether they're on isn't known any more.
+  const [payoutsCheck, setPayoutsCheck] = useState<{ failed: boolean } | null>(null);
+  const checkingPayouts = useRef(false);
   // Organisers: known to have no profile picture (logo) whatever the page loaded: a publish was refused for want of one.
   const [logoRefused, setLogoRefused] = useState(false);
   // Organisers: the picture as it was last added or removed in the editor's own picture field (null: not touched
@@ -988,8 +998,44 @@ export default function EventEditor(props: Props) {
     sellsPaidTicketsOnSheltuh({ ticketingMode, ticketTypes });
   // Known before anything is pressed: publishing isn't offered (it can't go through), only what to set up. Refused by the
   // server though the page thought they were on: the refusal says so, and Publish… stays, to try again once they are.
-  const payoutsBlocked = payoutsNeeded && props.payoutsEnabled === false;
+  // Couldn't be checked again: it's offered, and the server answers.
+  const payoutsBlocked = payoutsNeeded && props.payoutsEnabled === false && !payoutsCheck?.failed;
   const submitDescription = payoutsError ? "publish-payouts-error" : payoutsNeeded ? PAYOUTS_NEEDED_ID : undefined;
+  /**
+   * Whether payouts are still off, read again: they may have been set up in another tab since the page loaded, and a
+   * reload would lose what's typed. Quiet: what's on screen stays until the answer, and only what it changes moves.
+   */
+  async function checkPayouts() {
+    if (props.mode === "admin" || !props.onCheckPayouts || checkingPayouts.current) return;
+    checkingPayouts.current = true;
+    // The "Set up payouts" link has focus (it was opened from here) and goes once they're on: focus goes on to Publish…,
+    // unless it was moved somewhere else meanwhile.
+    const link = document.activeElement?.closest("[data-check='payouts'], [data-payouts-error]") ? document.activeElement : null;
+    try {
+      const on = await props.onCheckPayouts();
+      if (on) {
+        setPayoutsRefused(false);
+        setPayoutsError(null);
+        const focused = document.activeElement;
+        if (initial && link && (focused === link || focused === document.body)) focusPublish.current = "open";
+      }
+      setPayoutsCheck({ failed: false });
+    } catch {
+      // Not swallowed: Publish… is offered, and the server says whether it can go through.
+      setPayoutsCheck({ failed: true });
+    } finally {
+      checkingPayouts.current = false;
+    }
+  }
+  const payoutsTabShown = useEffectEvent(() => {
+    if (document.visibilityState === "visible") void checkPayouts();
+  });
+  useEffect(() => {
+    if (!payoutsNeeded) return;
+    const onVisible = () => payoutsTabShown();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [payoutsNeeded]);
   // The organiser has no profile picture (logo), as the editor's own picture field last left it, else as the page
   // loaded it or a refused publish said: publishing and sending for review are refused (400 `logo_required`) until
   // they add one.
@@ -4076,6 +4122,7 @@ export default function EventEditor(props: Props) {
     /** The top bar's Publish… (or Resubmit for review): its panel, with the checklist and the question (Cancel focused). */
     function startPublish() {
       setPanel("publish");
+      if (payoutsNeeded) void checkPayouts();
       if (payoutsBlocked) {
         // It can't go through yet: the panel is only what's still to do.
         setPublishRefusal(null);

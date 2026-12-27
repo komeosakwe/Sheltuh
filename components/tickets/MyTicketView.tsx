@@ -118,7 +118,7 @@ const pagerButtonClass = "inline-flex min-h-11 min-w-11 items-center justify-cen
  *
  * The shown ticket sets the page's state, as the frames do:
  * - **Active** (805:9140 / 805:9073): the QR and backup code (the QR opens the ticket full screen for the door), the
- *   wallet badges under it; "Tell people you’re going" (the story share: components/share/ShareStoryBox.tsx) while
+ *   wallet badges under it; "Share to your story" (the story share: components/share/ShareStoryBox.tsx) while
  *   the event is still to come, Add to calendar, Getting there, Ticket details, the help line.
  * - **Waiting** (769:12592 / 769:12645): the ticket's Waiting banner, its QR paused; "Cancel send" and when the offer
  *   runs out under it; Add to calendar, Getting there, Ticket details.

@@ -94,7 +94,10 @@ export default function PlanComparison({ className = "" }: { className?: string 
           <tr>
             <RowHead>Price a month</RowHead>
             <td className={`${CELL} font-mono`}>{formatAud(0)}</td>
-            <td className={`${CELL} font-mono`}>{formatAud(PRO_PRICE_CENTS)}</td>
+            <td className={CELL}>
+              <span className="block font-mono">{formatAud(PRO_PRICE_CENTS)}</span>{" "}
+              <span className="block text-xs leading-4">Planned</span>
+            </td>
             <td className={CELL}>Ask us</td>
           </tr>
         </tbody>

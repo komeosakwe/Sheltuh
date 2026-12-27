@@ -34,10 +34,11 @@ function Icon({ kind }: { kind: PointIcon }) {
  * a white card, and "How Who's going works", the full rules in the Privacy Policy. A cream panel
  * (--hover), as Local discovery's. Text only: opting in happens on an event's page, with a ticket.
  *
- * Its content is set large to fill the panel (owner, "make this bigger", 13 Nov 2026): from 1024px
- * the panel is as tall as Local discovery beside it (the grid row stretches), so the line steps up a
- * size (the heading stays a section title, Round 2 §1.3), the points are large with 32px icons, and
- * the link, body-l, sits at the panel's foot as Local discovery's does. Phones keep the compact sizes.
+ * Its content is set large (owner, "make this bigger", 13 Nov 2026): from 1024px the line steps up a
+ * size (the heading stays a section title, Round 2 §1.3), the points are large with 32px icons and the
+ * link is body-l. The panel is as tall as Local discovery beside it (the grid row stretches), its title
+ * at the top as Local discovery's, its link at the foot, and the points two ruled rows (as Scenes by
+ * city's below) that share the height between them. Below 1024px it keeps the compact sizes, no rules.
  */
 export default function WhoSeesYou({ className = "" }: { className?: string }) {
   return (
@@ -48,10 +49,10 @@ export default function WhoSeesYou({ className = "" }: { className?: string }) {
       <p className={`${PANEL_LINE} lg:mt-4 lg:text-2xl lg:leading-8`}>{WHO_SEES_YOU.body}</p>
       <ul
         data-who-points=""
-        className="mt-6 flex flex-col gap-5 md:gap-6 lg:mt-10 lg:gap-8"
+        className="mt-6 flex flex-col gap-5 md:gap-6 lg:mt-10 lg:grow lg:gap-0"
       >
         {WHO_SEES_YOU.points.map((point) => (
-          <li key={point.text} className="flex items-center gap-4 lg:gap-6">
+          <li key={point.text} className="flex items-center gap-4 lg:grow lg:gap-6 lg:border-t lg:border-surface-border lg:py-6">
             <Icon kind={point.icon} />
             <span className="body-l font-medium text-pretty md:text-xl md:leading-7 lg:text-2xl lg:leading-8">{point.text}</span>
           </li>
@@ -59,7 +60,7 @@ export default function WhoSeesYou({ className = "" }: { className?: string }) {
       </ul>
       <Link
         href={WHO_SEES_YOU.link.href}
-        className="mt-6 inline-flex min-h-12 items-center gap-2 self-start body-l font-semibold underline underline-offset-4 hover:decoration-2 lg:mt-auto lg:pt-8"
+        className="mt-6 inline-flex min-h-12 items-center gap-2 self-start body-l font-semibold underline underline-offset-4 hover:decoration-2 lg:mt-0 lg:pt-4"
       >
         {WHO_SEES_YOU.link.label}
         <ArrowRightIcon className="size-5 shrink-0" />
