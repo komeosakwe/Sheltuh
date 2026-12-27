@@ -9,13 +9,17 @@ export const PUBLISH_CONFIRM_ID = "publish-confirm";
 export const PUBLISH_REFUSAL_ID = "publish-refusal";
 export const PUBLISH_OUTCOME_ID = "publish-outcome";
 
+/** What an organiser can't change on a live event (the live edit takes none of these: LiveEventUpdateInput). */
+const LOCKED_ONCE_LIVE = "name, photo, date, venue, prices or refunds";
+
 /** What an organiser's publish did (POST /api/events/{id}/publish): it went live, or to the review queue. */
 export type PublishOutcome = { kind: "published"; slug: string } | { kind: "review"; reason: PublishReviewReason | null };
 
 /**
  * The question before an organiser publishes (docs: "Approved organisers
- * publish now"): what happens, so it's never a surprise. Going live: at once,
- * followers emailed (which can't be undone), and no editing here afterwards.
+ * publish now"): what happens, so it's never a surprise. Going live: at once
+ * (unless the server sends it to review), followers emailed (which can't be
+ * undone), and what can't be changed here afterwards.
  * When it's known to go to review instead (`reason`), it says why and that it
  * goes live once approved. Escape or Cancel closes it (back to Publish…).
  */
@@ -63,9 +67,12 @@ export function PublishConfirm({
           </>
         ) : (
           <>
-            <li>It goes live on Sheltüh straight away, with the changes on screen (they&rsquo;re saved first).</li>
+            <li>What&rsquo;s on screen is saved and goes live straight away, unless Sheltüh needs to check it first.</li>
             <li>Your followers are emailed about it. Emails can&rsquo;t be unsent.</li>
-            <li>You can&rsquo;t edit it here afterwards. To change it, you&rsquo;d contact Sheltüh.</li>
+            <li>
+              You can still edit the description and a few other details. To change its {LOCKED_ONCE_LIVE}, you&rsquo;d
+              contact Sheltüh.
+            </li>
           </>
         )}
       </ul>
@@ -88,11 +95,21 @@ export function PublishConfirm({
 }
 
 /**
- * What the publish did, in place of the form (now locked), focused so it's
- * read: live (with its public page), or sent for review and why
+ * What the publish did, focused so it's read, over the live event's editor or
+ * in place of a form that's now locked: live (with its public page, and what
+ * can still change here), or sent for review and why
  * (lib/organiser-events.ts; the general reason when it isn't known here).
  */
-export function PublishOutcomeView({ outcome, ref }: { outcome: PublishOutcome; ref: Ref<HTMLDivElement> }) {
+export function PublishOutcomeView({
+  outcome,
+  editable = false,
+  ref,
+}: {
+  outcome: PublishOutcome;
+  /** Published, and the page is now the live event's editor (its Save changes is there). */
+  editable?: boolean;
+  ref: Ref<HTMLDivElement>;
+}) {
   const titleId = `${PUBLISH_OUTCOME_ID}-title`;
   const textId = `${PUBLISH_OUTCOME_ID}-text`;
   const published = outcome.kind === "published";
@@ -119,7 +136,9 @@ export function PublishOutcomeView({ outcome, ref }: { outcome: PublishOutcome; 
             View your event page
           </ButtonLink>
           <p className="text-sm text-muted">
-            It can&rsquo;t be edited here now. To change something,{" "}
+            {editable
+              ? `You can still edit the description and a few other details here. To change its ${LOCKED_ONCE_LIVE},`
+              : "It can’t be edited here now. To change something,"}{" "}
             <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent underline underline-offset-2">
               contact Sheltüh
             </a>

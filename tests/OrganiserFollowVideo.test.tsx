@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import FollowingPage from "@/app/following/page";
 import FollowingList from "@/components/following/FollowingList";
 import FollowButton from "@/components/organisers/FollowButton";
 import OrganiserProfileView from "@/components/organisers/OrganiserProfileView";
@@ -463,6 +464,20 @@ describe("/following", () => {
     await waitFor(() => expect(screen.queryByRole("link", { name: "Northside Noise" })).toBeNull());
     await waitFor(() => expect(screen.getByRole("heading", { name: "Paper Moon" })).toHaveFocus());
     expect(screen.getByRole("status")).toHaveTextContent("You’ve unfollowed Northside Noise.");
+  });
+
+  it("has one heading over the list, and unfollowing the last one moves focus to the empty state's title", async () => {
+    listFollowing.mockResolvedValue({ items: items.slice(0, 1) });
+    unfollowOrganiser.mockResolvedValue(undefined);
+    withAuth(<FollowingPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Unfollow Northside Noise" }));
+    const empty = await screen.findByRole("heading", { level: 2, name: "You’re not following anyone yet" });
+    await waitFor(() => expect(empty).toHaveFocus());
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual([
+      "Organisers you follow",
+      "You’re not following anyone yet",
+    ]);
+    expect(screen.queryByText("Your account")).toBeNull();
   });
 
   it("empty, and signed out", async () => {

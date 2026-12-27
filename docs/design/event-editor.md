@@ -270,8 +270,8 @@ Step title "Add tickets". Intro: "Set prices, seating and refunds. Buyers see th
 - **Ticket types** (h3 "Ticket types", action slot: `Add ticket type`, `id="add-ticket-type"`, `.btn .btn-outline min-h-11`, `aria-describedby` the `ticketTypes` error):
   - `PayoutsNeededNotice` first when `payoutsNeeded`, then the `ticketTypes-error` paragraph.
   - Each ticket is a block (not a nested box): `flex flex-col gap-3`; blocks after the first get `border-t border-surface-border pt-5`. Header row: `eyebrow text-muted` "Ticket {n}" (left) and "Remove this ticket type" (right, only when more than one; `text-sm text-danger underline underline-offset-2`, now `inline-flex min-h-11 items-center`).
-  - Fields `grid grid-cols-1 gap-3 sm:grid-cols-2`, in the existing order and with the existing ids: Name, Price (A$), Who pays the booking fee?, Quantity available. `FeePolicyHelp` stays under the select (`ticket-{i}-fee-help`) and spans both columns from sm (`sm:col-span-2` on a wrapper) so its four lines get width.
-  - **All-inclusive line** (existing sentence, restyled): `text-sm leading-5 text-foreground` with the total in `font-semibold tabular-nums`: "Buyer pays **A$13.30** total (A$12.00 ticket + A$1.30 booking fee)." / "Free — no booking fee." / "...fee absorbed by you." The amounts are the existing `calculateOrderSummary` results. No new calculation anywhere.
+  - Fields `grid grid-cols-1 gap-3 sm:grid-cols-2`, in the existing order and with the existing ids: Name, Price (A$), Quantity available. Who pays the booking fee is the event's one choice (the Booking fee card, which also has the fee's only explanation; it's in the Manage page's Tickets panel too). A paid ticket has its own "Who pays the booking fee?" only where the event's paid tickets differ, so a saved mix is never changed unsaid.
+  - **All-inclusive line** (`ticket-{i}-fee-line`): `text-sm leading-5 text-foreground`, the amounts in `font-semibold tabular-nums`, for the choice made: "Buyer pays **A$27**. You get **A$25**." (admin: "Organiser gets"; a group ticket: "Buyer pays **A$85.30** per group of 4."), or "No booking fee." for a free one. The amounts come from `lib/fees.ts`.
   - Errors per field as today (`ticket-{i}-name-error` etc.).
   - Not designed: ticket sale dates, hidden tickets, promo codes, per-ticket description (7.1, 7.4).
 - **Refund policy** (`RefundPolicyField`, `titled={false}` card; `legendClassName={SECTION_TITLE}`; only for Sheltüh-ticketed events). Unchanged internals and focus refs (`refundChoiceRef`, `refundDaysRef`).
@@ -284,7 +284,9 @@ Step title "Publish". Intro by situation (existing facts only):
 - Organiser, rejected or unpublished (`removed`): "It goes to Sheltüh for review again before it goes live."
 - Admin: "Save your changes. Tick Publish when saved to put it live."
 
-**Card 1: Before you publish** (h3). A `ul` of rows, one per check; each row `flex items-start gap-3 min-h-11`: a 16px glyph, the check name (`text-sm font-semibold`), a state word (`text-sm text-muted`), and for anything not done a `text-sm underline underline-offset-4` button "Go to {Title / Venue / Date and time / Tickets}" that switches step and focuses the control (the same function the error summary uses; accessible name e.g. "Go to Venue: add the venue location and confirm the pin"). Glyphs: check (done), alert triangle (needs attention, stroke 2, `text-danger` with the word always present), dash (optional or n/a). Never an emoji and never a colour-only dot.
+**On the Manage page's Publish panel** only what's missing is listed ("Still to do"), or one line when nothing is: "Ready to publish." ("Ready to send for review." when it will be checked). Payouts are asked for once, by their row. While they're known to be missing, Publish… and its question aren't offered, as the API would refuse; if the API refuses a publish the page thought could go through, its reason and link show and Publish… stays to try again.
+
+**Card 1: Before you publish** (h3; the steps). A `ul` of rows, one per check; each row `flex items-start gap-3 min-h-11`: a 16px glyph, the check name (`text-sm font-semibold`), a state word (`text-sm text-muted`), and for anything not done a `text-sm underline underline-offset-4` button "Go to {Title / Venue / Date and time / Tickets}" that switches step and focuses the control (the same function the error summary uses; accessible name e.g. "Go to Venue: add the venue location and confirm the pin"). Glyphs: check (done), alert triangle (needs attention, stroke 2, `text-danger` with the word always present), dash (optional or n/a). Never an emoji and never a colour-only dot.
 
 | Row | Done when | Needs attention |
 | --- | --- | --- |
@@ -297,12 +299,12 @@ Step title "Publish". Intro by situation (existing facts only):
 | Refund policy | valid, or n/a | "Enter the refund days" |
 | Photo | Optional: "No photo: generated artwork is used" | never blocking |
 | Clip | shown only when clips are on: Optional | never blocking |
-| Payouts (organiser, paid Sheltüh tickets) | `payoutsEnabled` | "Set up payouts before publishing" with the existing link from `PayoutsPublishHint` |
+| Payouts (organiser, paid Sheltüh tickets) | `payoutsEnabled` | "Needed to sell paid tickets. Save your changes first." with "Set up payouts" |
 
 These rows are advisory and derived (5.0). The server and `buildInput` remain the authority; if a check passes here and the server refuses, the existing refusal blocks show.
 
 **Card 2: Publish** (organiser, existing event only; for a new unsaved event this card says "Save the draft first. Publishing opens once it is saved." and has no button, which is today's behaviour: the button needs `initial`).
-- Contents, with their existing ids, refs and focus rules: `PayoutsPublishError` / `PayoutsPublishHint`, the `publish-refusal` group (`tabIndex={-1}`, `role="group"`, Reload page button), the **Publish…** button (`publishOpenRef`; label "Send for review" when `removed`, "Sending…" while `submitting`; `busy` not `disabled`; `aria-describedby={submitDescription}`), and `PublishConfirm` (`role="group"`, Escape closes, Cancel focused first, Publish now / Send for review). The confirm block keeps `border-l-2 border-foreground`.
+- Contents, with their existing ids, refs and focus rules: `PayoutsPublishError`, the `publish-refusal` group (`tabIndex={-1}`, `role="group"`, Reload page button), the **Publish…** button (`publishOpenRef`; label "Send for review" when `removed`, "Sending…" while `submitting`; `busy` not `disabled`; `aria-describedby={submitDescription}`), and `PublishConfirm` (`role="group"`, Escape closes, Cancel focused first, Publish now / Send for review). The confirm block keeps `border-l-2 border-foreground`.
 - The Publish… button is `variant="solid"` here (the one primary on this step) and is the **only** instance of it: the bar on step 3 doesn't repeat it (so `publishOpenRef` and the focus return after Cancel have one target).
 
 **Admin step 3 card: "Save and publish":** the existing `admin-reason` textarea ("Note for the event's log (optional; the organiser sees it)", with its hint and error) and the "Publish when saved" / "Publish straight away" checkbox (`min-h-11` label), only when the event isn't published. The conflict block stays in the notices slot.
@@ -456,5 +458,5 @@ The dashboard list, the seat-map editor, check-in, analytics, payouts, the organ
 6. Dark: card borders are white, the bar's top rule is visible, the preview iframe follows the theme.
 7. A failed save with errors on two steps shows the summary grouped by step, focuses the first field on the right step, and the count badges match.
 8. The clip block is in the first card, with a frame the same size as the photo's; with `NEXT_PUBLIC_EVENT_CLIPS` unset, organisers see no clip block.
-9. Prices in the ticket rows and the preview are the all-inclusive totals; free tickets say "Free — no booking fee."
+9. Prices in the ticket rows and the preview are the all-inclusive totals; free tickets say "No booking fee."
 10. A focused field is never hidden under the sticky bar when tabbing through any step.

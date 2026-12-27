@@ -119,9 +119,10 @@ export const nextConfig: NextConfig = {
   ...(analytics ? { skipTrailingSlashRedirect: true } : {}),
   async redirects() {
     // Emails tell organisers to go to sheltuh.com.au/organisers; the page is /organisers/apply.
-    const organisers = { source: "/organisers", destination: "/organisers/apply", permanent: true };
-    if (!analytics) return [organisers];
-    return [organisers, { source: "/:path((?!ingest(?:/|$)).+)/", destination: "/:path", permanent: true }];
+    // /partners said the same as that page, in fewer words: links to it already out there go there too.
+    const moved = ["/organisers", "/partners"].map((source) => ({ source, destination: "/organisers/apply", permanent: true }));
+    if (!analytics) return moved;
+    return [...moved, { source: "/:path((?!ingest(?:/|$)).+)/", destination: "/:path", permanent: true }];
   },
 
   async headers() {

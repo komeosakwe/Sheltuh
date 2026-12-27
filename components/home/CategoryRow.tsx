@@ -54,8 +54,8 @@ function CategoryChip({
 /**
  * Browse by category (the proposal, redesign PR 3; Latte's 1203 frames): a row of category chips 16px under the
  * banner, "All events" first and pressed by default, then each category and Free, 16px apart. They're the quick way
- * to set the home's own filters (the same Category and Price as All events' dropdowns, so the two always agree), and
- * they narrow every event listing below them: This weekend, From organisers you follow and All events. Toggle
+ * to set the home's own filters (the category is set only here; Free is the same Price as All events' dropdown, so
+ * the two always agree), and they narrow every event listing below them: This weekend, From organisers you follow and All events. Toggle
  * buttons (`aria-pressed`), so the choice is announced, not shown by colour alone. A category chip pressed again goes
  * back to all categories; "All events" clears the category and Free. Below 1280px the row scrolls sideways inside
  * its own container (bleeding to the page's edges, so the page never does), and from 1280px the seven chips are one

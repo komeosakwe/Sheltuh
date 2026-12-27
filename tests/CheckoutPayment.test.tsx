@@ -292,11 +292,11 @@ describe("CheckoutPayment: open", () => {
     }
   });
 
-  it("a Perth event: the date and refund deadline in Perth time, named, and a seat hold ending in Perth time", async () => {
+  it("a Perth event: the date and refund deadline in Perth time, named", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-01T00:00:00.000Z"));
     try {
-      // 8:00 pm – 11:30 pm AEDT is 5:00 pm – 8:30 pm AWST; the hold's 8:31 pm AEDT is 5:31 pm AWST.
+      // 8:00 pm – 11:30 pm AEDT is 5:00 pm – 8:30 pm AWST.
       getOrderPayment.mockResolvedValue({
         ...OPEN_SEATED,
         eventTitle: "Neon Static",
@@ -311,7 +311,7 @@ describe("CheckoutPayment: open", () => {
       expect(summary.querySelector("[data-refund-policy]")).toHaveTextContent(
         "Refund policy: Refunds available until Sat 27 Feb 2027, 5:00 pm (7 days before the event).",
       );
-      expect(screen.getByText("Your seats are held until 5:31 pm Perth time. Going back releases them.")).toBeInTheDocument();
+      expect(screen.getByText("Going back releases your seats.")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
@@ -413,22 +413,25 @@ describe("CheckoutPayment: open", () => {
     const notice = screen.getByText("Your name and email are shared with the organiser of this event.");
     expect(screen.getAllByText(notice.textContent ?? "")).toHaveLength(1);
     // The tickets are held as seats are (docs/architecture.md, "General admission holds"), and Back releases them.
-    expect(screen.getByText("Your tickets are held until 8:31 pm Melbourne time. Going back releases them.")).toBeInTheDocument();
-    expect(screen.queryByText(/Your seats are held/)).toBeNull();
+    expect(screen.getByText("Going back releases your tickets.")).toBeInTheDocument();
+    expect(screen.queryByText(/your seats/)).toBeNull();
+    // The deadline is said once: the countdown, never a clock time beside it.
+    expect(screen.getAllByText(/Complete your order in/)).toHaveLength(1);
+    expect(screen.queryByText(/held until|8:31 pm/)).toBeNull();
   });
 
   it("an order whose tickets aren't held (ticketsHeld: false): never says its tickets are held; a seated one, only its seats", async () => {
     getOrderPayment.mockResolvedValue({ ...OPEN_GA, ticketsHeld: false });
     const { unmount } = render(<CheckoutPayment />);
     expect(await screen.findByText("These tickets aren’t held for you: they go to whoever pays first.")).toBeInTheDocument();
-    expect(screen.queryByText(/held until/)).toBeNull();
+    expect(screen.queryByText(/Going back releases/)).toBeNull();
     unmount();
 
     getOrderPayment.mockResolvedValue({ ...OPEN_SEATED, ticketsHeld: false });
     render(<CheckoutPayment />);
     expect(
       await screen.findByText(
-        "Your seats are held until 8:31 pm Melbourne time. Going back releases them. Your other tickets aren’t held: they go to whoever pays first.",
+        "Going back releases your seats. Your other tickets aren’t held: they go to whoever pays first.",
       ),
     ).toBeInTheDocument();
   });
@@ -461,13 +464,13 @@ describe("CheckoutPayment: open", () => {
     expect(writes.cancelPendingOrder).not.toHaveBeenCalled();
   });
 
-  it("seated: back to change seats, each seat, and when the hold ends (Melbourne time)", async () => {
+  it("seated: back to change seats, each seat, and what going back does", async () => {
     getOrderPayment.mockResolvedValue(OPEN_SEATED);
     render(<CheckoutPayment />);
     expect(await screen.findByRole("link", { name: "Change seats" })).toHaveAttribute("href", "/events/off-kilter/seats");
     expect(screen.queryByRole("list", { name: "Checkout steps" })).toBeNull();
-    // Melbourne's time, like the event's, and said so: a device elsewhere would otherwise misread it.
-    expect(screen.getByText("Your seats are held until 8:31 pm Melbourne time. Going back releases them.")).toBeInTheDocument();
+    expect(screen.getByText("Going back releases your seats.")).toBeInTheDocument();
+    expect(screen.queryByText(/held until|8:31 pm/)).toBeNull();
     expect(screen.getByText("North · Row A · Seat 1")).toBeInTheDocument();
     expect(screen.getByText("North · Row A · Seat 2")).toBeInTheDocument();
     // Each seat takes the line's full width (a child of the line, not of its name column).

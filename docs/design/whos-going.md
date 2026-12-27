@@ -93,7 +93,7 @@ Where this section and the rest of the document disagree, this section is what s
   the ticket on phones, under the event's name beside it from 768. The share prompt before it is
   for sharing only; as that closes, the page comes up just far enough to show this under the QR
   code. The button is solid: Share to story, below it, stays the only orange one.
-  - Title "Let people know you’ll be there"; faces (for members who may see names) and
+  - Title "Who’s going"; faces (for members who may see names) and
     "42 going" (from three).
   - *With a profile:* "Signed-in members will see **Mia T.** on the event page. Others going can
     ask to message you. Remove it any time." and **Show me as going**.

@@ -30,7 +30,7 @@ vi.mock("@/lib/api/organiser-summary", () => ({
   getOrganiserEventsSummary: (...args: unknown[]) => getOrganiserEventsSummary(...args),
 }));
 
-type Organiser = Pick<OrganiserRecord, "organiserId" | "status" | "displayName" | "payoutsEnabled" | "logoUrl">;
+type Organiser = Pick<OrganiserRecord, "organiserId" | "status" | "displayName" | "payoutsEnabled" | "logoUrl" | "eventReviewRequired">;
 const APPROVED: Organiser = {
   organiserId: "org-1",
   status: "approved",
@@ -420,12 +420,23 @@ describe("Events tab — undrawn states", () => {
     );
     renderEvents();
     expect(await screen.findByRole("heading", { level: 2, name: "Create your first event" })).toBeInTheDocument();
-    expect(screen.getByText("Build the event page, add tickets, then submit it. We review new events within 1 business day.")).toBeInTheDocument();
+    expect(screen.getByText("Add your details and tickets, then publish.")).toBeInTheDocument();
     // The head's and the block's, both to the new-event page.
     const creates = screen.getAllByRole("link", { name: "Create event" });
     expect(creates).toHaveLength(2);
     for (const link of creates) expect(link).toHaveAttribute("href", "/dashboard/new");
     expect(screen.queryByRole("group", { name: "Filter events" })).toBeNull();
+  });
+
+  it("no events yet, for an organiser whose events Sheltüh checks first: says so", async () => {
+    organiser = { ...APPROVED, eventReviewRequired: true };
+    getOrganiserEventsSummary.mockResolvedValue(
+      page([], { counts: { all: 0, live: 0, drafts: 0, past: 0, byStage: { ...COUNTS.byStage, live: 0, sold_out: 0, ended: 0, draft: 0 } } }),
+    );
+    renderEvents();
+    expect(
+      await screen.findByText("Add your details and tickets, then submit it. We review it within 1 business day."),
+    ).toBeInTheDocument();
   });
 
   it("an empty filter says so in its own words", async () => {

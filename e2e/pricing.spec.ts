@@ -46,12 +46,12 @@ for (const width of [320, 390, 768, 1280]) {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow).toBe(0);
       const table = page.getByRole("table", { name: "Compare plans" });
-      await table.getByRole("row", { name: /^CSV downloads/ }).evaluate((row) => row.scrollIntoView({ block: "center" }));
+      await table.getByRole("row", { name: /^Settlement report per event/ }).evaluate((row) => row.scrollIntoView({ block: "center" }));
       const banner = await page.getByRole("banner").boundingBox();
       if (!banner) throw new Error("no header");
       let right = 0;
-      for (const name of ["Free Now", "Pro Soon", "Enterprise Not yet"]) {
-        const head = table.getByRole("columnheader", { name });
+      for (const name of ["Free", "Pro", "Enterprise"]) {
+        const head = table.getByRole("columnheader", { name, exact: true });
         await expect(head).toBeInViewport({ ratio: 1 });
         const box = await head.boundingBox();
         if (!box) throw new Error("not laid out");

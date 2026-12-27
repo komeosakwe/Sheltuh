@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import Flame from "@/components/ui/Flame";
 import { Notice } from "@/components/ui/Section";
-import { revealTickets, useSetBuyBar } from "@/components/checkout/BuyBar";
+import { revealTickets, TICKETS_HEADING_ID, useSetBuyBar } from "@/components/checkout/BuyBar";
 import { InfoIcon, LockIcon } from "@/components/checkout/icons";
 import BuyerEmailField from "@/components/checkout/BuyerEmailField";
 import BuyerNameField from "@/components/checkout/BuyerNameField";
@@ -24,7 +24,7 @@ import { buyerEmailError, emailSuggestionOf } from "@/lib/buyer-email";
 import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
 import { calculateOrderSummary, describeBookingFee, describeBookingFeeNote, sumOrderSummaries } from "@/lib/fees";
 import { formatAud, formatAudExact } from "@/lib/format";
-import { formatTicketHeadline, getTicketBuyerTotalCents, isSoldOut, pricedTicketTypes } from "@/lib/pricing";
+import { formatTicketHeadline, getTicketBuyerTotalCents, isSoldOut } from "@/lib/pricing";
 import { clampFreeTickets, promoDiscountCents, withPromoPrices } from "@/lib/promo-basket";
 import { peekPendingCheckout, releasePendingCheckout, rememberHeldCheckout, rememberPendingCheckout } from "@/lib/seating/pending-checkout";
 import { rememberSharePrompt } from "@/lib/share-prompt";
@@ -181,6 +181,8 @@ export default function TicketSelector({
   // same moment, before the busy state has rendered, must not start another order.
   const submitting = useRef(false);
   const errorRef = useRef<HTMLDivElement>(null);
+  // Focus is somewhere in the order's details (its summary, fields or Checkout), which go with the last ticket.
+  const orderFocused = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -405,16 +407,23 @@ export default function TicketSelector({
   const offerSupport = hasPaidTickets && isSupportSheltuhEnabled();
   const supportCents = offerSupport ? supportCentsOf(support) : 0;
   const orderTotal = { ...ticketsTotal, totalCents: ticketsTotal.totalCents + supportCents };
-  // Every ticket on sale free: no payment step, but an emailed confirmation link.
-  const allFree = pricedTicketTypes({ ...event, ticketTypes }).every((t) => t.priceCents === 0);
   const buyerPaysAFee = ticketTypes.some((t) => t.priceCents > 0 && t.feePolicy === "buyer-pays");
   // Every order asks for the ticket email (owner decision): a paid one's is checked here and prefilled into
   // Stripe's form, and a free one's is the only way its tickets reach the buyer.
   const needsEmail = canCheckout && hasAnyTickets;
+  // No payment step, but an emailed confirmation link.
   const freeOrder = hasAnyTickets && orderTotal.totalCents === 0;
-  // Before anything is chosen there's no total to go by: the event's own
-  // tickets decide whether this is a free booking.
-  const freeBooking = hasAnyTickets ? orderTotal.totalCents === 0 : allFree;
+
+  // The order's details go when its last ticket does. The buyer's own − keeps focus, but the event read again can
+  // take the tickets out while they're typing: focus then goes to the tickets' heading, never nowhere.
+  useEffect(() => {
+    if (hasAnyTickets || !orderFocused.current) return;
+    orderFocused.current = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const heading = document.getElementById(TICKETS_HEADING_ID);
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({ block: "nearest" });
+  }, [hasAnyTickets]);
 
   /** A promo code was just accepted: a basket it makes free keeps at most 4 free tickets, and the new total is said. */
   function startPromo(lookup: PromoCodeLookup) {
@@ -532,7 +541,7 @@ export default function TicketSelector({
         event_slug: event.slug,
         ticket_count: lineItems.reduce((total, line) => total + line.quantity, 0),
         has_support: supportCents > 0,
-        free: freeBooking,
+        free: freeOrder,
       });
       if ("url" in result) {
         // Its tickets are held (or a use of the code is): coming Back releases them.
@@ -648,8 +657,8 @@ export default function TicketSelector({
   // ("choose"); while it can't be bought at all (sold out, the demo) nothing is registered and it stays
   // the plain link to the tickets.
   const barTotalCents = orderTotal.totalCents;
-  const barLabel = freeBooking ? "Free tickets" : "Buy tickets";
-  const barBusyLabel = freeBooking ? "Booking…" : "Opening…";
+  const barLabel = freeOrder ? "Free tickets" : "Buy tickets";
+  const barBusyLabel = freeOrder ? "Booking…" : "Opening…";
   // What the total includes, from the summary's own figures: a booking fee only where there is one (an organiser who
   // absorbs it, or a free order, has none), and Support Sheltüh where it's added.
   const barNote =
@@ -681,6 +690,7 @@ export default function TicketSelector({
         onPress: pressBuyBar,
         ticketCount,
         onReview: pressReview,
+        panelCheckout: checkoutButtonRef,
       });
     }
   }, [setBuyBar, barActive, sentTo, hasAnyTickets, barAmount, barNote, barLabel, barBusyLabel, loading, pressBuyBar, pressChoose, ticketCount, pressReview]);
@@ -743,6 +753,21 @@ export default function TicketSelector({
   const feeText = `Booking fee: ${describeBookingFee()}.`;
   // The first ticket type on sale (not sold out, not waiting): the one Choose tickets takes you to.
   const firstOnSaleId = soldOut ? undefined : ticketTypes.find((t) => t.soldOut !== true && opensWhenText(t) === null)?.id;
+  // What the last checkout left to say: under Checkout, or where it would be while nothing's chosen (back from the
+  // payment page, the count is 0 again).
+  const messages =
+    releasedNote || error ? (
+      <>
+        {releasedNote && <p className="text-sm text-foreground">{releasedNote}</p>}
+        {error && (
+          <div ref={errorRef}>
+            <Notice tone="danger" role="alert">
+              {error}
+            </Notice>
+          </div>
+        )}
+      </>
+    ) : null;
   const showChooseHint = nudged && !hasAnyTickets && firstOnSaleId !== undefined;
 
   return (
@@ -937,91 +962,112 @@ export default function TicketSelector({
 
       {soldOut ? (
         <WaitlistBlock eventId={event.id} closed={ended} demo={!canCheckout} />
+      ) : !hasAnyTickets && sentTo === null ? (
+        // Nothing chosen: no summary of zeros, no fields and no Checkout. They come with the first ticket (what was
+        // typed is kept if the count goes back to 0), and only what's already been said stays here.
+        canCheckout ? (
+          messages
+        ) : (
+          <p className="text-xs text-muted">Demo only. Nothing is charged or issued.</p>
+        )
       ) : (
-        <div className="border-t border-surface-border pt-5">
-          <h3 className="text-lg leading-6 font-semibold">Order summary</h3>
-          <dl className="mt-3 flex flex-col gap-2 text-base">
-            {selectedLines.length > 1 ? (
-              // Several releases in one order: one row each, so the order reads as what was chosen.
-              selectedLines.map((line) => (
-                <div key={line.ticket.id} className="flex justify-between gap-4">
-                  <dt className="min-w-0 break-words text-foreground">
-                    {line.ticket.name} <span className="tabular-nums">× {line.quantity}</span>
-                    {isGroupTicket(line.ticket) && (
-                      <span className="text-muted"> ({groupTicketsLabel(peopleFor(line.ticket, line.quantity))})</span>
-                    )}
+        <div
+          data-order-details=""
+          className="border-t border-surface-border pt-5"
+          onFocus={() => {
+            orderFocused.current = true;
+          }}
+          onBlur={() => {
+            orderFocused.current = false;
+          }}
+        >
+          {hasAnyTickets && (
+            <>
+              <h3 className="text-lg leading-6 font-semibold">Order summary</h3>
+              <dl className="mt-3 flex flex-col gap-2 text-base">
+                {selectedLines.length > 1 ? (
+                  // Several releases in one order: one row each, so the order reads as what was chosen.
+                  selectedLines.map((line) => (
+                    <div key={line.ticket.id} className="flex justify-between gap-4">
+                      <dt className="min-w-0 break-words text-foreground">
+                        {line.ticket.name} <span className="tabular-nums">× {line.quantity}</span>
+                        {isGroupTicket(line.ticket) && (
+                          <span className="text-muted"> ({groupTicketsLabel(peopleFor(line.ticket, line.quantity))})</span>
+                        )}
+                      </dt>
+                      <dd className="tabular-nums text-foreground">{formatAudExact(fullPriceOf(line.ticket) * line.quantity)}</dd>
+                    </div>
+                  ))
+                ) : (
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-foreground">
+                      {hasGroupSelected ? `Tickets (${ticketCount})` : "Tickets"}
+                      {ticketsFormula && (
+                        <>
+                          {" "}
+                          <span className="tabular-nums">{ticketsFormula}</span>
+                        </>
+                      )}
+                    </dt>
+                    <dd className="tabular-nums text-foreground">{formatAudExact(orderTotal.subtotalCents + discountCents)}</dd>
+                  </div>
+                )}
+                {promoCode && (
+                  <div data-promo-line="" className="flex justify-between gap-4">
+                    <dt className="min-w-0 text-foreground wrap-anywhere">
+                      Promo code <span className="font-mono">{promoCode}</span>
+                    </dt>
+                    <dd className="whitespace-nowrap tabular-nums text-foreground">&minus;{formatAudExact(discountCents)}</dd>
+                  </div>
+                )}
+                <div className="flex flex-wrap justify-between gap-x-4">
+                  <dt className="flex items-center text-foreground">
+                    Booking fees
+                    {/* A toggletip: pressed, it says what the fee is, in a polite status under the row. A 44px
+                        target that doesn't make the row taller. */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // Said by the panel's one live region too, the moment it opens.
+                        if (!feeOpen) announce(feeText);
+                        setFeeOpen(!feeOpen);
+                      }}
+                      // Closes with Escape, or when focus leaves it.
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") setFeeOpen(false);
+                      }}
+                      onBlur={() => setFeeOpen(false)}
+                      aria-expanded={feeOpen}
+                      aria-controls={feeOpen ? feeInfoId : undefined}
+                      aria-label="About the booking fee"
+                      className="-my-3 -ml-0.5 inline-flex size-11 shrink-0 items-center justify-center text-muted"
+                    >
+                      <InfoIcon className="size-5" />
+                    </button>
                   </dt>
-                  <dd className="tabular-nums text-foreground">{formatAudExact(fullPriceOf(line.ticket) * line.quantity)}</dd>
-                </div>
-              ))
-            ) : (
-              <div className="flex justify-between gap-4">
-                <dt className="text-foreground">
-                  {hasGroupSelected ? `Tickets (${ticketCount})` : "Tickets"}
-                  {ticketsFormula && (
-                    <>
-                      {" "}
-                      <span className="tabular-nums">{ticketsFormula}</span>
-                    </>
+                  <dd className="tabular-nums text-foreground">{formatAudExact(orderTotal.buyerFeeCents)}</dd>
+                  {feeOpen && (
+                    <dd id={feeInfoId} className="basis-full text-sm text-muted">
+                      {feeText}
+                    </dd>
                   )}
-                </dt>
-                <dd className="tabular-nums text-foreground">{formatAudExact(orderTotal.subtotalCents + discountCents)}</dd>
-              </div>
-            )}
-            {promoCode && (
-              <div data-promo-line="" className="flex justify-between gap-4">
-                <dt className="min-w-0 text-foreground wrap-anywhere">
-                  Promo code <span className="font-mono">{promoCode}</span>
-                </dt>
-                <dd className="whitespace-nowrap tabular-nums text-foreground">&minus;{formatAudExact(discountCents)}</dd>
-              </div>
-            )}
-            <div className="flex flex-wrap justify-between gap-x-4">
-              <dt className="flex items-center text-foreground">
-                Booking fees
-                {/* A toggletip: pressed, it says what the fee is, in a polite status under the row. A 44px
-                    target that doesn't make the row taller. */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    // Said by the panel's one live region too, the moment it opens.
-                    if (!feeOpen) announce(feeText);
-                    setFeeOpen(!feeOpen);
-                  }}
-                  // Closes with Escape, or when focus leaves it.
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") setFeeOpen(false);
-                  }}
-                  onBlur={() => setFeeOpen(false)}
-                  aria-expanded={feeOpen}
-                  aria-controls={feeOpen ? feeInfoId : undefined}
-                  aria-label="About the booking fee"
-                  className="-my-3 -ml-0.5 inline-flex size-11 shrink-0 items-center justify-center text-muted"
-                >
-                  <InfoIcon className="size-5" />
-                </button>
-              </dt>
-              <dd className="tabular-nums text-foreground">{formatAudExact(orderTotal.buyerFeeCents)}</dd>
-              {feeOpen && (
-                <dd id={feeInfoId} className="basis-full text-sm text-muted">
-                  {feeText}
-                </dd>
-              )}
-            </div>
-            <SupportSummaryLine cents={supportCents} />
-            {/* The total is the largest number in the panel, in a grey box. */}
-            <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-4 rounded-card bg-surface px-4 py-3">
-              <dt id={totalLabelId} className="text-lg leading-6 font-semibold text-foreground">
-                Total
-              </dt>
-              <dd id={totalId} className="min-w-0 text-2xl leading-8 font-semibold tabular-nums text-foreground">
-                {formatAudExact(orderTotal.totalCents)}
-              </dd>
-            </div>
-          </dl>
+                </div>
+                <SupportSummaryLine cents={supportCents} />
+                {/* The total is the largest number in the panel, in a grey box. */}
+                <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-4 rounded-card bg-surface px-4 py-3">
+                  <dt id={totalLabelId} className="text-lg leading-6 font-semibold text-foreground">
+                    Total
+                  </dt>
+                  <dd id={totalId} className="min-w-0 text-2xl leading-8 font-semibold tabular-nums text-foreground">
+                    {formatAudExact(orderTotal.totalCents)}
+                  </dd>
+                </div>
+              </dl>
+            </>
+          )}
 
           {canCheckout && sentTo !== null ? (
-            <div className="mt-5 flex flex-col gap-2 border-t border-surface-border pt-5">
+            <div className={`flex flex-col gap-2 ${hasAnyTickets ? "mt-5 border-t border-surface-border pt-5" : ""}`}>
               <h4 ref={sentHeadingRef} tabIndex={-1} className="font-heading text-xl text-foreground outline-offset-2">
                 Check your inbox
               </h4>
@@ -1058,66 +1104,55 @@ export default function TicketSelector({
                     error={nameError}
                     inputRef={nameInputRef}
                     placeholderLabel
-                    notice={!needsEmail}
+                    notice={false}
                   />
                 </div>
-                {needsEmail && (
-                  <div className="mt-4">
-                    <BuyerEmailField
-                      id="buyer-email"
-                      value={buyerEmail}
-                      onChange={(value) => {
-                        emailRevision.current += 1;
-                        setTypedEmail(value);
-                        setEmailError(null);
-                        setEmailSuggestion(null);
-                      }}
-                      error={emailError}
-                      suggestion={emailSuggestion}
-                      inputRef={emailInputRef}
-                      look="panel"
-                      onSignOut={auth?.status === "signed-in" ? signOutHere : undefined}
-                      detailsNotice
-                    />
-                  </div>
-                )}
+                <div className="mt-4">
+                  <BuyerEmailField
+                    id="buyer-email"
+                    value={buyerEmail}
+                    onChange={(value) => {
+                      emailRevision.current += 1;
+                      setTypedEmail(value);
+                      setEmailError(null);
+                      setEmailSuggestion(null);
+                    }}
+                    error={emailError}
+                    suggestion={emailSuggestion}
+                    inputRef={emailInputRef}
+                    look="panel"
+                    onSignOut={auth?.status === "signed-in" ? signOutHere : undefined}
+                    detailsNotice
+                  />
+                </div>
               </div>
               {/* Right above Checkout, for paid orders only (the owner's placement). */}
               {supportBlock}
               {/* The panel's Checkout, orange with a lock, at every width (owner: show it on phones too, as in the
                   mockup). On phones the sticky buy bar (components/checkout/BuyBar.tsx) presses this same
                   handler, so both start one checkout. Busy, not disabled, while it works: focus
-                  stays on it. Disabled only with nothing chosen (the hint says what to do). The rules' Primary at
-                  size L: a black label on orange (6.18:1), radius 8. */}
+                  stays on it. The rules' Primary at size L: a black label on orange (6.18:1), radius 8. */}
               <Button
                 ref={checkoutButtonRef}
                 variant="signal"
                 size="lg"
                 onClick={handleCheckout}
                 busy={loading}
-                disabled={!hasAnyTickets}
                 // The total is part of what the button does (the bar's button says it too): "Total A$25.94".
-                aria-describedby={hasAnyTickets ? `${totalLabelId} ${totalId}` : "checkout-hint"}
+                aria-describedby={`${totalLabelId} ${totalId}`}
                 className="mt-5 w-full gap-3"
               >
                 {!loading && <LockIcon className="size-6 shrink-0" />}
                 {loading
-                  ? freeBooking
+                  ? freeOrder
                     ? "Booking…"
                     : "Opening checkout…"
-                  : freeBooking
+                  : freeOrder
                     ? "Free tickets"
                     : "Checkout"}
               </Button>
               {feeNote}
-              {releasedNote && <p className="mt-3 text-sm text-foreground">{releasedNote}</p>}
-              {error && (
-                <div ref={errorRef} className="mt-3">
-                  <Notice tone="danger" role="alert">
-                    {error}
-                  </Notice>
-                </div>
-              )}
+              {messages && <div className="mt-3 flex flex-col gap-3">{messages}</div>}
               <p className="mt-3 text-xs text-muted">
                 By booking you agree to the{" "}
                 <Link href="/purchase-terms" className="text-foreground underline underline-offset-2">
@@ -1129,17 +1164,11 @@ export default function TicketSelector({
                 </Link>
                 .
               </p>
-              {!hasAnyTickets ? (
-                <p id="checkout-hint" className="sr-only">
-                  Choose tickets to continue.
-                </p>
-              ) : (
-                <p className="mt-2 text-xs text-muted">
-                  {freeBooking
-                    ? "We’ll email a link to confirm your tickets."
-                    : "You’ll pay on the next page, via Stripe."}
-                </p>
-              )}
+              <p className="mt-2 text-xs text-muted">
+                {freeOrder
+                  ? "We’ll email a link to confirm your tickets."
+                  : "You’ll pay on the next page, via Stripe."}
+              </p>
             </>
           ) : (
             <>

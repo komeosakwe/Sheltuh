@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import BlockedMembersPage from "@/app/(account)/messages/blocked/page";
 import { BlockedPageContent } from "@/components/messages/MessagesPages";
 import { ApiError } from "@/lib/api/client";
 import type { BlockRecord } from "@/lib/api/types";
@@ -55,13 +56,13 @@ describe("Blocked members", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Unblock Member without a name" })).toHaveFocus());
   });
 
-  it("unblocking the last one focuses the heading and shows the empty state", async () => {
+  it("unblocking the last one shows the empty line, with focus on it", async () => {
     listBlocks.mockResolvedValue({ items: [block("b1", "Sam K.")] });
     unblockMember.mockResolvedValue(undefined);
     renderBlocked();
     fireEvent.click(await screen.findByRole("button", { name: "Unblock Sam K." }));
-    expect(await screen.findByText("You haven’t blocked anyone.")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("heading", { name: "People you’ve blocked" })).toHaveFocus());
+    const empty = await screen.findByText("You haven’t blocked anyone.");
+    await waitFor(() => expect(empty).toHaveFocus());
   });
 
   it("a failed unblock is shown on its row and the row stays", async () => {
@@ -86,11 +87,17 @@ describe("Blocked members", () => {
     expect(listBlocks).not.toHaveBeenCalled();
   });
 
-  it("says honestly what a block does, and dates older blocks with their year", async () => {
+  it("says what a block does once, under the page's one heading, and dates older blocks with their year", async () => {
     listBlocks.mockResolvedValue({ items: [block("b1", "Sam K.", "2024-03-05T02:00:00.000Z")] });
-    renderBlocked();
+    render(
+      <FakeAuthProvider value={fakeAuthValue()}>
+        <BlockedMembersPage />
+      </FakeAuthProvider>,
+    );
     const list = await screen.findByRole("list", { name: "People you’ve blocked" });
-    expect(screen.getByText(/We won’t notify them, but they’ll no longer see your conversation or be able to message you\./)).toBeInTheDocument();
+    expect(screen.getAllByRole("heading")).toEqual([screen.getByRole("heading", { level: 1, name: "Blocked members" })]);
+    expect(screen.getAllByText(/message you/)).toHaveLength(1);
+    expect(screen.getByText("They can’t message you, and you won’t see each other on Who’s Going lists.")).toBeInTheDocument();
     expect(within(list).getByText(/^Blocked .* 2024$/)).toBeInTheDocument();
   });
 });

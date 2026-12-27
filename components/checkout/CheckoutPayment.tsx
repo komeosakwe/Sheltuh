@@ -26,7 +26,6 @@ import {
   checkoutSoldOutLabel,
   checkoutStartAgainTarget,
   checkoutTimeUpBody,
-  formatHoldDeadline,
   type CheckoutLinkTarget,
   type CheckoutOrderContext,
 } from "@/lib/checkout-pay";
@@ -386,22 +385,22 @@ function PaymentFlow({ orderId }: { orderId: string }) {
         const slug = payment.eventSlug;
         const remember = payment.seated ? rememberPendingCheckout : payment.ticketsHeld ? rememberHeldCheckout : undefined;
         const releaseOnBack = slug && remember ? () => remember(orderId, slug) : undefined;
-        const heldUntil = `held until ${formatHoldDeadline(payment.expiresAt, payment.eventTimeZone, payment.eventState)}. Going back releases them.`;
         return (
           <PayLayout
             header={<PayHeader back={back} headingRef={headingRef} onBack={releaseOnBack} />}
             summary={<OrderPaymentSummary summary={payment} />}
             hold={
               // Seats, or general admission tickets, which are held as seats are (docs/architecture.md, "General
-              // admission holds") unless the server says they aren't; nothing is said when it doesn't say.
+              // admission holds") unless the server says they aren't; nothing is said when it doesn't say. Until when
+              // is the countdown's to say, once.
               payment.seated ? (
                 <p className="text-xs text-muted">
-                  Your seats are {heldUntil}
+                  Going back releases your seats.
                   {payment.ticketsHeld === false && " Your other tickets aren’t held: they go to whoever pays first."}
                 </p>
               ) : payment.ticketsHeld !== undefined ? (
                 <p className="text-xs text-muted">
-                  {payment.ticketsHeld ? `Your tickets are ${heldUntil}` : "These tickets aren’t held for you: they go to whoever pays first."}
+                  {payment.ticketsHeld ? "Going back releases your tickets." : "These tickets aren’t held for you: they go to whoever pays first."}
                 </p>
               ) : null
             }

@@ -165,9 +165,9 @@ describe("the desktop dialog (805:11132)", () => {
 });
 
 describe("the ticket page's box (805:9140, 805:9073)", () => {
-  it("Tell people you’re going on cream, Share to story opens the dialog, More ways lists the other ways", () => {
+  it("Share to your story on cream, Share to story opens the dialog, More ways lists the other ways", () => {
     render(<ShareStoryBox event={WITH_PHOTO} inviteTitle="Here & Now" inviteDate="Sat 14 Nov" />);
-    const box = screen.getByRole("heading", { level: 2, name: "Tell people you’re going" }).closest("section") as HTMLElement;
+    const box = screen.getByRole("heading", { level: 2, name: "Share to your story" }).closest("section") as HTMLElement;
     expect(box).toHaveAttribute("data-surface", "paper");
     fireEvent.click(within(box).getByRole("button", { name: "Share to story" }));
     expect(screen.getByRole("dialog", { name: "Tell people you’re going" })).toBeInTheDocument();

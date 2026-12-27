@@ -152,9 +152,7 @@ describe("AnalyticsOverview — states", () => {
     api.getAnalyticsOverview.mockResolvedValue(overview({ events: [] }));
     renderOverview();
     expect(await screen.findByRole("heading", { level: 2, name: "No orders yet" })).toBeInTheDocument();
-    expect(
-      screen.getByText("When people buy tickets, each order shows up here with the buyer, tickets and money in. You can export it as a CSV."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Sales and page views for your events show here.")).toBeInTheDocument();
     expect(screen.getByText("Orders, sales and page views across your events.")).toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "Search your events" })).toBeInTheDocument();
     openMore();

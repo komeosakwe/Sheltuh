@@ -9,7 +9,7 @@ export const fieldClass =
   "w-full min-h-12 px-3 py-2.5 text-base text-foreground placeholder:text-muted focus-visible:outline-offset-0 sm:min-h-11 sm:text-sm";
 
 /**
- * The flat field of a member's own profile editor (Settings and Profile; docs/design/account-dashboard.md): a 1px
+ * The flat field of a member's own profile editor (Profile; docs/design/account-dashboard.md): a 1px
  * edge on the card fill, 44px tall at every width. Grey-500 is the quietest grey that still marks a control's edge
  * (at least 3:1) on both themes: 4.46:1 on white, 4.70:1 on black. An error (aria-invalid) turns it --danger and
  * focus draws the site's ring, as every field (globals.css).

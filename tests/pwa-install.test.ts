@@ -40,7 +40,7 @@ describe("isIosSafari", () => {
 });
 
 describe("installPromptAllowedOn", () => {
-  it.each(["/", "/events", "/map", "/search", "/about", "/help", "/partners"])("allows browsing page %s", (p) => {
+  it.each(["/", "/events", "/map", "/search", "/about", "/help"])("allows browsing page %s", (p) => {
     expect(installPromptAllowedOn(p)).toBe(true);
   });
 

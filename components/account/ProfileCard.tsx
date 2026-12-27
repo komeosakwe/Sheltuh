@@ -28,19 +28,13 @@ function errorMessage(err: unknown, fallback: string) {
   return fallback;
 }
 
-/** The section's title. */
-function ProfileHeading() {
-  return (
-    <h2 id="member-profile-title" className="heading-section">
-      Your profile
-    </h2>
-  );
-}
+/** The section's name for screen readers: the page's own title is its one heading on screen. */
+const SECTION_NAME = "Your profile";
 
 /**
- * The Your profile section, on Settings (/account) and on /profile: loading, couldn't load (with Try
- * again), set one up, edit it, or (once deleted from Settings' Privacy section) say so. The caller
- * owns the profile (useProfile), so the page loads it once for everything that reads it.
+ * The profile editor on /profile, the one place it's edited: loading, couldn't load (with Try again),
+ * set one up, or edit it. The caller owns the profile (useProfile), so the page loads it once for
+ * everything that reads it.
  * `returnTo`: where a "Sign in" after an expired session comes back to (the page showing it).
  */
 export default function ProfileCard({
@@ -49,23 +43,16 @@ export default function ProfileCard({
   onSaved,
   getToken,
   returnTo,
-  deleted = false,
-  showMemberPageLink = true,
 }: {
   state: ProfileState;
   reload: () => void;
   onSaved: (update: ProfileUpdate) => void;
   getToken: GetToken;
   returnTo: string;
-  /** The profile was just deleted on this page (Settings' Privacy section). */
-  deleted?: boolean;
-  /** The card's own link to the member page (off on /profile, whose head has one). */
-  showMemberPageLink?: boolean;
 }) {
   if (state.status === "loading") {
     return (
-      <section className={settingsSectionClass} aria-labelledby="member-profile-title">
-        <ProfileHeading />
+      <section className={settingsSectionClass} aria-label={SECTION_NAME}>
         <LoadingState text="Loading your profile…" />
       </section>
     );
@@ -73,8 +60,7 @@ export default function ProfileCard({
 
   if (state.status === "error") {
     return (
-      <section className={settingsSectionClass} aria-labelledby="member-profile-title">
-        <ProfileHeading />
+      <section className={settingsSectionClass} aria-label={SECTION_NAME}>
         <div className="flex flex-col items-start gap-3">
           <Notice tone="danger" role="alert">
             Couldn&rsquo;t load your profile.
@@ -90,11 +76,9 @@ export default function ProfileCard({
   return (
     <ProfileSection
       profile={state.profile}
-      deleted={deleted}
       onSaved={onSaved}
       getToken={getToken}
       returnTo={returnTo}
-      showMemberPageLink={showMemberPageLink}
     />
   );
 }
@@ -102,8 +86,7 @@ export default function ProfileCard({
 /** The demo's Your profile section: a sample, disabled form (accounts aren't available without Supabase). */
 export function DemoProfileCard() {
   return (
-    <section className={settingsSectionClass} aria-labelledby="member-profile-title">
-      <ProfileHeading />
+    <section className={settingsSectionClass} aria-label={SECTION_NAME}>
       <form className="flex flex-col gap-4 pt-2" aria-label="Your profile" onSubmit={(e) => e.preventDefault()}>
         <div className="flex items-center gap-4">
           <InitialsAvatar name="Mia T." size="setting" />
@@ -124,28 +107,23 @@ const CARD_ID = "member-profile";
 type ProfileNotice = { kind: "created"; name: string } | { kind: "missing" };
 
 /**
- * The profile card: set one up, edit it, or (once deleted) say so. Creating a
- * profile, deleting it, or finding it gone mid-save (deleted in another tab)
+ * The profile card: set one up or edit it. Creating a profile, or finding it
+ * gone mid-save (deleted in another tab)
  * swaps the card's content out from under the person, so focus goes to the
  * message that explains the new state.
  */
 function ProfileSection({
   profile,
-  deleted,
   onSaved,
   getToken,
   returnTo,
-  showMemberPageLink,
 }: {
   profile: ProfileRecord | null;
-  deleted: boolean;
   onSaved: (update: ProfileUpdate) => void;
   getToken: GetToken;
   returnTo: string;
-  showMemberPageLink: boolean;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
-  const deletedRef = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState<ProfileNotice | null>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
 
@@ -155,21 +133,8 @@ function ProfileSection({
     if (window.location.hash === `#${CARD_ID}`) sectionRef.current?.focus();
   }, []);
   useEffect(() => {
-    if (deleted) deletedRef.current?.focus();
-  }, [deleted]);
-  useEffect(() => {
     if (notice) noticeRef.current?.focus();
   }, [notice]);
-
-  if (deleted) {
-    return (
-      <div ref={deletedRef} tabIndex={-1} className="mb-6 outline-offset-2">
-        <Notice role="status">
-          Profile deleted.
-        </Notice>
-      </div>
-    );
-  }
 
   const onMissing = () => {
     onSaved(null);
@@ -182,10 +147,9 @@ function ProfileSection({
       ref={sectionRef}
       id={CARD_ID}
       tabIndex={-1}
-      aria-labelledby="member-profile-title"
+      aria-label={SECTION_NAME}
       className={`${settingsSectionClass} scroll-mt-24 outline-offset-4`}
     >
-      <ProfileHeading />
       {profile ? (
         <>
           {notice?.kind === "created" && (
@@ -206,7 +170,6 @@ function ProfileSection({
             onSaved={onSaved}
             onMissing={onMissing}
             returnTo={returnTo}
-            showMemberPageLink={showMemberPageLink}
           />
         </>
       ) : (

@@ -26,7 +26,7 @@ sticker zone shows in the previews only (the export keeps its space, empty). Cod
 previews and for Satori), `lib/server/story-card-render.tsx` (`renderStoryTemplate`), and the route's
 `&template=photo|statement-photo|statement` (story only; Photo when none is named). The date, venue and address are
 IBM Plex Mono (`app/fonts/og/IBMPlexMono-Regular.ttf`, OFL). The share screens are `components/share/` (805:8937):
-the ticket page's "Tell people you’re going" box, the desktop dialog and the phone's share page,
+the ticket page's "Share to your story" box, the desktop dialog and the phone's share page,
 `/events/{slug}/share`. §2–§8 below still describe the square post (1080×1080), which the Figma doesn't redraw, and
 §9–§11's share UI is replaced by `components/share/`.
 

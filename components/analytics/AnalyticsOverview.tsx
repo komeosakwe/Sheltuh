@@ -167,8 +167,7 @@ function OverviewReport({ getToken }: { getToken: GetToken }) {
           title="No orders yet"
           headingLevel={2}
         >
-          When people buy tickets, each order shows up here with the buyer, tickets and money in. You can export it as a
-          CSV.
+          Sales and page views for your events show here.
         </DashEmptyState>
       );
     }

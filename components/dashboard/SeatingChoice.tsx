@@ -95,13 +95,8 @@ export default function SeatingChoiceField({ value, onChange, event, admin, lock
 
       {value === "reserved" && !event && (
         <Notice>
-          <p>
-            The ticket types below are the seat map&rsquo;s price tiers (up to 5). Quantities come from its seats.
-          </p>
-          <p className="mt-1">
-            Saving takes you to the seat map.
-            {admin && " Until a map is saved, tickets sell as general admission."}
-          </p>
+          <p>Each ticket type is a price tier (up to 5). The seat map sets quantities.</p>
+          {admin && <p className="mt-1">Until a map is saved, tickets sell as general admission.</p>}
         </Notice>
       )}
 
@@ -110,8 +105,8 @@ export default function SeatingChoiceField({ value, onChange, event, admin, lock
           {!locked && (
             <Notice>
               {seating
-                ? `${seating.seatCount} seats. Each seat’s tier is one of the ticket types below.`
-                : "The ticket types below are the seat map’s price tiers. Save changes before adding seats."}
+                ? `${seating.seatCount} seats. Each seat’s tier is one of the ticket types.`
+                : "The ticket types are the seat map’s price tiers. Save changes before adding seats."}
             </Notice>
           )}
           {/* Locked without a map: there's nothing to open (the organiser can't add one now). */}

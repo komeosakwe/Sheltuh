@@ -2,8 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 /**
  * /account in a real browser (live mode, every /api/* request answered here):
- * profile first, then the link rows, Sign-in, and Delete your profile behind
- * a disclosure, at a 375px phone and a 1280px desktop. Screenshots go to
+ * the row to the profile first, then the link rows, Sign-in, and Delete your profile
+ * behind a disclosure; and the profile form on /profile; at a 375px phone and a 1280px desktop. Screenshots go to
  * E2E_SCREENSHOT_DIR when it's set.
  */
 
@@ -189,13 +189,16 @@ for (const vp of [
   test.describe(`/account at ${vp.width}px`, () => {
     test.use({ viewport: { width: vp.width, height: vp.height } });
 
-    test("one flat column of sections: profile (photo, name, bio, Instagram, switch, one Save), Privacy, Sign-in and Events", async ({
+    test("one flat column of sections: the row to the profile, Privacy, Sign-in and Events", async ({
       page,
     }) => {
-      const patches = await signedIn(page);
+      await signedIn(page);
       await page.goto("/account");
-      const card = page.getByRole("region", { name: "Your profile" });
-      await expect(card.getByLabel("Display name")).toHaveValue("Mia T.", { timeout: 60_000 });
+      const profileRow = page.getByRole("navigation", { name: "Profile" }).getByRole("link", { name: "Your profile" });
+      await expect(profileRow).toHaveAttribute("href", "/profile", { timeout: 60_000 });
+      // The row's section, which has the line above it.
+      const card = page.locator("div", { has: profileRow }).last();
+      await expect(page.locator("#main").getByRole("textbox")).toHaveCount(0);
       const links = page.getByRole("navigation", { name: "Events" });
       await expect(links.getByRole("link", { name: "Your events" })).toHaveAttribute("href", "/dashboard");
       const privacy = page.getByRole("region", { name: "Privacy" });
@@ -225,37 +228,15 @@ for (const vp of [
         });
         expect(borders).toEqual(["1px", "0px", "0px", "0px", "0px"]);
       }
-      // The fields' own edge is 1px, at the same 44px at least.
-      for (const label of ["Display name", "Bio (optional)", "Instagram username (optional)"]) {
-        const field = card.getByLabel(label);
-        expect(await field.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
-        expect(await height(page, field)).toBeGreaterThanOrEqual(44);
-      }
-      await expect(card.getByText("6/40", { exact: true })).toBeVisible();
-      await expect(card.getByText("22/200", { exact: true })).toBeVisible();
-      // Save: the column's width on a phone, its own on a desktop; off until something changes.
-      const save = card.getByRole("button", { name: "Save changes" });
-      const saveBox = await box(save);
-      expect(saveBox.height).toBeGreaterThanOrEqual(44);
-      if (vp.width < 640) expect(saveBox.width).toBe(cardBox.width);
-      else expect(saveBox.width).toBeLessThan(240);
-      await expect(save).toHaveAttribute("aria-disabled", "true");
-
-      // The profile's photo control and its name field are on the first screen.
-      await expect(card.getByText("Change photo")).toBeInViewport();
-      await expect(card.getByLabel("Display name")).toBeInViewport();
-
       // 44px+ link rows, in order, and controls.
       const rows = links.getByRole("link");
       await expect(rows).toHaveText(["Your events", "Organisers you follow"]);
       const privacyRows = privacy.getByRole("navigation", { name: "Privacy" }).getByRole("link");
       await expect(privacyRows).toHaveCount(2);
-      for (const row of [rows.nth(0), rows.nth(1), privacyRows.nth(0), privacyRows.nth(1)]) {
+      for (const row of [rows.nth(0), rows.nth(1), profileRow, privacyRows.nth(0), privacyRows.nth(1)]) {
         expect(await height(page, row)).toBeGreaterThanOrEqual(44);
       }
       expect(await height(page, page.getByRole("button", { name: "Sign out" }))).toBeGreaterThanOrEqual(44);
-      expect(await height(page, card.locator("label", { hasText: "Change photo" }))).toBeGreaterThanOrEqual(44);
-      expect(await height(page, card.getByRole("checkbox", { name: "Show my profile to other members" }).locator(".."))).toBeGreaterThanOrEqual(44);
       // The email on one line, how it signs in on the next.
       const emailBox = await box(signIn.getByText(/^Signed in as mia@example\.com$/));
       const methodsBox = await box(signIn.getByText("Email and password · Google", { exact: true }));
@@ -269,6 +250,49 @@ for (const vp of [
       expect(await height(page, disclosure)).toBeGreaterThanOrEqual(44);
       await noSidewaysScroll(page);
       await shot(page, `account-${vp.name}`);
+
+      await disclosure.click();
+      await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+      await expect(page.getByRole("button", { name: "Delete profile", exact: true })).toBeVisible();
+      await noSidewaysScroll(page);
+      await shot(page, `account-${vp.name}-delete-open`);
+    });
+
+    test("the profile form on /profile, reached from Settings: photo, name, bio, Instagram, switch, one Save", async ({ page }) => {
+      const patches = await signedIn(page);
+      await page.goto("/account");
+      await page.getByRole("navigation", { name: "Profile" }).getByRole("link", { name: "Your profile" }).click({ timeout: 60_000 });
+      await expect(page).toHaveURL(/\/profile$/, { timeout: 30_000 });
+      const card = page.getByRole("region", { name: "Your profile" });
+      await expect(card.getByLabel("Display name")).toHaveValue("Mia T.", { timeout: 30_000 });
+      // The page's title is its one heading.
+      await expect(page.locator("#main").getByRole("heading")).toHaveText(["Your profile"]);
+      const cardBox = await card.boundingBox();
+      if (!cardBox) throw new Error("not rendered");
+      // The fields' own edge is 1px, at the same 44px at least.
+      for (const label of ["Display name", "Bio (optional)", "Instagram username (optional)"]) {
+        const field = card.getByLabel(label);
+        expect(await field.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
+        expect(await height(page, field)).toBeGreaterThanOrEqual(44);
+      }
+      await expect(card.getByText("6/40", { exact: true })).toBeVisible();
+      await expect(card.getByText("22/200", { exact: true })).toBeVisible();
+      // Save: the column's width on a phone, its own on a desktop; off until something changes.
+      const save = card.getByRole("button", { name: "Save changes" });
+      const saveBox = await save.boundingBox();
+      if (!saveBox) throw new Error("not rendered");
+      expect(saveBox.height).toBeGreaterThanOrEqual(44);
+      if (vp.width < 640) expect(saveBox.width).toBe(cardBox.width);
+      else expect(saveBox.width).toBeLessThan(240);
+      await expect(save).toHaveAttribute("aria-disabled", "true");
+
+      // The profile's photo control and its name field are on the first screen.
+      await expect(card.getByText("Change photo")).toBeInViewport();
+      await expect(card.getByLabel("Display name")).toBeInViewport();
+      expect(await height(page, card.locator("label", { hasText: "Change photo" }))).toBeGreaterThanOrEqual(44);
+      expect(await height(page, card.getByRole("checkbox", { name: "Show my profile to other members" }).locator(".."))).toBeGreaterThanOrEqual(44);
+      await noSidewaysScroll(page);
+      await shot(page, `profile-${vp.name}`);
 
       // One Save sends the name and the rest together.
       await card.getByLabel("Display name").fill("Mia Thompson");
@@ -291,12 +315,6 @@ for (const vp of [
       await expect(handle).toHaveValue("mia.osei");
       await save.click();
       await expect.poll(() => patches.at(-1)).toEqual({ instagramHandle: "mia.osei" });
-
-      await disclosure.click();
-      await expect(disclosure).toHaveAttribute("aria-expanded", "true");
-      await expect(page.getByRole("button", { name: "Delete profile", exact: true })).toBeVisible();
-      await noSidewaysScroll(page);
-      await shot(page, `account-${vp.name}-delete-open`);
     });
   });
 }

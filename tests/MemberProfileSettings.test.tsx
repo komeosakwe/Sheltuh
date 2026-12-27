@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import AccountContent from "@/components/account/AccountContent";
 import { avatarFileError } from "@/components/account/AvatarField";
 import MemberProfileSettings from "@/components/account/MemberProfileSettings";
+import ProfilePageContent from "@/components/account/ProfilePageContent";
 import { ApiError } from "@/lib/api/client";
 import type { ProfileRecord } from "@/lib/api/types";
-import { SessionExpiredError } from "@/lib/auth/AuthContext";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
 vi.mock("@/lib/api/client", async (importOriginal) => ({
@@ -18,25 +17,19 @@ const getMyProfile = vi.fn();
 const updateMyProfile = vi.fn();
 const uploadMyAvatar = vi.fn();
 const deleteMyAvatar = vi.fn();
-const deleteMyProfile = vi.fn();
 const fetchAvatar = vi.fn();
 vi.mock("@/lib/api/profiles", () => ({
   getMyProfile: (...args: unknown[]) => getMyProfile(...args),
   saveMyProfile: vi.fn(),
-  deleteMyProfile: (...args: unknown[]) => deleteMyProfile(...args),
   updateMyProfile: (...args: unknown[]) => updateMyProfile(...args),
   uploadMyAvatar: (...args: unknown[]) => uploadMyAvatar(...args),
   deleteMyAvatar: (...args: unknown[]) => deleteMyAvatar(...args),
   fetchAvatar: (...args: unknown[]) => fetchAvatar(...args),
 }));
-vi.mock("@/lib/api/organisers", () => ({
-  getMyOrganiser: () => Promise.reject(new ApiError(404, "No organiser application.")),
-}));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 let blobCount = 0;
 beforeEach(() => {
-  for (const fn of [getMyProfile, updateMyProfile, uploadMyAvatar, deleteMyAvatar, deleteMyProfile, fetchAvatar]) fn.mockReset();
+  for (const fn of [getMyProfile, updateMyProfile, uploadMyAvatar, deleteMyAvatar, fetchAvatar]) fn.mockReset();
   blobCount = 0;
   Object.assign(URL, {
     createObjectURL: vi.fn(() => `blob:${++blobCount}`),
@@ -58,11 +51,11 @@ const PROFILE: ProfileRecord = {
 
 function renderSettings(profile: ProfileRecord = PROFILE, onSaved = vi.fn(), onMissing = vi.fn()) {
   const getToken = vi.fn().mockResolvedValue("t");
-  render(<MemberProfileSettings profile={profile} getToken={getToken} onSaved={onSaved} onMissing={onMissing} returnTo="/account" />);
+  render(<MemberProfileSettings profile={profile} getToken={getToken} onSaved={onSaved} onMissing={onMissing} returnTo="/profile" />);
   return { onSaved, onMissing, getToken };
 }
 
-/** The form on a page that keeps its profile, as Settings and Profile do. `set`: a change from elsewhere (another tab). */
+/** The form on a page that keeps its profile, as /profile does. `set`: a change from elsewhere (another tab). */
 function renderLive(initial: ProfileRecord = PROFILE) {
   let set: (next: ProfileRecord) => void = () => {};
   function Page() {
@@ -76,7 +69,7 @@ function renderLive(initial: ProfileRecord = PROFILE) {
           getToken={async () => "t"}
           onSaved={setProfile}
           onMissing={() => {}}
-          returnTo="/account"
+          returnTo="/profile"
         />
       </>
     );
@@ -101,18 +94,18 @@ const handleField = () => screen.getByLabelText("Instagram username (optional)")
 const visibleSwitch = () => screen.getByRole("checkbox", { name: "Show my profile to other members" });
 const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
 
-describe("member profile settings (/account)", () => {
+describe("member profile settings (/profile)", () => {
   it("suggests the browser's saved nickname for the display name, and nothing for the Instagram handle", () => {
     renderSettings();
     expect(screen.getByLabelText("Display name")).toHaveAttribute("autocomplete", "nickname");
     expect(screen.getByLabelText("Instagram username (optional)")).toHaveAttribute("autocomplete", "off");
   });
 
-  it("sits first on the account page in the Your profile card, off by default, with the delete wording updated", async () => {
+  it("is off by default, in the section a sign-in comes back to (#member-profile)", async () => {
     getMyProfile.mockResolvedValue(PROFILE);
     render(
       <FakeAuthProvider value={fakeAuthValue({ email: "mia@example.com" })}>
-        <AccountContent />
+        <ProfilePageContent />
       </FakeAuthProvider>,
     );
     const toggle = await screen.findByRole("checkbox", { name: "Show my profile to other members" });
@@ -120,9 +113,6 @@ describe("member profile settings (/account)", () => {
     expect(section).toContainElement(toggle);
     expect(section).toHaveAttribute("id", "member-profile");
     expect(toggle).not.toBeChecked();
-    expect(screen.getByRole("link", { name: "Organisers you follow" })).toHaveAttribute("href", "/following");
-    fireEvent.click(screen.getByRole("button", { name: "Delete your profile" }));
-    expect(screen.getByText(/Removes your display name, bio, Instagram and photo/)).toBeVisible();
   });
 
   it("explains the toggle in words, tied to the checkbox", () => {
@@ -481,26 +471,6 @@ describe("member profile settings (/account)", () => {
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
     expect(screen.getByText(/Suspended profiles can’t be changed/)).toBeInTheDocument();
   });
-
-  it("links to the profile as members see it once it's visible", () => {
-    renderSettings({ ...PROFILE, profileVisible: true });
-    expect(screen.getByRole("link", { name: "See your profile as members see it" })).toHaveAttribute("href", "/members/pid-1");
-  });
-
-  it("leaves that link out where the page has its own (showMemberPageLink false, /profile)", () => {
-    render(
-      <MemberProfileSettings
-        profile={{ ...PROFILE, profileVisible: true }}
-        getToken={vi.fn().mockResolvedValue("t")}
-        onSaved={vi.fn()}
-        onMissing={vi.fn()}
-        returnTo="/profile"
-        showMemberPageLink={false}
-      />,
-    );
-    expect(screen.getByRole("form", { name: "Your profile" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "See your profile as members see it" })).toBeNull();
-  });
 });
 
 describe("profile photo", () => {
@@ -546,24 +516,6 @@ describe("profile photo", () => {
     expect(screen.getAllByRole("status").some((s) => s.textContent === "Photo saved.")).toBe(true);
     // The preview is revoked by an effect cleanup after the busy state clears, a render after onSaved.
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:1"));
-  });
-
-  it("on Settings, a photo upload's expired session offers Sign in back to the card (/account#member-profile)", async () => {
-    getMyProfile.mockResolvedValue(PROFILE);
-    uploadMyAvatar.mockRejectedValue(new SessionExpiredError());
-    render(
-      <FakeAuthProvider value={fakeAuthValue({ email: "mia@example.com" })}>
-        <AccountContent />
-      </FakeAuthProvider>,
-    );
-    await screen.findByRole("form", { name: "Your profile" });
-    pick(new File(["x"], "me.png", { type: "image/png" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Your session has expired.");
-    expect(within(alert).getByRole("link", { name: "Sign in" })).toHaveAttribute(
-      "href",
-      "/login?next=%2Faccount%23member-profile",
-    );
   });
 
   it("explains a refused upload (413)", async () => {

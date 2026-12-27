@@ -34,6 +34,7 @@ export default function NewEventPageContent() {
         getToken={auth.getAccessToken}
         payoutsEnabled={organiser ? organiser.payoutsEnabled === true : undefined}
         organiserHasLogo={organiser ? Boolean(organiser.logoUrl) : undefined}
+        eventReviewRequired={organiser?.eventReviewRequired === true}
         organiserName={organiser?.displayName}
         onSaved={(record) => router.push(`/dashboard/${record.eventId}`)}
       />

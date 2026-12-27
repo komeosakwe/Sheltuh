@@ -9,7 +9,7 @@ export default function BlockedMembersPage() {
   return (
     <>
       <BackLink href="/messages">All messages</BackLink>
-      <AccountPageHead title="Blocked members" intro="People who can’t message you or see your conversations." />
+      <AccountPageHead title="Blocked members" intro="They can’t message you, and you won’t see each other on Who’s Going lists." />
       <div className="max-w-2xl">
         <BlockedPageContent />
       </div>

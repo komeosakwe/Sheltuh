@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { CharacterCount, flatFieldClass, flatLabelClass } from "@/components/ui/Field";
@@ -8,7 +7,6 @@ import { Notice } from "@/components/ui/Section";
 import ActionErrorNotice from "@/components/whos-going/ActionErrorNotice";
 import DisplayNameField from "@/components/whos-going/DisplayNameField";
 import { SESSION_EXPIRED_MESSAGE } from "@/components/whos-going/shared";
-import { ownMemberPageHref } from "@/components/nav/useNavAccount";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import { updateMyProfile } from "@/lib/api/profiles";
 import type { ProfilePatchInput, ProfileRecord } from "@/lib/api/types";
@@ -86,7 +84,7 @@ function savedMessage(input: ProfilePatchInput, updated: ProfileRecord): string 
 }
 
 /**
- * The Your profile section's editor on /account and /profile (docs/architecture.md,
+ * The profile editor on /profile (docs/architecture.md,
  * "Member profiles"): the photo, then one form for the display name, a short bio,
  * your Instagram username and whether other members can open your profile
  * from Who's Going lists (off by default). One Save sends only what changed,
@@ -102,17 +100,14 @@ export default function MemberProfileSettings({
   onSaved,
   onMissing,
   returnTo,
-  showMemberPageLink = true,
 }: {
   profile: ProfileRecord;
   getToken: GetToken;
   onSaved: (change: ProfileChange) => void;
   /** The profile has gone (404, e.g. deleted in another tab). */
   onMissing: () => void;
-  /** Where a "Sign in" after an expired session comes back to: the page showing the card (/account or /profile). */
+  /** Where a "Sign in" after an expired session comes back to: the page showing the card. */
   returnTo: string;
-  /** "See your profile as members see it" once they can: off on /profile, whose head has its own link. */
-  showMemberPageLink?: boolean;
 }) {
   const [values, setValues] = useState(() => formValues(profile));
   /** The fields in the save on its way, or null. */
@@ -215,7 +210,6 @@ export default function MemberProfileSettings({
     return <p className="text-sm text-muted">Suspended profiles can&rsquo;t be changed or shown to other members.</p>;
   }
 
-  const memberPageHref = ownMemberPageHref(profile);
   const describedBy = (field: Field, ...notes: string[]) =>
     [...notes, errors[field] ? `${fieldId(field)}-error` : null].filter(Boolean).join(" ") || undefined;
 
@@ -351,14 +345,6 @@ export default function MemberProfileSettings({
               </div>
             )}
           </div>
-          {showMemberPageLink && memberPageHref && (
-            <Link
-              href={memberPageHref}
-              className="mt-1 inline-flex min-h-11 items-center text-sm underline underline-offset-4 hover:decoration-2"
-            >
-              See your profile as members see it
-            </Link>
-          )}
         </div>
       </form>
     </div>

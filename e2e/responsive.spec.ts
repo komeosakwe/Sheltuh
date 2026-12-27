@@ -384,7 +384,7 @@ for (const width of [320, 375, 768]) {
       const footer = page.locator("footer");
       // No disclosures any more (redesign PR 2, the proposal's footer): everything shows.
       await expect(footer.getByRole("button", { name: "Explore" })).toHaveCount(0);
-      for (const name of ["Help & FAQs", "Request a refund", "Contact support", "All events", "Nearby", "For organisers", "About Sheltüh", "Become a partner"]) {
+      for (const name of ["Help & FAQs", "Request a refund", "Contact support", "All events", "Nearby", "For organisers", "About Sheltüh"]) {
         const link = footer.getByRole("link", { name, exact: true });
         await expect(link).toBeVisible();
         const target = await link.boundingBox();

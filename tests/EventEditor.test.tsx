@@ -105,23 +105,21 @@ describe("EventEditor — ticket id collisions after reopening a draft", () => {
   });
 
   // A new ticket type takes the event's Booking fee choice (the card applies to every ticket), not a fixed
-  // "organiser pays"; its own select still changes it alone.
-  it("gives a new ticket type the event's booking fee choice, and keeps each ticket's own choice", async () => {
+  // "organiser pays".
+  it("gives a new ticket type the event's booking fee choice", async () => {
     updateEventDraft.mockResolvedValue({ ...BASE_EVENT });
     renderEditor();
 
     showStep(2);
     fireEvent.click(screen.getByRole("button", { name: "Add ticket type" }));
-
-    const selects = screen.getAllByLabelText("Who pays the booking fee?") as HTMLSelectElement[];
-    expect(selects.map((s) => s.value)).toEqual(["buyer-pays", "buyer-pays"]);
+    // The event has one choice, so no ticket has its own.
+    expect(screen.queryByLabelText("Who pays the booking fee?")).toBeNull();
     fireEvent.change(screen.getAllByLabelText("Name")[1], { target: { value: "VIP" } });
-    fireEvent.change(selects[1], { target: { value: "organiser-absorbs" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(updateEventDraft).toHaveBeenCalledTimes(1));
     const [, input] = updateEventDraft.mock.calls[0];
-    expect(input.ticketTypes.map((t: { feePolicy: string }) => t.feePolicy)).toEqual(["buyer-pays", "organiser-absorbs"]);
+    expect(input.ticketTypes.map((t: { feePolicy: string }) => t.feePolicy)).toEqual(["buyer-pays", "buyer-pays"]);
   });
 
   // Owner's decision: the organiser absorbs the booking fee on a new event until they choose otherwise.
@@ -136,8 +134,13 @@ describe("EventEditor — ticket id collisions after reopening a draft", () => {
     expect(screen.getByRole("radio", { name: "Buyer pays" })).not.toBeChecked();
 
     fireEvent.click(screen.getByRole("button", { name: "Add ticket type" }));
-    const selects = screen.getAllByLabelText("Who pays the booking fee?") as HTMLSelectElement[];
-    expect(selects.map((s) => s.value)).toEqual(["organiser-absorbs", "organiser-absorbs"]);
+    for (const price of screen.getAllByLabelText("Price (A$)")) fireEvent.change(price, { target: { value: "25" } });
+    // A$25, less 6% + A$0.50.
+    expect([...document.querySelectorAll("[data-ticket-fee-line]")].map((line) => line.textContent)).toEqual([
+      "Buyer pays A$25. You get A$23.",
+      "Buyer pays A$25. You get A$23.",
+    ]);
+    expect(screen.getByRole("radio", { name: "I absorb it" })).toBeChecked();
   });
 });
 
@@ -434,19 +437,32 @@ describe("EventEditor — an account change mid-save (after the check, before th
   });
 });
 
-describe("EventEditor — explains the booking-fee choice", () => {
-  it("says what the buyer pays and what the organiser receives for each choice, and is tied to the select", () => {
-    renderEditor({
-      ticketTypes: [{ id: "tt-1", name: "GA", priceCents: 3000, quantityAvailable: 10, feePolicy: "buyer-pays" }],
-    } as Partial<EventRecord>);
-    const select = screen.getByLabelText("Who pays the booking fee?");
-    const help = document.getElementById(select.getAttribute("aria-describedby") ?? "");
-    expect(help).not.toBeNull();
-    const text = help?.textContent ?? "";
+describe("EventEditor — what each ticket costs the buyer and brings the organiser", () => {
+  const ticket = (id: string, priceCents: number, feePolicy: "buyer-pays" | "organiser-absorbs") => ({
+    id,
+    name: id,
+    priceCents,
+    quantityAvailable: 10,
+    feePolicy,
+  });
+  const line = (index: number) => document.getElementById(`ticket-${index}-fee-line`);
+
+  it("one line a ticket, for the choice made; the fee itself is explained once, in the Booking fee card", () => {
+    renderEditor({ ticketTypes: [ticket("GA", 3000, "buyer-pays"), ticket("Free", 0, "buyer-pays")] });
+    showStep(2);
     // A$30 ticket: fee 6% + A$0.50 = A$2.30.
-    expect(text).toContain("A$2.30 on this ticket");
-    expect(text).toContain("The buyer pays A$32.30 and you receive the full A$30");
-    expect(text).toContain("the buyer pays just A$30 and the fee comes out of it, so you receive A$27.70");
+    expect(line(0)).toHaveTextContent("Buyer pays A$32.30. You get A$30.");
+    expect(line(1)).toHaveTextContent("No booking fee.");
+    expect(screen.getAllByText(/6%/)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("radio", { name: "I absorb it" }));
+    expect(line(0)).toHaveTextContent("Buyer pays A$30. You get A$27.70.");
+  });
+
+  it("describes the ticket's own choice, where tickets differ", () => {
+    renderEditor({ ticketTypes: [ticket("Early", 2000, "organiser-absorbs"), ticket("GA", 3000, "buyer-pays")] });
+    const selects = screen.getAllByLabelText("Who pays the booking fee?");
+    expect(selects[0]).toHaveAccessibleDescription("Buyer pays A$20. You get A$18.30.");
+    expect(selects[1]).toHaveAccessibleDescription("Buyer pays A$32.30. You get A$30.");
   });
 });
 

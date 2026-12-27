@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import CategoryRow from "@/components/home/CategoryRow";
 import HomeAllEvents, { ALL_EVENTS_PAGE, ALL_EVENTS_PAGE_MD, ALL_EVENTS_PAGE_PHONE } from "@/components/home/HomeAllEvents";
 import { HOME_GRID } from "@/components/ui/grids";
 import { NO_HOME_FILTERS, type HomeFilters } from "@/lib/home-filters";
@@ -50,29 +51,35 @@ function Harness({
   preferredState?: "VIC";
 }) {
   const [filters, setFilters] = useState<HomeFilters>(NO_HOME_FILTERS);
+  // As the home has them: the chips above set the category, on the same filters.
   return (
-    <HomeAllEvents
-      id="home-all-events"
-      events={events}
-      complete={complete}
-      preferredState={preferredState}
-      mode="demo"
-      now={NOW}
-      filters={filters}
-      onFiltersChange={setFilters}
-    />
+    <>
+      <CategoryRow filters={filters} onChange={setFilters} />
+      <HomeAllEvents
+        id="home-all-events"
+        events={events}
+        complete={complete}
+        preferredState={preferredState}
+        mode="demo"
+        now={NOW}
+        filters={filters}
+        onFiltersChange={setFilters}
+      />
+    </>
   );
 }
 
 const seeAll = () => within(screen.getByRole("region", { name: "All events" })).getAllByRole("link", { name: "See all events" });
 
+/** Presses a category chip (pressed again, it goes back to every category). */
+const pick = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const titles = () => within(screen.getByRole("list", { name: "All events" })).getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
 const status = () => within(screen.getByRole("region", { name: "All events" })).getByRole("status");
 /** The count is set a moment after the status is cleared. */
 const announced = () => act(() => new Promise((r) => setTimeout(r, 150)));
 
 describe("HomeAllEvents", () => {
-  it("is a section with the dotted head, its whole count when complete, See all events, the three filters and the grid", () => {
+  it("is a section with the dotted head, its whole count when complete, See all events, the two filters and the grid", () => {
     render(<Harness />);
     const section = screen.getByRole("region", { name: "All events" });
     expect(section).toHaveAttribute("id", "home-all-events");
@@ -80,10 +87,10 @@ describe("HomeAllEvents", () => {
     // The head's link, and the bottom one (more match than the first page shows).
     for (const link of seeAll()) expect(link).toHaveAttribute("href", "/events");
     const form = within(section).getByRole("form", { name: "Filter events" });
-    // Price, Category and Date only: Distance, Accessibility and Sort are deferred (no data behind them).
-    expect(within(form).getAllByRole("combobox")).toHaveLength(3);
+    // Price and Date only: the chips have the category, and Distance, Accessibility and Sort are deferred (no data behind them).
+    expect(within(form).getAllByRole("combobox")).toHaveLength(2);
     expect(within(form).getByRole("combobox", { name: "Price" })).toHaveValue("all");
-    expect(within(form).getByRole("combobox", { name: "Category" })).toHaveValue("all");
+    expect(screen.queryByRole("combobox", { name: "Category" })).toBeNull();
     expect(within(form).getByRole("combobox", { name: "Date" })).toHaveValue("all");
     expect(screen.queryByRole("combobox", { name: /Sort|Distance|Accessibility/ })).toBeNull();
     // One column below 768px (Round 2 §1.2), two from 768px, three from 1024px, four from 1280px: never narrower than the card's one-line foot.
@@ -180,7 +187,7 @@ describe("HomeAllEvents", () => {
     const section = screen.getByRole("region", { name: "All events" });
     const head = () => within(section).getAllByRole("link", { name: "See all events" })[0];
     const bottom = () => section.querySelector("[data-all-events-more]");
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "art" } });
+    pick("Art");
     expect(head()).toHaveAttribute("href", "/events?category=art");
     expect(bottom()).toHaveAttribute("href", "/events?category=art");
     expect(bottom()).toHaveAccessibleName("See all art events");
@@ -190,10 +197,10 @@ describe("HomeAllEvents", () => {
     expect(head()).toHaveAttribute("href", "/events?category=art");
     fireEvent.change(screen.getByRole("combobox", { name: "Date" }), { target: { value: "all" } });
     fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "all" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "live-music" } });
+    pick("Live music");
     fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "free" } });
     expect(head()).toHaveAttribute("href", "/events?category=live-music&pricing=free");
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "all" } });
+    pick("Live music");
     expect(head()).toHaveAttribute("href", "/events?pricing=free");
   });
 
@@ -223,7 +230,7 @@ describe("HomeAllEvents", () => {
     expect(titles()).toEqual(["Event sat"]);
 
     fireEvent.change(date, { target: { value: "all" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "live-music" } });
+    pick("Live music");
     expect(titles()).toEqual(["Event tonight"]);
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
     expect(titles()).toHaveLength(ALL_EVENTS_PAGE);
@@ -234,7 +241,7 @@ describe("HomeAllEvents", () => {
 
   it("with no match: the empty state and Reset filters (focus to the heading after), and no bottom link", async () => {
     render(<Harness />);
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "pop-up" } });
+    pick("Pop-ups");
     expect(screen.getByText("No events match your filters")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "All events" })).toBeNull();
     expect(seeAll()).toHaveLength(1);
@@ -251,14 +258,14 @@ describe("HomeAllEvents", () => {
   it("on an incomplete load, counts only the loaded events and its empty state says so, with the full list's link", async () => {
     render(<Harness complete={false} />);
     const section = screen.getByRole("region", { name: "All events" });
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "theatre" } });
+    pick("Theatre");
     await announced();
     expect(status()).toHaveTextContent(/^1 of the loaded events matches$/);
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "art" } });
+    pick("Art");
     await announced();
     expect(status()).toHaveTextContent(new RegExp(`^${LATER.length} of the loaded events match$`));
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "pop-up" } });
+    pick("Pop-ups");
     expect(screen.queryByText("No events match your filters")).toBeNull();
     expect(within(section).getByText("None of the events loaded here match your filters")).toBeInTheDocument();
     expect(within(section).getByText("The full list has more events, and some of them may match.")).toBeInTheDocument();
@@ -273,11 +280,11 @@ describe("HomeAllEvents", () => {
 
   it("shows the first page of the matches when a filter changes, with the bottom link only while more match", () => {
     render(<Harness />);
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "art" } });
+    pick("Art");
     expect(titles()).toEqual(LATER.slice(0, ALL_EVENTS_PAGE).map((e) => e.title));
     const bottom = () => screen.getByRole("region", { name: "All events" }).querySelector("[data-all-events-more]");
     expect(bottom()).toHaveAccessibleName("See all art events");
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "theatre" } });
+    pick("Theatre");
     expect(titles()).toEqual([SAT.title]);
     expect(bottom()).toBeNull();
     expect(seeAll()).toHaveLength(1);

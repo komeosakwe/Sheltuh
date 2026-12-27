@@ -143,7 +143,7 @@ describe("MyTicketView (Latte's 1201 My ticket frames)", () => {
     expect(screen.getByText("Order #A90133C9 · Sent to Sam")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Add to calendar" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Getting there" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Tell people you’re going" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Share to your story" })).toBeNull();
     expect(screen.getByText("Accepted 12 Nov, 10:02 pm. You can still view your order and receipt.")).toBeInTheDocument();
     // View receipt: the order's amounts, to the cent.
     expect(screen.queryByRole("button", { name: "Manage order" })).toBeNull();
@@ -256,11 +256,11 @@ describe("MyTicketView (Latte's 1201 My ticket frames)", () => {
     expect(h1().parentElement).toContainElement(screen.getByText("Tickets sent to a***@email.com."));
   });
 
-  it("Tell people you’re going (805:9140): the story's preview, Share to story and More ways, before the event only", async () => {
+  it("Share to your story (805:9140): the story's preview, Share to story and More ways, before the event only", async () => {
     beforeTheNight();
     Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn(async () => {}) }, configurable: true });
     render(<MyTicketView order={ORDER} sessionId="ord_1" event={EVENT} />);
-    const box = screen.getByRole("heading", { level: 2, name: "Tell people you’re going" }).closest("section") as HTMLElement;
+    const box = screen.getByRole("heading", { level: 2, name: "Share to your story" }).closest("section") as HTMLElement;
     expect(box).toHaveClass("bg-ticket-paper");
     expect(box).toHaveTextContent("Share a card to your Instagram story — friends can find the event on Sheltüh.");
     expect(box.querySelector("[data-story-preview]")).not.toBeNull();
@@ -281,10 +281,10 @@ describe("MyTicketView (Latte's 1201 My ticket frames)", () => {
   it("no share box once the event has ended, for an unlisted event, or for a ticket that isn't the buyer's to show", () => {
     const { rerender } = render(<MyTicketView order={ORDER} sessionId="ord_1" event={EVENT} />);
     // The test clock is after 14 Nov 2026.
-    expect(screen.queryByRole("heading", { name: "Tell people you’re going" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Share to your story" })).toBeNull();
     beforeTheNight();
     rerender(<MyTicketView order={{ ...ORDER, eventListed: false }} sessionId="ord_1" event={EVENT} />);
-    expect(screen.queryByRole("heading", { name: "Tell people you’re going" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Share to your story" })).toBeNull();
   });
 
   it("Manage order holds what works today: Send ticket to a friend (when it can be sent), View receipt and Request a refund, with the terms", () => {
@@ -333,7 +333,7 @@ describe("MyTicketView (Latte's 1201 My ticket frames)", () => {
     expect(screen.queryByRole("link", { name: "View event page" })).toBeNull();
     expect(screen.queryByRole("link", { name: /Wallet/ })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Add to calendar" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Tell people you’re going" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Share to your story" })).toBeNull();
     expect(screen.getByText(/^Need a hand\?/)).not.toHaveTextContent("refunds");
     expect(screen.getByRole("heading", { level: 2, name: "Ticket details" })).toBeInTheDocument();
   });
