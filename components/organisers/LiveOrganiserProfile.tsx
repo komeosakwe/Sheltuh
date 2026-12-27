@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { OrganiserProfileFrame } from "@/components/organisers/OrganiserProfileLayout";
 import OrganiserProfileSkeleton from "@/components/organisers/OrganiserProfileSkeleton";
 import OrganiserProfileView from "@/components/organisers/OrganiserProfileView";
 import OrganiserUnavailable from "@/components/organisers/OrganiserUnavailable";
@@ -91,8 +92,6 @@ export default function LiveOrganiserProfile({ organiserId }: { organiserId: str
     setAttempt(attempt + 1);
   }
 
-  if (state.status === "loading") return <OrganiserProfileSkeleton />;
-
   if (state.status === "not-found") return <OrganiserUnavailable headingRef={headingRef} />;
 
   if (state.status === "error") {
@@ -111,12 +110,19 @@ export default function LiveOrganiserProfile({ organiserId }: { organiserId: str
     );
   }
 
+  // One frame for both, so its back link stays the same element.
   return (
-    <OrganiserProfileView
-      profile={state.profile}
-      upcoming={state.profile.upcomingEvents.map(adaptPublicEvent)}
-      past={state.profile.recentEvents.map(adaptPublicEvent)}
-      headingRef={headingRef}
-    />
+    <OrganiserProfileFrame>
+      {state.status === "loading" ? (
+        <OrganiserProfileSkeleton />
+      ) : (
+        <OrganiserProfileView
+          profile={state.profile}
+          upcoming={state.profile.upcomingEvents.map(adaptPublicEvent)}
+          past={state.profile.recentEvents.map(adaptPublicEvent)}
+          headingRef={headingRef}
+        />
+      )}
+    </OrganiserProfileFrame>
   );
 }

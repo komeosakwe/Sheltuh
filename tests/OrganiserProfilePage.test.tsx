@@ -307,6 +307,18 @@ describe("/organisers/[organiserId] (live)", () => {
     expect(layout()).toEqual(loading);
   });
 
+  it("keeps the back link, and keyboard focus on it, when the profile replaces its loading layout", async () => {
+    const load = deferred<PublicOrganiserProfile>();
+    getOrganiserProfile.mockReturnValue(load.promise);
+    render(await renderTree());
+    const back = screen.getByRole("link", { name: "All events" });
+    back.focus();
+    await act(async () => load.resolve(profile()));
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "All events" })).toBe(back);
+    expect(back).toHaveFocus();
+  });
+
   it("states its facts on one line: events (hidden at 0), followers (only when sent), when they joined", async () => {
     getOrganiserProfile.mockResolvedValue(profile({ eventCount: 1240, followerCount: 12 }));
     await renderPage();

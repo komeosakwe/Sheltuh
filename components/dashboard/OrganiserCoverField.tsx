@@ -213,8 +213,9 @@ export default function OrganiserCoverField({ organiser }: { organiser: Organise
           )}
         </div>
         <p id="organiser-cover-hint" className="max-w-xl text-xs text-muted">
-          JPEG, PNG or WebP, cropped to a wide 7:2 strip. 2240 &times; 640 px or larger looks sharpest; phones show all
-          of it, and wide screens trim a little off the top and bottom. Camera and location data is removed. Only upload a photo you have the rights to use.
+          JPEG, PNG or WebP, cropped to a wide 7:2 strip. 2240 &times; 640 px or larger looks sharpest. Large screens
+          show only the middle, so keep faces and words away from the top and bottom. Camera and location data is
+          removed. Only upload a photo you have the rights to use.
         </p>
         {busy?.kind === "upload" && <DotsLoader label="Uploading" />}
         {narrowWidth !== null && <Notice tone="info">{narrowCoverWarning(narrowWidth)}</Notice>}

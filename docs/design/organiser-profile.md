@@ -128,8 +128,8 @@ replaces today's `mx-auto max-w-6xl px-5 sm:px-8`. Change `LiveOrganiserProfile`
 7. Past events section (only when there are any)
 8. Report link
 
-Items 1–4 are placed by `OrganiserProfileLayout`, which the loading state (`OrganiserProfileSkeleton`) uses too, so the
-page doesn't move when the profile arrives.
+`OrganiserProfileFrame` holds the back link and `OrganiserProfileLayout` places items 2–4. The loading state
+(`OrganiserProfileSkeleton`) uses both, so nothing moves when the profile arrives and the back link keeps its focus.
 
 **Below 1024px:** one column, in that order. The picture and the name's column share a wrapping row: the column needs
 10rem, so where the picture leaves less (under about 290px wide, or 200% text) the name goes under it, full width.
@@ -320,15 +320,18 @@ an outline and a check when on, and the email checkbox under it. `look="profile"
   the row, as wide as the row, with "Email me when they announce a new event" (a checkbox, saved as it's ticked) and
   "Unfollow".
   - It's a disclosure: `aria-expanded` and `aria-controls`, and focus stays on the button. Tab goes into the panel, then to
-    Share. Escape closes it and returns to the button; a press elsewhere, tabbing out or a second press closes it too.
+    Share. Escape closes it, wherever focus is, and returns to the button; a press elsewhere, tabbing out or a second press closes it too.
   - It's the same button before and after, so it keeps keyboard focus when it changes.
 - **The email choice is only in that panel**, so the row looks as drawn and nothing under it moves when the follow
   status arrives. Following therefore always sends `notifyNewEvents: false`, and so does following again after
   unfollowing: emails need a tick the member can see (Spam Act).
 - **Busy** (a status load or a change): `aria-disabled`, the grey `--surface` fill with a `--muted` label.
 - **While the session loads:** an `aria-hidden` box the same size holds its place.
-- **Your own profile** (the API says 404): Share alone.
-- **Errors** show under the row (`ActionErrorNotice`).
+- **An organiser who can't be followed** (the status says 404: not approved): Share alone. Your own profile shows
+  Follow like any other; pressing it says you can't follow your own.
+- **Errors** (`ActionErrorNotice`, with its "Sign in" link) show inside the panel while it's open, else under the row.
+- **While the email choice saves,** Unfollow is `aria-disabled` and does nothing.
+- **Another account signing in** (from another tab) starts it again from their own follow status, unticked and closed.
 - **`returnTo`** defaults to `organiserProfilePath(organiserId)`.
 
 ### 5.4 `components/ShareButton.tsx` (additive)
@@ -399,8 +402,9 @@ inner `data-organiser-cover-body` that's `aria-busy` while busy; the status line
      uploading. After removal, focus returns to the input.
 
 4. **Hint:** `<p id="organiser-cover-hint" className="max-w-xl text-xs text-muted">`. The rules, then the rights:
-   "JPEG, PNG or WebP, cropped to a wide 7:2 strip. 2240 × 640 px or larger looks sharpest; phones show all of it,
-   and wide screens trim a little off the top and bottom. Camera and location data is removed. Only upload a photo you have the rights to use."
+   "JPEG, PNG or WebP, cropped to a wide 7:2 strip. 2240 × 640 px or larger looks sharpest. Large screens show only the
+   middle, so keep faces and words away from the top and bottom. Camera and location data is removed. Only upload a
+   photo you have the rights to use."
 
 5. **Uploading:** `DotsLoader label="Uploading"`.
 

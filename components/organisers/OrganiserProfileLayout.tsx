@@ -8,9 +8,28 @@ export const PROFILE_TAGS = "flex flex-wrap gap-2";
 export const PROFILE_BIO = "body-s md:body-m";
 
 /**
+ * What's around the organiser profile, loading or loaded: the back link, then
+ * `children` (an OrganiserProfileLayout). Apart from the layout, so
+ * LiveOrganiserProfile keeps the one link (and keyboard focus on it) as the
+ * profile replaces its loading state.
+ */
+export function OrganiserProfileFrame({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-col">
+      <div className="page-container md:py-2">
+        <BackLink href="/events" plain>
+          All events
+        </BackLink>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/**
  * The organiser profile's page (docs/design/organiser-profile.md §3), measured
- * off the owner's drawing (Dec 2026): the back link; the cover from edge to
- * edge; the picture at the left margin over the cover's bottom edge, cut out
+ * off the owner's drawing (Dec 2026), under the back link (OrganiserProfileFrame):
+ * the cover from edge to edge; the picture at the left margin over the cover's bottom edge, cut out
  * of it by a ring of the page colour; to its right, below the cover, the strap,
  * name and facts; then the tags, bio, and Follow with Share. `children` are
  * the sections under all that.
@@ -43,13 +62,7 @@ export default function OrganiserProfileLayout({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col">
-      <div className="page-container md:py-2">
-        <BackLink href="/events" plain>
-          All events
-        </BackLink>
-      </div>
-
+    <>
       {cover}
 
       <div className="page-container flex flex-col pb-12 md:pb-16 lg:pb-24">
@@ -79,6 +92,6 @@ export default function OrganiserProfileLayout({
 
         {children}
       </div>
-    </div>
+    </>
   );
 }

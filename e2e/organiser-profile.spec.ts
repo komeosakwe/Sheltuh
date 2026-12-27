@@ -224,11 +224,15 @@ for (const width of [320, 390, 768, 1024, 1440]) {
       const placeholder = page.locator("[data-follow-placeholder]");
       await expect(placeholder).toBeVisible({ timeout: 30_000 });
       await page.evaluate(() => document.fonts.ready);
+      // A keyboard user already on the back link stays on it.
+      const back = page.locator("main").getByRole("link", { name: "All events", exact: true }).first();
+      await back.focus();
       const before = await boxes();
       const beforeFollow = await boxOf(placeholder);
       release();
       const follow = page.getByRole("link", { name: "Sign in to follow" });
       await expect(follow).toBeVisible();
+      await expect(back).toBeFocused();
       const after = await boxes();
       for (const part of ["cover", "picture", "name", "strap"] as const) {
         for (const edge of ["x", "y", "bottom"] as const) {
@@ -280,6 +284,30 @@ test.describe("organiser profile at 390px: what's missing, large text and Follow
     expect(name.width).toBeGreaterThan(300);
     expect(await heading.evaluate((h1) => h1.scrollWidth - h1.clientWidth)).toBeLessThanOrEqual(0);
     await noSidewaysScroll(page);
+  });
+
+  test("an email choice that doesn't save says so inside the open panel, on top of the page, with Sign in to press", async ({ page }) => {
+    await signedInAsOwner(page);
+    await mockApi(page, PROFILE);
+    await page.route(`**/api/organisers/${ORG}/follow`, (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ json: { following: true, notifyNewEvents: false } })
+        : route.fulfill({ status: 401, json: { error: "Unauthorized" } }),
+    );
+    await page.goto(`/organisers/${ORG}`);
+    const following = page.getByRole("button", { name: `Following ${PROFILE.displayName}` });
+    await following.click({ timeout: 30_000 });
+    const panel = page.getByRole("group", { name: `Following ${PROFILE.displayName}` });
+    await panel.getByRole("checkbox").click();
+    const signIn = panel.getByRole("alert").getByRole("link", { name: "Sign in" });
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    // A trial click checks it's on top at that point.
+    await signIn.click({ trial: true });
+    await noSidewaysScroll(page);
+    // Closed, it's under the row.
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await page.getByRole("alert").getByRole("link", { name: "Sign in" }).click({ trial: true });
   });
 
   test("Following: light grey, opens the email choice and Unfollow from the keyboard, inside the screen", async ({ page }) => {

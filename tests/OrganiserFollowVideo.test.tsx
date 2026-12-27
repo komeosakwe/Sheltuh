@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FollowingList from "@/components/following/FollowingList";
 import FollowButton from "@/components/organisers/FollowButton";
@@ -156,6 +156,57 @@ describe("FollowButton", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Verify your email address first.");
   });
 
+  describe("another account signs in without a sign-out in between (from another tab)", () => {
+    const mia = fakeAuthValue({ userId: "mia", email: "mia@example.com" });
+    // As in the real context, the functions are the same ones whoever is signed in.
+    const { getAccessToken, getAccessTokenFor } = mia;
+    const sam = fakeAuthValue({ userId: "sam", email: "sam@example.com", getAccessToken, getAccessTokenFor });
+    const EMAIL = "Email me when they announce a new event";
+    const tree = (auth: AuthContextValue) => (
+      <FakeAuthProvider value={auth}>
+        <FollowButton organiserId={ORG} organiserName="N" />
+      </FakeAuthProvider>
+    );
+
+    it.each([
+      ["follows nobody", () => Promise.resolve({ following: false, notifyNewEvents: false })],
+      ["whose follow status can't be loaded", () => Promise.reject(new ApiError(500, "Server error."))],
+    ])("one who %s starts unticked: the last account's consent is never theirs", async (_who, status) => {
+      getFollowStatus.mockResolvedValueOnce({ following: true, notifyNewEvents: true });
+      const { rerender } = render(tree(mia));
+      await waitFor(() => expect(screen.getByRole("checkbox", { name: EMAIL })).toBeChecked());
+
+      getFollowStatus.mockImplementationOnce(status);
+      followOrganiser.mockResolvedValue({ following: true, notifyNewEvents: false });
+      rerender(tree(sam));
+      // Until sam's own status is known, neither the choice nor Follow can be used.
+      expect(screen.getByRole("checkbox", { name: EMAIL })).not.toBeChecked();
+      expect(screen.getByRole("checkbox", { name: EMAIL })).toBeDisabled();
+      await waitFor(() => expect(getFollowStatus).toHaveBeenCalledTimes(2));
+      const follow = screen.getByRole("button", { name: "Follow N" });
+      await waitFor(() => expect(follow).not.toHaveAttribute("aria-disabled"));
+      expect(screen.getByRole("checkbox", { name: EMAIL })).not.toBeChecked();
+      fireEvent.click(follow);
+      await waitFor(() => expect(followOrganiser).toHaveBeenCalledWith(ORG, { notifyNewEvents: false }, expect.any(Function)));
+    });
+
+    it("an answer to the last account's change doesn't land on theirs", async () => {
+      getFollowStatus.mockResolvedValueOnce({ following: true, notifyNewEvents: false });
+      let answer: (follow: { following: boolean; notifyNewEvents: boolean }) => void = () => {};
+      followOrganiser.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const { rerender } = render(tree(mia));
+      await waitFor(() => expect(screen.getByRole("checkbox", { name: EMAIL })).toBeEnabled());
+      fireEvent.click(screen.getByRole("checkbox", { name: EMAIL }));
+      getFollowStatus.mockResolvedValueOnce({ following: false, notifyNewEvents: false });
+      rerender(tree(sam));
+      await waitFor(() => expect(screen.getByRole("checkbox", { name: EMAIL })).toBeEnabled());
+      await act(async () => answer({ following: true, notifyNewEvents: true }));
+      expect(screen.getByRole("checkbox", { name: EMAIL })).not.toBeChecked();
+      expect(screen.getByRole("button", { name: "Follow N" })).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    });
+  });
+
   it("isn't offered for an organiser you can't follow (404)", async () => {
     getFollowStatus.mockRejectedValue(new ApiError(404, "Not found."));
     const { container } = withAuth(<FollowButton organiserId={ORG} organiserName="N" />);
@@ -280,7 +331,71 @@ describe("FollowButton look=profile (the organiser's own page)", () => {
     expect(screen.getByRole("button", { name: "Following Northside Noise" })).toBeInTheDocument();
   });
 
-  it("an organiser you can't follow (404, your own): what's beside it, alone", async () => {
+  it("a first Follow never asks for emails, even if the status says the choice is on", async () => {
+    getFollowStatus.mockResolvedValue({ following: false, notifyNewEvents: true });
+    followOrganiser.mockResolvedValue({ following: true, notifyNewEvents: false });
+    withAuth(button());
+    const follow = await screen.findByRole("button", { name: "Follow Northside Noise" });
+    await waitFor(() => expect(follow).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(follow);
+    await waitFor(() => expect(followOrganiser).toHaveBeenCalledWith(ORG, { notifyNewEvents: false }, expect.any(Function)));
+  });
+
+  it("Unfollow waits while the email choice saves: unavailable, the panel stays open, and it works once saved", async () => {
+    getFollowStatus.mockResolvedValue({ following: true, notifyNewEvents: false });
+    unfollowOrganiser.mockResolvedValue(undefined);
+    let saved: (follow: { following: boolean; notifyNewEvents: boolean }) => void = () => {};
+    followOrganiser.mockReturnValue(new Promise((resolve) => (saved = resolve)));
+    withAuth(button());
+    await openPanel();
+    fireEvent.click(screen.getByRole("checkbox", { name: EMAIL }));
+    const unfollow = screen.getByRole("button", { name: "Unfollow" });
+    expect(unfollow).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(unfollow);
+    expect(screen.getByRole("group")).toBeInTheDocument();
+    expect(unfollowOrganiser).not.toHaveBeenCalled();
+    await act(async () => saved({ following: true, notifyNewEvents: true }));
+    expect(unfollow).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(unfollow);
+    await waitFor(() => expect(unfollowOrganiser).toHaveBeenCalledWith(ORG, expect.any(Function)));
+    expect(screen.queryByRole("group")).toBeNull();
+  });
+
+  it("an email choice that doesn't save says so inside the open panel (with Sign in), and below the row once closed", async () => {
+    getFollowStatus.mockResolvedValue({ following: true, notifyNewEvents: false });
+    followOrganiser.mockRejectedValue(new ApiError(401, "Unauthorized"));
+    withAuth(button());
+    const following = await openPanel();
+    fireEvent.click(screen.getByRole("checkbox", { name: EMAIL }));
+    const panel = screen.getByRole("group");
+    const alert = await within(panel).findByRole("alert");
+    expect(within(alert).getByRole("link", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("checkbox", { name: EMAIL })).not.toBeChecked();
+    fireEvent.click(following);
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert").closest(".relative")).toBeNull();
+  });
+
+  it("Escape closes the panel when focus isn't in it (Safari doesn't focus a clicked button)", async () => {
+    getFollowStatus.mockResolvedValue({ following: true, notifyNewEvents: false });
+    withAuth(button());
+    const following = await openPanel();
+    expect(document.body).toHaveFocus();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(following).toHaveFocus();
+  });
+
+  it("with nothing beside it, the row is still there for the panel to sit under", async () => {
+    getFollowStatus.mockResolvedValue({ following: true, notifyNewEvents: false });
+    withAuth(<FollowButton organiserId={ORG} organiserName="Northside Noise" look="profile" />);
+    await openPanel();
+    expect(screen.getByRole("group").closest(".relative")).toHaveClass("w-full");
+  });
+
+  it("an organiser you can't follow (404, not approved): what's beside it, alone", async () => {
     getFollowStatus.mockRejectedValue(new ApiError(404, "Not found."));
     withAuth(button());
     await waitFor(() => expect(screen.queryByRole("button", { name: /Follow/ })).toBeNull());

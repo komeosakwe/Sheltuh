@@ -290,7 +290,8 @@ test.describe("organiser page at 390×844", () => {
     const frame = page.locator("iframe");
     await expect(frame).toHaveAttribute("src", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0");
     await expect(frame).toHaveAttribute("title", /featured video/);
-    await expect(frame).toBeFocused();
+    // Not toBeFocused(): it also needs the frame's document to have focus, which a cross-origin player takes in its own time.
+    await expect.poll(() => frame.evaluate((el) => el === document.activeElement)).toBe(true);
     await shot(page, "organiser-video-playing-390");
     await noSidewaysScroll(page);
   });

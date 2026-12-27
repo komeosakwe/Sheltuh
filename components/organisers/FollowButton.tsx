@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import DemoNotice from "@/components/DemoNotice";
 import { Button, ButtonLink, type ButtonSize } from "@/components/ui/Button";
 import ActionErrorNotice from "@/components/whos-going/ActionErrorNotice";
@@ -9,12 +9,19 @@ import { ApiError, isApiConfigured } from "@/lib/api/client";
 import { followOrganiser, getFollowStatus, unfollowOrganiser } from "@/lib/api/follows";
 import { track } from "@/lib/analytics";
 import type { FollowStatus } from "@/lib/api/types";
-import { SessionExpiredError } from "@/lib/auth/AuthContext";
+import { SessionExpiredError, type AuthContextValue } from "@/lib/auth/AuthContext";
+import { useAccountToken } from "@/lib/auth/useAccountToken";
 import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
 import { organiserProfilePath } from "@/lib/organiser-profile";
 import { withNext } from "@/lib/safe-next-path";
 
 type Load = { status: "loading" } | { status: "ready"; follow: FollowStatus } | { status: "hidden" };
+
+/** Outside an AuthProvider: nobody is signed in, so no token is ever asked for. */
+const NO_ACCOUNT: Pick<AuthContextValue, "status" | "getAccessTokenFor"> = {
+  status: "signed-out",
+  getAccessTokenFor: () => Promise.reject(new SessionExpiredError()),
+};
 
 function errorMessage(err: unknown): string {
   if (err instanceof SessionExpiredError || (err instanceof ApiError && err.status === 401)) return SESSION_EXPIRED_MESSAGE;
@@ -65,8 +72,13 @@ export function FollowRowPlaceholder() {
  * `look="profile"` (the organiser's own page, as the owner drew it, Dec 2026):
  * orange, the page's one primary action, filling the row beside `beside`
  * (Share). Following, it's light grey and reads "✓ Following ⌄": it opens a
- * small panel under the row with the email choice and Unfollow. While the
- * session loads, an empty box holds its place.
+ * small panel under the row with the email choice, Unfollow and anything that
+ * went wrong. The email choice is only there, so Follow itself never asks for
+ * emails. While the session loads, an empty box holds its place.
+ *
+ * Everything here belongs to one account: when another signs in (in another
+ * tab, with no sign-out in between) it starts again, unticked, from their own
+ * follow status, and nothing late from the last account reaches it.
  */
 export default function FollowButton({
   organiserId,
@@ -88,8 +100,10 @@ export default function FollowButton({
   const profile = look === "profile";
   const auth = useOptionalAuth();
   const signedIn = auth?.status === "signed-in";
-  const getToken = signedIn ? auth.getAccessToken : undefined;
-  const [result, setResult] = useState<{ organiserId: string; load: Load } | null>(null);
+  // This account's token only, and a new function for another account.
+  const accountToken = useAccountToken(auth ?? NO_ACCOUNT);
+  const getToken = signedIn ? accountToken : undefined;
+  const [load, setLoad] = useState<Load>({ status: "loading" });
   // Unticked until the member chooses it (Spam Act 2003: emails need their consent), and always sent explicitly.
   const [notify, setNotify] = useState(false);
   const [busy, setBusy] = useState<"follow" | "notify" | null>(null);
@@ -98,13 +112,28 @@ export default function FollowButton({
   const demoNoteId = useId();
   const [open, setOpen] = useState(false);
   const panelId = useId();
+  // Whose state this is: for another account (or organiser), nothing carries over.
+  const [owner, setOwner] = useState({ organiserId, getToken });
+  const owned = useRef(owner);
+  if (owner.organiserId !== organiserId || owner.getToken !== getToken) {
+    setOwner({ organiserId, getToken });
+    setLoad({ status: "loading" });
+    setNotify(false);
+    setBusy(null);
+    setError(null);
+    setAnnouncement("");
+    setOpen(false);
+  }
+  useEffect(() => {
+    owned.current = owner;
+  }, [owner]);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   // Full width on phones on its own; beside something, as wide as its words.
   const width = profile ? PROFILE_BUTTON : beside ? "" : "w-full sm:w-auto";
-  // The button, with `beside` next to it when there is one.
+  // The button, with `beside` next to it when there is one. The profile's row is always there: its panel sits under it.
   const row = (button: ReactNode) =>
-    beside ? (
+    beside || profile ? (
       <div className={profile ? PROFILE_ROW : "flex w-full flex-wrap items-center gap-2"}>
         {button}
         {beside}
@@ -119,14 +148,15 @@ export default function FollowButton({
     getFollowStatus(organiserId, getToken).then(
       (follow) => {
         if (cancelled) return;
-        setResult({ organiserId, load: { status: "ready", follow } });
-        if (follow.following) setNotify(follow.notifyNewEvents);
+        setLoad({ status: "ready", follow });
+        setNotify(follow.notifyNewEvents);
       },
       (err: unknown) => {
         if (cancelled) return;
+        setNotify(false);
         // Not (or no longer) an organiser you can follow: no button. Anything else: offer it anyway.
-        if (err instanceof ApiError && err.status === 404) setResult({ organiserId, load: { status: "hidden" } });
-        else setResult({ organiserId, load: { status: "ready", follow: { following: false, notifyNewEvents: false } } });
+        if (err instanceof ApiError && err.status === 404) setLoad({ status: "hidden" });
+        else setLoad({ status: "ready", follow: { following: false, notifyNewEvents: false } });
       },
     );
     return () => {
@@ -134,16 +164,30 @@ export default function FollowButton({
     };
   }, [organiserId, getToken]);
 
-  // The panel comes into view as it opens; a press anywhere else closes it.
+  // The panel comes into view as it opens, and again when an error makes it taller.
+  useEffect(() => {
+    if (open) document.getElementById(panelId)?.scrollIntoView?.({ block: "nearest" });
+  }, [open, error, panelId]);
+
+  // A press anywhere else closes it, and so does Escape wherever focus is (Safari doesn't focus a button that's
+  // clicked), which goes back to the button.
   useEffect(() => {
     if (!open) return;
-    document.getElementById(panelId)?.scrollIntoView?.({ block: "nearest" });
     const onPointerDown = (event: PointerEvent) => {
       if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setOpen(false);
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
     document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [open, panelId]);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
   if (!isApiConfigured) {
     return (
@@ -164,7 +208,7 @@ export default function FollowButton({
   }
 
   if (!auth || auth.status === "loading") {
-    if (!beside) return null;
+    if (!beside && !profile) return null;
     return row(profile ? <FollowPlaceholder /> : null);
   }
 
@@ -176,12 +220,12 @@ export default function FollowButton({
     );
   }
 
-  const load: Load = result?.organiserId === organiserId ? result.load : { status: "loading" };
   if (load.status === "hidden") return beside ? row(null) : null;
   const following = load.status === "ready" && load.follow.following;
 
   function settle(follow: FollowStatus) {
-    setResult({ organiserId, load: { status: "ready", follow } });
+    setLoad({ status: "ready", follow });
+    setNotify(follow.notifyNewEvents);
   }
 
   async function toggle() {
@@ -191,13 +235,14 @@ export default function FollowButton({
     try {
       if (following) {
         await unfollowOrganiser(organiserId, getToken);
-        // The profile's email choice is only shown while following: following again must start from no emails.
-        if (profile) setNotify(false);
+        if (owned.current !== owner) return;
+        // Unticked too: following again starts from no emails.
         settle({ following: false, notifyNewEvents: false });
         setAnnouncement(`You’ve unfollowed ${organiserName}.`);
       } else {
-        const follow = await followOrganiser(organiserId, { notifyNewEvents: notify }, getToken);
+        const follow = await followOrganiser(organiserId, { notifyNewEvents: !profile && notify }, getToken);
         track("organiser_followed", { organiser_id: organiserId });
+        if (owned.current !== owner) return;
         settle(follow);
         setAnnouncement(
           follow.notifyNewEvents
@@ -206,9 +251,9 @@ export default function FollowButton({
         );
       }
     } catch (err) {
-      setError(errorMessage(err));
+      if (owned.current === owner) setError(errorMessage(err));
     } finally {
-      setBusy(null);
+      if (owned.current === owner) setBusy(null);
     }
   }
 
@@ -219,14 +264,15 @@ export default function FollowButton({
     setBusy("notify");
     try {
       const follow = await followOrganiser(organiserId, { notifyNewEvents: next }, getToken);
+      if (owned.current !== owner) return;
       settle(follow);
-      setNotify(follow.notifyNewEvents);
       setAnnouncement(follow.notifyNewEvents ? "New-event emails on." : "New-event emails off.");
     } catch (err) {
+      if (owned.current !== owner) return;
       setNotify(!next);
       setError(errorMessage(err));
     } finally {
-      setBusy(null);
+      if (owned.current === owner) setBusy(null);
     }
   }
 
@@ -246,16 +292,8 @@ export default function FollowButton({
     </label>
   );
 
-  function closePanel() {
-    setOpen(false);
-    buttonRef.current?.focus();
-  }
-
-  function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== "Escape" || !open) return;
-    event.stopPropagation();
-    closePanel();
-  }
+  const errorNotice = error && <ActionErrorNotice message={error} returnTo={returnTo} />;
+  const panelOpen = profile && following && open;
 
   // Tabbing out closes it. Not when focus goes to an element around it (a press on the panel in Safari: see ShareButton).
   function onMenuBlur(event: FocusEvent<HTMLDivElement>) {
@@ -267,13 +305,13 @@ export default function FollowButton({
 
   // One button whether following or not, so it keeps keyboard focus as it changes.
   const profileButton = (
-    <div ref={menuRef} className="contents" onKeyDown={onMenuKeyDown} onBlur={onMenuBlur}>
+    <div ref={menuRef} className="contents" onBlur={onMenuBlur}>
       <Button
         ref={buttonRef}
         variant={following ? "quiet" : "signal"}
         size={size}
         aria-expanded={following ? open : undefined}
-        aria-controls={following && open ? panelId : undefined}
+        aria-controls={panelOpen ? panelId : undefined}
         busy={busy === "follow" || load.status === "loading"}
         onClick={following ? () => setOpen(!open) : toggle}
         className={width}
@@ -299,7 +337,7 @@ export default function FollowButton({
           </svg>
         )}
       </Button>
-      {following && open && (
+      {panelOpen && (
         <div
           id={panelId}
           role="group"
@@ -307,13 +345,18 @@ export default function FollowButton({
           className="absolute inset-x-0 top-full z-30 mt-2 flex scroll-mb-4 flex-col rounded-control border border-foreground bg-card px-3 py-2 text-foreground"
         >
           {emailChoice}
+          {errorNotice}
+          {/* aria-disabled while the choice above saves, not disabled: it keeps keyboard focus. */}
           <button
             type="button"
+            aria-disabled={busy ? true : undefined}
             onClick={() => {
-              closePanel();
+              if (busy) return;
+              setOpen(false);
+              buttonRef.current?.focus();
               void toggle();
             }}
-            className="flex min-h-11 items-center text-left text-sm font-semibold underline-offset-4 hover:underline focus-visible:underline"
+            className="flex min-h-11 items-center text-left text-sm font-semibold underline-offset-4 not-aria-disabled:hover:underline focus-visible:underline aria-disabled:cursor-not-allowed aria-disabled:text-muted"
           >
             Unfollow
           </button>
@@ -350,7 +393,7 @@ export default function FollowButton({
         ),
       )}
       {!profile && emailChoice}
-      {error && <ActionErrorNotice message={error} returnTo={returnTo} />}
+      {!panelOpen && errorNotice}
       <p role="status" className="sr-only">
         {announcement}
       </p>
