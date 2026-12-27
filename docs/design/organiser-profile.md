@@ -9,6 +9,10 @@ Sources: the owner's brief and decisions (Nov 2026; no reference image was suppl
 `docs/design/round-2-global.md`, and `docs/design/round-2-handoff.md`, whose owner amendments win. The components
 were read from `origin/main` at e3d2df8.
 
+**Header redrawn, Dec 2026.** The owner sent a drawing of this page on a phone and asked for it to look like that, with
+the name in Bootzy. The header (back link, cover, picture, name, facts, tags, bio, Follow and Share) now follows that
+drawing, measured at 390px; this file describes it as it is now. Everything under the header is as first specced.
+
 Breakpoints are Tailwind's: **S** <640, **sm** 640–767, **M** 768–1023 (`md:`), **L** 1024–1279 (`lg:`) and **XL** ≥1280
 (`xl:`). Verify at 320, 390, 768, 1024 and 1440, in Light and Dark, in demo and live modes, and at 200% text.
 
@@ -19,20 +23,21 @@ Breakpoints are Tailwind's: **S** <640, **sm** 640–767, **M** 768–1023 (`md:
 1. **The photo is the organiser's, the type is ours.** Nothing is ever written on the cover: no gradient, no title
    and no button. The name, facts and actions sit on the page below it, so the cover can be any photo (including
    one with words in it) and every text pair stays at a known contrast.
-2. **One composition at every width.** The cover is followed by the logo overlapping its bottom-left corner, then
-   the name, facts, actions and chips, stacked and left-aligned. Sizes step down and the links column folds under
-   the bio below 1024px. **DOM order equals visual order** at every width, with no `order-*` (Round 2 amendment).
-3. **Missing content collapses rather than being faked.** With no cover there's no band. With no logo there's no
-   tile. With no events there's one line of copy. We never show placeholder art that could pass for a real photo
-   or logo.
+2. **One composition at every width.** The cover runs from edge to edge of the screen. The picture sits at the left
+   margin over its bottom edge, with the strap, name and facts to its right, below the cover. Then, from the left
+   margin: tags, bio, and Follow with Share. Sizes step up from 768px, and the links column folds under the header
+   below 1024px. **DOM order equals visual order** at every width, with no `order-*` (Round 2 amendment).
+3. **Missing content never leaves a hole, and is never faked.** With no cover the strip holds one of the brand
+   patterns events without a photo get; with no picture, the organiser's initials. Neither can pass for a real photo.
+   With no events there's one line of copy.
 4. **One orange per view.** Follow (and "Sign in to follow") is the page's only Signal Orange control. The orange
    price labels on event cards are the existing, documented exception. Share and everything else are Secondary or
    plain.
-5. **Facts read like a programme, not a dashboard.** Counts go on one line of text ("12 events · 1,240 followers"),
+5. **Facts read like a programme, not a dashboard.** They go on one line of text ("12 events · 1,240 followers · Joined Mar 2026"),
    not as big-number tiles. Past events are a ruled list (date | title | place), like a gallery's exhibition
    history.
-6. **Token-first.** No new colours and no one-off `text-[…]` sizes. The one new size is a named `CategoryTag` size
-   (§5.6).
+6. **Token-first.** No new colours and no one-off `text-[…]` sizes. The name has a type style of its own
+   (`host-name`, §2.2).
 
 ## 2. Tokens
 
@@ -43,14 +48,14 @@ No change to `app/globals.css`. Every pair below is an existing token.
 | Use | Light | Dark | Contrast |
 | --- | --- | --- | --- |
 | Name, bio, link labels, past titles | `--foreground` #000 on `--background` #fff | #fff on #000 | 21:1 |
-| Fact labels, handles, past date and place, notes | `--muted` #5c5c5c on #fff | #a3a3a3 on #000 | 6.69:1 / 8.33:1 |
+| Facts, handles, past date and place, notes | `--muted` #5c5c5c on #fff | #a3a3a3 on #000 | 6.69:1 / 8.33:1 |
 | Past row hover (muted text on `--surface`) | #5c5c5c on #f2f1ee | #a3a3a3 on #1f1f1f | 6.03:1 / 6.94:1 |
 | Follow (signal) | `--signal-foreground` #000 on `--signal` #ff4800 | same | 6.18:1 |
+| Following (`btn-quiet`) | `--foreground` on `--surface-border` #e5e3de | #fff on #353330 | at least 12:1 |
 | Follow on hover, focus and active | `--signal` on `--ink` | same | 6.18:1 |
 | Chips (neutral tag) | `--tag-ink` #3a3936 on `--tag-tint` #eeece7 | #d6d3cc on #171715 | ≥4.5:1 (pinned by `tests/tag-contrast.test.ts`) |
-| Cover frame while loading, failed, or in a dashboard placeholder | `--surface` #f2f1ee | #1f1f1f | (no text) |
+| Cover frame while loading, or in a dashboard placeholder | `--surface` #f2f1ee | #1f1f1f | (no text) |
 | Logo cut-out ring | `--background` | `--background` | (no text) |
-| Dashboard phone-crop shade | `--ink` at 50% over the photo | same | (no text) |
 | Narrow-photo warning | `Notice tone="info"` (`border-foreground` rule, foreground text) | same | 21:1 |
 
 ### 2.2 Type (roles on this page)
@@ -58,12 +63,12 @@ No change to `app/globals.css`. Every pair below is an existing token.
 | Role | Utility | Family / weight | Size / line-height | Tracking | Case |
 | --- | --- | --- | --- | --- | --- |
 | Strap "Organiser" | `Strap` (`eyebrow`) | Instrument Sans 500 | 12/16 | 0 | sentence |
-| Name (h1) | `display-lg` (= heading-h1) | Instrument Sans 700 | 32/40; 40/48 from 768 | −0.015em | as entered (never transformed) |
-| Facts line | `body-m` | Instrument Sans: number 600 `tabular-nums`, label 500 (`text-muted` at reading size) | 16/24 | 0 | sentence |
+| Name (h1) | `host-name` | Bootzy 400, never synthesised bold | 40 / 1.05; 56 from 768; smaller when long (below) | `--display-tracking` (+2%) | as entered (never transformed) |
+| Facts line | `body-s`, `body-m` from 768 | Instrument Sans 400, all `text-muted` | 14/20; 16/24 from 768 | 0 | sentence |
 | Follow, Share | `label-button` (`.btn`, `secondaryActionClass`) | Instrument Sans 600 | 16/24 | 0 | sentence |
-| Notify checkbox label | `text-sm` | Instrument Sans 400 | 14/20 | 0 | sentence |
-| Chips | `CategoryTag size="md"` (new, §5.6) | Instrument Sans 500 | 14/20 | 0 | list labels as written; own words as entered |
-| Bio | `body-l` | Instrument Sans 400 | 16/24; 18/28 from 768 | 0 | as entered |
+| Email choice and Unfollow (Following's panel) | `text-sm` | Instrument Sans 400; Unfollow 600 | 14/20 | 0 | sentence |
+| Tags | `CategoryTag wrap` (§5.6) | Instrument Sans 500 | 12/16 | 0 | list labels as written; own words as entered |
+| Bio | `body-s`, `body-m` from 768 | Instrument Sans 400 | 14/20; 16/24 from 768 | 0 | as entered |
 | "Links" h2 | `eyebrow text-muted` (as today) | Instrument Sans 500 | 12/16 | 0 | sentence |
 | Link rows | `text-sm` (as today) | 600 label, 400 muted handle | 14/20 | 0 | as built |
 | Section heads (Upcoming events, Featured video, Past events) | `SectionHead` (`display-md` = heading-h3) | Instrument Sans 600 | 20/28; 24/32 from 768 | −0.01em | sentence |
@@ -73,33 +78,35 @@ No change to `app/globals.css`. Every pair below is an existing token.
 | Empty upcoming copy | `body-m text-muted` | Instrument Sans 500 | 16/24 | 0 | sentence |
 | Report link | `text-sm` | Instrument Sans 400 | 14/20 | 0 | sentence |
 
-There's no Bootzy on this page. Organiser names are data (Round 2 §1.7), and the Bootzy capital "I" is still
-unresolved (Round 2 B1).
+**The name's size** (`components/organisers/OrganiserName.tsx`, `host-name` in `app/globals.css`). Up to 20 characters it's
+the full size; up to 30, 80% of it; up to 60, 60%; longer (the limit is 120), half. It also shrinks so that its longest
+word fits beside the picture (the box is an inline-size container), but never under 20px: past that, one unbroken word
+wraps.
 
 ### 2.3 Spacing (8px scale; 4px only inside components)
 
 | Gap | S (<768) | M (768–1023) | L / XL (≥1024) |
 | --- | --- | --- | --- |
-| Page top padding (`pt-*`) | 8 (`pt-2`) | 16 (`md:pt-4`) | 24 (`lg:pt-6`) |
-| Back link → cover | 8 (`mt-2`) | 16 (`md:mt-4`) | 16 |
-| Logo → strap | 16 (`mt-4`) | 24 (`md:mt-6`) | 24 |
-| Cover → strap (no logo) | 24 (`mt-6`) | 32 (`md:mt-8`) | 32 |
-| Strap → h1 | 8 (`gap-2`) | 8 | 8 |
-| h1 → facts | 8 (`mt-2`) | 12 (`md:mt-3`) | 12 |
-| Facts → actions | 24 (`mt-6`) | 24 | 24 |
-| Actions block (incl. notify checkbox) → chips | 24 (`mt-6`) | 24 | 24 |
-| Chips → bio | 24 (`mt-6`) | 32 (`md:mt-8`) | 32 |
-| Bio → Links (stacked) | 32 (`mt-8`) | 32 | (side by side) |
+| Header → back link → cover | 0 (the link is 44 tall) | 8, 8 | 8, 8 |
+| Cover → strap | 0 | 12 | 12 |
+| Picture → name's column | 16 | 24 | 24; 32 from 1280 |
+| Strap → h1 | 4 | 8 | 8 |
+| h1 → facts | 0 (the line heights hold them apart) | 4 | 4 |
+| Facts → tags | 4 | 24 | 24 |
+| Tags → bio | 8 | 16 | 16 |
+| Bio → Follow and Share | 16 | 24 | 24 |
+| Follow and Share → Links (stacked) | 32 (`mt-8`) | 32 | (side by side) |
 | Between sections (identity/about, Upcoming, Featured video, Past, Report) | 40 (`mt-10`) | 48 (`md:mt-12`) | 64 (`lg:mt-16`) (Round 2 §1.4) |
 | Page bottom padding | 48 (`pb-12`) | 64 (`md:pb-16`) | 96 (`lg:pb-24`) |
 
 ### 2.4 Radii, borders, motion
 
-- **Radii.** The cover is `rounded-card` (16). The logo and the "Add logo" tile are `rounded-dot` (8). Chips are
+- **Radii.** The cover has none: it runs off both sides of the screen. The picture, the initials and the "Add logo"
+  tile are `rounded-dot` (8). Chips are
   `rounded-badge` (8). Buttons are `rounded-control` (8). The dashboard cover preview is `rounded-card`. The admin
   cover thumbnail is `rounded-control`.
-- **Borders.** The logo keeps its 1px `border-foreground`. The logo's cut-out is `ring-4 ring-background`: a solid
-  4px page-colour ring. It's a cut-out that separates the logo from the photo, not a shadow. Past-list and link
+- **Borders.** The picture is cut out of the cover by a solid ring of the page colour, 2px (4px from 768). It has no
+  black edge: only a 1px `ink` line at 10% inside it, so a picture as white as the page still has an edge. Past-list and link
   dividers are 1px `--surface-border`. Controls keep the 1.5px `border-control`.
 - **Motion.** Hover and press change colour only: 200ms ease-out, `motion-safe:` (already in `.btn`,
   `secondaryActionClass` and `filterChipClass`). There's no image fade, no Ken Burns (`EventArt`'s `motion` is
@@ -112,53 +119,55 @@ replaces today's `mx-auto max-w-6xl px-5 sm:px-8`. Change `LiveOrganiserProfile`
 `OrganiserUnavailable` to `page-container` too, so the page doesn't jump sideways when it loads.
 
 **DOM order (identical at every width):**
-1. `BackLink` "All events" (kept, see U4)
-2. Cover (`OrganiserCover`), only when there's a cover
-3. `<header>`: logo (or the owner's "Add logo"), strap, h1, facts, actions (Follow + Share, then the notify
-   checkbox), chips
-4. Bio
-5. Links section
-6. Upcoming events section
-7. Featured video section (only when there's one)
-8. Past events section (only when there are any)
-9. Report link
+1. `BackLink` "All events" (`plain`: underlined only on hover and focus, as drawn)
+2. The cover strip (`OrganiserCover`)
+3. `<header>`: picture (or initials, or the owner's "Add logo"), strap, h1, facts, tags, bio, Follow and Share
+4. Links section
+5. Upcoming events section
+6. Featured video section (only when there's one)
+7. Past events section (only when there are any)
+8. Report link
 
-**Below 1024px:** one column, in that order.
+Items 1–4 are placed by `OrganiserProfileLayout`, which the loading state (`OrganiserProfileSkeleton`) uses too, so the
+page doesn't move when the profile arrives.
 
-**From 1024px:** items 3–5 sit in a 12-column grid (`lg:grid lg:grid-cols-12 lg:gap-x-8`):
-- The header goes in columns 1–7, row 1 (`lg:col-span-7`).
-- The bio goes in columns 1–7, row 2 (`lg:col-span-7 lg:row-start-2`).
-- Links go in columns 9–12, rows 1–2 (`lg:col-span-4 lg:col-start-9 lg:row-span-2 lg:row-start-1 lg:self-start`).
-  Their top padding puts the "Links" heading level with the header's first line, and follows what the logo slot
-  actually holds (`[data-organiser-logo-slot]`, empty when there's no logo, the logo failed to load, or the
-  viewer isn't the owner who'd see "Add logo"), never just whether `logoUrl` is set:
-  - With a cover and a box in the slot (a logo that loaded, or the owner's "Add logo", the same size): the strap
-    under the overlapping box, `lg:pt-22 xl:pt-26` (88 / 104 = the overlap + 24).
-  - With a cover and an empty slot: the strap alone, `lg:pt-8` (32).
-  - Without a cover: the logo, the prompt or the strap, 16 either way (`lg:pt-4`).
+**Below 1024px:** one column, in that order. The picture and the name's column share a wrapping row: the column needs
+10rem, so where the picture leaves less (under about 290px wide, or 200% text) the name goes under it, full width.
 
-  It's CSS alone, so it holds when the image fails after the page is drawn: the grid is `group/intro`, and the
-  links take `lg:pt-8` plus `lg:group-has-[[data-organiser-logo-slot]:not(:empty)]/intro:pt-22` (and `xl:` 26),
-  the same emptiness the strap's own spacing follows (`peer-empty`).
-
-The reading order is the left column, then the right, which matches the DOM. Items 6–9 are full width.
+**From 1024px:** the header takes columns 1–7 of a 12-column grid and the links columns 9–12, both starting 12px below
+the cover, so "Links" is level with the strap whatever the picture's place holds. The rest is full width.
 
 **Measured layout:**
 
 | | 390 | 768 | 1024 | 1440 |
 | --- | --- | --- | --- | --- |
 | Content width | 358 | 704 | 960 | 1312 |
-| Cover | 358 × 176 (≈2.03:1) | 704 × 201 (7:2) | 960 × 274 (7:2) | 1312 × 375 (7:2) |
-| Logo / overlap / left inset | 96 / 48 / 16 | 128 / 64 / 24 | 128 / 64 / 32 | 160 / 80 / 32 |
-| Header + bio column | 358 | 704 (text capped at `max-w-2xl` 672) | 547 (7 of 12) | 752 (7 of 12) |
-| Links column | 358, under the bio | 576 (`md:max-w-xl`), under the bio | 299 (4 of 12) | 416 (4 of 12) |
+| Cover | 390 × 111 (7:2) | 768 × 219 (7:2) | 1024 × 293 (7:2) | 1440 × 360 (4:1) |
+| Picture / over the cover / left margin | 80 / 28 / 16 | 128 / 48 / 32 | 128 / 48 / 32 | 160 / 64 / 64 |
+| Name's column | 262 | 552 | 395 | 560 |
+| Follow + Share row | 358 (246 + 8 + 104) | 448 | 448 | 448 |
+| Links column | 358, under Follow | 576 (`md:max-w-xl`), under Follow | 299 (4 of 12) | 416 (4 of 12) |
 | Upcoming grid | 1 column, 358 | 2 columns, 340, gap 24 | 3 columns, 299, gap 32 | 4 columns, 304, gap 32 |
 | Featured video | 358 × 201 | 704 × 396 | 768 × 432 (`max-w-3xl`) | 768 × 432 |
 | Past row columns | 88 \| 1fr (place under title) | 128 \| 1fr \| 256 | 128 \| 1fr \| 320 | 128 \| 1fr \| 320 |
 | Section gap | 40 | 48 | 64 | 64 |
 
-At 320: content is 288, the cover is 288 × 176 (1.64:1), and the logo is 96. There must be no sideways scroll at
+At 320: content is 288, the cover is 320 × 91, the picture is 80 and the name's column is 192. There must be no sideways scroll at
 any width.
+
+**Against the drawing** (its 1024px width scaled to 390; from the cover's top, in px):
+
+| | Drawing | Built |
+| --- | --- | --- |
+| Cover height | 107 to 113 (its edge is uneven) | 111 |
+| Picture, ring included | 83 wide, from 81 to 165 | 84 wide, from 81 to 165 |
+| Name's left edge | 113 | 112 |
+| Name: width, height of the capitals | 98 × 25 | 98 × 26 |
+| Name's baseline | 163 | 163 |
+| Tag | 78 × 24 | 79 × 24 |
+| Follow's top edge | 262 | 265 |
+| Follow / Share height | 41 | 44 (the smallest tap target) |
+| Share's width, gap before it | 101, 8 | 104, 8 |
 
 **Upcoming grid:** use `HOME_GRID` (`components/ui/grids.ts`: 1 / 2 / 3 / 4 columns), shared with the home. That's
 the Round 2 grid ("1 per row" on phones). Before, the profile used `RESULTS_GRID`, which is 2 columns on phones and
@@ -170,65 +179,34 @@ gave a 171px card at 390. See U3.
 
 - **Stored:** 7:2. `coverUrl` is 2240×640 and `coverSmallUrl` is 1120×320, both WebP. The server centre-crops
   every upload.
-- **Displayed aspect per breakpoint:** the frame is `aspect-[7/2] min-h-44`. Its height is the larger of
-  width ÷ 3.5 and 176px:
-  - Below 648px viewport (616px of content) the 176px floor applies. That's 1.64:1 at 320, ≈2.03:1 at 390 and
-    3.5:1 at 648.
-  - From 648px it's exactly 7:2, so the whole stored image shows.
-  - This is the owner's "taller crop on phones". It's continuous, so there's no jump at a breakpoint.
-- **Focal behaviour:** auto-centred (`object-cover object-center`). On phones the sides are cropped equally. The
-  visible share of the photo's width is 47% at 320, 58% at 390 and 100% from 648. There's no per-organiser focal
-  point (see §7).
-- **`<img>`:**
-  ```
-  src={coverUrl}
-  srcSet={coverSmallUrl ? `${coverSmallUrl} 1120w, ${coverUrl} 2240w` : undefined}
-  sizes="(min-width: 80rem) min(calc(100vw - 8rem), 82rem), (min-width: 48rem) calc(100vw - 4rem), (min-width: 40.5rem) calc(100vw - 2rem), 616px"
-  width={2240} height={640} alt="" loading="eager" fetchPriority="high" decoding="async"
-  className="absolute inset-0 size-full object-cover object-center"
-  ```
-  `sizes` gives the *rendered width of the whole image*, not the frame's width. With `object-cover` under a
-  height floor, the image is drawn 176 × 3.5 = 616px wide on phones. So at 390 a 2× or 3× screen picks the
-  2240 file. A frame-width `sizes` would pick the 1120 file and look soft.
+- **Displayed:** `aspect-7/2 max-h-90 w-full`, from edge to edge of the screen. The whole stored image shows up to
+  1260px wide. Past that the strip stays 360px tall and the top and bottom are trimmed equally (88% of the height
+  shows at 1440, 66% at 1920).
+- **`<img>`:** `srcSet` of the 1120 and 2240 files with `sizes="100vw"`, `loading="eager"`, `fetchPriority="high"`,
+  `decoding="async"`, `width={2240} height={640}`, `alt=""`.
 - **Text on the image:** none, ever (principle 1).
-- **Frame:** `relative w-full overflow-hidden rounded-card bg-surface`. The `--surface` fill shows while the image
-  loads and if it fails.
+- **Frame:** no rounding. The `--surface` fill shows while the image loads.
 - **Alt:** `alt=""`. The cover is decorative. The h1 names the organiser, and there's no organiser-written
   description to read (see U8).
-- **Failed image** (a takedown before the cached page catches up, or a network error): the frame keeps its size
-  and shows the plain `--surface` fill, with no icon or text. Catch failures that happen before hydration, as
-  `OrganiserLogo` does (`img.complete && img.naturalWidth === 0` in a ref callback, plus `onError`). Keep the
-  frame rather than collapsing it, so nothing shifts after the page has painted.
-- **No cover** (`coverUrl` absent): no frame at all (principle 3). The page starts with the back link, then the
-  header. See U1 for the alternative.
+- **No cover, or one that fails** (a takedown before the cached page catches up, or a network error): the same strip
+  holds a brand pattern, `EventArt` with `assignPoster(organiserId)`, so an organiser always gets the same one of the
+  eight. No initial is drawn in it (the strip would cut it in half), and it's drawn 1px past the strip so that
+  `EventArt`'s edge line doesn't show. Failures before hydration are caught as in `OrganiserLogo`. Nothing below moves.
 - **Demo:** sample covers are static `public/events/*` photos with no small variant, so they have no `srcSet`. The
   same frame crops any shape.
 
-### 4.2 Logo
+### 4.2 Picture (logo)
 
-- Keep `OrganiserLogo` with `fallback="none"`.
-- Add a size `profile`: `size-24 sm:size-32 xl:size-40` (96 / 128 / 160). It's `lg` plus an XL step, so the logo
-  holds its own against a 1312px cover.
-- Add an optional `className` that's appended to the box.
-
-**Overlap** (only when a cover is shown, failed included):
-- The wrapper is `relative z-10 -mt-12 sm:-mt-16 xl:-mt-20 ml-4 md:ml-6 lg:ml-8 w-fit`. That's half the logo's
-  height, at 16 / 24 / 32 from the cover's left edge.
-- The box gets `ring-4 ring-background`. The bottom-left corner is the brief's choice. The inset keeps the logo off
-  the cover's 16px corner radius.
-
-**No cover:** the same box, in the flow, with no negative margin. The ring is invisible on the page colour, so
-keep the class constant.
-
-**No logo:** nothing renders. With a cover, the strap starts 24 / 32 below the cover. Without one, the strap
-starts 16 below the back link.
-
-**The owner's own profile with no logo:** `OwnLogoPrompt` sits in the logo's place, overlap included.
-- It needs the `profile` sizes, and `bg-background ring-4 ring-background` when it overlaps. Today it's
-  transparent, so the photo would show through its dashed box.
-- Its focus ring (2px at a 3px offset) sits mostly on the page-colour ring, so it shows over any photo.
-
-**Failed logo:** as today, it's left out.
+- `OrganiserLogo size="profile"`: `size-20 md:size-32 xl:size-40` (80 / 128 / 160), `shape="square"` with
+  `rounded-dot`.
+- **Its place** (`[data-organiser-logo-slot]`) is the same at all times: `relative z-10 -mt-7 md:-mt-12 xl:-mt-16`, with
+  the page-colour ring. Whatever is in it is the same size, so nothing moves between these:
+  - **A picture.**
+  - **No picture, or one that fails:** the organiser's initials (`InitialsAvatar size="profile" shape="logo"`), black
+    with white letters (the other way round in Dark).
+  - **The organiser's own profile with no picture:** `OwnLogoPrompt`, the dashed "Add logo" link, filled with the page
+    colour. Its focus ring is drawn inside it, so it shows over any cover. Until we know the viewer is the owner, the
+    initials show.
 
 ### 4.3 Event images
 
@@ -239,50 +217,34 @@ These are unchanged. `EventCard` has a 2:1 image, `fit="poster"`, and `EventArt`
 
 ### 5.1 `components/organisers/OrganiserProfileView.tsx` (restructure)
 
-The props are unchanged (`profile`, `upcoming`, `past`, `headingRef`). The root is
-`page-container flex flex-col pt-2 md:pt-4 lg:pt-6 pb-12 md:pb-16 lg:pb-24`, with children in the §3 order and
-the spacing from §2.3.
+The props are unchanged (`profile`, `upcoming`, `past`, `headingRef`). It fills `OrganiserProfileLayout`'s places (§3).
 
-**Strap and h1:** keep `<Strap label="Organiser" rule={false} />`. The h1 is `display-lg break-words text-balance
-outline-offset-2`, with `ref` and `tabIndex` as today (focus target after Try again).
+**Strap and h1:** `<Strap label="Organiser" rule={false} />`, then `OrganiserName` (§2.2), with `ref` and `tabIndex` as
+before (focus target after Try again).
 
-**Facts:** a `<ul className="body-m flex flex-wrap gap-x-6 gap-y-1">`. Each `<li>` holds a
-`<span className="font-semibold text-foreground tabular-nums">` number, then a muted label. Items, in this order:
+**Facts:** a wrapping `<ul>`, in this order:
 1. `eventCount` events: "1 event" / "N events" (`en-AU` grouping). Hidden when it's absent or 0.
 2. `followerCount` followers: "N followers". Hidden unless it's a number (the API sends null under 10).
-3. "Member since {Month YYYY}" (`formatMemberSince`), all muted. It's always present, so the list is never empty.
+3. "Joined {Mon YYYY}" (`formatJoined`). It's always present, so the list is never empty.
 
-There are no separators. Wrapping can't strand a "·" at the start of a line. Screen readers read "12 events,
-1,240 followers, Member since March 2026".
+A "·" (hidden from screen readers) ends each fact but the last, so a wrap never starts a line with one.
 
-Stop reading `eventsHosted`; PR1 deprecates it.
+**Actions:** `FollowButton look="profile"` with `ShareButton` (`path`, `copyLabel="Link to this profile"`,
+`copiedInLabel`) beside it.
+- They share one row, 44px tall and 8px apart, at most 448px wide (`sm:max-w-md`). Share is always as wide as "Copied"
+  (§5.4), about 104. Follow takes the rest, but never less than 10rem: with large text (200% at 390) Share wraps under
+  it rather than crushing its label.
+- The shared URL is the profile's path on this origin (`absoluteUrl` in `lib/share-metadata.ts`), never the address
+  bar's query or fragment.
 
-**Actions:**
-```
-<FollowButton organiserId organiserName variant="signal" size="md" holdPlace
-  buttonClassName="min-w-0 grow basis-40 max-sm:px-4 sm:min-w-44 sm:flex-none"
-  beside={<ShareButton path={`/organisers/${id}`} title={displayName} text={`${displayName} on Sheltüh`}
-                       copyLabel="Link to this profile" copiedInLabel className="shrink-0" />} />
-```
-- Follow and Share share one row at default text sizes (`FollowButton`'s `beside` row:
-  `flex w-full flex-wrap items-center gap-2`). The notify checkbox follows 12px below, as built.
-- Share is always as wide as "Copied" (§5.4), about 113. Below 640, Follow takes the rest of the row (about 162
-  at 320), with Share's 16px side padding so "Sign in to follow" stays on one line there, but never less than
-  `basis-40` (10rem): with large text (200% at 390), Share wraps under Follow rather than crushing its label. From
-  640 Follow is at least 176 (`sm:min-w-44`): wider than its widest label, "Sign in to follow" (about 169 at
-  `md`), so it's the same width signed out, following or not, and while it loads.
-- `holdPlace`: while the session loads, Follow's slot holds a placeholder as wide as its widest label (§5.3).
-- `copyLabel` is "Link to this profile"; the shared URL is the profile's path on this origin
-  (`absoluteUrl` in `lib/share-metadata.ts`), never the address bar's query or fragment.
-
-**Chips:** `<ul aria-label="Categories" className="flex flex-wrap gap-2">`.
+**Tags:** `<ul aria-label="Categories" className="flex flex-wrap gap-2">`.
 - `profileTags` come first, in list order, as their `ORGANISER_TAGS` labels. `customTags` follow, in saved order,
   as entered.
-- Each `<li>` holds a `CategoryTag tone="neutral" size="md"`.
+- Each `<li>` holds a `CategoryTag tone="neutral" wrap`.
 - Omit the `<ul>` when both are empty.
 - They aren't links and don't change on hover. Own words are React text only, never in an `href` or a `title`.
 
-**Bio:** `<p className="body-l max-w-2xl whitespace-pre-line break-words">`. Leave it out when it's empty.
+**Bio:** `<p className="body-s md:body-m max-w-2xl whitespace-pre-line break-words">`. Leave it out when it's empty.
 
 **Links:** `<section aria-labelledby="organiser-links">` with an h2 `eyebrow text-muted` "Links" and a 12px gap
 (`gap-3`) to `<OrganiserLinks layout="list" />`. Classes are `md:max-w-xl lg:max-w-none` plus the §3 placement.
@@ -335,37 +297,38 @@ li  group/row relative grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 items-basel
 - It shows in demo and live, signed in or out.
 
 **Page states:**
-- **Loading:** `LiveOrganiserProfile`'s centred `LoadingIndicator`, unchanged apart from the container.
+- **Loading:** `OrganiserProfileSkeleton`: the real back link and strap, and grey boxes for the cover, picture, name,
+  facts, a row of tags, a line of bio and the two buttons, in the page's own layout. A `role="status"` says "Loading
+  organiser…".
 - **Not found and error:** unchanged (`OrganiserUnavailable`, Try again), apart from the container.
 - **Demo:** Follow is `aria-disabled` and shows the existing grey disabled look plus "Not available in this demo."
   Share and Report work. Make no API calls.
 
 ### 5.2 `components/organisers/OrganiserCover.tsx` (new)
 
-Props: `{ url: string; smallUrl?: string }`. It's a client component, because of the `onError` state. Anatomy,
-sizes and states are as in §4.1. It isn't focusable and has no hover. It renders nothing when `url` is unset (the
-parent doesn't mount it then).
+Props: `{ organiserId: string; url?: string; smallUrl?: string }`. It's a client component, because of the `onError`
+state. Anatomy, sizes and states are as in §4.1. It isn't focusable and has no hover. It's always shown: without a `url`
+it's the organiser's pattern.
 
-### 5.3 `components/organisers/FollowButton.tsx` (additive)
+### 5.3 `components/organisers/FollowButton.tsx`
 
-- **`variant?: "solid" | "signal"`** (default `solid`, so `EventHost` is unchanged):
-  - Not following: `variant`.
-  - Following: `outline` with the check icon, as today. The visible label stays "Follow", with `aria-pressed`. A
-    toggle keeps one name.
-  - Signed out: `ButtonLink` "Sign in to follow" takes `variant` (orange on the profile) instead of the fixed
-    `outline`.
-- **`buttonClassName?: string`** is appended to the button or link in every state (the demo included).
-- **States** on the profile:
-  - Signal: orange with a black label. Hover, `:focus-visible` and `:active` all give black with an orange label and
-    an orange edge (existing `.btn-signal` rules), plus the global ring on focus.
-  - Busy (a status load or a toggle): `aria-disabled`, which gives the grey `--surface` fill with a `--muted` label.
-  - Following: outline. Hover gives a black fill with a white label.
-- **Auth loading shift.** While auth is loading the component renders `row(null)`, so Share sits alone and then
-  moves right when Follow appears. With **`holdPlace`** (an explicit prop, not tied to the variant) it renders an
-  `aria-hidden` placeholder `h-12 w-32 sm:w-44 rounded-control bg-surface` plus `buttonClassName` in Follow's slot
-  instead (U11). From 640 it's 176, the profile's Follow minimum (`sm:min-w-44`, past the widest label, "Sign in
-  to follow" at about 169), so Share doesn't move when the button arrives; below 640 `buttonClassName` makes it
-  fill the row, as the button will.
+`look="card"` (the default, the event page's Organiser card) is unchanged: a black "Follow" toggle with `aria-pressed`,
+an outline and a check when on, and the email checkbox under it. `look="profile"` is this page's:
+
+- **Signed out:** "Sign in to follow", a link, orange. **Not following:** "Follow", orange. Both `btn-signal`.
+- **Following:** a light grey fill (`btn-quiet`), "✓ Following ⌄". Pointed at, it gets a black edge. It opens a panel under
+  the row, as wide as the row, with "Email me when they announce a new event" (a checkbox, saved as it's ticked) and
+  "Unfollow".
+  - It's a disclosure: `aria-expanded` and `aria-controls`, and focus stays on the button. Tab goes into the panel, then to
+    Share. Escape closes it and returns to the button; a press elsewhere, tabbing out or a second press closes it too.
+  - It's the same button before and after, so it keeps keyboard focus when it changes.
+- **The email choice is only in that panel**, so the row looks as drawn and nothing under it moves when the follow
+  status arrives. Following therefore always sends `notifyNewEvents: false`, and so does following again after
+  unfollowing: emails need a tick the member can see (Spam Act).
+- **Busy** (a status load or a change): `aria-disabled`, the grey `--surface` fill with a `--muted` label.
+- **While the session loads:** an `aria-hidden` box the same size holds its place.
+- **Your own profile** (the API says 404): Share alone.
+- **Errors** show under the row (`ActionErrorNotice`).
 - **`returnTo`** defaults to `organiserProfilePath(organiserId)`.
 
 ### 5.4 `components/ShareButton.tsx` (additive)
@@ -380,7 +343,7 @@ parent doesn't mount it then).
   "Copied" and the Follow + Share row never changes width. The event page doesn't pass it, so it's unchanged.
 
 **States:**
-- Secondary look (`secondaryActionClass`, 48px). Hover gives a black fill with a white label. Focus gets the global
+- Secondary look (`secondaryActionClass`, 44px, 12px each side). Hover gives a black fill with a white label. Focus gets the global
   ring.
 - The popover falls back as built (`fixed inset-x-5` below 640, hanging from the right edge from 640).
 
@@ -395,12 +358,10 @@ parent doesn't mount it then).
 
 ### 5.6 `components/ui/CategoryTag.tsx` (additive)
 
-Add `size?: "sm" | "md"`. The default `sm` is today's tag: `h-6 px-2 label-tag`, 24px at 12/16, on one line with
-`truncate`. `md` is `min-h-8 h-auto py-1 px-3 body-s font-medium` (at least 32px, 14/20, 500) with
-`whitespace-normal` and no `truncate`: at large text a chip wraps onto more lines and grows taller rather than
-being cut short. Everything else is the same: the tint from `data-tag`, radius 8, no outline, no hover. Use `md`
-only for the profile chips. The longest list label ("Poetry & spoken word") and 24-character own words fit at 320
-on one line at the default text size. Recorded in `docs/design-system.md`.
+`wrap` is for the profile's tags only: 24px tall and 12/16 like every tag, with 10px each side as drawn, but it wraps
+onto more lines at large text instead of being cut short. Everything else is the same: the tint from `data-tag`, radius
+8, no outline, no hover. The longest list label ("Poetry & spoken word") and 24-character own words fit at 320 on one
+line at the default text size. Recorded in `docs/design-system.md`.
 
 ### 5.7 `components/dashboard/PublicProfilePanel.tsx`
 
@@ -425,9 +386,7 @@ inner `data-organiser-cover-body` that's `aria-busy` while busy; the status line
    - **Uploading:** the local object URL, `object-cover opacity-60`, `alt="Your new cover photo, uploading"`.
    - **None:** centred `text-xs text-muted` "No cover photo yet".
    - **Load failed:** "Couldn't show your cover photo".
-   - **Phone-crop shade:** whenever an image is shown, two `aria-hidden` shades,
-     `absolute inset-y-0 left-0 w-[26.5%] bg-ink/50` and the same on the right. They mark what a 320px phone
-     crops away (47% stays). There's no text on them.
+   - Nothing is drawn over it: phones show the whole strip.
 
 3. **Buttons row:** `flex flex-wrap gap-2`.
    - The native file input is `sr-only peer`, `accept="image/jpeg,image/png,image/webp"`, `aria-disabled` while
@@ -440,8 +399,8 @@ inner `data-organiser-cover-body` that's `aria-busy` while busy; the status line
      uploading. After removal, focus returns to the input.
 
 4. **Hint:** `<p id="organiser-cover-hint" className="max-w-xl text-xs text-muted">`. The rules, then the rights:
-   "JPEG, PNG or WebP, cropped to a wide 7:2 strip. 2240 × 640 px or larger looks sharpest; phones show the clear
-   middle. Camera and location data is removed. Only upload a photo you have the rights to use."
+   "JPEG, PNG or WebP, cropped to a wide 7:2 strip. 2240 × 640 px or larger looks sharpest; phones show all of it,
+   and wide screens trim a little off the top and bottom. Camera and location data is removed. Only upload a photo you have the rights to use."
 
 5. **Uploading:** `DotsLoader label="Uploading"`.
 
@@ -593,20 +552,22 @@ buttons are `outline sm min-h-11`. The reason box and confirm buttons are as bui
   column then right. Within past rows, cells stay in DOM order.
 - **Names:**
   - Cover and logo are `alt=""` (decorative).
-  - Follow is "Follow {name}" (`aria-pressed`). Share is "Share {name}".
+  - Follow is "Follow {name}", then "Following {name}" (`aria-expanded`), which its panel is called too. Share is
+    "Share {name}".
   - Link rows are "Instagram: @handle (opens in a new tab)".
   - Each past row's link is the event title.
   - The chips list is "Categories".
   - The report link is its words.
 - **Targets:**
-  - 48px: Follow, Share, dashboard chips, inputs and buttons.
-  - 44px (`min-h-11`): link rows, the back link, the notify checkbox's label, the report link and admin buttons.
+  - 48px: dashboard chips, inputs and buttons.
+  - 44px (`min-h-11`): Follow, Share, the email choice's label, Unfollow, link rows, the back link, the report link and
+    admin buttons.
   - 56px or more: past rows.
   - Chips on the public page aren't interactive.
 - **Focus:**
   - The global 2px `--foreground` ring at a 3px offset is used everywhere.
   - Past rows use the inset row outline.
-  - Over the cover, the "Add logo" link's ring sits on its 4px page-colour cut-out.
+  - The back link's and "Add logo"'s rings are drawn inside them, clear of the header and the cover.
   - Follow's focus also turns it black with an orange label (the hover twin).
 - **Hover twins:** link-row underline gets `group-focus-visible:underline`. Past rows get fill and underline on
   hover, focus-visible and `:active` (press: `bg-surface-border`). Nothing is shown on hover only.
@@ -630,10 +591,10 @@ cover and own words.
   changes, and the upload gets much smaller. The narrow warning then compares the prepared width with 2240.
 - **New additive props:**
   - `OrganiserLogo`: size `profile` and `className`.
-  - `OwnLogoPrompt`: the profile sizes and an overlap style.
-  - `FollowButton`: `variant` and `buttonClassName`.
+  - `OwnLogoPrompt`: the profile sizes and a `fallback`.
+  - `FollowButton`: `look`.
   - `ShareButton`: `path`, `copyLabel` and `copiedInLabel`.
-  - `CategoryTag`: `size`.
+  - `CategoryTag`: `wrap`.
 - Move `HOME_GRID` to a shared module.
 
 **Overlaps:**
@@ -648,29 +609,24 @@ cover and own words.
 - Covers for platform-managed organisers.
 - Using the cover in the profile's OG and Twitter image.
 - Chips linking to search.
-- A loading skeleton for the profile.
 
 ## 8. Undecided (each with this spec's default)
 
-1. **No cover.** Collapse (the default: no band, the header starts the page) or a same-size `--surface` band? At
-   launch most organisers will have no cover, so a band would show an empty grey strip on most profiles.
+1. **No cover.** Settled, Dec 2026: a brand pattern in the same strip (§4.1).
 2. **An owner-only "Add cover photo" prompt** on their own public profile, like "Add logo". This isn't in the brief,
    so it's not specced; it's a proposal.
 3. **Upcoming grid on phones:** `HOME_GRID` (the default: 1 column, Round 2) or today's `RESULTS_GRID` (2 columns,
    171px cards at 390)?
-4. **Keep the "All events" back link and the "Organiser" strap** (the default: both kept, as on main)? They're
-   not in the brief.
-5. **Chip size:** the new 32px/14px `md` (the default) or the existing 24px/12px tag?
-6. **Logo at XL:** 160px (the default) or 128px at every width from 640?
+4. **The back link and the strap.** Settled by the owner's drawing: both kept.
+5. **Tag size.** Settled by the owner's drawing: 24px.
+6. **Picture at XL:** 160px (the default) or 128px at every width from 768?
 7. **Tags editor when nothing has been chosen:** pre-select the mapped event categories (the default) or start
    empty?
 8. **Cover alt text:** decorative for now. Do we want an organiser-written description later (backend)?
-9. **Following state:** the visible label stays "Follow" plus a check, in outline (main's behaviour). Should it
-   change to "Following"? That's a copy and AT change for `EventHost` too.
-10. **Phone floor:** 176px (≈2:1 at 390; 47% of the photo's width visible at 320). Confirm, or choose 160px
-    (51% at 320, 2.24:1 at 390).
-11. **Auth-loading placeholder** for Follow (§5.3), to stop Share jumping. Recommended, but it's a `FollowButton`
-    change.
+9. **Following state.** Settled by the owner's drawing on this page (§5.3). The event page's card keeps "Follow" plus a
+   check.
+10. **Phone floor.** Gone: phones show the whole 7:2 strip.
+11. **Auth-loading placeholder.** Done (§5.3).
 12. **Facts as a text line** instead of main's big-number tiles. That's a deliberate visual change; confirm.
 13. **Copy for `eventCount`:** "N events" counts upcoming and past published events. Is "events" right, or should
     it be "events hosted"?

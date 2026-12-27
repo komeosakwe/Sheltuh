@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import OrganiserProfileSkeleton from "@/components/organisers/OrganiserProfileSkeleton";
 import OrganiserProfileView from "@/components/organisers/OrganiserProfileView";
 import OrganiserUnavailable from "@/components/organisers/OrganiserUnavailable";
 import { Button } from "@/components/ui/Button";
-import { LoadingIndicator } from "@/components/ui/ProgressLoader";
 import { ApiError } from "@/lib/api/client";
 import { getOrganiserProfile } from "@/lib/api/organisers";
 import type { PublicOrganiserProfile } from "@/lib/api/types";
@@ -91,16 +91,7 @@ export default function LiveOrganiserProfile({ organiserId }: { organiserId: str
     setAttempt(attempt + 1);
   }
 
-  if (state.status === "loading") {
-    return (
-      <div className="page-container flex flex-col items-center py-20">
-        <p role="status" className="sr-only">
-          Loading organiser…
-        </p>
-        <LoadingIndicator label="Loading organiser" />
-      </div>
-    );
-  }
+  if (state.status === "loading") return <OrganiserProfileSkeleton />;
 
   if (state.status === "not-found") return <OrganiserUnavailable headingRef={headingRef} />;
 

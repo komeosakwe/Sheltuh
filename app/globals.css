@@ -1228,6 +1228,25 @@ h4 {
   overflow-wrap: anywhere;
 }
 
+/* An organiser's name on their profile (docs/design/organiser-profile.md §2.2; the owner's drawing, Dec 2026): Bootzy as
+   they typed it, 40px on phones and 56px from 768px. OrganiserName sets --name-scale (smaller for long names) and
+   --name-word (its longest word's length), and the box it sits in is an inline-size container, so the longest word fits
+   beside the picture (0.64em a letter, as ticket-title). Never under 20px: past that, an unbroken word wraps. */
+@utility host-name {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  text-transform: none;
+  line-height: 1.05;
+  --name-size: 2.5rem;
+  font-size: max(1.25rem, min(calc(var(--name-size) * var(--name-scale, 1)), calc(100cqi / (var(--name-word, 6) * 0.64))));
+  overflow-wrap: anywhere;
+  @media (width >= 48rem) {
+    --name-size: 3.5rem;
+  }
+}
+
 /* The ticket's bottom edge (Latte's "UI / Ticket · 1201"): 16 x 8 notches every 32px, centred, cut out of the paper in
    the colour of what it sits on (--ticket-cut, FullTicket). */
 @utility ticket-teeth {
@@ -2226,6 +2245,13 @@ textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {
     border-color: var(--signal);
     color: var(--signal-foreground);
   }
+  /* On, with more behind it: the organiser profile's "Following" (the owner's drawing, Dec 2026). A light grey fill
+     and no outline until it's pointed at; its label is the foreground colour (at least 12:1 in both themes). */
+  .btn-quiet {
+    background: var(--surface-border);
+    border-color: var(--surface-border);
+    color: var(--foreground);
+  }
   .btn-danger {
     background: transparent;
     border-color: var(--danger);
@@ -2239,6 +2265,9 @@ textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {
     .btn-outline:hover:not(:disabled, [aria-disabled="true"]) {
       background: var(--foreground);
       color: var(--background);
+    }
+    .btn-quiet:hover:not(:disabled, [aria-disabled="true"]) {
+      border-color: var(--foreground);
     }
     /* 6.18:1 orange on black, on white pages and inside ink alike. */
     /* The orange edge stays, so the button keeps its outline on a black header too. */

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import DemoNotice from "@/components/DemoNotice";
 import { Button, ButtonLink, type ButtonSize } from "@/components/ui/Button";
 import ActionErrorNotice from "@/components/whos-going/ActionErrorNotice";
@@ -23,47 +23,62 @@ function errorMessage(err: unknown): string {
   return "Couldn’t update that. Try again.";
 }
 
+/** The profile's Follow, in every state: 44px, filling the row beside Share, but no narrower than 10rem (at large text Share wraps under it). */
+const PROFILE_BUTTON = "min-h-11 min-w-0 grow basis-40 px-4";
+const PROFILE_ROW = "relative flex w-full flex-wrap gap-2 sm:max-w-md";
+
+/** Holds the profile's Follow's place while the session loads, so nothing moves when it arrives. */
+function FollowPlaceholder() {
+  return <span aria-hidden="true" data-follow-placeholder="" className={`rounded-control bg-surface ${PROFILE_BUTTON}`} />;
+}
+
+/** The profile's Follow and Share while the profile itself loads (OrganiserProfileSkeleton). */
+export function FollowRowPlaceholder() {
+  return (
+    <div className={PROFILE_ROW}>
+      <FollowPlaceholder />
+      <span aria-hidden="true" className="min-h-11 w-26 shrink-0 rounded-control bg-surface" />
+    </div>
+  );
+}
+
 /**
- * Follow an organiser (docs/architecture.md, "Following organisers"): a
- * toggle button ("Follow", aria-pressed: on shows a check) and, beside it, the
- * choice of an email when they announce a new event (unticked until they
- * tick it: consent under the Spam Act, so the request always says which;
- * changeable while following; every such email can be unsubscribed
- * from at /following/unsubscribe). Signed out: a link to sign in that comes
- * back here. Nobody sees who follows whom. In the demo (no API): an
- * unavailable Follow, still focusable, described by a note, and no request.
+ * Follow an organiser (docs/architecture.md, "Following organisers"), with the
+ * choice of an email when they announce a new event (unticked until they tick
+ * it: consent under the Spam Act, so the request always says which; changeable
+ * while following; every such email can be unsubscribed from at
+ * /following/unsubscribe). Signed out: a link to sign in that comes back here.
+ * Nobody sees who follows whom. In the demo (no API): an unavailable Follow,
+ * still focusable, described by a note, and no request.
  *
- * `variant` is the not-following look: `solid` (black; the event page's
- * Organiser card) or `signal` (orange; the organiser's own profile, its one
- * primary action), which "Sign in to follow" takes too. Following is always
- * the outline with a check. `holdPlace` (with `beside`): while the session
- * loads, an empty box as wide as the widest label holds the button's place,
- * so what's beside it doesn't move when the button arrives.
+ * `look="card"` (the event page's Organiser card): a black toggle ("Follow",
+ * aria-pressed: on, it's the outline with a check) with the email choice under
+ * it.
+ *
+ * `look="profile"` (the organiser's own page, as the owner drew it, Dec 2026):
+ * orange, the page's one primary action, filling the row beside `beside`
+ * (Share). Following, it's light grey and reads "✓ Following ⌄": it opens a
+ * small panel under the row with the email choice and Unfollow. While the
+ * session loads, an empty box holds its place.
  */
 export default function FollowButton({
   organiserId,
   organiserName,
   returnTo = organiserProfilePath(organiserId),
-  size = "lg",
-  variant = "solid",
-  buttonClassName = "",
+  look = "card",
+  size = look === "profile" ? "md" : "lg",
   beside,
-  holdPlace = false,
 }: {
   organiserId: string;
   organiserName: string;
   /** Where signing in (and a session-expired notice) comes back to: the organiser's profile by default. */
   returnTo?: string;
   size?: ButtonSize;
-  /** The button's look while not following (and signed out). */
-  variant?: "solid" | "signal";
-  /** Added to the button (or the sign-in link) in every state, the demo's included. */
-  buttonClassName?: string;
+  look?: "card" | "profile";
   /** Shown in a row beside the button (the event page's Organiser card: View profile), whatever its state. */
   beside?: ReactNode;
-  /** While the session loads, hold the button's place beside `beside` (the profile's Follow and Share). */
-  holdPlace?: boolean;
 }) {
+  const profile = look === "profile";
   const auth = useOptionalAuth();
   const signedIn = auth?.status === "signed-in";
   const getToken = signedIn ? auth.getAccessToken : undefined;
@@ -74,12 +89,16 @@ export default function FollowButton({
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const demoNoteId = useId();
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   // Full width on phones on its own; beside something, as wide as its words.
-  const width = `${beside ? "" : "w-full sm:w-auto"} ${buttonClassName}`.trim();
+  const width = profile ? PROFILE_BUTTON : beside ? "" : "w-full sm:w-auto";
   // The button, with `beside` next to it when there is one.
   const row = (button: ReactNode) =>
     beside ? (
-      <div className="flex w-full flex-wrap items-center gap-2">
+      <div className={profile ? PROFILE_ROW : "flex w-full flex-wrap items-center gap-2"}>
         {button}
         {beside}
       </div>
@@ -108,12 +127,23 @@ export default function FollowButton({
     };
   }, [organiserId, getToken]);
 
+  // The panel comes into view as it opens; a press anywhere else closes it.
+  useEffect(() => {
+    if (!open) return;
+    document.getElementById(panelId)?.scrollIntoView?.({ block: "nearest" });
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [open, panelId]);
+
   if (!isApiConfigured) {
     return (
       <div className="flex flex-col items-start gap-3">
         {/* aria-disabled, not disabled: it stays in the tab order, so the note is heard with it. */}
         {row(
-          <Button variant={variant} size={size} aria-disabled="true" aria-describedby={demoNoteId} className={width}>
+          <Button variant={profile ? "signal" : "solid"} size={size} aria-disabled="true" aria-describedby={demoNoteId} className={width}>
             <span>
               Follow <span className="sr-only">{organiserName}</span>
             </span>
@@ -128,22 +158,12 @@ export default function FollowButton({
 
   if (!auth || auth.status === "loading") {
     if (!beside) return null;
-    // Hold the button's place while the session loads, so what's beside it doesn't jump: as wide as the
-    // widest label, "Sign in to follow" (about 170px at md), from sm; below sm the button fills the row anyway.
-    return row(
-      holdPlace ? (
-        <span
-          aria-hidden="true"
-          data-follow-placeholder=""
-          className={`h-12 w-32 rounded-control bg-surface sm:w-44 ${buttonClassName}`.trim()}
-        />
-      ) : null,
-    );
+    return row(profile ? <FollowPlaceholder /> : null);
   }
 
   if (!signedIn || !getToken) {
     return row(
-      <ButtonLink href={withNext("/login", returnTo)} variant={variant === "signal" ? "signal" : "outline"} size={size} className={width}>
+      <ButtonLink href={withNext("/login", returnTo)} variant={profile ? "signal" : "outline"} size={size} className={width}>
         Sign in to follow
       </ButtonLink>,
     );
@@ -164,6 +184,8 @@ export default function FollowButton({
     try {
       if (following) {
         await unfollowOrganiser(organiserId, getToken);
+        // The profile's email choice is only shown while following: following again must start from no emails.
+        if (profile) setNotify(false);
         settle({ following: false, notifyNewEvents: false });
         setAnnouncement(`You’ve unfollowed ${organiserName}.`);
       } else {
@@ -201,42 +223,126 @@ export default function FollowButton({
     }
   }
 
+  const emailChoice = (
+    <label className="flex min-h-11 items-center gap-3 text-sm">
+      <input
+        type="checkbox"
+        checked={notify}
+        disabled={load.status !== "ready"}
+        aria-disabled={busy === "notify" ? true : undefined}
+        onChange={(e) => {
+          if (busy !== "notify") void changeNotify(e.target.checked);
+        }}
+        className="size-5 shrink-0"
+      />
+      Email me when they announce a new event
+    </label>
+  );
+
+  function closePanel() {
+    setOpen(false);
+    buttonRef.current?.focus();
+  }
+
+  function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Escape" || !open) return;
+    event.stopPropagation();
+    closePanel();
+  }
+
+  // Tabbing out closes it. Not when focus goes to an element around it (a press on the panel in Safari: see ShareButton).
+  function onMenuBlur(event: FocusEvent<HTMLDivElement>) {
+    const next = event.relatedTarget;
+    if (open && next instanceof Node && !event.currentTarget.contains(next) && !next.contains(event.currentTarget)) {
+      setOpen(false);
+    }
+  }
+
+  // One button whether following or not, so it keeps keyboard focus as it changes.
+  const profileButton = (
+    <div ref={menuRef} className="contents" onKeyDown={onMenuKeyDown} onBlur={onMenuBlur}>
+      <Button
+        ref={buttonRef}
+        variant={following ? "quiet" : "signal"}
+        size={size}
+        aria-expanded={following ? open : undefined}
+        aria-controls={following && open ? panelId : undefined}
+        busy={busy === "follow" || load.status === "loading"}
+        onClick={following ? () => setOpen(!open) : toggle}
+        className={width}
+      >
+        {following && (
+          <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <path d="M2 8.5l4 4L14 4" />
+          </svg>
+        )}
+        <span>
+          {following ? "Following" : "Follow"} <span className="sr-only">{organiserName}</span>
+        </span>
+        {following && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 16 16"
+            className={`size-4 shrink-0 ${open ? "rotate-180" : ""}`.trim()}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          >
+            <path d="M3 5.5l5 5 5-5" />
+          </svg>
+        )}
+      </Button>
+      {following && open && (
+        <div
+          id={panelId}
+          role="group"
+          aria-label={`Following ${organiserName}`}
+          className="absolute inset-x-0 top-full z-30 mt-2 flex scroll-mb-4 flex-col rounded-control border border-foreground bg-card px-3 py-2 text-foreground"
+        >
+          {emailChoice}
+          <button
+            type="button"
+            onClick={() => {
+              closePanel();
+              void toggle();
+            }}
+            className="flex min-h-11 items-center text-left text-sm font-semibold underline-offset-4 hover:underline focus-visible:underline"
+          >
+            Unfollow
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="flex flex-col items-start gap-3" aria-busy={load.status === "loading" ? true : undefined}>
       {row(
-        <Button
-          variant={following ? "outline" : variant}
-          size={size}
-          aria-pressed={following}
-          busy={busy === "follow" || load.status === "loading"}
-          onClick={toggle}
-          className={width}
-        >
-          {/* A toggle keeps one name; aria-pressed says whether it's on. The space outside the hidden
-              suffix, so the name keeps it ("Follow Static Collective"). On: a check, not colour alone. */}
-          {following && (
-            <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M3 8.5l3.5 3.5L13 4.5" />
-            </svg>
-          )}
-          <span>
-            Follow <span className="sr-only">{organiserName}</span>
-          </span>
-        </Button>,
+        profile ? (
+          profileButton
+        ) : (
+          <Button
+            variant={following ? "outline" : "solid"}
+            size={size}
+            aria-pressed={following}
+            busy={busy === "follow" || load.status === "loading"}
+            onClick={toggle}
+            className={width}
+          >
+            {/* A toggle keeps one name; aria-pressed says whether it's on. The space outside the hidden
+                suffix, so the name keeps it ("Follow Static Collective"). On: a check, not colour alone. */}
+            {following && (
+              <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M3 8.5l3.5 3.5L13 4.5" />
+              </svg>
+            )}
+            <span>
+              Follow <span className="sr-only">{organiserName}</span>
+            </span>
+          </Button>
+        ),
       )}
-      <label className="flex min-h-11 items-center gap-3 text-sm">
-        <input
-          type="checkbox"
-          checked={notify}
-          disabled={load.status !== "ready"}
-          aria-disabled={busy === "notify" ? true : undefined}
-          onChange={(e) => {
-            if (busy !== "notify") void changeNotify(e.target.checked);
-          }}
-          className="size-5 shrink-0"
-        />
-        Email me when they announce a new event
-      </label>
+      {!profile && emailChoice}
       {error && <ActionErrorNotice message={error} returnTo={returnTo} />}
       <p role="status" className="sr-only">
         {announcement}

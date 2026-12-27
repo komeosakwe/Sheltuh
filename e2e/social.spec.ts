@@ -274,11 +274,15 @@ test.describe("organiser page at 390×844", () => {
     expect(videoRequests.filter((u) => !u.includes("i.ytimg.com"))).toEqual([]);
     await shot(page, "organiser-390");
 
-    const email = page.getByRole("checkbox", { name: "Email me when they announce a new event" });
-    await expect(email).not.toBeChecked();
     await page.getByRole("button", { name: "Follow Northside Noise" }).click();
-    await expect(page.getByRole("button", { name: "Follow Northside Noise" })).toHaveAttribute("aria-pressed", "true");
+    const following = page.getByRole("button", { name: "Following Northside Noise" });
+    await expect(following).toHaveAttribute("aria-expanded", "false");
     expect(follows).toEqual([{ notifyNewEvents: false }]);
+    // The email choice is in Following's panel, unticked.
+    await following.click();
+    await expect(page.getByRole("checkbox", { name: "Email me when they announce a new event" })).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(following).toBeFocused();
 
     const play = page.getByRole("button", { name: /Play video/ });
     await play.focus();

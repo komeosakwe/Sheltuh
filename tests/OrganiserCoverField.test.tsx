@@ -100,21 +100,19 @@ describe("OrganiserCoverField", () => {
     expect(input).toHaveAccessibleName("Cover photo (optional) Choose a cover photo");
     // The rules, then the rights, and nothing else.
     expect(input).toHaveAccessibleDescription(
-      "JPEG, PNG or WebP, cropped to a wide 7:2 strip. 2240 × 640 px or larger looks sharpest; phones show the clear middle. Camera and location data is removed. Only upload a photo you have the rights to use.",
+      "JPEG, PNG or WebP, cropped to a wide 7:2 strip. 2240 × 640 px or larger looks sharpest; phones show all of it, and wide screens trim a little off the top and bottom. Camera and location data is removed. Only upload a photo you have the rights to use.",
     );
     // A full-width button on phones.
     expect(screen.getByText("Choose a cover photo")).toHaveClass("max-sm:w-full");
     expect(screen.queryByRole("button", { name: "Remove cover photo" })).toBeNull();
-    // No phone-crop shades over a placeholder.
-    expect(container.querySelector("[data-phone-crop]")).toBeNull();
   });
 
-  it("shows the stored cover (the small one) with the phone-crop shades, and offers Change and Remove", () => {
+  it("shows the stored cover (the small one), whole and with nothing over it, and offers Change and Remove", () => {
     const { container } = renderField(withCover);
     expect(screen.getByRole("img", { name: "Your cover photo" })).toHaveAttribute("src", COVER_SMALL_URL);
-    const shades = container.querySelectorAll("[data-phone-crop]");
-    expect(shades).toHaveLength(2);
-    for (const shade of shades) expect(shade).toHaveAttribute("aria-hidden", "true");
+    // Phones show the whole strip, so the preview shades nothing.
+    const cover = container.querySelector("img");
+    expect(cover?.parentElement?.children).toHaveLength(1);
     expect(picker()).toHaveAccessibleName("Cover photo (optional) Change cover photo");
     expect(screen.getByRole("button", { name: "Remove cover photo" })).toHaveClass("max-sm:w-full");
     expect(screen.getByText("Change cover photo")).toHaveClass("max-sm:w-full");
