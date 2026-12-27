@@ -75,8 +75,8 @@ export default function SwipeScreen({
         <p className="text-sm leading-5 font-semibold">
           <span data-swipe-section="">{section}</span> · {[categoryLabel(event), datesLabel(event, now)].filter(Boolean).join(" · ")}
         </p>
-        <h2 className="mt-1 line-clamp-3 text-3xl leading-9 font-bold tracking-[-0.02em] break-words">{cardTitle(event)}</h2>
-        <p data-swipe-date="" className="mt-3 text-base leading-6 font-semibold">
+        <h2 className="font-display mt-1 line-clamp-3 text-3xl leading-9 break-words">{cardTitle(event)}</h2>
+        <p data-swipe-date="" className="mt-3 text-base leading-6 font-normal">
           {"running" in date ? date.running : [date.date, date.time, date.zone].filter(Boolean).join(" · ")}
         </p>
         <PlaceLines event={event} className="text-base leading-6" />

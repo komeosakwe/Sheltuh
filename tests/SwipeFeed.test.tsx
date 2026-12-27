@@ -180,6 +180,8 @@ describe("the swipe feed", () => {
     expect(screenOne.querySelector("[data-swipe-section]")).toHaveTextContent("This weekend");
     expect(screenOne).toHaveTextContent("This weekend · Art");
     expect(screenOne.querySelector("[data-swipe-date]")).toHaveTextContent(/Sat 24 Oct · 7:00 pm/);
+    // The date is regular, like every event card's date and place (owner, 27 Dec 2026).
+    expect(screenOne.querySelector("[data-swipe-date]")).toHaveClass("font-normal");
     expect(screenOne).toHaveTextContent("Venue");
     expect(screenOne).toHaveTextContent("Fitzroy, VIC");
     expect(screenOne).toHaveTextContent("incl. booking fee");
