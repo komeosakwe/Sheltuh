@@ -222,7 +222,8 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
     // (showing "Adding you…") while the opt-in itself is sent.
     update((d) =>
       d.viewer.kind === "signed-in"
-        ? { ...d, viewer: { ...d.viewer, profile, me: { ...d.viewer.me, hasProfile: true } } }
+        ? // The names were refused for want of the profile, so that no longer stands (left on, it would read as an email that isn't verified).
+          { ...d, viewer: { ...d.viewer, profile, namesDenied: false, me: { ...d.viewer.me, hasProfile: true } } }
         : d,
     );
     setFormOpen(false);
@@ -615,11 +616,14 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
       );
     }
 
-    // Nothing they can put right (suspended, with no profile): the API's own words.
+    // Nothing they can put right. With no profile, they're suspended (with one, that's said above); with one, the
+    // event closed after the page loaded (it ended, or was unpublished or switched off).
     if (me.needs !== "ticket") {
       return (
         <>
-          <p className="text-sm">Your profile can&rsquo;t be shown on events right now.</p>
+          <p className="text-sm">
+            {profile ? "You can’t add yourself right now." : "Your profile can’t be shown on events right now."}
+          </p>
           {report}
         </>
       );

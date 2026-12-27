@@ -9,7 +9,7 @@ import { howItWorksSteps } from "@/components/whos-going/HowItWorks";
 import { getSampleGoing } from "@/lib/sample-going";
 import { sampleEvents } from "@/lib/sample-events";
 import type { SheltuhEvent } from "@/lib/types";
-import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
+import { callsTokenFirst, fakeAuthValue, FakeAuthProvider, switchableSession } from "./test-utils/fakeAuth";
 
 // Live mode is on for the whole file; demo is a sample event with no organiser
 // (the same gate TicketSelector uses), so it must still make no API calls.
@@ -432,6 +432,86 @@ describe("Who's Going — signed in", () => {
     const off = await within(region).findByRole("button", { name: "Stop showing me" });
     await waitFor(() => expect(off).toHaveFocus());
     expect(within(region).queryByRole("alert")).toBeNull();
+  });
+
+  describe("a first-time opt-in, with the names refused until there's a profile", () => {
+    const VERIFY = "Verify your email";
+
+    async function submitForm() {
+      member({ count: 5, me: status({ eligible: true }) });
+      api.listGoingAttendees.mockReset().mockRejectedValue(new ApiError(403, "Create a profile to see who's going."));
+      api.saveMyProfile.mockResolvedValue(PROFILE);
+      renderEvent(LIVE_EVENT);
+      const region = await panel();
+      fireEvent.click(within(region).getByRole("button", { name: "I’m going" }));
+      fireEvent.change(within(region).getByLabelText("Display name"), { target: { value: "Mia T." } });
+      fireEvent.click(within(region).getByRole("checkbox"));
+      fireEvent.click(within(region).getByRole("button", { name: "Show me as going" }));
+      return region;
+    }
+
+    it("while it's sent: Adding you…, never to verify an email that is", async () => {
+      api.setGoing.mockReturnValue(new Promise(() => {}));
+      const region = await submitForm();
+      // The form (its button says the same) gives way to the one-tap button once the profile is saved.
+      await waitFor(() => expect(within(region).queryByRole("form")).toBeNull());
+      expect(within(region).getByRole("button", { name: "Adding you…" })).toBeInTheDocument();
+      expect(region).not.toHaveTextContent(VERIFY);
+    });
+
+    it.each([
+      ["rate-limited", new ApiError(429, "Too many requests. Try again later."), "Too many requests. Try again later."],
+      ["a server error", new ApiError(500, "boom"), "Couldn't update that. Try again."],
+      ["offline", new TypeError("Failed to fetch"), "Couldn't update that. Try again."],
+    ])("if it fails (%s): says so, with one tap left to try again", async (_why, error, message) => {
+      api.setGoing.mockRejectedValueOnce(error);
+      const region = await submitForm();
+      expect(await within(region).findByRole("alert")).toHaveTextContent(message);
+      expect(region).not.toHaveTextContent(VERIFY);
+      const again = within(region).getByRole("button", { name: "I’m going" });
+      await waitFor(() => expect(again).toHaveFocus());
+      api.setGoing.mockResolvedValue(status({ going: true, eligible: true, hasProfile: true }));
+      fireEvent.click(again);
+      expect(await within(region).findByRole("button", { name: "Stop showing me" })).toBeInTheDocument();
+      expect(api.saveMyProfile).toHaveBeenCalledTimes(1);
+    });
+
+    it("if the names can't be had after it, taking themselves off brings the button back", async () => {
+      api.setGoing.mockResolvedValue(status({ going: true, eligible: true, hasProfile: true }));
+      api.unsetGoing.mockResolvedValue(status({ eligible: true, hasProfile: true }));
+      const region = await submitForm();
+      fireEvent.click(await within(region).findByRole("button", { name: "Stop showing me" }));
+      expect(await within(region).findByRole("button", { name: "I’m going" })).toBeInTheDocument();
+      expect(region).not.toHaveTextContent(VERIFY);
+    });
+  });
+
+  it("taking themselves off after the event ended or was unpublished: neutral words, not a suspension's", async () => {
+    member({ count: 5, profile: PROFILE, me: status({ going: true, eligible: true, hasProfile: true }) });
+    api.unsetGoing.mockResolvedValue(status({ hasProfile: true }));
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    fireEvent.click(within(region).getByRole("button", { name: "Stop showing me" }));
+    expect(await within(region).findByText("You can’t add yourself right now.")).toBeInTheDocument();
+    expect(region).not.toHaveTextContent("Your profile can’t be shown");
+  });
+
+  it("someone else signed in, in another tab: nobody is added with their token", async () => {
+    const session = switchableSession({ userId: "mia", email: "mia@example.com" });
+    member({ count: 5, profile: PROFILE, me: status({ eligible: true, hasProfile: true }) });
+    const sent = vi.fn();
+    api.setGoing.mockImplementation(async (...args: unknown[]) => {
+      const answer = await callsTokenFirst(status({ going: true, eligible: true, hasProfile: true }))(...args);
+      sent();
+      return answer;
+    });
+    renderEvent(LIVE_EVENT, fakeAuthValue({ userId: "mia", email: "mia@example.com", ...session.auth }));
+    const region = await panel();
+    session.become({ userId: "sam", email: "sam@example.com" });
+    fireEvent.click(within(region).getByRole("button", { name: "I’m going" }));
+    expect(await within(region).findByRole("alert")).toBeInTheDocument();
+    expect(sent).not.toHaveBeenCalled();
+    expect(within(region).queryByRole("button", { name: "Stop showing me" })).toBeNull();
   });
 
   it("an unverified email without a profile: says that, not to get a ticket", async () => {

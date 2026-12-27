@@ -217,7 +217,7 @@ describe("with a profile", () => {
     await offer();
     fireEvent.click(showMe());
     expect(await screen.findByLabelText("Display name")).toBeInTheDocument();
-    expect(screen.getByRole("heading", OFFER)).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", OFFER)).toHaveFocus());
     expect(screen.getByRole("alert")).toHaveTextContent("Create a profile before you show that you're going.");
   });
 });
@@ -271,7 +271,7 @@ describe("without a profile", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't update that. Try again.");
     expect(screen.queryByLabelText("Display name")).toBeNull();
     expect(showMe()).toBeInTheDocument();
-    expect(screen.getByRole("heading", OFFER)).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", OFFER)).toHaveFocus());
   });
 
   it("leaves the name empty when the order's is too long for one", async () => {

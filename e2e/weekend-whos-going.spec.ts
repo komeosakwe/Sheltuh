@@ -474,3 +474,52 @@ for (const width of [390, 1440]) {
     expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`first time at ${width}px, the save failing: says so, and one tap finishes it`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signedIn(page);
+    await mockApi(page);
+    // As the API answers: no names without a profile.
+    let profile: string | null = null;
+    let going = false;
+    const changes: string[] = [];
+    await page.route("**/api/profiles/me", (route) => {
+      if (route.request().method() === "PUT") {
+        profile = (route.request().postDataJSON() as { displayName: string }).displayName;
+        changes.push("PUT profile");
+      }
+      const at = "2026-09-01T00:00:00.000Z";
+      return profile === null
+        ? route.fulfill({ status: 404, json: { error: "No profile." } })
+        : route.fulfill({ json: { displayName: profile, suspended: false, createdAt: at, updatedAt: at } });
+    });
+    await page.route("**/api/events/*/going/attendees*", (route) =>
+      profile === null
+        ? route.fulfill({ status: 403, json: { error: "Create a profile to see who's going." } })
+        : route.fulfill({ json: { items: [...(going ? [{ attendeeId: "me", displayName: profile, isYou: true }] : []), ...ATTENDEES] } }),
+    );
+    await page.route("**/api/events/*/going/me", (route) => {
+      if (route.request().method() === "PUT") {
+        changes.push("PUT going");
+        if (changes.filter((c) => c === "PUT going").length === 1) return route.fulfill({ status: 500, json: { error: "no" } });
+        going = true;
+      }
+      return route.fulfill({ json: { going, eligible: true, hasProfile: profile !== null } });
+    });
+    await page.goto("/events/here-and-now");
+    const panel = page.getByRole("region", { name: "Who's going", exact: true });
+    await panel.getByRole("button", { name: "I’m going" }).click({ timeout: 30_000 });
+    await panel.getByLabel("Display name").fill("Mia T.");
+    await panel.getByRole("checkbox", { name: "I’m 18 or older" }).check();
+    await panel.getByRole("button", { name: "Show me as going" }).click();
+    await expect(panel.getByRole("alert")).toHaveText("Couldn't update that. Try again.");
+    await expect(panel).not.toContainText("Verify your email");
+    const again = panel.getByRole("button", { name: "I’m going" });
+    await expect(again).toBeFocused();
+    await again.click();
+    await expect(panel.getByRole("button", { name: "Stop showing me" })).toBeVisible();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    expect(changes).toEqual(["PUT profile", "PUT going", "PUT going"]);
+  });
+}

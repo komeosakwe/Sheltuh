@@ -5,8 +5,7 @@ import { track } from "@/lib/analytics";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import { getGoingSummary, getMyGoingStatus, listGoingAttendees, setGoing, unsetGoing } from "@/lib/api/going";
 import type { GoingAttendee, GoingSummary, ProfileRecord } from "@/lib/api/types";
-import { SessionExpiredError, type AuthContextValue } from "@/lib/auth/AuthContext";
-import { useAccountToken } from "@/lib/auth/useAccountToken";
+import { NO_ACCOUNT, useAccountToken } from "@/lib/auth/useAccountToken";
 import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
 import { fetchMyProfile } from "@/lib/auth/useProfile";
 import { endSentence } from "@/lib/display-name";
@@ -56,14 +55,6 @@ export interface BookedGoing extends Omit<Held, "key"> {
 
 const HIDDEN: BookedGoingState = { status: "hidden" };
 const LOADING: BookedGoingState = { status: "loading" };
-
-/** Outside an AuthProvider: no account, so no token. */
-const NO_ACCOUNT: Pick<AuthContextValue, "status" | "userId" | "email" | "getAccessTokenFor"> = {
-  status: "signed-out",
-  userId: undefined,
-  email: undefined,
-  getAccessTokenFor: () => Promise.reject(new SessionExpiredError()),
-};
 
 async function load(eventId: string, getToken: GetToken | undefined): Promise<BookedGoingState> {
   const countOf = (summary: GoingSummary) => (summary.countHidden ? null : summary.count);

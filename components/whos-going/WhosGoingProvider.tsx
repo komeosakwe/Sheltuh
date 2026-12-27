@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { ApiError, isApiConfigured, type GetToken } from "@/lib/api/client";
 import { getGoingSummary, getMyGoingStatus, listGoingAttendees } from "@/lib/api/going";
 import type { GoingAttendee, MyGoingStatus, ProfileRecord } from "@/lib/api/types";
+import { NO_ACCOUNT, useAccountToken } from "@/lib/auth/useAccountToken";
 import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
 import { fetchMyProfile } from "@/lib/auth/useProfile";
 import { GOING_COUNT_MIN } from "@/lib/event-card";
@@ -182,12 +183,14 @@ export function WhosGoingProvider({
   const auth = useOptionalAuth();
   const authStatus = auth?.configured ? auth.status : "signed-out";
   const email = auth?.email;
-  const getToken = authStatus === "signed-in" ? auth?.getAccessToken : undefined;
+  // This account's token only: signed in as someone else in another tab, nothing is asked or changed as them.
+  const accountToken = useAccountToken(auth ?? NO_ACCOUNT);
+  const getToken = authStatus === "signed-in" ? accountToken : undefined;
 
   const [attempt, setAttempt] = useState(0);
   // Results are tagged with the request they answer, so a sign-in, sign-out
   // or retry reads as "loading" at once, without resetting state in an effect.
-  const key = `${event.id}|${authStatus}|${email ?? ""}|${attempt}`;
+  const key = `${event.id}|${authStatus}|${auth?.userId ?? ""}|${email ?? ""}|${attempt}`;
   const [result, setResult] = useState<{ key: string; state: GoingLoadState } | null>(null);
 
   useEffect(() => {

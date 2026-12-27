@@ -2,7 +2,15 @@
 
 import { useCallback } from "react";
 import type { GetToken } from "@/lib/api/client";
-import type { AuthContextValue } from "./AuthContext";
+import { SessionExpiredError, type AuthContextValue } from "./AuthContext";
+
+/** Outside an AuthProvider: no account, so no token. */
+export const NO_ACCOUNT: Pick<AuthContextValue, "status" | "userId" | "email" | "getAccessTokenFor"> = {
+  status: "signed-out",
+  userId: undefined,
+  email: undefined,
+  getAccessTokenFor: () => Promise.reject(new SessionExpiredError()),
+};
 
 /**
  * A token getter for the account `auth` shows as signed in, and only that account (AuthContext's
