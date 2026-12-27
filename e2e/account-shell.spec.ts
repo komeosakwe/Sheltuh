@@ -246,20 +246,30 @@ test.describe("account area at 768px", () => {
 test.describe("account area at 390px", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("the tabs row scrolls sideways (44px tabs), the page doesn't; Settings is one column", async ({ page }) => {
+  test("all five tabs fit (44px tall), and scroll sideways when narrower, the page never does; Settings is one column", async ({ page }) => {
     await signedIn(page);
     await page.goto("/account");
     const tabs = page.locator("[data-account-tabs]");
     await expect(tabs.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page", { timeout: 60_000 });
     const row = tabs.locator("ul");
-    const [scrollWidth, clientWidth] = await row.evaluate((el) => [el.scrollWidth, el.clientWidth]);
-    expect(scrollWidth).toBeGreaterThan(clientWidth);
+    const widths = () => row.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    // With both counts showing, on the two common phone widths.
+    for (const width of [390, 375]) {
+      await page.setViewportSize({ width, height: 844 });
+      const { scroll, client } = await widths();
+      expect(scroll, `at ${width}px`).toBe(client);
+    }
+    await page.setViewportSize({ width: 320, height: 844 });
+    const narrow = await widths();
+    expect(narrow.scroll).toBeGreaterThan(narrow.client);
     for (const link of await tabs.getByRole("link").all()) {
       expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     }
     // The current tab is scrolled into reach by the keyboard: focus it and it's in view.
     await tabs.getByRole("link", { name: "Settings" }).focus();
     await expect(tabs.getByRole("link", { name: "Settings" })).toBeInViewport();
+    await noSidewaysScroll(page);
+    await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole("region", { name: "Sign-in" }).getByRole("button", { name: "Sign out" })).toBeVisible();
     await noSidewaysScroll(page);
     await shot(page, "account-shell-settings-390");
