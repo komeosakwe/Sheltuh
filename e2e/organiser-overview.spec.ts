@@ -261,6 +261,17 @@ test("events but none coming up: the compact empty block, its words, and Create 
   const drafts = await page.locator("[data-drafts-bar]").boundingBox();
   expect(drafts?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect(drafts?.height ?? 999).toBeLessThanOrEqual(48);
+  // Its focus ring is white (an ink section), so it has to fall inside the black bar.
+  const link = page.getByRole("link", { name: "Continue your drafts (4 events)" });
+  await create.focus();
+  await page.keyboard.press("Tab");
+  await expect(link).toBeFocused();
+  const ring = await link.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { style: style.outlineStyle, outer: parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth) };
+  });
+  expect(ring.style).not.toBe("none");
+  expect(ring.outer).toBeLessThanOrEqual(0);
 });
 
 test("a touch screen: Share event is 44px tall", async ({ browser }) => {

@@ -93,6 +93,8 @@ export default function ScrollHint({
     window.addEventListener("resize", update);
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(update);
     observer?.observe(scroller);
+    // What's inside too: a chip that widens once its count arrives can make the row overflow.
+    for (const child of scroller.children) observer?.observe(child);
     return () => {
       cancelAnimationFrame(raf);
       scroller.removeEventListener("scroll", update);

@@ -268,6 +268,15 @@ test("320: the filter row scrolls sideways, fades where there's more, and brings
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
+test("360: the filters and the places both fade where there's more, from the first look", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await signedInOrganiser(page);
+  await page.goto("/dashboard/events");
+  await expect(page.getByRole("button", { name: "Past 1" })).toBeAttached({ timeout: 30_000 });
+  await expect(page.locator('[data-organiser-main] [data-scroll-fade="end"]')).toHaveCount(1);
+  await expect(page.locator('[data-organiser-tabs] [data-scroll-fade="end"]')).toHaveCount(1);
+});
+
 // The browser scrolls to the focused link, not to its card: a link as big as its card keeps the card (and its focus
 // ring) out from under the sticky header (WCAG 2.4.11).
 for (const vp of [

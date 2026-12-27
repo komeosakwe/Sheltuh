@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import DashSideNav from "@/components/dashboard/ui/DashSideNav";
 import { ariaCurrent, type DashNavItem } from "@/components/dashboard/ui/DashSidebar";
+import ScrollHint from "@/components/ui/ScrollHint";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useSignOutEverywhere, type SignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { ORGANISER_NAV, organiserCurrent } from "@/lib/organiser-nav";
@@ -155,25 +156,27 @@ export function OrganiserTabs({ pathname }: { pathname: string }) {
 
   return (
     <nav aria-label={NAV_LABEL} data-organiser-tabs="" className="border-b border-surface-border bg-background md:hidden">
-      <ul ref={listRef} className="no-scrollbar flex gap-5 overflow-x-auto px-4 min-[23.4375rem]:justify-between min-[23.4375rem]:gap-0 min-[28rem]:justify-start min-[28rem]:gap-4 sm:gap-6">
-        {items.map((item) => {
-          const current = ariaCurrent(item.current);
-          return (
-            <li key={item.key} className="flex shrink-0">
-              <Link
-                href={item.href}
-                aria-current={current}
-                data-organiser-tab={item.key}
-                className={`dash-tab flex min-h-11 min-w-11 items-center justify-center border-b-2 py-4 whitespace-nowrap focus-visible:-outline-offset-2 hover:text-foreground ${
-                  current ? "border-foreground text-foreground" : "border-transparent text-muted"
-                }`}
-              >
-                {item.label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+      <ScrollHint arrow={false}>
+        <ul ref={listRef} className="no-scrollbar flex gap-5 overflow-x-auto px-4 min-[23.4375rem]:justify-between min-[23.4375rem]:gap-0 min-[28rem]:justify-start min-[28rem]:gap-4 sm:gap-6">
+          {items.map((item) => {
+            const current = ariaCurrent(item.current);
+            return (
+              <li key={item.key} className="flex shrink-0">
+                <Link
+                  href={item.href}
+                  aria-current={current}
+                  data-organiser-tab={item.key}
+                  className={`dash-tab flex min-h-11 min-w-11 items-center justify-center border-b-2 py-4 whitespace-nowrap focus-visible:-outline-offset-2 hover:text-foreground ${
+                    current ? "border-foreground text-foreground" : "border-transparent text-muted"
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </ScrollHint>
     </nav>
   );
 }

@@ -3,9 +3,10 @@ import { PAYOUTS_SETUP_HREF } from "@/components/dashboard/PayoutsRequired";
 import type { OrganiserEventSummary } from "@/lib/api/types";
 import { needsPayouts } from "@/lib/organiser-event-card";
 
-/** A link inside a card's line (the block sits above the card's own link), pressed anywhere in the 46px around its words. */
+/** A link inside a card's line (the block sits above the card's own link), pressed anywhere in the 46px around its words: more of
+ * it above than below, so it stops short of the card's foot line, 8px under it. */
 const INLINE_LINK =
-  "relative inline-block font-medium text-foreground underline underline-offset-2 after:absolute after:inset-x-0 after:-inset-y-3.5 after:content-[''] hover:decoration-2";
+  "relative inline-block font-medium text-foreground underline underline-offset-2 after:absolute after:inset-x-0 after:-top-4.5 after:-bottom-2 after:content-[''] hover:decoration-2";
 
 /**
  * The one line an Events tab card adds under its bar: a paid

@@ -10,7 +10,7 @@ statuses and words stay. Tokens only: `border-surface-border` for the 1px card e
 - The white panel is the screen's full width (no 16px inset round it), so every page sits 16px from the edges.
 - The tab row (`OrganiserTabs`) shows all six places from 375px: `dash-tab`, 14px Regular, the current one Bold with a
   2px underline. Bold is tracked in so the row doesn't move when the place changes. Below 375px, or with larger text, it
-  scrolls sideways and opens on the current place.
+  scrolls sideways, fades where there's more, and opens on the current place.
 
 ## Event card (`components/dashboard/OrgEventCard.tsx`)
 
@@ -21,7 +21,7 @@ One card for both pages, horizontal at every width: 12px padding, 12px between i
 | Photo | 72px square, 80 from 768px, radius 8, cropped to its focus point. No photo: the event's own generated art (`assignPoster`, by slug) |
 | Title | Bold 16, two lines at most |
 | Status | `StatusPill size="sm"`: 20px tall, Regular 12, at the title's right; under a title with no room beside it |
-| Date · venue | Regular 14 Instrument Sans, `text-muted`, whole (the owner's exception to Plex Mono for dates) |
+| Date · venue | Regular 14 Instrument Sans, `text-muted`, whole (the owner's exception to Plex Mono for dates, 27 Dec 2026) |
 | Sales bar | 6px, decorative; none for an event sold on another site |
 | Payouts line | A paid draft without payouts, Events tab only; its link is pressed on its own |
 | Foot | Left: sales and revenue, or Sheltüh's note, or what a review takes. Right: Manage, Continue, View or Fix and resubmit → |
