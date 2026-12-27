@@ -12,7 +12,8 @@ import { shownCount, type AccountNavItem } from "./useAccountNav";
  * underline; the others are regular, in text/secondary. Counts sit in a grey pill (surface/muted, Mono/S),
  * unread messages in an orange one (black number, 6.18:1); the number is aria-hidden and its
  * meaning is read after the label (", 3 unread"). On phones the tabs share the width between 16px
- * gutters, at least 6px apart, so all five fit at 390 with every count showing (the owner, 27 December 2026); from 768px
+ * gutters, at least 6px apart and set a little tighter, so all five fit at 390 with every count showing (the owner,
+ * 27 December 2026) and room to spare: browsers draw the same words a few pixels wider or narrower. From 768px
  * they're 24px apart. A 1px border/subtle line under the row. Narrower, or with larger text, the
  * row scrolls sideways without a scrollbar, and starts with the current tab in view. Each tab is 44px tall.
  */
@@ -39,7 +40,7 @@ export default function AccountTabs({ items }: { items: AccountNavItem[] }) {
               href={item.href}
               aria-current={item.current ? (item.currentKind ?? "page") : undefined}
               data-account-tab={item.key}
-              className={`body-s flex min-h-11 items-center gap-1 border-b-2 md:gap-2 py-3 whitespace-nowrap focus-visible:-outline-offset-2 hover:text-foreground ${
+              className={`body-s flex min-h-11 items-center gap-1 border-b-2 md:gap-2 md:tracking-normal py-3 tracking-[-0.03em] whitespace-nowrap focus-visible:-outline-offset-2 hover:text-foreground ${
                 item.current ? "border-foreground font-semibold text-foreground" : "border-transparent font-normal text-muted"
               }`}
             >

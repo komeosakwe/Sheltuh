@@ -257,6 +257,12 @@ test.describe("account area at 390px", () => {
     await expect(tabs.locator("[data-account-count]")).toHaveCount(3);
     const phone = await widths();
     expect(phone.scroll).toBe(phone.client);
+    // With room to spare: other browsers draw the same words a few pixels wider.
+    const gaps = await tabs.getByRole("link").evaluateAll((links) => {
+      const boxes = links.map((link) => link.getBoundingClientRect());
+      return boxes.slice(1).map((box, i) => box.left - boxes[i].right);
+    });
+    expect(Math.min(...gaps)).toBeGreaterThan(7);
     await page.setViewportSize({ width: 320, height: 844 });
     const narrow = await widths();
     expect(narrow.scroll).toBeGreaterThan(narrow.client);
