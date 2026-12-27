@@ -237,7 +237,7 @@ for (const width of [320, 390, 768, 1024, 1440]) {
       }
       const afterFollow = await boxOf(follow);
       for (const edge of ["x", "y", "right", "bottom"] as const) {
-        expect(Math.abs(afterFollow[edge] - beforeFollow[edge]), `follow ${edge}`).toBeLessThan(1.5);
+        expect(Math.abs(afterFollow[edge] - beforeFollow[edge]), `follow ${edge}`).toBeLessThan(1);
       }
     });
   });

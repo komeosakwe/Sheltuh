@@ -37,7 +37,14 @@ export function FollowRowPlaceholder() {
   return (
     <div className={PROFILE_ROW}>
       <FollowPlaceholder />
-      <span aria-hidden="true" className="min-h-11 w-26 shrink-0 rounded-control bg-surface" />
+      {/* As wide as Share on this device: its icon, gap, padding and widest label ("Copied"), unseen. */}
+      <span
+        aria-hidden="true"
+        className="label-button inline-flex min-h-11 shrink-0 items-center gap-2 rounded-control border-control border-transparent bg-surface px-3"
+      >
+        <span className="size-4 shrink-0" />
+        <span className="invisible">Copied</span>
+      </span>
     </div>
   );
 }
