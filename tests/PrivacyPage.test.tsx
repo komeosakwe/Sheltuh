@@ -21,6 +21,9 @@ describe("/privacy — Who's Going", () => {
     const section = screen.getByRole("heading", { name: "Who’s Going" }).closest("section");
     if (!section) throw new Error("Who's Going section not rendered");
     expect(section).toHaveAttribute("id", "whos-going");
+    // No ticket is needed; what a matching order is still used for is said.
+    expect(section).toHaveTextContent("when you’re signed in with a verified email address. You don’t need a ticket.");
+    expect(section).toHaveTextContent("If your account email matches one of the event’s ticket orders, we suggest the name on it");
     // Honest: the same name on every event means members can see which ones you've joined.
     expect(section).not.toHaveTextContent("the other events you’ve added yourself to");
     expect(section).toHaveTextContent("It’s the same on every event you add yourself to");
@@ -115,7 +118,8 @@ describe("/privacy — Signing in with Google or Apple", () => {
     expect(section).toHaveTextContent("anyone who can sign in to that Google or Apple account can sign in to your Sheltüh account");
     expect(section).toHaveTextContent("@privaterelay.appleid.com");
     expect(section).toHaveTextContent("so you’ll have a separate Sheltüh account");
-    expect(section).toHaveTextContent("for Who’s Going, book tickets with it");
+    // Who's Going needs no ticket, so nothing about booking with that address.
+    expect(section).toHaveTextContent("Your account page shows the address. You can manage forwarding in your Apple account settings.");
     expect(section).toHaveTextContent("Google’s and Apple’s own privacy policies apply to what you give them.");
     expect(section).toHaveTextContent("Signing out of Sheltüh doesn’t sign you out of Google or Apple.");
   });

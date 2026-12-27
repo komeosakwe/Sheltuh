@@ -75,8 +75,8 @@ export default function PrivacyPage() {
             With Apple&rsquo;s Hide My Email, your account&rsquo;s email is a private relay address
             (ending in @privaterelay.appleid.com) that Apple forwards to you. It won&rsquo;t match an
             account you made with your own address, so you&rsquo;ll have a separate Sheltüh account.
-            Your account page shows the address; for Who&rsquo;s Going, book tickets with it. You
-            can manage forwarding in your Apple account settings.
+            Your account page shows the address. You can manage forwarding in your Apple account
+            settings.
           </li>
           <li>
             Google&rsquo;s and Apple&rsquo;s own privacy policies apply to what you give them.
@@ -87,9 +87,9 @@ export default function PrivacyPage() {
       <ContentSection title="Who’s Going" id="whos-going">
         <p>
           Who&rsquo;s Going is off unless you turn it on, one event at a time. You can add yourself to
-          an event when you&rsquo;re signed in with a verified email address and hold a ticket for it
-          booked with that same email. To check that, we match your account email against the
-          event&rsquo;s ticket orders.
+          an event when you&rsquo;re signed in with a verified email address. You don&rsquo;t need a
+          ticket. If your account email matches one of the event&rsquo;s ticket orders, we suggest the
+          name on it when you first add yourself.
         </p>
         <ul>
           <li>
