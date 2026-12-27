@@ -238,12 +238,12 @@ export function socialHandlesForRequest(values: SocialHandleValues): Record<Soci
 
 const monthYearFormatter = new Intl.DateTimeFormat("en-AU", {
   timeZone: "UTC",
-  month: "long",
+  month: "short",
   year: "numeric",
 });
 
-/** "2026-03" -> "March 2026". Anything that isn't YYYY-MM is returned as-is rather than invented. */
-export function formatMemberSince(yearMonth: string): string {
+/** "2026-11" -> "Nov 2026" (the profile's "Joined Nov 2026"). Anything that isn't YYYY-MM is returned as-is rather than invented. */
+export function formatJoined(yearMonth: string): string {
   const match = /^(\d{4})-(\d{2})$/.exec(yearMonth);
   if (!match) return yearMonth;
   const month = Number(match[2]);

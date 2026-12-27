@@ -91,17 +91,17 @@ describe("CategoryTag", () => {
     expect(screen.getByText("Live music")).toHaveClass("truncate");
   });
 
-  it("md (the profile's chips): at least 32px, and wraps onto more lines at large text rather than truncating", () => {
+  it("wrap (the profile's chips): 24px on one line, and wraps onto more lines at large text rather than truncating", () => {
     render(
-      <CategoryTag tone="neutral" size="md">
+      <CategoryTag tone="neutral" wrap>
         Poetry &amp; spoken word
       </CategoryTag>,
     );
     const label = screen.getByText("Poetry & spoken word");
     const tag = label.parentElement as HTMLElement;
     expect(tag).toHaveAttribute("data-tag", "neutral");
-    expect(tag).toHaveClass("body-s", "min-h-8", "h-auto", "py-1", "px-3", "whitespace-normal", "rounded-badge");
-    expect(tag).not.toHaveClass("h-8", "whitespace-nowrap", "label-tag");
+    expect(tag).toHaveClass("label-tag", "min-h-6", "py-1", "px-2.5", "whitespace-normal", "rounded-badge");
+    expect(tag).not.toHaveClass("h-6", "whitespace-nowrap");
     expect(label).not.toHaveClass("truncate");
   });
 });

@@ -7,10 +7,12 @@ import type { ButtonHTMLAttributes, ComponentProps, MouseEvent, Ref } from "reac
  * in checkout, forms, dashboards or admin, and never inside an orange
  * section. `outline` is the Secondary: the 1.5px stroke, filled black on
  * hover ("I'm going", Share). `solid` (black) is any other strong action.
+ * `quiet` is a light grey fill: something that's on, with a menu behind it
+ * (the organiser profile's "Following").
  * On black, put the button inside `data-surface="ink"`, which inverts
  * `outline` and `solid`.
  */
-export type ButtonVariant = "solid" | "signal" | "outline" | "danger";
+export type ButtonVariant = "solid" | "signal" | "outline" | "quiet" | "danger";
 /** S 44px, 40px from 1024px with a fine pointer (inline and the header), M 48px (forms and panels, the default), L 56px (the hero and the sticky bar). */
 export type ButtonSize = "sm" | "md" | "lg";
 
@@ -24,6 +26,7 @@ export function buttonClass(
     solid: "btn-solid",
     signal: "btn-signal",
     outline: "btn-outline",
+    quiet: "btn-quiet",
     danger: "btn-danger",
   };
   const sizes: Record<ButtonSize, string> = { sm: "btn-sm", md: "", lg: "btn-lg" };
@@ -33,11 +36,11 @@ export function buttonClass(
 /**
  * A secondary action with an icon (the organiser profile's Share), as
  * the rules' Secondary button: the 1.5px foreground stroke on the page
- * colour, black with a white label on hover (white with black in Dark), 48px
- * tall, Label/Button. Never a purchase.
+ * colour, black with a white label on hover (white with black in Dark), 44px
+ * tall and 12px each side as the owner drew it (Dec 2026), Label/Button. Never a purchase.
  */
 export const secondaryActionClass =
-  "label-button inline-flex min-h-12 items-center gap-2 rounded-control border-control border-foreground px-4 text-foreground motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out hover:bg-foreground hover:text-background";
+  "label-button inline-flex min-h-11 items-center gap-2 rounded-control border-control border-foreground px-3 text-foreground motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out hover:bg-foreground hover:text-background";
 
 /**
  * The event page's photo marks (SaveButton's `variant="photo"` and ShareButton's `look="photo"`; owner, 27 Nov

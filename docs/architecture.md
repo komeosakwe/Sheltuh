@@ -6173,7 +6173,9 @@ Members follow organisers (owner request, 21 Oct 2026;
   the follow is kept), and `GET /me/following/ids` just their ids (`{organiserIds}`,
   newest follow first, at most 500; what `GET /favourites/ids` is for hearts,
   for Follow buttons).
-- **New-event emails.** Chosen when following (off unless chosen), and only
+- **New-event emails.** Off unless the member ticks them: beside Follow on
+  the event page, or in the "Following" panel once they follow on the
+  organiser's profile (where Follow itself never asks for them). Sent only
   to an account whose email Supabase Auth has confirmed
   (`email_confirmed_at`: checked when queueing and again when sending). When an event is
   published for the first time (an approval, an organiser's own publish, an
