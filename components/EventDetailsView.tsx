@@ -575,8 +575,8 @@ export default function EventDetailsView({
                 {panelBuy}
               </div>
             )}
-            {/* Who's going (the owner's event mock): the count, a few faces, and I'm going for a ticket
-                holder who can add themselves, to the panel further down. Never empty: with no count, the filler squares and "Who’s going?".
+            {/* Who's going (the owner's event mock): the count, a few faces, and I'm going for
+                anyone who can add themselves, to the panel further down. Never empty: with no count, the filler squares and "Who’s going?".
                 From lg only: below it the panel itself comes next, with the same squares and count. */}
             {!preview && <WhosGoingCard source={goingFillerSource(event)} className="max-lg:hidden" />}
           </div>

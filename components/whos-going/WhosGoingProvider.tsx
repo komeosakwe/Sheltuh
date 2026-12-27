@@ -39,6 +39,8 @@ export interface GoingData {
   count: number;
   /** Fewer than three are going (0, 1 or 2): the API withholds the number, so none is shown. */
   countHidden: boolean;
+  /** Adding yourself needs a ticket (GoingSummary.needsTicket, the server's rule). Absent: it doesn't. */
+  needsTicket?: true;
   /** Other people going, loaded so far (the viewer's own entry is kept in `viewer.self`). null = no names for this viewer. */
   attendees: GoingAttendee[] | null;
   nextCursor?: string;
@@ -68,8 +70,8 @@ const LOADING: GoingLoadState = { status: "loading" };
 
 /**
  * An external event's Who's Going: always closed, in demo and live alike.
- * Its tickets aren't sold here, so nobody can be eligible (the API reads it
- * as closed too, and set_going refuses it); no request is made for it.
+ * It has its own count-only going (ExternalGoing), so the API reads this one
+ * as closed too, and set_going refuses it; no request is made for it.
  */
 const CLOSED: GoingLoadState = {
   status: "ready",
@@ -94,6 +96,7 @@ async function loadGoing(eventId: string, getToken: GetToken | undefined, email:
       closed: summary.closed,
       count: summary.count,
       countHidden: summary.countHidden,
+      needsTicket: summary.needsTicket,
       attendees: null,
       viewer: { kind: "signed-out" },
     };
@@ -115,8 +118,9 @@ async function loadGoing(eventId: string, getToken: GetToken | undefined, email:
   // opt in yet (unverified email): show the count, not an error.
   let status: MyGoingStatus;
   if (me.status === "fulfilled") status = me.value;
-  else if (isStatus(me.reason, 403)) status = { going: false, eligible: false, hasProfile: profile.value !== null };
-  else throw me.reason;
+  else if (isStatus(me.reason, 403)) {
+    status = { going: false, eligible: false, hasProfile: profile.value !== null, needs: "verified-email" };
+  } else throw me.reason;
 
   let namesDenied = false;
   let namesRateLimited = false;
@@ -140,6 +144,7 @@ async function loadGoing(eventId: string, getToken: GetToken | undefined, email:
     closed: false,
     count: summary.value.count,
     countHidden: summary.value.countHidden,
+    needsTicket: summary.value.needsTicket,
     attendees,
     nextCursor,
     viewer: { kind: "signed-in", email, me: status, profile: profile.value, namesDenied, namesRateLimited, self },

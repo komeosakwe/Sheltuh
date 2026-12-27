@@ -2468,7 +2468,7 @@ export default function EventEditor(props: Props) {
           )}
           {fieldError("ageRestriction")}
         </div>
-        {/* "Option · Who's going": saved at once. Only for events ticketed on Sheltüh (the people going are its buyers). */}
+        {/* "Option · Who's going": saved at once. Only for events ticketed on Sheltüh (others have a count of their own). */}
         {!external && current && (
           <WhosGoingOption
             eventId={current.eventId}

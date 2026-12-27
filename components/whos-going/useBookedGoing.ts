@@ -20,9 +20,9 @@ export type BookedGoingState =
   | { status: "loading" }
   /** Nothing to offer: it can't work for this event or this account, or that couldn't be found out. */
   | { status: "hidden" }
-  /** Signed in, and Who's Going is open, but this account can't be shown. Hidden too, but for someone who just signed in for it. */
+  /** Signed in, and a ticket is needed that this account doesn't hold. Hidden too, but for someone who just signed in for it. */
   | { status: "not-eligible" }
-  | { status: "signed-out"; count: number | null }
+  | { status: "signed-out"; count: number | null; /** The account has to be the ticket's. */ needsTicket: boolean }
   | {
       status: "ready";
       going: boolean;
@@ -69,7 +69,7 @@ async function load(eventId: string, getToken: GetToken | undefined): Promise<Bo
   const countOf = (summary: GoingSummary) => (summary.countHidden ? null : summary.count);
   if (!getToken) {
     const summary = await getGoingSummary(eventId);
-    return summary.closed ? HIDDEN : { status: "signed-out", count: countOf(summary) };
+    return summary.closed ? HIDDEN : { status: "signed-out", count: countOf(summary), needsTicket: Boolean(summary.needsTicket) };
   }
   const [summary, me, profile, faces] = await Promise.all([
     getGoingSummary(eventId),
@@ -79,8 +79,8 @@ async function load(eventId: string, getToken: GetToken | undefined): Promise<Bo
     listGoingAttendees(eventId, getToken).catch(() => null),
   ]);
   if (summary.closed || profile?.suspended) return HIDDEN;
-  // The email isn't one a ticket was bought with, or isn't verified.
-  if (!me.going && !me.eligible) return { status: "not-eligible" };
+  // Another account might do when a ticket is what's missing; never for an email that isn't verified.
+  if (!me.going && !me.eligible) return me.needs === "ticket" ? { status: "not-eligible" } : HIDDEN;
   return { status: "ready", going: me.going, profile, count: countOf(summary), others: faces ? splitSelf(faces.items).others : [] };
 }
 

@@ -1,9 +1,10 @@
 "use client";
 
 import { useId, type MouseEvent } from "react";
-import { buttonClass } from "@/components/ui/Button";
+import { buttonClass, ButtonLink } from "@/components/ui/Button";
 import GoingFillerTiles from "@/components/ui/GoingTiles";
 import { GOING_EMPTY_LABEL, GOING_FILLER, GOING_YOU_LABEL, type GoingFiller, type GoingFillerSource } from "@/lib/going-display";
+import { withNext } from "@/lib/safe-next-path";
 import GoingFaces, { FACES_MAX, facesShown, facesSummary, othersGoingSummary } from "./GoingFaces";
 import { COUNT_THRESHOLD, useWhosGoing, type GoingData } from "./WhosGoingProvider";
 
@@ -14,7 +15,7 @@ function youNameOf(data: GoingData): string | undefined {
   return viewer.profile?.displayName ?? viewer.self?.displayName ?? "";
 }
 
-/** A signed-in ticket holder who could add themselves and hasn't: the row's button is "I'm going" for them. */
+/** A signed-in member the server says could add themselves, and hasn't: the row's button is "I'm going" for them. */
 function canOptIn(data: GoingData): boolean {
   const viewer = data.viewer.kind === "signed-in" ? data.viewer : null;
   return Boolean(viewer && !viewer.profile?.suspended && viewer.me.eligible && !viewer.me.going);
@@ -24,7 +25,9 @@ function canOptIn(data: GoingData): boolean {
  * The Who's going row under the facts: up to five rounded square faces (as the app draws them, owner 21 Dec
  * 2026) and "{N} going", nothing else: a plain row on the page, no panel, fill or link (owner, 24 Dec 2026). The
  * names are in the Who's Going panel further down (#whos-going). The one action is "I'm going", for a signed-in
- * ticket holder who can add themselves and hasn't (`me.eligible`, not going): it focuses the panel's opt-in control.
+ * member who can add themselves and hasn't (`me.eligible`, not going): it presses the panel's own opt-in control, so
+ * it's one tap with a profile, and the short form without. Signed out, when no ticket is needed, it goes to sign in
+ * and back to the panel.
  *
  * Only what WhosGoingProvider already holds, so nothing is invented: the count is the API's thresholded
  * one (none under three), and the faces are the names this viewer was already sent (signed-in members;
@@ -47,7 +50,7 @@ export default function WhosGoingCard({
   filler?: GoingFiller;
   className?: string;
 }) {
-  const { mode, state, getToken } = useWhosGoing();
+  const { mode, event, state, getToken } = useWhosGoing();
   const labelId = useId();
   const kindId = useId();
   if (state.status !== "ready") return null;
@@ -55,6 +58,7 @@ export default function WhosGoingCard({
   if (data.closed) return null;
   const countShown = !data.countHidden && data.count >= COUNT_THRESHOLD;
   const optIn = canOptIn(data);
+  const signInFirst = mode === "live" && data.viewer.kind === "signed-out" && !data.needsTicket;
 
   const youName = youNameOf(data);
   const you = youName !== undefined;
@@ -109,21 +113,27 @@ export default function WhosGoingCard({
         )}
       </div>
       {optIn && (
-        // Straight to the opt-in itself (Show me as going, or Add yourself) in the panel further down.
+        // The panel's own button, further down, where the list, the form or what went wrong then shows.
         // Beside the words; on the narrowest phones with a full row of faces, under them at the whole width.
-        <a href="#whos-going" onClick={focusOptIn} className={buttonClass("outline", "md", "grow")}>
+        <a href="#whos-going" onClick={pressOptIn} className={buttonClass("outline", "md", "grow")}>
           I&rsquo;m going
         </a>
+      )}
+      {signInFirst && (
+        <ButtonLink variant="outline" size="md" href={withNext("/login", `/events/${event.slug}#whos-going`)} className="grow">
+          I&rsquo;m going
+        </ButtonLink>
       )}
     </section>
   );
 }
 
-/** "I'm going": focus moves to the panel's opt-in control (data-opt-in), not just the panel; the link's own jump otherwise. */
-function focusOptIn(event: MouseEvent<HTMLAnchorElement>) {
+/** "I'm going": goes to the panel's opt-in control (data-opt-in) and presses it; the link's own jump otherwise. */
+function pressOptIn(event: MouseEvent<HTMLAnchorElement>) {
   const control = document.querySelector<HTMLElement>("#whos-going [data-opt-in]");
   if (!control) return;
   event.preventDefault();
   control.focus();
   control.scrollIntoView?.({ block: "center" });
+  control.click();
 }

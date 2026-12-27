@@ -179,7 +179,7 @@ describe("TicketSelector (live, signed in)", () => {
     const email = screen.getByLabelText("Email for your tickets");
     expect(email).toHaveValue("mia@example.com");
     expect(email).toHaveAccessibleDescription(
-      "Tickets are sent here. Use your account email to join Who’s Going. Your name and email are shared with the organiser of this event.",
+      "Tickets are sent here. Use your account email to see them in My tickets. Your name and email are shared with the organiser of this event.",
     );
     typeName();
     fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));

@@ -122,8 +122,8 @@ export default function TicketSelector({
   const [feeOpen, setFeeOpen] = useState(false);
   const idPrefix = useId();
   // Every checkout's ticket email (paid and free). Signed in: the account's email is the default, since a ticket
-  // booked with it is also what lets them add themselves to Who's Going. Whatever they type replaces it. (Read
-  // optionally: this also renders without auth.)
+  // booked with it is in their My tickets. Whatever they type replaces it. (Read optionally: this also renders
+  // without auth.)
   const auth = useOptionalAuth();
   const accountEmail = auth?.status === "signed-in" ? auth.email : undefined;
   const [typedEmail, setTypedEmail] = useState<string | null>(null);

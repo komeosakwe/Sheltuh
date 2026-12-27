@@ -20,6 +20,8 @@ export interface GoingWorld {
   profile: string | null;
   going: boolean;
   eligible: boolean;
+  /** Adding yourself needs a ticket (GOING_NEEDS_TICKET=1): an account that isn't eligible hasn't got one. */
+  needsTicket: boolean;
   closed: boolean;
   /** Others going: over two, the count shows. */
   others: string[];
@@ -60,7 +62,7 @@ export async function mockBookedGoing(
     ...start
   }: Partial<Omit<GoingWorld, "changes">> & { signedIn?: boolean; /** This tab checked the order out, so its page opens on "You’re in." */ justBought?: boolean } = {},
 ): Promise<GoingWorld> {
-  const world: GoingWorld = { profile: "Alex D", going: false, eligible: true, closed: false, others: ["Kai A", "Ana B", "Jo C"], failLookup: null, failChange: null, changes: [], ...start };
+  const world: GoingWorld = { profile: "Alex D", going: false, eligible: true, needsTicket: false, closed: false, others: ["Kai A", "Ana B", "Jo C"], failLookup: null, failChange: null, changes: [], ...start };
   const sample = sampleEvents.find((e) => e.slug === "neon-static");
   if (!sample) throw new Error("no sample neon-static");
   const startsAt = new Date(Date.now() + 7 * 24 * HOUR).toISOString();
@@ -103,11 +105,11 @@ export async function mockBookedGoing(
     tickets: [{ ticketCode: TICKET_CODE, ticketTypeName: "General admission", checkedInAt: null }],
   };
   const profile = () => ({ displayName: world.profile, suspended: false, createdAt: startsAt, updatedAt: startsAt });
-  const me = () => ({ going: world.going, eligible: world.eligible, hasProfile: world.profile !== null });
+  const me = () => ({ going: world.going, eligible: world.eligible, hasProfile: world.profile !== null, ...(world.needsTicket && !world.eligible ? { needs: "ticket" } : {}) });
 
   const summary = () => {
     const count = world.closed ? 0 : world.others.length + (world.going ? 1 : 0);
-    return { closed: world.closed, countHidden: !world.closed && count < 3, count: count < 3 ? 0 : count };
+    return { closed: world.closed, countHidden: !world.closed && count < 3, count: count < 3 ? 0 : count, ...(world.needsTicket ? { needsTicket: true } : {}) };
   };
 
   await page.route(/arcgisonline/, (route) => route.abort());

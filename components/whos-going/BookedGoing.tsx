@@ -19,7 +19,7 @@ export const RETURN_TO = "/checkout/success?going=1";
 
 interface BookedGoingProps {
   going: Going;
-  /** The email the tickets went to: the account that counts. */
+  /** The email the tickets went to: the account that counts, while a ticket is needed. */
   sentTo: string | undefined;
   /** The order's name, to start a first display name from. */
   buyerName: string | undefined;
@@ -129,7 +129,13 @@ function Offer({ going, sentTo, buyerName, onSignIn, asked, landing = false, onL
       {view === "signed-out" && (
         <>
           <p className="body-s text-muted">
-            Signed-in members can see who’s going. Use an account with <span className="wrap-anywhere">{sentTo ?? "the email your ticket went to"}</span>.
+            Signed-in members can see who’s going.
+            {state.status === "signed-out" && state.needsTicket && (
+              <>
+                {" "}
+                Use an account with <span className="wrap-anywhere">{sentTo ?? "the email your ticket went to"}</span>.
+              </>
+            )}
           </p>
           <ButtonLink variant="solid" size="md" href={withNext("/login", RETURN_TO)} onClick={onSignIn} className="w-full px-2">
             Sign in to show you’re going

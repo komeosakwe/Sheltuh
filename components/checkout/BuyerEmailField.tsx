@@ -10,7 +10,7 @@ import { dismissKeyboardOnEnter } from "@/lib/use-soft-keyboard";
 export const BUYER_EMAIL_GUEST_HINT = "Tickets are sent here.";
 
 /** The field's hint when signed in (the account's address filled in): where the tickets go, and why that address matters. */
-export const BUYER_EMAIL_HINT = "Tickets are sent here. Use your account email to join Who’s Going.";
+export const BUYER_EMAIL_HINT = "Tickets are sent here. Use your account email to see them in My tickets.";
 
 /** How long typing has to pause before the "Did you mean …?" is worked out. */
 export const EMAIL_HINT_DELAY_MS = 500;

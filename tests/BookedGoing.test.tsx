@@ -287,7 +287,9 @@ describe("signed out", () => {
   it("signs in and back; nothing of the member's is asked for", async () => {
     await openPage({ auth: signedOut() });
     const box = await offer();
-    expect(box).toHaveTextContent("Signed-in members can see who’s going. Use an account with a***@example.com.");
+    expect(box).toHaveTextContent("Signed-in members can see who’s going.");
+    // Any account will do: no ticket is needed.
+    expect(box).not.toHaveTextContent("Use an account with");
     const link = within(box).getByRole("link", { name: "Sign in to show you’re going" });
     expect(link).toHaveAttribute("href", "/login?next=%2Fcheckout%2Fsuccess%3Fgoing%3D1");
     fireEvent.click(link);
@@ -353,9 +355,18 @@ describe("back from signing in, in a tab that didn't keep the order (the link op
   });
 });
 
-describe("signed in for this with another account", () => {
+it("signed out while a ticket is needed: says which account", async () => {
+  api.getGoingSummary.mockResolvedValue({ count: 0, closed: false, countHidden: true, needsTicket: true });
+  await openPage({ auth: signedOut() });
+  expect(await offer()).toHaveTextContent("Signed-in members can see who’s going. Use an account with a***@example.com.");
+});
+
+describe("signed in for this with another account, while a ticket is needed", () => {
   const WRONG = { name: "You’re signed in with another email" };
-  beforeEach(() => api.getMyGoingStatus.mockResolvedValue(me({ eligible: false })));
+  beforeEach(() => {
+    api.getGoingSummary.mockResolvedValue({ count: 0, closed: false, countHidden: true, needsTicket: true });
+    api.getMyGoingStatus.mockResolvedValue(me({ eligible: false, needs: "ticket" }));
+  });
 
   it("says which email it needs, in focus, and switches account back to here", async () => {
     const auth = await backFromSignIn("sam@work.example");
@@ -383,7 +394,7 @@ describe("signed in for this with another account", () => {
     expect(await screen.findByRole("region", WRONG, SLOW)).toHaveAccessibleDescription("Who’s going needs the account with the email your ticket was sent to.");
   });
 
-  it("another account with a ticket of its own is offered it as usual", async () => {
+  it("another account that's eligible (a ticket of its own, or none needed) is offered it as usual", async () => {
     api.getMyGoingStatus.mockResolvedValue(me());
     await backFromSignIn("sam@work.example");
     await waitFor(() => expect(screen.getByRole("region", OFFER)).toHaveFocus(), SLOW);
@@ -391,6 +402,7 @@ describe("signed in for this with another account", () => {
 
   it.each<[string, () => void, string]>([
     ["the buying account itself, not eligible for another reason", () => {}, "alex@example.com"],
+    ["an email that isn't verified", () => api.getMyGoingStatus.mockResolvedValue(me({ eligible: false, needs: "verified-email" })), "sam@work.example"],
     ["a suspended member", () => profiles.getMyProfile.mockResolvedValue(profile("Sam", { suspended: true })), "sam@work.example"],
     ["Who's Going closed", () => api.getGoingSummary.mockResolvedValue({ count: 0, closed: true, countHidden: false }), "sam@work.example"],
     ["a failed lookup", () => api.getMyGoingStatus.mockRejectedValue(new ApiError(500, "boom")), "sam@work.example"],
@@ -646,7 +658,8 @@ describe("nothing offered, and the ticket and share as ever", () => {
   const cases: [string, () => void][] = [
     ["an external event", () => getPublicEventBySlug.mockResolvedValue({ ...EVENT, ticketingMode: "external" })],
     ["Who's Going off or closed", () => api.getGoingSummary.mockResolvedValue({ count: 0, closed: true, countHidden: false })],
-    ["another email, or one not verified (not eligible)", () => api.getMyGoingStatus.mockResolvedValue(me({ eligible: false }))],
+    ["another email, while a ticket is needed", () => api.getMyGoingStatus.mockResolvedValue(me({ eligible: false, needs: "ticket" }))],
+    ["an email that isn't verified", () => api.getMyGoingStatus.mockResolvedValue(me({ eligible: false, needs: "verified-email" }))],
     ["a suspended member, even one who had added themselves", () => {
       api.getMyGoingStatus.mockResolvedValue(me({ going: true, eligible: false }));
       profiles.getMyProfile.mockResolvedValue(profile("Mia", { suspended: true }));
