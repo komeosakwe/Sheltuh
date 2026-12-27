@@ -1920,6 +1920,12 @@ textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {
   outline-offset: 3px;
 }
 
+/* After a tap or click (components/a11y/PointerFocus.tsx) nothing but a field draws it: Safari would ring
+   whatever an opening menu or dialog focuses. The next key press brings it back. */
+[data-pointer-input] :focus-visible:not(input, textarea, select, [contenteditable]) {
+  outline: none;
+}
+
 /* Dropdown lists (owner request, Nov 2026: "lists across the website should be rounded like the
    image"): an open select's list is a rounded card on a soft shadow (the --shadow-soft exception),
    8px inside, 40px rows in sentence-case Instrument Sans, cream under the pointer or the keyboard,
