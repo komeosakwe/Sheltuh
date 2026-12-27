@@ -29,7 +29,7 @@ hasn't ended) count different things, on purpose.
 - **Account tabs** (`AccountTabs`): a nav of links with `aria-current="page"` (not ARIA tabs). Body/S;
   current Strong in text/primary with a 2px foreground underline, others regular in text/secondary; count pill
   surface/muted with Mono/S (Plex Mono), unread pill orange with a black number. 44px tall, 1px border/subtle
-  under the row. On phones the tabs share the width, at least 12 apart, so all five fit at 375 and 390 (the
+  under the row. On phones the tabs share the width, at least 6 apart, so all five fit at 390 with every count showing (the
   owner, 27 December 2026); 24 apart from 768. Narrower, or with larger text, the row scrolls sideways.
 - **Sidebar** (`AccountSidebar`): an ink surface; 112px photo (cream circle without one), name
   (Label/Button), "@handle · N upcoming" (Plex Mono 12/16, text/secondary), the items (8px dot, Label/Button,

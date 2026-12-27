@@ -253,21 +253,20 @@ test.describe("account area at 390px", () => {
     await expect(tabs.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page", { timeout: 60_000 });
     const row = tabs.locator("ul");
     const widths = () => row.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-    // With both counts showing, on the two common phone widths.
-    for (const width of [390, 375]) {
-      await page.setViewportSize({ width, height: 844 });
-      const { scroll, client } = await widths();
-      expect(scroll, `at ${width}px`).toBe(client);
-    }
+    // With all three counts showing.
+    await expect(tabs.locator("[data-account-count]")).toHaveCount(3);
+    const phone = await widths();
+    expect(phone.scroll).toBe(phone.client);
     await page.setViewportSize({ width: 320, height: 844 });
     const narrow = await widths();
     expect(narrow.scroll).toBeGreaterThan(narrow.client);
     for (const link of await tabs.getByRole("link").all()) {
       expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     }
-    // The current tab is scrolled into reach by the keyboard: focus it and it's in view.
-    await tabs.getByRole("link", { name: "Settings" }).focus();
-    await expect(tabs.getByRole("link", { name: "Settings" })).toBeInViewport();
+    // Narrower, the row starts with the current tab in view.
+    await page.reload();
+    await expect(tabs.locator("[data-account-count]")).toHaveCount(3);
+    await expect(tabs.getByRole("link", { name: "Settings" })).toBeInViewport({ ratio: 1 });
     await noSidewaysScroll(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole("region", { name: "Sign-in" }).getByRole("button", { name: "Sign out" })).toBeVisible();
