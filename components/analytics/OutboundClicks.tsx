@@ -2,6 +2,8 @@ import { Panel } from "@/components/ui/Section";
 import { formatChange, formatCount, formatDay } from "@/lib/analytics-format";
 import type { DateRange, OutboundClickStats } from "@/lib/api/types";
 import DataTable from "./DataTable";
+import MetricGrid, { widestValue } from "./MetricGrid";
+import ReportSection from "./ReportSection";
 import StatGrid from "./StatGrid";
 import TimeSeriesChart from "./TimeSeriesChart";
 
@@ -24,7 +26,8 @@ export function clicksReliabilityNote(stats: OutboundClickStats): string | null 
  * previous period dashed, when comparing), and the numbers as a table. Days
  * where the click cap was reached are named, since their count is a lower
  * bound. Shown only when the report has `outboundClicks` (an external event,
- * or an organiser with one).
+ * or an organiser with one). `compact`: as the overview draws its sections and
+ * numbers, which explains the count in its own "How we count".
  */
 export default function OutboundClicks({
   clicks,
@@ -32,6 +35,7 @@ export default function OutboundClicks({
   days,
   previousLabel,
   intro,
+  compact = false,
 }: {
   clicks: OutboundClickStats & { previous?: OutboundClickStats };
   range: DateRange;
@@ -40,32 +44,40 @@ export default function OutboundClicks({
   /** "Previous 30 days", when comparing. */
   previousLabel?: string;
   intro: string;
+  compact?: boolean;
 }) {
   const previous = clicks.previous;
   const note = clicksReliabilityNote(clicks);
   const previousNote = previous ? clicksReliabilityNote(previous) : null;
 
-  return (
-    <Panel title="Ticket link clicks" titleId="ticket-link-clicks">
-      <p className="mb-6 max-w-2xl text-sm text-muted">{intro}</p>
-      <div className="flex flex-col gap-8">
-        <StatGrid
-          stats={[
-            {
-              label: "Ticket link clicks",
-              value: formatCount(clicks.total),
-              change: formatChange(clicks.total, previous?.total, days),
-            },
-          ]}
-          footnote={
-            note || previousNote ? (
-              <>
-                {note && <p>{note}</p>}
-                {previousNote && <p>In the previous period: {previousNote}</p>}
-              </>
-            ) : undefined
-          }
-        />
+  const stats = [
+    {
+      label: "Ticket link clicks",
+      value: formatCount(clicks.total),
+      change: formatChange(clicks.total, previous?.total, days),
+    },
+  ];
+  const footnote =
+    note || previousNote ? (
+      <>
+        {note && <p>{note}</p>}
+        {previousNote && <p>In the previous period: {previousNote}</p>}
+      </>
+    ) : undefined;
+  const heading = { title: "Ticket link clicks", titleId: "ticket-link-clicks" };
+
+  const content = (
+    <>
+      <p className={`max-w-2xl text-sm text-muted ${compact ? "mb-2" : "mb-6"}`}>{intro}</p>
+      <div className={`flex flex-col ${compact ? "gap-4" : "gap-8"}`}>
+        {compact ? (
+          <div>
+            <MetricGrid stats={stats} digits={widestValue(stats)} />
+            {footnote && <div className="text-xs text-muted">{footnote}</div>}
+          </div>
+        ) : (
+          <StatGrid stats={stats} footnote={footnote} />
+        )}
         <TimeSeriesChart
           title="Ticket link clicks"
           unit="clicks"
@@ -78,7 +90,7 @@ export default function OutboundClicks({
           footnote={note ?? undefined}
         />
       </div>
-      <details className="mt-8">
+      <details className={compact ? "mt-2" : "mt-8"}>
         <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm underline underline-offset-4">
           Show the clicks as a table
         </summary>
@@ -110,8 +122,9 @@ export default function OutboundClicks({
           />
         </div>
       </details>
-    </Panel>
+    </>
   );
+  return compact ? <ReportSection {...heading}>{content}</ReportSection> : <Panel {...heading}>{content}</Panel>;
 }
 
 /** A day's count, flagged in words when the cap was reached that day. */

@@ -150,7 +150,7 @@ for (const width of [390, 1440]) {
       await expect(toggle).not.toBeChecked({ timeout: 30_000 });
     });
 
-    test("Analytics: a black H1, the top bar, and ••• with the range, compare and export", async ({ page }) => {
+    test("Analytics: a black H1, the toolbar, ••• with the range, compare and export, and By event's rows", async ({ page }) => {
       await signedInOrganiser(page);
       await page.goto("/dashboard/analytics");
       const h1 = page.getByRole("heading", { level: 1, name: "Analytics" });
@@ -178,11 +178,31 @@ for (const width of [390, 1440]) {
       await expect(page.getByRole("combobox", { name: "Date range" })).toBeHidden();
       await expect(more).toBeFocused();
 
+      const byEvent = page.getByRole("region", { name: "By event" });
+      if (width === 390) {
+        // Rows that open, by touch or keyboard, on to the event's own report.
+        const row = byEvent.getByRole("button", { name: /^Neon Static: warehouse night/ });
+        await expect(row).toHaveAccessibleName(/^Neon Static: warehouse night Published .* Views 200 Tickets 3$/);
+        await expect(byEvent.getByRole("table")).toBeHidden();
+        await row.focus();
+        await page.keyboard.press("Enter");
+        await expect(row).toHaveAttribute("aria-expanded", "true");
+        await expect(byEvent.locator("dl > div:visible")).toHaveCount(6);
+        await expect(byEvent.getByRole("link", { name: "Event analytics for Neon Static: warehouse night" })).toHaveAttribute(
+          "href",
+          "/dashboard/events/e1/analytics",
+        );
+        // The search is behind the toolbar's magnifier.
+        await page.getByRole("button", { name: "Search your events" }).click();
+        await expect(page.getByRole("searchbox", { name: "Search your events" })).toBeFocused();
+      } else {
+        await expect(byEvent.getByRole("button")).toHaveCount(0);
+      }
+      const event = (name: string) => byEvent.getByRole(width === 390 ? "button" : "link", { name: new RegExp(`^${name}`) });
+      await expect(event("Neon Static: warehouse night")).toBeVisible();
       await page.getByRole("searchbox", { name: "Search your events" }).fill("bloom");
-      // A table from 640px, a list on phones: either way, inside By event.
-      const table = page.getByRole("region", { name: "By event" });
-      await expect(table.getByRole("link", { name: "Late Bloom Markets" })).toBeVisible();
-      await expect(table.getByRole("link", { name: "Neon Static: warehouse night" })).toHaveCount(0);
+      await expect(event("Late Bloom Markets")).toBeVisible();
+      await expect(event("Neon Static: warehouse night")).toHaveCount(0);
       await noSidewaysScroll(page);
     });
   });

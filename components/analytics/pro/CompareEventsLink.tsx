@@ -17,13 +17,13 @@ export default function CompareEventsLink({ comparable }: Props) {
   const { plan } = useHostPlan();
   if (plan?.plan !== "pro" || comparable < COMPARE_EVENTS.min) return null;
   return (
-    <Link href={COMPARE_HREF} className={`${backLinkClass} -mt-2 mb-4`}>
+    <Link href={COMPARE_HREF} className={backLinkClass}>
       Compare events side by side
     </Link>
   );
 }
 
-/** One line about it under the table, for a host who could buy Pro. */
+/** One line about it under the events, for a host who could buy Pro. */
 export function CompareEventsNote({ comparable }: Props) {
   const { plan } = useHostPlan();
   if (!plan?.billing.available || plan.plan === "pro" || comparable < COMPARE_EVENTS.min) return null;

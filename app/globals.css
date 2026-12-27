@@ -1014,6 +1014,29 @@ h4 {
   font-size: 1.5rem;
   line-height: 2rem;
 }
+/* The analytics overview's metrics (components/analytics/MetricGrid.tsx): six columns, three, two or one, the most in
+   which the page's widest value fits whole with its padding, so A$0.00 gets three on a phone, A$12,345.60 two, and
+   larger text fewer. `--metric-digits` is that value's length in tabular digits, 0.6em each in Instrument Sans ("A$" is
+   a little over two). Each clamp() is its first value while that many columns fit and jumps to its last once they
+   don't. Pulled 13px left, so the first column's 12px padding and 1px line fall outside the box round it (overflow:
+   clip); 1px up for the first row's line. */
+@utility metric-grid {
+  --metric-cell: max(6.25rem, var(--metric-digits, 1) * 0.6em + 0.2em + 1rem + 1px);
+  display: grid;
+  margin-top: -1px;
+  margin-left: calc(-0.75rem - 1px);
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(
+      max(
+        clamp(16.6%, (var(--metric-cell) * 6 - 100%) * 9999, 33.3%),
+        clamp(0%, (var(--metric-cell) * 3 - 100%) * 9999, 49.9%),
+        clamp(0%, (var(--metric-cell) * 2 - 100%) * 9999, 100%)
+      ),
+      1fr
+    )
+  );
+}
 @utility figure-dash {
   font-family: var(--face-sans);
   font-weight: 600;
