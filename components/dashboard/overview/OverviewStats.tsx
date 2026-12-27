@@ -20,10 +20,10 @@ function StatCard({ value, label }: { value: string; label: ReactNode }) {
 }
 
 /** The three cards' places, equal in width and height whatever they hold (the loading page draws them grey). */
-export const STAT_GRID = "grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(min(100%,4.75rem),1fr))] gap-2 md:grid-cols-3 md:gap-3";
+export const STAT_GRID = "grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(min(100%,5.5rem),1fr))] gap-2 md:grid-cols-3 md:gap-3";
 
 /**
- * The three cards in a row. Each is at least 4.75rem wide, so with larger text they drop to fewer a row rather than
+ * The three cards in a row. Each is at least 5.5rem wide, so with larger text they drop to fewer a row rather than
  * spill out of their cards; the numbers are sized by the longest, so the three stay alike.
  */
 function StatCards({ tickets, views, followers }: { tickets: string; views: string; followers: string }) {

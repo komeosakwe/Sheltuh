@@ -10,7 +10,7 @@ import { formatCount } from "@/lib/analytics-format";
  * no scrollbar, to the screen's edges on a phone, and ScrollHint's fade at an edge says there's more. The chosen one is
  * brought into view, sideways only, when it changes and once the counts have widened the row. Each button is 44px tall
  * round a 32px chip ("Dash / Chip"), which draws its focus ring; in Dark the chosen chip is white, as black would be
- * lost on the page.
+ * lost on the page. Its sides are 8px (12 from 768px), not the chip's 16, so all five fit a 390px screen.
  */
 export default function EventFilterRow<Filter extends string>({
   filters,
@@ -56,7 +56,7 @@ export default function EventFilterRow<Filter extends string>({
             <span
               className={dashChipClass(
                 item.filter === chosen,
-                "px-3 dark:group-aria-pressed/filter:border-foreground dark:group-aria-pressed/filter:bg-foreground dark:group-aria-pressed/filter:text-background group-focus-visible/filter:outline-2 group-focus-visible/filter:outline-offset-2 group-focus-visible/filter:outline-foreground",
+                "px-2! md:px-3! dark:group-aria-pressed/filter:border-foreground dark:group-aria-pressed/filter:bg-foreground dark:group-aria-pressed/filter:text-background group-focus-visible/filter:outline-2 group-focus-visible/filter:outline-offset-2 group-focus-visible/filter:outline-foreground",
               )}
             >
               <span>

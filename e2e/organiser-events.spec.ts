@@ -220,8 +220,31 @@ test("a chip shows its events and keeps the filter in the address; the Overview'
   await expect(main.locator("[data-org-event-card]")).toHaveCount(6);
 });
 
-test("390: the filter row scrolls sideways, fades where there's more, and brings the chosen filter into view", async ({ page }) => {
+test("390: all five filters fit in the one row", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await signedInOrganiser(page);
+  await page.goto("/dashboard/events");
+  const row = page.getByRole("group", { name: "Filter events" });
+  await expect(row.getByRole("button", { name: "Past 1" })).toBeVisible({ timeout: 30_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const boxes = await row.getByRole("button").evaluateAll((all) =>
+    all.map((el) => {
+      const box = el.getBoundingClientRect();
+      return { top: box.top, left: box.left, right: box.right, width: box.width, height: box.height };
+    }),
+  );
+  expect(boxes).toHaveLength(5);
+  for (const box of boxes) {
+    expect(box.top).toBe(boxes[0].top);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(boxes[0].left).toBeCloseTo(16, 0);
+  expect(boxes[4].right).toBeLessThanOrEqual(375);
+});
+
+test("320: the filter row scrolls sideways, fades where there's more, and brings the chosen filter into view", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
   await signedInOrganiser(page);
   await page.goto("/dashboard/events?filter=past");
   const main = page.locator("[data-organiser-main]");

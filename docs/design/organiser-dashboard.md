@@ -38,7 +38,7 @@ the open or closed side panel counts).
 - Head: "Your events" (28px, 32 from 768px), its line, and + Create event under them (at the right from 640px).
 - Filters (`events/EventFilterRow.tsx`): one row at every width. It scrolls sideways where it doesn't fit, without a
   scrollbar, fading at an edge that has more; the chosen filter is brought into view. Each is a 44px target round a 32px
-  chip. In Dark the chosen one is white.
+  chip with 8px sides (12 from 768px), so five short counts fit at 390. In Dark the chosen one is white.
 
 ## Overview
 
