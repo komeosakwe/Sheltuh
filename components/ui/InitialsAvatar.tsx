@@ -16,9 +16,9 @@ const SIZES = {
   card: "size-12 text-base leading-6",
   /** The avatar menu's identity row (navigation-search.md §4.1): 40px. */
   nav: "size-10 text-sm leading-5",
-  lg: "size-24 text-2xl leading-8 sm:size-32 sm:text-4xl sm:leading-10",
   /** An organiser's initials on their profile, in the picture's box (OrganiserLogo `profile`). */
   profile: "size-20 text-2xl leading-8 md:size-32 md:text-4xl md:leading-10 xl:size-40",
+  lg: "size-24 text-2xl leading-8 sm:size-32 sm:text-4xl sm:leading-10",
   field: "size-18 text-xl leading-7",
   /** Settings' profile photo (56px, Latte's 1120 Settings frames). */
   setting: "size-14 text-lg leading-6",
