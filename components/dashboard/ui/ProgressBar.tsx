@@ -1,7 +1,7 @@
 /**
  * "Dash / Progress bar" (Latte's dashboard Components 465:7337): 8px tall, a brand/cream track and an orange fill,
  * both with 4px ends. The track is cream in every theme (`bg-brand-cream`, as FINAL 816:38020's desktop cards draw it)
- * unless `track` says otherwise (the phone's event rows in Dark, 816:38386, draw it in the theme's card-hover). Sales against capacity
+ * unless `track` says otherwise (the event cards draw it in the theme's card-hover: cream in Light, grey in Dark). Sales against capacity
  * on the event and progress cards, check-ins on the Door card.
  *
  * The cream track is barely there on white (1.05:1) and the orange fill is 3.4:1, so the bar is
@@ -17,11 +17,14 @@ export default function ProgressBar({
   max,
   label,
   valueText,
+  size = "md",
   className = "",
   track = "bg-brand-cream",
 }: {
   value: number;
   max: number;
+  /** `thin`: 6px (the event cards) rather than 8. */
+  size?: "md" | "thin";
   className?: string;
   track?: string;
 } & Labelled) {
@@ -39,7 +42,7 @@ export default function ProgressBar({
       }
     : { "aria-hidden": true };
   return (
-    <div {...a11y} data-progress-bar="" className={`h-2 w-full overflow-clip rounded-full ${track} ${className}`.trim()}>
+    <div {...a11y} data-progress-bar="" className={`${size === "thin" ? "h-1.5" : "h-2"} w-full overflow-clip rounded-full ${track} ${className}`.trim()}>
       <div data-progress-fill="" className="h-full rounded-full bg-signal" style={{ width: `${percent}%` }} />
     </div>
   );

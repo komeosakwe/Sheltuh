@@ -1035,6 +1035,17 @@ h4 {
     font-size: 2.5rem;
   }
 }
+/* The Overview's greeting: a step under dash-h2, as it holds the organiser's whole name. */
+@utility dash-greeting {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.0075em;
+  font-size: 1.5rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 1.75rem;
+  }
+}
 @utility dash-h2 {
   font-family: var(--face-sans);
   font-weight: 700;
@@ -1062,12 +1073,40 @@ h4 {
   font-size: 1.25rem;
   line-height: 1.2;
 }
+/* The Overview's three figures (OverviewStats): Bold 20 (24 from 768px), or smaller, all three alike, where the longest
+   (`--figure-digits` characters, at most 0.62em each) wouldn't fit its card. The card is the size container. */
+@utility dash-figure {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.0075em;
+  font-size: min(1.25rem, calc(100cqi / (var(--figure-digits, 1) * 0.62)));
+  line-height: 1.5rem;
+  white-space: nowrap;
+  @media (width >= 48rem) {
+    font-size: min(1.5rem, calc(100cqi / (var(--figure-digits, 1) * 0.62)));
+  }
+}
 @utility dash-body-m {
   font-family: var(--face-sans);
   font-weight: 400;
   letter-spacing: -0.0075em;
   font-size: 1rem;
   line-height: 1.3;
+}
+/* The organiser's places on a phone (OrganiserTabs): Regular 14 at the brand's tightest body tracking (-4%), so all six
+   fit a 375px screen; the current one Bold, tracked in a little more and given back what's left of its extra width as a
+   negative margin, so the row stays put (within a pixel) as the place changes. */
+@utility dash-tab {
+  font-family: var(--face-sans);
+  font-weight: 400;
+  letter-spacing: -0.04em;
+  font-size: 0.875rem;
+  line-height: 1.3;
+  &[aria-current] {
+    font-weight: 700;
+    letter-spacing: -0.05em;
+    margin-inline: -0.04em;
+  }
 }
 @utility dash-body-s {
   font-family: var(--face-sans);

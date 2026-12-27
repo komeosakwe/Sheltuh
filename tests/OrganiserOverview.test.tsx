@@ -220,6 +220,10 @@ describe("Overview — the drawn page, from the API's numbers", () => {
     expect(within(week).getByText("Event page views")).toBeInTheDocument();
     expect(within(week).getByText("New followers")).toBeInTheDocument();
     expect(within(week).queryByText(/weren’t counted/)).toBeNull();
+    // Three equal cards: rows of one height, and the numbers sized by the longest ("+412").
+    const grid = week.querySelector<HTMLElement>("[data-stat-card]")?.parentElement;
+    expect(grid).toHaveClass("auto-rows-fr");
+    expect(grid?.style.getPropertyValue("--figure-digits")).toBe("4");
   });
 
   it("says when some page views weren't counted, rather than passing a low number off as the whole", async () => {
@@ -249,12 +253,23 @@ describe("Overview — the drawn page, from the API's numbers", () => {
     expect(here.className).toContain("has-[[data-card-link]:focus-visible]:outline-2");
     const manage = within(here).getByRole("link", { name: "Manage Here & Now" });
     expect(manage).toHaveAttribute("href", "/dashboard/evt-here");
-    expect(manage).toHaveTextContent("Manage→");
-    // Free, no venue name (the suburb instead), no photo (the cream block).
+    // The link is laid over the whole card (so scrolling to it brings the card, not its foot, clear of the header);
+    // the foot draws its words.
+    expect(manage).toHaveClass("absolute", "inset-0");
+    const words = within(here).getByText("Manage →");
+    expect(words).toHaveAttribute("aria-hidden", "true");
+    // Compact: the photo beside the words, the title Bold, the date and place Regular Instrument Sans.
+    expect(here.firstElementChild).toHaveClass("size-[72px]", "rounded-control");
+    expect(within(here).getByRole("heading", { level: 3 })).toHaveClass("font-bold", "line-clamp-2");
+    expect(here.querySelector("[data-card-meta]")).toHaveClass("dash-body-s");
+    expect(here.querySelector('[class*="mono"]')).toBeNull();
+    // Free, no venue name (the suburb instead), no photo (the event's generated art).
     expect(open).toHaveTextContent("Sun 22 Nov · Coburg");
     expect(open).toHaveTextContent("12 / 40 sold · Free");
     expect(open.querySelector("img")).toBeNull();
-    expect(open.querySelector("[data-card-image]")).toHaveAttribute("data-card-image", "none");
+    expect(open.firstElementChild).toHaveClass("size-[72px]", "rounded-control");
+    expect(open.firstElementChild?.querySelector("svg")).toBeInTheDocument();
+    expect(open.firstElementChild).toHaveAttribute("aria-hidden", "true");
   });
 
   it("the drafts bar: how many, and Continue → to the Events tab's drafts; none without drafts", async () => {
@@ -327,8 +342,8 @@ describe("Overview — a new organiser, loading and errors", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Welcome to Sheltüh, Print Club" })).toBeInTheDocument();
     // The Events tab's counts settle it: asked for once, one item.
     expect(getOrganiserEventsSummary).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ limit: 1 }));
-    // Mono/M, as the frame sets it.
-    expect(screen.getByText("Tue 17 Nov · Let’s get your first event live")).toHaveClass("dash-mono-m");
+    // As the date under "Welcome back": Regular Instrument Sans.
+    expect(screen.getByText("Tue 17 Nov · Let’s get your first event live")).toHaveClass("dash-body-s");
     const steps = screen.getByRole("region", { name: "Get set up" });
     const rows = within(steps).getAllByRole("listitem");
     expect(rows.map((row) => [row.getAttribute("data-get-started-step"), row.hasAttribute("data-done")])).toEqual([
@@ -347,7 +362,8 @@ describe("Overview — a new organiser, loading and errors", () => {
     expect(document.querySelector("[data-drafts-bar]")).toBeNull();
     const empty = document.querySelector<HTMLElement>('[data-dash-empty="upcoming"]');
     expect(empty).toHaveTextContent("No events yet");
-    expect(empty).toHaveClass("bg-surface");
+    expect(empty).toHaveTextContent("Live events and their sales will appear here.");
+    expect(empty).toHaveClass("bg-surface", "py-5");
   });
 
   it("a profile without a logo, bio or link: its step is to do, with Edit profile", async () => {
@@ -372,7 +388,11 @@ describe("Overview — a new organiser, loading and errors", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Welcome back, Here & Now!" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Get set up" })).toBeNull();
     expect(screen.getByText("No upcoming events")).toBeInTheDocument();
+    expect(screen.getByText("Live events and their sales will appear here.")).toBeInTheDocument();
+    // Compact, and Create event stays orange.
+    expect(document.querySelector('[data-dash-empty="upcoming"]')).toHaveClass("py-5");
     expect(screen.getByRole("link", { name: "Create event" })).toHaveAttribute("href", "/dashboard/new");
+    expect(screen.getByRole("link", { name: "Create event" })).toHaveClass("btn-signal");
   });
 
   it("the Events tab's counts failing is shown as the page's error, with the reason the server gave", async () => {
@@ -386,13 +406,14 @@ describe("Overview — a new organiser, loading and errors", () => {
     expect(alert).not.toHaveTextContent("Check your connection");
   });
 
-  it("loading (Latte's FINAL 807:11719): grey skeleton blocks and \"Loading your dashboard…\", no spinner; the page's h1 is there for focus", () => {
+  it("loading: grey skeleton blocks and \"Loading your dashboard…\", no spinner; the page's h1 is there for focus", () => {
     getOrganiserOverview.mockReturnValue(new Promise(() => {}));
     renderOverview();
     expect(screen.getByRole("heading", { level: 1, name: "Overview" })).toHaveClass("sr-only");
     expect(screen.getByRole("status")).toHaveTextContent("Loading your dashboard…");
     expect(screen.queryByRole("progressbar")).toBeNull();
-    expect(document.querySelector("[data-overview-loading] [aria-hidden='true']")?.querySelectorAll(".bg-surface").length).toBeGreaterThan(5);
+    // The greeting and its date, the three stats, "Upcoming events" and its two cards: where each will be.
+    expect(document.querySelectorAll("[data-overview-loading] [aria-hidden='true'] .bg-surface")).toHaveLength(8);
     expect(screen.queryByRole("region", { name: "This week" })).toBeNull();
   });
 
@@ -521,8 +542,8 @@ describe("Overview — in the frame", () => {
     renderOverview(fakeAuthValue(), true);
     await loaded();
     const page = document.querySelector("[data-overview]");
-    // 24px apart on a phone (FINAL 807:11772), 32 from 768px (807:11407).
-    expect(page).toHaveClass("flex", "flex-col", "gap-6", "md:gap-8");
+    // 20px apart on a phone, 24 from 768px (docs/design/organiser-dashboard.md).
+    expect(page).toHaveClass("flex", "flex-col", "gap-5", "md:gap-6");
     expect(page?.className).not.toMatch(/-mx-|-mb-|-mt-|flex-row/);
     expect(screen.queryByRole("region", { name: "Performance" })).toBeNull();
   });

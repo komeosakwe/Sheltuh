@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The organiser dashboard's Events tab (/dashboard/events; Latte's frames 433:7341, 492:14821,
- * 492:15144; organiser-dashboard plan OD-5) in a real browser at 1440, 1024, 768, 390 and 320: the
- * chips and their counts, the card grid (three across from 1280 inside the frame, two from 640, one
- * below), the filters, no sideways scroll, targets, keyboard and enlarged text. Live mode, signed in
+ * The organiser dashboard's Events tab (/dashboard/events; docs/design/organiser-dashboard.md) in a real
+ * browser at 1440, 1024, 768, 390 and 320: the chips in one row and their counts, the compact cards (two
+ * across where the page's column has room, one below), the filters, no sideways scroll, targets, keyboard
+ * (nothing focused under the sticky header) and enlarged text. Live mode, signed in
  * with a stored test session, every /api/* request answered here.
  */
 
@@ -154,23 +154,45 @@ for (const vp of [
       await expect(here.getByRole("link", { name: "Manage Here & Now" })).toHaveAttribute("href", "/dashboard/evt-here");
       await expect(here.getByRole("button")).toHaveCount(0);
 
-      // Columns: three from 1280 (col-lg inside the frame), two from 640, one below.
+      // Columns: two where the page's own column is 672px or more, one below.
       const lefts = new Set<number>();
       for (const c of await main.locator("[data-org-event-card]").all()) lefts.add(Math.round((await c.boundingBox())?.x ?? 0));
-      expect(lefts.size).toBe(vp.width >= 1280 ? 3 : vp.width >= 640 ? 2 : 1);
+      expect(lefts.size).toBe(vp.width >= 1280 ? 2 : 1);
 
       await noSidewaysScroll(page);
-      // Every card is a target the size of the card; the chips fit inside the screen.
+      // Compact and horizontal: the photo a 72 to 80px square, the words beside it.
+      for (const c of await main.locator("[data-org-event-card]").all()) {
+        const box = await c.boundingBox();
+        const image = await c.locator("> div").first().boundingBox();
+        const title = await c.getByRole("heading", { level: 2 }).boundingBox();
+        expect([image?.width, image?.height]).toEqual(vp.width >= 768 ? [80, 80] : [72, 72]);
+        expect(title?.x ?? 0).toBeGreaterThan((image?.x ?? 0) + (image?.width ?? 0));
+        // At 320 the place and the sales take a second line each.
+        expect(box?.height ?? 999).toBeLessThanOrEqual(vp.width === 320 ? 160 : 115);
+        // Its link is the card's size: the whole card takes a press.
+        const link = await c.locator("a[data-card-link]").boundingBox();
+        expect(link?.height ?? 0).toBeGreaterThanOrEqual((box?.height ?? 999) - 2);
+        expect(link?.width ?? 0).toBeGreaterThanOrEqual((box?.width ?? 999) - 2);
+      }
+      // 16px from the phone's edges.
+      if (vp.width < 768) expect((await main.locator("[data-org-event-card]").first().boundingBox())?.x).toBe(16);
+      // Every card is a target the size of the card; the filters are one row, 44px tall, inside the screen (the
+      // row scrolls inside itself where they don't fit).
       for (const c of await main.locator("[data-org-event-card]").all()) {
         const box = await c.boundingBox();
         expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
         expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(vp.width);
       }
+      const row = await main.getByRole("group", { name: "Filter events" }).boundingBox();
+      expect(row?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((row?.x ?? 0) + (row?.width ?? 0)).toBeLessThanOrEqual(vp.width);
+      const tops = new Set<number>();
       for (const control of await main.locator("[data-events-filter]").all()) {
         const box = await control.boundingBox();
-        expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
-        expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(vp.width);
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+        tops.add(Math.round(box?.y ?? 0));
       }
+      expect(tops.size).toBe(1);
     });
   });
 }
@@ -197,6 +219,60 @@ test("a chip shows its events and keeps the filter in the address; the Overview'
   await expect(main.getByRole("button", { name: "All 6" })).toHaveAttribute("aria-pressed", "true");
   await expect(main.locator("[data-org-event-card]")).toHaveCount(6);
 });
+
+test("390: the filter row scrolls sideways, fades where there's more, and brings the chosen filter into view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signedInOrganiser(page);
+  await page.goto("/dashboard/events?filter=past");
+  const main = page.locator("[data-organiser-main]");
+  await expect(main.locator("[data-org-event-card]")).toHaveCount(1, { timeout: 30_000 });
+  const inView = (name: string) =>
+    main.getByRole("button", { name }).evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return box.left >= 0 && box.right <= window.innerWidth;
+    });
+  expect(await inView("Past 1")).toBe(true);
+  await expect(main.locator('[data-scroll-fade="start"]')).toHaveCount(1);
+  await expect(main.locator("[data-scroll-arrow]")).toHaveCount(0);
+  // Back to the start from the keyboard: the focused chip is brought into view, and the page doesn't move.
+  await main.getByRole("button", { name: "Past 1" }).focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+Tab");
+  await expect(main.getByRole("button", { name: "All 6" })).toBeFocused();
+  await expect.poll(() => inView("All 6")).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(main.locator("[data-org-event-card]")).toHaveCount(6);
+  await expect(main.locator('[data-scroll-fade="end"]')).toHaveCount(1);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+// The browser scrolls to the focused link, not to its card: a link as big as its card keeps the card (and its focus
+// ring) out from under the sticky header (WCAG 2.4.11).
+for (const vp of [
+  { width: 390, height: 600 },
+  { width: 1440, height: 420 },
+]) {
+  test(`${vp.width}: tabbing back up the cards, none stops under the sticky header`, async ({ page }) => {
+    await page.setViewportSize(vp);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await signedInOrganiser(page);
+    await page.goto("/dashboard/events");
+    const links = page.locator("[data-organiser-main] a[data-card-link]");
+    await expect(links).toHaveCount(6, { timeout: 30_000 });
+    await links.last().focus();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    for (let i = 4; i >= 0; i--) {
+      await page.keyboard.press("Shift+Tab");
+      await expect(links.nth(i)).toBeFocused();
+      const gap = () =>
+        links.nth(i).evaluate((el) => {
+          const card = el.closest("article") ?? el;
+          return card.getBoundingClientRect().top - (document.querySelector("header")?.getBoundingClientRect().bottom ?? 0);
+        });
+      // 5px: the ring's own offset and width.
+      await expect.poll(gap).toBeGreaterThanOrEqual(5);
+    }
+  });
+}
 
 test("a touch screen: chips and Create event are 44px tall", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -293,7 +369,7 @@ for (const width of [320, 390, 768, 1440]) {
     // 390 frames cut it at the screen's edge), so its tabs may sit past the edge; the row itself may not.
     const wide = await page.evaluate(() =>
       [...document.querySelectorAll("body *")]
-        .filter((el) => !el.closest("footer") && !el.closest(".sr-only") && !el.closest("[data-organiser-tabs] ul"))
+        .filter((el) => !el.closest("footer") && !el.closest(".sr-only") && !el.closest("[data-organiser-tabs] ul") && !el.closest("[data-events-filter]"))
         .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
         .map((el) => `${el.tagName} ${(el.textContent ?? "").slice(0, 30)}`),
     );
@@ -303,7 +379,8 @@ for (const width of [320, 390, 768, 1440]) {
       if (!root) return ["no events tab"];
       const edge = root.getBoundingClientRect().right;
       return [...root.querySelectorAll("*")]
-        .filter((el) => !el.closest(".sr-only"))
+        // The filters scroll sideways inside their own row; the row itself may bleed 16px to a phone's edges.
+        .filter((el) => !el.closest(".sr-only") && !el.closest("[data-events-filter]") && !el.querySelector("[data-events-filter]") && !el.matches("[data-scroll-fade]"))
         .filter((el) => {
           const box = el.getBoundingClientRect();
           return box.width > 0 && (box.right > edge + 1 || (el.matches("a, button, p, h1, h2") && el.scrollWidth > el.clientWidth + 1));

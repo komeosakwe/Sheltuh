@@ -38,6 +38,12 @@ describe("ScrollEdges", () => {
     expect(arrow(container)).toBeInTheDocument();
   });
 
+  it("keeps the fade but not the arrow when asked to", () => {
+    const { container } = render(<ScrollEdges canPrev={false} canNext arrow={false} />);
+    expect(fade(container, "end")).toBeInTheDocument();
+    expect(arrow(container)).toBeNull();
+  });
+
   it("is decorative: hidden from assistive tech and never takes a tap; the arrow is for phones only", () => {
     const { container } = render(<ScrollEdges canPrev canNext />);
     for (const el of [fade(container, "start"), fade(container, "end"), arrow(container)]) {

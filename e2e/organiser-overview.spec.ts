@@ -168,7 +168,7 @@ for (const vp of [
       await expect(main.getByText("New followers (21)")).toHaveCount(0);
 
       // One column: the page fills the panel's column (inside its padding), and the two Upcoming cards sit
-      // side by side from 640px, splitting that width.
+      // side by side where that width is 672px or more, splitting it.
       const column = await main.boundingBox();
       const overviewBox = await main.locator("[data-overview]").boundingBox();
       if (!column || !overviewBox) throw new Error("no boxes");
@@ -180,7 +180,7 @@ for (const vp of [
       const cards = await Promise.all((await main.locator("[data-org-event-card]").all()).map((card) => card.boundingBox()));
       const [first, second] = cards;
       if (!first || !second) throw new Error("no card boxes");
-      if (vp.width >= 640) {
+      if (vp.width >= 1280) {
         expect(Math.round(first.y)).toBe(Math.round(second.y));
         expect(first.width + second.width).toBeGreaterThan(overviewBox.width * 0.9);
       } else {
@@ -191,6 +191,12 @@ for (const vp of [
       expect(stats).toHaveLength(3);
       const tops = await Promise.all(stats.map(async (stat) => Math.round((await stat.boundingBox())?.y ?? 0)));
       expect(new Set(tops).size).toBe(1);
+      // Equal in width and height, though only "Tickets this week" takes two lines on a phone.
+      const sizes = await Promise.all(stats.map((stat) => stat.boundingBox()));
+      for (const size of sizes) {
+        expect(size?.width ?? 0).toBeCloseTo(sizes[0]?.width ?? -1, 0);
+        expect(size?.height ?? 0).toBeCloseTo(sizes[0]?.height ?? -1, 0);
+      }
 
       await noSidewaysScroll(page);
 
@@ -211,6 +217,51 @@ for (const vp of [
     });
   });
 }
+
+for (const width of [320, 390, 768]) {
+  test(`large numbers at ${width}: the three stats stay equal and nothing spills out of them`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signedInOrganiser(page, { ...OVERVIEW, thisWeek: { ...OVERVIEW.thisWeek, ticketsSold: 3, views: 1_204_512, newFollowers: 12_486 } });
+    await page.goto("/dashboard");
+    const stats = page.locator("[data-stat-card]");
+    await expect(stats).toHaveCount(3, { timeout: 30_000 });
+    await expect(stats.nth(1)).toContainText("+1,204,512");
+    const found = await stats.evaluateAll((cards) =>
+      cards.map((card) => {
+        const box = card.getBoundingClientRect();
+        const figure = card.querySelector("p");
+        const range = document.createRange();
+        if (figure) range.selectNodeContents(figure);
+        const words = range.getBoundingClientRect();
+        return { width: Math.round(box.width), height: Math.round(box.height), inside: words.left >= box.left && words.right <= box.right, size: figure ? getComputedStyle(figure).fontSize : "" };
+      }),
+    );
+    for (const card of found) {
+      expect(Math.abs(card.width - found[0].width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(card.height - found[0].height)).toBeLessThanOrEqual(1);
+      expect(parseFloat(card.size)).toBeCloseTo(parseFloat(found[0].size), 0);
+    }
+    expect(found.every((card) => card.inside)).toBe(true);
+    expect(parseFloat(found[0].size)).toBeGreaterThanOrEqual(11);
+    await noSidewaysScroll(page);
+  });
+}
+
+test("events but none coming up: the compact empty block, its words, and Create event 44px tall", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signedInOrganiser(page, { ...OVERVIEW, highlight: null, upcoming: [], draftsCount: 4, performance: [] });
+  await page.goto("/dashboard");
+  const empty = page.locator('[data-dash-empty="upcoming"]');
+  await expect(empty).toContainText("No upcoming events", { timeout: 30_000 });
+  await expect(empty).toContainText("Live events and their sales will appear here.");
+  expect((await empty.boundingBox())?.height ?? 999).toBeLessThanOrEqual(210);
+  const create = empty.getByRole("link", { name: "Create event" });
+  await expect(create).toHaveAttribute("href", "/dashboard/new");
+  expect((await create.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  const drafts = await page.locator("[data-drafts-bar]").boundingBox();
+  expect(drafts?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(drafts?.height ?? 999).toBeLessThanOrEqual(48);
+});
 
 test("a touch screen: Share event is 44px tall", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
