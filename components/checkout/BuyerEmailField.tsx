@@ -40,7 +40,7 @@ const DOMAIN_WITH_DOT = /@[^@\s]*\.[^@\s]*$/;
  * edge); `plain` the seat page's and the confirmation page's default field.
  * `onSignOut`: signed in, with the account's address filled in: "Not you?
  * Sign out" (this browser only), so someone else's account isn't booked
- * with; the hint then says the account's address joins Who's Going.
+ * with; the hint then says the account's address shows them in My tickets.
  * `detailsNotice`: the checkout's "Your name and email are shared with the
  * organiser" under the field (the name field above leaves it out then).
  * `submitOnEnter`: the field is in a form whose submit Enter should press

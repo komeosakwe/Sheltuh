@@ -21,6 +21,9 @@ function canOptIn(data: GoingData): boolean {
   return Boolean(viewer && !viewer.profile?.suspended && viewer.me.eligible && !viewer.me.going);
 }
 
+/** Who sees them, for when "I'm going" lists them in one press: the full wording (ConsentCopy) is further down. Keep the two in step. */
+const ONE_PRESS_LINE = "Signed-in members will see your display name. Others going can send you a message request.";
+
 /**
  * The Who's going row under the facts: up to five rounded square faces (as the app draws them, owner 21 Dec
  * 2026) and "{N} going", nothing else: a plain row on the page, no panel, fill or link (owner, 24 Dec 2026). The
@@ -53,11 +56,14 @@ export default function WhosGoingCard({
   const { mode, event, state, getToken } = useWhosGoing();
   const labelId = useId();
   const kindId = useId();
+  const onePressId = useId();
   if (state.status !== "ready") return null;
   const data = state.data;
   if (data.closed) return null;
   const countShown = !data.countHidden && data.count >= COUNT_THRESHOLD;
   const optIn = canOptIn(data);
+  // With a profile the press itself adds them; without one it opens the form, which has the full wording.
+  const onePress = optIn && data.viewer.kind === "signed-in" && data.viewer.me.hasProfile && data.viewer.profile !== null;
   const signInFirst = mode === "live" && data.viewer.kind === "signed-out" && !data.needsTicket;
 
   const youName = youNameOf(data);
@@ -115,9 +121,19 @@ export default function WhosGoingCard({
       {optIn && (
         // The panel's own button, further down, where the list, the form or what went wrong then shows.
         // Beside the words; on the narrowest phones with a full row of faces, under them at the whole width.
-        <a href="#whos-going" onClick={pressOptIn} className={buttonClass("outline", "md", "grow")}>
+        <a
+          href="#whos-going"
+          onClick={pressOptIn}
+          aria-describedby={onePress ? onePressId : undefined}
+          className={buttonClass("outline", "md", "grow")}
+        >
           I&rsquo;m going
         </a>
+      )}
+      {onePress && (
+        <p id={onePressId} className="basis-full text-sm text-muted">
+          {ONE_PRESS_LINE}
+        </p>
       )}
       {signInFirst && (
         <ButtonLink variant="outline" size="md" href={withNext("/login", `/events/${event.slug}#whos-going`)} className="grow">

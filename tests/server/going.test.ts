@@ -166,7 +166,7 @@ describe("opting in without a ticket", () => {
     expect((await mine(m)).body).toEqual({ going: false, eligible: true, hasProfile: false, ticketName: "Mia Tran" });
   });
 
-  it("is limited to 30 an hour per member (429); undoing never is", async () => {
+  it("is limited to 30 in 24 hours per member (429); undoing never is", async () => {
     const m = await member();
     expect((await put(m)).status).toBe(200);
     await api.db.query(`update private.rate_limits set hits = $2 where user_id = $1 and bucket = 'going'`, [

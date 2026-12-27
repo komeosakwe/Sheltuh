@@ -180,12 +180,16 @@ describe("Who's going? card", () => {
     renderEvent(LIVE_EVENT);
     const region = await card();
     const going = await within(region).findByRole("link", { name: "I’m going" });
+    // Who sees them, before the press.
+    const who = "Signed-in members will see your display name. Others going can send you a message request.";
+    expect(going).toHaveAccessibleDescription(who);
     api.setGoing.mockResolvedValue({ going: true, eligible: true, hasProfile: true });
     const optIn = await screen.findByRole("button", { name: "I’m going" });
     fireEvent.click(going);
     expect(optIn).toHaveFocus();
     expect(api.setGoing).toHaveBeenCalledTimes(1);
     expect(await within(region).findByText("10 going")).toBeInTheDocument();
+    expect(region).not.toHaveTextContent(who);
     expect(within(region).queryByRole("link", { name: "I’m going" })).toBeNull();
     expect(screen.getByRole("button", { name: "Stop showing me" })).toBeInTheDocument();
   });
@@ -193,7 +197,11 @@ describe("Who's going? card", () => {
   it("without a profile it opens the form, and adds nobody", async () => {
     member({ count: 9, attendees: people(3), me: { going: false, eligible: true, hasProfile: false }, profile: null });
     renderEvent(LIVE_EVENT);
-    fireEvent.click(await within(await card()).findByRole("link", { name: "I’m going" }));
+    const region = await card();
+    const going = await within(region).findByRole("link", { name: "I’m going" });
+    // Nobody's listed by this press, and the form says who'd see them.
+    expect(region).not.toHaveTextContent("Signed-in members will see");
+    fireEvent.click(going);
     const form = screen.getByRole("form", { name: "Add yourself to who’s going" });
     expect(within(form).getByRole("checkbox")).not.toBeChecked();
     expect(api.setGoing).not.toHaveBeenCalled();

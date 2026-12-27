@@ -45,8 +45,8 @@ export const GOING_COUNT_THRESHOLD = 3;
  */
 export const ATTENDEE_LIST_RATE_LIMIT = { hits: 30, window: "10 minutes" } as const;
 
-/** Opt-ins a member may send an hour, on every event together. Undoing isn't limited: withdrawing is never blocked. */
-export const GOING_RATE_LIMIT = { hits: 30, window: "1 hour" } as const;
+/** Opt-ins a member may send in 24 hours, on every event together. Undoing isn't limited: withdrawing is never blocked. */
+export const GOING_RATE_LIMIT = { hits: 30, window: "24 hours" } as const;
 
 /** GET /api/events/[eventId]/going — public; only a count, never who, and not even that below the threshold. */
 export const getGoingSummary: Handler<{ eventId: string }> = async (_req, { eventId }, { db }) => {
@@ -192,7 +192,7 @@ export const putMyGoing: Handler<{ eventId: string }> = async (req, { eventId },
     `select private.take_rate_limit($1, 'going', $2, $3::interval) as allowed`,
     [caller.userId, GOING_RATE_LIMIT.hits, GOING_RATE_LIMIT.window],
   );
-  if (!allowed) throw tooManyRequests("Too many requests. Try again in a few minutes.", windowSeconds(GOING_RATE_LIMIT.window));
+  if (!allowed) throw tooManyRequests("Too many requests. Try again later.", windowSeconds(GOING_RATE_LIMIT.window));
 
   const [{ result }] = await db.query<{ result: string }>(`select private.set_going($1, $2, $3, $4) as result`, [
     eventId,

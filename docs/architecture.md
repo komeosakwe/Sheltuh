@@ -3480,7 +3480,7 @@ add yourself without a ticket, but you'll need one to get in."
 **Asking for a ticket again** takes no migration and no release:
 `GOING_NEEDS_TICKET=1` on the server, then a redeploy. One place reads it,
 `goingNeedsTicket()` in `lib/server/going-ticket-flag.ts`, and passes it to
-`private.set_going(user, event, email, needs_ticket)`. Then a new opt-in also
+`private.set_going(event, user, email, needs_ticket)`. Then a new opt-in also
 needs a ticket the member holds (`private.member_held_tickets`): a `paid`
 order for the event (free tickets are A$0 paid orders) with a `buyer_email`
 equal, ignoring case, to their verified email, whose tickets they haven't all
@@ -3489,8 +3489,9 @@ accepted. Opt-ins made before the switch stay. The clients keep no copy of
 the rule: `GET …/going/me` says `eligible` and, when not, what's missing
 (`needs`: `verified-email` or `ticket`), and `GET …/going` says
 `needsTicket: true` only while it's on (absent otherwise), for people signed
-out. The Privacy Policy's Who's Going section says no ticket is needed: change
-it with the switch.
+out. Two passages of the Privacy Policy go with the rule, so change both with the
+switch: Who's Going (no ticket is needed), and Hide My Email under "Signing in
+with Google or Apple" (which no longer says to book with that address).
 
 Giving away the last ticket for an event still removes the opt-in, whichever
 rule is on; without the ticket rule they can add themselves again.
@@ -3508,7 +3509,7 @@ Who sees what:
   and photo thumbnail (`hasAvatar`, `avatarThumbUrl`; see "Member profiles").
   Never an email, user id or ticket type. The list is rate-limited per
   member (30 requests per 10 minutes, then 429). Adding yourself is limited
-  too: 30 an hour per member (`GOING_RATE_LIMIT`), then 429 with
+  too: 30 per member in 24 hours (`GOING_RATE_LIMIT`), then 429 with
   `retry-after`. Taking yourself off never is.
 - Suspended members (`private.social_suspensions`) are left out of every
   count and list, can't see names, and can't create, rename or recreate a
@@ -8025,7 +8026,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /events/{id}/going` | public (published only): `{count, closed, countHidden}`, plus `needsTicket: true` only while adding yourself needs a ticket. No cache header (not CDN-cached, so the count keeps up with the names list) |
 | `GET /events/{id}/going/attendees?cursor` | verified email with a profile that isn't suspended (403 otherwise); published only; 429 when rate-limited |
 | `GET /events/{id}/going/me` · `DELETE /events/{id}/going/me` | signed in (own opt-in): `{going, eligible, hasProfile}`, plus `needs` (`verified-email` or `ticket`) when that's all that's missing. `ticketName` (the name on the caller's own paid order here, to start a display name from) only while they are eligible with no profile; never the buyer's name of a ticket passed on to them |
-| `PUT /events/{id}/going/me` | verified email and a profile; a ticket only with `GOING_NEEDS_TICKET=1`. 404 if Who's Going isn't open, 409 without a profile, 403 if suspended (or a ticket is needed), 429 after 30 an hour |
+| `PUT /events/{id}/going/me` | verified email and a profile; a ticket only with `GOING_NEEDS_TICKET=1`. 404 if Who's Going isn't open, 409 without a profile, 403 if suspended (or a ticket is needed), 429 after 30 in 24 hours |
 | `GET /events/{id}/external-going` | public (published only): `{count, closed, countHidden}` for an external event ("Going on external events"). `public, max-age=0, s-maxage=15, stale-while-revalidate=45` |
 | `GET /events/{id}/external-going/me` · `DELETE …/me` | signed in; `{going, open}`, `private, no-store`. DELETE idempotent, 429 over 30 an hour (shared with PUT) |
 | `PUT /events/{id}/external-going/me` | verified email (403); 404 unpublished, 409 not external or ended, 429 over 30 an hour |
@@ -9418,8 +9419,8 @@ EAS values: `DEPLOYMENT.md`. Store answers: `app-store-setup.md`.
   `@sheltuh.com.au` Workspace accounts with 2-Step Verification.
 - **Apple relay duplicates.** With Hide My Email the account's email is
   `…@privaterelay.appleid.com`, which never matches an existing account, so
-  the person gets a second account; Who's Going needs tickets booked with the
-  relay address (the existing "booked with {email}" copy says so); our
+  the person gets a second account; My tickets shows the tickets booked with
+  the relay address (Who's Going needs none, unless `GOING_NEEDS_TICKET=1`); our
   emails reach it only if our senders are registered as Apple email sources
   (`supabase-setup.md`); Stripe's own receipts probably won't (unverified).
   Apple's user IDs and relay addresses are **per developer team**: moving to
