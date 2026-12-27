@@ -55,12 +55,12 @@ line and a link to Discover.
   between conversations and reloads (InboxSync) after a read, reply, accept, decline, block or unblock,
   and when you open another conversation or go back to /messages.
 - **Profile** (`app/(account)/profile/page.tsx`, `ProfilePageContent`): "Profile", "How you show on Who's
-  Going lists.", then Settings' Your profile card (`ProfileCard`: loading, couldn't load + Try again, create,
-  edit, suspended), head and card in one column (max 672). "See your public profile" (outline) at the
-  head's right, over the card's edge, once other members can open it; the card's own "See your profile as
-  members see it" is left out here (`showMemberPageLink={false}`), so there's one. A sign-in back to
-  `#member-profile` focuses the card once it loads. Signed out: sign in, back to `/profile`. Demo: the
-  disabled sample card. No frame for it yet: Latte to design; Delete your profile stays on Settings.
+  Going lists.", then Settings' Your profile section (`ProfileCard`: loading, couldn't load + Try again, create,
+  edit, suspended; see "The profile editor" below), head and section in one column (max 672). "See your public
+  profile" (outline) at the head's right, over the section's edge, once other members can open it; the section's
+  own "See your profile as members see it" is left out here (`showMemberPageLink={false}`), so there's one. A
+  sign-in back to `#member-profile` focuses the section once it loads. Signed out: sign in, back to `/profile`.
+  Demo: the disabled sample. Delete your profile stays on Settings.
   The avatar menu's Profile row and the drawer's identity are `aria-current="location"` on `/profile`
   when they link to the member page, as the tabs are.
 - **My tickets** (`app/(account)/tickets/(list)/page.tsx`, `components/tickets/MyTicketsList.tsx`, words in
@@ -92,11 +92,42 @@ line and a link to Discover.
   and a received ticket have "← My tickets" above them when signed in (not when the order says another
   account is signed in), as do the demo ticket and the demo's received-ticket notice. No frame for the
   list at 1440 yet (three columns from 1280, as Saved).
-- **Settings** (`AccountContent`): two columns of outlined cards from 768 (stacked on phones). Left: Your
-  profile, Privacy (Blocked members, privacy link, Delete your profile). Right: Sign-in ("Signed in as … ·
-  Google", Sign out: the only log-out below 1024), Events (Your events / Organise events, Organisers you
-  follow), how to delete the account. The frames' Notifications, Personalised picks, Username and Email
-  aren't built (no backend; owner questions logged).
+- **Settings** (`AccountContent`): flat, as the owner's picture (27 Dec 2026), which replaces the 1120 frames' two
+  columns of outlined cards. One column at every width (max 672, `SETTINGS_COLUMN`), no boxes: each section
+  (`settingsSectionClass`, both in `account-heads.ts`) has a 1px border/subtle line above it, 16 to its title
+  (`heading-section`, 22/28 on phones) and 24 below. In order:
+  - **Your profile**: the editor below.
+  - **Privacy**: Blocked members, How we handle your information, then Delete your profile, the same size as the
+    rows, Medium, `--danger`, with a down chevron: it opens in place, then asks to confirm.
+  - **Sign-in**: "Signed in as …", then the ways it signs in on a line of their own ("Email and password · Google"),
+    and Sign out (outline, 44): the only log-out below 1024.
+  - **Events**: Your events / Organise events, Organisers you follow.
+  - Last, under its own line, how to delete the account. A Delete account section or row goes here, as another
+    `settingsSectionClass` section.
+
+  Rows (`AccountLinks`): Body/S Strong over an optional regular 12/16 line, a right chevron, at least 44 tall, 1px
+  border/subtle between them.
+
+### The profile editor (Settings and Profile)
+
+`MemberProfileSettings`, `AvatarField`, and `ProfileCard`'s create form. Regular weight for labels, hints and
+counts; bold for headings, the photo action, the switch's label and Save.
+
+- **Photo:** a 64px circle; beside it "Change photo" (Body/S Strong) in orange, "Remove photo" once there's one, and
+  "JPEG, PNG or WebP · Max 5 MB. Camera and location data removed." Each action is a 44px target around its line of
+  text, with the focus ring on the words. The orange is the account menu's Log out: `--signal-text` in Light (4.80:1 on
+  white; signal orange is 3.40:1, too low for small text) and signal orange in Dark (6.18:1 on black).
+- **Fields** (`flatFieldClass`, `components/ui/Field.tsx`): 44 tall, a 1px grey-500 edge on `--card`, radius 8. Grey-500
+  is the quietest grey that still marks a control (at least 3:1) in both themes: 4.46:1 on white, 4.70:1 on black.
+  border/subtle and grey-400 don't in Light (1.28 and 2.61). Error: the edge turns `--danger`, with an icon and words
+  under the field. Focus: the site's ring. Only these pages use it; every other form keeps the 1.5px foreground edge.
+- **Counts** (`CharacterCount`): "11/40", "0/200", at the right under the field, read as "11 of 40 characters" with the
+  field and never announced while typing; red past the limit.
+- **Instagram:** the @ is drawn inside the field, not part of the value; "username" is the placeholder. A pasted
+  "@name" or instagram.com link becomes the name when the field is left, and is sent that way in any case.
+- **Save changes:** full width below 640. Off (`aria-disabled`, so it keeps focus) until something would be sent:
+  spaces around the words, or the same username as a link, don't count. Off again when the edit is undone or saved; a
+  failed save keeps the edits and leaves it on. Create profile is never off: pressing it says what's missing.
 
 ## Not done / differences kept
 

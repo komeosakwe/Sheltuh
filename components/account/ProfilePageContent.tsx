@@ -8,17 +8,18 @@ import { EmptyState } from "@/components/ui/Section";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useProfile } from "@/lib/auth/useProfile";
 import { withNext } from "@/lib/safe-next-path";
+import { settingsSectionClass } from "./account-heads";
 import AccountPageHead from "./AccountPageHead";
 import ProfileCard, { DemoProfileCard } from "./ProfileCard";
 
 /**
- * One column, not Settings' two: the head and the card at a readable width (672), so "See your
- * public profile" sits over the card's right edge rather than at the panel's.
+ * The head and the editor at Settings' readable width (672), so "See your public profile" sits over
+ * the editor's right edge rather than at the panel's.
  */
 const COLUMN = "flex w-full max-w-2xl min-w-0 flex-col gap-6";
 
 /**
- * /profile, the account area's Profile tab: the Your profile card (the same one Settings shows),
+ * /profile, the account area's Profile tab: the Your profile section (the same one Settings shows),
  * set up or edited here, and "See your public profile" once other members can open it (visible
  * and not suspended). Signed out: a way to sign in that comes back here. The demo: the sample,
  * disabled card.
@@ -34,6 +35,7 @@ export default function ProfilePageContent() {
       <AccountPageHead
         title="Profile"
         intro="How you show on Who’s Going lists."
+        regularIntro
         action={
           publicHref ? (
             <ButtonLink href={publicHref} variant="outline" className="max-w-full text-center">
@@ -48,7 +50,7 @@ export default function ProfilePageContent() {
           <DemoProfileCard />
         </>
       ) : auth.status === "loading" ? (
-        <LoadingState text="Loading your profile…" />
+        <LoadingState text="Loading your profile…" className={settingsSectionClass} />
       ) : auth.status === "signed-out" ? (
         <EmptyState
           title="Sign in to edit your profile"

@@ -15,7 +15,8 @@ import { shownCount, type AccountNavItem } from "./useAccountNav";
 export default function AccountTabs({ items }: { items: AccountNavItem[] }) {
   return (
     <nav aria-label="Account" data-account-tabs="" className="border-b border-surface-border">
-      <ul className="no-scrollbar flex gap-6 overflow-x-auto px-4 md:px-6">
+      {/* `relative`: the counts' hidden words are positioned, so without it they'd widen the page at large text. */}
+      <ul className="no-scrollbar relative flex gap-6 overflow-x-auto px-4 md:px-6">
         {items.map((item) => (
           <li key={item.key} className="flex shrink-0">
             <Link

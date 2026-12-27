@@ -475,15 +475,18 @@ describe("AccountContent", () => {
   it("says how the account signs in (Supabase's providers), as text, in a fixed order", async () => {
     getMyProfile.mockResolvedValue(PROFILE);
     renderAccount(fakeAuthValue({ email: "mia@example.com", providers: ["google", "email"] }));
-    // As the Settings frames word it: "Signed in as latte@email.com · Google".
-    expect(screen.getByText("Email and password, Google").closest("p")).toHaveTextContent(
-      /^Signed in as mia@example\.com · Email and password, Google$/,
-    );
+    // The email on one line, the methods on the next (the owner's picture, Dec 2026).
+    const email = screen.getByText("mia@example.com").closest("p");
+    const methods = screen.getByText("Email and password · Google").closest("p");
+    expect(email).toHaveTextContent(/^Signed in as mia@example\.com$/);
+    expect(methods).toHaveTextContent(/^Email and password · Google$/);
+    expect(email?.nextElementSibling).toBe(methods);
     await screen.findByLabelText("Display name");
     cleanup();
 
     renderAccount(fakeAuthValue({ email: "x@privaterelay.appleid.com", providers: ["apple"] }));
-    expect(screen.getByText("Apple").closest("p")).toHaveTextContent(/^Signed in as x@privaterelay\.appleid\.com · Apple$/);
+    expect(screen.getByText("x@privaterelay.appleid.com").closest("p")).toHaveTextContent(/^Signed in as x@privaterelay\.appleid\.com$/);
+    expect(screen.getByText("Apple").closest("p")).toHaveTextContent(/^Apple$/);
     await screen.findByLabelText("Display name");
   });
 
@@ -522,7 +525,9 @@ describe("AccountContent", () => {
 
     await act(async () => resolve({ ...PROFILE, displayName: "Mia T." }));
     expect(save).toHaveFocus();
-    expect(save).not.toHaveAttribute("aria-disabled");
+    // Nothing left to save: off, but still not `disabled`, so focus stays.
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(save).not.toBeDisabled();
     // The name's own full stop isn't doubled.
     expect(renameStatus()).toHaveTextContent(/^Saved\. Events you’ve joined now show Mia T\.$/);
   });
@@ -573,8 +578,7 @@ describe("AccountContent", () => {
     renderAccount(fakeAuthValue({ email: "mia@example.com", providers: ["email"] }));
     await screen.findByLabelText("Display name");
     const profile = screen.getByRole("region", { name: "Your profile" });
-    // Latte's Settings frames: Your profile and Privacy (with Delete your profile) on the left,
-    // then Sign-in and Events on the right (stacked in that order on a phone).
+    // One column, at every width (the owner's picture, Dec 2026).
     const privacy = screen.getByRole("region", { name: "Privacy" });
     const order = [
       profile,
@@ -586,7 +590,7 @@ describe("AccountContent", () => {
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    // The profile card holds the photo, name, bio, Instagram and the switch, with one Save.
+    // The profile section holds the photo, name, bio, Instagram and the switch, with one Save.
     within(profile).getByLabelText(/Photo \(optional\)/);
     within(profile).getByLabelText("Display name");
     within(profile).getByLabelText("Bio (optional)");
@@ -598,7 +602,7 @@ describe("AccountContent", () => {
       "/privacy#whos-going",
     );
     within(privacy).getByRole("button", { name: "Delete your profile" });
-    // Its disclosure heading sits under the card's h2.
+    // Its disclosure heading sits under the section's h2.
     expect(within(privacy).getByRole("heading", { level: 2, name: "Privacy" })).toBeInTheDocument();
     expect(within(privacy).getByRole("heading", { level: 3, name: "Delete your profile" })).toBeInTheDocument();
     expect(within(privacy).queryByRole("heading", { level: 2, name: "Delete your profile" })).toBeNull();

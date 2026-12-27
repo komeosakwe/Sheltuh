@@ -88,7 +88,9 @@ describe("member profile settings (/account)", () => {
   it("explains the toggle in words, tied to the checkbox", () => {
     renderSettings();
     const toggle = screen.getByRole("checkbox", { name: "Show my profile to other members" });
-    expect(toggle).toHaveAccessibleDescription(/Off by default\. .*your bio, Instagram, photo and upcoming events.*Never your email\./);
+    expect(toggle).toHaveAccessibleDescription(
+      /^When on, other members .*from Who’s Going lists .*your bio, Instagram, photo and upcoming events\. Your email isn’t shown\.$/,
+    );
   });
 
   it("sends only what changed: visibility, bio, and a handle (a pasted link reduced to the name)", async () => {
@@ -110,11 +112,8 @@ describe("member profile settings (/account)", () => {
     expect(await screen.findByText(/Other members can now open your profile/)).toBeInTheDocument();
   });
 
-  it("clears a bio or handle with null, and says when nothing changed", async () => {
+  it("clears a bio or handle with null", async () => {
     renderSettings({ ...PROFILE, bio: "Old", instagramHandle: "old" });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(await screen.findByText("No changes to save.")).toBeInTheDocument();
-    expect(updateMyProfile).not.toHaveBeenCalled();
     updateMyProfile.mockResolvedValue(PROFILE);
     fireEvent.change(screen.getByLabelText("Bio (optional)"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Instagram username (optional)"), { target: { value: " " } });
@@ -149,11 +148,30 @@ describe("member profile settings (/account)", () => {
     await waitFor(() => expect(updateMyProfile).toHaveBeenCalledWith({ displayName: "Mimi" }, expect.any(Function)));
   });
 
-  it("counts the bio down from 200 and refuses more, focused, before sending", async () => {
+  it("counts the name and the bio as 8/40 and 0/200, read out with the field and never as you type", () => {
+    renderSettings({ ...PROFILE, displayName: "Mia Osei" });
+    const name = screen.getByLabelText("Display name");
+    const bio = screen.getByLabelText("Bio (optional)");
+    expect(screen.getByText("8/40")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("0/200")).toHaveAttribute("aria-hidden", "true");
+    expect(name).toHaveAccessibleDescription("8 of 40 characters");
+    expect(bio).toHaveAccessibleDescription("0 of 200 characters");
+    expect(screen.getByText("8/40").closest("[aria-live], [role='status']")).toBeNull();
+    expect(screen.getByText("0/200").closest("[aria-live], [role='status']")).toBeNull();
+    // Code points, as the API counts them: an emoji is one.
+    fireEvent.change(bio, { target: { value: "Hi 🎨" } });
+    expect(screen.getByText("4/200")).toBeInTheDocument();
+    fireEvent.change(name, { target: { value: "Mia Osei-Bah" } });
+    expect(screen.getByText("12/40")).toBeInTheDocument();
+  });
+
+  it("the bio's count turns red past 200, and Save refuses it, focused, before sending", async () => {
     renderSettings();
     const bio = screen.getByLabelText("Bio (optional)");
+    fireEvent.change(bio, { target: { value: "x".repeat(200) } });
+    expect(screen.getByText("200/200").closest("p")).not.toHaveClass("text-danger");
     fireEvent.change(bio, { target: { value: "x".repeat(201) } });
-    expect(screen.getByText("1 characters too many")).toHaveClass("text-danger");
+    expect(screen.getByText("201/200").closest("p")).toHaveClass("text-danger");
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(bio).toHaveFocus());
     expect(bio).toHaveAttribute("aria-invalid", "true");
@@ -171,6 +189,130 @@ describe("member profile settings (/account)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(handle).toHaveFocus());
     expect(handle).toHaveAccessibleDescription(/That isn't an Instagram username\./);
+    // Edited, the field's old error goes: it was about what was sent.
+    fireEvent.change(handle, { target: { value: "mia" } });
+    expect(handle).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByText(/That isn't an Instagram username\./)).toBeNull();
+  });
+
+  it("draws the @ in the Instagram field: not in its name or its value, and a pasted @name or link loses it", async () => {
+    updateMyProfile.mockImplementation(async (input: object) => ({ ...PROFILE, ...input }));
+    renderSettings();
+    const handle = screen.getByLabelText("Instagram username (optional)");
+    expect(handle).toHaveAccessibleName("Instagram username (optional)");
+    expect(handle).toHaveValue("");
+    expect(handle).toHaveAttribute("placeholder", "username");
+    const prefix = document.querySelector("[data-handle-prefix]");
+    expect(prefix).toHaveTextContent(/^@$/);
+    expect(prefix).toHaveAttribute("aria-hidden", "true");
+
+    // Tidied once the field is left, so the @ isn't shown twice.
+    fireEvent.change(handle, { target: { value: " @mia.t " } });
+    fireEvent.blur(handle);
+    expect(handle).toHaveValue("mia.t");
+    fireEvent.change(handle, { target: { value: "instagram.com/mia.osei?igsh=1" } });
+    fireEvent.blur(handle);
+    expect(handle).toHaveValue("mia.osei");
+    // Something that isn't a username is left for the API to answer.
+    fireEvent.change(handle, { target: { value: "@@mia" } });
+    fireEvent.blur(handle);
+    expect(handle).toHaveValue("@@mia");
+    fireEvent.change(handle, { target: { value: "@" } });
+    fireEvent.blur(handle);
+    expect(handle).toHaveValue("@");
+
+    // Sent without the @ even when the field was never left (Enter).
+    fireEvent.change(handle, { target: { value: "@mia.t" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(updateMyProfile).toHaveBeenCalledWith({ instagramHandle: "mia.t" }, expect.any(Function)));
+  });
+
+  describe("Save changes is off until something would be sent", () => {
+    const SAVED: ProfileRecord = { ...PROFILE, bio: "Zines", instagramHandle: "mia.t" };
+    const save = () => screen.getByRole("button", { name: "Save changes" });
+    const isOff = () => save().getAttribute("aria-disabled") === "true";
+
+    it("off at first: pressing it or submitting the form sends nothing", () => {
+      renderSettings(SAVED);
+      expect(isOff()).toBe(true);
+      fireEvent.click(save());
+      fireEvent.submit(screen.getByRole("form", { name: "Your profile" }));
+      expect(updateMyProfile).not.toHaveBeenCalled();
+      expect(screen.queryByText(/^Saved/)).toBeNull();
+    });
+
+    it.each([
+      ["Display name", "Mia Osei", "Mia T."],
+      ["Bio (optional)", "Zines and gigs", "Zines"],
+      ["Instagram username (optional)", "mia.osei", "mia.t"],
+    ])("%s: on when it changes, off again when that's undone", (label, next, before) => {
+      renderSettings(SAVED);
+      const field = screen.getByLabelText(label);
+      fireEvent.change(field, { target: { value: next } });
+      expect(isOff()).toBe(false);
+      fireEvent.change(field, { target: { value: before } });
+      expect(isOff()).toBe(true);
+      // Emptied is a change too (the name's is then refused, with its error).
+      fireEvent.change(field, { target: { value: "" } });
+      expect(isOff()).toBe(false);
+    });
+
+    it("the visibility switch turns it on, and back off", () => {
+      renderSettings(SAVED);
+      const toggle = screen.getByRole("checkbox", { name: "Show my profile to other members" });
+      fireEvent.click(toggle);
+      expect(isOff()).toBe(false);
+      fireEvent.click(toggle);
+      expect(isOff()).toBe(true);
+    });
+
+    it("spaces around the words, and the same name as @name or a link, aren't changes", () => {
+      renderSettings(SAVED);
+      fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "  Mia T. " } });
+      fireEvent.change(screen.getByLabelText("Bio (optional)"), { target: { value: "Zines\n " } });
+      const handle = screen.getByLabelText("Instagram username (optional)");
+      fireEvent.change(handle, { target: { value: "@mia.t" } });
+      expect(isOff()).toBe(true);
+      fireEvent.change(handle, { target: { value: "https://www.instagram.com/mia.t/" } });
+      expect(isOff()).toBe(true);
+    });
+
+    it("spaces alone in an empty bio aren't a change", () => {
+      renderSettings();
+      fireEvent.change(screen.getByLabelText("Bio (optional)"), { target: { value: "   " } });
+      expect(isOff()).toBe(true);
+    });
+
+    it("off again once it's saved, with focus still on it", async () => {
+      updateMyProfile.mockImplementation(async (input: object) => ({ ...SAVED, ...input }));
+      const props = { getToken: vi.fn().mockResolvedValue("t"), onMissing: vi.fn(), returnTo: "/account" };
+      const onSaved = vi.fn((next: ProfileRecord) => rerender(<MemberProfileSettings profile={next} onSaved={onSaved} {...props} />));
+      const { rerender } = render(<MemberProfileSettings profile={SAVED} onSaved={onSaved} {...props} />);
+      fireEvent.change(screen.getByLabelText("Bio (optional)"), { target: { value: "Gigs" } });
+      save().focus();
+      fireEvent.click(save());
+      expect(await screen.findByText(/^Saved\./)).toBeInTheDocument();
+      expect(isOff()).toBe(true);
+      expect(save()).toHaveFocus();
+      expect(save()).not.toBeDisabled(); // `disabled` would drop focus to the page
+    });
+
+    it("a failed save keeps the edits and stays on, to try again; undoing the edit takes the failure away", async () => {
+      updateMyProfile.mockRejectedValue(new ApiError(500, "boom"));
+      renderSettings(SAVED);
+      const bio = screen.getByLabelText("Bio (optional)");
+      fireEvent.change(bio, { target: { value: "Gigs" } });
+      fireEvent.click(save());
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t save your profile. Try again.");
+      expect(bio).toHaveValue("Gigs");
+      expect(isOff()).toBe(false);
+      fireEvent.click(save());
+      await waitFor(() => expect(updateMyProfile).toHaveBeenCalledTimes(2));
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      fireEvent.change(bio, { target: { value: "Zines" } });
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(isOff()).toBe(true);
+    });
   });
 
   it("says why it can't save (403 unverified), as an alert", async () => {
@@ -226,13 +368,15 @@ describe("profile photo", () => {
     expect(uploadMyAvatar).not.toHaveBeenCalled();
   });
 
-  it("the picker is a real file input, named, described, styled as a button", () => {
+  it("the picker is a real file input, named and described, behind the words Change photo (with or without a photo yet)", () => {
     renderSettings();
     const input = screen.getByLabelText(/Photo \(optional\)/);
     expect(input).toHaveAttribute("type", "file");
     expect(input).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
-    expect(input).toHaveAccessibleName("Photo (optional) Choose a photo");
-    expect(input).toHaveAccessibleDescription(/Camera and location data removed\./);
+    expect(input).toHaveAccessibleName("Photo (optional) Change photo");
+    expect(input).toHaveAccessibleDescription("JPEG, PNG or WebP · Max 5 MB. Camera and location data removed.");
+    expect(screen.getByText("Change photo").closest("label")).toHaveAttribute("for", input.id);
+    expect(screen.queryByRole("button", { name: "Remove photo" })).toBeNull();
   });
 
   it("previews the chosen photo while it uploads, says so, then saves", async () => {
@@ -285,5 +429,7 @@ describe("profile photo", () => {
     await waitFor(() => expect(deleteMyAvatar).toHaveBeenCalled());
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ hasAvatar: false })));
     expect(screen.getAllByRole("status").some((s) => s.textContent === "Photo removed.")).toBe(true);
+    // Remove goes with the photo, so focus moves to the picker.
+    expect(screen.getByLabelText(/Photo \(optional\)/)).toHaveFocus();
   });
 });

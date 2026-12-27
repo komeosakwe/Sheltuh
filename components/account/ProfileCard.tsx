@@ -17,14 +17,10 @@ import { SessionExpiredError } from "@/lib/auth/AuthContext";
 import type { ProfileState } from "@/lib/auth/useProfile";
 import { endSentence, validateDisplayName } from "@/lib/display-name";
 import { LoadingState } from "@/components/ui/ProgressLoader";
+import { settingsSectionClass } from "./account-heads";
 import MemberProfileSettings from "./MemberProfileSettings";
 
-const pillClass = "w-full sm:w-auto";
 export const linkClass = "underline underline-offset-4 hover:decoration-2";
-/** A Settings card (Latte's 1120 Settings frames): a 1px border/subtle outline, radius 16, 24px in, 16px between its parts. */
-export const settingsCardClass = "flex min-w-0 flex-col gap-4 rounded-card border border-surface-border bg-card p-6";
-/** A card's title: Heading/H4, 20/28 at every width. */
-export const cardHeadingClass = "heading-h4 max-md:text-xl max-md:leading-7";
 
 function errorMessage(err: unknown, fallback: string) {
   if (err instanceof SessionExpiredError) return SESSION_EXPIRED_MESSAGE;
@@ -32,20 +28,20 @@ function errorMessage(err: unknown, fallback: string) {
   return fallback;
 }
 
-/** The profile card's title. */
+/** The section's title. */
 function ProfileHeading() {
   return (
-    <h2 id="member-profile-title" className={cardHeadingClass}>
+    <h2 id="member-profile-title" className="heading-section">
       Your profile
     </h2>
   );
 }
 
 /**
- * The Your profile card, on Settings (/account) and on /profile: loading, couldn't load (with Try
- * again), set one up, edit it, or (once deleted from Settings' Privacy card) say so. The caller
+ * The Your profile section, on Settings (/account) and on /profile: loading, couldn't load (with Try
+ * again), set one up, edit it, or (once deleted from Settings' Privacy section) say so. The caller
  * owns the profile (useProfile), so the page loads it once for everything that reads it.
- * `returnTo`: where a "Sign in" after an expired session comes back to (the page showing the card).
+ * `returnTo`: where a "Sign in" after an expired session comes back to (the page showing it).
  */
 export default function ProfileCard({
   state,
@@ -61,14 +57,14 @@ export default function ProfileCard({
   onSaved: (profile: ProfileRecord | null) => void;
   getToken: GetToken;
   returnTo: string;
-  /** The profile was just deleted on this page (Settings' Privacy card). */
+  /** The profile was just deleted on this page (Settings' Privacy section). */
   deleted?: boolean;
   /** The card's own link to the member page (off on /profile, whose head has one). */
   showMemberPageLink?: boolean;
 }) {
   if (state.status === "loading") {
     return (
-      <section className={settingsCardClass} aria-labelledby="member-profile-title">
+      <section className={settingsSectionClass} aria-labelledby="member-profile-title">
         <ProfileHeading />
         <LoadingState text="Loading your profile…" />
       </section>
@@ -77,7 +73,7 @@ export default function ProfileCard({
 
   if (state.status === "error") {
     return (
-      <section className={settingsCardClass} aria-labelledby="member-profile-title">
+      <section className={settingsSectionClass} aria-labelledby="member-profile-title">
         <ProfileHeading />
         <div className="flex flex-col items-start gap-3">
           <Notice tone="danger" role="alert">
@@ -103,18 +99,18 @@ export default function ProfileCard({
   );
 }
 
-/** The demo's profile card: a sample, disabled form (accounts aren't available without Supabase). */
+/** The demo's Your profile section: a sample, disabled form (accounts aren't available without Supabase). */
 export function DemoProfileCard() {
   return (
-    <section className={settingsCardClass} aria-labelledby="member-profile-title">
+    <section className={settingsSectionClass} aria-labelledby="member-profile-title">
       <ProfileHeading />
-      <form className="flex flex-col gap-5" aria-label="Your profile" onSubmit={(e) => e.preventDefault()}>
+      <form className="flex flex-col gap-4 pt-2" aria-label="Your profile" onSubmit={(e) => e.preventDefault()}>
         <div className="flex items-center gap-4">
-          <InitialsAvatar name="Mia T." size="field" />
-          <p className="text-sm text-muted">Photo (optional)</p>
+          <InitialsAvatar name="Mia T." size="setting" />
+          <p className="text-xs leading-4 text-muted">Photo (optional)</p>
         </div>
-        <DisplayNameField id="account-name" value="Mia T." onChange={() => {}} disabled />
-        <Button type="submit" variant="solid" size="sm" disabled className="min-h-11 self-start">
+        <DisplayNameField id="account-name" value="Mia T." onChange={() => {}} disabled flat />
+        <Button type="submit" variant="solid" size="sm" disabled className="min-h-11 w-full sm:w-auto sm:self-start">
           Save changes
         </Button>
       </form>
@@ -122,7 +118,7 @@ export function DemoProfileCard() {
   );
 }
 
-/** The card's anchor: where a sign-in from the photo comes back to (MemberProfileSettings adds it to returnTo). */
+/** The section's anchor: where a sign-in from the photo comes back to (MemberProfileSettings adds it to returnTo). */
 const CARD_ID = "member-profile";
 
 type ProfileNotice = { kind: "created"; name: string } | { kind: "missing" };
@@ -167,7 +163,7 @@ function ProfileSection({
 
   if (deleted) {
     return (
-      <div ref={deletedRef} tabIndex={-1} className="outline-offset-2">
+      <div ref={deletedRef} tabIndex={-1} className="mb-6 outline-offset-2">
         <Notice role="status">
           Profile deleted.
         </Notice>
@@ -181,24 +177,24 @@ function ProfileSection({
   };
 
   return (
-    // #member-profile: the card's anchor (the photo's sign-in comes back to it).
+    // #member-profile: the section's anchor (the photo's sign-in comes back to it).
     <section
       ref={sectionRef}
       id={CARD_ID}
       tabIndex={-1}
       aria-labelledby="member-profile-title"
-      className={`${settingsCardClass} scroll-mt-24 outline-offset-2`}
+      className={`${settingsSectionClass} scroll-mt-24 outline-offset-4`}
     >
       <ProfileHeading />
       {profile ? (
         <>
           {notice?.kind === "created" && (
-            <div ref={noticeRef} tabIndex={-1} className="mb-4 outline-offset-2">
+            <div ref={noticeRef} tabIndex={-1} className="my-2 outline-offset-2">
               <Notice role="status">You&rsquo;ll be shown as {endSentence(notice.name)}</Notice>
             </div>
           )}
           {profile.suspended && (
-            <div className="mb-4">
+            <div className="my-2">
               <Notice>
                 <SuspendedNotice />
               </Notice>
@@ -218,16 +214,14 @@ function ProfileSection({
           <div ref={notice?.kind === "missing" ? noticeRef : undefined} tabIndex={-1} className="outline-offset-2">
             <p className="text-sm">No profile yet.</p>
           </div>
-          <div className="mt-4">
-            <CreateProfileForm
-              getToken={getToken}
-              returnTo={returnTo}
-              onCreated={(created) => {
-                onSaved(created);
-                setNotice({ kind: "created", name: created.displayName });
-              }}
-            />
-          </div>
+          <CreateProfileForm
+            getToken={getToken}
+            returnTo={returnTo}
+            onCreated={(created) => {
+              onSaved(created);
+              setNotice({ kind: "created", name: created.displayName });
+            }}
+          />
         </>
       )}
     </section>
@@ -287,9 +281,9 @@ function CreateProfileForm({
       aria-label="Create your Who's Going profile"
       aria-busy={saving}
       onSubmit={handleSubmit}
-      className="flex flex-col gap-5"
+      className="flex flex-col gap-3 pt-2"
     >
-      <DisplayNameField id="account-name" value={name} onChange={setName} error={nameError} inputRef={nameRef} />
+      <DisplayNameField id="account-name" value={name} onChange={setName} error={nameError} inputRef={nameRef} flat />
       <AdultCheckbox id="account-adult" checked={adult} onChange={setAdult} error={adultError} inputRef={adultRef} />
       <p id="account-create-consent" className="text-sm leading-5">
         Shown only on events you join, to signed-in members, with the same name on each.{" "}
@@ -301,10 +295,10 @@ function CreateProfileForm({
         <Button
           type="submit"
           variant="solid"
-          size="lg"
+          size="sm"
           busy={saving}
           aria-describedby="account-create-consent"
-          className={pillClass}
+          className="min-h-11 w-full sm:w-auto"
         >
           {saving ? "Creating…" : "Create profile"}
         </Button>

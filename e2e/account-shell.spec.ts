@@ -246,7 +246,7 @@ test.describe("account area at 768px", () => {
 test.describe("account area at 390px", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("the tabs row scrolls sideways (44px tabs), the page doesn't; Settings stacks its cards", async ({ page }) => {
+  test("the tabs row scrolls sideways (44px tabs), the page doesn't; Settings is one column", async ({ page }) => {
     await signedIn(page);
     await page.goto("/account");
     const tabs = page.locator("[data-account-tabs]");

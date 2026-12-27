@@ -1,7 +1,7 @@
 "use client";
 
 import type { Ref } from "react";
-import { fieldClass } from "@/components/ui/Field";
+import { CharacterCount, fieldClass, flatFieldClass, flatLabelClass } from "@/components/ui/Field";
 import { DISPLAY_NAME_MAX, displayNameLength } from "@/lib/display-name";
 
 /**
@@ -11,6 +11,8 @@ import { DISPLAY_NAME_MAX, displayNameLength } from "@/lib/display-name";
  * No `maxLength`: browsers count it in UTF-16 units, so an emoji would use
  * up two of the 40. Length is counted in code points, as the API does; the
  * counter turns red past the limit and the form's validation stops the save.
+ *
+ * `flat`: drawn as the profile editor's flat fields (Settings and Profile).
  */
 export default function DisplayNameField({
   id,
@@ -19,6 +21,7 @@ export default function DisplayNameField({
   error,
   disabled,
   inputRef,
+  flat = false,
 }: {
   id: string;
   value: string;
@@ -26,6 +29,7 @@ export default function DisplayNameField({
   error?: string | null;
   disabled?: boolean;
   inputRef?: Ref<HTMLInputElement>;
+  flat?: boolean;
 }) {
   const countId = `${id}-count`;
   const errorId = `${id}-error`;
@@ -34,8 +38,8 @@ export default function DisplayNameField({
   const over = length > DISPLAY_NAME_MAX;
 
   return (
-    <div className="flex flex-col gap-2">
-      <label htmlFor={id} className="eyebrow text-muted">
+    <div className={`flex flex-col ${flat ? "gap-1.5" : "gap-2"}`}>
+      <label htmlFor={id} className={flat ? flatLabelClass : "eyebrow text-muted"}>
         Display name
       </label>
       <input
@@ -43,7 +47,7 @@ export default function DisplayNameField({
         id={id}
         name="displayName"
         type="text"
-        className={fieldClass}
+        className={flat ? flatFieldClass : fieldClass}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         autoComplete="nickname"
@@ -52,9 +56,13 @@ export default function DisplayNameField({
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
       />
-      <p id={countId} className={`self-end text-xs tabular-nums ${over ? "text-danger" : "text-muted"}`}>
-        {length}/{DISPLAY_NAME_MAX}
-      </p>
+      {flat ? (
+        <CharacterCount id={countId} length={length} max={DISPLAY_NAME_MAX} />
+      ) : (
+        <p id={countId} className={`self-end text-xs tabular-nums ${over ? "text-danger" : "text-muted"}`}>
+          {length}/{DISPLAY_NAME_MAX}
+        </p>
+      )}
       {error && (
         <p id={errorId} className="text-sm text-danger error-icon">
           {error}

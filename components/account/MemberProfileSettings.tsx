@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
-import { fieldClass } from "@/components/ui/Field";
+import { CharacterCount, flatFieldClass, flatLabelClass } from "@/components/ui/Field";
 import { Notice } from "@/components/ui/Section";
 import ActionErrorNotice from "@/components/whos-going/ActionErrorNotice";
 import DisplayNameField from "@/components/whos-going/DisplayNameField";
@@ -33,11 +33,14 @@ function errorMessage(err: unknown): string {
   return "Couldn’t save your profile. Try again.";
 }
 
-/** A typed handle as sent: trimmed, a pasted instagram.com/name link reduced to the name, "" to clear. */
+/**
+ * A typed handle as sent: trimmed, a pasted instagram.com/name link or "@name" reduced to the name (the @ is
+ * drawn in the field), null to clear. Anything else goes as typed, for the API to answer.
+ */
 function handleForRequest(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
-  return handleFromProfileUrl("instagramHandle", trimmed) ?? trimmed;
+  return handleFromProfileUrl("instagramHandle", trimmed) ?? trimmed.replace(/^@(?=[^@\s])/, "");
 }
 
 /** What a save confirms: the new name if it changed, and where the profile now stands if any of it did. */
@@ -55,12 +58,13 @@ function savedMessage(input: ProfilePatchInput, updated: ProfileRecord): string 
 }
 
 /**
- * The profile card's settings on /account (docs/architecture.md, "Member
- * profiles"): the photo, then one form for the display name, a short bio,
+ * The Your profile section's editor on /account and /profile (docs/architecture.md,
+ * "Member profiles"): the photo, then one form for the display name, a short bio,
  * your Instagram username and whether other members can open your profile
  * from Who's Going lists (off by default). One Save sends only what changed,
  * in one `PATCH /profiles/me` (it takes the name too), so the name and the
- * rest are saved together and the API's errors land on their own fields. The
+ * rest are saved together and the API's errors land on their own fields. Save is
+ * off until something would be sent (spaces around the words don't count). The
  * photo is saved on its own as soon as it's chosen. A suspended member can't
  * change any of it.
  */
@@ -112,25 +116,30 @@ export default function MemberProfileSettings({
     if (first) document.getElementById(fieldId(first))?.focus();
   }, [errors]);
 
-  function edited() {
+  /** A field was edited: what was said about the last save, and about this field, no longer stands. */
+  function edited(field: Field) {
     setSaved(null);
+    setError(null);
+    setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
   }
 
   function changes(): ProfilePatchInput {
     const input: ProfilePatchInput = {};
     const nextName = name.trim();
-    if (nextName !== profile.displayName) input.displayName = nextName;
+    if (nextName !== profile.displayName.trim()) input.displayName = nextName;
     if (visible !== (profile.profileVisible ?? false)) input.profileVisible = visible;
     const nextBio = bio.trim() || null;
-    if (nextBio !== (profile.bio ?? null)) input.bio = nextBio;
+    if (nextBio !== (profile.bio?.trim() || null)) input.bio = nextBio;
     const nextHandle = handleForRequest(handle);
-    if (nextHandle !== (profile.instagramHandle ?? null)) input.instagramHandle = nextHandle;
+    if (nextHandle !== (profile.instagramHandle || null)) input.instagramHandle = nextHandle;
     return input;
   }
+  const input = changes();
+  const changed = Object.keys(input).length > 0;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || !changed) return;
     setError(null);
     setSaved(null);
     const nextErrors: Partial<Record<Field, string>> = {};
@@ -142,11 +151,6 @@ export default function MemberProfileSettings({
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
       focusFirstError.current = true;
-      return;
-    }
-    const input = changes();
-    if (Object.keys(input).length === 0) {
-      setSaved("No changes to save.");
       return;
     }
     setSaving(true);
@@ -181,13 +185,12 @@ export default function MemberProfileSettings({
   }
 
   const memberPageHref = ownMemberPageHref(profile);
-  const bioLeft = MAX_MEMBER_BIO_LENGTH - length(bio);
   const describedBy = (field: Field, ...notes: string[]) =>
     [...notes, errors[field] ? `${fieldId(field)}-error` : null].filter(Boolean).join(" ") || undefined;
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* The photo's sign-in comes back to the card itself (ProfileCard's #member-profile). */}
+    <div className="flex flex-col gap-4 pt-2">
+      {/* The photo's sign-in comes back to the section itself (ProfileCard's #member-profile). */}
       <AvatarField
         profile={profile}
         getToken={getToken}
@@ -201,20 +204,21 @@ export default function MemberProfileSettings({
         aria-label="Your profile"
         aria-busy={saving}
         onSubmit={handleSubmit}
-        className="flex flex-col gap-5"
+        className="flex flex-col gap-2"
       >
         <DisplayNameField
           id={fieldId("displayName")}
           value={name}
           onChange={(value) => {
             setName(value);
-            edited();
+            edited("displayName");
           }}
           error={errors.displayName}
+          flat
         />
 
-        <div className="flex flex-col gap-1">
-          <label htmlFor={fieldId("bio")} className="eyebrow text-muted">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={fieldId("bio")} className={flatLabelClass}>
             Bio (optional)
           </label>
           <textarea
@@ -223,15 +227,13 @@ export default function MemberProfileSettings({
             value={bio}
             onChange={(e) => {
               setBio(e.target.value);
-              edited();
+              edited("bio");
             }}
             aria-invalid={errors.bio ? true : undefined}
             aria-describedby={describedBy("bio", "member-bio-count")}
-            className={fieldClass}
+            className={flatFieldClass}
           />
-          <p id="member-bio-count" className={`text-xs tabular-nums ${bioLeft < 0 ? "text-danger" : "text-muted"}`}>
-            {bioLeft >= 0 ? `${bioLeft} of ${MAX_MEMBER_BIO_LENGTH} characters left` : `${-bioLeft} characters too many`}
-          </p>
+          <CharacterCount id="member-bio-count" length={length(bio)} max={MAX_MEMBER_BIO_LENGTH} />
           {errors.bio && (
             <p id={`${fieldId("bio")}-error`} className="text-sm text-danger error-icon">
               {errors.bio}
@@ -239,27 +241,37 @@ export default function MemberProfileSettings({
           )}
         </div>
 
-        <div className="flex flex-col gap-1">
-          <label htmlFor={fieldId("instagramHandle")} className="eyebrow text-muted">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={fieldId("instagramHandle")} className={flatLabelClass}>
             Instagram username (optional)
           </label>
-          <input
-            id={fieldId("instagramHandle")}
-            value={handle}
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            onChange={(e) => {
-              setHandle(e.target.value);
-              edited();
-            }}
-            aria-invalid={errors.instagramHandle ? true : undefined}
-            aria-describedby={describedBy("instagramHandle", "member-instagram-hint")}
-            className={fieldClass}
-          />
-          <p id="member-instagram-hint" className="text-xs text-muted">
-            Without the @.
-          </p>
+          <div className="relative">
+            {/* Drawn, not typed: it's never part of the value. A pasted link or "@name" loses its extra parts once
+                the field is left, so the @ isn't shown twice. */}
+            <span
+              aria-hidden="true"
+              data-handle-prefix=""
+              className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base text-muted sm:text-sm"
+            >
+              @
+            </span>
+            <input
+              id={fieldId("instagramHandle")}
+              value={handle}
+              placeholder="username"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={(e) => {
+                setHandle(e.target.value);
+                edited("instagramHandle");
+              }}
+              onBlur={() => setHandle(handleForRequest(handle) ?? "")}
+              aria-invalid={errors.instagramHandle ? true : undefined}
+              aria-describedby={describedBy("instagramHandle")}
+              className={`${flatFieldClass} pl-9`}
+            />
+          </div>
           {errors.instagramHandle && (
             <p id={`${fieldId("instagramHandle")}-error`} className="text-sm text-danger error-icon">
               {errors.instagramHandle}
@@ -267,17 +279,17 @@ export default function MemberProfileSettings({
           )}
         </div>
 
-        {/* The Settings frames' setting row: the label (Body/S Strong) and its line (Label/Tag) on the
-            left, a 44 × 24 switch on the right (orange when on). A checkbox drawn as a switch. */}
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center justify-between gap-4">
+        {/* The label (Body/S Strong) and its line on the left, a 44 × 24 switch on the right (orange when on). A
+            checkbox drawn as a switch. */}
+        <div className="mt-3 flex flex-col gap-1">
+          <div className="flex items-start justify-between gap-4">
             <div className="flex min-w-0 flex-col">
               <label htmlFor={fieldId("profileVisible")} className="body-s font-semibold">
                 Show my profile to other members
               </label>
-              <p id="member-visible-hint" className="label-tag text-muted">
-                Off by default. Shows your bio, Instagram, photo and upcoming events to members on your Who&rsquo;s
-                Going lists. Never your email.
+              <p id="member-visible-hint" className="text-xs leading-4 text-muted">
+                When on, other members can open your profile from Who&rsquo;s Going lists and see your bio, Instagram,
+                photo and upcoming events. Your email isn&rsquo;t shown.
               </p>
             </div>
             <input
@@ -286,12 +298,12 @@ export default function MemberProfileSettings({
               checked={visible}
               onChange={(e) => {
                 setVisible(e.target.checked);
-                edited();
+                edited("profileVisible");
               }}
               aria-describedby={describedBy("profileVisible", "member-visible-hint")}
               aria-invalid={errors.profileVisible ? true : undefined}
               data-switch=""
-              className="relative h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-muted before:absolute before:top-0.5 before:left-0.5 before:size-5 before:rounded-full before:bg-paper before:content-[''] checked:bg-signal checked:before:translate-x-5 after:absolute after:-inset-2.5 after:content-[''] motion-safe:before:transition-transform motion-safe:before:duration-200"
+              className="relative mt-1 h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-muted before:absolute before:top-0.5 before:left-0.5 before:size-5 before:rounded-full before:bg-paper before:content-[''] checked:bg-signal checked:before:translate-x-5 after:absolute after:-inset-2.5 after:content-[''] motion-safe:before:transition-transform motion-safe:before:duration-200"
             />
           </div>
           {errors.profileVisible && (
@@ -301,18 +313,29 @@ export default function MemberProfileSettings({
           )}
         </div>
 
-        <div className="flex flex-col items-start gap-3">
-          {/* busy, not disabled: focus stays on the button through the save. */}
-          <Button type="submit" variant="solid" size="sm" busy={saving} className="min-h-11">
+        <div className="mt-3 flex flex-col items-start">
+          {/* `busy` (aria-disabled), not `disabled`, with nothing to save as well as while saving: focus stays on
+              the button through a save and after it, when there's nothing left to save. */}
+          <Button type="submit" variant="solid" size="sm" busy={saving || !changed} className="min-h-11 w-full sm:w-auto">
             {saving ? "Saving…" : "Save changes"}
           </Button>
-          {error && <ActionErrorNotice message={error} returnTo={returnTo} />}
+          {error && (
+            <div className="pt-3">
+              <ActionErrorNotice message={error} returnTo={returnTo} />
+            </div>
+          )}
           {/* Always mounted so the result is announced when it appears. */}
-          <div role="status">{saved && <Notice>{saved}</Notice>}</div>
+          <div role="status">
+            {saved && (
+              <div className="pt-3">
+                <Notice>{saved}</Notice>
+              </div>
+            )}
+          </div>
           {showMemberPageLink && memberPageHref && (
             <Link
               href={memberPageHref}
-              className="inline-flex min-h-11 items-center text-sm underline underline-offset-4 hover:decoration-2"
+              className="mt-1 inline-flex min-h-11 items-center text-sm underline underline-offset-4 hover:decoration-2"
             >
               See your profile as members see it
             </Link>
