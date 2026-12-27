@@ -3,11 +3,10 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import OrganiserGate from "@/components/dashboard/OrganiserGate";
-import OrgEventCard from "@/components/dashboard/OrgEventCard";
+import OrgEventCard, { EVENT_CARD_GRID } from "@/components/dashboard/OrgEventCard";
 import { DashButton } from "@/components/dashboard/ui/DashButton";
-import { DashChip } from "@/components/dashboard/ui/DashChip";
 import DashEmptyState from "@/components/dashboard/ui/DashEmptyState";
-import { TicketIcon } from "@/components/dashboard/ui/icons";
+import { PlusIcon, TicketIcon } from "@/components/dashboard/ui/icons";
 import { ButtonLink } from "@/components/ui/Button";
 import { useToday } from "@/components/dashboard/useToday";
 import { LoadingState } from "@/components/ui/ProgressLoader";
@@ -18,6 +17,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import { eventsFilterFrom } from "@/lib/organiser-event-card";
 import { NEW_EVENT_HREF } from "@/lib/organiser-nav";
 import EventCardDetails from "./EventCardDetails";
+import EventFilterRow from "./EventFilterRow";
 
 /**
  * The chips' filters: the API's four and "Needs action" (Latte's FINAL 807:11451), the events Sheltüh has with or
@@ -107,10 +107,10 @@ function showFilterInAddress(filter: EventsChip) {
 }
 
 /**
- * The organiser dashboard's Events tab (/dashboard/events), as Latte's FINAL 807:11451 draws it: "Your events" and
- * "Drafts, live and past events." with Create event; the filter chips with their counts (All · 6, Needs action · 2,
- * Live · 3, Drafts · 2, Past · 1); and the event cards, three across at a desktop (from col-lg), two from 640px, one
- * on phones. Each card is the FINAL event card: its status pill, date and place, the sales bar, and its foot line
+ * The organiser dashboard's Events tab (/dashboard/events; docs/design/organiser-dashboard.md): "Your events" and
+ * "Drafts, live and past events." with Create event; the filters with their counts in one row (All · 6, Needs
+ * action · 2, Live · 3, Drafts · 2, Past · 1); and the compact event cards, one across, two where the page's column has
+ * room (EVENT_CARD_GRID). Each card has its status pill, date and place, the sales bar, and its foot line
  * with the next step (Manage →, Continue →, View → while in review, Fix and resubmit → with Sheltüh's note when it
  * was sent back). The card has no menu of its own (the frame draws none): the event's other places (Orders,
  * Analytics, QR code) are on its Manage page. A paid draft while payouts aren't set up adds its payouts line.
@@ -239,42 +239,26 @@ function Events({ organiser }: { organiser: OrganiserRecord }) {
   }
 
   return (
-    <div data-events-tab="" className="flex flex-col gap-6">
-      {/* Latte's FINAL 807:11451 head: "Your events" (Heading/H1) over its line, Create event level with the line's foot. */}
-      <div data-account-head="" className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex min-w-0 flex-col gap-2">
-          <h1 ref={titleRef} tabIndex={-1} className="dash-h1 break-words focus:outline-none!">
+    <div data-events-tab="" className="@container flex flex-col gap-4">
+      {/* "Your events" over its line, Create event under them on a phone, else level with the line's foot. */}
+      <div data-account-head="" className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h1 ref={titleRef} tabIndex={-1} className="dash-h2 break-words focus:outline-none!">
             Your events
           </h1>
-          <p className="dash-body-m text-muted">Drafts, live and past events.</p>
+          <p className="dash-body-s text-muted md:text-base">Drafts, live and past events.</p>
         </div>
-        <ButtonLink href={NEW_EVENT_HREF} variant="signal" className="dash-tag h-12 max-w-full shrink-0 self-start px-6 text-center sm:self-auto">
+        <ButtonLink href={NEW_EVENT_HREF} variant="signal" size="sm" className="dash-body-s max-w-full shrink-0 self-start px-5 text-center font-medium sm:self-auto">
+          <PlusIcon className="size-4" />
           Create event
         </ButtonLink>
       </div>
       {!noEventsAtAll && (
-        <div role="group" aria-label="Filter events" className="flex flex-wrap gap-2">
-          {FILTERS.map((item) => (
-            <DashChip
-              key={item.filter}
-              pressed={item.filter === filter}
-              onClick={() => choose(item.filter)}
-              data-events-filter={item.filter}
-              className="max-w-full pointer-coarse:min-h-11"
-            >
-              {/* One span, so the chip's gap doesn't add space around the dot: "All · 6". */}
-              <span className="whitespace-normal">
-                {item.label}
-                {counts && (
-                  <>
-                    {" "}
-                    <span aria-hidden="true">·</span> {formatCount(countFor(item.filter, counts))}
-                  </>
-                )}
-              </span>
-            </DashChip>
-          ))}
-        </div>
+        <EventFilterRow
+          filters={FILTERS.map((item) => ({ filter: item.filter, label: item.label, count: counts ? countFor(item.filter, counts) : undefined }))}
+          chosen={filter}
+          onChoose={choose}
+        />
       )}
       {/* What the chips or Load more now show, said once it's loaded (the grid changing isn't announced on its own). */}
       <p role="status" className="sr-only">
@@ -282,7 +266,7 @@ function Events({ organiser }: { organiser: OrganiserRecord }) {
       </p>
       {shown.status === "loading" && <LoadingState text="Loading your events…" />}
       {shown.status === "error" && (
-        <div data-events-error="" className="flex flex-col items-start gap-4 rounded-card border border-surface-border p-6">
+        <div data-events-error="" className="flex flex-col items-start gap-3 rounded-card border border-surface-border p-4">
           <div role="alert" className="flex flex-col gap-1">
             <p className="label-button">Your events couldn’t load.</p>
             <p className="body-s text-muted">{shown.message}</p>
@@ -310,12 +294,12 @@ function Events({ organiser }: { organiser: OrganiserRecord }) {
             </DashEmptyState>
           </div>
         ) : shown.items.length === 0 ? (
-          <p data-events-empty={filter} className="dash-body-m rounded-card border border-surface-border p-6 text-muted">
+          <p data-events-empty={filter} className="dash-body-s rounded-card border border-surface-border p-4 text-muted">
             {chosen.empty}
           </p>
         ) : (
           <>
-            <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 col-lg:grid-cols-3">
+            <ul className={EVENT_CARD_GRID}>
               {shown.items.map((event) => (
                 <li key={event.eventId} className="flex min-w-0">
                   <OrgEventCard

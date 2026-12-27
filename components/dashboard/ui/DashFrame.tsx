@@ -14,20 +14,13 @@ export const DASH_MAIN_INLINE = "px-4 md:px-6 lg:pr-10 lg:pl-12";
 export const DASH_MAIN_BLEED = "-mx-4 md:-mx-6 lg:-mr-10 lg:-ml-12";
 
 /**
- * The body's padding below 1024px. Phones: none for the customer area (its panel is full-bleed), 16 all round for
- * the organiser's (the FINAL 390 frames 807:11772 and 807:11867 inset the panel as a card). Tablets: 24 above the
- * panel in both; at its sides 24 (the customer 1120 frames) or 32 (the organiser frames, 492:14153 and 492:14821);
- * below it 32 (customer) or 48 (organiser). The phone inset is in px, so larger text keeps the page its width.
+ * The body's padding from 768 to 1023px (none on phones, where the panel is full-bleed, so the page sits 16px from
+ * the screen's edges, not 32): 24 above the panel in both areas; at its sides 24 (the customer 1120 frames) or 32 (the
+ * organiser frames, 492:14153 and 492:14821); below it 32 (customer) or 48 (organiser).
  */
 const BODY: Record<DashArea, string> = {
   account: "md:pt-6 md:px-6 md:pb-8",
-  organiser: "p-[16px] md:pt-6 md:px-8 md:pb-12",
-};
-
-/** The panel's corners: square on a phone for the customer area (full-bleed), rounded everywhere for the organiser's. */
-const SHELL_ROUND: Record<DashArea, string> = {
-  account: "md:rounded-card",
-  organiser: "rounded-card",
+  organiser: "md:pt-6 md:px-8 md:pb-12",
 };
 
 /**
@@ -44,9 +37,8 @@ const SHELL_ROUND: Record<DashArea, string> = {
  * - Tablet (768–1023px): the panel is rounded, 24px below the header, 24px in at the sides for the
  *   customer area and 32 for the organiser's (below it 32 and 48). `top` runs across its top (the customer's tabs row),
  *   the organiser's `sidebar` (its side panel, collapsed to its »: DashSideNav) down its left, and 24px around the page.
- * - Phones: the customer panel is full-bleed with no radius and `top` as on a tablet; the organiser's is a
- *   rounded card 16px in, with `strip` (its tab row) across the window above it. 24px above and below the page
- *   and 16px at the sides.
+ * - Phones: the panel is full-bleed with no radius, with `top` (the customer's) as on a tablet or `strip` (the
+ *   organiser's tab row) across the window above it. 24px above and below the page and 16px at the sides.
  *
  * Pages stack their parts 24px apart (the frames' Main gap). `sidebar` shows itself where it's
  * drawn (the customer's from 1024px, the organiser's from 768px) and `top` hides itself from 1024px. What's inside can tell it's framed (useDashFrame).
@@ -78,7 +70,7 @@ export default function DashFrame({
     <>
       {bare ? null : strip}
       <div {...part("body", `bg-surface ${BODY[area]} lg:px-8 lg:pt-8 lg:pb-16 xl:px-16`)}>
-        <div {...part("shell", `flex overflow-clip bg-background ${SHELL_ROUND[area]} lg:mx-auto lg:min-h-240 lg:max-w-360`)}>
+        <div {...part("shell", "flex overflow-clip bg-background md:rounded-card lg:mx-auto lg:min-h-240 lg:max-w-360")}>
           {bare ? null : sidebar}
           <div className={bare ? "contents" : "flex min-w-0 flex-1 flex-col"}>
             {bare ? null : top}

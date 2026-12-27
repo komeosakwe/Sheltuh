@@ -16,8 +16,7 @@ import type { AuthContextValue } from "@/lib/auth/AuthContext";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
 /**
- * The organiser dashboard's Events tab (Latte's frames 433:7341, 492:14821, 492:15144; organiser-dashboard
- * plan OD-5): the filter chips and their counts, each stage's pill (drawn and undrawn), what the old list
+ * The organiser dashboard's Events tab (docs/design/organiser-dashboard.md): the filter chips and their counts, each stage's pill (drawn and undrawn), what the old list
  * said kept on the card (Sheltüh's note, next steps, payouts), the card's other actions, and the undrawn
  * states (no events, an empty filter, loading, error, more than a page).
  */
@@ -152,6 +151,10 @@ describe("Events tab — the drawn page", () => {
     const group = screen.getByRole("group", { name: "Filter events" });
     const chips = within(group).getAllByRole("button");
     expect(chips.map((chip) => chip.textContent)).toEqual(["All · 6", "Needs action · 0", "Live · 3", "Drafts · 2", "Past · 1"]);
+    // One row that scrolls sideways, not a second line; each button 44px tall round its chip.
+    expect(group).toHaveClass("overflow-x-auto", "no-scrollbar");
+    expect(group).not.toHaveClass("flex-wrap");
+    for (const chip of chips) expect(chip).toHaveClass("min-h-11");
     // One span inside, so the chip's gap doesn't widen the spaces round the dot.
     expect(chips.every((chip) => chip.children.length === 1)).toBe(true);
     expect(chips.map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false", "false"]);
@@ -249,11 +252,32 @@ describe("Events tab — the drawn page", () => {
         "href",
         `/dashboard/${(LATTE.find((e) => e.title === title) as OrganiserEventSummary).eventId}`,
       );
+      // The action is drawn too; the link named with the event covers the card.
+      expect(within(c).getByText(`${action} →`)).toHaveAttribute("aria-hidden", "true");
+      expect(within(c).getAllByRole("link")).toHaveLength(1);
     }
     expect(card("Here & Now")).toHaveTextContent("Sat 21 Nov · Interconnect Studio");
     expect(card("Summer Sessions")).toHaveTextContent("Sun 18 Oct · Coburg");
-    // A draft without a photo: the cream block.
-    expect(card("Print Club").querySelector("[data-card-image]")).toHaveAttribute("data-card-image", "none");
+    // How much is sold, on the bar: 86 of 120, all of 140, none.
+    const fill = (title: string) => card(title).querySelector<HTMLElement>("[data-progress-fill]")?.style.width;
+    expect(parseFloat(fill("Here & Now") ?? "")).toBeCloseTo(71.67, 1);
+    expect(fill("Zine Fair")).toBe("100%");
+    expect(fill("Print Club")).toBe("0%");
+    // The photo is a small square at the left, before the words; the date and place are Regular Instrument Sans.
+    const image = card("Here & Now").firstElementChild;
+    expect(image?.querySelector("img")).toHaveAttribute("src", "/x.jpg");
+    expect(image).toHaveClass("size-[72px]", "rounded-control");
+    const meta = within(card("Here & Now")).getByText("Sat 21 Nov · Interconnect Studio");
+    expect(meta).toHaveClass("dash-body-s");
+    expect(meta.className).not.toMatch(/mono|font-/);
+    // The pill is the small one.
+    expect(within(card("Here & Now")).getByText("Live")).toHaveClass("min-h-5", "font-normal");
+    // A draft without a photo, or one that won't load: the event's generated art.
+    expect(card("Print Club").querySelector("img")).toBeNull();
+    expect(card("Print Club").firstElementChild?.querySelector("svg")).toBeInTheDocument();
+    fireEvent.error(image?.querySelector("img") as HTMLImageElement);
+    expect(card("Here & Now").querySelector("img")).toBeNull();
+    expect(card("Here & Now").firstElementChild?.querySelector("svg")).toBeInTheDocument();
     // The FINAL card has no extra lines and no menu: nothing under the bar but its foot.
     for (const e of LATTE) {
       expect(card(e.title).querySelector("[data-card-details]")).toBeNull();
@@ -355,6 +379,8 @@ describe("Events tab — what the list always said, kept on the card", () => {
     for (const title of ["Free Jam", "Neon Static", "Elsewhere"]) expect(card(title)).not.toHaveTextContent("Paid tickets:");
     // No page-wide note: FINAL 807:11451 / 807:11661 draw none (the card's line says it where it matters).
     expect(document.querySelector("[data-payouts-note]")).toBeNull();
+    // The line's link sits above the link that covers the card.
+    expect(card("dad").querySelector("[data-card-details]")?.parentElement).toHaveClass("relative", "z-10");
     // An event sold elsewhere has no Sheltüh sales and no bar.
     expect(card("Elsewhere")).toHaveTextContent("Tickets sold elsewhere");
     expect(card("Elsewhere").querySelector("[data-progress-bar]")).toBeNull();
@@ -366,6 +392,24 @@ describe("Events tab — what the list always said, kept on the card", () => {
     await loaded();
     expect(card("dad")).not.toHaveTextContent("Paid tickets:");
     expect(document.querySelector("[data-payouts-note]")).toBeNull();
+  });
+});
+
+describe("Events tab — the filter row's scroll", () => {
+  it("brings the chosen filter into view, sideways only", async () => {
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      // The row is 390 wide; Past sits past its edge, at 400 to 470.
+      if (this.getAttribute("data-events-filter") === "past") return new DOMRect(400, 0, 70, 44);
+      if (this.getAttribute("role") === "group") return new DOMRect(0, 0, 390, 44);
+      return new DOMRect(0, 0, 60, 44);
+    });
+    const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    getOrganiserEventsSummary.mockReturnValue(new Promise(() => {}));
+    renderEvents("past");
+    expect(screen.getByRole("group", { name: "Filter events" }).scrollLeft).toBe(240);
+    expect(scrolled).not.toHaveBeenCalled();
+    rect.mockRestore();
+    scrolled.mockRestore();
   });
 });
 

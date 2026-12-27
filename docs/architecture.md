@@ -4560,11 +4560,10 @@ The pages: the Overview is the dashboard's home, `/dashboard`
 `/dashboard/events`; the nav (`lib/organiser-nav.ts`) lists both. Both show
 only what the summaries say: no stand-in numbers, and what they can't say
 (Latte's unexplained "3", who follows) is left out. The Events tab's cards
-keep what the old list said for the undrawn stages (Sheltüh's note, the next
-step, the paid-draft payouts line) and its other actions (View public page,
-Orders, Analytics, Check-in) in a "···" menu per card
-(`lib/organiser-event-card.ts`) until the Manage tabs hold them; `?filter=`
-in the address opens a filter.
+keep what the old list said (Sheltüh's note, the next step, the paid-draft
+payouts line); an event's other places (Orders, Analytics, Check-in) are on
+its Manage page, which the card opens. `?filter=` in the address opens a
+filter. Design: `docs/design/organiser-dashboard.md`.
 
 - **Access.** `requireCaller`, then the caller's own approved organiser
   (`requireApprovedOrganiser`): signed out 401; a member, an applicant, a

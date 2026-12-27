@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import ScrollHint, { ScrollEdges } from "@/components/ui/ScrollHint";
 
 /*
@@ -36,6 +36,12 @@ describe("ScrollEdges", () => {
     expect(fade(container, "start")).toBeNull();
     expect(fade(container, "end")).toBeInTheDocument();
     expect(arrow(container)).toBeInTheDocument();
+  });
+
+  it("keeps the fade but not the arrow when asked to", () => {
+    const { container } = render(<ScrollEdges canPrev={false} canNext arrow={false} />);
+    expect(fade(container, "end")).toBeInTheDocument();
+    expect(arrow(container)).toBeNull();
   });
 
   it("is decorative: hidden from assistive tech and never takes a tap; the arrow is for phones only", () => {
@@ -91,5 +97,29 @@ describe("ScrollHint", () => {
     expect(fade(container, "start")).toBeInTheDocument();
     expect(fade(container, "end")).toBeNull();
     expect(arrow(container)).toBeNull();
+  });
+
+  it("measures again when something in the row gets wider (a count that arrives late)", () => {
+    const watched = new Map<Element, () => void>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: () => void) {}
+        observe(el: Element) {
+          watched.set(el, this.callback);
+        }
+        disconnect() {}
+      },
+    );
+    try {
+      const { container, row } = renderRow();
+      Object.defineProperty(row, "scrollWidth", { configurable: true, value: 388 });
+      Object.defineProperty(row, "clientWidth", { configurable: true, value: 360 });
+      expect(fade(container, "end")).toBeNull();
+      act(() => watched.get(row.firstElementChild as Element)?.());
+      expect(fade(container, "end")).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
