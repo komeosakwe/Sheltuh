@@ -216,7 +216,7 @@ async function setBoost(eventId: string, boost: number, excluded = false) {
 const utility = (v: number, flood: boolean, f: number, g: number, op: number, of: number) =>
   6 * Math.log(1 + (flood ? 0 : Math.min(v, 300))) +
   8 * Math.min(f, 50) +
-  15 * Math.min(g, 50) +
+  8 * Math.min(g, 50) +
   25 * Math.min(op, 50) +
   10 * Math.min(of, 50);
 const decay = (age: number) => (age >= 0 && age <= 13 ? 0.5 ** (age / 3) : 0);
@@ -245,12 +245,13 @@ describe("formula helpers", () => {
     expect(await u("5000, false, 0, 0, 0, 0")).toBeCloseTo(6 * Math.log(301), 10);
     expect(await u("5000, true, 0, 0, 0, 0")).toBe(0);
     expect(await u("0, false, 1, 0, 0, 0")).toBe(8);
-    expect(await u("0, false, 0, 1, 0, 0")).toBe(15);
+    // As a favourite: it doesn't show a ticket (an order does).
+    expect(await u("0, false, 0, 1, 0, 0")).toBe(8);
     expect(await u("0, false, 0, 0, 1, 0")).toBe(25);
     expect(await u("0, false, 0, 0, 0, 1")).toBe(10);
-    expect(await u("0, false, 80, 80, 80, 80")).toBe((8 + 15 + 25 + 10) * 50);
+    expect(await u("0, false, 80, 80, 80, 80")).toBe((8 + 8 + 25 + 10) * 50);
     expect(await u("-5, false, -1, -1, -1, -1")).toBe(0);
-    expect(await u("10, true, 2, 1, 1, 1")).toBe(16 + 15 + 25 + 10);
+    expect(await u("10, true, 2, 1, 1, 1")).toBe(16 + 8 + 25 + 10);
   });
 
   it("decay: 3-day half-life over days 0 to 13, nothing outside", async () => {

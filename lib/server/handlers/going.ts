@@ -1,5 +1,6 @@
 import { requireCaller, requireVerifiedCaller, type Caller } from "../auth";
 import type { Db } from "../db";
+import { goingNeedsTicket } from "../going-ticket-flag";
 import { HttpError, ok, okPrivate, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
 import { avatarVersionOf, toGoingAttendee } from "../records";
@@ -18,7 +19,7 @@ const NOT_FOUND = "Event not found.";
 
 /**
  * SQL for "Who's Going is open" on an events row aliased `e`. Never for an
- * external event (tickets sold elsewhere: nobody can show they hold one), so
+ * external event (tickets sold elsewhere: it has its own count-only going), so
  * it reads as closed (private.set_going refuses it the same way).
  */
 export const OPEN = `(e.whos_going_enabled and e.ends_at > now() and e.ticketing_mode = 'sheltuh')`;
@@ -44,6 +45,9 @@ export const GOING_COUNT_THRESHOLD = 3;
  */
 export const ATTENDEE_LIST_RATE_LIMIT = { hits: 30, window: "10 minutes" } as const;
 
+/** Opt-ins a member may send an hour, on every event together. Undoing isn't limited: withdrawing is never blocked. */
+export const GOING_RATE_LIMIT = { hits: 30, window: "1 hour" } as const;
+
 /** GET /api/events/[eventId]/going — public; only a count, never who, and not even that below the threshold. */
 export const getGoingSummary: Handler<{ eventId: string }> = async (_req, { eventId }, { db }) => {
   if (!isUuid(eventId)) throw new HttpError(404, NOT_FOUND);
@@ -61,6 +65,7 @@ export const getGoingSummary: Handler<{ eventId: string }> = async (_req, { even
     count: row.open && !countHidden ? row.count : 0,
     closed: !row.open,
     countHidden,
+    ...(goingNeedsTicket() ? { needsTicket: true as const } : {}),
   };
   return ok(summary);
 };
@@ -119,10 +124,11 @@ export const listGoingAttendees: Handler<{ eventId: string }> = async (req, { ev
 /**
  * The caller's status on an event, or undefined if the event isn't published.
  * `eligible` means a PUT would succeed given a profile; it's only ever true
- * for a verified email.
+ * for a verified email. `needs` says what's missing when they could fix it.
  */
 async function myGoingStatus(db: Db, caller: Caller, eventId: string): Promise<MyGoingStatus | undefined> {
   const verifiedEmail = caller.emailVerified && caller.email ? caller.email : null;
+  const needsTicket = goingNeedsTicket();
   const [row] = await db.query<{
     published: boolean;
     open: boolean;
@@ -137,8 +143,8 @@ async function myGoingStatus(db: Db, caller: Caller, eventId: string): Promise<M
             exists (select 1 from public.event_attendees a where a.event_id = $1 and a.user_id = $2) as going,
             exists (select 1 from public.profiles p where p.user_id = $2) as has_profile,
             exists (select 1 from private.social_suspensions s where s.user_id = $2) as suspended,
-            -- Holds a ticket: as private.set_going decides (member_held_tickets).
-            ($3::text is not null and exists (
+            -- Holds a ticket, only looked up when one is needed: as private.set_going decides (member_held_tickets).
+            ($4::boolean and $3::text is not null and exists (
               select 1 from private.member_held_tickets($2, $3::text) h where h.event_id = $1
             )) as has_ticket,
             -- Their own order's name, by their verified email: never the buyer's of a ticket passed on to them.
@@ -148,14 +154,17 @@ async function myGoingStatus(db: Db, caller: Caller, eventId: string): Promise<M
               order by o.created_at desc, o.id limit 1) as ticket_name
        from (select 1) as one
        left join public.events e on e.id = $1 and e.status = 'published'`,
-    [eventId, caller.userId, verifiedEmail],
+    [eventId, caller.userId, verifiedEmail, needsTicket],
   );
   if (!row.published) return undefined;
-  const eligible = row.open && row.has_ticket && !row.suspended;
+  const needs = verifiedEmail === null ? "verified-email" : needsTicket && !row.has_ticket ? "ticket" : null;
+  const mayJoin = row.open && !row.suspended;
+  const eligible = mayJoin && needs === null;
   return {
     going: row.going,
     eligible,
     hasProfile: row.has_profile,
+    ...(mayJoin && needs !== null ? { needs } : {}),
     ...(eligible && !row.has_profile && row.ticket_name ? { ticketName: row.ticket_name } : {}),
   };
 }
@@ -171,17 +180,25 @@ export const getMyGoing: Handler<{ eventId: string }> = async (req, { eventId },
 
 /**
  * PUT /api/events/[eventId]/going/me — opt in. Eligibility is decided in
- * one atomic step by private.set_going, against the caller's verified email.
- * Idempotent.
+ * one atomic step by private.set_going: a ticket counts only when
+ * goingNeedsTicket says so, by the caller's verified email. Rate-limited per
+ * member (429). Idempotent.
  */
 export const putMyGoing: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
   const caller = await requireVerifiedCaller(req, verifyAccessToken);
   if (!isUuid(eventId)) throw new HttpError(404, NOT_FOUND);
 
-  const [{ result }] = await db.query<{ result: string }>(`select private.set_going($1, $2, $3) as result`, [
+  const [{ allowed }] = await db.query<{ allowed: boolean }>(
+    `select private.take_rate_limit($1, 'going', $2, $3::interval) as allowed`,
+    [caller.userId, GOING_RATE_LIMIT.hits, GOING_RATE_LIMIT.window],
+  );
+  if (!allowed) throw tooManyRequests("Too many requests. Try again in a few minutes.", windowSeconds(GOING_RATE_LIMIT.window));
+
+  const [{ result }] = await db.query<{ result: string }>(`select private.set_going($1, $2, $3, $4) as result`, [
     eventId,
     caller.userId,
     caller.email,
+    goingNeedsTicket(),
   ]);
   switch (result) {
     case "going":

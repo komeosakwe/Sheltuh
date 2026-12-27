@@ -2581,15 +2581,21 @@ export interface GoingSummary {
   closed: boolean;
   /** Fewer than 3 are going, so `count` is withheld (sent as 0). Always false when `closed`. */
   countHidden: boolean;
+  /**
+   * Adding yourself needs a ticket (lib/server/going-ticket-flag.ts). Absent:
+   * it doesn't, so somebody on the list may not have one. Never sent by GET
+   * /external-going.
+   */
+  needsTicket?: true;
 }
 
 /**
  * Public: GET /api/events/{eventId}/external-going. A count-only "going" for
  * an external-ticket event (no names, no ticket check): same fields and
- * threshold rule as GoingSummary. `closed` for an event that sells tickets on
+ * threshold rule as GoingSummary, without `needsTicket`. `closed` for an event that sells tickets on
  * Sheltüh (use Who's Going) or has ended.
  */
-export type ExternalGoingSummary = GoingSummary;
+export type ExternalGoingSummary = Omit<GoingSummary, "needsTicket">;
 
 /** GET/PUT/DELETE /api/events/{eventId}/external-going/me. */
 export interface MyExternalGoing {
@@ -2625,11 +2631,17 @@ export interface MyGoingStatus {
   going: boolean;
   /**
    * The caller could opt in right now if they have a profile: email verified,
-   * a paid (or free) ticket bought with that email, not suspended, and the
-   * event still open.
+   * not suspended, the event still open, and, only while a ticket is needed
+   * (GoingSummary.needsTicket), a paid or free one held under that email.
    */
   eligible: boolean;
   hasProfile: boolean;
+  /**
+   * What an account that isn't eligible is missing, when it could be put
+   * right: a verified email, or a ticket (only while one is needed). Absent
+   * when they're eligible, suspended, or Who's Going isn't open.
+   */
+  needs?: "verified-email" | "ticket";
   /**
    * The name the caller gave when they bought their own ticket here, to start their display name from. Only when
    * they're eligible and have no profile yet, and never the buyer's name of a ticket somebody passed on to them.

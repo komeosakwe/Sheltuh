@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminUnpublishEvent } from "@/lib/server/handlers/admin";
 import {
   deleteMyGoing,
@@ -7,6 +7,7 @@ import {
   listGoingAttendees,
   putMyGoing,
   ATTENDEE_LIST_RATE_LIMIT,
+  GOING_RATE_LIMIT,
 } from "@/lib/server/handlers/going";
 import { deleteMyProfile, putMyProfile } from "@/lib/server/handlers/profiles";
 import { createCheckout, stripeWebhook } from "@/lib/server/handlers/orders";
@@ -34,7 +35,13 @@ beforeAll(async () => {
   api = new TestApi(testDb.db);
 });
 
+/** The older rule: only ticket holders can add themselves (lib/server/going-ticket-flag.ts). */
+const needTicket = () => vi.stubEnv("GOING_NEEDS_TICKET", "1");
+
+afterEach(() => vi.unstubAllEnvs());
+
 beforeEach(async () => {
+  vi.stubEnv("GOING_NEEDS_TICKET", undefined);
   await reset();
   api = new TestApi(api.db);
   admin = await signUpAdmin(api);
@@ -98,7 +105,104 @@ async function suspend(m: { userId: string }) {
   await api.db.query(`insert into private.social_suspensions (user_id, reason) values ($1, 'test')`, [m.userId]);
 }
 
-describe("opting in: who is eligible", () => {
+describe("opting in without a ticket", () => {
+  it("a member with a verified email and a profile can, and is on the list and in the count", async () => {
+    const m = await member({ displayName: "No ticket" });
+    expect((await mine(m)).body).toEqual({ going: false, eligible: true, hasProfile: true });
+    const res = await put(m);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ going: true, eligible: true, hasProfile: true });
+    expect((await attendees(m)).body.items).toMatchObject([{ displayName: "No ticket", isYou: true }]);
+    await goingMember();
+    await goingMember();
+    expect((await summary()).body).toEqual({ count: 3, closed: false, countHidden: false });
+    // Undone in one.
+    expect((await del(m)).body).toEqual({ going: false, eligible: true, hasProfile: true });
+    expect(await attendeeRows()).toHaveLength(2);
+  });
+
+  it("still needs a profile (409), so a name and the 18+ confirmation", async () => {
+    const m = await member({ profile: false });
+    expect((await mine(m)).body).toEqual({ going: false, eligible: true, hasProfile: false });
+    expect((await put(m)).status).toBe(409);
+    const refused = await api.call(putMyProfile, { token: m.token, method: "PUT", body: { displayName: "Mia" } });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(await api.db.query(`select 1 from public.profiles where user_id = $1`, [m.userId])).toEqual([]);
+    expect(await attendeeRows()).toEqual([]);
+  });
+
+  it("still needs a verified email (403), and says so", async () => {
+    const m = await member({ emailVerified: false });
+    expect((await mine(m)).body).toEqual({ going: false, eligible: false, hasProfile: true, needs: "verified-email" });
+    expect((await put(m)).status).toBe(403);
+    expect(await attendeeRows()).toEqual([]);
+  });
+
+  it("isn't for a suspended member (403)", async () => {
+    const m = await member();
+    await suspend(m);
+    expect((await mine(m)).body).toEqual({ going: false, eligible: false, hasProfile: true });
+    expect((await put(m)).status).toBe(403);
+    expect(await attendeeRows()).toEqual([]);
+  });
+
+  it("isn't open once the event has ended, is unpublished, or its Who's Going is switched off (404)", async () => {
+    const m = await member();
+    const ended = await publishedEvent(api, organiser, admin, { title: "Ended" });
+    const taken = await publishedEvent(api, organiser, admin, { title: "Taken down" });
+    await endEvent(ended);
+    await disableWhosGoing(event);
+    await api.call(adminUnpublishEvent, { token: admin.token, params: params(taken), body: { reason: "x" } });
+    for (const e of [ended, event, taken]) expect((await put(m, e)).status).toBe(404);
+    for (const e of [ended, event]) {
+      expect((await mine(m, e)).body).toEqual({ going: false, eligible: false, hasProfile: true });
+    }
+    expect(await api.db.query(`select 1 from public.event_attendees`)).toEqual([]);
+  });
+
+  it("starts a first display name from their own order here, when there is one", async () => {
+    const m = await member({ profile: false });
+    await insertOrder(api, event, m.email, "paid", { buyerName: "Mia Tran" });
+    expect((await mine(m)).body).toEqual({ going: false, eligible: true, hasProfile: false, ticketName: "Mia Tran" });
+  });
+
+  it("is limited to 30 an hour per member (429); undoing never is", async () => {
+    const m = await member();
+    expect((await put(m)).status).toBe(200);
+    await api.db.query(`update private.rate_limits set hits = $2 where user_id = $1 and bucket = 'going'`, [
+      m.userId,
+      GOING_RATE_LIMIT.hits,
+    ]);
+    const res = await put(m);
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await del(m)).status).toBe(200);
+    expect((await del(m)).status).toBe(200);
+    expect(await attendeeRows()).toEqual([]);
+    // Another member has their own.
+    expect((await put(await member())).status).toBe(200);
+  });
+
+  it("GOING_NEEDS_TICKET=1 brings the ticket rule back for new opt-ins, and says so; who's on the list stays, and can still leave", async () => {
+    const already = await member();
+    expect((await put(already)).status).toBe(200);
+    needTicket();
+    expect((await summary()).body).toEqual({ count: 0, closed: false, countHidden: true, needsTicket: true });
+    const m = await member();
+    expect((await mine(m)).body).toEqual({ going: false, eligible: false, hasProfile: true, needs: "ticket" });
+    expect((await put(m)).status).toBe(403);
+    expect(await attendeeRows()).toEqual([{ user_id: already.userId }]);
+    expect((await del(already)).status).toBe(200);
+    expect(await attendeeRows()).toEqual([]);
+    // Anything but 1 is off.
+    vi.stubEnv("GOING_NEEDS_TICKET", "0");
+    expect((await put(m)).status).toBe(200);
+  });
+});
+
+describe("opting in while a ticket is needed (GOING_NEEDS_TICKET=1): who is eligible", () => {
+  beforeEach(needTicket);
+
   it("a paid ticket holder (real checkout + webhook) can opt in", async () => {
     await enablePayouts(api, organiser.organiserId);
     const m = await member({ email: "payer@example.com" });
@@ -135,7 +239,7 @@ describe("opting in: who is eligible", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ going: true, eligible: true, hasProfile: true });
     expect(await attendeeRows()).toEqual([{ user_id: m.userId }]);
-    expect((await summary()).body).toEqual({ count: 0, closed: false, countHidden: true });
+    expect((await summary()).body).toEqual({ count: 0, closed: false, countHidden: true, needsTicket: true });
   });
 
   it("a free ticket holder can opt in (free tickets are A$0 paid orders)", async () => {
@@ -169,7 +273,7 @@ describe("opting in: who is eligible", () => {
       await insertOrder(api, event, m.email, status);
       const res = await put(m);
       expect(res.status).toBe(403);
-      expect((await mine(m)).body).toEqual({ going: false, eligible: false, hasProfile: true });
+      expect((await mine(m)).body).toEqual({ going: false, eligible: false, hasProfile: true, needs: "ticket" });
       expect(await attendeeRows()).toEqual([]);
     },
   );
@@ -192,7 +296,7 @@ describe("opting in: who is eligible", () => {
     const m = await member({ emailVerified: false });
     await insertOrder(api, event, m.email);
     expect((await put(m)).status).toBe(403);
-    expect((await mine(m)).body).toEqual({ going: false, eligible: false, hasProfile: true });
+    expect((await mine(m)).body).toEqual({ going: false, eligible: false, hasProfile: true, needs: "verified-email" });
     expect(await attendeeRows()).toEqual([]);
   });
 
@@ -217,8 +321,9 @@ describe("opting in: who is eligible", () => {
       const refunded = await member({ profile: false });
       await insertOrder(api, event, refunded.email, "refunded", { buyerName: "Was Refunded" });
       const stranger = await member({ profile: false });
-      for (const m of [unverified, refunded, stranger]) {
-        expect((await mine(m)).body).toEqual({ going: false, eligible: false, hasProfile: false });
+      expect((await mine(unverified)).body).toEqual({ going: false, eligible: false, hasProfile: false, needs: "verified-email" });
+      for (const m of [refunded, stranger]) {
+        expect((await mine(m)).body).toEqual({ going: false, eligible: false, hasProfile: false, needs: "ticket" });
       }
     });
 
@@ -650,8 +755,9 @@ describe("private.purge_social_data (retention)", () => {
     expect(await attendeeRows(recent.eventId)).toEqual([{ user_id: m.userId }]);
     expect(await attendeeRows(event.eventId)).toEqual([{ user_id: m.userId }]);
     // This member's rows (the setup's organiser has its own, fresh `review_emails` row).
-    expect(await api.db.query(`select bucket from private.rate_limits where user_id = $1`, [m.userId])).toEqual([
+    expect(await api.db.query(`select bucket from private.rate_limits where user_id = $1 order by 1`, [m.userId])).toEqual([
       { bucket: "fresh" },
+      { bucket: "going" },
     ]);
     // The profile, orders and events themselves are kept.
     expect(await api.db.query(`select 1 from public.profiles where user_id = $1`, [m.userId])).toHaveLength(1);
@@ -673,6 +779,19 @@ describe("private.set_going (database function)", () => {
       m.email,
     ]);
     expect(r).toBe("suspended");
+  });
+
+  it("p_needs_ticket decides whether a ticket is looked for; three arguments (the app before it), or a null, always need one", async () => {
+    const m = await member();
+    const call = async (sql: string) =>
+      (await api.db.query<{ r: string }>(`select private.set_going($1, $2, $3${sql}) as r`, [event.eventId, m.userId, m.email]))[0].r;
+    expect(await call("")).toBe("not_eligible");
+    expect(await call(", true")).toBe("not_eligible");
+    expect(await call(", null")).toBe("not_eligible");
+    expect(await attendeeRows()).toEqual([]);
+    expect(await call(", false")).toBe("going");
+    await suspend(m);
+    expect(await call(", false")).toBe("suspended");
   });
 
   it("returns each outcome directly", async () => {

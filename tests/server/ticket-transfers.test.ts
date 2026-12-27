@@ -965,7 +965,11 @@ describe("Who's Going and GET /me", () => {
     expect(await me(recipient)).toBe(0);
     expect((await accept(api, token, recipient)).status).toBe(200);
     expect(await api.db.query(`select 1 from public.event_attendees where user_id = $1`, [buyer.userId])).toEqual([]);
+    // They aren't put back by anything but their own press: as anyone without a ticket, or not while one is needed.
+    vi.stubEnv("GOING_NEEDS_TICKET", "1");
     expect((await going(buyer)).status).toBe(403);
+    vi.stubEnv("GOING_NEEDS_TICKET", undefined);
+    expect((await going(buyer)).status).toBe(200);
     expect((await going(recipient)).status).toBe(200);
     expect(await me(buyer)).toBe(0);
     expect(await me(recipient)).toBe(1);
