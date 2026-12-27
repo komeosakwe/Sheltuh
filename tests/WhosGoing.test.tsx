@@ -396,6 +396,44 @@ describe("Who's Going — signed in", () => {
     expect(within(region).getByText("4").closest("p")).toHaveTextContent("4 going");
   });
 
+  it("adding yourself for the first time shows the names, refused until then, with yours first", async () => {
+    member({ count: 5, me: status({ eligible: true }) });
+    api.listGoingAttendees.mockReset().mockRejectedValueOnce(new ApiError(403, "Create a profile to see who's going."));
+    api.listGoingAttendees.mockResolvedValue({
+      items: [{ attendeeId: "me", displayName: "Mia T.", isYou: true }, ...people(5)],
+    });
+    api.saveMyProfile.mockResolvedValue(PROFILE);
+    api.setGoing.mockResolvedValue(status({ going: true, eligible: true, hasProfile: true }));
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(within(region).queryByRole("button", { name: "See who’s going" })).toBeNull();
+    fireEvent.click(within(region).getByRole("button", { name: "I’m going" }));
+    fireEvent.change(within(region).getByLabelText("Display name"), { target: { value: "Mia T." } });
+    fireEvent.click(within(region).getByRole("checkbox"));
+    fireEvent.click(within(region).getByRole("button", { name: "Show me as going" }));
+    const you = (await within(region).findByText("Shown as Mia T.")).closest("li");
+    expect(you?.parentElement?.firstElementChild).toBe(you);
+    expect(within(region).getByText(people(1)[0].displayName)).toBeInTheDocument();
+    expect(document.activeElement).toHaveTextContent("You");
+    expect(within(region).getByRole("button", { name: "Stop showing me" })).toBeInTheDocument();
+  });
+
+  it("if the names then can't be had, they're still going, and focus is on the way off", async () => {
+    member({ count: 5, me: status({ eligible: true }) });
+    api.listGoingAttendees.mockReset().mockRejectedValue(new ApiError(403, "Create a profile to see who's going."));
+    api.saveMyProfile.mockResolvedValue(PROFILE);
+    api.setGoing.mockResolvedValue(status({ going: true, eligible: true, hasProfile: true }));
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    fireEvent.click(within(region).getByRole("button", { name: "I’m going" }));
+    fireEvent.change(within(region).getByLabelText("Display name"), { target: { value: "Mia T." } });
+    fireEvent.click(within(region).getByRole("checkbox"));
+    fireEvent.click(within(region).getByRole("button", { name: "Show me as going" }));
+    const off = await within(region).findByRole("button", { name: "Stop showing me" });
+    await waitFor(() => expect(off).toHaveFocus());
+    expect(within(region).queryByRole("alert")).toBeNull();
+  });
+
   it("an unverified email without a profile: says that, not to get a ticket", async () => {
     member({ count: 4, me: status({ needs: "verified-email" }) });
     api.listGoingAttendees.mockReset().mockRejectedValue(new ApiError(403, "Verify your email address first."));

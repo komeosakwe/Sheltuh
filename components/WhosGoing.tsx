@@ -229,8 +229,17 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
     setBusy("join");
     try {
       const next = await setGoing(event.id, getToken);
-      update((d) => withStatus(d, next));
+      // The names were refused without a profile: they can see them now, their own among them. They're on the list
+      // whether or not this answers (a reload asks again).
+      const names = others ? null : await listGoingAttendees(event.id, getToken).catch(() => null);
+      update((d) => {
+        const after = withStatus(d, next);
+        if (!names || after.viewer.kind !== "signed-in") return after;
+        const { self, others: attendees } = splitSelf(names.items);
+        return { ...after, attendees, nextCursor: names.nextCursor, viewer: { ...after.viewer, namesDenied: false, self } };
+      });
       if (next.going) joined(profile.displayName);
+      if (!others && !names) pendingFocus.current = { kind: "action" };
     } catch (err) {
       setMutationError(mutationErrorMessage(err));
       pendingFocus.current = { kind: "action" };

@@ -297,7 +297,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("mutual requests, forced interle
     // None of B's own hits were kept, and B's request didn't count against A's
     // incoming requests (only A's request counted against B's).
     expect(
-      await api.db.query(`select bucket, hits from private.rate_limits where user_id = $1 order by 1`, [b.userId]),
+      await api.db.query(`select bucket, hits from private.rate_limits where user_id = $1 and bucket <> 'going' order by 1`, [b.userId]),
     ).toEqual([{ bucket: "incoming_requests", hits: 1 }]);
     expect(
       await api.db.query(`select bucket from private.rate_limits where user_id = $1 and bucket = 'incoming_requests'`, [
@@ -909,7 +909,7 @@ describe("rate limits", () => {
     );
     expect((await start(a, b.attendeeId)).status).toBe(429);
     expect(await conversationRows()).toEqual([]);
-    const buckets = await api.db.query(`select bucket, hits from private.rate_limits where user_id = $1 order by 1`, [
+    const buckets = await api.db.query(`select bucket, hits from private.rate_limits where user_id = $1 and bucket <> 'going' order by 1`, [
       a.userId,
     ]);
     expect(buckets).toEqual([{ bucket: "messages", hits: MESSAGE_RATE_LIMIT.hits }]);
@@ -1004,7 +1004,7 @@ describe("one conversation per pair survives deleting and recreating a profile",
     const again = await recreate(a);
     expect(await conversationRows()).toEqual([]);
     const hits = () =>
-      api.db.query(`select user_id, bucket, hits from private.rate_limits where bucket <> 'going_attendees' order by 1, 2`);
+      api.db.query(`select user_id, bucket, hits from private.rate_limits where bucket not in ('going', 'going_attendees') order by 1, 2`);
     const hitsBefore = await hits();
     const unknown = await start(again, crypto.randomUUID());
     for (const [from, to] of [
@@ -1107,7 +1107,7 @@ describe(`at most ${INCOMING_REQUEST_LIMIT.hits} requests received per ${INCOMIN
     expect(res.status).toBe(404);
     expect(res.body).toEqual(unknown.body);
     expect(await conversationRows()).toHaveLength(INCOMING_REQUEST_LIMIT.hits);
-    expect(await api.db.query(`select 1 from private.rate_limits where user_id = $1 and bucket <> 'going_attendees'`, [late.userId])).toEqual(
+    expect(await api.db.query(`select 1 from private.rate_limits where user_id = $1 and bucket not in ('going', 'going_attendees')`, [late.userId])).toEqual(
       [],
     );
 
