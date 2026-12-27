@@ -34,8 +34,6 @@ export const MORE_PAGE_SIZE = 12;
 
 const LOAD_ERROR = "Couldn't load who's going.";
 const RATE_LIMITED = "Too many requests. Try again in a few minutes.";
-/** Beside "I'm going" when no ticket is needed: being on the list isn't a way in. */
-const NO_TICKET_LINE = "You can add yourself without a ticket, but you’ll need one to get in.";
 const inlineLinkClass = "underline underline-offset-4 hover:decoration-2";
 const tallInlineLinkClass = `inline-flex min-h-11 items-center ${inlineLinkClass}`;
 
@@ -511,7 +509,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
           I&rsquo;m going
         </ButtonLink>
         <p id="wg-sign-in" className="text-sm text-muted">
-          Sign in to add yourself and see who&rsquo;s going. {NO_TICKET_LINE}
+          Sign in to add yourself and see who&rsquo;s going.
         </p>
       </>
     );
@@ -569,7 +567,6 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
       return <p className="text-sm">Verify your email to add yourself and see who&rsquo;s going.</p>;
     }
     const namesNeedProfile = viewer.namesDenied && !profile;
-    const noTicketLine = !d.needsTicket && <p className="text-sm text-muted">{NO_TICKET_LINE}</p>;
 
     if (me.eligible && me.hasProfile && profile) {
       return (
@@ -584,7 +581,6 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
           <Button variant="outline" size="md" busy={busy !== null} onClick={join} className={pillClass} data-opt-in="">
             {busy === "join" ? "Adding you…" : "I’m going"}
           </Button>
-          {noTicketLine}
           <ConsentCopy className="text-xs leading-4 text-muted" />
           {report}
         </>
@@ -610,7 +606,6 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
               I&rsquo;m going
             </Button>
           )}
-          {!formOpen && noTicketLine}
           {report}
         </>
       );

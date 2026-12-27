@@ -9,7 +9,7 @@ export const howItWorksSteps = (needsTicket = false): readonly string[] => [
   "Names need a free profile and a verified email.",
   needsTicket
     ? "Add yourself with a ticket, if you want."
-    : "Add yourself if you’re going. You don’t need a ticket to, so not everyone listed has one.",
+    : "You can add yourself without a ticket, but you’ll need one to get in.",
   "Then you can message others going.",
 ];
 

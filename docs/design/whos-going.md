@@ -5,8 +5,8 @@
 
 > **No ticket needed (owner, Dec 2026):** a signed-in member with a verified email can add themselves without a
 > ticket. The button is "I’m going" on the event page: one tap with a profile; without one, the short form (§5.2).
-> Signed out it goes to sign in and back to the section. Beside it: "You can add yourself without a ticket, but
-> you’ll need one to get in." Never call the people listed ticket holders. "Get a ticket to add yourself." and the
+> Signed out it goes to sign in and back to the section. "How Who’s Going works" says "You can add
+> yourself without a ticket, but you’ll need one to get in." (owner, 27 Dec 2026). Never call the people listed ticket holders. "Get a ticket to add yourself." and the
 > other ticket wording below show only while the server asks for a ticket (`GOING_NEEDS_TICKET=1`;
 > `docs/architecture.md`, "Who's Going").
 

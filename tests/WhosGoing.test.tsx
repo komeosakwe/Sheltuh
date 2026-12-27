@@ -173,7 +173,7 @@ describe("Who's Going — how it works, in the panel", () => {
     // adding yourself without one, so the list isn't of ticket holders, messaging once on the list.
     expect(steps[0]).toMatch(/three people/);
     expect(steps[1]).toMatch(/free profile and a verified email/);
-    expect(steps[2]).toBe("Add yourself if you’re going. You don’t need a ticket to, so not everyone listed has one.");
+    expect(steps[2]).toBe("You can add yourself without a ticket, but you’ll need one to get in.");
     expect(howItWorksSteps(true)[2]).toMatch(/^Add yourself with a ticket/);
     expect(steps[3]).toMatch(/message others going/);
   });
@@ -300,9 +300,7 @@ describe("Who's Going — signed out", () => {
     const signIn = `/login?next=${encodeURIComponent(`/events/${LIVE_EVENT.slug}#whos-going`)}`;
     const going = within(region).getByRole("link", { name: "I’m going" });
     expect(going).toHaveAttribute("href", signIn);
-    expect(going).toHaveAccessibleDescription(
-      "Sign in to add yourself and see who’s going. You can add yourself without a ticket, but you’ll need one to get in.",
-    );
+    expect(going).toHaveAccessibleDescription("Sign in to add yourself and see who’s going.");
     // And beside the ticket panel (from lg), the same way.
     expect(within(summaryCard() as HTMLElement).getByRole("link", { name: "I’m going" })).toHaveAttribute("href", signIn);
     // Signed out the API sends no names: the count, no faces and no "+N".
@@ -795,8 +793,9 @@ describe("Who's Going — signed in", () => {
     const region = await panel();
 
     expect(region).toHaveTextContent("Show up as Mia T. Edit name");
-    // Being on the list isn't a way in.
-    expect(region).toHaveTextContent("You can add yourself without a ticket, but you’ll need one to get in.");
+    // Being on the list isn't a way in: said once, in "How Who's Going works" (owner, 27 Dec 2026).
+    const ticketLine = within(region).getByText("You can add yourself without a ticket, but you’ll need one to get in.");
+    expect(ticketLine.closest("details")).toHaveAttribute("data-how-it-works");
     expect(region).not.toHaveTextContent("Mia T..");
     expect(within(region).getByRole("link", { name: "Edit name" })).toHaveAttribute("href", "/profile");
     const button = within(region).getByRole("button", { name: "I’m going" });

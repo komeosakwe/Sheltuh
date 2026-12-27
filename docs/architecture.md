@@ -3474,7 +3474,7 @@ A member is shown as going to an event only when all of these hold:
 
 **No ticket is needed** (owner decision, Dec 2026, "at least for now"), so the
 list is of people who say they're going, not of ticket holders, and nothing in
-the product calls them that. The event page says next to its button "You can
+the product calls them that. "How Who's Going works" on the event page says "You can
 add yourself without a ticket, but you'll need one to get in."
 
 **Asking for a ticket again** takes no migration and no release:
