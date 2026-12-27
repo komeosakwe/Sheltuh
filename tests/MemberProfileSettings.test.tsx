@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AccountContent from "@/components/account/AccountContent";
 import { avatarFileError } from "@/components/account/AvatarField";
@@ -60,6 +61,45 @@ function renderSettings(profile: ProfileRecord = PROFILE, onSaved = vi.fn(), onM
   render(<MemberProfileSettings profile={profile} getToken={getToken} onSaved={onSaved} onMissing={onMissing} returnTo="/account" />);
   return { onSaved, onMissing, getToken };
 }
+
+/** The form on a page that keeps its profile, as Settings and Profile do. `set`: a change from elsewhere (another tab). */
+function renderLive(initial: ProfileRecord = PROFILE) {
+  let set: (next: ProfileRecord) => void = () => {};
+  function Page() {
+    const [profile, setProfile] = useState(initial);
+    set = setProfile;
+    return (
+      <>
+        <output data-testid="profile">{JSON.stringify(profile)}</output>
+        <MemberProfileSettings
+          profile={profile}
+          getToken={async () => "t"}
+          onSaved={setProfile}
+          onMissing={() => {}}
+          returnTo="/account"
+        />
+      </>
+    );
+  }
+  render(<Page />);
+  return {
+    set: (next: ProfileRecord) => act(() => set(next)),
+    profile: () => JSON.parse(screen.getByTestId("profile").textContent ?? "") as ProfileRecord,
+  };
+}
+
+/** A request answered when the test says so. */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve: (value: T) => act(async () => resolve(value)) };
+}
+
+const nameField = () => screen.getByLabelText("Display name");
+const bioField = () => screen.getByLabelText("Bio (optional)");
+const handleField = () => screen.getByLabelText("Instagram username (optional)");
+const visibleSwitch = () => screen.getByRole("checkbox", { name: "Show my profile to other members" });
+const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
 
 describe("member profile settings (/account)", () => {
   it("suggests the browser's saved nickname for the display name, and nothing for the Instagram handle", () => {
@@ -179,6 +219,13 @@ describe("member profile settings (/account)", () => {
     expect(updateMyProfile).not.toHaveBeenCalled();
   });
 
+  it("the bio's count leaves out the spaces and new lines around it, as Save does", () => {
+    renderSettings();
+    type(bioField(), `${"x".repeat(200)}\n`);
+    expect(screen.getByText("200/200").closest("p")).not.toHaveClass("text-danger");
+    expect(bioField()).toHaveAccessibleDescription("200 of 200 characters");
+  });
+
   it("puts the API's field error on its field (focused)", async () => {
     updateMyProfile.mockRejectedValue(
       new ApiError(400, "Fix the highlighted fields.", { instagramHandle: "That isn't an Instagram username." }),
@@ -285,9 +332,7 @@ describe("member profile settings (/account)", () => {
 
     it("off again once it's saved, with focus still on it", async () => {
       updateMyProfile.mockImplementation(async (input: object) => ({ ...SAVED, ...input }));
-      const props = { getToken: vi.fn().mockResolvedValue("t"), onMissing: vi.fn(), returnTo: "/account" };
-      const onSaved = vi.fn((next: ProfileRecord) => rerender(<MemberProfileSettings profile={next} onSaved={onSaved} {...props} />));
-      const { rerender } = render(<MemberProfileSettings profile={SAVED} onSaved={onSaved} {...props} />);
+      renderLive(SAVED);
       fireEvent.change(screen.getByLabelText("Bio (optional)"), { target: { value: "Gigs" } });
       save().focus();
       fireEvent.click(save());
@@ -313,6 +358,114 @@ describe("member profile settings (/account)", () => {
       expect(screen.queryByRole("alert")).toBeNull();
       expect(isOff()).toBe(true);
     });
+  });
+
+  describe("while a save is on its way", () => {
+    const SAVED: ProfileRecord = { ...PROFILE, bio: "Zines", instagramHandle: "mia.t" };
+    const press = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const isOff = () => screen.getByRole("button", { name: "Save changes" }).getAttribute("aria-disabled") === "true";
+
+    it("what's typed or switched meanwhile stays, and can be saved next", async () => {
+      const reply = deferred<ProfileRecord>();
+      updateMyProfile.mockReturnValueOnce(reply.promise);
+      const page = renderLive(SAVED);
+      type(nameField(), "Mia Osei");
+      type(bioField(), "Gigs");
+      fireEvent.click(visibleSwitch());
+      press();
+      type(bioField(), "Gigs and zines");
+      type(handleField(), "mia.osei");
+      fireEvent.click(visibleSwitch());
+      await reply.resolve({ ...SAVED, displayName: "Mia Osei", bio: "Gigs", profileVisible: true });
+
+      expect(page.profile()).toMatchObject({ displayName: "Mia Osei", bio: "Gigs", profileVisible: true });
+      expect(nameField()).toHaveValue("Mia Osei");
+      expect(bioField()).toHaveValue("Gigs and zines");
+      expect(handleField()).toHaveValue("mia.osei");
+      expect(visibleSwitch()).not.toBeChecked();
+
+      updateMyProfile.mockImplementation(async (input: object) => ({ ...page.profile(), ...input }));
+      press();
+      await waitFor(() =>
+        expect(updateMyProfile).toHaveBeenLastCalledWith(
+          { bio: "Gigs and zines", instagramHandle: "mia.osei", profileVisible: false },
+          expect.any(Function),
+        ),
+      );
+    });
+
+    it("a field put back to what it was before the save stays that way", async () => {
+      const reply = deferred<ProfileRecord>();
+      updateMyProfile.mockReturnValueOnce(reply.promise);
+      renderLive(SAVED);
+      type(bioField(), "Gigs");
+      press();
+      type(bioField(), "Zines");
+      await reply.resolve({ ...SAVED, bio: "Gigs" });
+      expect(bioField()).toHaveValue("Zines");
+      expect(isOff()).toBe(false);
+    });
+
+    it("a reply that differs from what was typed is what the fields show", async () => {
+      const reply = deferred<ProfileRecord>();
+      updateMyProfile.mockReturnValueOnce(reply.promise);
+      renderLive(SAVED);
+      type(nameField(), "  Mia   Osei ");
+      type(bioField(), "Gigs\n\n\n\nzines ");
+      type(handleField(), "@Mia.Osei");
+      press();
+      // Left mid-save, the field is tidied: still what was sent.
+      fireEvent.blur(handleField());
+      // The name was sent; another tab had changed the visibility.
+      await reply.resolve({ ...SAVED, displayName: "Mia Osei", bio: "Gigs\n\nzines", instagramHandle: "mia.osei", profileVisible: true });
+      expect(nameField()).toHaveValue("Mia Osei");
+      expect(bioField()).toHaveValue("Gigs\n\nzines");
+      expect(handleField()).toHaveValue("mia.osei");
+      expect(visibleSwitch()).toBeChecked();
+      expect(isOff()).toBe(true);
+    });
+
+    it("a recheck that lands first, with the old words, doesn't undo them; a failed save still keeps them", async () => {
+      let fail: (err: Error) => void = () => {};
+      updateMyProfile.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+      const page = renderLive(SAVED);
+      type(bioField(), "Gigs");
+      press();
+      page.set({ ...SAVED, displayName: "Mia Tran" });
+      expect(bioField()).toHaveValue("Gigs");
+      expect(nameField()).toHaveValue("Mia Tran");
+      await act(async () => fail(new ApiError(500, "boom")));
+      page.set({ ...SAVED, displayName: "Mia Tran" });
+      expect(bioField()).toHaveValue("Gigs");
+      expect(isOff()).toBe(false);
+    });
+
+    it("a photo saved meanwhile isn't undone by the reply", async () => {
+      const reply = deferred<ProfileRecord>();
+      updateMyProfile.mockReturnValueOnce(reply.promise);
+      const page = renderLive(SAVED);
+      type(bioField(), "Gigs");
+      press();
+      page.set({ ...SAVED, hasAvatar: true, avatarUrl: "/api/profiles/me/avatar?v=2" });
+      await reply.resolve({ ...SAVED, bio: "Gigs" });
+      expect(page.profile()).toMatchObject({ bio: "Gigs", hasAvatar: true, avatarUrl: "/api/profiles/me/avatar?v=2" });
+    });
+  });
+
+  it("spaces around the words aren't an edit: the field follows a change made in another tab, and Save stays off", () => {
+    const saved = { ...PROFILE, bio: "Zines", instagramHandle: "mia.t" };
+    const page = renderLive(saved);
+    type(nameField(), " Mia T.");
+    type(bioField(), "Zines ");
+    type(handleField(), "@mia.t");
+    // Checked again with nothing new: the space being typed isn't taken away.
+    page.set({ ...saved });
+    expect(bioField()).toHaveValue("Zines ");
+    page.set({ ...saved, displayName: "Mia Tran", bio: "Gigs", instagramHandle: "mia.tran" });
+    expect(nameField()).toHaveValue("Mia Tran");
+    expect(bioField()).toHaveValue("Gigs");
+    expect(handleField()).toHaveValue("mia.tran");
+    expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("says why it can't save (403 unverified), as an alert", async () => {
@@ -382,14 +535,14 @@ describe("profile photo", () => {
   it("previews the chosen photo while it uploads, says so, then saves", async () => {
     let resolve: (p: ProfileRecord) => void = () => {};
     uploadMyAvatar.mockReturnValue(new Promise<ProfileRecord>((r) => (resolve = r)));
-    const { onSaved } = renderSettings();
+    const page = renderLive();
     const file = new File(["x"], "me.jpg", { type: "image/jpeg" });
     pick(file);
     expect(uploadMyAvatar).toHaveBeenCalledWith(file, expect.any(Function));
     expect(screen.getByRole("img", { name: "Your new photo, uploading" })).toHaveAttribute("src", "blob:1");
     expect(screen.getAllByRole("status").some((s) => s.textContent === "Uploading your photo…")).toBe(true);
     resolve({ ...PROFILE, hasAvatar: true, avatarUrl: "/api/profiles/me/avatar?v=2" });
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ hasAvatar: true })));
+    await waitFor(() => expect(page.profile()).toMatchObject({ hasAvatar: true, avatarUrl: "/api/profiles/me/avatar?v=2" }));
     expect(screen.getAllByRole("status").some((s) => s.textContent === "Photo saved.")).toBe(true);
     // The preview is revoked by an effect cleanup after the busy state clears, a render after onSaved.
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:1"));
@@ -422,14 +575,35 @@ describe("profile photo", () => {
 
   it("shows the saved photo (fetched with the token) and removes it", async () => {
     deleteMyAvatar.mockResolvedValue(undefined);
-    const { onSaved } = renderSettings({ ...PROFILE, hasAvatar: true, avatarUrl: "/api/profiles/me/avatar?v=1" });
+    const page = renderLive({ ...PROFILE, hasAvatar: true, avatarUrl: "/api/profiles/me/avatar?v=1" });
     expect(await screen.findByRole("img", { name: "Your profile photo" })).toHaveAttribute("src", "blob:1");
     expect(screen.getByLabelText(/Photo \(optional\)/)).toHaveAccessibleName("Photo (optional) Change photo");
     fireEvent.click(screen.getByRole("button", { name: "Remove photo" }));
     await waitFor(() => expect(deleteMyAvatar).toHaveBeenCalled());
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ hasAvatar: false })));
+    await waitFor(() => expect(page.profile().hasAvatar).toBe(false));
+    expect(page.profile().avatarUrl).toBeUndefined();
     expect(screen.getAllByRole("status").some((s) => s.textContent === "Photo removed.")).toBe(true);
     // Remove goes with the photo, so focus moves to the picker.
     expect(screen.getByLabelText(/Photo \(optional\)/)).toHaveFocus();
+  });
+
+  it("a name saved while the photo is being removed, or uploaded, stays", async () => {
+    const removed = deferred<void>();
+    deleteMyAvatar.mockReturnValue(removed.promise);
+    const withPhoto = { ...PROFILE, hasAvatar: true, avatarUrl: "/api/profiles/me/avatar?v=1" };
+    const page = renderLive(withPhoto);
+    fireEvent.click(screen.getByRole("button", { name: "Remove photo" }));
+    page.set({ ...withPhoto, displayName: "Mia Osei" });
+    await removed.resolve();
+    expect(page.profile()).toMatchObject({ displayName: "Mia Osei", hasAvatar: false });
+
+    const uploaded = deferred<ProfileRecord>();
+    uploadMyAvatar.mockReturnValue(uploaded.promise);
+    pick(new File(["x"], "me.jpg", { type: "image/jpeg" }));
+    page.set({ ...page.profile(), displayName: "Mia Tran" });
+    // Answered from before the rename.
+    await uploaded.resolve({ ...PROFILE, displayName: "Mia Osei", hasAvatar: true, avatarUrl: "/api/profiles/me/avatar?v=2" });
+    expect(page.profile()).toMatchObject({ displayName: "Mia Tran", hasAvatar: true, avatarUrl: "/api/profiles/me/avatar?v=2" });
+    expect(nameField()).toHaveValue("Mia Tran");
   });
 });

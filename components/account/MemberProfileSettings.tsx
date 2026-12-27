@@ -13,9 +13,10 @@ import { ApiError, type GetToken } from "@/lib/api/client";
 import { updateMyProfile } from "@/lib/api/profiles";
 import type { ProfilePatchInput, ProfileRecord } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/AuthContext";
-import { endSentence, validateDisplayName } from "@/lib/display-name";
+import { endSentence, normaliseDisplayName, validateDisplayName } from "@/lib/display-name";
+import type { ProfileChange } from "@/lib/auth/useProfile";
 import { handleFromProfileUrl } from "@/lib/organiser-profile";
-import AvatarField from "./AvatarField";
+import AvatarField, { avatarOf } from "./AvatarField";
 
 /** The server's limit (profiles.bio), counted in code points like the database. */
 export const MAX_MEMBER_BIO_LENGTH = 200;
@@ -42,6 +43,33 @@ function handleForRequest(value: string): string | null {
   if (!trimmed) return null;
   return handleFromProfileUrl("instagramHandle", trimmed) ?? trimmed.replace(/^@(?=[^@\s])/, "");
 }
+
+/** What's in the fields, as typed. */
+interface FormValues {
+  displayName: string;
+  bio: string;
+  instagramHandle: string;
+  profileVisible: boolean;
+}
+
+const formValues = (profile: ProfileRecord): FormValues => ({
+  displayName: profile.displayName,
+  bio: profile.bio ?? "",
+  instagramHandle: profile.instagramHandle ?? "",
+  profileVisible: profile.profileVisible ?? false,
+});
+
+/** The fields as they'd be sent, so spaces around the words (or a username typed as a link) aren't a difference. */
+const forRequest = (values: FormValues): Required<ProfilePatchInput> => ({
+  displayName: normaliseDisplayName(values.displayName),
+  bio: values.bio.trim() || null,
+  instagramHandle: handleForRequest(values.instagramHandle),
+  profileVisible: values.profileVisible,
+});
+
+/** `values` with `from`'s in the given fields. */
+const withFields = (values: FormValues, from: FormValues, fields: readonly Field[]): FormValues =>
+  fields.reduce((next, field) => ({ ...next, [field]: from[field] }), values);
 
 /** What a save confirms: the new name if it changed, and where the profile now stands if any of it did. */
 function savedMessage(input: ProfilePatchInput, updated: ProfileRecord): string {
@@ -78,7 +106,7 @@ export default function MemberProfileSettings({
 }: {
   profile: ProfileRecord;
   getToken: GetToken;
-  onSaved: (profile: ProfileRecord) => void;
+  onSaved: (change: ProfileChange) => void;
   /** The profile has gone (404, e.g. deleted in another tab). */
   onMissing: () => void;
   /** Where a "Sign in" after an expired session comes back to: the page showing the card (/account or /profile). */
@@ -86,27 +114,32 @@ export default function MemberProfileSettings({
   /** "See your profile as members see it" once they can: off on /profile, whose head has its own link. */
   showMemberPageLink?: boolean;
 }) {
-  const [name, setName] = useState(profile.displayName);
-  const [visible, setVisible] = useState(profile.profileVisible ?? false);
-  const [bio, setBio] = useState(profile.bio ?? "");
-  const [handle, setHandle] = useState(profile.instagramHandle ?? "");
+  const [values, setValues] = useState(() => formValues(profile));
+  /** The fields in the save on its way, or null. */
+  const [sending, setSending] = useState<readonly Field[] | null>(null);
+  const saving = sending !== null;
   // The profile the fields started from. The card can open on the page's shared copy, which is then
   // checked again (lib/auth/useProfile.ts), and a save elsewhere (the photo, another tab) changes it
   // too: a field the person hasn't touched follows the new profile, one they've edited keeps their
-  // words, and Save compares against the new one, so it never sends back a value they didn't change.
-  // Set while rendering, React's pattern for state that follows a prop.
-  const [baseline, setBaseline] = useState(profile);
-  if (baseline !== profile) {
-    setBaseline(profile);
-    if (name === baseline.displayName) setName(profile.displayName);
-    if (visible === (baseline.profileVisible ?? false)) setVisible(profile.profileVisible ?? false);
-    if (bio === (baseline.bio ?? "")) setBio(profile.bio ?? "");
-    if (handle === (baseline.instagramHandle ?? "")) setHandle(profile.instagramHandle ?? "");
+  // words (so does one being saved, until its own reply), and Save compares against the new one, so it
+  // never sends back a value they didn't change. Set while rendering, React's pattern for state that
+  // follows a prop.
+  const [seen, setSeen] = useState(profile);
+  const [baseline, setBaseline] = useState(values);
+  if (seen !== profile) {
+    const next = formValues(profile);
+    const typed = forRequest(values);
+    const before = forRequest(baseline);
+    const followed = FIELD_ORDER.filter(
+      (field) => next[field] !== baseline[field] && typed[field] === before[field] && !sending?.includes(field),
+    );
+    setSeen(profile);
+    setBaseline(next);
+    if (followed.length > 0) setValues(withFields(values, next, followed));
   }
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const focusFirstError = useRef(false);
 
   useEffect(() => {
@@ -117,25 +150,19 @@ export default function MemberProfileSettings({
   }, [errors]);
 
   /** A field was edited: what was said about the last save, and about this field, no longer stands. */
-  function edited(field: Field) {
+  function edit<F extends Field>(field: F, value: FormValues[F]) {
+    setValues((current) => ({ ...current, [field]: value }));
     setSaved(null);
     setError(null);
     setErrors((current) => (current[field] ? { ...current, [field]: undefined } : current));
   }
 
-  function changes(): ProfilePatchInput {
-    const input: ProfilePatchInput = {};
-    const nextName = name.trim();
-    if (nextName !== profile.displayName.trim()) input.displayName = nextName;
-    if (visible !== (profile.profileVisible ?? false)) input.profileVisible = visible;
-    const nextBio = bio.trim() || null;
-    if (nextBio !== (profile.bio?.trim() || null)) input.bio = nextBio;
-    const nextHandle = handleForRequest(handle);
-    if (nextHandle !== (profile.instagramHandle || null)) input.instagramHandle = nextHandle;
-    return input;
-  }
-  const input = changes();
-  const changed = Object.keys(input).length > 0;
+  const request = forRequest(values);
+  const current = forRequest(formValues(profile));
+  const changedFields = FIELD_ORDER.filter((field) => request[field] !== current[field]);
+  const changed = changedFields.length > 0;
+  // Counted as it's saved: the spaces and new lines around it don't take up any of the 200.
+  const bioLength = length(values.bio.trim());
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -143,9 +170,9 @@ export default function MemberProfileSettings({
     setError(null);
     setSaved(null);
     const nextErrors: Partial<Record<Field, string>> = {};
-    const nameError = validateDisplayName(name);
+    const nameError = validateDisplayName(values.displayName);
     if (nameError) nextErrors.displayName = nameError;
-    if (length(bio.trim()) > MAX_MEMBER_BIO_LENGTH) {
+    if (bioLength > MAX_MEMBER_BIO_LENGTH) {
       nextErrors.bio = `Your bio must be ${MAX_MEMBER_BIO_LENGTH} characters or fewer.`;
     }
     setErrors(nextErrors);
@@ -153,14 +180,18 @@ export default function MemberProfileSettings({
       focusFirstError.current = true;
       return;
     }
-    setSaving(true);
+    const input: ProfilePatchInput = Object.fromEntries(changedFields.map((field) => [field, request[field]]));
+    setSending(changedFields);
     try {
       const updated = await updateMyProfile(input, getToken);
-      onSaved(updated);
-      setName(updated.displayName);
-      setVisible(updated.profileVisible ?? false);
-      setBio(updated.bio ?? "");
-      setHandle(updated.instagramHandle ?? "");
+      onSaved((latest) => ({ ...updated, ...avatarOf(latest) }));
+      // What was saved, as the server has it, unless the field was edited meanwhile: that's the next save's.
+      const next = formValues(updated);
+      setBaseline((latest) => withFields(latest, next, changedFields));
+      setValues((latest) => {
+        const unedited = changedFields.filter((field) => latest[field] === values[field] || latest[field] === request[field]);
+        return withFields(latest, next, unedited);
+      });
       setSaved(savedMessage(input, updated));
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
@@ -176,7 +207,7 @@ export default function MemberProfileSettings({
         setError(errorMessage(err));
       }
     } finally {
-      setSaving(false);
+      setSending(null);
     }
   }
 
@@ -208,11 +239,8 @@ export default function MemberProfileSettings({
       >
         <DisplayNameField
           id={fieldId("displayName")}
-          value={name}
-          onChange={(value) => {
-            setName(value);
-            edited("displayName");
-          }}
+          value={values.displayName}
+          onChange={(value) => edit("displayName", value)}
           error={errors.displayName}
           flat
         />
@@ -224,16 +252,13 @@ export default function MemberProfileSettings({
           <textarea
             id={fieldId("bio")}
             rows={2}
-            value={bio}
-            onChange={(e) => {
-              setBio(e.target.value);
-              edited("bio");
-            }}
+            value={values.bio}
+            onChange={(e) => edit("bio", e.target.value)}
             aria-invalid={errors.bio ? true : undefined}
             aria-describedby={describedBy("bio", "member-bio-count")}
             className={flatFieldClass}
           />
-          <CharacterCount id="member-bio-count" length={length(bio)} max={MAX_MEMBER_BIO_LENGTH} />
+          <CharacterCount id="member-bio-count" length={bioLength} max={MAX_MEMBER_BIO_LENGTH} />
           {errors.bio && (
             <p id={`${fieldId("bio")}-error`} className="text-sm text-danger error-icon">
               {errors.bio}
@@ -257,16 +282,13 @@ export default function MemberProfileSettings({
             </span>
             <input
               id={fieldId("instagramHandle")}
-              value={handle}
+              value={values.instagramHandle}
               placeholder="username"
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
-              onChange={(e) => {
-                setHandle(e.target.value);
-                edited("instagramHandle");
-              }}
-              onBlur={() => setHandle(handleForRequest(handle) ?? "")}
+              onChange={(e) => edit("instagramHandle", e.target.value)}
+              onBlur={() => setValues((latest) => ({ ...latest, instagramHandle: handleForRequest(latest.instagramHandle) ?? "" }))}
               aria-invalid={errors.instagramHandle ? true : undefined}
               aria-describedby={describedBy("instagramHandle")}
               className={`${flatFieldClass} pl-9`}
@@ -295,11 +317,8 @@ export default function MemberProfileSettings({
             <input
               id={fieldId("profileVisible")}
               type="checkbox"
-              checked={visible}
-              onChange={(e) => {
-                setVisible(e.target.checked);
-                edited("profileVisible");
-              }}
+              checked={values.profileVisible}
+              onChange={(e) => edit("profileVisible", e.target.checked)}
               aria-describedby={describedBy("profileVisible", "member-visible-hint")}
               aria-invalid={errors.profileVisible ? true : undefined}
               data-switch=""

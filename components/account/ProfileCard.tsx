@@ -14,7 +14,7 @@ import { ApiError, type GetToken } from "@/lib/api/client";
 import { saveMyProfile } from "@/lib/api/profiles";
 import type { ProfileRecord } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/AuthContext";
-import type { ProfileState } from "@/lib/auth/useProfile";
+import type { ProfileState, ProfileUpdate } from "@/lib/auth/useProfile";
 import { endSentence, validateDisplayName } from "@/lib/display-name";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { settingsSectionClass } from "./account-heads";
@@ -54,7 +54,7 @@ export default function ProfileCard({
 }: {
   state: ProfileState;
   reload: () => void;
-  onSaved: (profile: ProfileRecord | null) => void;
+  onSaved: (update: ProfileUpdate) => void;
   getToken: GetToken;
   returnTo: string;
   /** The profile was just deleted on this page (Settings' Privacy section). */
@@ -139,7 +139,7 @@ function ProfileSection({
 }: {
   profile: ProfileRecord | null;
   deleted: boolean;
-  onSaved: (profile: ProfileRecord | null) => void;
+  onSaved: (update: ProfileUpdate) => void;
   getToken: GetToken;
   returnTo: string;
   showMemberPageLink: boolean;

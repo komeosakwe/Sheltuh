@@ -123,12 +123,13 @@ counts; bold for headings, the photo action, the switch's label and Save.
   border/subtle and grey-400 don't in Light (1.28 and 2.61). Error: the edge turns `--danger`, with an icon and words
   under the field. Focus: the site's ring. Only these pages use it; every other form keeps the 1.5px foreground edge.
 - **Counts** (`CharacterCount`): "11/40", "0/200", at the right under the field, read as "11 of 40 characters" with the
-  field and never announced while typing; red past the limit.
+  field and never announced while typing; red past the limit. Spaces around the words don't count.
 - **Instagram:** the @ is drawn inside the field, not part of the value; "username" is the placeholder. A pasted
   "@name" or instagram.com link becomes the name when the field is left, and is sent that way in any case.
 - **Save changes:** full width below 640. Off (`aria-disabled`, so it keeps focus) until something would be sent:
   spaces around the words, or the same username as a link, don't count. Off again when the edit is undone or saved; a
-  failed save keeps the edits and leaves it on. Create profile is never off: pressing it says what's missing.
+  failed save keeps the edits and leaves it on. A field edited while a save is on its way keeps the edit, for the next
+  save. The photo and the form save apart: neither's reply changes the other's part of the profile. Create profile is never off: pressing it says what's missing.
 
 ## Not done / differences kept
 

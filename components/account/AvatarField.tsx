@@ -10,6 +10,7 @@ import { ApiError, type GetToken } from "@/lib/api/client";
 import { deleteMyAvatar, uploadMyAvatar } from "@/lib/api/profiles";
 import type { ProfileRecord } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/AuthContext";
+import type { ProfileChange } from "@/lib/auth/useProfile";
 
 /** What the API takes (docs/architecture.md, "Member profiles": sniffed from the bytes, at most 5 MB). */
 export const AVATAR_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
@@ -29,6 +30,11 @@ function errorMessage(err: unknown, fallback: string): string {
   if (err instanceof ApiError && err.status === 429) return "You’ve changed your photo a lot today. Try again tomorrow.";
   if (err instanceof ApiError && (err.status === 0 || (err.status >= 400 && err.status < 500))) return err.message;
   return fallback;
+}
+
+/** The photo's part of a profile: saved on its own, so its replies change only this, and the form's never do. */
+export function avatarOf({ hasAvatar, avatarUrl, avatarThumbUrl }: ProfileRecord) {
+  return { hasAvatar, avatarUrl, avatarThumbUrl };
 }
 
 type Busy = { kind: "upload"; preview: string } | { kind: "remove" } | null;
@@ -52,7 +58,7 @@ export default function AvatarField({
 }: {
   profile: ProfileRecord;
   getToken: GetToken;
-  onSaved: (profile: ProfileRecord) => void;
+  onSaved: (change: ProfileChange) => void;
   onMissing: () => void;
   /** Where a "Sign in" after an expired session comes back to. */
   returnTo: string;
@@ -85,7 +91,7 @@ export default function AvatarField({
     setStatus("Uploading your photo…");
     try {
       const updated = await uploadMyAvatar(file, getToken);
-      onSaved(updated);
+      onSaved((current) => ({ ...current, ...avatarOf(updated) }));
       setStatus("Photo saved.");
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
@@ -106,7 +112,7 @@ export default function AvatarField({
     setStatus("Removing your photo…");
     try {
       await deleteMyAvatar(getToken);
-      onSaved({ ...profile, hasAvatar: false, avatarUrl: undefined, avatarThumbUrl: undefined });
+      onSaved((current) => ({ ...current, hasAvatar: false, avatarUrl: undefined, avatarThumbUrl: undefined }));
       setStatus("Photo removed.");
       inputRef.current?.focus();
     } catch (err) {

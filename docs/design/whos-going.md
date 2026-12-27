@@ -341,23 +341,16 @@ in the "Signed in as" panel here (§0).
 **Refinement 26 Oct 2026: compact, profile first** (supersedes the section order above;
 `components/account/`). Page padding `py-8 sm:py-12`, `gap-6` under the header, `gap-8`
 between sections, each `border-t border-foreground pt-4` with an `h2` `font-heading text-xl`.
+Settings as it looks now is in `account-dashboard.md`, which wins where the two differ.
 
-1. **Your profile** (`section#member-profile`, a region named by its h2): one muted line
-   "How you show on Who's Going lists. How we handle your information" (link to
-   `/privacy#whos-going`). Then the photo row: a 72px avatar (the photo, or
-   `InitialsAvatar size="field"`), "Photo (optional)" and the picker ("Choose a photo" /
-   "Change photo", outline `sm`, 44px) with a quiet "Remove photo" text button; hint "JPEG,
-   PNG or WebP, up to 5 MB. Camera and location data removed." The photo still saves as soon
-   as it's chosen. Then one form ("Your profile"): Display name, Bio (counter), Instagram
-   ("Without the @. Up to 30 letters, numbers, . and _. Blank removes it."), the "Show my
-   profile to other members" checkbox ("Off by default. Members on your Who's Going lists
-   can then see your bio, Instagram, photo and upcoming events. Never your email."), and one
-   solid lg **Save profile**. It sends only what changed in a single `PATCH /profiles/me`
-   (which takes the name too); the API's field errors land on their fields, the first one
-   focused. The status says "Saved." plus "Events you've joined now show {name}." when the
-   name changed, and the visibility line when anything else did. No profile yet: the create
-   form here (unchanged). Suspended: the notice and "Suspended profiles can't be changed or
-   shown to other members." (no form: the API refuses a suspended member's edits).
+1. **Your profile** (`section#member-profile`, a region named by its h2): the photo, then one form. How it
+   looks and behaves now (fields, counts, the @, the photo actions, Save changes) is in
+   `account-dashboard.md`, "The profile editor". Still as first built: the photo saves as soon as it's chosen;
+   the form sends only what changed in a single `PATCH /profiles/me` (which takes the name too); the API's
+   field errors land on their fields, the first one focused. The status says "Saved." plus "Events you've
+   joined now show {name}." when the name changed, and the visibility line when anything else did. No profile
+   yet: the create form here. Suspended: the notice and "Suspended profiles can't be changed or shown to
+   other members." (no form: the API refuses a suspended member's edits).
 2. **Link rows** (`nav` "Your account"): single-line 48px rows with a chevron, divided by
    `border-surface-border`: Your events (organisers only: an application on file, or the
    status couldn't be loaded), Organisers you follow, Messages, Blocked members.
