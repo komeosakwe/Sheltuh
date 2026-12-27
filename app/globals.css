@@ -1356,11 +1356,10 @@ h4 {
     font-size: 2rem;
   }
 }
-/* The home page's event names in the brand's display face (owner, 19 Dec 2026: "the names of the events on the main
-   page in Bootzy"): Bootzy Regular, as entered (never upper-cased by CSS: Round 2 §1.7), a touch larger than the
-   card styles they replace, since Bootzy sets small; the banner keeps Figma's sizes (20/24/32px, 953:7388).
-   Only the home's cards (EventCard titleFace="display") and its featured banner; every other page keeps Instrument
-   Sans. Long names wrap (break-words) and clamp at two lines where the Instrument Sans ones did. */
+/* Event names on cards in the brand's display face (owner: the home page on 19 Dec 2026, every card on 27 Dec 2026):
+   Bootzy Regular, as entered (never upper-cased by CSS: Round 2 §1.7), a touch larger than the card styles they
+   replace, since Bootzy sets small; the banner keeps Figma's sizes (20/24/32px, 953:7388). EventCard, the map's card
+   and the home's featured banner (banner-title-display). Long names wrap (break-words) and clamp at two lines. */
 @utility event-title-display {
   font-family: var(--face-display);
   font-weight: var(--display-weight);
@@ -1374,11 +1373,11 @@ h4 {
     line-height: 1.625rem;
   }
 }
-/* An event card's date and place (owner, 25 Dec 2026: thin grey 12 was hard to read): medium, 13 on a narrow
-   card and 14 from a 16rem one, by the card's own width (EventCard's @container). */
+/* An event card's date and place: regular under the bold title (owner, 27 Dec 2026), and black, not grey (owner,
+   25 Dec 2026), 13 on a narrow card and 14 from a 16rem one, by the card's own width (EventCard's @container). */
 @utility card-meta {
   font-family: var(--face-sans);
-  font-weight: 500;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   font-size: 0.8125rem;
   line-height: 1.125rem;

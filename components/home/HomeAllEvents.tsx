@@ -234,7 +234,7 @@ export default function HomeAllEvents({
         <ul aria-labelledby={titleId} className={`mt-8 ${HOME_GRID}`}>
           {visible.map((event) => (
             <li key={event.id} className="flex min-w-0">
-              <EventCard titleFace="display" event={event} mode={mode} signal={signals[event.id]} now={now} />
+              <EventCard event={event} mode={mode} signal={signals[event.id]} now={now} />
             </li>
           ))}
         </ul>

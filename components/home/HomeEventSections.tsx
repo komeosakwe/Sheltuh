@@ -169,7 +169,6 @@ export default function HomeEventSections() {
               return (
                 <li key={event.id} className={ROW_ITEM}>
                   <EventCard
-                    titleFace="display"
                     event={event}
                     mode={mode}
                     signal={count === undefined ? undefined : { kind: "going", count }}
@@ -186,7 +185,7 @@ export default function HomeEventSections() {
           <CardRowSection id="home-following" title="From organisers you follow" link={{ href: "/following", label: "See all", srLabel: "organisers you follow" }}>
             {sections.following.map((event) => (
               <li key={event.id} className={ROW_ITEM}>
-                <EventCard titleFace="display" event={event} mode={mode} signal={signals[event.id]} now={ready.now} />
+                <EventCard event={event} mode={mode} signal={signals[event.id]} now={ready.now} />
               </li>
             ))}
           </CardRowSection>
