@@ -235,6 +235,10 @@ test.describe("the sticky buy bar at 390×844", () => {
     await tickets.getByRole("button", { name: "Increase quantity for Second release" }).click({ timeout: 30_000 });
     await tickets.getByLabel("Your name").fill("Alex Doe");
     await tickets.getByLabel("Email for your tickets").fill("alex@example.com");
+    // Back up at the ticket rows the section's own Checkout is off screen, so the bar is the way to check out
+    // (with Checkout and its Total both on screen, the bar gives way to them).
+    await tickets.getByRole("heading").first().evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+    await expect(tickets.getByRole("button", { name: "Checkout" })).not.toBeInViewport({ ratio: 0.5 });
     await page.locator("[data-buy-bar]").getByRole("button", { name: "Buy tickets" }).click();
     await expect(page).toHaveURL(`/checkout/pay?order=${ORDER_ID}`);
     expect(seen.checkouts).toEqual([
