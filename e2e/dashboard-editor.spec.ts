@@ -237,7 +237,7 @@ test.describe("/dashboard/new with reserved seating", () => {
     expect((await choice.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     await choice.selectOption({ label: "Reserved seating (buyers pick seats on a map)" });
     await expect(choice).toHaveValue("reserved");
-    await expect(seating.getByText(/Saving takes you to the seat map/)).toBeVisible();
+    await expect(seating.getByText("Each ticket type is a price tier (up to 5). The seat map sets quantities.")).toBeVisible();
     // Still no sideways scrolling at 320px with the note open.
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
@@ -505,9 +505,8 @@ test.describe("/dashboard/[eventId]: refund policy at 320px", () => {
 test.describe("/dashboard/[eventId]: paid tickets before payouts are set up", () => {
   test.use({ viewport: { width: 320, height: 640 } });
 
-  test("says so up front, keeps Submit for review enabled, and a refused publish moves focus to the reason and its link", async ({
-    page,
-  }) => {
+  /** A paid draft on its Manage page, whose publish the API refuses for want of payouts; `payoutsEnabled`: what the page was told. */
+  async function openPaidDraft(page: Page, payoutsEnabled: boolean) {
     const draft = {
       ...createdDraft({
         title: "Neon Static",
@@ -540,9 +539,14 @@ test.describe("/dashboard/[eventId]: paid tickets before payouts are set up", ()
         }
         return null;
       },
-      { payoutsEnabled: false },
+      { payoutsEnabled },
     );
     await page.goto(`/dashboard/${draft.eventId}`);
+    return { refusal, calls };
+  }
+
+  test("says so up front, keeps Submit for review enabled, and offers no publish that can't go through", async ({ page }) => {
+    const { calls } = await openPaidDraft(page, false);
     const form = page.locator("form").filter({ has: page.getByLabel("Title", { exact: true }) });
     await expect(form.getByLabel("Title", { exact: true })).toHaveValue("Neon Static", { timeout: 30_000 });
 
@@ -550,23 +554,34 @@ test.describe("/dashboard/[eventId]: paid tickets before payouts are set up", ()
     await openPanel(page, /^Tickets: /, "Tickets");
     await expect(form.getByText(/^Paid tickets need payouts set up before you can publish\./)).toBeVisible();
     await closePanel(page, "Tickets");
-    // The top bar's Submit for review (Publish… before the Manage page) stays usable, and says why first.
+    // The top bar's Submit for review (Publish… before the Manage page) stays usable, and says what's needed first.
     const submit = page.getByRole("button", { name: "Submit for review" });
     await expect(submit).toBeEnabled();
-    await expect(submit).toHaveAccessibleDescription(/Set up payouts to publish\. You can still save a draft\./);
+    await expect(submit).toHaveAccessibleDescription(/Needed to sell paid tickets/);
     // Saving stays open: More ⋯ → Save changes.
     await page.getByRole("button", { name: "More ⋯" }).click();
     await expect(page.getByRole("menuitem", { name: "Save changes" })).not.toHaveAttribute("aria-disabled");
     await page.keyboard.press("Escape");
-    for (const link of await form.getByRole("link", { name: "Set up payouts" }).all()) {
-      if (!(await link.isVisible())) continue;
-      await expect(link).toHaveAttribute("href", "/dashboard/payouts");
-      expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
-    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
+    // Its panel asks for them once, with the one link, and offers no publish that the API would refuse.
     await submit.click();
     const panel = page.getByRole("dialog", { name: "Publish", exact: true });
+    const link = panel.getByRole("link", { name: "Set up payouts" });
+    await expect(link).toHaveCount(1);
+    await expect(link).toHaveAttribute("href", "/dashboard/payouts");
+    expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await expect(panel.getByRole("button", { name: /^Publish/ })).toHaveCount(0);
+    expect(calls).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+
+  test("payouts turned out to be off when it's published: the reason, focused, with the link next", async ({ page }) => {
+    const { refusal, calls } = await openPaidDraft(page, true);
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Neon Static", { timeout: 30_000 });
+    await page.getByRole("button", { name: "Submit for review" }).click();
+    const panel = page.getByRole("dialog", { name: "Publish", exact: true });
+    await expect(panel.getByText("Ready to publish.")).toBeVisible();
     await panel.getByRole("button", { name: "Publish now" }).click();
     // Named by the reason and focused, which announces it (no role="alert" too).
     const reason = panel.getByRole("group", { name: refusal });
@@ -1467,30 +1482,31 @@ for (const vp of [
     await expect(fee.getByRole("radio", { name: "Buyer pays" })).not.toBeChecked();
     expect(await fill("I absorb it")).toBe(BLACK);
     expect(await fill("Buyer pays")).not.toBe(BLACK);
-    await expect(page.locator("#ticket-0-fee-policy")).toHaveValue("organiser-absorbs");
+    // One choice for the event: the ticket has none of its own.
+    await expect(page.locator("#ticket-0-fee-policy")).toHaveCount(0);
+    await expect(page.locator("#ticket-0-fee-line")).toHaveText("No booking fee.");
 
     await option("Buyer pays").click();
     await expect(fee.getByRole("radio", { name: "Buyer pays" })).toBeChecked();
     await expect(fee.getByRole("radio", { name: "I absorb it" })).not.toBeChecked();
     expect(await fill("Buyer pays")).toBe(BLACK);
     expect(await fill("I absorb it")).not.toBe(BLACK);
-    // The ticket's own select follows.
-    await expect(page.locator("#ticket-0-fee-policy")).toHaveValue("buyer-pays");
 
     await option("I absorb it").click();
     await expect(fee.getByRole("radio", { name: "I absorb it" })).toBeChecked();
     expect(await fill("I absorb it")).toBe(BLACK);
-    await expect(page.locator("#ticket-0-fee-policy")).toHaveValue("organiser-absorbs");
 
     // Given a price, it keeps the choice: absorbed, buyers see the ticket price as is.
     await page.locator("#ticket-0-name").fill("Early bird");
     await page.locator("#ticket-0-price").fill("15");
     await expect(fee.getByRole("radio", { name: "I absorb it" })).toBeChecked();
     await expect(page.getByText("Buyers see one all-inclusive price: A$15 for Early bird.")).toBeVisible();
+    await expect(page.locator("#ticket-0-fee-line")).toHaveText("Buyer pays A$15. You get A$13.60.");
     // Buyer pays: the all-inclusive price includes the fee.
     await option("Buyer pays").click();
     await expect(fee.getByRole("radio", { name: "Buyer pays" })).toBeChecked();
     await expect(page.getByText("Buyers see one all-inclusive price: A$16.40 for Early bird.")).toBeVisible();
+    await expect(page.locator("#ticket-0-fee-line")).toHaveText("Buyer pays A$16.40. You get A$15.");
 
     await showStep(page, "Publish");
     await expect(page.getByText("What happens next")).toBeVisible();

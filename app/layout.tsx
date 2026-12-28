@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
+import PointerFocus from "@/components/a11y/PointerFocus";
 import AnalyticsIdentity from "@/components/analytics/AnalyticsIdentity";
 import AnalyticsPageviews from "@/components/analytics/AnalyticsPageviews";
 import VercelAnalytics from "@/components/analytics/VercelAnalytics";
@@ -86,6 +87,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full flex flex-col bg-background text-foreground antialiased">
         <SkipLink />
+        <PointerFocus />
         <AuthProvider>
           <AnalyticsIdentity />
           <UnreadProvider>

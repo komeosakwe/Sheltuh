@@ -252,6 +252,7 @@ describe("signInMethodsLabel: /account's sign-in methods line", () => {
   it("names email, Google and Apple in that order, ignoring anything else", () => {
     expect(signInMethodsLabel(["google", "email"])).toBe("Email and password, Google");
     expect(signInMethodsLabel(["apple", "google", "email"])).toBe("Email and password, Google, Apple");
+    expect(signInMethodsLabel(["google", "email"], " · ")).toBe("Email and password · Google");
     expect(signInMethodsLabel(["apple"])).toBe("Apple");
     expect(signInMethodsLabel(["github", "email"])).toBe("Email and password");
   });

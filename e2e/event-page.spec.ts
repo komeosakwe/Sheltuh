@@ -192,6 +192,10 @@ test.describe("Sheltüh-ticketed event at 390×844", () => {
     await expect(tickets.getByText("A$32.30 incl. booking fee")).toBeVisible();
     // No per-ticket breakdown: the fee is said once, by Checkout.
     await expect(tickets.getByText("A$30 ticket + A$2.30 booking fee")).toHaveCount(0);
+    // Nothing for an order until there is one: no summary of zeros, no Checkout.
+    await expect(tickets.getByText("Order summary")).toHaveCount(0);
+    await expect(tickets.getByRole("button", { name: "Checkout" })).toHaveCount(0);
+    await tickets.getByRole("button", { name: "Increase quantity for General admission" }).click();
     await expect(tickets.getByText("Prices include a booking fee of 6% of ticket face value + A$0.50 per paid ticket.")).toBeVisible();
     await noSidewaysScroll(page);
   });

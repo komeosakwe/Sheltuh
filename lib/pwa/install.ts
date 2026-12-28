@@ -27,7 +27,6 @@ const INSTALL_PROMPT_PATHS: ReadonlySet<string> = new Set([
   "/search",
   "/about",
   "/help",
-  "/partners",
 ]);
 
 export function installPromptAllowedOn(pathname: string | null | undefined): boolean {

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { OrganiserProfileFrame } from "@/components/organisers/OrganiserProfileLayout";
+import OrganiserProfileSkeleton from "@/components/organisers/OrganiserProfileSkeleton";
 import OrganiserProfileView from "@/components/organisers/OrganiserProfileView";
 import OrganiserUnavailable from "@/components/organisers/OrganiserUnavailable";
 import { Button } from "@/components/ui/Button";
-import { LoadingIndicator } from "@/components/ui/ProgressLoader";
 import { ApiError } from "@/lib/api/client";
 import { getOrganiserProfile } from "@/lib/api/organisers";
 import type { PublicOrganiserProfile } from "@/lib/api/types";
@@ -91,17 +92,6 @@ export default function LiveOrganiserProfile({ organiserId }: { organiserId: str
     setAttempt(attempt + 1);
   }
 
-  if (state.status === "loading") {
-    return (
-      <div className="page-container flex flex-col items-center py-20">
-        <p role="status" className="sr-only">
-          Loading organiser…
-        </p>
-        <LoadingIndicator label="Loading organiser" />
-      </div>
-    );
-  }
-
   if (state.status === "not-found") return <OrganiserUnavailable headingRef={headingRef} />;
 
   if (state.status === "error") {
@@ -120,12 +110,19 @@ export default function LiveOrganiserProfile({ organiserId }: { organiserId: str
     );
   }
 
+  // One frame for both, so its back link stays the same element.
   return (
-    <OrganiserProfileView
-      profile={state.profile}
-      upcoming={state.profile.upcomingEvents.map(adaptPublicEvent)}
-      past={state.profile.recentEvents.map(adaptPublicEvent)}
-      headingRef={headingRef}
-    />
+    <OrganiserProfileFrame>
+      {state.status === "loading" ? (
+        <OrganiserProfileSkeleton />
+      ) : (
+        <OrganiserProfileView
+          profile={state.profile}
+          upcoming={state.profile.upcomingEvents.map(adaptPublicEvent)}
+          past={state.profile.recentEvents.map(adaptPublicEvent)}
+          headingRef={headingRef}
+        />
+      )}
+    </OrganiserProfileFrame>
   );
 }

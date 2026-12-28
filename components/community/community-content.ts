@@ -22,7 +22,6 @@ export const WHO_SEES_YOU = {
   title: "Your visibility, your choice",
   body: "Who’s going is opt-in for each event.",
   points: [
-    { icon: "people", text: "Choose when to appear" },
     { icon: "eye", text: "Browse without joining the list" },
     { icon: "message", text: "Message eligible attendees when available" },
   ],
@@ -31,14 +30,8 @@ export const WHO_SEES_YOU = {
 
 export const SCENES_TITLE = "Scenes by city";
 
-/** The join banner (owner's newer version, 13 Nov 2026): eyebrow, title, line, and the two things it offers today. */
-export const JOIN_EYEBROW = "Community";
-export const JOIN_TITLE = "Find your people.";
-export const JOIN_LEDE = "Discover creative events and choose how you connect.";
-export const JOIN_FEATURES: readonly { icon: "people" | "visibility"; title: string; body: string }[] = [
-  { icon: "people", title: "See who’s going", body: "See attendees who choose to appear." },
-  { icon: "visibility", title: "Your visibility, your choice", body: "Choose whether you appear on each event’s attendee list." },
-];
+/** The join banner's one line: the hero has the title, and the visibility card has the choice. */
+export const JOIN_TITLE = "See who’s going.";
 
 /**
  * The hero's collage: licensed photos only (public/events/README.md, public/home/README.md:

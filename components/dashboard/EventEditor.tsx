@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type Ref } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import InlineReauth, { signedInAgainMessage } from "@/components/auth/InlineReauth";
@@ -13,7 +13,7 @@ import EventClipField, { clipStatusText } from "@/components/dashboard/EventClip
 import EventExtraPhotosField, { EXTRA_PHOTOS_INPUT_ID, useExtraPhotos } from "@/components/dashboard/EventExtraPhotosField";
 import EventImageField from "@/components/dashboard/EventImageField";
 import FormattingToolbar, { formattingHint, useTextFormatting } from "@/components/dashboard/FormattingToolbar";
-import { PAYOUTS_SETUP_HREF, PayoutsNeededNotice, PayoutsPublishError, PayoutsPublishHint } from "@/components/dashboard/PayoutsRequired";
+import { PAYOUTS_SETUP_HREF, PayoutsNeededNotice, PayoutsPublishError } from "@/components/dashboard/PayoutsRequired";
 import RefundPolicyField from "@/components/dashboard/RefundPolicyField";
 import MessageHoldersPanel from "@/components/dashboard/MessageHoldersPanel";
 import ReleaseTicketsPanel from "@/components/dashboard/ReleaseTicketsPanel";
@@ -129,7 +129,7 @@ import {
   UsersIcon,
 } from "@/components/dashboard/ui/icons";
 import FormattedText from "@/components/ui/FormattedText";
-import PublishChecklist, { type ChecklistRow } from "@/components/dashboard/editor/PublishChecklist";
+import PublishChecklist, { PublishReady, type ChecklistRow } from "@/components/dashboard/editor/PublishChecklist";
 import OrganiserLogoField, { focusLogoPicker, LOGO_PICKER_ID } from "@/components/dashboard/OrganiserLogoField";
 import {
   PUBLISH_REFUSAL_ID,
@@ -262,6 +262,8 @@ const LAST_ENTRY_LABEL_ID = "lastEntry-label";
 /** Last entry's date input, shown for an event of 24 hours or more (lib/last-entry.ts lastEntryNeedsDate). */
 const LAST_ENTRY_DATE_ID = "lastEntry-date";
 const TICKET_NOTE_HINT_ID = "ticketNote-hint";
+/** What the publishing checklist says about payouts (the Submit for review button's description). */
+const PAYOUTS_NEEDED_ID = "publish-payouts-needed";
 /** The line on the ticket's counter is read out (politely) only this close to the limit, not on every keystroke. */
 const TICKET_NOTE_NEAR_LIMIT = 10;
 
@@ -273,10 +275,17 @@ interface OrganiserProps {
   /**
    * The organiser's `payoutsEnabled` (GET /api/organisers/me); undefined while
    * it isn't known. False: an event with paid Sheltüh tickets says, by its
-   * tickets and its Publish button, that payouts come first (publishing it is
-   * refused with 409 `payouts_required`). Saving a draft never needs them.
+   * tickets and where it's published, that payouts come first, and Publish…
+   * isn't offered (it's refused with 409 `payouts_required`). Saving a draft
+   * never needs them.
    */
   payoutsEnabled?: boolean;
+  /**
+   * Reads the organiser again (they may have set payouts up in another tab): `payoutsEnabled` follows, and it resolves
+   * with whether they're on. Rejects when it couldn't be read. Called while payouts are what's stopping a publish, when
+   * the Publish panel opens and when the tab is shown again.
+   */
+  onCheckPayouts?: () => Promise<boolean>;
   /** False: the organiser has no logo yet, so "Before you publish" suggests adding one (advisory). Unset: not shown. */
   organiserHasLogo?: boolean;
   /**
@@ -312,6 +321,7 @@ interface AdminProps {
   initial?: AdminEventRecord;
   onSaved: (record: AdminEventRecord) => void;
   payoutsEnabled?: never;
+  onCheckPayouts?: never;
   organiserHasLogo?: never;
   eventReviewRequired?: never;
   organiserName?: never;
@@ -702,8 +712,14 @@ export default function EventEditor(props: Props) {
   const [feePolicyChoice, setFeePolicyChoice] = useState<FeePolicy>(
     () => bookingFeeControlValue(initial?.ticketTypes ?? [], DEFAULT_FEE_POLICY) ?? DEFAULT_FEE_POLICY,
   );
+  // The paid tickets don't all have the same policy (or didn't when the event was opened): each ticket then has its own
+  // "Who pays the booking fee?", kept until one choice is made for them all, so evening them out by hand doesn't take
+  // the select away from under the person. Nothing is changed for them: a saved choice stays as it is.
+  const [feesDiffer, setFeesDiffer] = useState(() => bookingFeeChoice(ticketTypes) === "mixed");
+  if (!feesDiffer && bookingFeeChoice(ticketTypes) === "mixed") setFeesDiffer(true);
   /** The Booking fee setting: this policy on every ticket type, and on those added after. */
   function chooseFeePolicy(policy: FeePolicy) {
+    setFeesDiffer(false);
     setFeePolicyChoice(policy);
     setTicketTypes((prev) => prev.map((ticket) => ({ ...ticket, feePolicy: policy })));
   }
@@ -888,6 +904,9 @@ export default function EventEditor(props: Props) {
   // so they're known to be off whatever the page loaded. Focus goes to the message once it's shown.
   const [payoutsError, setPayoutsError] = useState<string | null>(null);
   const [payoutsRefused, setPayoutsRefused] = useState(false);
+  // Organisers: the last check on payouts here (onCheckPayouts). Failed: whether they're on isn't known any more.
+  const [payoutsCheck, setPayoutsCheck] = useState<{ failed: boolean } | null>(null);
+  const checkingPayouts = useRef(false);
   // Organisers: known to have no profile picture (logo) whatever the page loaded: a publish was refused for want of one.
   const [logoRefused, setLogoRefused] = useState(false);
   // Organisers: the picture as it was last added or removed in the editor's own picture field (null: not touched
@@ -977,7 +996,46 @@ export default function EventEditor(props: Props) {
     props.mode !== "admin" &&
     (props.payoutsEnabled === false || payoutsRefused) &&
     sellsPaidTicketsOnSheltuh({ ticketingMode, ticketTypes });
-  const submitDescription = payoutsError ? "publish-payouts-error" : payoutsNeeded ? "publish-payouts-hint" : undefined;
+  // Known before anything is pressed: publishing isn't offered (it can't go through), only what to set up. Refused by the
+  // server though the page thought they were on: the refusal says so, and Publish… stays, to try again once they are.
+  // Couldn't be checked again: it's offered, and the server answers.
+  const payoutsBlocked = payoutsNeeded && props.payoutsEnabled === false && !payoutsCheck?.failed;
+  const submitDescription = payoutsError ? "publish-payouts-error" : payoutsNeeded ? PAYOUTS_NEEDED_ID : undefined;
+  /**
+   * Whether payouts are still off, read again: they may have been set up in another tab since the page loaded, and a
+   * reload would lose what's typed. Quiet: what's on screen stays until the answer, and only what it changes moves.
+   */
+  async function checkPayouts() {
+    if (props.mode === "admin" || !props.onCheckPayouts || checkingPayouts.current) return;
+    checkingPayouts.current = true;
+    // The "Set up payouts" link has focus (it was opened from here) and goes once they're on: focus goes on to Publish…,
+    // unless it was moved somewhere else meanwhile.
+    const link = document.activeElement?.closest("[data-check='payouts'], [data-payouts-error]") ? document.activeElement : null;
+    try {
+      const on = await props.onCheckPayouts();
+      if (on) {
+        setPayoutsRefused(false);
+        setPayoutsError(null);
+        const focused = document.activeElement;
+        if (initial && link && (focused === link || focused === document.body)) focusPublish.current = "open";
+      }
+      setPayoutsCheck({ failed: false });
+    } catch {
+      // Not swallowed: Publish… is offered, and the server says whether it can go through.
+      setPayoutsCheck({ failed: true });
+    } finally {
+      checkingPayouts.current = false;
+    }
+  }
+  const payoutsTabShown = useEffectEvent(() => {
+    if (document.visibilityState === "visible") void checkPayouts();
+  });
+  useEffect(() => {
+    if (!payoutsNeeded) return;
+    const onVisible = () => payoutsTabShown();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [payoutsNeeded]);
   // The organiser has no profile picture (logo), as the editor's own picture field last left it, else as the page
   // loaded it or a refused publish said: publishing and sending for review are refused (400 `logo_required`) until
   // they add one.
@@ -1151,6 +1209,11 @@ export default function EventEditor(props: Props) {
     if (first) revealControl(first);
   }
 
+  /** Who pays the booking fee on a ticket added now: what the Booking fee setting shows, else (tickets differ) the latest choice. */
+  function newTicketFeePolicy(): FeePolicy {
+    return bookingFeeControlValue(ticketTypes, feePolicyChoice) ?? feePolicyChoice;
+  }
+
   function updateTicket(index: number, patch: Partial<TicketTypeInput>) {
     setTicketTypes((prev) => prev.map((t, i) => (i === index ? { ...t, ...patch } : t)));
     // A ticket's own "Who pays the booking fee?" is the latest choice too: tickets added next take it.
@@ -1163,7 +1226,7 @@ export default function EventEditor(props: Props) {
   /** "Add a group ticket": a "Group of 4" tier beside the others, on sale with them (it doesn't wait for the one above), price next. */
   function addGroupTicket() {
     const next = ticketTypes.length;
-    const added = { ...groupTicketPreset(crypto.randomUUID()), feePolicy: feePolicyChoice };
+    const added = { ...groupTicketPreset(crypto.randomUUID()), feePolicy: newTicketFeePolicy() };
     setOpenTickets((prev) => new Set(prev).add(added.id));
     setTicketTypes((prev) => [...prev, added]);
     focusControl(`ticket-${next}-price`);
@@ -2057,16 +2120,10 @@ export default function EventEditor(props: Props) {
           href: neverSent ? undefined : `/dashboard/events/${eventPath}/analytics`,
         },
         {
+          // The buyers, and everyone holding a ticket. How many tickets have sold is in the Insights box.
           key: "orders",
           label: "Orders",
           count: buyersOpen && insights.kind === "ready" ? insights.totals.orders : undefined,
-          href: buyersOpen ? `/dashboard/events/${eventPath}/orders` : undefined,
-        },
-        // Everyone holding a ticket: the buyers' list is on the Orders page (there's no page of its own yet).
-        {
-          key: "attendees",
-          label: "Attendees",
-          count: buyersOpen ? places.sold : undefined,
           href: buyersOpen ? `/dashboard/events/${eventPath}/orders` : undefined,
         },
         {
@@ -2395,7 +2452,7 @@ export default function EventEditor(props: Props) {
         {!external && (
           <OptionRow icon={<FeeIcon />} label="Booking fee" labelId="option-fee">
             {editable && feeChoice !== "none" ? (
-              // Who pays it on every paid ticket at once (each ticket type has its own choice in the Tickets panel too).
+              // Who pays it on every paid ticket at once (the Tickets panel's Booking fee card is the same choice).
               <DashSelect
                 aria-labelledby="option-fee"
                 value={feeChoice}
@@ -3010,81 +3067,45 @@ export default function EventEditor(props: Props) {
       : endIso && Date.parse(endIso) <= openedAt
         ? "This event has already ended"
         : null;
-  const check = (key: string, name: string, ok: boolean, todo: string, goTo?: { label: string; id: string }): ChecklistRow => ({
-    key,
-    name,
-    state: ok ? "done" : "todo",
-    word: ok ? "Done" : todo,
-    goTo: ok ? undefined : goTo,
-  });
+  // What publishing still needs, and nothing else: no row for what's done, or optional.
+  const need = (key: string, name: string, ok: boolean, word: string, goTo: { label: string; id: string }): ChecklistRow[] =>
+    ok ? [] : [{ key, name, word, goTo }];
   const checklist: ChecklistRow[] = [
-    check("title", "Title", !problems.title, "Add a title", {
-      label: "Title",
-      id: "title",
-    }),
-    check("description", "Description", !problems.description, "Add a description", { label: "Description", id: "description" }),
-    check("venue", "Venue", !problems.venueName && !problems.venueAddress && !problems.suburb, "Add the venue", {
+    ...need("title", "Title", !problems.title, "Add a title", { label: "Title", id: "title" }),
+    ...need("description", "Description", !problems.description, "Add a description", { label: "Description", id: "description" }),
+    ...need("venue", "Venue", !problems.venueName && !problems.venueAddress && !problems.suburb, "Add the venue", {
       label: "Venue",
       id: problems.venueName ? "venueName" : problems.venueAddress ? "venueAddress" : VENUE_SUBURB_ID,
     }),
-    check("pin", "Venue pin", venueLocation.hasPin, LOCATION_REQUIRED_TEXT, {
-      label: "Venue",
-      id: VENUE_LOCATION_ID,
-    }),
-    check("when", "Date and time", !problems.start && !problems.end && !dateProblem, dateProblem ?? "Add the start and end", {
+    ...need("pin", "Venue pin", venueLocation.hasPin, LOCATION_REQUIRED_TEXT, { label: "Venue", id: VENUE_LOCATION_ID }),
+    ...need("when", "Date and time", !problems.start && !problems.end && !dateProblem, dateProblem ?? "Add the start and end", {
       label: "Date and time",
       id: problems.start ? (start.date ? "start-time" : "start-date") : end.date ? "end-time" : "end-date",
     }),
-    check("tickets", "Tickets", !ticketProblem, (ticketProblem && problems[ticketProblem]) || "Fix the ticket types", {
+    ...need("tickets", "Tickets", !ticketProblem, (ticketProblem && problems[ticketProblem]) || "Fix the ticket types", {
       label: "Tickets",
       id: ticketProblem ? (controlForKey(ticketProblem) ?? "add-ticket-type") : "add-ticket-type",
     }),
     ...(external
       ? []
-      : [
-          check("refund", "Refund policy", !problems.refundDays, "Enter the refund days", { label: "Tickets", id: "refundDays" }),
-        ]),
-    {
-      key: "photo",
-      name: "Photo",
-      state: hasPhoto ? "done" : "optional",
-      word: hasPhoto ? "Added" : "Optional: generated artwork is used",
-    },
-    ...(clipField
-      ? [
-          {
-            key: "clip",
-            name: "Clip",
-            state: hasClip ? "done" : "optional",
-            word: hasClip ? "Added" : "Optional",
-          } satisfies ChecklistRow,
-        ]
-      : []),
-    ...(!isAdmin && sellsPaidTicketsOnSheltuh({ ticketingMode, ticketTypes })
+      : need("refund", "Refund policy", !problems.refundDays, "Enter the refund days", { label: "Tickets", id: "refundDays" })),
+    // Asked for once: the server's refusal, when it's shown, has the link.
+    ...(payoutsNeeded && !payoutsError
       ? [
           {
             key: "payouts",
             name: "Payouts",
-            state: payoutsNeeded ? "todo" : "done",
-            word: payoutsNeeded ? "Set up payouts before publishing" : "Done",
-            payoutsLink: payoutsNeeded,
-          } satisfies ChecklistRow,
+            word: "Needed to sell paid tickets. Save your changes first.",
+            wordId: PAYOUTS_NEEDED_ID,
+            payoutsLink: true,
+          },
         ]
       : []),
-    ...(showPicture
-      ? [
-          logoNeeded
-            ? ({
-                key: "logo",
-                name: "Profile picture",
-                state: "todo",
-                word: "Add one before publishing",
-                // The picture field is in this panel (with Publish…): Go to focuses its picker.
-                goTo: { label: "profile picture", id: LOGO_PICKER_ID },
-              } satisfies ChecklistRow)
-            : ({ key: "logo", name: "Profile picture", state: "done", word: "Added" } satisfies ChecklistRow),
-        ]
-      : []),
+    // The picture field is in this panel (with Publish…): Go to focuses its picker.
+    ...need("logo", "Profile picture", !(showPicture && logoNeeded), "Add one before publishing", {
+      label: "profile picture",
+      id: LOGO_PICKER_ID,
+    }),
   ];
 
   const stepIntro: Record<EditorStep, { title: string; intro?: ReactNode }> = {
@@ -3714,6 +3735,33 @@ export default function EventEditor(props: Props) {
       )}
     </>
   );
+  // Always one of the two, even with only free tickets (the organiser's choice for paid ones); none only when the paid
+  // tickets differ, which the card says.
+  const feeValue = bookingFeeControlValue(ticketTypes, feePolicyChoice);
+  // Who pays the booking fee, for every ticket at once, and the fee's one explanation. `example`: a ticket's price as
+  // buyers see it (the steps, where a ticket's own line is folded away with it).
+  const bookingFeeCard = (example: ReactNode = null) =>
+    ticketingMode === "sheltuh" && (
+      <EditorCard title="Booking fee" helper={`${describeBookingFeeShort()} per paid ticket. Free tickets are free.`} helperId="booking-fee-helper">
+        <Segmented
+          name="bookingFee"
+          legend="Who pays the booking fee"
+          value={feeValue}
+          options={[
+            { value: "buyer-pays", label: "Buyer pays" },
+            { value: "organiser-absorbs", label: "I absorb it" },
+          ]}
+          onChange={chooseFeePolicy}
+          describedBy={feeValue ? "booking-fee-helper" : "booking-fee-helper booking-fee-mixed"}
+        />
+        {!feeValue && (
+          <p id="booking-fee-mixed" className={FORM_HINT}>
+            Your ticket types differ. Choose one to use it for them all.
+          </p>
+        )}
+        {example}
+      </EditorCard>
+    );
   const ticketTypesCard = (
     <>
       {ticketingMode === "sheltuh" && (
@@ -3726,7 +3774,7 @@ export default function EventEditor(props: Props) {
                 type="button"
                 // A ticket added after another waits for the one above to sell out by default
                 // (owner decision, Nov 2026: releases); one untick sells them side by side.
-                onClick={() => setTicketTypes((prev) => [...prev, { ...newTicketType(feePolicyChoice), opensAfterPrevious: prev.length > 0 }])}
+                onClick={() => setTicketTypes((prev) => [...prev, { ...newTicketType(newTicketFeePolicy()), opensAfterPrevious: prev.length > 0 }])}
                 aria-describedby={errors.ticketTypes ? errorId("ticketTypes") : undefined}
                 className="btn btn-outline min-h-11 shrink-0"
               >
@@ -3760,6 +3808,7 @@ export default function EventEditor(props: Props) {
                 reservedSeating,
                 sold: (savedRecord ?? initial)?.ticketsSold?.[ticket.id] ?? 0,
               }}
+              feeChoice={feesDiffer}
               onChange={(patch) => updateTicket(index, patch)}
               onRemove={() => removeTicket(index)}
             />
@@ -3910,22 +3959,19 @@ export default function EventEditor(props: Props) {
       />
     </div>
   );
-  const checklistCard = (
-    <>
-      <EditorCard title="Check it">
+  const checklistCard =
+    checklist.length > 0 ? (
+      <EditorCard title="Still to do">
         <PublishChecklist rows={checklist} onGo={(id) => (id === LOGO_PICKER_ID ? focusLogoPicker() : jumpTo(id))} />
-        <p className="text-sm text-muted">Some events are checked by Sheltüh before going live.</p>
       </EditorCard>
-    </>
-  );
-  // The organiser's publishing: the payouts hint or refusal, a refusal's reason, and Publish… (or its question).
+    ) : (
+      // Not while the server's payouts refusal is on screen: it isn't ready then.
+      !payoutsNeeded && <PublishReady>{reviewReason ? "Ready to send for review." : "Ready to publish."}</PublishReady>
+    );
+  // The organiser's publishing: the payouts refusal, a refusal's reason, and Publish… (or its question).
   const publishControls = (
     <>
-      {payoutsError ? (
-        <PayoutsPublishError id="publish-payouts-error" ref={payoutsErrorRef} message={payoutsError} />
-      ) : (
-        payoutsNeeded && <PayoutsPublishHint id="publish-payouts-hint" />
-      )}
+      {payoutsError && <PayoutsPublishError id="publish-payouts-error" ref={payoutsErrorRef} message={payoutsError} />}
 
       {publishRefusal && (
         // Focused once shown (as the payouts refusal is), which reads it: no role="alert" too.
@@ -3950,8 +3996,9 @@ export default function EventEditor(props: Props) {
       {/* After the refusal, not in it: it stays (with the saved picture) once the refusal has gone. */}
       {pictureField}
 
-      {/* A saved draft's publishing (a new event sends itself from the bar: Submit for review). */}
-      {initial && !publishConfirm && (
+      {/* A saved draft's publishing (a new event sends itself from the bar: Submit for review). Not offered while it
+          can't go through for want of payouts: the list above has the way to set them up. */}
+      {initial && !payoutsBlocked && !publishConfirm && (
         <Button
           ref={publishOpenRef}
           variant="solid"
@@ -3960,7 +4007,6 @@ export default function EventEditor(props: Props) {
           onClick={removed ? handlePublish : openPublishConfirm}
           // Pressing it during a save is fine: it waits for that save's clip upload.
           busy={submitting}
-          // Kept usable while payouts are needed (the refusal is shown, with the fix): this says why first.
           aria-describedby={submitDescription}
           className="min-h-11 w-fit"
         >
@@ -3968,7 +4014,7 @@ export default function EventEditor(props: Props) {
         </Button>
       )}
 
-      {initial && publishConfirm && (
+      {initial && !payoutsBlocked && publishConfirm && (
         <PublishConfirm
           reason={reviewReason}
           busy={submitting}
@@ -4076,7 +4122,11 @@ export default function EventEditor(props: Props) {
     /** The top bar's Publish… (or Resubmit for review): its panel, with the checklist and the question (Cancel focused). */
     function startPublish() {
       setPanel("publish");
-      if (removed) {
+      if (payoutsNeeded) void checkPayouts();
+      if (payoutsBlocked) {
+        // It can't go through yet: the panel is only what's still to do.
+        setPublishRefusal(null);
+      } else if (removed) {
         // Sent for review with no question (as on the steps): the panel's own button sends it.
         setPublishRefusal(null);
         focusPublish.current = "open";
@@ -4139,7 +4189,7 @@ export default function EventEditor(props: Props) {
                     aria-busy={submitting || undefined}
                     aria-haspopup="dialog"
                     aria-controls="panel-publish"
-                    // Kept usable while payouts are needed (the refusal is shown, with the fix): this says why first.
+                    // Kept usable while payouts are needed (its panel has the way to set them up): this says why first.
                     aria-describedby={submitDescription}
                     onClick={() => {
                       if (!submitting) startPublish();
@@ -4157,7 +4207,7 @@ export default function EventEditor(props: Props) {
             // Just published here: the outcome (focused) stays on the page, now the live event's editor.
             outcome || moderationNote || alerts ? (
               <>
-                {outcome && <PublishOutcomeView outcome={outcome} ref={outcomeRef} />}
+                {outcome && <PublishOutcomeView outcome={outcome} editable={liveEdit} ref={outcomeRef} />}
                 {moderationNote}
                 {alerts}
               </>
@@ -4290,6 +4340,7 @@ export default function EventEditor(props: Props) {
                 {externalTicketsCard}
                 {seatingCard}
                 {ticketTypesCard}
+                {bookingFeeCard()}
                 {ticketNoteCard}
               </EditorPanel>
               {!external && (
@@ -4451,6 +4502,9 @@ export default function EventEditor(props: Props) {
         ]
       : []),
   ];
+  // Known here to be checked before it goes live; the server can still send another one to review (its first paid event,
+  // or a lot published in one day), which the other words allow for.
+  const goesToReview = reviewReason !== null || eventReviewRequired === true || reservedSeating;
   const todoCount = checkRows.filter((row) => row.state === "todo").length;
   const submitBlocked = todoCount > 0 || reservedSeating;
   const barNote =
@@ -4492,9 +4546,6 @@ export default function EventEditor(props: Props) {
     formRef.current?.requestSubmit(saveRef.current ?? undefined);
   }
 
-  // Always one of the two, even with only free tickets (the organiser's choice for paid ones); none only when the paid
-  // tickets differ, which the card says.
-  const feeValue = bookingFeeControlValue(ticketTypes, feePolicyChoice);
   const ticketTypesStepCard = ticketingMode === "sheltuh" && (
     <EditorCard title="Ticket types" helper="Buyers pick from these. You can add more later.">
       {payoutsNeeded && <PayoutsNeededNotice />}
@@ -4554,6 +4605,7 @@ export default function EventEditor(props: Props) {
                     reservedSeating,
                     sold: (savedRecord ?? initial)?.ticketsSold?.[ticket.id] ?? 0,
                   }}
+                  feeChoice={feesDiffer}
                   onChange={(patch) => updateTicket(index, patch)}
                   onRemove={() => removeTicket(index)}
                 />
@@ -4568,7 +4620,7 @@ export default function EventEditor(props: Props) {
         // A ticket added after another waits for the one above to sell out by default
         // (owner decision, Nov 2026: releases); one untick sells them side by side.
         onClick={() => {
-          const added = newTicketType(feePolicyChoice);
+          const added = newTicketType(newTicketFeePolicy());
           setOpenTickets((prev) => new Set(prev).add(added.id));
           setTicketTypes((prev) => [...prev, { ...added, opensAfterPrevious: prev.length > 0 }]);
         }}
@@ -4593,31 +4645,6 @@ export default function EventEditor(props: Props) {
           </span>
           Add a group ticket
         </button>
-      )}
-    </EditorCard>
-  );
-  const bookingFeeCard = ticketingMode === "sheltuh" && (
-    <EditorCard title="Booking fee" helper={`${describeBookingFeeShort()} per paid ticket. Free tickets are free.`} helperId="booking-fee-helper">
-      <Segmented
-        name="bookingFee"
-        legend="Who pays the booking fee"
-        value={feeValue}
-        options={[
-          { value: "buyer-pays", label: "Buyer pays" },
-          { value: "organiser-absorbs", label: "I absorb it" },
-        ]}
-        onChange={chooseFeePolicy}
-        describedBy={feeValue ? "booking-fee-helper" : "booking-fee-helper booking-fee-mixed"}
-      />
-      {!feeValue && (
-        <p id="booking-fee-mixed" className={FORM_HINT}>
-          Your ticket types differ. Choose one to use it for them all.
-        </p>
-      )}
-      {firstPaid && (
-        <p className={FORM_HINT}>
-          Buyers see one all-inclusive price: {buyerPrice(firstPaid.priceCents, firstPaid.feePolicy)} for {firstPaid.name.trim()}.
-        </p>
       )}
     </EditorCard>
   );
@@ -4772,7 +4799,13 @@ export default function EventEditor(props: Props) {
                 {adminTicketingCard}
                 {externalTicketsCard}
                 {ticketTypesStepCard}
-                {bookingFeeCard}
+                {bookingFeeCard(
+                  firstPaid && (
+                    <p className={FORM_HINT}>
+                      Buyers see one all-inclusive price: {buyerPrice(firstPaid.priceCents, firstPaid.feePolicy)} for {firstPaid.name.trim()}.
+                    </p>
+                  ),
+                )}
                 {seatingRefundsCard}
                 {ticketNoteStepShown && ticketNoteCard}
               </StepPanel>
@@ -4787,11 +4820,19 @@ export default function EventEditor(props: Props) {
               )}
                 {!isAdmin && (
                   <WhatHappensNext
-                    lines={[
-                      "1. You submit — the event shows “In review” in Your events.",
-                      "2. The Sheltüh team checks it, usually within 1 business day.",
-                      "3. Approved: it goes live and your followers hear about it. Changes needed: we tell you exactly what to fix.",
-                    ]}
+                    lines={
+                      goesToReview
+                        ? [
+                            "1. You submit — the event shows “In review” in Your events.",
+                            "2. The Sheltüh team checks it, usually within 1 business day.",
+                            "3. Approved: it goes live and your followers hear about it. Changes needed: we tell you exactly what to fix.",
+                          ]
+                        : [
+                            sellsPaid
+                              ? "Most events go live straight away. Your first paid event is always checked, usually within 1 business day."
+                              : "Most events go live straight away. If we need to check yours, it usually takes 1 business day.",
+                          ]
+                    }
                   />
                 )}
                 {adminPublishCard}

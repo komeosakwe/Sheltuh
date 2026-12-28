@@ -18,7 +18,7 @@ export const FREE_STATUS = "Available now";
 export const PRO_STATUS = "Coming soon";
 export const ENTERPRISE_STATUS = "Not available yet";
 
-/** What the Free band picks out; the comparison has the full list. */
+/** What the Free band picks out; the list under the ticket fee is the full one. */
 export const FREE_HIGHLIGHTS: readonly string[] = [
   "Sell paid tickets or run free events",
   "Scan tickets at the door with your phone",
@@ -28,7 +28,7 @@ export const FREE_HIGHLIGHTS: readonly string[] = [
   "Get your own page that people can follow",
 ];
 
-/** Everything in Free, in the comparison's groups. */
+/** Everything in Free, in groups. */
 export const FREE_GROUPS: readonly { title: string; features: readonly string[] }[] = [
   {
     title: "Sell tickets",

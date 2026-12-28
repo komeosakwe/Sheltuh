@@ -306,13 +306,75 @@ for (const vp of [
     await expect(page.getByRole("link", { name: "Create event" }).first()).toBeVisible({ timeout: 30_000 });
     await noSidewaysScroll(page);
     const main = await page.locator("[data-organiser-main]").boundingBox();
-    expect((main?.x ?? 0) + (main?.width ?? 0)).toBeLessThanOrEqual(vp.width);
+    // The panel is the screen's width, so the page inside it sits 16px from the edges.
+    expect([main?.x, main?.width]).toEqual([0, vp.width]);
     // Choosing a tab goes there and marks it.
     await tabs.getByRole("link", { name: "Settings" }).click();
     await expect(page).toHaveURL(/\/dashboard\/profile$/, { timeout: 30_000 });
     await expect(tabs.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
   });
 }
+
+for (const width of [390, 375]) {
+  test(`${width}: all six places fit, 16px in, the current one Bold, and the row stays put from one to the next`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signedInOrganiser(page);
+    let first: number[] | null = null;
+    for (const [path, name] of [
+      ["/dashboard/events", "Events"],
+      ["/dashboard/analytics", "Analytics"],
+      ["/dashboard/attendees", "Attendees"],
+      ["/dashboard/payouts", "Payouts"],
+      ["/dashboard/profile", "Settings"],
+    ]) {
+      await page.goto(path);
+      const tabs = page.locator("[data-organiser-tabs]");
+      const current = tabs.getByRole("link", { name });
+      await expect(current).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
+      await page.evaluate(() => document.fonts.ready);
+      expect(await current.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("700");
+      const row = await tabs.locator("ul").evaluate((list) => ({
+        scrolls: list.scrollWidth > list.clientWidth,
+        boxes: [...list.querySelectorAll("a")].map((link) => {
+          const box = link.getBoundingClientRect();
+          return { left: box.left, right: box.right, width: box.width, height: box.height, size: parseFloat(getComputedStyle(link).fontSize) };
+        }),
+      }));
+      expect(row.scrolls).toBe(false);
+      expect(row.boxes).toHaveLength(6);
+      expect(row.boxes[0].left).toBeCloseTo(16, 0);
+      expect(row.boxes[5].right).toBeLessThanOrEqual(width - 15);
+      for (const [i, box] of row.boxes.entries()) {
+        expect(box.size).toBeGreaterThanOrEqual(14);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(Math.round(box.width)).toBeGreaterThanOrEqual(44);
+        if (i > 0) expect(box.left - row.boxes[i - 1].right).toBeGreaterThanOrEqual(3);
+      }
+      const lefts = row.boxes.map((box) => box.left);
+      first ??= lefts;
+      for (const [i, left] of lefts.entries()) expect(Math.abs(left - first[i])).toBeLessThanOrEqual(1.5);
+    }
+  });
+}
+
+test("320 and 360: the row of tabs scrolls sideways, and opens on the current place", async ({ page }) => {
+  await signedInOrganiser(page);
+  for (const width of [360, 320]) {
+    await page.setViewportSize({ width, height: 640 });
+    for (const [path, name] of [
+      ["/dashboard/payouts", "Payouts"],
+      ["/dashboard/profile", "Settings"],
+    ]) {
+      await page.goto(path);
+      const current = page.locator("[data-organiser-tabs]").getByRole("link", { name });
+      await expect(current).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
+      const box = await current.boundingBox();
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+      await noSidewaysScroll(page);
+    }
+  }
+});
 
 test("resizing across 1024px eases the open panel into its » and back (no jump), and with the drawer open it docks", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });

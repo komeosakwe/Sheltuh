@@ -57,7 +57,7 @@ export default function PlanBands({ className = "" }: { className?: string }) {
         note="Planned price. Prices may change before launch."
         action="Tell me when it’s ready"
         href={PRO_MAILTO}
-        intro="We’re planning reports for hosts who run events regularly. You can’t buy or use Pro yet. Everything in Free stays free."
+        intro="Reports for hosts who run events regularly. Everything in Free stays free."
         features={PRO_FEATURES}
         ink
       />
@@ -68,7 +68,7 @@ export default function PlanBands({ className = "" }: { className?: string }) {
         price={ENTERPRISE_PRICE}
         action="Talk to us"
         href={ENTERPRISE_MAILTO}
-        intro="For venues and hosts with many events. You can’t buy or use Enterprise yet, so tell us what you’d need."
+        intro="For venues and hosts with many events. Tell us what you’d need."
         features={ENTERPRISE_FEATURES}
       />
     </div>
@@ -119,7 +119,7 @@ function PlannedBand({
         <p className="mt-3 body-s wrap-anywhere text-muted">Opens an email to {SUPPORT_EMAIL}</p>
       </div>
       <div className="mt-10 lg:col-span-7 lg:mt-0">
-        <p className="max-w-xl body-l font-medium">{intro}</p>
+        <p className="max-w-xl body-l font-medium text-pretty">{intro}</p>
         <h3 className="mt-8 font-mono text-sm leading-5">Planned</h3>
         <ul className={`mt-3 grid gap-x-8 ${features.length > 3 ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
           {features.map((feature) => (

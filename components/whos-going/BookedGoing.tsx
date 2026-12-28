@@ -44,7 +44,7 @@ interface BookedGoingProps {
 }
 
 /**
- * "Let people know you’ll be there" on the ticket page, straight after the ticket (docs/design/whos-going.md §0,
+ * "Who’s going" on the ticket page, straight after the ticket (docs/design/whos-going.md §0,
  * "Straight after buying"): one tap with a profile; a name, 18+ and the button without one; sign in, and back here,
  * signed out. Hidden whenever it can't work (useBookedGoing). What adding themselves means is beside the button: in
  * full the first time (no profile yet), after that in short, with the rest under "What people see".
@@ -116,7 +116,7 @@ function Offer({ going, sentTo, buyerName, onSignIn, asked, landing = false, onL
   return (
     <section ref={sectionRef} tabIndex={-1} aria-labelledby={`${id}-title`} data-booked-going={view} className={`${boxClass} flex flex-col gap-3 outline-offset-2`}>
       <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1} className={`${ticketCardTitleClass} focus:outline-none!`}>
-        {listed ? "You’re on the list." : "Let people know you’ll be there"}
+        {listed ? "You’re on the list." : "Who’s going"}
       </h2>
 
       {(others.length > 0 || youName !== undefined || counted) && (

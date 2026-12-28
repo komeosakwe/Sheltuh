@@ -292,12 +292,12 @@ describe("selectHomeSections", () => {
     expect(selectHomeSections([event("x", day(27))], [], NOW).popular).not.toBeNull();
   });
 
-  it("Popular's first two places go to events ticketed through Sheltüh, the rest keep the server's order", () => {
+  it("Every trending event ticketed through Sheltüh leads Popular, the rest keep the server's order", () => {
     const ext = (id: string, d: number) => event(id, day(d), { ticketingMode: "external", externalTicketUrl: `https://example.com/${id}` });
     const events = [ext("x1", 24), ext("x2", 27), event("s1", day(28)), ext("x3", 28), event("s2", day(29)), event("s3", day(29))];
     const sections = selectHomeSections(events, events.map((e) => trend(e)), NOW);
     if (sections.popular?.kind !== "popular") throw new Error("expected popular");
-    expect(sections.popular.items.map(({ event: e }) => e.id)).toEqual(["s1", "s2", "x1", "x2", "x3"]);
+    expect(sections.popular.items.map(({ event: e }) => e.id)).toEqual(["s1", "s2", "s3", "x1", "x2"]);
   });
 
   it("With one Sheltüh-ticketed trending event it leads; with none the order is the server's", () => {
@@ -315,6 +315,24 @@ describe("selectHomeSections", () => {
     const events = [event("nsw1", day(24), { state: "NSW" }), ext("x1", 27), event("vic1", day(28)), event("vic2", day(29)), ext("x2", 29)];
     const sections = selectHomeSections(events, events.map((e) => trend(e)), NOW, [], "VIC");
     expect(popularEvents(sections.popular).map((e) => e.id)).toEqual(["vic1", "vic2", "x1", "x2", "nsw1"]);
+  });
+
+  it("Coming up puts events ticketed through Sheltüh first too, however soon the others are", () => {
+    const ext = (id: string, d: number) => event(id, day(d), { ticketingMode: "external", externalTicketUrl: `https://example.com/${id}` });
+    const events = [...[22, 23, 24, 25, 26].map((d) => ext(`x${d}`, d)), event("s1", day(29)), event("s2", day(30))];
+    const { popular } = selectHomeSections(events, [], NOW);
+    expect(popular?.kind).toBe("coming");
+    expect(popularEvents(popular).map((e) => e.id)).toEqual(["s1", "s2", "x22", "x23", "x24"]);
+  });
+
+  it("In another state, at most two of ours from elsewhere lead, then that state's events", () => {
+    const wa = (id: string, d: number) => event(id, day(d), { ticketingMode: "external", externalTicketUrl: `https://example.com/${id}`, state: "WA" });
+    const ours = [22, 23, 24, 25].map((d) => event(`s${d}`, day(d), { state: "VIC" }));
+    const events = [...ours, wa("w1", 27), wa("w2", 28), wa("w3", 29)];
+    for (const trending of [[], events.map((e) => trend(e))]) {
+      expect(popularEvents(selectHomeSections(events, trending, NOW, [], "WA").popular).map((e) => e.id)).toEqual(["s22", "s23", "w1", "w2", "w3"]);
+      expect(popularEvents(selectHomeSections(events, trending, NOW, [], "VIC").popular).map((e) => e.id)).toEqual(["s22", "s23", "s24", "s25", "w1"]);
+    }
   });
 
   it("Popular drops ended trending events (then falls back to Coming up)", () => {

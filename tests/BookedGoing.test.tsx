@@ -140,7 +140,7 @@ async function openPage({ bought = false, prompt = false, auth = fakeAuthValue({
   return dialog;
 }
 const signedOut = () => fakeAuthValue({ status: "signed-out", email: undefined, userId: undefined });
-const OFFER = { name: "Let people know you’ll be there" };
+const OFFER = { name: "Who’s going" };
 const LISTED = "You’re on the list.";
 const offer = () => screen.findByRole("region", OFFER, SLOW);
 const showMe = () => screen.getByRole("button", { name: "Show me as going" });
@@ -217,6 +217,7 @@ describe("with a profile", () => {
     await offer();
     fireEvent.click(showMe());
     expect(await screen.findByLabelText("Display name")).toBeInTheDocument();
+    // Focus moves in an effect after the form shows.
     await waitFor(() => expect(screen.getByRole("heading", OFFER)).toHaveFocus());
     expect(screen.getByRole("alert")).toHaveTextContent("Create a profile before you show that you're going.");
   });
@@ -636,7 +637,7 @@ describe("who's going so far", () => {
 describe("where it is", () => {
   it("never in the share prompt; straight after the ticket on a phone, and closing the prompt adds nobody", async () => {
     const dialog = await openPage({ bought: true, prompt: true });
-    await screen.findByText("Let people know you’ll be there", undefined, SLOW);
+    await screen.findByText("Who’s going", undefined, SLOW);
     expect(dialog.querySelector("[data-booked-going]")).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "View your ticket" }));
     const box = await offer();

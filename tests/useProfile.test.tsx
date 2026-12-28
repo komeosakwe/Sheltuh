@@ -83,6 +83,22 @@ describe("useProfile", () => {
     await waitFor(() => expect(first.result.current.state).toEqual({ status: "ready", profile: null }));
   });
 
+  it("setProfile takes a change to the profile the page has by then, and doesn't bring back one that's deleted", async () => {
+    getMyProfile.mockResolvedValueOnce(profile("Mia"));
+    const { result } = hook(() => A);
+    await waitFor(() => expect(result.current.state).toMatchObject({ status: "ready" }));
+    const { setProfile } = result.current;
+    act(() => setProfile({ ...profile("Mia"), displayName: "Mia Osei" }));
+    act(() => setProfile((current) => ({ ...current, hasAvatar: true })));
+    expect(result.current.state).toEqual({
+      status: "ready",
+      profile: { ...profile("Mia"), displayName: "Mia Osei", hasAvatar: true },
+    });
+    act(() => setProfile(null));
+    act(() => setProfile((current) => ({ ...current, hasAvatar: false })));
+    expect(result.current.state).toEqual({ status: "ready", profile: null });
+  });
+
   it("a first load that fails shows the error, and Try again that fails shows it again", async () => {
     getMyProfile.mockRejectedValueOnce(new ApiError(503, "Service unavailable."));
     const { result } = hook(() => A);

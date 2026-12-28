@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FREE_GROUPS } from "@/components/pricing/pricing-content";
 import PricingRoute, { generateMetadata } from "@/app/pricing/page";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { calculateBookingFeeCents, describeBookingFee, describeBookingFeeShort } from "@/lib/fees";
@@ -41,20 +42,16 @@ describe("/pricing", () => {
     };
     expect(amounts("Your buyer covers the fee")).toEqual([formatAud(price + charged), formatAud(price)]);
     expect(amounts("You cover the fee")).toEqual([formatAud(price), formatAud(price - charged)]);
-
-    const row = screen.getByRole("row", { name: /^Fee per paid ticket/ });
-    expect(within(row).getAllByRole("cell")).toHaveLength(1);
-    expect(row).toHaveTextContent(describeBookingFeeShort());
-    expect(row).toHaveTextContent("Same on every plan");
   });
 
   it("marks Pro and Enterprise as not available, with an email to support as their only action", () => {
     render(<PricingRoute />);
     expect(within(plan("Pro")).getByText("Coming soon")).toBeInTheDocument();
-    expect(plan("Pro")).toHaveTextContent("You can’t buy or use Pro yet.");
-    expect(plan("Pro")).toHaveTextContent("Prices may change before launch.");
+    expect(plan("Pro")).toHaveTextContent("Planned price. Prices may change before launch.");
     expect(within(plan("Enterprise")).getByText("Not available yet")).toBeInTheDocument();
-    expect(plan("Enterprise")).toHaveTextContent("You can’t buy or use Enterprise yet");
+    // Said once, by each plan's badge.
+    expect(document.body).not.toHaveTextContent(/can’t buy/);
+    expect(screen.getAllByText(/coming soon|not available/i)).toHaveLength(2);
     for (const [name, action] of [
       ["Pro", "Tell me when it’s ready"],
       ["Enterprise", "Talk to us"],
@@ -72,33 +69,42 @@ describe("/pricing", () => {
     expect(within(plan("Free")).getByRole("link", { name: "Start hosting" })).toHaveAttribute("href", "/organisers/apply");
   });
 
-  it("the comparison never shows a Pro or Enterprise feature as available now", () => {
+  it("lists everything in Free once, in its groups, and not in the comparison", () => {
+    render(<PricingRoute />);
+    const free = plan("Everything in Free");
+    const table = screen.getByRole("table", { name: "Compare plans" });
+    expect(within(free).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(FREE_GROUPS.map((g) => g.title));
+    // Said once on the page: the other plans have all of it too.
+    expect(within(free).getByText("Included in every plan.")).toBeInTheDocument();
+    const features = FREE_GROUPS.flatMap((g) => g.features);
+    expect(within(free).getAllByRole("listitem").map((li) => li.textContent)).toEqual(features);
+    for (const feature of features) expect(within(table).queryByText(feature)).toBeNull();
+  });
+
+  it("the comparison has only what differs, and never shows a Pro or Enterprise feature as available now", () => {
     render(<PricingRoute />);
     const table = screen.getByRole("table", { name: "Compare plans" });
     expect(within(table).getAllByRole("columnheader").slice(1).map((th) => th.textContent)).toEqual([
-      "Free Now",
-      "Pro Soon",
-      "Enterprise Not yet",
+      "Free",
+      "Pro",
+      "Enterprise",
     ]);
     const cells = (name: string) =>
       within(within(table).getByRole("row", { name: new RegExp(`^${name}`) }))
         .getAllByRole("cell")
-        .map((td) => within(td).queryByText(/available|included|ask us/i)?.textContent);
-    expect(cells("Door scanner on your phone")).toEqual([
-      "Available now",
-      "Planned, not available yet",
-      "Planned, not available yet",
-    ]);
-    expect(cells("Promo codes")).toEqual([
-      "Available now",
-      "Planned, not available yet",
-      "Planned, not available yet",
-    ]);
-    expect(cells("Returning buyers")).toEqual(["Not included", "Planned, not available yet", "Ask us"]);
-    expect(cells("Team logins with roles")).toEqual(["Not included", "Not included", "Planned, not available yet"]);
+        .map((td) => within(td).queryByText(/planned|available|included|ask us/i)?.textContent);
+    // Pro's price can't be read as on sale.
+    const price = within(within(table).getByRole("row", { name: /^Price a month/ })).getAllByRole("cell");
+    expect(price.map((td) => td.textContent)).toEqual(["A$0", `${formatAud(PRO_PRICE_CENTS)} Planned`, "Ask us"]);
+    expect(cells("Returning buyers")).toEqual(["Not included", "Planned", "Ask us"]);
+    expect(cells("Team logins with roles")).toEqual(["Not included", "Not included", "Planned"]);
+    for (const row of within(table).getAllByRole("row").slice(1)) {
+      const texts = within(row).queryAllByRole("cell").map((td) => td.textContent);
+      if (texts.length > 0) expect(new Set(texts).size, row.textContent ?? "").toBeGreaterThan(1);
+    }
     for (const row of within(table).getAllByRole("row")) {
       for (const later of within(row).queryAllByRole("cell").slice(1)) {
-        expect(later).not.toHaveTextContent("Available now");
+        expect(later).not.toHaveTextContent(/available/i);
       }
     }
   });

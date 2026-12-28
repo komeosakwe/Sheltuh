@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import LiveOrganiserProfile from "@/components/organisers/LiveOrganiserProfile";
+import { OrganiserProfileFrame } from "@/components/organisers/OrganiserProfileLayout";
 import OrganiserProfileView from "@/components/organisers/OrganiserProfileView";
 import OrganiserUnavailable from "@/components/organisers/OrganiserUnavailable";
 import { isApiConfigured } from "@/lib/api/client";
@@ -29,7 +30,11 @@ export default async function OrganiserProfilePage({ params }: PageProps<"/organ
   if (!isApiConfigured) {
     const sample = getSampleOrganiser(organiserId);
     if (!sample) return <OrganiserUnavailable demo />;
-    return <OrganiserProfileView profile={sample.profile} upcoming={sample.upcoming} past={sample.past} />;
+    return (
+      <OrganiserProfileFrame>
+        <OrganiserProfileView profile={sample.profile} upcoming={sample.upcoming} past={sample.past} />
+      </OrganiserProfileFrame>
+    );
   }
 
   // key: moving to another organiser starts from a fresh loading state.

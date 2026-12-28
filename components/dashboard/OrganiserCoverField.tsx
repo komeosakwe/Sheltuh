@@ -51,8 +51,7 @@ type Busy = { kind: "upload"; preview: string } | { kind: "remove" } | null;
  * An approved organiser's cover photo (docs/design/organiser-profile.md
  * §5.8), saved as soon as it's chosen, like the logo (OrganiserLogoField): a
  * 7:2 preview (the stored cover, the chosen one while it uploads, or a
- * placeholder) shaded at the sides where a 320px phone crops it, a file
- * picker styled as a button and Remove. The chosen image is cropped in the
+ * placeholder), a file picker styled as a button and Remove. The chosen image is cropped in the
  * browser as the server will (lib/image.ts prepareCoverImage); if its crop is
  * narrower than 2240 px, a note after saving says it's been enlarged.
  * Requests are made only as the account that was signed in when it mounted
@@ -142,7 +141,6 @@ export default function OrganiserCoverField({ organiser }: { organiser: Organise
   const shownUrl = cover.smallUrl ?? cover.url;
   const hasCover = Boolean(cover.url);
   const loadFailed = Boolean(shownUrl) && failedUrl === shownUrl;
-  const showsImage = busy?.kind === "upload" || (Boolean(shownUrl) && !loadFailed);
 
   return (
     <div id="cover" data-organiser-cover-field="" className="flex flex-col gap-3">
@@ -174,13 +172,6 @@ export default function OrganiserCoverField({ organiser }: { organiser: Organise
             <span className="flex size-full items-center justify-center px-2 text-center text-xs text-muted">
               {loadFailed ? "Couldn’t show your cover photo" : "No cover photo yet"}
             </span>
-          )}
-          {showsImage && (
-            // What a 320px phone crops away at each side (it keeps the middle 47%).
-            <>
-              <span aria-hidden="true" data-phone-crop="" className="absolute inset-y-0 left-0 w-[26.5%] bg-ink/50" />
-              <span aria-hidden="true" data-phone-crop="" className="absolute inset-y-0 right-0 w-[26.5%] bg-ink/50" />
-            </>
           )}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -222,8 +213,9 @@ export default function OrganiserCoverField({ organiser }: { organiser: Organise
           )}
         </div>
         <p id="organiser-cover-hint" className="max-w-xl text-xs text-muted">
-          JPEG, PNG or WebP, cropped to a wide 7:2 strip. 2240 &times; 640 px or larger looks sharpest; phones show the
-          clear middle. Camera and location data is removed. Only upload a photo you have the rights to use.
+          JPEG, PNG or WebP, cropped to a wide 7:2 strip. 2240 &times; 640 px or larger looks sharpest. Large screens
+          show only the middle, so keep faces and words away from the top and bottom. Camera and location data is
+          removed. Only upload a photo you have the rights to use.
         </p>
         {busy?.kind === "upload" && <DotsLoader label="Uploading" />}
         {narrowWidth !== null && <Notice tone="info">{narrowCoverWarning(narrowWidth)}</Notice>}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EventDetailsView from "@/components/EventDetailsView";
 import { FavouritesProvider } from "@/components/favourites/FavouritesProvider";
@@ -298,7 +298,7 @@ describe("EventDetailsView key facts under the title (Refinement, 22 Oct 2026)",
   it("repeats no page-level demo notice (the layout's banner is the one); the ticket panel still says nothing can be booked", () => {
     render(<EventDetailsView event={findEvent("neon-static")} demo />);
     expect(screen.queryByText(/fictional sample data/)).toBeNull();
-    expect(within(screen.getByRole("region", { name: "Choose your tickets" })).getByText(/Checkout unavailable in this demo/i)).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Choose your tickets" })).getByText("Demo only. Nothing is charged or issued.")).toBeInTheDocument();
   });
 });
 
@@ -433,6 +433,7 @@ describe("EventDetailsView tickets panel", () => {
   it("states the booking fee once, from lib/fees.ts, so the copy can't drift from what's charged", () => {
     const { container } = render(<EventDetailsView event={findEvent("neon-static")} demo />);
     const tickets = ticketsPanel(container);
+    fireEvent.click(within(tickets).getByRole("button", { name: "Increase quantity for General admission" }));
     const sentence = describeBookingFeeNote();
     expect(within(tickets).getAllByText(sentence)).toHaveLength(1);
     // And it says what's actually charged today.

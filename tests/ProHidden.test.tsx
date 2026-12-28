@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { Suspense, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AnalyticsOverview from "@/components/analytics/AnalyticsOverview";
@@ -78,7 +78,7 @@ async function html(page: ReactNode, ready: () => Promise<unknown>) {
   await ready();
   if (configured) await waitFor(() => expect(pro.getMyPlan).toHaveBeenCalled());
   // The plan's answer, and anything it would have led to.
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await act(async () => {});
   // React's generated ids count up across the file.
   const markup = container.innerHTML.replace(/_r_[0-9a-z]+_/g, "id");
   cleanup();

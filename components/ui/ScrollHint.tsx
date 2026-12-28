@@ -21,11 +21,13 @@ export function ScrollEdges({
   canNext,
   className = "",
   arrowClassName = "top-1/2 -translate-y-1/2",
+  arrow = true,
 }: {
   canPrev: boolean;
   canNext: boolean;
   className?: string;
   arrowClassName?: string;
+  arrow?: boolean;
 }) {
   return (
     <>
@@ -43,13 +45,15 @@ export function ScrollEdges({
             data-scroll-fade="end"
             className={`pointer-events-none absolute inset-y-0 right-0 z-10 w-12 bg-linear-to-l from-background to-transparent ${className}`.trim()}
           />
-          <span
-            aria-hidden="true"
-            data-scroll-arrow=""
-            className={`pointer-events-none absolute right-1 z-10 flex size-6 items-center justify-center rounded-control bg-foreground text-background sm:hidden ${arrowClassName}`.trim()}
-          >
-            <ChevronRightIcon className="size-4" />
-          </span>
+          {arrow && (
+            <span
+              aria-hidden="true"
+              data-scroll-arrow=""
+              className={`pointer-events-none absolute right-1 z-10 flex size-6 items-center justify-center rounded-control bg-foreground text-background sm:hidden ${arrowClassName}`.trim()}
+            >
+              <ChevronRightIcon className="size-4" />
+            </span>
+          )}
         </>
       )}
     </>
@@ -59,16 +63,19 @@ export function ScrollEdges({
 /**
  * Wraps one sideways scroller (its only child) with `ScrollEdges`, measuring it as it scrolls and
  * resizes. `className` goes on the frame (for a row that bleeds to the screen edges: `-mx-5
- * sm:mx-0`); `fadeClassName` on the fades.
+ * sm:mx-0`); `fadeClassName` on the fades. `arrow={false}`: the fades alone, for a row of small black and white chips
+ * the arrow would look like one of.
  */
 export default function ScrollHint({
   children,
   className = "",
   fadeClassName = "",
+  arrow = true,
 }: {
   children: ReactNode;
   className?: string;
   fadeClassName?: string;
+  arrow?: boolean;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ canPrev: false, canNext: false });
@@ -86,6 +93,8 @@ export default function ScrollHint({
     window.addEventListener("resize", update);
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(update);
     observer?.observe(scroller);
+    // What's inside too: a chip that widens once its count arrives can make the row overflow.
+    for (const child of scroller.children) observer?.observe(child);
     return () => {
       cancelAnimationFrame(raf);
       scroller.removeEventListener("scroll", update);
@@ -97,7 +106,7 @@ export default function ScrollHint({
   return (
     <div ref={frameRef} className={`relative ${className}`.trim()}>
       {children}
-      <ScrollEdges {...edges} className={fadeClassName} />
+      <ScrollEdges {...edges} className={fadeClassName} arrow={arrow} />
     </div>
   );
 }

@@ -272,3 +272,15 @@ describe("/privacy — Marketing email", () => {
     expect(section).toHaveTextContent("Every message will have a way to opt out.");
   });
 });
+
+describe("/privacy — changing your name or leaving Who's Going", () => {
+  it("links the name to /profile and deleting the profile to /account", () => {
+    render(<PrivacyPage />);
+    const text = screen.getByText(/You can change your display name on your/);
+    expect(text).toHaveTextContent(
+      "You can change your display name on your profile page, or delete your Who’s Going profile to leave every event at once on your account page. To report a display name",
+    );
+    expect(within(text).getByRole("link", { name: "profile page" })).toHaveAttribute("href", "/profile");
+    expect(within(text).getByRole("link", { name: "account page" })).toHaveAttribute("href", "/account");
+  });
+});

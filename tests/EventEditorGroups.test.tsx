@@ -182,7 +182,8 @@ describe("EventEditor group tickets: switched on", () => {
     expect(screen.getByText("48 people in total")).toBeInTheDocument();
     expect(screen.getByLabelText("Price per group (A$)")).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveValue("General admission");
-    expect(screen.getByText(/total per group of 4/)).toBeInTheDocument();
+    // A$20 a group, and the booking fee is once a group: 6% + A$0.50 = A$1.70.
+    expect(document.querySelector("[data-ticket-fee-line]")).toHaveTextContent("Buyer pays A$21.70 per group of 4. You get A$20.");
 
     fireEvent.change(screen.getByLabelText("Groups available"), { target: { value: "10" } });
     expect(screen.getByText("40 people in total")).toBeInTheDocument();

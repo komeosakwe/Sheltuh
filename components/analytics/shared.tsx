@@ -5,6 +5,8 @@ import { formatChange, formatConversion, formatCount } from "@/lib/analytics-for
 import { formatAudExact } from "@/lib/format";
 import { ApiError } from "@/lib/api/client";
 import type { AnalyticsTotals, EventStatus } from "@/lib/api/types";
+import StatusPill from "@/components/dashboard/ui/StatusPill";
+import type { DashTone } from "@/components/dashboard/ui/tones";
 import type { Stat } from "./StatGrid";
 
 export const STATUS_LABEL: Record<EventStatus, string> = {
@@ -13,6 +15,39 @@ export const STATUS_LABEL: Record<EventStatus, string> = {
   published: "Published",
   rejected: "Rejected",
 };
+
+const STATUS_TONE: Record<EventStatus, DashTone> = {
+  draft: "grey",
+  pending_review: "yellow",
+  published: "green",
+  rejected: "red",
+};
+
+export function EventStatusPill({ status, className }: { status: EventStatus; className?: string }) {
+  return (
+    <StatusPill tone={STATUS_TONE[status]} className={className}>
+      {STATUS_LABEL[status]}
+    </StatusPill>
+  );
+}
+
+/** One event in the overview's By event, with its values formatted: a row that opens, or a table row. */
+export interface EventReportRow {
+  eventId: string;
+  title: string;
+  /** "Thu 24 Dec", in the event's own zone. */
+  date: string;
+  status: EventStatus;
+  /** Null when views weren't counted. */
+  views: string | null;
+  ticketsSold: string;
+  /** The six numbers, in the summary's order. */
+  stats: Stat[];
+  /** Ticket link clicks; null for an event that sells its tickets here. */
+  clicks: string | null;
+  /** The event's own report. */
+  href: string;
+}
 
 export { backLinkClass } from "@/components/ui/BackLink";
 
@@ -111,9 +146,4 @@ export function buildStats({
     emphasis: true,
   });
   return stats;
-}
-
-/** A row's conversion: the API's rate (null when it would mislead), and none when views weren't counted. */
-export function rowConversion(totals: AnalyticsTotals, viewsCounted: boolean): string | null {
-  return viewsCounted ? formatConversion(totals.conversionRate) : null;
 }

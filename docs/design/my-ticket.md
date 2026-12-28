@@ -51,7 +51,7 @@ headline, event rows, order summary, Going with friends?) for the buyer's page a
   Show ticket button. The QR stays the plain symbol (no ü), as the frames draw it.
 - **The title block** (`TicketTitleBlock`): the order line in orange Mono ("Order #A90133C9 Confirmed", "· Waiting
   for Sam", "· Sent to Sam"), the event's name as the h1, then its date and venue in Mono.
-- **Tell people you’re going** (`components/share/ShareStoryBox.tsx`, 805:9140 / 805:9073): before the event, for a
+- **Share to your story** (`components/share/ShareStoryBox.tsx`, 805:9140 / 805:9073): before the event, for a
   ticket the buyer still holds. Share to story opens the share dialog (`components/share/StoryShare.tsx`); More ways
   opens WhatsApp, Messages (touch screens), Email and Copy link (`lib/tell-a-friend.ts`).
 - **Add to calendar**, **Getting there** (`TicketCalendarCard`, `TicketGettingThere`), for tickets still held.

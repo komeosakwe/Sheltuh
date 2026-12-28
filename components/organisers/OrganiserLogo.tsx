@@ -9,8 +9,8 @@ const SIZES = {
   /** The event page's Organiser card (the owner's event mock). */
   card: { box: "size-12", px: 48 },
   lg: { box: "size-24 sm:size-32", px: 128 },
-  /** The organiser's profile header: `lg` with a step up at 1280px (96 / 128 / 160). */
-  profile: { box: "size-24 sm:size-32 xl:size-40", px: 160 },
+  /** The organiser's profile header (80 / 128 / 160: the owner's drawing, Dec 2026). */
+  profile: { box: "size-20 md:size-32 xl:size-40", px: 160 },
   /** The box it's in decides (the dashboard sidebar's 48px tile, its rail's 40px circle: OrganiserAvatar). */
   fill: { box: "size-full", px: 112 },
 } as const;
@@ -47,7 +47,7 @@ export default function OrganiserLogo({
    * its box's own corners (the dashboard sidebar's tile clips it); `dot`: the rounded square.
    */
   shape?: "dot" | "round" | "square";
-  /** Added to the box (the profile's cut-out ring over a cover). */
+  /** Added to the box (the profile's faint inside edge). */
   className?: string;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -56,7 +56,7 @@ export default function OrganiserLogo({
   if (!url || failedUrl === url) {
     if (fallbackElement !== undefined) return <>{fallbackElement}</>;
     if (fallback === "none") return null;
-    return <InitialsAvatar name={name} size={size === "profile" ? "lg" : size === "fill" ? "sidebar" : size} shape="logo" />;
+    return <InitialsAvatar name={name} size={size === "fill" ? "sidebar" : size} shape="logo" />;
   }
 
   return (

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import DashSideNav from "@/components/dashboard/ui/DashSideNav";
 import { ariaCurrent, type DashNavItem } from "@/components/dashboard/ui/DashSidebar";
+import ScrollHint from "@/components/ui/ScrollHint";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useSignOutEverywhere, type SignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { ORGANISER_NAV, organiserCurrent } from "@/lib/organiser-nav";
@@ -131,48 +132,51 @@ export function OrganiserSidebar({ organiser, pathname }: { organiser: Organiser
 }
 
 /**
- * The organiser's places on a phone (below 768px; Latte's FINAL 390 frames 807:11772 and 807:11867, "Organiser
- * tabs"): a row of links under the site header, Body/S Strong (Medium 14), 24px apart and 16px in, the current one in
- * text/primary with a 2px underline and aria-current, the others text/secondary, and a 1px border/subtle line under
- * the row. A nav of links, not ARIA tabs. It scrolls sideways (no scrollbar) and starts scrolled to the current
- * place, as the Payouts frame draws it. Each link is 16px above and below its words (50px).
+ * The organiser's places on a phone (below 768px): a row of links under the site header (dash-tab, 14px), 16px in, the
+ * current one Bold in text/primary with a 2px underline and aria-current, the others text/secondary, and a 1px
+ * border/subtle line under the row. A nav of links, not ARIA tabs. All six fit from 375px, spread across the screen
+ * (the owner's pictures, 27 Dec 2026), then sit together at the left once there's room to spare. Narrower, or with
+ * larger text (the breakpoints are in rem), the row scrolls sideways (no scrollbar) and starts scrolled to the current
+ * place. Each link is 16px above and below its words (50px) and at least 44px wide.
  */
 export function OrganiserTabs({ pathname }: { pathname: string }) {
   const { items } = useOrganiserNav(pathname);
   const listRef = useRef<HTMLUListElement>(null);
   const currentKey = items.find((item) => ariaCurrent(item.current) !== undefined)?.key;
 
-  // Bring the current place into the row's view, sideways only (scrollIntoView could move the page too).
+  // Bring the current place into the row's view, 16px clear of its edge, sideways only (scrollIntoView could move the page too).
   useLayoutEffect(() => {
     const list = listRef.current;
     const link = currentKey ? list?.querySelector<HTMLElement>(`[data-organiser-tab="${currentKey}"]`) : null;
     if (!list || !link) return;
     const left = link.offsetLeft - list.offsetLeft;
     const right = left + link.offsetWidth;
-    if (left < list.scrollLeft || right > list.scrollLeft + list.clientWidth) list.scrollLeft = Math.max(0, right - list.clientWidth + 16);
+    if (left < list.scrollLeft || right + 16 > list.scrollLeft + list.clientWidth) list.scrollLeft = Math.max(0, right - list.clientWidth + 16);
   }, [currentKey]);
 
   return (
     <nav aria-label={NAV_LABEL} data-organiser-tabs="" className="border-b border-surface-border bg-background md:hidden">
-      <ul ref={listRef} className="no-scrollbar flex gap-6 overflow-x-auto px-4">
-        {items.map((item) => {
-          const current = ariaCurrent(item.current);
-          return (
-            <li key={item.key} className="flex shrink-0">
-              <Link
-                href={item.href}
-                aria-current={current}
-                data-organiser-tab={item.key}
-                className={`dash-body-s flex min-h-11 items-center border-b-2 py-4 font-medium whitespace-nowrap focus-visible:-outline-offset-2 hover:text-foreground ${
-                  current ? "border-foreground text-foreground" : "border-transparent text-muted"
-                }`}
-              >
-                {item.label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+      <ScrollHint arrow={false}>
+        <ul ref={listRef} className="no-scrollbar flex gap-5 overflow-x-auto px-4 min-[23.4375rem]:justify-between min-[23.4375rem]:gap-0 min-[28rem]:justify-start min-[28rem]:gap-4 sm:gap-6">
+          {items.map((item) => {
+            const current = ariaCurrent(item.current);
+            return (
+              <li key={item.key} className="flex shrink-0">
+                <Link
+                  href={item.href}
+                  aria-current={current}
+                  data-organiser-tab={item.key}
+                  className={`dash-tab flex min-h-11 min-w-11 items-center justify-center border-b-2 py-4 whitespace-nowrap focus-visible:-outline-offset-2 hover:text-foreground ${
+                    current ? "border-foreground text-foreground" : "border-transparent text-muted"
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </ScrollHint>
     </nav>
   );
 }

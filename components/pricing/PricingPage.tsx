@@ -1,5 +1,6 @@
 import BrandU from "@/components/brand/BrandU";
 import Strap from "@/components/ui/Strap";
+import FreeFeatures from "./FreeFeatures";
 import PlanBands from "./PlanBands";
 import PlanComparison from "./PlanComparison";
 import PricingQuestions from "./PricingQuestions";
@@ -8,7 +9,8 @@ import { PRICING_LEDE } from "./pricing-content";
 
 /**
  * /pricing, the host plans: the question in Display, the three plans as full-width bands (Free in Signal Orange, the
- * page's one orange section; Pro in ink; Enterprise outlined), the ticket fee, the full comparison and four questions.
+ * page's one orange section; Pro in ink; Enterprise outlined), the ticket fee, everything in Free, what Pro and Enterprise
+ * would add, and four questions.
  */
 export default function PricingPage() {
   return (
@@ -30,6 +32,7 @@ export default function PricingPage() {
       </header>
       <PlanBands className="mt-12 md:mt-16" />
       <TicketFee className="mt-16 lg:mt-24" />
+      <FreeFeatures className="mt-16 lg:mt-24" />
       <PlanComparison className="mt-16 lg:mt-24" />
       <PricingQuestions className="mt-16 lg:mt-24" />
     </div>
