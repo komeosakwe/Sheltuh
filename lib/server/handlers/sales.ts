@@ -39,7 +39,7 @@ const CANT_REMEMBER = "Someone who asked us to stop can’t be deleted until the
 const CHANGED = "Someone else changed this person. Look again before you save.";
 const DO_NOT_CONTACT = "They asked us not to contact them.";
 
-const TEXT_FIELDS = { name: 200, org: 200, link: 500, nextStep: 200, emailSource: 500, notes: 5000, phone: 50, closeNote: 200 } as const;
+const TEXT_FIELDS = { name: 200, org: 200, link: 500, nextStep: 200, emailSource: 500, notes: 5000, phone: 50, closeNote: 200, eventName: 200, eventLink: 500 } as const;
 /** The values each of these can have, and what to say to any other. */
 const CHOICES = {
   track: [SALES_TRACKS, "Choose hosts, venues, sponsors or funding."],
@@ -49,7 +49,7 @@ const CHOICES = {
   source: [SALES_SOURCES, "Choose how you found them."],
   eventType: [["", ...EVENT_CATEGORIES.map(({ value }) => value)], "Choose a type of event."],
 } as const satisfies Partial<Record<keyof SalesPersonInput, readonly [readonly string[], string]>>;
-const DAY_FIELDS = ["nextDate", "askAgainOn", "deadline"] as const;
+const DAY_FIELDS = ["nextDate", "askAgainOn", "deadline", "eventOn"] as const;
 /** Whole numbers from 0 to this, or null. Money is in cents. */
 const NUMBER_FIELDS = {
   expectedTickets: [1_000_000, "Enter a whole number up to 1,000,000."],
@@ -85,6 +85,9 @@ const COLUMNS: Record<keyof SalesPersonInput, readonly [column: string, type?: s
   valueCents: ["value_cents", "integer"],
   deadline: ["deadline", "date"],
   organiserId: ["organiser_id", "uuid"],
+  eventOn: ["event_on", "date"],
+  eventName: ["event_name"],
+  eventLink: ["event_link"],
 };
 const FIELDS = Object.keys(COLUMNS) as (keyof SalesPersonInput)[];
 /** Sent as text whatever it is, so both drivers read it alike. "" and null are both no type of event. */

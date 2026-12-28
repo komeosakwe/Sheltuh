@@ -106,6 +106,38 @@ describe("finding people", () => {
   });
 });
 
+describe("where they are around their own event", () => {
+  const EVENTS = [
+    someone("This Week", { eventOn: "2027-01-22" }),
+    someone("Soon Co", { eventOn: "2027-02-05", eventName: "Autumn fair" }),
+    someone("Just Had", { eventOn: "2027-01-15" }),
+    someone("Far Off", { eventOn: "2027-06-01" }),
+    someone("No Date"),
+    someone("Stopped", { eventOn: "2027-01-22", doNotContact: true }),
+  ];
+  const tags = () => [...document.querySelectorAll<HTMLElement>("[data-sales-event]")].map((tag) => `${tag.closest("tr")?.querySelector<HTMLElement>("[data-sales-person]")?.dataset.salesPerson}: ${tag.textContent}`);
+
+  it("is a tag on anyone with an event close or just been, and nobody else", async () => {
+    await show("?view=list&sort=name", EVENTS);
+    expect(tags()).toEqual(["Just Had: Just had an event", "Soon Co: Event soon", "This Week: Event this week"]);
+  });
+
+  it("is a filter kept in the address, and an event's name is searched", async () => {
+    await show("?view=list&event=soon", EVENTS);
+    expect(names()).toEqual(["Soon Co"]);
+    expect(filter("Event")).toHaveValue("soon");
+    fireEvent.change(filter("Event"), { target: { value: "none" } });
+    expect(window.location.search).toBe("?view=list&event=none");
+    expect(names()).toEqual(["No Date"]);
+    fireEvent.change(filter("Event"), { target: { value: "on" } });
+    expect(names()).toEqual(["This Week", "Stopped"]);
+    await press("Clear filters");
+    expect(names()).toHaveLength(6);
+    type("Find a person or business", "autumn");
+    expect(names()).toEqual(["Soon Co"]);
+  });
+});
+
 it("on a phone the filters and the order are in one sheet, counted on its button", async () => {
   stubBrowser({ width: 390 });
   await show();

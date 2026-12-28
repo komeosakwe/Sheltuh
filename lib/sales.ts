@@ -100,6 +100,10 @@ export interface SalesPerson {
   deadline: string | null;
   /** Their account on Sheltüh. */
   organiserId: string | null;
+  /** Their next event as we were told it: its day (YYYY-MM-DD), and what it's called and where it's listed, each or "". Once the day has passed it's their last one. */
+  eventOn: string | null;
+  eventName: string;
+  eventLink: string;
 }
 
 /** What's been done with someone, without their whole history. Entries removed from it don't count. */
@@ -125,8 +129,10 @@ export interface SalesAccount {
   approved: boolean;
   liveEvents: number;
   ticketsSold: number;
-  /** YYYY-MM-DD, where the event is. */
+  /** YYYY-MM-DD, where the event is: the day the first live event starts, which is past while it's on. */
   nextEventOn: string | null;
+  /** The day their latest published event ended. */
+  lastEventOn: string | null;
 }
 
 /** A person as every view shows them. */
@@ -297,6 +303,64 @@ export function personValueCents(person: Pick<SalesPerson, "track" | "expectedTi
   return calculateBookingFeeCents(person.ticketPriceCents) * person.expectedTickets;
 }
 
+/** Where someone is around an event of their own: the week of it, the weeks before, just after, further off, or we don't know. */
+export const EVENT_TIMINGS = ["on", "soon", "recent", "later", "none"] as const;
+export type SalesEventTiming = (typeof EVENT_TIMINGS)[number];
+export const EVENT_TIMING_LABELS: Record<SalesEventTiming, string> = {
+  on: "Event this week",
+  soon: "Event soon",
+  recent: "Just had an event",
+  later: "Event later",
+  none: "No date known",
+};
+/** An event this many days off or fewer is this week's; up to EVENT_SOON_DAYS it's soon. */
+export const EVENT_WEEK_DAYS = 6;
+export const EVENT_SOON_DAYS = 21;
+/** How long after an event they've just had one. */
+export const EVENT_RECENT_DAYS = 14;
+
+export interface SalesEventCycle {
+  timing: SalesEventTiming;
+  /** The event it goes by, YYYY-MM-DD; null when we know of none. */
+  on: string | null;
+  /** Days until it; 0 while it's on, and under 0 once it's been. */
+  days: number | null;
+  /** Whether that's what we were told, or their account on Sheltüh. */
+  from: "record" | "account" | null;
+  /** What it's called, when we were told. */
+  name: string;
+}
+
+/**
+ * Where someone is around their own event, from the day we were told and from
+ * their account's published events, whichever is nearer. One coming up within
+ * EVENT_SOON_DAYS counts before one they've just had. A closed account's
+ * events don't count.
+ */
+export function eventCycle({ eventOn, eventName, account }: Pick<SalesCard, "eventOn" | "eventName" | "account">, today: string): SalesEventCycle {
+  type Known = Pick<SalesEventCycle, "name"> & { on: string; days: number; from: "record" | "account" };
+  const coming: Known[] = [];
+  const been: Known[] = [];
+  if (eventOn) (eventOn >= today ? coming : been).push({ on: eventOn, days: daysBetween(today, eventOn), from: "record", name: eventName });
+  const theirs = account?.approved ? account : null;
+  // One that's started and is still live is on today.
+  if (theirs?.nextEventOn) coming.push({ on: theirs.nextEventOn, days: Math.max(0, daysBetween(today, theirs.nextEventOn)), from: "account", name: "" });
+  if (theirs?.lastEventOn) been.push({ on: theirs.lastEventOn, days: Math.min(0, daysBetween(today, theirs.lastEventOn)), from: "account", name: "" });
+  const [next] = coming.sort((a, b) => a.days - b.days);
+  const [last] = been.sort((a, b) => b.days - a.days);
+  if (next && next.days <= EVENT_SOON_DAYS) return { ...next, timing: next.days <= EVENT_WEEK_DAYS ? "on" : "soon" };
+  if (last && -last.days <= EVENT_RECENT_DAYS) return { ...last, timing: "recent" };
+  if (next) return { ...next, timing: "later" };
+  return { timing: "none", on: null, days: null, from: null, name: "" };
+}
+
+/** Where someone comes in Today: an event coming up first, the soonest at the top, then one they've just had, the latest first, then everyone else. */
+export function eventOrder(card: Pick<SalesCard, "eventOn" | "eventName" | "account">, today: string): number {
+  const { timing, days } = eventCycle(card, today);
+  if (days === null || timing === "later" || timing === "none") return 1000;
+  return timing === "recent" ? 100 - days : days;
+}
+
 /** Days after the first message that the two follow-ups are due. */
 export const FOLLOW_UP_DAYS = [4, 11] as const;
 /** Days without anything before we check in with someone we're talking to. */
@@ -326,8 +390,8 @@ export interface SalesTask {
   /** The button's words. */
   what: string;
   why: string;
-  /** Set for the two that are a day someone chose. */
-  about?: "reminder" | "deadline";
+  /** Set for the two that are a day someone chose, and for one that's only there for their event. */
+  about?: "reminder" | "deadline" | "event";
   /** YYYY-MM-DD. It shows from `from` and is late after `day`. */
   from: string;
   day: string;
@@ -341,9 +405,41 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - D
  * first that applies: a reminder someone set, a reply, their account being
  * ahead of us, a deadline, a first email, two follow-ups and then stop, or
  * checking in. A reminder for after a deadline that's coming up doesn't hide
- * it. Someone closed only comes back on the day they said to ask.
+ * it. Someone closed only comes back on the day they said to ask. When none of
+ * that is due, their own event is a step by itself (eventStep).
  */
 export function stepFor(card: SalesCard, today: string): SalesTask | null {
+  const task = ownStep(card, today);
+  return (task && task.from <= today ? null : eventStep(card, today)) ?? task;
+}
+
+/**
+ * Someone with an event in the next EVENT_SOON_DAYS, or one in the last
+ * EVENT_RECENT_DAYS, is someone to talk to now, once: until we've been in
+ * touch since it came that close, or since it was. Due today and never late.
+ * Not while a reminder is set (someone chose that day), and never for anyone
+ * won, closed or marked do not contact.
+ */
+function eventStep(card: SalesCard, today: string): SalesTask | null {
+  if (card.doNotContact || card.stage === "closed" || card.stage === "won" || card.nextDate) return null;
+  const { timing, on } = eventCycle(card, today);
+  if (on === null || timing === "later" || timing === "none") return null;
+  const coming = timing !== "recent";
+  // One that's on, or ended today, has been close since before today.
+  const since = [coming ? addDays(on, -EVENT_SOON_DAYS) : addDays(on, 1), today].sort()[0];
+  const { lastTryAt } = card.activity;
+  if (lastTryAt && salesDay(lastTryAt) >= since) return null;
+  return {
+    action: card.email ? "write" : "step",
+    what: coming ? "Pitch now" : "Follow up",
+    why: coming ? "Their event is coming up" : "They’ve just had an event",
+    about: "event",
+    from: since,
+    day: today,
+  };
+}
+
+function ownStep(card: SalesCard, today: string): SalesTask | null {
   const { activity } = card;
   const at = (day: string, action: SalesTask["action"], what: string, why: string): SalesTask => ({ action, what, why, from: day, day });
   // Someone we only call or message has no email to write.
@@ -404,6 +500,7 @@ const byTitle = (a: SalesTodo, b: SalesTodo) => personTitle(a.person).localeComp
 /** Replies, oldest first, then the longest overdue. */
 const byUrgency = (a: SalesTodo, b: SalesTodo) =>
   Number(b.task.action === "reply") - Number(a.task.action === "reply") || a.task.day.localeCompare(b.task.day) || byTitle(a, b);
+const isReply = ({ task }: SalesTodo) => Number(task.action === "reply");
 
 /** Everyone, one admin's people (their id), or nobody's. */
 export type SalesWhose = "all" | "none" | (string & {});
@@ -419,9 +516,9 @@ export function newToday(people: readonly SalesCard[], today: string): SalesTarg
 }
 
 export interface SalesQueue {
-  /** Replies, then everything else that's due. */
+  /** Replies, then everything else that's due: anyone with an event coming up or just been first (eventOrder), then the longest overdue. */
   due: SalesTodo[];
-  /** People to contact for the first time, tracks still under today's target first. */
+  /** People to contact for the first time: the same ones first, then tracks still under today's target. */
   fresh: SalesTodo[];
   /** The soonest thing that isn't due yet. */
   next: SalesTodo | null;
@@ -432,16 +529,19 @@ export function todayQueue({ people, targets, admins }: Pick<SalesCrm, "people" 
   const counts = newToday(people, today);
   const met = ({ person }: SalesTodo) => Number(counts[person.track] >= targets[person.track]);
   const queue: SalesQueue = { due: [], fresh: [], next: null };
+  const order = new Map<string, number>();
+  const byEvent = (a: SalesTodo, b: SalesTodo) => (order.get(a.person.id) ?? 0) - (order.get(b.person.id) ?? 0);
   for (const person of people) {
     const task = isWhose(person, whose, admins) ? stepFor(person, today) : null;
     if (!task) continue;
     const todo = { person, task };
+    order.set(person.id, eventOrder(person, today));
     if (isNew(todo)) queue.fresh.push(todo);
     else if (task.from <= today) queue.due.push(todo);
     else if (!queue.next || task.from < queue.next.task.from) queue.next = todo;
   }
-  queue.due.sort(byUrgency);
-  queue.fresh.sort((a, b) => met(a) - met(b) || a.person.createdAt.localeCompare(b.person.createdAt) || byTitle(a, b));
+  queue.due.sort((a, b) => isReply(b) - isReply(a) || (isReply(a) ? 0 : byEvent(a, b)) || byUrgency(a, b));
+  queue.fresh.sort((a, b) => byEvent(a, b) || met(a) - met(b) || a.person.createdAt.localeCompare(b.person.createdAt) || byTitle(a, b));
   return queue;
 }
 
