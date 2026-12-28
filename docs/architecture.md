@@ -6493,16 +6493,17 @@ link to the event's Orders tab. It never names a buyer or an order.
 ## Sales tracker
 
 `/admin/sales` (`components/admin/sales/`, `lib/sales.ts`): who the team is
-talking to about selling tickets, sponsoring or funding. Three columns, each
-with the day's target, the one person to contact next, and who comes after.
-Every admin sees the same tracker.
+talking to about selling tickets, hosting events in their venue, sponsoring or
+funding. Four views, kept in the address: Today (the day's targets and one
+queue, most urgent first), Pipeline (a board for each track), List (search and
+filters) and Numbers. Every admin sees the same people.
 
 - **Tables** (`20261229000200_sales_crm.sql`): `private.sales_people`,
   `private.sales_log` (what happened, by hand) and `private.sales_targets`.
   RLS on, no grants; read and written only by `/api/admin/sales*`
   (`lib/server/handlers/sales.ts`), which `requireAdmin` guards.
-- **What's next** is worked out, not stored (`nextStep`): a reply or a date
-  someone set first, then a follow-up on day 4 and day 11, then stop. A day's
+- **What's next** is worked out, not stored (`stepFor`): a date someone set or
+  a reply first, then a follow-up on day 4 and day 11, then stop. A day's
   target counts people first contacted that day in Melbourne, once each.
 - **It sends no email.** "Open in Gmail" opens Gmail's own window with the
   text filled in, in whichever account is signed in there; a follow-up or an
@@ -6511,6 +6512,84 @@ Every admin sees the same tracker.
 - **Spam Act:** writing to anyone needs where their address was
   found and a line saying how to stop; someone marked do not contact can't be
   written to, or logged as contacted (409).
+- **The pipeline** (`20261229000500_sales_pipeline.sql`; design:
+  `docs/design/sales-crm.md`). Four tracks (`host`, `venue`, `sponsor`,
+  `funding`), each with its own columns (`TRACK_COLUMNS`, `lib/sales.ts`). A
+  column is one of the five stages or, inside `talking`, a `step`: send
+  `placeOf(column)` to move someone there. The rules for what's next
+  (`stepFor`), today's queue, the board and the numbers are pure functions in
+  the same file; a host's value is worked out from `lib/fees.ts`, never stored.
+- **Where someone is around their own event**
+  (`20261230000200_sales_event_cycle.sql`; `eventCycle`, `lib/sales.ts`) is
+  worked out, not stored: an event within 6 days is "Event this week", within
+  21 "Event soon", up to 14 days after "Just had an event", further off "Event
+  later", else "No date known". It goes by the day an admin typed
+  (`sales_people.event_on`, with `event_name` and `event_link`) and, for someone
+  linked to an approved organiser, the day their next live event starts and the
+  day their last published one ended, whichever is nearer; one coming up counts
+  before one just been. Today puts replies first, then anyone with an event
+  coming up (soonest first), then one just been, then the longest overdue
+  (`eventOrder`, `todayQueue`); new people the same way. An event in that
+  window is also a step by itself when nothing else is due (`eventStep`:
+  "Pitch now" or "Follow up", due today, never late), until we've been in touch
+  since it came within 21 days or since it was; not while a reminder is set, and
+  never for anyone won, closed or marked do not contact. The List filters by it
+  (`?event=`). Without that migration everyone is read with no event and only
+  saving one answers 503, so the code may go live first.
+- **A trigger** (`private.sales_people_rules`) runs on every write, whoever
+  makes it. It clears a step the column has no place for and the closing
+  details of someone open, gives a new person to whoever added them and an
+  unowned one to whoever first contacts them, and records each change of track,
+  stage or step in `private.sales_moves`. Who did it travels in
+  `sales_people.moved_by`, which is always emptied again: a query is one
+  statement (`lib/server/db.ts`), so nothing else could carry it.
+  `sales_moves.by_hand` says whether an admin did it, also once their account
+  is gone. A move Gmail made isn't contact by itself: only what it logged is,
+  so removing that entry takes the contact back.
+- **Its API** (`/api/admin/sales`, admins only, `private, no-store`):
+  `GET board` is everyone as a card, with what's been done summed up
+  (`SalesActivity`) but no history; `GET people/{id}` adds their log, moves and
+  `marks` (below);
+  `PATCH people/{id}` takes `was`, what the changed fields showed on screen, and
+  saves nothing if one has changed since (409, `code: "person_changed"`).
+  Closing needs a reason, "not now" a later day, and "other" a note. A linked
+  organiser account shows totals from `organisers`, `events` and
+  `ticket_types`: orders and buyers are never read. The board has the first 500
+  characters of someone's notes (`notesCut` says there's more), which only the
+  List's search reads, and the first 300 of their latest entry's: whole ones
+  could pass Vercel's 4.5 MB limit on an answer. Every other answer has them
+  whole, and only those may be shown as the notes or edited: changing long notes
+  without `was.notes` is 409 `person_changed`. `GET /api/admin/sales` is what the page
+  before this one loads: it's kept only for tabs open during the deploy, and
+  can go in the release after.
+- **`updated_at`** is what Gmail compares an email's time with, so only a change
+  an email could undo moves it: stage, closing, reminder and address
+  (`TIMED_FIELDS`, `lib/server/handlers/sales.ts`). Moving it for a note would
+  hide a reply that hasn't been read yet.
+- **Someone closed** opens again when they reply or we meet, logged by hand or
+  read from Gmail. Our own email, call or message opens only someone who said
+  "not now", from the day they said. Gmail's reply opens them at once, even with
+  Claude off or down. If Claude then says it was automatic, `sort_sales_reply`
+  closes them exactly as they were (`sales_people.reopened_from`), as if it had
+  never come, unless an admin has moved them or set a reminder since. A reply
+  Claude never sorts, like an organiser's, leaves them open.
+- **Without that migration** the page and its API answer 503. Emails with people
+  in the tracker are still logged, and a venue found in Gmail is offered as a
+  sponsor. Run the SQL before deploying the code.
+- **One inbox is one person**, however its address is written
+  (`private.email_key`): a unique index, `sales_people_inbox_key`. A second one
+  is refused (409), or skipped and counted in a pasted list, and Gmail doesn't
+  offer one either.
+- **Do not contact:** everyone who marks or unmarks someone is kept in
+  `private.sales_marks`, with when, and shown in their record (`marks`; `by` is
+  null when their own email asked). Only a caller whose screen showed the mark
+  can take it off: `was.doNotContact` must be `true`, or it's 409
+  `person_changed`. Nobody who may be contacted can have an address or phone
+  number that asked us to stop (below): `private.sales_people_stopped` checks
+  it in the transaction that saves, so it holds whatever else is being saved.
+  A stop read from Gmail counts for the address that wrote it
+  (`private.stop_sales_address`), even if its person was given another address
+  or deleted while it was being read.
 - **Personal details:** names and work contact details of people we approach.
   Deleting a person (`private.delete_sales_person`) deletes their history and
   any offer of them from Gmail. Nothing is deleted by itself.
@@ -6520,16 +6599,21 @@ Every admin sees the same tracker.
   `stopped`, and adding that address again is refused (409), or skipped and
   counted in a pasted list. So is their old address when it's changed or
   cleared, by a trigger (`sales_people_address_changed`), also when the same
-  change unticks do not contact. It's a hash of `private.email_key`, so one
-  Gmail address written with other dots or a `+tag` is the same person. It's
+  change unticks do not contact. The phone number of someone marked
+  who has no email is refused for anyone else who may be contacted, while they're
+  in sales and, remembered the same way, once they're deleted or it's changed.
+  However it's written: `private.sales_phone_key` (+61 as 0, a mobile's missing
+  0, no extension; two numbers in one field aren't told apart). Someone with an
+  email is remembered by that alone: a venue's number can be a colleague's too.
+  An address is a hash of `private.email_key`, so one Gmail address written with other dots or a `+tag` is the same person. Both are
   keyed with a random key the migration made (`private.sales_hash_key`): it works
   with the Gmail link off and no setting changes it. Never delete that row, or
   everyone who asked us to stop is forgotten. If one of them asks us to write
   after all: `delete from private.sales_found where address_hash =
-  private.sales_address_hash('<their address>')`. Until that migration is
-  applied the tracker works as before with the Gmail link off
-  (`salesPrivacyMissing`), but someone marked do not contact can't be deleted
-  or have their address changed (409), as nothing would remember them.
+  private.sales_address_hash('<their address>')`, or
+  `private.sales_phone_hash('<their number>')`. `20261229000500` needs that
+  migration and stops, changing nothing, without it. With neither, someone marked
+  do not contact can't be deleted (409), as nothing would remember them.
 
 ### Sales tracker: Gmail
 
@@ -6562,8 +6646,10 @@ the week's counts and the cron does nothing.
     Gmail itself (a Message-ID at `mail.gmail.com`), and its bounces: the
     site's older emails aren't marked automatic, and Gmail can put the
     mailbox's own address in their From;
-  - for Claude, replies from people won, marked do not contact or at an
-    organiser's contact or sign-in address (logged, never opened), and, when looking for new people, answers to someone else's email.
+  - for Claude, replies from people won, marked do not contact, linked to an
+    organiser account or at an organiser's contact or sign-in address (logged,
+    never opened; checked again just before each is, so one of these asking us
+    to stop has to be marked do not contact by hand), and, when looking for new people, answers to someone else's email.
 
   Known limits: a sender is who Gmail delivered the email as from (bounces only
   count from Google's own address, and for someone this mailbox wrote to);

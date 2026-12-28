@@ -431,6 +431,16 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'sales_address_hash')
       and exists (select 1 from fn where proname = 'delete_sales_person')
       and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_address_changed')),
+    ('20261229000500', 'sales_pipeline',
+      to_regclass('private.sales_moves') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'organiser_id')
+      and to_regclass('private.sales_marks') is not null
+      and to_regclass('private.sales_people_inbox_key') is not null
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_rules')
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_stopped')
+      and exists (select 1 from fn where proname = 'stop_sales_address')
+      and exists (select 1 from fn where proname = 'log_sales_mail' and prosrc like '%ask_again_on%')
+      and exists (select 1 from fn where proname = 'sort_sales_reply' and prosrc like '%p.step =%')),
     ('20261230000000', 'ga_ticket_holds',
       to_regclass('private.ticket_holds') is not null
       and exists (select 1 from fn where proname = 'create_ga_order')
@@ -448,6 +458,9 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'ticket_type_locks' and prosrc like '%ticket_type_held%')
       and exists (select 1 from fn where proname = 'watch_ticket_holds')
       and exists (select 1 from fn where proname = 'admin_release_ticket_holds')
-      and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released'))
+      and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released')),
+    ('20261230000200', 'sales_event_cycle',
+      exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_on')
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_link'))
   ) as m(version, file, applied)
  order by version;

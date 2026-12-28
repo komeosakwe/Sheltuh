@@ -1,13 +1,21 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import AdminPage from "@/components/admin/AdminPage";
-import SalesTracker from "@/components/admin/sales/SalesTracker";
+import SalesCrm from "@/components/admin/sales/SalesCrm";
+import { LoadingState } from "@/components/ui/ProgressLoader";
 
 export const metadata: Metadata = { title: "Sales — Sheltüh admin" };
 
 export default function AdminSalesPage() {
   return (
-    <AdminPage crumbs={[{ href: "/admin", label: "Admin" }]} title="Sales" intro="Start with the orange button in each column.">
-      <SalesTracker />
-    </AdminPage>
+    <Suspense
+      fallback={
+        <AdminPage crumbs={[{ href: "/admin", label: "Admin" }]} title="Sales" spacing={24}>
+          <LoadingState text="Loading sales…" />
+        </AdminPage>
+      }
+    >
+      <SalesCrm />
+    </Suspense>
   );
 }

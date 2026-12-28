@@ -241,13 +241,14 @@ describe("/privacy — Sales contacts", () => {
     const section = screen.getByRole("heading", { name: "Sales contacts" }).closest("section");
     if (!section) throw new Error("Sales contacts section not rendered");
     expect(section).toHaveAttribute("id", "sales-contacts");
-    expect(section).toHaveTextContent("your name, business, contact details, and a short history of when we emailed and what you said");
+    expect(section).toHaveTextContent("your name, business, contact details, our notes (such as the kind of events you run and what working together could be worth), and a short history of when we were in touch and what you said");
+    expect(section).toHaveTextContent("how many tickets you’ve sold. That never includes who bought them.");
     expect(section).toHaveTextContent("We use Claude, an AI service made by Anthropic, to sort those emails.");
     expect(section).toHaveTextContent("reads your replies, and the subject and opening lines of emails we send");
     expect(section).toHaveTextContent("stores this in the United States and may process it in other countries");
     expect(section).toHaveTextContent("We never use this for tickets, orders or messages on Sheltüh. If you ask us to stop, we stop.");
     expect(section).toHaveTextContent(
-      "If we delete your details, we keep only a scrambled copy of your address, so we don’t contact you again.",
+      "If we delete your details, we keep only a scrambled copy of your email address, or of your phone number if that’s all we had, so we don’t contact you again.",
     );
     const sharing = screen.getByRole("heading", { name: "Who we share it with" }).closest("section");
     if (!sharing) throw new Error("Sharing section not rendered");
@@ -263,7 +264,7 @@ describe("/privacy — Marketing email", () => {
     if (!section) throw new Error("Marketing email section not rendered");
     expect(section).toHaveTextContent("We’ll only send you marketing email if you’ve agreed to it.");
     expect(section).toHaveTextContent(
-      "we may email a publicly listed business address about hosting, sponsoring or funding, where it relates to that person’s work",
+      "we may email a publicly listed business address about hosting, venues, sponsoring or funding, where it relates to that person’s work",
     );
     expect(section).toHaveTextContent("Every message will have a way to opt out.");
   });
