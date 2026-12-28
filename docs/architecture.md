@@ -8130,7 +8130,13 @@ or as tested elsewhere.
   soon as its query settles, 5 seconds after the cancel at the latest, and a
   new one takes its place. That covers a request that gives up while its
   connection is still opening, which used to strand the connection: its slot
-  in the pool was not given back. **TLS:** for any host that isn't this machine, TLS
+  in the pool was not given back. Never more queries are in flight than
+  connections; the rest wait in line, in order, for at most 10 seconds
+  (`QUEUE_MAX_WAIT_MS`). One that has waited that long leaves the line, is
+  never sent, and its request answers 503 "Sheltüh is busy. Try again in a
+  moment." (a 503 isn't reported to error tracking; one log line a minute at
+  most says queries were turned away; `tests/db-concurrency.test.ts`,
+  `tests/server/db-queue-wait.test.ts`). **TLS:** for any host that isn't this machine, TLS
   is always required. postgres.js connects in plain text unless told
   otherwise, so `connectPostgres` (used by the app and by
   `scripts/seed-dev-data.ts`) reads how postgres.js itself resolved the
