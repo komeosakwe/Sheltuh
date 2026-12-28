@@ -3,6 +3,7 @@ import CreatorsCard from "./CreatorsCard";
 import HomeEventSections from "./HomeEventSections";
 import { HomeEventsProvider } from "./HomeEventsProvider";
 import HomeSearchSuggestions from "./HomeSearchSuggestions";
+import type { HomeInitial } from "@/lib/home-events";
 
 /** The space above the home's last two sections (40 / 32 / 24, as the event sections: HomeEventSections.tsx's SECTION). */
 const SECTION_GAP = "mt-6 md:mt-8 lg:mt-10";
@@ -17,10 +18,12 @@ const SECTION_GAP = "mt-6 md:mt-8 lg:mt-10";
  * One tree, one outline; every section is visible from the start, nothing waits for a scroll.
  * The rails, the marquee, What else? and Recently on are gone (the audit), and so are the
  * proposal's invented community counts and Follow.
+ *
+ * `initial`: live mode's events as the server read them (app/page.tsx), so the first screen is in the page's HTML.
  */
-export default function Home() {
+export default function Home({ initial }: { initial?: HomeInitial | null }) {
   return (
-    <HomeEventsProvider>
+    <HomeEventsProvider initial={initial}>
       <HomeSearchSuggestions />
       <HomeEventSections />
       <div className="page-container pb-16 md:pb-24">
