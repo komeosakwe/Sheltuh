@@ -448,6 +448,16 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'ticket_type_locks' and prosrc like '%ticket_type_held%')
       and exists (select 1 from fn where proname = 'watch_ticket_holds')
       and exists (select 1 from fn where proname = 'admin_release_ticket_holds')
-      and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released'))
+      and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released')),
+    ('20270101000000', 'account_deletion',
+      to_regclass('private.account_deletions') is not null
+      and exists (select 1 from fn where proname = 'delete_account')
+      and exists (select 1 from fn where proname = 'account_needs_support')
+      and exists (select 1 from fn where proname = 'withdraw_buyer_details')
+      and exists (select 1 from fn where proname = 'purge_account_deletions')
+      and to_regclass('public.orders_named_email_idx') is not null
+      and to_regclass('private.ticket_transfers_withdrawable_email_idx') is not null
+      and to_regclass('public.ticket_check_ins_actor_idx') is not null
+      and to_regclass('public.event_moderation_log_actor_idx') is not null)
   ) as m(version, file, applied)
  order by version;

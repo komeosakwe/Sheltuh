@@ -83,6 +83,8 @@ export default defineConfig({
         // Support Sheltüh on (paused by default, lib/support.ts isSupportSheltuhEnabled): e2e/support-sheltuh.spec.ts tests the
         // chooser; tests/SupportSheltuh.test.tsx checks it's hidden while the flag is off.
         `NEXT_PUBLIC_SUPPORT_SHELTUH=1 ` +
+        // Deleting an account on (off by default, lib/server/account-deletion-flag.ts): e2e/account-delete.spec.ts.
+        `ACCOUNT_DELETION=1 ` +
         // Continue with Apple / Sign in with Google on (e2e/oauth.spec.ts). Only for this dev server:
         // `next build` refuses the flag without Apple's official logo files (next.config.ts), which
         // aren't committed; the spec answers /auth/*.svg itself (Google's images are committed).
@@ -108,6 +110,8 @@ export default defineConfig({
         NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_e2e_placeholder",
         // As the Vercel previews: no Apple / Google sign-in (e2e/demo.spec.ts checks there are no buttons).
         NEXT_PUBLIC_AUTH_PROVIDERS: "",
+        // Off, as by default: the demo's delete page sends people to support (e2e/demo.spec.ts).
+        ACCOUNT_DELETION: "",
       },
       url: `http://127.0.0.1:${DEMO_PORT}`,
       reuseExistingServer: !process.env.CI,

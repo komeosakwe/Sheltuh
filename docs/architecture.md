@@ -7888,6 +7888,115 @@ unchanged.
   complete is never closed by the pay deadline: Stripe already has that
   payment.)
 
+## Account deletion
+
+A member deletes their own account straight away at `/account/delete`, in
+one database call (`private.delete_account`,
+`20270101000000_account_deletion.sql`), which ends with `delete from
+auth.users`: our foreign keys and Supabase Auth's cascade or set null the
+rest, in the same transaction. There is no Supabase Auth admin call, so
+there is no partial state and no new secret. Other devices' sessions stop
+working on their next API call (`verifyAccessToken` asks Supabase Auth,
+which no longer knows the user).
+
+- **Off by default.** `ACCOUNT_DELETION=1`
+  (`lib/server/account-deletion-flag.ts`) turns it on. Off, or until the
+  migration is applied (`accountDeletionReady`), both routes answer 503
+  `account_deletion_unavailable`, nothing read or changed, and the delete
+  page shows "Contact support" with the support email instead (signed in,
+  from the API's answer; signed out, from the switch as the page was
+  built). Settings links to the page either way.
+- **Whose.** The token's account only (`requireCaller`): nothing in the URL
+  or the body picks an account.
+- **Confirming.** The session must have signed in within 10 minutes
+  (`RECENT_SIGN_IN_MINUTES`, `lib/account-deletion.ts`), read from the
+  access token's `amr` (`lib/server/token-claims.ts`): only after Supabase
+  Auth's `getUser` has accepted the token, so the payload is Supabase's
+  own; the latest `amr[].timestamp` of a sign-in method only
+  (`SIGN_IN_AMR_METHODS`), never a second factor, a token refresh or an
+  unknown name; a missing or odd shape is "not recent" (fail closed). Not
+  `getClaims()` (with asymmetric keys it verifies locally and wouldn't
+  notice a deleted user) and not `last_sign_in_at` (any device's). The page
+  asks for the password again (`InlineReauth`, locked to the account; a
+  Google or Apple account signs in again in a new tab), then Delete
+  account, then an inline "Yes, delete my account" (focus starts on
+  Cancel). The body must be `{"confirm": "DELETE"}`. Whether a token
+  refresh keeps `amr`'s time is to be confirmed on a real project's token
+  before the switch goes on (`docs/DEPLOYMENT.md`).
+- **What goes.** The sign-in record (Supabase's identities, sessions and
+  refresh tokens cascade), the profile, its photos, the username-change
+  clock and the profile moderation log; Who's Going opt-ins, conversations
+  and messages (the other member loses the thread too), blocks both ways;
+  favourites, follows (their unsubscribe tokens and queued emails),
+  external "going" taps, onboarding records, rate limits and any
+  suspension; waitlist entries by account and, for a confirmed email, by
+  that exact address (never a Gmail dot or `+tag` variant, which is someone
+  else's); an organiser application or page with no events and no Stripe
+  account (its logo, cover, follows, profile log and queued review email
+  cascade; invite and link references are set null).
+- **What stays.** Orders (financial records: tax, refunds, chargebacks,
+  ACL) keep their email and amounts; for a confirmed email their
+  `buyer_name` and `details_notice_at` are cleared
+  (`private.withdraw_buyer_details`, also support's runbook as one call), so
+  the organiser's Orders view, search and CSV no longer show the person.
+  Only orders bought with that exact address: support withdraws any other
+  on request, and an unconfirmed email withdraws none (the page words both:
+  `keptAfterDeletion`, from the preview's `withdrawsBuyerDetails`). Tickets
+  bought, and tickets received through accepted transfers, stay valid (the
+  QR codes are in the email); received ones get
+  `holder_details_withdrawn_at` and lose `accepted_user_id`. Pending offers
+  they sent stay acceptable. Reports by or about them keep their evidence
+  with the ids nulled, until 2 years after resolution. Audit actor columns
+  keep their rows with the id nulled. Holder-message opt-outs (hashed) are
+  kept, so an unsubscribe is still honoured. The username is held for 30
+  days with no account (`member_usernames_hold`). Stripe is never called:
+  its payment records are its own.
+- **Who can't.** An admin (`admin`, 409 `admin_account`), and a host whose
+  organiser has a Stripe account or any event, drafts included, or an
+  account with a row that has to be kept (`host`, 409 `host_account`;
+  `private.account_needs_support` finds any foreign key into the organiser
+  or the account that doesn't cascade or set null, so a table added later
+  needs no change here): nothing is written. The page tells a host to email
+  support, who reply within `HOST_REPLY_DAYS` (30) about closing the host
+  page and the account: upcoming events, refunds and payouts come first,
+  and records of sales are kept. There is no host request queue and no
+  Stripe Connect account is closed from here.
+- **Order of work** (`delete_account`): `lock_timeout` 5 seconds; the
+  account row `for update` (writes that reference it wait, then fail their
+  foreign key instead of leaving orphans); the admin check; the organiser
+  row `for update`, then the host check or its deletion; the
+  confirmed-email steps; the accepted-ticket stamp by account; the log row;
+  the delete. From the organiser's deletion on it's all or nothing: a
+  foreign key that refuses undoes the lot and answers `host`, and the API
+  answers the same 409 to one that only refuses at commit (a deferred key),
+  never a 500. Lock trouble (a deadlock, a serialization failure, the lock
+  timeout) is a 503 `try_again`, rolled back whole. A second call is `gone`
+  (204), or a 401 once the token is refused.
+  `tests/server/account-deletion.test.ts` checks that every foreign key into
+  `auth.users`, and into every table the deletion cascades to, is cascade or
+  set null, except `organisers.owner_user_id`.
+- **Not knowing.** After no answer or a 5xx the deletion may have gone
+  through, so the page asks Supabase Auth whether the account is gone
+  (`lib/auth/account-status.ts`) and otherwise says it can't tell. "Nothing
+  was deleted" is said only for a refusal that means it. The page stays the
+  account it was opened for: another account signing in meanwhile is never
+  deleted in its place.
+- **The log.** `private.account_deletions` keeps the account id and time
+  (nothing else) for 35 days (`private.purge_account_deletions`, a daily
+  Supabase Cron job: `docs/schedules.md`): the owner erases those people
+  from PostHog by hand and, after a backup restore, deletes them again.
+- **Accepted limits.** A CSV an organiser already exported can't be
+  recalled, and backups roll off on Supabase's schedule. Suspensions and
+  blocks don't follow a person who deletes and signs up again. Supabase's
+  own auth audit log keeps the email until its retention. Deletion needs
+  the API's database role to have DELETE on `auth.users`
+  (`docs/DEPLOYMENT.md`). Sign in with Apple's authorisation isn't revoked:
+  the person removes Sheltüh in their Apple account settings. The recency
+  check bounds a stale session to 10 minutes from its sign-in, but someone
+  holding a stolen session can change the password and sign in again: that
+  is bounded by Supabase Auth's "Secure password change", not by this
+  check.
+
 ## API
 
 All routes are JSON under `/api`. "Organiser" means a signed-in user whose
@@ -8239,6 +8348,18 @@ What that means:
   in `lib/api/types.ts`, index in
   `supabase/migrations/20261201000000_member_upcoming_index.sql`; tests
   `tests/server/me.test.ts`.
+- Account deletion (`GET /api/me/account-deletion`, `DELETE /api/me`; "Account
+  deletion"): `lib/server/handlers/account-deletion.ts`, the switch
+  `lib/server/account-deletion-flag.ts`, the token's sign-in time
+  `lib/server/token-claims.ts`, routes `app/api/me/route.ts` and
+  `app/api/me/account-deletion/route.ts`, client `getAccountDeletion` /
+  `deleteAccount` in `lib/api/me.ts`, copy `lib/account-deletion.ts`, page
+  `app/(account)/account/delete/page.tsx`
+  (`components/account/AccountDeletion.tsx`, `components/account/deletion/`),
+  schema `supabase/migrations/20270101000000_account_deletion.sql`; tests
+  `tests/server/account-deletion.test.ts`, `tests/server/token-claims.test.ts`,
+  `tests/server/verify-access-token.test.ts`, `tests/AccountDeletion.test.tsx`,
+  `tests/account-deletion-copy.test.ts`, `e2e/account-delete.spec.ts`.
 - My tickets (`GET /api/me/tickets`): `lib/server/handlers/my-tickets.ts`
   (`listMyTickets`; its own file so the `issued_code` source scan covers it),
   route `app/api/me/tickets/route.ts`, client `listMyTickets` in
@@ -9355,7 +9476,7 @@ no browser hand-off, no in-app browser.
 
 Account deletion with these accounts is a store blocker until two things
 are live: Apple's token revocation on `DELETE /api/me` (Supabase doesn't
-revoke; built with account deletion) and the app's delete screen with a
+revoke; not part of the website's account deletion) and the app's delete screen with a
 Google or Apple re-authentication (an account made with one has no
 password; not built yet).
 

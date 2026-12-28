@@ -1,5 +1,6 @@
 import { isAuthApiError, isAuthSessionMissingError, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { HttpError } from "./http";
+import { authenticatedAtFromToken } from "./token-claims";
 
 /** The verified identity behind a request's bearer token. */
 export interface Caller {
@@ -9,6 +10,13 @@ export interface Caller {
   emailVerified: boolean;
   /** From the user's app_metadata (only settable server-side — see scripts/promote-admin.ts). */
   isAdmin: boolean;
+  /**
+   * When this session last signed in, in Unix seconds (the token's `amr`, read
+   * only after Supabase Auth accepted the token: lib/server/token-claims.ts).
+   * Undefined when the token doesn't say: treat that as not recent (fail
+   * closed). Only the account deletion's recency check reads it.
+   */
+  authenticatedAt?: number;
 }
 
 /** A caller whose email address Supabase Auth has confirmed. */
@@ -38,22 +46,24 @@ type AuthUserLookup = Pick<SupabaseClient["auth"], "getUser">;
  *   a rate limit) counts as an invalid one.
  */
 export function tokenChecks(auth: AuthUserLookup): { verifyAccessToken: VerifyAccessToken; checkAccessToken: VerifyAccessToken } {
-  const caller = (user: User): Caller => ({
+  // Only ever for a token Auth has just accepted: only then is the token's own sign-in time read.
+  const caller = (user: User, token: string): Caller => ({
     userId: user.id,
     email: user.email,
     emailVerified: Boolean(user.email_confirmed_at),
     isAdmin: user.app_metadata?.role === "admin",
+    authenticatedAt: authenticatedAtFromToken(token, user.id),
   });
   return {
     async verifyAccessToken(token) {
       const { data, error } = await auth.getUser(token);
-      return error || !data.user ? null : caller(data.user);
+      return error || !data.user ? null : caller(data.user, token);
     },
     async checkAccessToken(token) {
       const { data, error } = await auth.getUser(token).catch(() => {
         throw new AuthUnavailableError();
       });
-      if (!error && data.user) return caller(data.user);
+      if (!error && data.user) return caller(data.user, token);
       const refused =
         isAuthSessionMissingError(error) ||
         (isAuthApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429);

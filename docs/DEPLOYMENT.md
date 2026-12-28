@@ -1943,3 +1943,54 @@ deleted or have their email changed.
 To switch it off, press Disconnect for every mailbox first, then remove the
 settings: without them the site can't take back Google's permission, and
 someone has to remove it at myaccount.google.com/connections.
+
+## Account deletion
+
+Optional, and off until you turn it on (docs/architecture.md, "Account
+deletion"). While `ACCOUNT_DELETION` is unset, `/account/delete` tells
+people to email support, as before, and the deletion routes answer 503.
+
+1. Run `20270101000000_account_deletion.sql` (as one query, off-peak: its
+   four plain `create index` statements hold a SHARE lock on orders, ticket
+   transfers, check-ins and the moderation log while they build; every lock
+   is waited for at most 5 seconds, and a timeout changes nothing: run it
+   again). Additive: a log table, four functions, four indexes. Reversible:
+   drop them (deletions already made stay made).
+2. Schedule the log's purge (docs/schedules.md, `purge-account-deletions`).
+3. Check, in the SQL editor, that the API's database role may delete from
+   `auth.users` and that nothing Supabase added blocks it. The second query
+   follows the cascades, as `tests/server/account-deletion.test.ts` does:
+
+   ```sql
+   select has_table_privilege('postgres', 'auth.users', 'DELETE');
+   -- expect true (use the role in DATABASE_URL if it isn't postgres)
+   with recursive fks as (
+     select c.conrelid, c.confrelid, c.conname, c.confdeltype::text as action from pg_constraint c where c.contype = 'f'
+   ),
+   reach(tbl) as (
+     select 'auth.users'::regclass::oid
+     union
+     select f.conrelid from fks f join reach r on f.confrelid = r.tbl where f.action = 'c'
+   )
+   select f.conrelid::regclass::text as child, f.confrelid::regclass::text as parent, f.conname, f.action
+     from fks f join reach r on f.confrelid = r.tbl
+    where f.action not in ('c', 'n', 'd')
+    order by 1, 3;
+   -- expect exactly one row: organisers, auth.users, organisers_owner_user_id_fkey, r
+   ```
+
+   `false`, or any other row: leave the switch off (a deletion that reached
+   such a row would roll back and answer 409, changing nothing).
+4. Check the sign-in time the 10-minute rule reads. On the test project,
+   sign in by each path that's on (password, the sign-up code, a password
+   reset, Google, Apple), and decode the access token's payload locally
+   (it's a credential: never an online decoder). `amr` must be a list of
+   `{method, timestamp}` with the sign-in's method and time, and must keep
+   that time after the token refreshes (wait past its expiry and look
+   again). Multi-factor stays off in the project, and "Secure password
+   change" on.
+5. Update the privacy policy so it says what a deletion removes and keeps
+   (`lib/account-deletion.ts` holds the lists the page shows).
+6. Set `ACCOUNT_DELETION=1` in Vercel (Production) and redeploy. Try it on a
+   Preview deployment against the test project first: delete a throwaway
+   member, and check a host and an admin are refused.

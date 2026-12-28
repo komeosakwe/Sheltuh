@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import DemoNotice from "@/components/DemoNotice";
@@ -7,6 +8,7 @@ import SignOutFailed from "@/components/auth/SignOutFailed";
 import { Button, ButtonLink, buttonClass } from "@/components/ui/Button";
 import { PROFILE_HREF } from "@/components/nav/useNavAccount";
 import { EmptyState, Notice } from "@/components/ui/Section";
+import { PROFILE_VS_ACCOUNT } from "@/lib/account-deletion";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { signInMethodsLabel } from "@/lib/auth/oauth";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
@@ -14,7 +16,6 @@ import { useSignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { useProfile } from "@/lib/auth/useProfile";
 import { withNext } from "@/lib/safe-next-path";
 import { LoadingState } from "@/components/ui/ProgressLoader";
-import { SUPPORT_EMAIL } from "@/lib/contact";
 import { SETTINGS_COLUMN, settingsSectionClass } from "./account-heads";
 import AccountLinks, { EVENTS_ROWS, type AccountEventsRow, type AccountLink } from "./AccountLinks";
 import DeleteProfile from "./DeleteProfile";
@@ -30,7 +31,7 @@ const PROFILE_ROW: AccountLink = { href: PROFILE_HREF, label: "Your profile" };
  * 1px line above each and no boxes. Your profile (a row: it's edited on /profile), Privacy (Blocked
  * members, how we handle your information, Delete your profile behind a disclosure), Sign-in (the email, then how it signs in; Sign out: the only
  * log-out on tablet and mobile), Events (Your events for organisers, else Organise events;
- * Organisers you follow), and how to delete the whole account.
+ * Organisers you follow), and Delete account (a link to /account/delete, which says what happens first).
  */
 export default function AccountContent() {
   const auth = useAuth();
@@ -160,14 +161,16 @@ export default function AccountContent() {
         </section>
       )}
 
-      {/* Deleting the whole account comes last, under its own line. */}
-      <p className="border-t border-surface-border pt-4 text-xs leading-4 wrap-anywhere text-muted">
-        To delete your account, contact{" "}
-        <a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>
-          {SUPPORT_EMAIL}
-        </a>
-        . Tickets for upcoming events stay in your email.
-      </p>
+      {/* Deleting the whole account comes last. Not red: it opens a page that says what happens first. */}
+      <section className={settingsSectionClass} aria-labelledby="delete-account-title">
+        <h2 id="delete-account-title" className="heading-section">
+          Delete account
+        </h2>
+        <p className="body-s text-muted">{PROFILE_VS_ACCOUNT.account}</p>
+        <Link href="/account/delete" className={`${linkClass} inline-flex min-h-11 items-center self-start`}>
+          Delete your account
+        </Link>
+      </section>
     </div>
   );
 }

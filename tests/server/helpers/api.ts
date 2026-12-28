@@ -717,18 +717,32 @@ export class TestApi {
   /** Supabase Auth can't be reached: no token can be checked. */
   authDown = false;
   private readonly callers = new Map<string, Caller>();
+  /**
+   * The account lookup behind verifyAccessToken, bound once: a test that
+   * replaces or spies on `db.query` later doesn't see (or intercept) it.
+   */
+  private readonly accountQuery: Db["query"];
 
   constructor(readonly db: Db) {
     this.authAdmin = new FakeAuthAdmin(db);
+    this.accountQuery = db.query.bind(db);
+  }
+
+  /** As production's getUser: a token of an account that's been deleted is refused. */
+  private async callerOf(token: string): Promise<Caller | null> {
+    const caller = this.callers.get(token);
+    if (!caller) return null;
+    const found = await this.accountQuery(`select 1 from auth.users where id = $1`, [caller.userId]);
+    return found.length > 0 ? caller : null;
   }
 
   get deps(): Deps {
     return {
       db: this.db,
-      verifyAccessToken: async (token) => (this.authDown ? null : (this.callers.get(token) ?? null)),
+      verifyAccessToken: async (token) => (this.authDown ? null : this.callerOf(token)),
       checkAccessToken: async (token) => {
         if (this.authDown) throw new AuthUnavailableError();
-        return this.callers.get(token) ?? null;
+        return this.callerOf(token);
       },
       stripe: () => this.stripe as unknown as Stripe,
       stripeWebhookSecret: () => WEBHOOK_SECRET,
@@ -806,6 +820,8 @@ export class TestApi {
       email,
       emailVerified: options.emailVerified ?? true,
       isAdmin: Boolean(options.admin),
+      // Just signed in (the token's amr time): a fresh session, as after a real sign-in.
+      authenticatedAt: Math.floor(Date.now() / 1000),
     });
     return { token, userId, email };
   }
