@@ -11,8 +11,8 @@ import { adminButtonClass, AdminEmpty, adminTextButtonClass, T } from "../admin-
 import SalesField from "./SalesField";
 import SalesSearch from "./SalesSearch";
 import SalesSelect from "./SalesSelect";
-import { listRows, SOURCE_OPTIONS, stageLabel, stageOnTrack, stageOptions, type ListFilters, type ListRow, type ListSort } from "./sales-list";
-import { NeedsYou, None, WhoseFilter, whoseOptions, type WhoseProps } from "./sales-parts";
+import { EVENT_OPTIONS, listRows, SOURCE_OPTIONS, stageLabel, stageOnTrack, stageOptions, type ListFilters, type ListRow, type ListSort } from "./sales-list";
+import { EventTag, NeedsYou, None, WhoseFilter, whoseOptions, type WhoseProps } from "./sales-parts";
 import { contactName, datedText, nextText, peopleText, shortDollars } from "./sales-text";
 
 /** Rows shown before "Show 50 more". */
@@ -37,7 +37,7 @@ export default function SalesList({ people, today, filters, onFilters, onOpen, s
   const { whose, onWhose, names } = whoseProps;
   const desktop = useIsDesktop();
   const rows = listRows(people, filters, whose, whoseProps.admins, today, names);
-  const filtered = filters.track !== "all" || filters.stage !== "any" || filters.source !== "any" || whose !== "all" || filters.q.trim() !== "";
+  const filtered = filters.track !== "all" || filters.stage !== "any" || filters.source !== "any" || filters.event !== "any" || whose !== "all" || filters.q.trim() !== "";
   const heading = filtered ? `${rows.length.toLocaleString("en-AU")} of ${peopleText(people.length)}` : peopleText(people.length);
   const said = useSettled(heading);
 
@@ -57,10 +57,10 @@ export default function SalesList({ people, today, filters, onFilters, onOpen, s
   };
   const clear = () => {
     onWhose("all");
-    onFilters({ ...filters, track: "all", stage: "any", source: "any", q: "" });
+    onFilters({ ...filters, track: "all", stage: "any", source: "any", event: "any", q: "" });
   };
   const fields = { filters, set, ...whoseProps };
-  const chosen = [filters.track !== "all", filters.stage !== "any", filters.source !== "any", whose !== "all"].filter(Boolean).length;
+  const chosen = [filters.track !== "all", filters.stage !== "any", filters.source !== "any", filters.event !== "any", whose !== "all"].filter(Boolean).length;
   const shown = rows.slice(0, count);
 
   return (
@@ -177,6 +177,9 @@ function Dropdowns({ filters, set, ...whose }: FieldsProps) {
       <FilterDropdown label="Source" active={filters.source !== "any"} value={filters.source} onChange={(e) => set({ source: e.target.value as ListFilters["source"] })}>
         {options("Any source", SOURCE_OPTIONS, "any")}
       </FilterDropdown>
+      <FilterDropdown label="Event" active={filters.event !== "any"} value={filters.event} onChange={(e) => set({ event: e.target.value as ListFilters["event"] })}>
+        {options("Any event timing", EVENT_OPTIONS, "any")}
+      </FilterDropdown>
     </div>
   );
 }
@@ -218,6 +221,7 @@ function SheetFields({ filters, set, whose, onWhose, admins, me, names }: Fields
         )),
       )}
       {field("sales-f-source", "Source", filters.source, (source) => set({ source: source as ListFilters["source"] }), options("Any source", SOURCE_OPTIONS, "any"))}
+      {field("sales-f-event", "Event", filters.event, (event) => set({ event: event as ListFilters["event"] }), options("Any event timing", EVENT_OPTIONS, "any"))}
       {field(
         "sales-f-sort",
         "Sort by",
@@ -313,6 +317,9 @@ function Table({ rows, today, filters, set, names, onOpen }: { rows: ListRow[]; 
                   <span className="line-clamp-2 break-words">{personTitle(person)}</span>
                 </button>
                 {contact && <span className="block truncate text-xs leading-[1.3] text-muted">{contact}</span>}
+                <span className="mt-1 block empty:hidden">
+                  <EventTag person={person} today={today} />
+                </span>
               </th>
               <td className={cell}>{TRACK_LABELS[person.track]}</td>
               <td className={cell}>{stageLabel(person)}</td>
@@ -341,6 +348,9 @@ function PhoneRow({ row, today, onOpen }: { row: ListRow; today: string; onOpen:
           {value !== null && <span className={`shrink-0 ${T.monoS}`}>{shortDollars(value)}</span>}
         </span>{" "}
         <span className="text-xs leading-[1.3] text-muted">{`${TRACK_LABELS[person.track]} · ${stageLabel(person)}`}</span>{" "}
+        <span className="empty:hidden">
+          <EventTag person={person} today={today} />
+        </span>{" "}
         {nextText(person, task, today) && (
           <span className="max-w-full text-xs leading-[1.3]">
             <Next row={row} today={today} />

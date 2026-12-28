@@ -1922,6 +1922,13 @@ in the tracker keeps their details and history (docs/architecture.md, "Sales
 tracker"). Once anyone is under venues, don't roll
 back to a build from before venues: its sales page can't show them.
 
+## Sales event timing
+
+Run `20261230000200_sales_event_cycle.sql` after `20261229000500_sales_pipeline.sql`,
+before or after the deploy: it adds three columns to `private.sales_people`.
+Until it's run the sales pages work with nobody's event shown, and saving one
+answers 503.
+
 ## Sales tracker's Gmail link
 
 Optional (docs/architecture.md, "Sales tracker: Gmail"). Run

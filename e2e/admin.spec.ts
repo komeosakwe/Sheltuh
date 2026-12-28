@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { salesCard } from "../tests/test-utils/sales";
-import type { SalesActivity, SalesCard, SalesCrm } from "@/lib/sales";
+import { salesDay, type SalesActivity, type SalesCard, type SalesCrm } from "@/lib/sales";
 import type { AdminEventRecord, AdminInviteRecord, AdminOrganiserRecord, AdminSummary, CheckInSummary } from "@/lib/api/types";
 
 /**
@@ -213,7 +213,7 @@ async function salesPeople(page: Page) {
     }
     return route.fulfill({ json: { person: people[index], log: [], moves: [], marks: [] } });
   });
-  return { changes };
+  return { changes, people };
 }
 
 for (const vp of [
@@ -373,6 +373,37 @@ for (const vp of [
         await expect(page.getByRole("heading", { level: 2, name: seen })).toBeVisible();
         await noSidewaysScroll(page);
       }
+    });
+
+    test("Sales: someone with an event coming up is first, tagged in every view, and the List filters by it", async ({ page }) => {
+      const { people } = await salesPeople(page);
+      const melbourneDay = (days: number) => salesDay(now + days * DAY);
+      people.push(
+        salesCard({ id: "p4", org: "Summer Fair", email: "hi@fair.example", stage: "contacted", createdAt: new Date(now - 6 * DAY).toISOString(), eventOn: melbourneDay(12), eventName: "Fair day", activity: people[0].activity }),
+        // Emailed two days ago, so nothing else is due: here for their event alone.
+        salesCard({ id: "p6", org: "Fernway", email: "hi@fernway.example", stage: "contacted", createdAt: new Date(now - 4 * DAY).toISOString(), eventOn: melbourneDay(20), activity: { ...people[0].activity, contactedAt: new Date(now - 2 * DAY).toISOString(), lastTryAt: new Date(now - 2 * DAY).toISOString() } }),
+        salesCard({ id: "p5", org: "Old Mill", email: "hi@mill.example", createdAt: new Date(now - 2 * DAY).toISOString(), eventOn: melbourneDay(-3) }),
+      );
+      await page.goto("/admin/sales");
+      // Due the same day as Night Market, and ahead of it.
+      const next = page.locator("[data-sales-next-card]");
+      await expect(next.getByRole("heading", { name: "Summer Fair" })).toBeVisible({ timeout: 30_000 });
+      await expect(next).toContainText("Event soon");
+      await expect(next).toContainText(/Fair day, .+, in 12 days/);
+      await expect(page.getByText("Replies first, then anyone with an event in the next 3 weeks or just after one, then the longest overdue.")).toBeVisible();
+      // Among new people too: added after Quiet Bar, listed before it.
+      await expect(page.locator("[data-sales-person]")).toHaveText([/Fernway.*Pitch now.*Event soon/, /Night Market/, /Old Mill.*Just had an event/, /Quiet Bar/]);
+      await noSidewaysScroll(page);
+
+      await page.goto("/admin/sales?view=list&event=soon");
+      await expect(page.getByRole("heading", { level: 2, name: "2 of 6 people" })).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator("[data-sales-event]:visible")).toHaveText(["Event soon", "Event soon"]);
+      await noSidewaysScroll(page);
+
+      await page.locator('[data-sales-person="p4"]:visible').click();
+      const record = page.getByRole("dialog", { name: "Summer Fair" });
+      await expect(record.getByText(/Fair day, .+, in 12 days/)).toBeVisible();
+      await noSidewaysScroll(page);
     });
 
     test("Sales: Back closes a record or asks about what's typed, and someone who asks us to stop is marked in one press", async ({ page }) => {

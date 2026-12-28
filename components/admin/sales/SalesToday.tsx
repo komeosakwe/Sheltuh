@@ -7,6 +7,7 @@ import { Notice } from "@/components/ui/Section";
 import {
   columnLabel,
   columnOf,
+  eventCycle,
   newToday,
   personTitle,
   SALES_TRACKS,
@@ -18,8 +19,8 @@ import {
 } from "@/lib/sales";
 import { adminButtonClass, adminCardClass, AdminEmpty, adminTextButtonClass, T } from "../admin-ui";
 import { SalesMailAlerts, SalesMailFoot, SalesMailSheets, type MailSheet } from "./SalesMailBar";
-import { NeedsYou, StepWords, WhoseFilter, type WhoseProps } from "./sales-parts";
-import { contactName, dueText, isLate, shortName, stepLine, whoseText } from "./sales-text";
+import { EventTag, NeedsYou, StepWords, WhoseFilter, type WhoseProps } from "./sales-parts";
+import { contactName, dueText, eventText, isLate, shortName, stepLine, TODAY_ORDER, whoseText } from "./sales-text";
 
 /** People listed under Next, and how many more a press shows. */
 const DUE_SHOWN = 8;
@@ -81,6 +82,7 @@ export default function SalesToday({ crm, today, onStep, onReady, onOpen, busy, 
               </h2>
               <WhoseFilter {...whoseProps} />
             </div>
+            {rest.length > 0 && <p className={`-mt-2 ${T.bodyS} text-muted`}>{TODAY_ORDER}</p>}
 
             {error && error.id !== first?.person.id && (
               <Notice tone="danger" role="alert">
@@ -174,6 +176,8 @@ function NextCard({
 }) {
   const { person, task } = todo;
   const title = personTitle(person);
+  const cycle = eventCycle(person, today);
+  const event = cycle.timing !== "later" && cycle.timing !== "none" ? eventText(cycle, today) : "";
   return (
     <div data-sales-next-card="" className={`${adminCardClass} fade-in flex min-w-0 flex-col !border-foreground p-4 md:p-6`}>
       <p className={`mb-2 ${T.monoS} text-muted`}>Next</p>
@@ -181,6 +185,12 @@ function NextCard({
       <p className={`mt-1 break-words ${T.bodyS} text-muted`}>
         {[contactName(person), TRACK_LABELS[person.track], columnLabel(person.track, columnOf(person))].filter(Boolean).join(" · ")}
       </p>
+      {event && (
+        <p className={`mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 ${T.bodyS}`}>
+          <EventTag person={person} today={today} />
+          <span className="min-w-0 break-words">{event}</span>
+        </p>
+      )}
       <div className={`mt-4 flex flex-col gap-1 ${T.bodyS}`}>
         <StepWords todo={todo} today={today} />
       </div>
@@ -253,7 +263,10 @@ function Row({ todo, isNew, today, onReady }: { todo: SalesTodo; isNew: boolean;
       <button type="button" data-sales-person={person.id} className="group flex min-h-14 w-full items-start justify-between gap-4 py-3 text-left" onClick={() => onReady(todo)}>
         <span className="flex min-w-0 flex-col gap-1">
           <span className={`line-clamp-2 break-words underline underline-offset-2 group-hover:decoration-2 ${T.bodySStrong}`}>{personTitle(person)}</span>{" "}
-          <span className="line-clamp-2 text-xs leading-[1.3] break-words text-muted">{`${stepLine(task)} · ${TRACK_LABELS[person.track]}`}</span>
+          <span className="line-clamp-2 text-xs leading-[1.3] break-words text-muted">{`${stepLine(task)} · ${TRACK_LABELS[person.track]}`}</span>{" "}
+          <span className="empty:hidden">
+            <EventTag person={person} today={today} />
+          </span>
         </span>{" "}
         {!isNew && (
           <span className={`shrink-0 whitespace-nowrap ${T.monoS}`}>{isLate(task, today) ? <NeedsYou>{dueText(task.day, today)}</NeedsYou> : dueText(task.day, today)}</span>

@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { addDays, salesDay, type SalesCard, type SalesCrm, type SalesRecord } from "@/lib/sales";
+import { addDays, eventCycle, salesDay, type SalesCard, type SalesCrm, type SalesRecord } from "@/lib/sales";
 import { adminAddSalesPeople, adminDeleteSalesLog, adminGetSales, adminLogSales, adminSetSalesTargets, adminUpdateSalesPerson } from "@/lib/server/handlers/sales";
 import { adminGetSalesCrm, adminGetSalesPerson } from "@/lib/server/handlers/sales-board";
 import { putMyProfile } from "@/lib/server/handlers/profiles";
@@ -365,11 +365,28 @@ describe("details", () => {
     const { id } = await addOne();
     const bad = {
       expectedTickets: 1.5, ticketPriceCents: -1, valueCents: "9", deadline: "2027-02-30", eventMonth: "2027-13", eventType: "opera", source: "psychic", phone: "1".repeat(51), organiserId: "x",
+      eventOn: "2027-02-30", eventName: "n".repeat(201), eventLink: 5,
     };
     const res = await update(id, bad);
     expect(res.status).toBe(400);
     expect(Object.keys(res.body.fieldErrors).sort()).toEqual(Object.keys(bad).sort());
     expect((await api.call(adminAddSalesPeople, { token: admin.token, method: "POST", body: { people: [{ track: "host", org: "X", source: "psychic" }] } })).status).toBe(400);
+  });
+
+  it("keeps the day, name and link of their next event, and a day that's passed", async () => {
+    const { id } = await addOne();
+    expect(await addOne({ email: "new@night.test" })).toMatchObject({ eventOn: null, eventName: "", eventLink: "" });
+    const before = await updatedAt(id);
+    const next = { eventOn: addDays(TODAY, 10), eventName: "Summer market", eventLink: "night.test/summer" };
+    expect((await update(id, next, admin.token)).body).toMatchObject(next);
+    expect((await crm()).people[0]).toMatchObject(next);
+    expect(eventCycle((await record(id)).person, TODAY)).toMatchObject({ timing: "soon", days: 10, from: "record", name: "Summer market" });
+    // Nothing an email could undo, so Gmail still sees a reply from before as unread.
+    expect(await updatedAt(id)).toBe(before);
+    // Not over someone else's change.
+    expect((await update(id, { eventOn: addDays(TODAY, 3), was: { eventOn: null } })).status).toBe(409);
+    expect((await update(id, { eventOn: addDays(TODAY, -3), was: { eventOn: next.eventOn } })).body.eventOn).toBe(addDays(TODAY, -3));
+    expect((await update(id, { eventOn: null, eventName: "" })).body).toMatchObject({ eventOn: null, eventName: "", eventLink: "night.test/summer" });
   });
 
   it("a target for venues goes with the others", async () => {
@@ -392,7 +409,7 @@ describe("their account on Sheltüh", () => {
     const { id } = await addOne();
     expect((await update(id, { organiserId: NOBODY })).body.fieldErrors).toEqual({ organiserId: "Choose an approved organiser." });
     expect((await update(id, { organiserId: organiser.organiserId })).body.account).toEqual({
-      name: "Static Collective", approved: true, liveEvents: 0, ticketsSold: 0, nextEventOn: null,
+      name: "Static Collective", approved: true, liveEvents: 0, ticketsSold: 0, nextEventOn: null, lastEventOn: null,
     });
 
     const starts = addDays(TODAY, 40);
@@ -400,9 +417,22 @@ describe("their account on Sheltüh", () => {
     await publishedEvent(api, organiser, admin, { start: { date: addDays(starts, 5), time: "20:00" }, end: { date: addDays(starts, 5), time: "23:00" } });
     await insertOrder(api, event, "buyer@private.test", "paid", { buyerName: "Private Buyer" });
     await api.db.query(`update public.ticket_types set quantity_sold = 3 where event_id = $1`, [event.eventId]);
-    const account = { name: "Static Collective", approved: true, liveEvents: 2, ticketsSold: 3, nextEventOn: starts };
+    const account = { name: "Static Collective", approved: true, liveEvents: 2, ticketsSold: 3, nextEventOn: starts, lastEventOn: null };
     expect((await record(id)).person.account).toEqual(account);
     expect((await crm()).people[0].account).toEqual(account);
+
+    // Their events say where they are around one: the next that's live, and the last that ended.
+    expect(eventCycle((await record(id)).person, TODAY).timing).toBe("later");
+    await api.db.query(`update public.events set starts_at = now() + interval '9 days', ends_at = now() + interval '9 days 3 hours' where id = $1`, [event.eventId]);
+    expect(eventCycle((await record(id)).person, TODAY)).toMatchObject({ timing: "soon", from: "account" });
+    await api.db.query(`update public.events set starts_at = now() - interval '1 day', ends_at = now() + interval '2 hours' where id = $1`, [event.eventId]);
+    expect(eventCycle((await crm()).people[0], TODAY)).toMatchObject({ timing: "on", days: 0, from: "account" });
+    await api.db.query(`update public.events set starts_at = now() - interval '4 days 3 hours', ends_at = now() - interval '4 days' where id = $1`, [event.eventId]);
+    const ended = (await record(id)).person;
+    expect(ended.account).toMatchObject({ liveEvents: 1, nextEventOn: addDays(starts, 5), lastEventOn: salesDay(Date.now() - 4 * 86_400_000) });
+    expect(eventCycle(ended, TODAY)).toMatchObject({ timing: "recent", days: -4, from: "account" });
+    // Back as it was. A draft's or a cancelled event's days are nobody's business.
+    await api.db.query(`update public.events set starts_at = starts_at + interval '50 days', ends_at = ends_at + interval '50 days' where id = $1`, [event.eventId]);
 
     // Nobody who bought a ticket is in any answer, nor the host's own contact address.
     const answers = [await crm(), await record(id), (await api.call(adminGetSales, { token: admin.token })).body, (await log(id, "call")).body, (await update(id, { notes: "x" })).body];

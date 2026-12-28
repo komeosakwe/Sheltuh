@@ -1,6 +1,9 @@
 import {
   columnLabel,
   columnOf,
+  EVENT_TIMING_LABELS,
+  EVENT_TIMINGS,
+  eventCycle,
   isWhose,
   needsYou,
   personTitle,
@@ -13,6 +16,7 @@ import {
   type SalesAdmin,
   type SalesCard,
   type SalesColumnKey,
+  type SalesEventTiming,
   type SalesSource,
   type SalesTask,
   type SalesTrack,
@@ -30,6 +34,8 @@ export interface ListFilters {
   stage: SalesColumnKey | "any";
   /** "unset": nobody said how we found them. */
   source: Exclude<SalesSource, ""> | "unset" | "any";
+  /** Where they are around their own event (lib/sales.ts, eventCycle). */
+  event: SalesEventTiming | "any";
   sort: ListSort;
   descending: boolean;
   q: string;
@@ -53,6 +59,8 @@ export const SOURCE_OPTIONS: { value: Exclude<ListFilters["source"], "any">; lab
   { value: "unset", label: SOURCE_LABELS[""] },
 ];
 
+export const EVENT_OPTIONS: { value: SalesEventTiming; label: string }[] = EVENT_TIMINGS.map((value) => ({ value, label: EVENT_TIMING_LABELS[value] }));
+
 /** The filters in an address. Anything it doesn't know falls back to the default. */
 export function listFilters(params: Pick<URLSearchParams, "get">, track: SalesTrack | "all"): ListFilters {
   const [, down, by] = /^(-?)(.*)$/.exec(params.get("sort") ?? "") ?? [];
@@ -61,6 +69,7 @@ export function listFilters(params: Pick<URLSearchParams, "get">, track: SalesTr
     track,
     stage: stageOptions(track).find(({ value }) => value === params.get("stage"))?.value ?? "any",
     source: SOURCE_OPTIONS.find(({ value }) => value === params.get("source"))?.value ?? "any",
+    event: EVENT_TIMINGS.find((value) => value === params.get("event")) ?? "any",
     sort,
     descending: sort === by && down === "-",
     q: params.get("q") ?? "",
@@ -68,12 +77,13 @@ export function listFilters(params: Pick<URLSearchParams, "get">, track: SalesTr
 }
 
 /** The same as an address's params; defaults are left out. */
-export function listParams({ track, stage, source, sort, descending, q }: ListFilters): Record<string, string | undefined> {
+export function listParams({ track, stage, source, event, sort, descending, q }: ListFilters): Record<string, string | undefined> {
   const order = `${descending ? "-" : ""}${sort}`;
   return {
     track: track === "all" ? undefined : track,
     stage: stage === "any" ? undefined : stage,
     source: source === "any" ? undefined : source,
+    event: event === "any" ? undefined : event,
     sort: order === "next" ? undefined : order,
     q: q.trim() || undefined,
   };
@@ -84,14 +94,15 @@ export interface ListRow {
   task: SalesTask | null;
 }
 
-const matches = (person: SalesCard, { track, stage, source, q }: ListFilters, whose: SalesWhose, admins: readonly SalesAdmin[]) => {
+const matches = (person: SalesCard, { track, stage, source, event, q }: ListFilters, whose: SalesWhose, admins: readonly SalesAdmin[], today: string) => {
   const words = q.trim().toLowerCase();
   return (
     (track === "all" || person.track === track) &&
     (stage === "any" || (track === "all" ? person.stage === stage : columnOf(person) === stage)) &&
     (source === "any" || (source === "unset" ? person.source === "" : person.source === source)) &&
+    (event === "any" || eventCycle(person, today).timing === event) &&
     isWhose(person, whose, admins) &&
-    (!words || [person.name, person.org, person.email, person.link, person.notes, person.phone].some((text) => text.toLowerCase().includes(words)))
+    (!words || [person.name, person.org, person.email, person.link, person.notes, person.phone, person.eventName].some((text) => text.toLowerCase().includes(words)))
   );
 };
 
@@ -116,7 +127,7 @@ function sortKey({ person, task }: ListRow, sort: ListSort, today: string, names
 export function listRows(people: readonly SalesCard[], filters: ListFilters, whose: SalesWhose, admins: readonly SalesAdmin[], today: string, names: ReadonlyMap<string, string>): ListRow[] {
   const direction = filters.descending ? -1 : 1;
   return people
-    .filter((person) => matches(person, filters, whose, admins))
+    .filter((person) => matches(person, filters, whose, admins, today))
     .map((person) => ({ person, task: stepFor(person, today) }))
     .map((row) => ({ row, key: sortKey(row, filters.sort, today, names), title: personTitle(row.person) }))
     .sort((a, b) => {

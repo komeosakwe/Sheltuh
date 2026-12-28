@@ -10,6 +10,7 @@ import {
   addDays,
   columnLabel,
   columnOf,
+  eventCycle,
   personTitle,
   placeOf,
   stepFor,
@@ -28,8 +29,8 @@ import { useTyped, type OnTyped, type TypedPart } from "./SalesDiscard";
 import SalesEmailWriter, { type EmailDraft } from "./SalesEmailWriter";
 import SalesField, { fieldProps } from "./SalesField";
 import SalesHistory from "./SalesHistory";
-import { DayChoices, StepWords } from "./sales-parts";
-import { addMonths, closedText, contactName, GONE, isGone, linkHref, phoneHref, salesErrorText, shortName } from "./sales-text";
+import { DayChoices, EventTag, StepWords } from "./sales-parts";
+import { addMonths, closedText, contactName, eventText, GONE, isGone, linkHref, phoneHref, salesErrorText, shortName } from "./sales-text";
 import { useUnsaved, type OnUnsaved } from "./useUnsaved";
 
 const FAILED = "Couldn’t save that. Try again.";
@@ -152,6 +153,7 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
     onStep(person, after, text);
   };
   const closed = person.stage === "closed" ? closedText(person, today) : "";
+  const cycle = eventCycle(person, today);
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -165,6 +167,13 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
             Move
           </button>
         </div>
+        {!person.doNotContact && (person.track !== "funding" || cycle.timing !== "none") && (
+          <p className={`mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 ${T.bodyS}`}>
+            <span className="sr-only">Their event: </span>
+            <EventTag person={person} today={today} always />
+            <span className="min-w-0 break-words">{eventText(cycle, today) || "Add their next event’s date in Details."}</span>
+          </p>
+        )}
         {person.stage === "closed" && (
           <div className="flex flex-wrap items-center gap-x-3">
             {closed && <p className={`min-w-0 break-words ${T.bodyS}`}>{person.closeReason === "not_now" ? `Not now. ${closed}.` : closed}</p>}

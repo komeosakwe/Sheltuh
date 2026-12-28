@@ -12,6 +12,7 @@ import {
   columnOf,
   columnOnTrack,
   DEADLINE_DAYS,
+  EVENT_SOON_DAYS,
   personValueCents,
   SALES_SOURCES,
   SALES_TRACKS,
@@ -102,6 +103,7 @@ function DetailsList({ person, today }: Pick<Props, "person" | "today">) {
   const price = ticketPriceCents === null ? "" : ticketPriceCents === 0 ? "free" : formatAud(ticketPriceCents);
   const event = [EVENT_CATEGORIES.find(({ value: type }) => type === person.eventType)?.label, person.eventMonth && monthText(person.eventMonth)].filter(Boolean).join(", ");
   const href = linkHref(person.link);
+  const eventHref = linkHref(person.eventLink);
   const call = person.doNotContact ? null : phoneHref(person.phone);
   const link = "underline underline-offset-2 hover:decoration-2";
   const isHost = person.track === "host";
@@ -134,6 +136,25 @@ function DetailsList({ person, today }: Pick<Props, "person" | "today">) {
     ["Value", value !== null && dollarsText(value)],
     ["Tickets", isHost && [tickets, price].filter(Boolean).join(tickets && price !== "free" ? " at " : ", ")],
     ["Event", person.track !== "funding" && event],
+    [
+      person.eventOn && person.eventOn < today ? "Last event" : "Next event",
+      (person.eventOn || person.eventName || person.eventLink) && (
+        <>
+          {[person.eventName, person.eventOn && datedText(person.eventOn, today)].filter(Boolean).join(", ")}
+          {person.eventLink && (
+            <span className="block">
+              {eventHref ? (
+                <a href={eventHref} target="_blank" rel="noopener noreferrer" className={link}>
+                  {person.eventLink} <span className="sr-only">(opens in a new tab)</span>
+                </a>
+              ) : (
+                person.eventLink
+              )}
+            </span>
+          )}
+        </>
+      ),
+    ],
     [
       "Deadline",
       person.track === "funding" &&
@@ -177,6 +198,9 @@ const FIELDS = [
   "source",
   "eventType",
   "eventMonth",
+  "eventOn",
+  "eventName",
+  "eventLink",
   "expectedTickets",
   "ticketPriceCents",
   "valueCents",
@@ -197,6 +221,9 @@ const LABELS: Record<Field, string> = {
   source: "How we found them",
   eventType: "Type of event",
   eventMonth: "Event month",
+  eventOn: "Next event date",
+  eventName: "Event name",
+  eventLink: "Event link",
   expectedTickets: "Expected tickets",
   ticketPriceCents: "Usual ticket price",
   valueCents: "Value",
@@ -204,11 +231,14 @@ const LABELS: Record<Field, string> = {
   notes: "Notes",
   doNotContact: "They asked us not to contact them",
 };
-const MAX: Partial<Record<Field, number>> = { org: 200, name: 200, email: 320, emailSource: 500, phone: 50, link: 500, notes: 5000 };
+const MAX: Partial<Record<Field, number>> = { org: 200, name: 200, email: 320, emailSource: 500, phone: 50, link: 500, notes: 5000, eventName: 200, eventLink: 500 };
 /** Only some tracks have these. The rest are for everyone. */
 const ONLY_FOR: Partial<Record<Field, readonly SalesTrack[]>> = {
   eventType: ["host", "venue", "sponsor"],
   eventMonth: ["host", "venue", "sponsor"],
+  eventOn: ["host", "venue", "sponsor"],
+  eventName: ["host", "venue", "sponsor"],
+  eventLink: ["host", "venue", "sponsor"],
   expectedTickets: ["host"],
   ticketPriceCents: ["host"],
   valueCents: ["venue", "sponsor", "funding"],
@@ -250,6 +280,7 @@ function parseField(field: Field, typed: string): { value: Partial<SalesPersonIn
     }
     case "ownerId":
     case "deadline":
+    case "eventOn":
       return { value: { [field]: text || null } };
     case "doNotContact":
       return { value: { doNotContact: text === "yes" } };
@@ -417,6 +448,14 @@ function DetailsForm({ person, today, admins, names, startAt, save, onUnsaved, o
     source: () => select("source", [...SALES_SOURCES].map((value) => ({ value, label: SOURCE_LABELS[value] }))),
     eventType: () => select("eventType", [{ value: "", label: "Not set" }, ...EVENT_CATEGORIES]),
     eventMonth: () => select("eventMonth", [{ value: "", label: "Not set" }, ...monthOptions(today, now("eventMonth")).map((value) => ({ value, label: monthText(value) }))]),
+    eventOn: () =>
+      field(
+        "eventOn",
+        <input {...props("eventOn")} type="date" max={addDays(today, 3650)} onChange={(event) => set("eventOn", event.target.value)} />,
+        <p className={`${T.bodyS} text-muted`}>{`Within ${EVENT_SOON_DAYS / 7} weeks of it, they come first in Today.`}</p>,
+      ),
+    eventName: () => input("eventName"),
+    eventLink: () => input("eventLink"),
     expectedTickets: () => input("expectedTickets", { inputMode: "numeric" }),
     ticketPriceCents: () => (
       <div key="ticketPriceCents" className="flex flex-col gap-2">

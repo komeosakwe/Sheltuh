@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import DotsMark from "@/components/brand/DotsMark";
 import { AlertIcon } from "@/components/dashboard/ui/icons";
 import FilterDropdown from "@/components/ui/FilterDropdown";
-import { needsYou, type SalesAdmin, type SalesTodo, type SalesWhose } from "@/lib/sales";
+import { EVENT_TIMING_LABELS, eventCycle, needsYou, type SalesAdmin, type SalesCard, type SalesTodo, type SalesWhose } from "@/lib/sales";
 import { T } from "../admin-ui";
 import { datedText, dayText, dueText, isLate, reminderText, stepLabel } from "./sales-text";
 
@@ -21,6 +21,21 @@ export function NeedsYou({ children, className = "" }: { children: ReactNode; cl
         <NeedsYouDots />
       </span>
       <span className="min-w-0 break-words">{children}</span>
+    </span>
+  );
+}
+
+/**
+ * Where someone is around their own event, in words on the admin tag's cream
+ * (adminTagClass, a row's height): "Event soon". Only when it's close or just
+ * been, unless `always`; never for someone who asked us to stop.
+ */
+export function EventTag({ person, today, always = false }: { person: SalesCard; today: string; always?: boolean }) {
+  const { timing } = eventCycle(person, today);
+  if (person.doNotContact || (!always && (timing === "later" || timing === "none"))) return null;
+  return (
+    <span data-sales-event={timing} className={`inline-flex shrink-0 items-center rounded-full bg-hover px-2 py-1 whitespace-nowrap ${T.tag} text-foreground`}>
+      {EVENT_TIMING_LABELS[timing]}
     </span>
   );
 }
