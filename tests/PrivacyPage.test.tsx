@@ -281,3 +281,14 @@ describe("/privacy — changing your name or leaving Who's Going", () => {
     expect(within(text).getByRole("link", { name: "account page" })).toHaveAttribute("href", "/account");
   });
 });
+
+describe("/privacy — map providers", () => {
+  it("names the map tile providers in Your location", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Your location" }).closest("section");
+    if (!section) throw new Error("Your location section not rendered");
+    expect(section).toHaveTextContent(
+      "Maps on Sheltüh use map tiles from Mapbox, or Esri when Mapbox isn’t available. To draw a map, your browser asks them for the area on screen, which shares your IP address and that area with them, as any web request does. We don’t send them your name or account details.",
+    );
+  });
+});
