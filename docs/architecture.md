@@ -10036,6 +10036,40 @@ node:crypto, never forge).
 - **Text buttons** until the official badges are added
   (`docs/wallet-setup.md`, "Official badges").
 
+## First load (home and event page)
+
+Most visitors arrive on a phone from an Instagram link, so the first HTML of
+`/` and `/events/[slug]` carries the first screen, and little competes with it.
+
+- **Home.** In live mode `app/page.tsx` reads the feed and the trending list
+  on the server (`lib/server/home-page.ts`: the same public handlers the API
+  routes call, in process, so the same redaction and nothing private) and
+  hands them to `HomeEventsProvider` as its first state. The page is static
+  with `revalidate = 60`, and `revalidateEventPages()` refreshes it with the
+  event pages. The browser still fetches once on mount (the visitor's follows,
+  anything newer); a failed fetch keeps the server's copy. A failed server
+  read renders the loading state and the browser's fetch, as before. Demo
+  mode is unchanged (sample data, no read). The page hydrates against the
+  server's clock (`renderedAt`) so "today" matches the HTML. Tests:
+  `tests/server/home-page-render.test.ts`, `tests/HomeWeekendLive.test.tsx`.
+- **Event page.** There is no `app/events/[slug]/loading.tsx`: with one,
+  React sent the page's content out of line and the first paint was the
+  loading screen. `EventPageLoading` is still what `LiveEventDetails` shows
+  when it has no server copy. The photo's whole-or-cropped choice
+  (`EventArt` `fit="auto"`) is made by a small inline script as the photo
+  loads (`data-art-early`, `app/globals.css`), with the same rule the
+  component applies after hydration, so the largest paint doesn't wait for
+  the script bundle.
+- **Photos.** A missing sized copy is made on its first request (see "Event
+  photo sizes"). `sizes` caps what a phone downloads (`phoneCap` in
+  `lib/responsive-image.ts`): the 1280 copy for the home banner, the 640
+  copy for the event page's photo and for cards.
+- **Analytics and error tracking** start once the page has settled
+  (`lib/page-settled.ts`: load plus an idle moment, the first tap, key or
+  scroll, or 10 s). Errors thrown before that are kept (`lib/early-errors.ts`,
+  the first 10) and reported when Sentry or PostHog starts. A visitor who
+  leaves before the page settles isn't counted by PostHog.
+
 ## Usage analytics (PostHog)
 
 Owner decision: measure website usage and retention (active users, retention
