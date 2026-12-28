@@ -262,6 +262,8 @@ Brand lines use "ür" and "ü" for "your" and "you". To keep screen readers sayi
 
 ## 4. Logo usage
 
+> **Superseded (28 Dec 2026):** the secondary mark is the **uppercase Ü**, the wordmark's own (owner request). Its file is `public/brand/sheltuh-u-upper.svg`, ratio 0.688:1: the Ü's subpaths cut from `sheltuh-wordmark.svg` with their coordinates untouched, never redrawn. It replaces the lowercase ü of `sheltuh-u.svg` in `UMark` / `U_MARK`, the favicon, the app and wallet icons, the Who's Going squares, the ticket QR's centre and the native app. `sheltuh-u.svg` stays in the repo only for the frozen `public/wallet/google-logo.png` (`docs/wallet-setup.md`). Icon sizes are in `docs/pwa.md`, "Regenerating the icons". The "Secondary ü" row and the favicon sizes below are kept as the record.
+
 > **Superseded (23 Oct 2026):** the theme colour is now `#ffffff` (with `DARK_THEME_COLOR` `#000000` in Dark), per [`theme-white-dark.md`](theme-white-dark.md) §5.1. White replaced cream as the foundation, `--cream` became `--paper`, and there's a Light / Dark switch. The text below is kept as the record.
 
 | Asset | Where | Size on screen | Colour treatments |

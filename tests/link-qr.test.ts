@@ -11,7 +11,7 @@ import {
 import { qrcodegen } from "@/lib/qr/qrcodegen";
 
 /*
- * The event poster code (lib/link-qr.ts): plain (no centre ü), level Q or
+ * The event poster code (lib/link-qr.ts): plain (no centre Ü), level Q or
  * higher, at most version 10, only for http(s) URLs. tests/link-qr-decode.test.ts
  * proves every rendering scans.
  */

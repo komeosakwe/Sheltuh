@@ -16,10 +16,10 @@ const PLATE_STYLE: CSSProperties = {
 
 /**
  * The scannable QR for a ticket code (docs/design/check-in.md §5.B1, with the
- * centre ü of docs/design/ticket-email.md §6): pure black modules on a pure
+ * centre Ü of docs/design/ticket-email.md §6): pure black modules on a pure
  * white plate with its 4-module quiet zone, the centre 7 × 7 modules cleared
  * (`ticketQrSymbol`, lib/ticket-qr.ts, the same symbol the ticket email's PNG
- * draws) and the brand's ü drawn in black in its middle 5 × 5, as a nested
+ * draws) and the brand's Ü drawn in black in its middle 5 × 5, as a nested
  * SVG in the same image. The colours are SVG presentation attributes, never
  * `currentColor` or theme tokens, so no theme or colour scope can tint them.
  *
@@ -30,7 +30,7 @@ const PLATE_STYLE: CSSProperties = {
  * - `page` (the ticket on the My ticket page): 165px (5px modules) on phones,
  *   where the compact ticket's QR area is 168 wide, and 198px (6px) from 768px.
  *
- * `mark={false}` (the 1201 ticket, whose QR has no centre ü): the plain
+ * `mark={false}` (the 1201 ticket, whose QR has no centre Ü): the plain
  * symbol, nothing cleared and no mark, and no quiet zone of its own (Latte's
  * frame draws the modules to the plate's edge; the ticket's cream paper round
  * it is the quiet zone). Its sizes are `PLAIN_SIZES`: whole pixels per module

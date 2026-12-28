@@ -359,16 +359,17 @@ script and run it.
 
 | File | What it is |
 | --- | --- |
-| `apple-icon.png`, `@2x`, `@3x` | 29 / 58 / 87 px: the ü in black on Signal Orange (the app icon's look), for notifications and the lock screen. Not in the designer's frames; unchanged |
+| `apple-icon.png`, `@2x`, `@3x` | 29 / 58 / 87 px: the Ü mark (`sheltuh-u-upper.svg`) in black on Signal Orange (the app icon's look), 68% of the height, for notifications and the lock screen. Not in the designer's frames. Until 28 Dec 2026 it was the lowercase ü |
 | `apple-logo.png`, `@2x`, `@3x` | The wordmark in Signal Orange on transparent, 88 pt wide (20 pt tall), the frame's size. Apple allows up to 160 × 50 pt |
 | `apple-strip.png`, `@2x`, `@3x` | 375 × 98 pt: the wordmark's Ü in Signal Orange on black. The stand-in for an event without a usable photo (above) |
 | `google-logo-v2.png` | 660 × 660: the wordmark's Ü in Signal Orange on black, inside Google's circle crop (the frame's round logo) |
 | `google-hero-v2.png` | 1032 × 336: the wordmark in Signal Orange on black, the same stand-in (the class's banner, shown when the ticket's object has no photo) |
-| `google-logo.png`, `google-hero.png` | The look before 21 Nov 2026 (black on Signal Orange). **Keep them**: Google classes made before then still fetch these two URLs. No new pass uses them |
+| `google-logo.png`, `google-hero.png` | The look before 21 Nov 2026 (black on Signal Orange, with the lowercase ü of `sheltuh-u.svg`, which is kept for this file alone). **Keep them**: Google classes made before then still fetch these two URLs. No new pass uses them |
 
-The Ü is the wordmark's own (the script takes that letter's outlines from
-`sheltuh-wordmark.svg`), as the frame's logo has it, not the secondary ü of
-`sheltuh-u.svg`, which stays on the icon.
+The Ü is the wordmark's own everywhere: the strip and the Google logo take
+that letter's outlines from `sheltuh-wordmark.svg` in the script, and the icon
+uses `sheltuh-u-upper.svg`, the same outlines cut out as a file (the Ü mark
+of the site's and the app's icons).
 
 **New Google artwork gets a new file name** (`GOOGLE_LOGO_PATH` /
 `GOOGLE_HERO_PATH` in `lib/server/wallet/google.ts`), never a new image
