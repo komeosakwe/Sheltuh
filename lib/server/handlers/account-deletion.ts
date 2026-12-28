@@ -103,7 +103,7 @@ async function goneForSure(req: Request, deps: Pick<Deps, "checkAccessToken">): 
  * `account_deletion_unavailable` while switched off or before the migration (as every route here).
  *
  * One statement. `mode`: `admin` for an admin (the token's app_metadata, the
- * rule private.delete_account applies), else `host` when support has to
+ * rule private.delete_account applies; with or without two-step sign-in), else `host` when support has to
  * delete it (private.account_needs_support, the deletion's own rule: a
  * Stripe account, any event, drafts included, or a row that must be kept),
  * else `support` when our support team closes it for another reason
@@ -137,7 +137,9 @@ export const getAccountDeletion: Handler = async (req, _params, { db, verifyAcce
        left join public.organisers o on o.owner_user_id = $1`,
     [caller.userId, email],
   );
-  const mode = caller.isAdmin ? "admin" : row.is_host ? "host" : row.by_support ? "support" : "delete";
+  // `mfaRequired`: an admin on a session that hasn't passed two-step sign-in (ADMIN_REQUIRE_MFA) is still an admin to
+  // private.delete_account, which reads the role itself, so the page says so too.
+  const mode = caller.isAdmin || caller.mfaRequired ? "admin" : row.is_host ? "host" : row.by_support ? "support" : "delete";
   const state: AccountDeletionState = {
     mode,
     recentSignIn: isRecentSignIn(caller),

@@ -571,7 +571,10 @@ describe("closed by support", () => {
     "private.profile_moderation_log.admin_id",
     "private.sales_log.created_by",
     "private.sales_mailboxes.connected_by",
+    "private.sales_marks.marked_by",
+    "private.sales_moves.moved_by",
     "private.sales_people.created_by",
+    "private.sales_people.owner_id",
     "private.ticket_transfers.cancel_admin_id",
     "private.user_reports.resolved_by",
     "public.event_moderation_log.actor_id",
@@ -879,6 +882,14 @@ describe("GET /api/me/account-deletion", () => {
 
   it("an admin: admin mode", async () => {
     expect((await preview(world.admin.token)).body.mode).toBe("admin");
+  });
+
+  it("an admin whose session hasn't passed two-step sign-in (ADMIN_REQUIRE_MFA): admin mode all the same, and no deletion", async () => {
+    const { userId } = world.admin;
+    const token = api.tokenFor({ userId, email: "admin@example.com", emailVerified: true, isAdmin: false, mfaRequired: true, authenticatedAt: Math.floor(Date.now() / 1000) });
+    expect((await preview(token)).body.mode).toBe("admin");
+    const res = await del(token);
+    expect([res.status, res.body.code]).toEqual([409, "admin_account"]);
   });
 });
 

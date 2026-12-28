@@ -297,9 +297,12 @@ begin
     or exists (select 1 from private.ticket_transfers t where t.cancel_admin_id = p_user_id)
     or exists (select 1 from private.holder_messages m where m.cancelled_by = p_user_id)
     or exists (select 1 from private.host_plan_comps c where p_user_id in (c.granted_by, c.ended_by))
-    or exists (select 1 from private.sales_people p where p.created_by = p_user_id)
+    or exists (select 1 from private.sales_people p where p_user_id in (p.created_by, p.owner_id))
     or exists (select 1 from private.sales_log l where l.created_by = p_user_id)
-    or exists (select 1 from private.sales_mailboxes m where m.connected_by = p_user_id);
+    or exists (select 1 from private.sales_mailboxes m where m.connected_by = p_user_id)
+    -- 20261229000500_sales_pipeline.sql: who moved a lead on, and who marked one "do not contact".
+    or exists (select 1 from private.sales_moves v where v.moved_by = p_user_id)
+    or exists (select 1 from private.sales_marks k where k.marked_by = p_user_id);
 end;
 $$;
 
