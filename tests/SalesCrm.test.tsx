@@ -167,7 +167,7 @@ describe("working through Today", () => {
   });
 
   it("moves a host in one press when their account is ahead", async () => {
-    answer([someone("Night Market", { stage: "talking", activity: tried("2027-01-19"), account: { name: "Night Market", approved: true, liveEvents: 1, ticketsSold: 0, nextEventOn: null } })]);
+    answer([someone("Night Market", { stage: "talking", activity: tried("2027-01-19"), account: { name: "Night Market", approved: true, liveEvents: 1, ticketsSold: 0, nextEventOn: null, lastEventOn: null } })]);
     await showSales();
     expect(screen.getByText("Their event is live")).toBeInTheDocument();
     await press("Move to Listed: Night Market");
@@ -340,7 +340,7 @@ describe("working through Today", () => {
         "the reminder wasn’t saved.",
         { typed: true },
       ],
-      ["an account", () => press("Unlink"), "their account wasn’t unlinked.", { who: { ...REPLY, organiserId: "org-1", account: { name: "Art Club Events", approved: true, liveEvents: 0, ticketsSold: 0, nextEventOn: null } } }],
+      ["an account", () => press("Unlink"), "their account wasn’t unlinked.", { who: { ...REPLY, organiserId: "org-1", account: { name: "Art Club Events", approved: true, liveEvents: 0, ticketsSold: 0, nextEventOn: null, lastEventOn: null } } }],
       ["a reminder that's done", () => press("Done with the reminder"), "the reminder is still there.", { who: DUE }],
       [
         "details",

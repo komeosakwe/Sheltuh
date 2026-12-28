@@ -399,6 +399,27 @@ describe("history", () => {
 describe("details", () => {
   const save = () => press("Save");
 
+  it("says where they are around their event, and takes the day, name and link of the next one", async () => {
+    await record(ART);
+    const event = () => screen.getByRole("dialog").querySelector("[data-sales-event]")?.parentElement;
+    expect(event()).toHaveTextContent("Their event: No date knownAdd their next event’s date in Details.");
+    await press("Edit details");
+    await settle();
+    type("Next event date", "2027-02-01");
+    type("Event name", "Summer show");
+    type("Event link", "artclub.test/summer");
+    await save();
+    expect(api.updateSalesPerson).toHaveBeenCalledWith(
+      "Art Club",
+      { eventOn: "2027-02-01", eventName: "Summer show", eventLink: "artclub.test/summer" },
+      expect.any(Function),
+      { eventOn: null, eventName: "", eventLink: "" },
+    );
+    expect(event()).toHaveTextContent("Their event: Event soonSummer show, Mon 1 Feb, in 12 days");
+    expect(screen.getByText("Next event").nextElementSibling).toHaveTextContent("Summer show, Mon 1 Feb");
+    expect(screen.getByRole("link", { name: /artclub\.test\/summer/ })).toHaveAttribute("href", "https://artclub.test/summer");
+  });
+
   it("sends only what was changed, with what it said before", async () => {
     await record(ART);
     await press("Edit details");
@@ -590,7 +611,7 @@ describe("details", () => {
 });
 
 describe("their Sheltüh account", () => {
-  const ACCOUNT: SalesAccount = { name: "Art Club Events", approved: true, liveEvents: 2, ticketsSold: 64, nextEventOn: "2027-03-13" };
+  const ACCOUNT: SalesAccount = { name: "Art Club Events", approved: true, liveEvents: 2, ticketsSold: 64, nextEventOn: "2027-03-13", lastEventOn: null };
   const account = () => within(screen.getByRole("region", { name: "Sheltüh account" }));
 
   it("is searched for by who they are, among approved organisers, and linked in one press", async () => {

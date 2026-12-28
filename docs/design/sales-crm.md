@@ -160,8 +160,14 @@ Gmail last checked 9:10 am · Gmail settings
 One queue across all four tracks. Order:
 
 1. They replied and we haven't answered, oldest first.
-2. Everything else that's due (follow-ups, check-ins, reminders, "ask again", suggested moves), longest overdue first.
-3. New people to contact. Tracks still under today's target come first.
+2. Everything else that's due (follow-ups, check-ins, reminders, "ask again", suggested moves): anyone with an event of their own in the next 3 weeks first, the soonest at the top, then anyone who had one in the last 2 weeks, then the longest overdue.
+3. New people to contact, in the same event order. Then tracks still under today's target come first.
+
+One line under "To do" says so, when there's more than one person (`T.bodyS text-muted`): "Replies first, then anyone with an event in the next 3 weeks or just after one, then the longest overdue."
+
+**There for their event alone:** someone with nothing else due, whose event is in the next 3 weeks or was in the last 2, is in "To do" until we've been in touch since it came that close (or since it was). The step is **Pitch now** ("Their event is coming up") or **Follow up** ("They’ve just had an event"), due today and never late. Not while a reminder is set; never for won, closed or do not contact. It counts towards no target.
+
+**Event tag** (`EventTag`, §7.1): on the Next card with the event in words beside it ("Fair day, Mon 1 Feb, in 12 days"), and under the step on a row.
 
 `h2` "To do" with a count of groups 1 and 2 only, left out when it's 0. New people have their own count further down, so pasting a long list doesn't make the day look impossible.
 
@@ -461,6 +467,8 @@ From 1024px: two columns, the left flexible (456px) and the right 320px, 40px ap
 - **Stage and Move** on one line: stage in `T.h4`, 16px, then an outline `btn-sm` **Move**, which opens the same `SalesMoveSheet`. For closed people, the reason is under it with **Change** (§5.6): "Not now. Ask again Tue 6 Apr."
 - Render `SalesMoveSheet` beside the drawer in the React tree, not inside it: key presses in a dialog nested in React reach the outer dialog's Tab handling too.
 
+**Their event:** under the stage, one line: the event tag, then the event in words. The tag is the admin tag's cream pill (`bg-hover`, `T.tag`, 8 by 4 in): **Event this week** (0 to 6 days off, or on now), **Event soon** (7 to 21), **Just had an event** (up to 14 days after), **Event later**, **No date known** (then "Add their next event’s date in Details."). It isn't a second "needs you" mark: no colour, and the words say it. On cards and rows only the first three show. Never for someone marked do not contact, and not for funding with no date. The List has an **Event** filter with all five.
+
 ### 7.2 Next
 
 - `border-foreground`, radius 16, 16px inside. The same words as Today. Orange button, then **Set a reminder** (underlined).
@@ -489,7 +497,7 @@ A `dl`, labels 80px wide in `T.bodyS text-muted`, values `T.bodyS`, 12px apart. 
 | --- | --- |
 | Business, Person’s name, Email, Where we found their email, Phone, Website or Instagram | Everyone |
 | Track, Owner, Source, Notes | Everyone |
-| Type of event, Event month | Hosts, venues, sponsors |
+| Type of event, Event month, Next event date, Event name, Event link | Hosts, venues, sponsors |
 | Expected tickets, Usual ticket price | Hosts |
 | Value | Venues, sponsors, funding |
 | Deadline | Funding |
@@ -616,6 +624,7 @@ Existing tests check today's wording and the three columns (`SalesTracker.test.t
 
 ## 12. What the design needs from the data
 
+0. The day of their next event, its name and link, typed by an admin; and for linked people the days of their next and last published events.
 1. Track `venue`; each track's own stages; Closed with a reason, a date and a short note.
 2. **Stage moves recorded with a date and who made them.** History and Numbers depend on it.
 3. **Usual ticket price for hosts.** The value can't be worked out from expected tickets alone.
