@@ -149,6 +149,12 @@ function Body({
           ) : (
             <DoorEventList groups={groups} reviews={reviews} onOpen={(event) => onOpen(event.eventId)} />
           )}
+          {state.sheltuhRunNeedWebsite ? (
+            <AppText tone="muted">
+              Sheltüh-run events aren’t shown here: they need your two-step sign-in code. Use the website to enter your code and check in at
+              those doors.
+            </AppText>
+          ) : null}
           {state.more ? (
             <>
               <AppText tone="muted">You have more events than one load reads.</AppText>

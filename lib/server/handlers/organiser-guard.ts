@@ -1,4 +1,4 @@
-import { requireCaller, type Caller } from "../auth";
+import { mfaRequiredError, requireCaller, type Caller } from "../auth";
 import type { Db } from "../db";
 import type { Deps } from "../deps";
 import { HttpError } from "../http";
@@ -16,10 +16,14 @@ export async function findOrganiserById(db: Db, organiserId: string): Promise<Or
   return row ? toOrganiser(row) : undefined;
 }
 
-/** The caller's own organiser record, which must be approved. */
+/**
+ * The caller's own organiser record, which must be approved. An admin whose session still has to pass
+ * two-step sign-in (Caller.mfaRequired) is told that instead: a code would let them through as an admin.
+ */
 export async function requireApprovedOrganiser(db: Db, caller: Caller): Promise<OrganiserRecord> {
   const record = await findOrganiserByOwner(db, caller.userId);
   if (!record || record.status !== "approved") {
+    if (caller.mfaRequired) throw mfaRequiredError();
     throw new HttpError(403, "Your organiser application must be approved before you can submit events.");
   }
   return record;

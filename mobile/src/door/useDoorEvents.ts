@@ -15,6 +15,8 @@ export type DoorEventsState =
       loadingMore: boolean;
       /** Loading more failed: said under the list, which stays. */
       moreError: string | null;
+      /** Sheltüh-run events aren't in the list: they need a two-step sign-in code, which only the website takes. */
+      sheltuhRunNeedWebsite?: boolean;
     }
   | { status: "not-organiser" }
   /** The API answered 401: the session needs checking (never treated as a sign-out here). */
@@ -70,7 +72,15 @@ export function useDoorEvents(api: ApiClient | null, isAdmin: boolean, now: numb
       (load) => {
         if (controller.signal.aborted) return;
         freshUntil.current = load.freshUntil;
-        setState({ status: "ready", events: load.events, refreshing: false, more: load.more, loadingMore: false, moreError: null });
+        setState({
+          status: "ready",
+          events: load.events,
+          refreshing: false,
+          more: load.more,
+          loadingMore: false,
+          moreError: null,
+          sheltuhRunNeedWebsite: load.sheltuhRunNeedWebsite,
+        });
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;
