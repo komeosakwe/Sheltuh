@@ -1,5 +1,6 @@
 import type { PostHog } from "posthog-js";
 import { INGEST_PATH, resolveAnalyticsConfig, type AnalyticsConfig } from "@/lib/analytics-config";
+import { earlyErrors } from "@/lib/early-errors";
 import { inAppBrowserName } from "@/lib/in-app-browser";
 import {
   browserOptsOut,
@@ -108,13 +109,25 @@ const EXCEPTION_CAPTURE = {
  * Starts PostHog, once, in the browser. Called from instrumentation-client.ts
  * before the app hydrates. Does nothing when analytics is off or the browser
  * says Do Not Track / Global Privacy Control (then nothing is downloaded or
- * sent).
+ * sent). `start`: when to download and start it (instrumentation-client.ts
+ * passes "once the page has settled", lib/page-settled.ts; by default at
+ * once). Everything tracked before then waits for it (withClient), so no
+ * page view or event is dropped; it's sent a little later.
  */
-export function initAnalytics(): void {
+export function initAnalytics(start: Promise<void> = Promise.resolve()): void {
   if (client || typeof window === "undefined") return;
   const config = analyticsConfig();
   if (!config) return;
   if (browserOptedOut()) return;
+  client = start.then(() => startPostHog(config));
+  // Analytics must never break the site: a blocked or failed load just leaves it off.
+  client.catch(() => {
+    client = null;
+  });
+}
+
+/** Downloads and starts PostHog (initAnalytics, once its `start` has come). */
+function startPostHog(config: AnalyticsConfig): Promise<PostHog> {
   // Error reports need PostHog's error-catching extension. It is bundled (it registers itself on window
   // as it loads) because PostHog may not fetch scripts at run time (below). It loads beside the SDK and
   // never holds it up: once it's in, error capture is (re)started. If it never loads, error reports
@@ -123,7 +136,7 @@ export function initAnalytics(): void {
     () => true,
     () => false,
   );
-  client = import("posthog-js").then(({ default: posthog }) => {
+  return import("posthog-js").then(({ default: posthog }) => {
     posthog.init(config.key, {
       // The first-party proxy (next.config.ts rewrites /ingest to PostHog), so ad blockers don't skew the numbers.
       api_host: INGEST_PATH,
@@ -170,11 +183,10 @@ export function initAnalytics(): void {
     void errorExtension.then((loaded) => {
       if (loaded) posthog.startExceptionAutocapture(EXCEPTION_CAPTURE);
     });
+    // Errors from before PostHog was up (it starts once the page has settled): reported now, cleaned by before_send
+    // as any other. None unless they were being kept (lib/early-errors.ts).
+    for (const error of earlyErrors()) posthog.captureException(error);
     return posthog;
-  });
-  // Analytics must never break the site: a blocked or failed load just leaves it off.
-  client.catch(() => {
-    client = null;
   });
 }
 

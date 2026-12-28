@@ -11,6 +11,7 @@ const posthog = {
   get_distinct_id: vi.fn(() => "anon-id"),
   _isIdentified: vi.fn(() => true),
   startExceptionAutocapture: vi.fn(),
+  captureException: vi.fn(),
 };
 vi.mock("posthog-js", () => ({ default: posthog }));
 // The error-catching extension registers itself on window as it loads; tests/analyticsRealPostHog.test.ts loads the real one.
@@ -107,6 +108,32 @@ describe("analytics is off", () => {
 });
 
 describe("analytics is on", () => {
+  it("waits for its start (the page settling) before PostHog is downloaded, then sends what was tracked meanwhile", async () => {
+    const a = await load();
+    // The error handler is called directly: an error event dispatched on the window would be reported as the test's own.
+    let onError: (event: { error: unknown }) => void = () => {};
+    const listen = vi.spyOn(window, "addEventListener").mockImplementation((name: string, handler: unknown) => {
+      if (name === "error") onError = handler as typeof onError;
+    });
+    (await import("@/lib/early-errors")).watchEarlyErrors();
+    listen.mockRestore();
+    let start!: () => void;
+    a.initAnalytics(new Promise<void>((resolve) => (start = resolve)));
+    a.trackPageview("/");
+    a.track("map_near_me_used", {});
+    const failure = new Error("hydration failed");
+    onError({ error: failure });
+    await settle();
+    expect(posthog.init).not.toHaveBeenCalled();
+    expect(posthog.capture).not.toHaveBeenCalled();
+    start();
+    await settle();
+    expect(posthog.init).toHaveBeenCalledTimes(1);
+    expect(posthog.capture.mock.calls.map(([name]) => name)).toEqual(["$pageview", "map_near_me_used"]);
+    // The error from before it was up is handed over, once.
+    expect(posthog.captureException.mock.calls).toEqual([[failure]]);
+  });
+
   it("starts PostHog once, through the first-party proxy, with nothing automatic and no recording", async () => {
     const a = await load();
     a.initAnalytics();
