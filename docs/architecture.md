@@ -78,6 +78,22 @@ iframe served by Stripe), with the publishable key
 - **Admin is `app_metadata.role = "admin"` on the Supabase user.** Only a
   secret key can set it (`scripts/promote-admin.ts`). The API re-reads it
   from Supabase Auth on every request.
+- **Two-step sign-in for admins (optional, `ADMIN_REQUIRE_MFA=1`).** With
+  the switch on, an account with the admin role is treated as an admin only
+  on a session that has also entered a code from its authenticator app
+  (Supabase Auth MFA, TOTP; the session's access token then says
+  `aal: "aal2"`). The level is read from the token's payload only after
+  Supabase Auth has accepted that same token (`getUser`, which checks its
+  signature, expiry and session), in `tokenChecks` (`lib/server/auth.ts`).
+  On any other session the caller is an ordinary member (`isAdmin` false,
+  everywhere it's read), and `requireAdmin` answers 403 with
+  `code: "mfa_required"`. The admin pages then ask for the code, or walk an
+  admin with no app through setting one up (`components/admin/TwoStepGate.tsx`),
+  and carry on; `/admin/two-step` turns it on and off for the signed-in
+  admin. All MFA calls go from the browser to Supabase Auth
+  (`lib/auth/two-step.ts`); the API stores nothing. Off by default, so
+  admins can set up before it's required. Owner steps:
+  `docs/supabase-setup.md`, "Two-step sign-in for admins".
 
 ## Tables (`supabase/migrations/`)
 

@@ -1,4 +1,5 @@
 import { isAuthApiError, isAuthSessionMissingError, type SupabaseClient, type User } from "@supabase/supabase-js";
+import { MFA_REQUIRED_CODE } from "../two-step";
 import { HttpError } from "./http";
 
 /** The verified identity behind a request's bearer token. */
@@ -7,8 +8,17 @@ export interface Caller {
   email?: string;
   /** Whether Supabase Auth has confirmed `email` (the user's email_confirmed_at is set). */
   emailVerified: boolean;
-  /** From the user's app_metadata (only settable server-side — see scripts/promote-admin.ts). */
+  /**
+   * From the user's app_metadata (only settable server-side — see scripts/promote-admin.ts). With
+   * ADMIN_REQUIRE_MFA on, true only for a session that has also passed two-step sign-in (`mfaRequired`).
+   */
   isAdmin: boolean;
+  /**
+   * Set only for an account with the admin role whose session hasn't passed two-step sign-in while
+   * ADMIN_REQUIRE_MFA is on: it isn't treated as an admin anywhere (`isAdmin` is false), and admin
+   * routes answer `mfa_required` so the site can ask for a code.
+   */
+  mfaRequired?: true;
 }
 
 /** A caller whose email address Supabase Auth has confirmed. */
@@ -20,6 +30,35 @@ export type VerifyAccessToken = (token: string) => Promise<Caller | null>;
 export class AuthUnavailableError extends Error {
   constructor() {
     super("Supabase Auth couldn't check a token.");
+  }
+}
+
+/** Whether admins must have passed two-step sign-in: ADMIN_REQUIRE_MFA=1 (docs/supabase-setup.md, "Two-step sign-in for admins"). Off by default. */
+export function adminMfaRequired(env: Record<string, string | undefined> = process.env): boolean {
+  return env.ADMIN_REQUIRE_MFA?.trim() === "1";
+}
+
+/** 403 `mfa_required`: an admin whose session hasn't entered a two-step sign-in code yet. */
+export function mfaRequiredError(): HttpError {
+  return new HttpError(403, "Enter your two-step sign-in code to continue.", undefined, { code: MFA_REQUIRED_CODE });
+}
+
+/**
+ * The `aal` claim ("aal1": signed in; "aal2": two-step sign-in passed too) of an access token. It only
+ * reads the token's payload and checks nothing, so it's only ever called for a token Supabase Auth has
+ * just accepted (tokenChecks): Auth verifies the signature, the expiry and that the session still
+ * exists before it answers with the user, so by then the payload is the one Auth signed. Anything
+ * unreadable is undefined, which is never "aal2".
+ */
+function assuranceLevelOf(acceptedToken: string): string | undefined {
+  const parts = acceptedToken.split(".");
+  if (parts.length !== 3) return undefined;
+  try {
+    const payload: unknown = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    const aal = payload && typeof payload === "object" ? (payload as { aal?: unknown }).aal : undefined;
+    return typeof aal === "string" ? aal : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -36,24 +75,34 @@ type AuthUserLookup = Pick<SupabaseClient["auth"], "getUser">;
  *   taking a member for a guest would do something else (a free checkout).
  *   Only Auth's own refusal of the token (a 4xx answer, but not a timeout or
  *   a rate limit) counts as an invalid one.
+ *
+ * `requireMfa` (ADMIN_REQUIRE_MFA, read on each request): while it's on, an
+ * account with the admin role is an admin only on a session whose token says
+ * `aal2`; on any other it's an ordinary member marked `mfaRequired`.
  */
-export function tokenChecks(auth: AuthUserLookup): { verifyAccessToken: VerifyAccessToken; checkAccessToken: VerifyAccessToken } {
-  const caller = (user: User): Caller => ({
-    userId: user.id,
-    email: user.email,
-    emailVerified: Boolean(user.email_confirmed_at),
-    isAdmin: user.app_metadata?.role === "admin",
-  });
+export function tokenChecks(
+  auth: AuthUserLookup,
+  requireMfa: () => boolean = adminMfaRequired,
+): { verifyAccessToken: VerifyAccessToken; checkAccessToken: VerifyAccessToken } {
+  /** `token`: the one Auth has just accepted for `user`. */
+  const caller = (user: User, token: string): Caller => {
+    const base = { userId: user.id, email: user.email, emailVerified: Boolean(user.email_confirmed_at) };
+    const hasAdminRole = user.app_metadata?.role === "admin";
+    if (hasAdminRole && requireMfa() && assuranceLevelOf(token) !== "aal2") {
+      return { ...base, isAdmin: false, mfaRequired: true };
+    }
+    return { ...base, isAdmin: hasAdminRole };
+  };
   return {
     async verifyAccessToken(token) {
       const { data, error } = await auth.getUser(token);
-      return error || !data.user ? null : caller(data.user);
+      return error || !data.user ? null : caller(data.user, token);
     },
     async checkAccessToken(token) {
       const { data, error } = await auth.getUser(token).catch(() => {
         throw new AuthUnavailableError();
       });
-      if (!error && data.user) return caller(data.user);
+      if (!error && data.user) return caller(data.user, token);
       const refused =
         isAuthSessionMissingError(error) ||
         (isAuthApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429);
@@ -88,8 +137,13 @@ export async function requireVerifiedCaller(req: Request, verify: VerifyAccessTo
   return { ...caller, email: caller.email, emailVerified: true };
 }
 
+/**
+ * An admin. With ADMIN_REQUIRE_MFA on, one whose session has passed two-step sign-in: an admin's
+ * session that hasn't gets 403 with `code: "mfa_required"` (tokenChecks), anyone else the plain 403.
+ */
 export async function requireAdmin(req: Request, verify: VerifyAccessToken): Promise<Caller> {
   const caller = await requireCaller(req, verify);
+  if (caller.mfaRequired) throw mfaRequiredError();
   if (!caller.isAdmin) throw new HttpError(403, "Admin access required.");
   return caller;
 }

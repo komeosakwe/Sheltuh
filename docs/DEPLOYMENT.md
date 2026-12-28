@@ -1404,6 +1404,11 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        Stripe test mode on a Preview deployment, and the platform's Stripe
        payouts are set to manual (Stripe step 7). Unset = today's behaviour.
 
+       Optional: `ADMIN_REQUIRE_MFA=1` (server-only): admins also enter a
+       code from an authenticator app. **Leave it unset** until every admin
+       has set up their app at `/admin/two-step`
+       (`docs/supabase-setup.md`, "Two-step sign-in for admins").
+
        Optional: `TICKET_HOLDS_OFF=1` (server-only): new checkouts hold no
        general admission tickets, on any event (docs/architecture.md, "General
        admission holds"). Leave it unset; for one event, use Admin.

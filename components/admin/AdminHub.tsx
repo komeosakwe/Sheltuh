@@ -12,7 +12,7 @@ import { formatEventDateShort, formatTimeAgo } from "@/lib/format";
 import { ArrowRightIcon } from "./admin-icons";
 import { T } from "./admin-ui";
 import { AdminPageHeader } from "./AdminPage";
-import { NEW_EVENT_HREF } from "./AdminSubNav";
+import { NEW_EVENT_HREF, TWO_STEP_HREF } from "./AdminSubNav";
 import { useAdminSummary } from "./AdminSummaryProvider";
 import { DOOR_EVENTS_HREF, RECENTLY_PUBLISHED_HREF } from "./event-queue-filters";
 
@@ -159,7 +159,7 @@ interface ManageCard {
   description: string;
 }
 
-/** The Manage cards, in the frame's order (807:10903). */
+/** The Manage cards, in the frame's order (807:10903), then Two-step sign-in (added since; not in the frame). */
 function manageCards(summary: AdminSummary | null): ManageCard[] {
   const published = summary?.eventsPublishedByOrganisers;
   const transfers = summary?.transfersOpen;
@@ -230,6 +230,12 @@ function manageCards(summary: AdminSummary | null): ManageCard[] {
           : `None in the next ${hoursText(door.windowHours)}`
         : null,
       description: "Sheltüh-run events only. Organisers run their own doors.",
+    },
+    {
+      href: TWO_STEP_HREF,
+      title: "Two-step sign-in",
+      status: null,
+      description: "A code from your phone when you sign in to admin.",
     },
   ];
 }

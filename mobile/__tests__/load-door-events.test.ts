@@ -55,6 +55,23 @@ describe("loading the door's events", () => {
     expect(ids(await loadDoorEvents(api, { isAdmin: true, now: NOW }))).toEqual([ADMIN_ID]);
   });
 
+  it("leaves Sheltüh-run events out, and says so, when the site asks an admin for a two-step sign-in code", async () => {
+    const needsCode = () => new ApiError(403, "Enter your two-step sign-in code to continue.", undefined, { code: "mfa_required" });
+    const withOwn = fakeApi((path) => {
+      if (path.startsWith("/admin/events")) throw needsCode();
+      return page([summaryItem()]);
+    });
+    const load = await loadDoorEvents(withOwn, { isAdmin: true, now: NOW });
+    expect(ids(load)).toEqual([OWN_ID]);
+    expect(load.sheltuhRunNeedWebsite).toBe(true);
+
+    // No organiser of their own: the organiser list asks for the code too. Nothing to show, and no error.
+    const adminOnly = fakeApi(() => {
+      throw needsCode();
+    });
+    expect(await loadDoorEvents(adminOnly, { isAdmin: true, now: NOW })).toMatchObject({ events: [], sheltuhRunNeedWebsite: true });
+  });
+
   it("is NotAnOrganiserError for anyone else's 403, and passes other errors on", async () => {
     const forbidden = fakeApi(() => {
       throw new ApiError(403, "You need an approved organiser.");

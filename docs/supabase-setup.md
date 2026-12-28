@@ -429,6 +429,56 @@ they sent that are still pending stop working (the page says the invite was
 withdrawn) and can't be resent by another admin; send new ones if those
 people should still join. Deleting the account has the same effect.
 
+### Two-step sign-in for admins (optional)
+
+Admins can add a second step to their sign-in: a 6-digit code from an
+authenticator app (TOTP), entered on the website. It's built on Supabase
+Auth's multi-factor authentication, and is off until the switch below is set.
+Design: `docs/architecture.md`, "Two-step sign-in for admins".
+
+Do these in order. The switch comes last, so nobody is asked for a code
+before they can produce one.
+
+1. **Supabase**: in the dashboard, open Authentication → Multi-Factor (in
+   some versions of the dashboard it sits under Authentication → Sign In /
+   Providers) and check that **TOTP (authenticator app)** is enabled, for
+   both enrolling and verifying. It is on by default for new projects. Do
+   this for the production project and for any dev project you test on. The
+   dashboard's wording changes from time to time; the setting to look for is
+   the app authenticator / TOTP factor.
+2. **Every admin** signs in on the website, opens Admin → Two-step sign-in
+   (`/admin/two-step`), chooses **Set up**, scans the QR code with an
+   authenticator app (or types the key in) and enters the code the app
+   shows. The page then says "On". Keep the app: it's needed on every new
+   sign-in from then on.
+3. **Vercel**: set `ADMIN_REQUIRE_MFA=1` on the Production environment
+   (server-only, never `NEXT_PUBLIC_`), then redeploy so it takes effect.
+4. Check: sign out and back in as an admin and open `/admin`. It asks for a
+   code, and the admin pages follow once it's entered. A member's sign-in is
+   unchanged.
+
+With the switch on:
+
+- An admin enters a code once per sign-in on each browser. The session keeps
+  it until they sign out.
+- An admin who hasn't set up an app yet is walked through it the first time
+  they open the admin pages.
+- The phone app has no code entry yet. An admin signed in there still sees
+  and checks in their own organiser's events, but not Sheltüh-run events:
+  use the website's door check-in for those (Admin → Door check-in).
+- Cron jobs, organisers and members are not affected.
+
+**To turn it off**, remove `ADMIN_REQUIRE_MFA` (or set it to anything but
+`1`) and redeploy. Admins' apps stay set up.
+
+**An admin who has lost their phone** can't produce a code, and can't remove
+the app themselves. Remove their factor in the Supabase dashboard
+(Authentication → Users → the user → remove their MFA factors), or with the
+secret key from your machine (`supabase.auth.admin.mfa.deleteFactor`); they
+then set up a new app the next time they open the admin pages. At least two
+admins should have working apps before the switch goes on, so one can always
+get to the dashboard for the other.
+
 ### Optional: sample data for a dev project
 
 ```bash
