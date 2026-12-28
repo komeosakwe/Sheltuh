@@ -566,7 +566,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      whether Apple Pay still needs
      `/.well-known/apple-developer-merchantid-domain-association` (if Stripe's
      error message asks for it, serve it from `public/.well-known/`;
-     `proxy.ts` matches only `/checkout/pay`); that with destination charges
+     `proxy.ts` doesn't match it); that with destination charges
      and no `on_behalf_of` the platform's payment method settings and
      domains apply, not the connected account's; Link's availability in
      Australia. Afterpay, Klarna, Zip and PayPal stay off (no buy-now-pay-later
@@ -862,11 +862,11 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
   v4.0.1 ask the merchant to confirm its site isn't susceptible to attacks
   from scripts that could affect the e-commerce system; check the current
   SAQ and Stripe's guidance before going live. **Follow-up: a strict
-  Content Security Policy (nonces) on `/checkout/pay`.** It's being added
-  as `Content-Security-Policy-Report-Only` on `/checkout/pay` first (the
-  frontend's change), to be enforced once its reports are clean; any later
-  site-wide CSP has to allow Stripe's hosts (Stripe publishes the list; it
-  wasn't verified here).
+  Content Security Policy (nonces) on `/checkout/pay`.** It's sent
+  as `Content-Security-Policy-Report-Only` on `/checkout/pay` for now,
+  to be enforced once its reports are clean. It is the site's one policy
+  ("Content Security Policy" below), which allows Stripe's hosts (Stripe
+  publishes the list; it wasn't verified here).
 - **The client secret goes to whoever has the order id.** The same model as
   the other `/orders/by-session` routes: the id is `ord_` + 32 hex, a
   UUIDv4, so 122 random bits (6 of its 128 are fixed by the format), sent
@@ -922,9 +922,11 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
   there. An "open in your browser" hint would be a product decision.
 - **Wallet iframes and the CSP.** Wallets and Link run inside Stripe's
   iframe, which our Report-Only policy doesn't govern; no CSP change is
-  expected (unverified: the sandbox run must show no violations). There's
-  no `Permissions-Policy` header today; any future one must allow
-  `payment`.
+  expected (unverified: the sandbox run must show no violations). The
+  site's `Permissions-Policy` header (`lib/security-headers.ts`) doesn't
+  name `payment`, so the browser's default applies and Stripe.js can hand
+  the feature to its frames; it must stay that way
+  (`tests/next-config.test.ts`).
 - **Stripe.js on the payment page only.** Better for privacy, but Stripe's
   fraud checks (Radar) get fewer signals than with Stripe.js on every page.
 - **Redirect-based payment methods** (if enabled in the Dashboard) can
@@ -9589,14 +9591,15 @@ lock-out warning: `supabase-setup.md`, "Human check on email sign-in".
   origin. Its iframe is Cloudflare's. On `/verify` it's added only once
   "Resend code" is pressed (confirming the code isn't guarded), and the
   page takes the `?email=` it was sent with out of the address bar once it's
-  in the field. Pages served on their own have no script policy, just
-  `frame-ancestors 'none'`, which doesn't restrict the script or the
-  iframe (`e2e/checkout-csp.spec.ts`). `/checkout/pay` has one (`proxy.ts`,
-  `lib/csp.ts`), and a policy stays with its document: after a client-side
+  in the field. The sign-in pages served on their own have no script
+  policy, just `frame-ancestors 'none'`, which doesn't restrict the script
+  or the iframe (`e2e/checkout-csp.spec.ts`). The signed-in areas and
+  `/checkout/pay` have one (`proxy.ts`, `lib/csp.ts`; "Content Security
+  Policy"), and a policy stays with its document: after a client-side
   navigation from there to `/login` (or to a page with an expired-session
-  sign-in box) the payment page's policy still applies. So it allows
+  sign-in box) that policy still applies. So it allows
   `https://challenges.cloudflare.com` (`TURNSTILE_ORIGIN`) in `script-src`
-  and `frame-src`, and any future site-wide policy must too.
+  and `frame-src`.
 - **The widget** (`useHumanCheck`, `HumanCheckField`, under the submit
   button): managed mode, `appearance: "interaction-only"` (invisible unless
   Cloudflare wants a tap), the site's Light or Dark theme (rendered again on
@@ -9895,6 +9898,93 @@ node:crypto, never forge).
 - **Text buttons** until the official badges are added
   (`docs/wallet-setup.md`, "Official badges").
 
+## Content Security Policy
+
+`lib/csp.ts` builds the site's one Content Security Policy; `proxy.ts` sends
+it with a fresh nonce per request. Where:
+
+| Pages | Header | Notes |
+| --- | --- | --- |
+| `/admin`, `/dashboard` and `/messages` with everything beneath them (`SIGNED_IN_AREAS`); `/account` and `/profile` (`SIGNED_IN_PAGES`) | `Content-Security-Policy` (enforced) | `CSP_ENFORCE=off` sends it as Report-Only instead, without a code change (`docs/DEPLOYMENT.md`, "Content Security Policy"). |
+| `/checkout/pay` | `Content-Security-Policy-Report-Only` | Until a run against Stripe's sandbox shows no violations ("Accepted risks (embedded checkout)"). |
+| Every other page | none from `proxy.ts` | They keep `next.config.ts`'s `frame-ancestors 'none'`. Most are prerendered or cached, and a nonce needs a page rendered per request. `/tickets` and `/saved` (the same account frame) are in this group for now. |
+
+Every response also carries `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: strict-origin-when-cross-origin` (the pages whose address
+carries a code or token keep their stricter rule) and a `Permissions-Policy`
+(`lib/security-headers.ts`, sent by `next.config.ts`): the camera (the door
+scanner) and the location ("near me") for this origin only; the microphone,
+screen capture, USB, serial, HID, MIDI and the motion sensors off; everything
+else, `payment` above all, left at the browser's default.
+
+- **One policy for the whole site.** A policy stays with the document it
+  came with, so after a client-side navigation from `/dashboard` to the
+  home page, an event or `/login`, the dashboard's policy still applies. So
+  it names what any page loads, each taken from the module that uses it:
+
+  | Directive | Allowed, besides this origin | For |
+  | --- | --- | --- |
+  | `script-src` | this request's nonce and `'strict-dynamic'`; the theme script's hash; `'wasm-unsafe-eval'`; Stripe.js's hosts and Cloudflare Turnstile's (for browsers without `'strict-dynamic'`) | Next's own scripts and what they load; the inline theme script (`THEME_INIT_SCRIPT`, which can't carry a nonce); the door scanner's WebAssembly QR reader. No `'unsafe-inline'`; `'unsafe-eval'` in `next dev` only. |
+  | `style-src` | `'unsafe-inline'` | React writes `style` attributes into the HTML; the maps and the emails' preview carry `<style>`. No style nonce (it would switch `'unsafe-inline'` off). |
+  | `img-src` | `data:`, `blob:`; the map tiles' hosts (`lib/map-tiles.ts`: Esri, Mapbox); YouTube's still host (`lib/api/featured-video.ts`); `*.stripe.com`; `NEXT_PUBLIC_SITE_URL`'s origin | Photos picked in a form, members' photos, QR codes; the maps; an organiser's featured video; the admin's email preview on a deployment that isn't the public address. |
+  | `font-src` | `NEXT_PUBLIC_SITE_URL`'s origin | The fonts are self-hosted; the emails' preview loads them from the public address. |
+  | `connect-src` | `NEXT_PUBLIC_SUPABASE_URL`'s origin; `NEXT_PUBLIC_SENTRY_DSN`'s origin; Stripe's API and Checkout | Sign-in and a clip's upload; browser error reports. PostHog (`/ingest`) and Vercel's analytics are this origin. `ws:` in `next dev` only (HMR). |
+  | `media-src` | `blob:`; `NEXT_PUBLIC_SUPABASE_URL`'s origin | An event clip: its address here answers with a signed Storage one. |
+  | `frame-src` | Stripe's frames; Turnstile; the YouTube (no-cookie) and Vimeo players | The payment form; the human check; an organiser's featured video. The editor's and the emails' previews are `srcdoc` frames, which need no entry. |
+  | `worker-src`, `manifest-src` | this origin only | The service worker, the web app manifest. |
+  | `object-src`, `base-uri` | `'none'` | |
+  | `form-action` | this origin only | |
+  | `frame-ancestors` | `'none'` | The same rule `next.config.ts` sends everywhere. |
+  | `upgrade-insecure-requests` | | Only when the page itself came over https (a local `next start` is plain http). |
+
+- **A nonce needs a page rendered per request.** Next reads the nonce from
+  the policy in the request's headers (set by `proxy.ts`) and puts it on
+  its scripts while rendering. A prerendered page has none, and its scripts
+  would be refused. So the signed-in areas' layouts and pages export
+  `dynamic = "force-dynamic"` (`app/admin/layout.tsx`,
+  `app/dashboard/layout.tsx`, `app/(account)/messages/layout.tsx`,
+  `app/(account)/account/page.tsx`, `app/(account)/profile/page.tsx`), as
+  `/checkout/pay` awaits `connection()`. They were shells that fetch their
+  data in the browser, so nothing else changes; their HTML is `no-store`.
+  The same goes for an address with no page: the not-found page is
+  prerendered, so each area has a catch-all page
+  (`app/(not-found)/{admin,dashboard,messages}/[...missing]/page.tsx`, a
+  route group so they sit outside the areas' layouts) that calls
+  `notFound()` per request: the same page and the same 404, with the nonce
+  on its scripts (Next draws a not-found thrown this way in the browser, not
+  in the first HTML). `/account` and `/profile` have nothing beneath them,
+  so only the pages themselves are matched. **A new page under one of these paths
+  must render per request too**, and a new signed-in area needs its path in
+  both `lib/csp.ts` and `proxy.ts`'s matcher (`tests/proxy.test.ts` checks
+  that they agree, and that every page they cover renders per request).
+- **The payment page is always its own document.** Every way in to
+  `/checkout/pay` is a full page load (`window.location`, a plain link), so
+  it never inherits an enforced policy from a signed-in page: Stripe's form
+  runs under the Report-Only copy only.
+- **`proxy.ts` replaces `next.config.ts`'s policy on those responses.** Both
+  set `Content-Security-Policy`; the proxy's is the one sent (it has the same
+  `frame-ancestors 'none'`). With `CSP_ENFORCE=off` the proxy sets only the
+  Report-Only header and `next.config.ts`'s stays.
+- **A link's prefetch doesn't run the proxy** (the matcher's `missing`
+  rules): only the page itself carries a policy.
+- **Adding a third party.** A new script, embed, image host or API the
+  browser calls directly has to be added in `lib/csp.ts` (and its test), or
+  the signed-in pages refuse it, including after a client-side navigation
+  from one of them to the page that uses it. Check with the browser's
+  console: a refused load is logged there, naming the Content Security
+  Policy ("Refused to …", or "… violates the following Content Security
+  Policy directive").
+- **Not done:** the public pages (they would have to give up prerendering
+  and CDN caching for a nonce, or use hashes); `/tickets` and `/saved`; a
+  report endpoint (violations are only in the visitor's console); enforcing
+  on `/checkout/pay`.
+
+Tests: `tests/proxy.test.ts` (the policy, the areas, the switch),
+`tests/next-config.test.ts` (the site-wide headers), `e2e/signed-in-csp.spec.ts`
+(the final headers, the nonce on every script, no violation on each area's
+pages, after a client-side navigation and at the door scanner) and
+`e2e/checkout-csp.spec.ts` (the payment page).
+
 ## Usage analytics (PostHog)
 
 Owner decision: measure website usage and retention (active users, retention
@@ -9938,9 +10028,9 @@ switched on**, and none of it runs in demo mode, in tests or on `/admin`.
   `skipTrailingSlashRedirect` is true and `redirects()` puts the redirect back
   for every other path (`/about/` -> `/about`, 308; `/ingest/...` excluded).
   Both are absent when analytics is off, so nothing changes then. No CSP
-  change: the site's only CSP is `frame-ancestors 'none'` plus the Report-Only
-  policy on `/checkout/pay`, whose `connect-src 'self'` already covers
-  `/ingest`, and PostHog loads no scripts at run time
+  change: the site's policy ("Content Security Policy") has `connect-src
+  'self'`, which already covers `/ingest`, and PostHog loads no scripts at
+  run time
   (`disable_external_dependency_loading`; remote config is not fetched). The
   service worker never intercepts it (it only handles same-origin GETs for
   build output and images).
@@ -10173,7 +10263,7 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   (2) a Privacy Policy update naming each network, what it receives (page views,
   purchase value, hashed email if Conversions API is used), and that it is used
   for advertising; (3) a Content Security Policy and `connect-src` review (the
-  checkout page's Report-Only policy would need their hosts); (4) a server-side
+  site's policy, `lib/csp.ts`, would need their hosts); (4) a server-side
   Conversions API option so hashed buyer details never need to reach the browser;
   (5) organiser sign-off, since buyer data is organisers' data; (6) keeping the
   tags off `/checkout/*`, `/auth/*` and the emailed-link pages (among them `/tickets/accept`, whose
@@ -10219,8 +10309,9 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   cancel route's comments) once hosted Checkout Sessions created before
   embedded checkout have all expired (24 hours after that deploy). The
   cancel route itself stays: the seat page uses it.
-- A strict Content Security Policy on `/checkout/pay` (see "Accepted risks
-  (embedded checkout)").
+- Enforcing the Content Security Policy on `/checkout/pay` (see "Accepted
+  risks (embedded checkout)"), and sending it on the public pages, `/tickets`
+  and `/saved` (see "Content Security Policy").
 - Drop `private.claim_outbox_jobs` (superseded by `claim_email_outbox` in
   `20261024000200_organiser_follows.sql`) once the deploy window is over.
 - Drop `private.claim_email_outbox` (superseded by `lease_outbox_jobs` in

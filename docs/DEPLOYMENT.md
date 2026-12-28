@@ -1398,6 +1398,9 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        `NEXT_PUBLIC_POSTHOG_HOST`): see "Usage and marketing analytics" below.
        Optional: `NEXT_PUBLIC_DISABLE_SERVICE_WORKER=1` turns the offline
        service worker off (needs a fresh build; see `docs/pwa.md`).
+       Optional: `CSP_ENFORCE=off` sends the signed-in pages' Content
+       Security Policy as Report-Only (nothing blocked) instead of enforcing
+       it; leave it unset otherwise. See "Content Security Policy" below.
        Optional: `DELAYED_PAYOUTS=1` (server-only, never `NEXT_PUBLIC_`):
        pay organisers 2 days after their event instead of with each ticket.
        **Leave it unset** until the migration is applied, it has been tried in
@@ -1712,6 +1715,56 @@ Notes: `organiser_event_published` counts only an organiser's own publish; an
 event an admin approves after review is not counted. `order_completed` counts
 the visit that checked out (the same tab), not later opens of the ticket page
 from an email.
+
+## Content Security Policy
+
+The signed-in pages (`/admin`, `/dashboard` and `/messages` with everything
+beneath them, `/account` and `/profile`) send a Content Security Policy with
+a fresh nonce on every request, **enforced** (`proxy.ts`, `lib/csp.ts`;
+`docs/architecture.md`, "Content Security Policy"). The payment page
+(`/checkout/pay`) sends the same policy as Report-Only. Every response also
+carries `X-Content-Type-Options: nosniff`, `Referrer-Policy` and
+`Permissions-Policy` (`lib/security-headers.ts`).
+
+The policy names the hosts the pages talk to. Three come from environment
+variables, the same values the pages themselves use:
+
+| Variable | What the policy allows from it |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Its origin: sign-in calls and an event clip's upload (`connect-src`), a clip's playback (`media-src`). |
+| `NEXT_PUBLIC_SENTRY_DSN` | Its origin (without the key): browser error reports (`connect-src`). |
+| `NEXT_PUBLIC_SITE_URL` | Its origin: the images and fonts in the admin's email preview (`img-src`, `font-src`). |
+
+So a change to any of them (a custom Supabase domain, a Sentry project in
+another region) is picked up by the policy with the same redeploy. A new
+third-party host (a script, an embed, an image host) has to be added in
+`lib/csp.ts`, or the signed-in pages will refuse it.
+
+- [ ] **After each deploy that changes the policy**, check the header and a
+      page:
+
+      ```sh
+      curl -sI "$SITE/dashboard" | grep -iE '^(content-security-policy|x-content-type-options|referrer-policy|permissions-policy)'
+      ```
+
+      Expect a `content-security-policy` line starting `default-src 'self'`
+      with a `'nonce-…'` in `script-src` (a different one on every request),
+      and no `content-security-policy-report-only` line. If the only one is
+      `frame-ancestors 'none'`, the policy isn't reaching the page: report
+      it. Then open `/dashboard`, `/admin` and `/profile` signed in, with the
+      browser's console open: no line that names the Content Security Policy
+      ("Refused to …", or "… violates the following Content Security Policy
+      directive"), and the page works (the event editor's preview, the map in
+      the venue step, the door scanner's camera).
+- [ ] **To switch enforcement off without a code change:** in Vercel →
+      Project → Settings → Environment Variables, add `CSP_ENFORCE` = `off`
+      (Production), then redeploy. The same policy then goes out as
+      `Content-Security-Policy-Report-Only`: the browser's console logs what
+      it would have refused and nothing is blocked. Remove the variable (and
+      redeploy) to enforce again. Only `off` does this.
+- Vercel's toolbar on preview deployments is injected without the page's
+  nonce, so it doesn't load on the signed-in pages there. Use
+  `CSP_ENFORCE=off` in the Preview environment if it's needed.
 
 ## Smoke test on the deployed site (test mode)
 

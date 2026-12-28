@@ -5,6 +5,7 @@ import type { NextConfig } from "next";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { assertPostHogHost, assertPostHogKey, resolveAnalyticsConfig } from "./lib/analytics-config";
 import { missingOAuthLogos } from "./lib/auth/oauth-providers";
+import { SECURITY_HEADERS } from "./lib/security-headers";
 
 /**
  * NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is inlined into the browser bundle, so a
@@ -129,8 +130,11 @@ export const nextConfig: NextConfig = {
     return [
       // No page may be framed by another site (clickjacking): the legacy
       // header and the CSP directive that replaces it. Only frame-ancestors, so
-      // no other content is restricted. And HTTPS only (HSTS). It comes first: when two rules set the
-      // same header key, the later one wins, so /sw.js keeps its own CSP below.
+      // no other content is restricted here: the signed-in areas and the payment
+      // page get the full policy, with a nonce, from proxy.ts (lib/csp.ts). And
+      // HTTPS only (HSTS). It comes first: when two rules set the
+      // same header key, the later one wins, so /sw.js keeps its own CSP below,
+      // and the pages whose address carries a code or a token their own Referrer-Policy.
       {
         source: "/:path*",
         headers: [
@@ -140,6 +144,9 @@ export const nextConfig: NextConfig = {
           // over plain http, so local dev is unaffected). Not includeSubDomains yet: that's only
           // safe once every subdomain serves HTTPS.
           { key: "Strict-Transport-Security", value: "max-age=63072000" },
+          // No content-type sniffing, the Referer other sites get, and the device features a page
+          // may use (lib/security-headers.ts).
+          ...SECURITY_HEADERS,
         ],
       },
       // The service worker must never be served from a stale cache, or the kill

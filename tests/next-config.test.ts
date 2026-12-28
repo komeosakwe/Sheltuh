@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD, PHASE_PRODUCTION_SERVER } from "next/constants";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PERMISSIONS_POLICY, SECURITY_HEADERS } from "@/lib/security-headers";
 import config, { assertOAuthLogos, assertStripePublishableKey, nextConfig, withErrorTracking } from "../next.config";
 
 async function headersFor(source: string) {
@@ -14,16 +15,53 @@ async function headersFor(source: string) {
 }
 
 describe("next.config headers", () => {
-  it("forbids framing on every path (X-Frame-Options DENY, CSP frame-ancestors 'none') and sends HSTS, nothing else", async () => {
+  it("forbids framing on every path (X-Frame-Options DENY, CSP frame-ancestors 'none'), sends HSTS, no sniffing, a Referer and a device-feature policy, nothing else", async () => {
     const byKey = await headersFor("/:path*");
     expect(byKey).toEqual({
       "x-frame-options": "DENY",
       "content-security-policy": "frame-ancestors 'none'",
       "strict-transport-security": "max-age=63072000",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": PERMISSIONS_POLICY,
     });
     // First, so a more specific rule's header of the same name (the /sw.js CSP) overrides it (the last match wins).
     const rules = (await nextConfig.headers?.()) ?? [];
     expect(rules[0].source).toBe("/:path*");
+  });
+
+  it("lets a page use the camera (the door scanner) and the location (near me) on this origin only, and leaves payment to the browser's default (Stripe's wallets)", async () => {
+    const features = new Map(
+      PERMISSIONS_POLICY.split(",").map((part) => {
+        const [name, allowlist] = part.trim().split("=");
+        return [name, allowlist];
+      }),
+    );
+    expect(features.get("camera")).toBe("(self)");
+    expect(features.get("geolocation")).toBe("(self)");
+    expect(features.get("microphone")).toBe("()");
+    // Unlisted on purpose: the features the site uses or hands to an embedded frame keep the browser's default.
+    for (const feature of ["payment", "screen-wake-lock", "web-share", "clipboard-write", "fullscreen", "autoplay", "encrypted-media", "picture-in-picture", "publickey-credentials-get"]) {
+      expect(features.has(feature), feature).toBe(false);
+    }
+    // Every other feature named is switched off, and nothing is opened to every origin.
+    for (const [name, allowlist] of features) {
+      if (name !== "camera" && name !== "geolocation") expect(allowlist, name).toBe("()");
+      expect(allowlist).not.toContain("*");
+    }
+    expect(SECURITY_HEADERS.map((h) => h.key)).toEqual(["X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy"]);
+  });
+
+  it("keeps a page's own Referrer-Policy: every rule that sets one comes after the site-wide rule (the last match wins)", async () => {
+    const rules = (await nextConfig.headers?.()) ?? [];
+    const setters = rules.filter((r) => r.headers.some((h) => h.key.toLowerCase() === "referrer-policy")).map((r) => r.source);
+    expect(setters[0]).toBe("/:path*");
+    expect(setters).toContain("/checkout/:path*");
+    expect(setters).toContain("/search");
+    for (const source of setters.slice(1)) {
+      const byKey = await headersFor(source);
+      expect(["no-referrer", "strict-origin"], source).toContain(byKey["referrer-policy"]);
+    }
   });
 
   it("serves /sw.js uncacheable, as JavaScript, with a locked-down CSP", async () => {

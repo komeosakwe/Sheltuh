@@ -1,18 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { featuredVideoEmbedUrl, featuredVideoPageUrl, type FeaturedVideo } from "@/lib/api/featured-video";
+import {
+  featuredVideoEmbedUrl,
+  featuredVideoPageUrl,
+  featuredVideoThumbnailUrl,
+  type FeaturedVideo,
+} from "@/lib/api/featured-video";
 
 const PROVIDER_NAMES: Record<FeaturedVideo["provider"], string> = { youtube: "YouTube", vimeo: "Vimeo" };
-
-/**
- * YouTube's still for a video, from its static image host (no cookies). Vimeo
- * has no static still without calling its API, so a Vimeo facade is a plain
- * panel: nothing is requested from Vimeo before the press.
- */
-function thumbnailUrl(video: FeaturedVideo): string | null {
-  return video.provider === "youtube" ? `https://i.ytimg.com/vi/${encodeURIComponent(video.id)}/hqdefault.jpg` : null;
-}
 
 /**
  * An organiser's featured video as a click-to-load facade (docs/architecture.md,
@@ -29,7 +25,8 @@ export default function VideoFacade({ video, title }: { video: FeaturedVideo; ti
   const [playing, setPlaying] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const provider = PROVIDER_NAMES[video.provider];
-  const thumb = thumbnailUrl(video);
+  // A Vimeo facade is a plain panel: it has no still (lib/api/featured-video.ts).
+  const thumb = featuredVideoThumbnailUrl(video);
 
   useEffect(() => {
     if (playing) frameRef.current?.focus();
