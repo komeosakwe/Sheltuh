@@ -230,6 +230,16 @@ export const EVENT_IMAGE_REDIRECT_CACHE = "no-store";
  */
 export const EVENT_IMAGE_SIZED_CACHE = "public, max-age=86400, s-maxage=3600";
 
+/**
+ * A published event's photo standing in at a sized URL (`&w=`) only for now:
+ * its copies are still to be made (the on-demand queue was full, or they
+ * couldn't be saved). Half a minute at the CDN and none in the browser, so
+ * the full-size photo isn't what that URL answers with for an hour once the
+ * copy exists. A photo that can't have copies at all (animated) stands in
+ * with EVENT_IMAGE_CACHE, as it always will.
+ */
+export const EVENT_IMAGE_STAND_IN_CACHE = "public, max-age=0, s-maxage=30";
+
 function imageEtag(version: string, width?: number): string {
   return width === undefined ? `"${version}"` : `"${version}-w${width}"`;
 }
@@ -280,7 +290,9 @@ export async function requireUnpublishedImageAccess(
  * where no copy can be made (an animated photo, one that doesn't decode, or
  * the on-demand queue full right now) does the photo itself stand in, as the
  * plain URL serves it (its type, its ETag, EVENT_IMAGE_CACHE at the current
- * version), so a sized URL always works.
+ * version), so a sized URL always works. When the copy is only not there
+ * yet (the queue full, or the copies couldn't be saved a moment ago) the
+ * stand-in is cached for seconds, EVENT_IMAGE_STAND_IN_CACHE, not the hour.
  */
 export const getEventImage: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
   if (!isUuid(eventId)) throw new HttpError(404, "Image not found.");
@@ -331,8 +343,12 @@ export const getEventImage: Handler<{ eventId: string }> = async (req, { eventId
   // from the photo just read, and stored, so this is the only request that pays for it. After the access
   // check above, so only someone who may read the photo can have its copies made.
   let made: Buffer | null = null;
+  // The photo stands in for a copy that's still to come: not to be cached at this URL for long.
+  let standInForNow = false;
   if (width !== null && !row.sized && row.data !== null) {
-    made = await makeEventImageSizeOnDemand(db, eventId, row.version, new Uint8Array(row.data), width);
+    const onDemand = await makeEventImageSizeOnDemand(db, eventId, row.version, new Uint8Array(row.data), width);
+    made = onDemand.bytes;
+    standInForNow = onDemand.bytes === null && onDemand.later;
   }
   const sized = width !== null && (row.sized || made !== null);
   const currentVersion = asked === row.version;
@@ -355,7 +371,9 @@ export const getEventImage: Handler<{ eventId: string }> = async (req, { eventId
         ? EVENT_IMAGE_UNVERSIONED_CACHE
         : sized
           ? EVENT_IMAGE_SIZED_CACHE
-          : EVENT_IMAGE_CACHE,
+          : standInForNow
+            ? EVENT_IMAGE_STAND_IN_CACHE
+            : EVENT_IMAGE_CACHE,
     etag: imageEtag(row.version, sized ? width : undefined),
     "last-modified": new Date(Number(row.version) * 1000).toUTCString(),
   };

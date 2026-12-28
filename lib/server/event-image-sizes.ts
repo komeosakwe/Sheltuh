@@ -77,7 +77,7 @@ export async function attachEventImageSizes(db: Db, eventId: string, source: Uin
  * second request for a photo whose copies are under way waits for those
  * instead of decoding it again.
  */
-const makingSizes = new Map<string, Promise<EventImageSize[] | null>>();
+const makingSizes = new Map<string, Promise<EventImageSize[] | "busy" | null>>();
 
 /**
  * Photos whose copies can't be made (animated, or they don't decode), by
@@ -90,11 +90,43 @@ const failedSizes = new Map<string, number>();
 const ON_DEMAND_FAILURE_MS = 60 * 60 * 1000;
 const ON_DEMAND_FAILURES_KEPT = 500;
 
+/**
+ * Photos whose freshly made copies couldn't be saved (a read-only or failing
+ * database), by event and photo version, and when to try again: without this
+ * every request for such a photo would decode and encode it again, for as
+ * long as the database refuses. A minute; the same cap as failedSizes.
+ */
+const unsavedSizes = new Map<string, number>();
+export const ON_DEMAND_UNSAVED_MS = 60 * 1000;
+
+function remember(memo: Map<string, number>, key: string, forMs: number): void {
+  if (memo.size >= ON_DEMAND_FAILURES_KEPT) memo.delete(memo.keys().next().value as string);
+  memo.set(key, Date.now() + forMs);
+}
+
+function remembered(memo: Map<string, number>, key: string): boolean {
+  const until = memo.get(key);
+  if (until === undefined) return false;
+  if (until > Date.now()) return true;
+  memo.delete(key);
+  return false;
+}
+
 /** Forgets every remembered failure and in-flight encode (tests). */
 export function resetEventImageSizesOnDemand(): void {
   makingSizes.clear();
   failedSizes.clear();
+  unsavedSizes.clear();
 }
+
+/**
+ * What makeEventImageSizeOnDemand has for a request: the copy, or none. With
+ * none, `later` says whether a copy is still to come (the on-demand queue was
+ * full, or the copies couldn't be saved a moment ago), so the photo standing
+ * in must not be cached for long at the sized URL; false when the photo
+ * can't have copies at all (animated, or it doesn't decode).
+ */
+export type OnDemandEventImageSize = { bytes: Buffer } | { bytes: null; later: boolean };
 
 /**
  * The `width` copy of an event photo that has no current copy at that width
@@ -105,11 +137,13 @@ export function resetEventImageSizesOnDemand(): void {
  * plain read. The cost is the CPU of one decode and four small WebP encodes,
  * on the first request for the photo only.
  *
- * Null when there's no copy to serve (the photo is animated or doesn't
- * decode, or the on-demand queue is full): the caller serves the photo
- * itself, as it always has. Never throws. A failure to store the copies is
- * logged (no ids, no image data) and the copy is still served; the next
- * request then makes them again.
+ * No bytes when there's no copy to serve (the photo is animated or doesn't
+ * decode, the on-demand queue is full, or its copies couldn't be saved a
+ * moment ago): the caller serves the photo itself, as it always has. Never
+ * throws. A failure to store the copies is logged (no ids, no image data)
+ * and the copy is still served to the requests that were waiting for it;
+ * for the next minute (ON_DEMAND_UNSAVED_MS) the photo stands in, then the
+ * copies are made again.
  */
 export async function makeEventImageSizeOnDemand(
   db: Db,
@@ -117,27 +151,22 @@ export async function makeEventImageSizeOnDemand(
   version: string,
   stored: Uint8Array,
   width: EventPhotoWidth,
-): Promise<Buffer | null> {
+): Promise<OnDemandEventImageSize> {
   const key = `${eventId}:${version}`;
-  const failedUntil = failedSizes.get(key);
-  if (failedUntil !== undefined) {
-    if (failedUntil > Date.now()) return null;
-    failedSizes.delete(key);
-  }
+  if (remembered(failedSizes, key)) return { bytes: null, later: false };
   let making = makingSizes.get(key);
   if (!making) {
+    if (remembered(unsavedSizes, key)) return { bytes: null, later: true };
     making = (async () => {
       const made = await encodeEventImageSizesOnDemand(stored);
       if (!made.sizes) {
-        if (!made.busy) {
-          if (failedSizes.size >= ON_DEMAND_FAILURES_KEPT) failedSizes.delete(failedSizes.keys().next().value as string);
-          failedSizes.set(key, Date.now() + ON_DEMAND_FAILURE_MS);
-        }
-        return null;
+        if (!made.busy) remember(failedSizes, key, ON_DEMAND_FAILURE_MS);
+        return made.busy ? "busy" : null;
       }
       try {
         await storeEventImageSizes(db, eventId, stored, made.sizes);
       } catch {
+        remember(unsavedSizes, key, ON_DEMAND_UNSAVED_MS);
         console.warn("event photo: the sized copies made for a request couldn't be saved; they'll be made again");
       }
       return made.sizes;
@@ -145,5 +174,8 @@ export async function makeEventImageSizeOnDemand(
     makingSizes.set(key, making);
   }
   const sizes = await making;
-  return sizes?.find((size) => size.width === width)?.bytes ?? null;
+  if (sizes === "busy") return { bytes: null, later: true };
+  if (sizes === null) return { bytes: null, later: false };
+  const bytes = sizes.find((size) => size.width === width)?.bytes;
+  return bytes ? { bytes } : { bytes: null, later: false };
 }

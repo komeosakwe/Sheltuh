@@ -5,7 +5,7 @@ import { EVENT_PHOTO_WIDTHS } from "@/lib/event-photo-sizes";
 import type { Db } from "@/lib/server/db";
 import * as eventImage from "@/lib/server/event-image";
 import { encodeEventImageSizes, encodeEventImageUpload } from "@/lib/server/event-image";
-import { resetEventImageSizesOnDemand, storeEventImageSizes } from "@/lib/server/event-image-sizes";
+import { ON_DEMAND_UNSAVED_MS, resetEventImageSizesOnDemand, storeEventImageSizes } from "@/lib/server/event-image-sizes";
 import { adminPutEventImage } from "@/lib/server/handlers/admin-authoring";
 import { adminApproveEvent } from "@/lib/server/handlers/admin";
 import { submitEventForReview } from "@/lib/server/handlers/events";
@@ -14,6 +14,7 @@ import {
   EVENT_IMAGE_CACHE,
   EVENT_IMAGE_REDIRECT_CACHE,
   EVENT_IMAGE_SIZED_CACHE,
+  EVENT_IMAGE_STAND_IN_CACHE,
   EVENT_IMAGE_UNVERSIONED_CACHE,
   getEventImage,
   putEventImage,
@@ -376,7 +377,7 @@ describe("serving the sizes", () => {
     expect([res.status, res.headers.get("content-type"), res.headers.get("cache-control")]).toEqual([200, "image/webp", "private, no-store"]);
   });
 
-  it("where no copy can be made, the photo stands in, cached for an hour (not a day), with the photo's own ETag", async () => {
+  it("while the on-demand queue is full the photo stands in, cached for seconds (not the hour), with the photo's own ETag", async () => {
     const { eventId, version } = await publishedWithPhoto();
     await api.db.query(`delete from private.event_image_sizes where event_id = $1 and width = 640`, [eventId]);
     // The on-demand queue is full right now: nothing fails, and nothing is remembered against the photo.
@@ -385,9 +386,10 @@ describe("serving the sizes", () => {
     expect([res.status, res.headers.get("content-type"), res.headers.get("cache-control"), res.headers.get("etag")]).toEqual([
       200,
       "image/jpeg",
-      EVENT_IMAGE_CACHE,
+      EVENT_IMAGE_STAND_IN_CACHE,
       `"${version}"`,
     ]);
+    expect(EVENT_IMAGE_STAND_IN_CACHE).toBe("public, max-age=0, s-maxage=30");
     expect(Buffer.from(await res.arrayBuffer())).toEqual(await stored(eventId));
     // A browser that holds the photo for this URL is told so without the bytes (and without a decode).
     expect((await get(eventId, `?v=${version}&w=640`, { headers: { "if-none-match": `"${version}"` } })).status).toBe(304);
@@ -395,6 +397,40 @@ describe("serving the sizes", () => {
     // The other widths are still their copies; and the next request makes the missing one.
     expect((await get(eventId, `?v=${version}&w=320`)).headers.get("content-type")).toBe("image/webp");
     expect((await get(eventId, `?v=${version}&w=640`)).headers.get("content-type")).toBe("image/webp");
+  });
+
+  it("copies that can't be saved are served to that request, then not made again for a minute: the photo stands in, briefly cached", async () => {
+    const { eventId, version } = await publishedWithPhoto();
+    await api.db.query(`delete from private.event_image_sizes where event_id = $1`, [eventId]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const encode = vi.spyOn(eventImage, "encodeEventImageSizesOnDemand");
+    // A database that reads but can't write the copies (read-only, or failing).
+    const readOnly: Db = {
+      query: (text, params) =>
+        text.trimStart().startsWith("insert into private.event_image_sizes") ? Promise.reject(new Error("read-only")) : api.db.query(text, params),
+    };
+    const read = (width: number) =>
+      runHandler(getEventImage, new Request(`${SITE}?v=${version}&w=${width}`), { eventId }, { ...api.deps, db: readOnly });
+    const first = await read(640);
+    expect([first.headers.get("content-type"), first.headers.get("cache-control")]).toEqual(["image/webp", EVENT_IMAGE_SIZED_CACHE]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    // The next requests don't decode it again: the photo stands in, for half a minute at the CDN.
+    for (const width of [640, 1280]) {
+      const res = await read(width);
+      expect([res.headers.get("content-type"), res.headers.get("cache-control")]).toEqual(["image/jpeg", EVENT_IMAGE_STAND_IN_CACHE]);
+    }
+    expect(encode).toHaveBeenCalledTimes(1);
+    expect(await sizeRows(eventId)).toEqual([]);
+    // A minute on, they're made again (and saved, the database being back).
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ON_DEMAND_UNSAVED_MS + 1 });
+    try {
+      const later = await get(eventId, `?v=${version}&w=640`);
+      expect(later.headers.get("content-type")).toBe("image/webp");
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(encode).toHaveBeenCalledTimes(2);
+    expect((await sizeRows(eventId)).map((r) => r.current)).toEqual(EVENT_PHOTO_WIDTHS.map(() => true));
   });
 
   it("a photo that can't have copies (animated, or it doesn't decode) is served as stored and decoded only once", async () => {
