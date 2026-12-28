@@ -1,0 +1,388 @@
+import { renderToString } from "react-dom/server";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import EventDetailsPage from "@/app/events/[slug]/page";
+import OrganiserProfilePage from "@/app/organisers/[organiserId]/page";
+import sitemap from "@/app/sitemap";
+import type { Db } from "@/lib/server/db";
+import type { Deps } from "@/lib/server/deps";
+import { readEventPage, readOrganiserPage } from "@/lib/server/event-page";
+import { adminRejectEvent, adminSuspendOrganiser, adminUnpublishEvent } from "@/lib/server/handlers/admin";
+import { submitEventForReview } from "@/lib/server/handlers/events";
+import { getPublicEventBySlug } from "@/lib/server/handlers/public-events";
+import { getPublicOrganiserProfile } from "@/lib/server/handlers/public-organisers";
+import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
+import { readSitemapEntries } from "@/lib/server/sitemap";
+import { SITEMAP_STATIC_PATHS } from "@/lib/sitemap";
+import { SITE_URL, TestApi } from "./helpers/api";
+import { application, approvedOrganiser, draftEvent, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { goingMember } from "./helpers/members";
+import { createTestDb } from "./helpers/test-db";
+
+/**
+ * The public pages' own server render in live mode (lib/server/event-page.ts,
+ * app/events/[slug]/page.tsx, app/organisers/[organiserId]/page.tsx) and the
+ * sitemap (app/sitemap.ts): what a search engine reads without running the
+ * page's script. Each must hold exactly what the page's public API route
+ * answers, under the same visibility rule, and nothing about a person.
+ */
+
+/** Demo or live, as the pages decide it, and the live pages' deps (as tests/server/share-metadata.test.ts). */
+const mode = vi.hoisted(() => ({ deps: undefined as Deps | undefined }));
+vi.mock("@/lib/api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/client")>()),
+  isApiConfigured: true,
+}));
+vi.mock("@/lib/server/deps", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/server/deps")>()),
+  getDeps: () => {
+    if (!mode.deps) throw new Error("Missing required environment variable: DATABASE_URL");
+    return mode.deps;
+  },
+}));
+// The pages' client components, rendered outside Next's router.
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+let api: TestApi;
+let reset: () => Promise<void>;
+let admin: { token: string; userId: string };
+let organiser: { token: string; userId: string; email: string; organiserId: string };
+
+beforeAll(async () => {
+  const testDb = await createTestDb();
+  reset = testDb.reset;
+  api = new TestApi(testDb.db);
+});
+
+beforeEach(async () => {
+  await reset();
+  api = new TestApi(api.db);
+  mode.deps = api.deps;
+  vi.stubEnv("NEXT_PUBLIC_SITE_URL", SITE_URL);
+  admin = await signUpAdmin(api);
+  organiser = await approvedOrganiser(api, admin);
+});
+
+const deps = () => api.deps;
+
+/** A Db whose every query fails, as during a database outage. */
+const failingDb: Db = {
+  async query() {
+    throw new Error("connect ECONNREFUSED to db.example for someone@example.com");
+  },
+};
+
+/** One of each kind of event that must never be public, by what it is. */
+async function hiddenEvents() {
+  const draft = await draftEvent(api, organiser, { title: "Hidden Draft" });
+  const pending = await draftEvent(api, organiser, { title: "Hidden Pending" });
+  await api.call(submitEventForReview, { token: organiser.token, params: { eventId: pending.eventId }, method: "POST" });
+  const rejected = await draftEvent(api, organiser, { title: "Hidden Rejected" });
+  await api.call(submitEventForReview, { token: organiser.token, params: { eventId: rejected.eventId }, method: "POST" });
+  await api.call(adminRejectEvent, { token: admin.token, params: { eventId: rejected.eventId }, body: { reason: "x" } });
+  const unpublished = await publishedEvent(api, organiser, admin, { title: "Hidden Unpublished" });
+  await api.call(adminUnpublishEvent, { token: admin.token, params: { eventId: unpublished.eventId }, method: "POST" });
+  return { draft, pending, rejected, unpublished };
+}
+
+/** An organiser who was approved, published an event, and was then suspended: their event is taken down with them. */
+async function suspendedOrganiser() {
+  const other = await approvedOrganiser(api, admin, { displayName: "Gone Presents", contactEmail: "gone@gone.example" });
+  const event = await publishedEvent(api, other, admin, { title: "Hidden Suspended" });
+  const res = await api.call(adminSuspendOrganiser, { token: admin.token, params: { organiserId: other.organiserId }, method: "POST", body: { reason: "Test." } });
+  expect(res.status).toBe(200);
+  return { ...other, event };
+}
+
+async function eventPageHtml(slug: string): Promise<string> {
+  return renderToString(await EventDetailsPage({ params: Promise.resolve({ slug }) }));
+}
+
+function organiserPage(organiserId: string) {
+  return OrganiserProfilePage({ params: Promise.resolve({ organiserId }), searchParams: Promise.resolve({}) });
+}
+
+/** The page's JSON-LD blocks, parsed as a search engine would read them out of the HTML. */
+function jsonLdIn(html: string): Record<string, unknown>[] {
+  return [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(([, text]) => JSON.parse(text));
+}
+
+describe("readEventPage: the event page's server-side read", () => {
+  it("a published event is exactly what GET /api/events/slug/{slug} answers", async () => {
+    const event = await publishedEvent(api, organiser, admin, {
+      ticketTypes: [
+        { id: "ga", name: "General admission", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 10 },
+        { id: "free", name: "Community", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 5 },
+      ],
+    });
+    // Another date of the same event, so the answer carries its group too.
+    await publishedEvent(api, organiser, admin, { start: { date: "2027-03-13", time: "20:00" }, end: { date: "2027-03-13", time: "23:30" } });
+
+    const read = await readEventPage(event.slug, deps);
+    const answer = await api.call(getPublicEventBySlug, { params: { slug: event.slug } });
+    expect(answer.status).toBe(200);
+    expect(read.status).toBe("found");
+    if (read.status !== "found") return;
+    expect(read.value).toEqual(answer.body);
+    expect(read.value.group?.dates).toHaveLength(2);
+    expect(read.readAt).toBeGreaterThan(Date.now() - 60_000);
+    expect(read.readAt).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("anything that isn't published is not found, as the API's 404: a draft, in review, rejected, unpublished, a suspended organiser's", async () => {
+    const hidden = await hiddenEvents();
+    const suspended = await suspendedOrganiser();
+    for (const event of [...Object.values(hidden), suspended.event]) {
+      expect(await readEventPage(event.slug, deps), event.title).toEqual({ status: "not-found" });
+      expect((await api.call(getPublicEventBySlug, { params: { slug: event.slug } })).status, event.title).toBe(404);
+    }
+    expect(await readEventPage("never-existed", deps)).toEqual({ status: "not-found" });
+  });
+
+  it("a slug no event can have is not found without a query", async () => {
+    let queries = 0;
+    const counting = () => ({ ...api.deps, db: { query: async () => (queries += 1, []) } as Db });
+    for (const slug of ["Neon-Static", "neon static", "-neon", "..%2Fadmin", "a".repeat(201), ""]) {
+      expect(await readEventPage(slug, counting)).toEqual({ status: "not-found" });
+    }
+    expect(queries).toBe(0);
+  });
+
+  it("a database error, or no database at all, is `unavailable`: logged without details, never thrown", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await readEventPage(event.slug, () => ({ ...api.deps, db: failingDb }))).toEqual({ status: "unavailable" });
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0][0]).toBe("Event page rendered without its content:");
+    expect(String(error.mock.calls[0][1])).not.toContain("someone@example.com");
+    expect(
+      await readEventPage(event.slug, () => {
+        throw new Error("Missing required environment variable: DATABASE_URL");
+      }),
+    ).toEqual({ status: "unavailable" });
+    error.mockRestore();
+  });
+
+  it("holds nothing about a person: no attendee, buyer or contact details, whoever is going or has bought", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    for (const displayName of ["Mia Rosewater", "Ada Quillfeather", "Grace Thistledown"]) {
+      await goingMember(api, event, { displayName, email: `${displayName.split(" ")[1].toLowerCase()}@members.example` });
+    }
+    await insertOrder(api, event, "buyer@buyers.example", "paid", { buyerName: "Bea Buyerson" });
+
+    const read = await readEventPage(event.slug, deps);
+    expect(read.status).toBe("found");
+    const text = JSON.stringify(read);
+    for (const secret of ["Rosewater", "Quillfeather", "Thistledown", "members.example", "Buyerson", "buyers.example", application.contactEmail, organiser.email, organiser.userId, "acct_"]) {
+      expect(text, secret).not.toContain(secret);
+    }
+  });
+});
+
+describe("/events/[slug]: the page's HTML from the server", () => {
+  it("a published event's own content is in the HTML, with its structured data", async () => {
+    const event = await publishedEvent(api, organiser, admin, {
+      description: "Four bands, one warehouse.",
+      ticketTypes: [
+        { id: "ga", name: "General admission", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 10 },
+        { id: "vip", name: "Balcony", priceCents: 5500, feePolicy: "organiser-absorbs", quantityAvailable: 5 },
+      ],
+    });
+    const html = await eventPageHtml(event.slug);
+
+    // The page as a visitor reads it: the name, when, where, who hosts it, what it is, and what tickets cost.
+    expect(html).toMatch(/<h1[^>]*>Neon Static<\/h1>/);
+    for (const text of ["Sat 6 Mar", "8:00 pm", "The Tote", "71 Johnston St", "Static Collective", "Four bands, one warehouse.", "General admission", "A$32.30", "Balcony", "A$55"]) {
+      expect(html, text).toContain(text);
+    }
+    expect(html).not.toContain("Loading event");
+
+    // And as structured data, with the same all-inclusive prices.
+    const [data, ...more] = jsonLdIn(html);
+    expect(more).toEqual([]);
+    expect(data).toMatchObject({
+      "@type": "Event",
+      name: "Neon Static",
+      url: `${SITE_URL}/events/${event.slug}`,
+      startDate: "2027-03-06T20:00:00+11:00",
+      endDate: "2027-03-06T23:30:00+11:00",
+      location: { "@type": "Place", name: "The Tote", address: { addressLocality: "Collingwood", addressRegion: "VIC", addressCountry: "AU" } },
+      organizer: { name: "Static Collective", url: `${SITE_URL}/organisers/${organiser.organiserId}` },
+      offers: [
+        { name: "General admission", price: "32.30", priceCurrency: "AUD", availability: "https://schema.org/InStock" },
+        { name: "Balcony", price: "55.00", priceCurrency: "AUD", availability: "https://schema.org/InStock" },
+      ],
+    });
+  });
+
+  it("sold out shows in the HTML and in the structured data", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    await api.db.query(`update public.ticket_types set quantity_sold = quantity_available where event_id = $1`, [event.eventId]);
+    const html = await eventPageHtml(event.slug);
+    expect(html).toContain("Sold out");
+    expect(jsonLdIn(html)[0].offers).toEqual([expect.objectContaining({ price: "32.30", availability: "https://schema.org/SoldOut" })]);
+  });
+
+  it("event text can't break out of the structured data's script element", async () => {
+    const event = await publishedEvent(api, organiser, admin, {
+      title: "Neon </script><script>alert(1)</script>",
+      description: 'Bring earplugs. </script><script>alert("x")</script> <!-- & more',
+    });
+    const html = await eventPageHtml(event.slug);
+    expect(html).not.toContain("<script>alert");
+    const [data] = jsonLdIn(html);
+    expect(data.name).toBe("Neon </script><script>alert(1)</script>");
+    expect(data.description).toBe('Bring earplugs. </script><script>alert("x")</script> <!-- & more');
+  });
+
+  it("nobody's name is in the HTML: Who's Going, buyers and the organiser's contact stay out", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    for (const displayName of ["Mia Rosewater", "Ada Quillfeather", "Grace Thistledown", "Noor Emberlyn"]) {
+      await goingMember(api, event, { displayName, email: `${displayName.split(" ")[1].toLowerCase()}@members.example` });
+    }
+    await insertOrder(api, event, "buyer@buyers.example", "paid", { buyerName: "Bea Buyerson" });
+    const html = await eventPageHtml(event.slug);
+    expect(html).toContain("Neon Static");
+    for (const secret of ["Rosewater", "Quillfeather", "Thistledown", "Emberlyn", "members.example", "Buyerson", "buyers.example", application.contactEmail, organiser.email]) {
+      expect(html, secret).not.toContain(secret);
+    }
+  });
+
+  it("an event that isn't published renders as before: the page's shell, nothing of the event, no structured data", async () => {
+    const hidden = await hiddenEvents();
+    const suspended = await suspendedOrganiser();
+    for (const event of [...Object.values(hidden), suspended.event]) {
+      const html = await eventPageHtml(event.slug);
+      expect(html, event.title).toContain("Loading event");
+      expect(html, event.title).not.toContain("Hidden");
+      expect(jsonLdIn(html), event.title).toEqual([]);
+    }
+  });
+
+  it("a database error renders the same shell, never an error page", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    mode.deps = { ...api.deps, db: failingDb };
+    const html = await eventPageHtml(event.slug);
+    expect(html).toContain("Loading event");
+    expect(html).not.toContain("Neon Static");
+    expect(jsonLdIn(html)).toEqual([]);
+    error.mockRestore();
+  });
+});
+
+describe("readOrganiserPage and /organisers/[organiserId]", () => {
+  it("an approved organiser's profile is exactly what GET /api/organisers/{id}/profile answers, and is in the page's HTML", async () => {
+    const upcoming = await publishedEvent(api, organiser, admin, { title: "Coming Up Loud" });
+    const read = await readOrganiserPage(organiser.organiserId, deps);
+    const answer = await api.call(getPublicOrganiserProfile, { params: { organiserId: organiser.organiserId } });
+    expect(answer.status).toBe(200);
+    expect(read.status).toBe("found");
+    if (read.status !== "found") return;
+    expect(read.value).toEqual(answer.body);
+    expect(read.value.upcomingEvents.map((event) => event.slug)).toEqual([upcoming.slug]);
+
+    const html = renderToString(await organiserPage(organiser.organiserId));
+    expect(html).toMatch(/<h1[^>]*>[\s\S]*Static Collective[\s\S]*<\/h1>/);
+    for (const text of ["Warehouse gigs in Collingwood.", "Coming Up Loud"]) expect(html, text).toContain(text);
+    // Their contact email and account are never part of a public profile.
+    for (const secret of [application.contactEmail, organiser.email, organiser.userId]) expect(html, secret).not.toContain(secret);
+  });
+
+  it("anyone else is not found, and their page is the shell with nothing of theirs: pending, suspended, unknown, not a uuid", async () => {
+    const applicant = await api.signUp();
+    const applied = await api.call(applyAsOrganiser, { token: applicant.token, body: { ...application, displayName: "Pending Presents" } });
+    const suspended = await suspendedOrganiser();
+    for (const organiserId of [applied.body.organiserId as string, suspended.organiserId, crypto.randomUUID(), "not-a-uuid"]) {
+      expect(await readOrganiserPage(organiserId, deps), organiserId).toEqual({ status: "not-found" });
+      expect((await api.call(getPublicOrganiserProfile, { params: { organiserId } })).status, organiserId).toBe(404);
+      const html = renderToString(await organiserPage(organiserId));
+      expect(html).not.toContain("Pending Presents");
+      expect(html).not.toContain("Gone Presents");
+    }
+  });
+
+  it("a database error is `unavailable`, and the page still renders (it loads in the browser)", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const down = () => ({ ...api.deps, db: failingDb });
+    expect(await readOrganiserPage(organiser.organiserId, down)).toEqual({ status: "unavailable" });
+    expect(error.mock.calls[0][0]).toBe("Organiser page rendered without its content:");
+    mode.deps = down();
+    const html = renderToString(await organiserPage(organiser.organiserId));
+    expect(html).not.toContain("Static Collective");
+    error.mockRestore();
+  });
+});
+
+describe("the sitemap", () => {
+  const urls = async () => (await sitemap()).map((entry) => entry.url);
+
+  it("lists the static pages, every published event that hasn't ended and every approved organiser", async () => {
+    const first = await publishedEvent(api, organiser, admin, { title: "First Night" });
+    const second = await publishedEvent(api, organiser, admin, { title: "Second Night", start: { date: "2027-04-01", time: "19:00" }, end: { date: "2027-04-01", time: "22:00" } });
+
+    const entries = await readSitemapEntries(api.db);
+    expect(entries.events.map((event) => event.key)).toEqual([first.slug, second.slug]);
+    expect(entries.organisers.map((o) => o.key)).toEqual([organiser.organiserId]);
+    for (const page of [...entries.events, ...entries.organisers]) expect(page.lastModified).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+
+    expect(await urls()).toEqual([
+      ...SITEMAP_STATIC_PATHS.map((path) => `${SITE_URL}${path}`),
+      `${SITE_URL}/events/${first.slug}`,
+      `${SITE_URL}/events/${second.slug}`,
+      `${SITE_URL}/organisers/${organiser.organiserId}`,
+    ]);
+  });
+
+  it("never lists what isn't public: drafts, events in review, rejected or unpublished, and organisers who aren't approved", async () => {
+    const live = await publishedEvent(api, organiser, admin, { title: "Live Night" });
+    const hidden = await hiddenEvents();
+    const suspended = await suspendedOrganiser();
+    const applicant = await api.signUp();
+    const applied = await api.call(applyAsOrganiser, { token: applicant.token, body: { ...application, displayName: "Pending Presents" } });
+
+    const listed = await urls();
+    expect(listed.filter((url) => url.includes("/events/"))).toEqual([`${SITE_URL}/events/${live.slug}`]);
+    expect(listed.filter((url) => /\/organisers\/[0-9a-f-]{36}$/.test(url))).toEqual([`${SITE_URL}/organisers/${organiser.organiserId}`]);
+    const all = listed.join("\n");
+    for (const event of [...Object.values(hidden), suspended.event]) expect(all, event.title).not.toContain(event.slug);
+    for (const organiserId of [suspended.organiserId, applied.body.organiserId as string]) expect(all).not.toContain(organiserId);
+  });
+
+  it("leaves out an event once it has ended (its page stays, but it's no longer listed)", async () => {
+    const ended = await publishedEvent(api, organiser, admin, { title: "Last Summer" });
+    const upcoming = await publishedEvent(api, organiser, admin, { title: "Next Summer" });
+    await api.db.query(`alter table public.events disable trigger user`);
+    await api.db.query(
+      `update public.events set starts_at = now() - interval '3 days', ends_at = now() - interval '3 days' + interval '3 hours' where id = $1`,
+      [ended.eventId],
+    );
+    await api.db.query(`alter table public.events enable trigger user`);
+    expect((await readSitemapEntries(api.db)).events.map((event) => event.key)).toEqual([upcoming.slug]);
+    // Its page is still served.
+    expect((await readEventPage(ended.slug, deps)).status).toBe("found");
+  });
+
+  it("only addresses: no titles, names or contact details", async () => {
+    await publishedEvent(api, organiser, admin);
+    const text = JSON.stringify(await sitemap());
+    for (const secret of ["Neon Static", "Static Collective", application.contactEmail, organiser.email]) expect(text).not.toContain(secret);
+  });
+
+  it("while the site is running a database error fails the rebuild (the last good sitemap stays); a build lists the static pages", async () => {
+    mode.deps = { ...api.deps, db: failingDb };
+    await expect(sitemap()).rejects.toThrow("ECONNREFUSED");
+
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("NEXT_PHASE", "phase-production-build");
+    expect((await sitemap()).map((entry) => entry.url)).toEqual(SITEMAP_STATIC_PATHS.map((path) => `${SITE_URL}${path}`));
+    expect(error.mock.calls[0][0]).toBe("Sitemap built without events:");
+    expect(String(error.mock.calls[0][1])).not.toContain("someone@example.com");
+    error.mockRestore();
+    vi.unstubAllEnvs();
+  });
+});

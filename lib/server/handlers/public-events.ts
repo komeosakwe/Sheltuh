@@ -1,4 +1,5 @@
 import { rateLimitSecret, takeClientLimit, type KeyedLimit } from "../client-limits";
+import type { Deps } from "../deps";
 import { queryWithExtraPhotos } from "../event-extra-photos";
 import { withEventGroupDates, withEventGroups } from "../event-groups";
 import { HttpError, okPrivate, okPublic, tooManyRequests, windowSeconds } from "../http";
@@ -209,11 +210,14 @@ export const listPublicEvents: Handler = async (req, _params, deps) => {
 };
 
 /**
- * GET /api/events/slug/[slug] — public; a slug that's been unpublished is a
- * 404 (never cached, so a newly published event shows at once). A 200 is
- * shared at the CDN (PUBLIC_EVENT_CACHE_CONTROL).
+ * A published event by its slug, in the public single-event shape, or null
+ * for anything else (unknown, a draft, in review, rejected, unpublished). The
+ * one read behind GET /api/events/slug/[slug] and the event page's own server
+ * render (lib/server/event-page.ts), so both show the same event under the
+ * same rule. Nothing about the caller is read. `req` only names the request
+ * if the other dates can't be read (withEventGroupDates).
  */
-export const getPublicEventBySlug: Handler<{ slug: string }> = async (req, { slug }, deps) => {
+export async function readPublicEventBySlug(slug: string, req: Request, deps: Pick<Deps, "db" | "defer">): Promise<PublicEvent | null> {
   // The one public read that also carries the Organiser card's extras (the
   // organiser's website, social links and a bio excerpt, for an approved
   // organiser only) and the extra photos; lists don't.
@@ -223,6 +227,17 @@ export const getPublicEventBySlug: Handler<{ slug: string }> = async (req, { slu
     [slug],
     (sql, params) => queryWithExtraPhotos(deps.db, sql, params),
   );
-  if (!row) throw new HttpError(404, "Event not found.");
-  return okPublic(await withEventGroupDates(toPublicEventDetailFromRow(row), req, deps), PUBLIC_EVENT_CACHE_CONTROL);
+  if (!row) return null;
+  return withEventGroupDates(toPublicEventDetailFromRow(row), req, deps);
+}
+
+/**
+ * GET /api/events/slug/[slug] — public; a slug that's been unpublished is a
+ * 404 (never cached, so a newly published event shows at once). A 200 is
+ * shared at the CDN (PUBLIC_EVENT_CACHE_CONTROL).
+ */
+export const getPublicEventBySlug: Handler<{ slug: string }> = async (req, { slug }, deps) => {
+  const event = await readPublicEventBySlug(slug, req, deps);
+  if (!event) throw new HttpError(404, "Event not found.");
+  return okPublic(event, PUBLIC_EVENT_CACHE_CONTROL);
 };

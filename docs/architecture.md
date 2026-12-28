@@ -8177,7 +8177,7 @@ the same URL that someone ran that search moments ago.
 | Feed `GET /events` (home, /events, map; not a search with `q`, which is `private, no-store`) | `public, max-age=0, s-maxage=60, stale-while-revalidate=120` | about 3 minutes (its items' `goingCount` too) |
 | Organiser profile `GET /organisers/{id}/profile` | the same | about 3 minutes |
 | Event `GET /events/slug/{slug}` (event and seat pages) | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (the seat page's reload after a map change adds `?seatMapVersion={v}`, a new cache key, so it never gets a copy from before the change) |
-| Event page HTML `/events/{slug}` (a page, not the API: its link-preview metadata and the client-side shell) | Next's ISR, `revalidate = 60` (`app/events/[slug]/page.tsx`): served from Vercel's cache, rendered again in the background once 60 seconds old; every event page is marked stale at once (`Deps.revalidateEventPages`, `revalidatePath("/events/[slug]", "page")`) by a publish, an admin's approval, edit, photo change or unpublish, a live edit that changed something and an organiser's suspension that took events down (`tests/server/event-page-cache.test.ts`) | about 1 minute when nothing marked it stale; the next visit after a change otherwise. Nothing about the visitor is in it: the event, Who's Going, "I'm going" and saved state all load in the browser (`components/LiveEventDetails.tsx`; `tests/EventPageCache.test.tsx`). A path that can't be an event's slug (`events_slug_check`, at most 200 characters; `isEventSlug`, `lib/server/share-metadata.ts`) is a 404 straight away, never the shell |
+| Event page HTML `/events/{slug}` (a page, not the API: its link-preview metadata, the published event as `GET /events/slug/{slug}` sends it, and its JSON-LD; see "Search engines") | Next's ISR, `revalidate = 60` (`app/events/[slug]/page.tsx`): served from Vercel's cache, rendered again in the background once 60 seconds old; every event page is marked stale at once (`Deps.revalidateEventPages`, `revalidatePath("/events/[slug]", "page")`) by a publish, an admin's approval, edit, photo change or unpublish, a live edit that changed something and an organiser's suspension that took events down (`tests/server/event-page-cache.test.ts`) | about 1 minute when nothing marked it stale; the next visit after a change otherwise. Nothing about the visitor is in it: the HTML holds the public event only, the browser loads the event again for current availability, and Who's Going, "I'm going" and saved state all load in the browser (`components/LiveEventDetails.tsx`; `tests/EventPageCache.test.tsx`, `tests/server/event-page-render.test.ts`). A path that can't be an event's slug (`events_slug_check`, at most 200 characters; `isEventSlug`, `lib/server/share-metadata.ts`) is a 404 straight away, never the shell |
 | Trending | `public, max-age=0, s-maxage=300, stale-while-revalidate=600` | 15 minutes (plus the snapshot's own age; see "Trending") |
 | Seat availability | `public, max-age=0, s-maxage=5` | 5 seconds |
 | Event image, organiser logo and cover (current `v` only) | `public, max-age=3600, s-maxage=3600`, ETag (304) | about an hour (two at most, if the CDN dropped `Age`) |
@@ -8215,6 +8215,65 @@ What that means:
   times can skip or repeat an event that moved between pages; repeats are
   de-duplicated by id in the browser (as before caching, when events ending
   between page loads shifted rows the same way).
+
+## Search engines
+
+What a crawler gets without running the page's JavaScript.
+
+- **Event pages are server-rendered with the event.** In live mode
+  `app/events/[slug]/page.tsx` reads the event with
+  `readPublicEventBySlug` (`lib/server/handlers/public-events.ts`), the same
+  function `GET /api/events/slug/{slug}` answers with, through
+  `lib/server/event-page.ts`, and hands it to `LiveEventDetails` as its
+  first state. So the HTML holds exactly what the public API sends for a
+  published event and nothing else: no query of its own, no extra fields.
+  The page stays ISR (`revalidate = 60`, plus `Deps.revalidateEventPages`;
+  "CDN windows"). The browser then loads the event again as before, and
+  that answer replaces the server's copy: availability is never older than
+  the API's own window. A 404 from that load takes the event off the page
+  (unpublished since the render); any other failure leaves the server's
+  copy up.
+- **Not published, or the read failed:** the page renders the client-side
+  shell alone, as it did before, and the browser's own load decides what
+  shows (the "Lost?" state for a 404). Its metadata is the noindex "not
+  found". Nothing of a draft, pending, rejected or taken-down event is in
+  the HTML (`tests/server/event-page-render.test.ts`).
+- **Time-dependent parts and hydration.** The page is rendered once and
+  served for a while, so "has it ended", the refund deadline and which date
+  stands for a group are read against the server's clock (`renderedAt`)
+  while the browser takes over the HTML, then against the real clock
+  straight after. That keeps hydration from mismatching on a cached page
+  (`tests/LiveEventDetails.test.tsx`).
+- **Who's Going is never in the HTML.** The public count and, for verified
+  members, the names load in the browser from their own endpoints.
+- **JSON-LD.** A schema.org `Event` (`lib/event-json-ld.ts`,
+  `components/seo/JsonLd.tsx`), live mode only (the demo's events are
+  fictional): name, description (plain text), start and end with the
+  event's UTC offset, place and postal address, images, organiser, and one
+  `Offer` per ticket type on sale. Prices are what the buyer pays
+  (`getTicketBuyerTotalCents`, `lib/fees.ts`), as the page shows them; no
+  offers once the event has ended. It is a native
+  `<script type="application/ld+json">`: a data block, which the browser
+  doesn't execute, so a script nonce doesn't apply to it. `<`, `>`, `&` and
+  U+2028/2029 are written as `\uXXXX`, so no organiser text can close the
+  element (`tests/event-json-ld.test.ts`).
+- **Organiser pages** are server-rendered the same way from
+  `readPublicOrganiserProfile` (approved organisers only), but per request,
+  not cached: nothing marks an organiser page stale when an organiser is
+  suspended, so a cached copy could outlive a takedown.
+- **`/sitemap.xml`** (`app/sitemap.ts`, `lib/sitemap.ts`,
+  `lib/server/sitemap.ts`): the public static pages, every published event
+  that hasn't ended and every approved organiser, rebuilt at most every 10
+  minutes. Empty without `NEXT_PUBLIC_SITE_URL`. If the database can't be
+  read the previous copy keeps being served; only a build falls back to the
+  static pages alone.
+- **`/robots.txt`** (`app/robots.ts`, `lib/robots.ts`): signed-in areas,
+  checkout, emailed-link pages, search results and `/api/` are disallowed.
+  The public reads and images that public pages are built from are allowed
+  back (`ROBOTS_ALLOW_API`), so a rendering crawler can load them. Pages
+  that rely on `noindex` to stay out of results (`/members/*`, an event's
+  share page) are left crawlable so the `noindex` is read
+  (`tests/seo-routes.test.ts`).
 
 ## Code map
 
@@ -8462,7 +8521,7 @@ What that means:
   `lib/server/share-metadata.ts` is live mode's server-side read for
   `generateMetadata` on `/events/[slug]` (`status = 'published'`, as
   `GET /api/events/slug/{slug}`) and `/organisers/[organiserId]`
-  (`status = 'approved'`). The page bodies still load client-side. Anything
+  (`status = 'approved'`). Anything
   not public gets one noindex "not found"; a database error gets a generic
   title, never a 500. Absolute URLs come from `NEXT_PUBLIC_SITE_URL`, never
   the Host header. `next.config.ts` sets `htmlLimitedBots: /.*/`, so every

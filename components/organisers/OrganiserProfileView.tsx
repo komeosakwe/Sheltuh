@@ -62,11 +62,17 @@ export default function OrganiserProfileView({
   upcoming,
   past,
   headingRef,
+  now: nowMs,
 }: {
   profile: OrganiserProfileDetails;
   upcoming: readonly SheltuhEvent[];
   past: readonly SheltuhEvent[];
   headingRef?: Ref<HTMLHeadingElement>;
+  /**
+   * The time to read the events against, in ms since the epoch; absent: now. Only the live page passes it, and only
+   * while it takes over the server's HTML, whose clock this was (components/organisers/LiveOrganiserProfile.tsx).
+   */
+  now?: number;
 }) {
   const hasLinks = Boolean(profile.websiteUrl) || Object.values(profile.socialLinks).some(Boolean);
   // The list's chips in list order, then the organiser's own words as they wrote them. A profile from before
@@ -81,7 +87,7 @@ export default function OrganiserProfileView({
     typeof profile.followerCount === "number" ? count(profile.followerCount, "follower", "followers") : null,
     `Joined ${formatJoined(profile.memberSince)}`,
   ].filter((text) => text !== null);
-  const now = new Date();
+  const now = nowMs === undefined ? new Date() : new Date(nowMs);
   const upcomingCards = onePerGroup(upcoming, now);
 
   const { organiserId, displayName, description } = profile;

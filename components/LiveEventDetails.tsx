@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import EventDetailsView from "@/components/EventDetailsView";
 import EventPageLoading from "@/components/events/EventPageLoading";
 import NotFoundMessage from "@/components/NotFoundMessage";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Section";
 import { ApiError } from "@/lib/api/client";
-import { getPublicEventBySlug } from "@/lib/api/public-events";
+import { getPublicEventBySlug, type PublicEvent } from "@/lib/api/public-events";
 import { adaptPublicEvent } from "@/lib/live/adapt";
 import type { SheltuhEvent } from "@/lib/types";
 
@@ -27,14 +27,52 @@ function documentTitle(state: State): string | null {
 }
 
 /**
- * Loads an event page client-side (live mode), with loading, not-found and
- * error states (docs/design/brand-direction-one.md §6.14). The document title
- * follows the state. "Try again" keeps the error on screen while it retries,
- * so focus stays on the button; if the retry gets the page (or a 404), focus
- * moves to its heading.
+ * The published event the server rendered the page with (app/events/[slug]/page.tsx), as
+ * GET /api/events/slug/{slug} answers it, and the time it was read: the clock that render used.
  */
-export default function LiveEventDetails({ slug }: { slug: string }) {
-  const [state, setState] = useState<State>({ status: "loading" });
+export interface InitialEvent {
+  event: PublicEvent;
+  renderedAt: number;
+}
+
+const neverChanges = () => () => {};
+
+/**
+ * True on the server and for the render that takes over its HTML, false ever after (and from the start for a page
+ * rendered in the browser): useSyncExternalStore's server snapshot.
+ */
+function useHydrating(): boolean {
+  return useSyncExternalStore(
+    neverChanges,
+    () => false,
+    () => true,
+  );
+}
+
+/**
+ * An event page in live mode, with loading, not-found and error states
+ * (docs/design/brand-direction-one.md §6.14). The document title follows the
+ * state. "Try again" keeps the error on screen while it retries, so focus
+ * stays on the button; if the retry gets the page (or a 404), focus moves to
+ * its heading.
+ *
+ * With `initial` (a published event the server read), the event is on the
+ * page from the server's HTML on, so a search engine reads it without running
+ * this. The browser still loads the event as before, and that answer replaces
+ * the server's copy: what's left to buy is never older than the API's answer.
+ * A 404 then takes the event off the page (it was unpublished since); any
+ * other failure leaves the server's copy up, since there is an event to show.
+ * Without `initial` it loads in the browser from a loading state, as it
+ * always has.
+ */
+export default function LiveEventDetails({ slug, initial }: { slug: string; initial?: InitialEvent }) {
+  const [state, setState] = useState<State>(() =>
+    initial ? { status: "loaded", event: adaptPublicEvent(initial.event) } : { status: "loading" },
+  );
+  // While the server's HTML is taken over, time-dependent parts (ended, a refund deadline) are read against the
+  // server's clock, so they match that HTML whatever its age; straight after, against the real one.
+  const hydrating = useHydrating();
+  const now = hydrating && initial ? initial.renderedAt : undefined;
   // Bumped by "Try again" to re-run the load.
   const [attempt, setAttempt] = useState(0);
   const [retrying, setRetrying] = useState(false);
@@ -60,7 +98,9 @@ export default function LiveEventDetails({ slug }: { slug: string }) {
         if (err instanceof ApiError && err.status === 404) {
           setState({ status: "not-found" });
         } else {
-          setState({ status: "error", message: err instanceof Error ? err.message : "Couldn’t load this event." });
+          const message = err instanceof Error ? err.message : "Couldn’t load this event.";
+          // An event already on the page (the server's copy) stays: the error is for a page with nothing to show.
+          setState((prev) => (prev.status === "loaded" ? prev : { status: "error", message }));
           setFailures((n) => n + 1);
         }
         setRetrying(false);
@@ -138,7 +178,7 @@ export default function LiveEventDetails({ slug }: { slug: string }) {
         </div>
       ) : (
         // A page of its own per event: another date of the same event never keeps this one's ticket choice.
-        <EventDetailsView key={state.event.id} event={state.event} demo={false} onTicketsReleased={refresh} />
+        <EventDetailsView key={state.event.id} event={state.event} demo={false} now={now} onTicketsReleased={refresh} />
       )}
     </div>
   );
