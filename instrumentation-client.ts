@@ -2,12 +2,13 @@ import { analyticsConfig, browserOptedOut, initAnalytics } from "@/lib/analytics
 import { earlyErrors, watchEarlyErrors } from "@/lib/early-errors";
 import { whenPageSettled } from "@/lib/page-settled";
 import { sentryOptions } from "@/lib/sentry/options";
+import { sentryStarts } from "@/lib/sentry/started";
 
 /**
  * Runs in the browser before the app hydrates (Next's instrumentation-client).
  * Usage analytics and error tracking are set up here but neither is downloaded
  * or started until the page has settled (lib/page-settled.ts: loaded and idle,
- * or the visitor's first press, key or scroll): nobody waits for them, and on a
+ * or the visitor's first press, key, touch or turn of the wheel): nobody waits for them, and on a
  * slow phone their script otherwise competes with the page's own first paint
  * and photo. What happens before then isn't lost: analytics calls queue until
  * PostHog is up (lib/analytics.ts), and errors are kept and handed over when
@@ -36,13 +37,15 @@ if (sentry || (analyticsConfig() && !browserOptedOut())) watchEarlyErrors();
 initAnalytics(settled);
 
 if (sentry) {
-  settled
+  const started = settled
     .then(() => import("@/lib/sentry/client"))
-    .then(({ startBrowserSentry, captureException }) => {
+    .then(({ startBrowserSentry, reportEarlyErrors }) => {
       startBrowserSentry(sentry);
-      for (const error of earlyErrors()) captureException(error);
-    })
-    .catch(() => {
-      // Blocked (an ad blocker) or offline: the site works without it.
+      reportEarlyErrors(earlyErrors());
     });
+  // An error a page's error boundary catches before then waits for this (lib/sentry/report.ts).
+  sentryStarts(started);
+  started.catch(() => {
+    // Blocked (an ad blocker) or offline: the site works without it.
+  });
 }

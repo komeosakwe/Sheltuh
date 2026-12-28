@@ -5,7 +5,9 @@
  *
  *   - the window's `load` event (at once if it has already fired), then an idle moment (requestIdleCallback, or
  *     IDLE_FALLBACK_MS where the browser has none: Safari, Instagram's in-app browser on iOS);
- *   - the visitor's first press, key or scroll: they are using the page, so what they do next should be counted;
+ *   - the visitor's first press, key, touch or turn of the wheel: they are using the page, so what they do next
+ *     should be counted. Not the `scroll` event: the home banner's carousel scrolls itself as it advances, and
+ *     that is nobody using the page;
  *   - SETTLED_AT_MOST_MS after it's first asked for, whatever else: a page whose `load` is held up by a slow
  *     image still starts them.
  *
@@ -17,7 +19,7 @@ export const IDLE_FALLBACK_MS = 200;
 /** The longest requestIdleCallback may hold off once `load` has fired. */
 const IDLE_TIMEOUT_MS = 2_000;
 
-const FIRST_USE_EVENTS = ["pointerdown", "keydown", "touchstart", "scroll"] as const;
+const FIRST_USE_EVENTS = ["pointerdown", "keydown", "touchstart", "wheel"] as const;
 
 let settled: Promise<void> | null = null;
 

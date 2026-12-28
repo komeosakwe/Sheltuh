@@ -51,12 +51,24 @@ describe("whenPageSettled", () => {
     expect(await resolved(settled)).toBe(true);
   });
 
-  it.each(["pointerdown", "keydown", "touchstart", "scroll"])("the visitor's first %s settles it at once", async (name) => {
+  it.each(["pointerdown", "keydown", "touchstart", "wheel"])("the visitor's first %s settles it at once", async (name) => {
     readyState("loading");
     const { whenPageSettled } = await load();
     const settled = whenPageSettled();
     window.dispatchEvent(new Event(name));
     expect(await resolved(settled)).toBe(true);
+  });
+
+  it("a scroll alone doesn't settle it: the home banner's carousel scrolls itself as it advances", async () => {
+    readyState("loading");
+    const { whenPageSettled } = await load();
+    const settled = whenPageSettled();
+    const scroller = document.body.appendChild(document.createElement("div"));
+    scroller.dispatchEvent(new Event("scroll"));
+    window.dispatchEvent(new Event("scroll"));
+    document.dispatchEvent(new Event("scroll"));
+    expect(await resolved(settled)).toBe(false);
+    scroller.remove();
   });
 
   it("never waits longer than its limit, even if the page never finishes loading", async () => {
@@ -86,9 +98,16 @@ describe("early errors", () => {
     const first = new Error("first");
     handlers.error({ error: first });
     handlers.unhandledrejection({ reason: "rejected" });
-    // A script error with nothing thrown (another origin's) is nothing to report.
+    // A script error with nothing thrown (another origin's) is kept by its message; with neither, nothing.
+    handlers.error({ error: null, message: "Script error." });
     handlers.error({ error: null });
-    expect(earlyErrors()).toEqual([first, "rejected"]);
+    handlers.unhandledrejection({ reason: undefined });
+    const at = expect.any(Number);
+    expect(earlyErrors()).toEqual([
+      { source: "onerror", value: first, at },
+      { source: "onunhandledrejection", value: "rejected", at },
+      { source: "onerror", message: "Script error.", at },
+    ]);
     for (let i = 0; i < EARLY_ERRORS_KEPT * 2; i++) handlers.error({ error: new Error(String(i)) });
     expect(earlyErrors()).toHaveLength(EARLY_ERRORS_KEPT);
     listen.mockRestore();

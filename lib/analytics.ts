@@ -95,6 +95,26 @@ export function analyticsConfig(): AnalyticsConfig | null {
 let client: Promise<PostHog> | null = null;
 
 /**
+ * The campaign parameters (utm_*) in the address the visit arrived at, read as the page boots (initAnalytics).
+ * PostHog reads them from the address itself, but only when it starts, and it starts late (once the page has
+ * settled): a visitor who taps through to another page first has left that address, and the campaign with it.
+ * (The referrer needs no copy: document.referrer doesn't change as the visitor moves about the site.)
+ */
+const CAMPAIGN_PARAMS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"] as const;
+const CAMPAIGN_VALUE_MAX = 200;
+let arrivedWith: Record<string, string> = {};
+
+function campaignIn(search: string): Record<string, string> {
+  const params = new URLSearchParams(search);
+  const found: Record<string, string> = {};
+  for (const name of CAMPAIGN_PARAMS) {
+    const value = params.get(name);
+    if (value) found[name] = value.slice(0, CAMPAIGN_VALUE_MAX);
+  }
+  return found;
+}
+
+/**
  * Error reports: uncaught errors and unhandled promise rejections only, never console.error (which can
  * carry anything logged). Their message, stack and addresses are cleaned by before_send
  * (sanitizeExceptionList); no breadcrumbs are kept.
@@ -119,6 +139,7 @@ export function initAnalytics(start: Promise<void> = Promise.resolve()): void {
   const config = analyticsConfig();
   if (!config) return;
   if (browserOptedOut()) return;
+  arrivedWith = campaignIn(window.location.search);
   client = start.then(() => startPostHog(config));
   // Analytics must never break the site: a blocked or failed load just leaves it off.
   client.catch(() => {
@@ -178,6 +199,13 @@ function startPostHog(config: AnalyticsConfig): Promise<PostHog> {
     // Where the visit came from, for marketing: PostHog itself keeps the utm_* parameters and the
     // referring domain. An in-app browser (Instagram, TikTok, Facebook…) is told apart here, as a
     // property of every event this visit (the user agent itself is not sent on).
+    // The campaign the visit arrived with, when the address has changed since (PostHog has just read the
+    // address as it is now): registered as PostHog registers the ones it reads itself, and cleaned the same
+    // way before sending (sanitizePostHogEvent). PostHog's first-touch copies ($initial_*, $session_entry_*)
+    // are its own reading of the address at this moment.
+    // Never mixed with a campaign in the address now.
+    const noneNow = Object.keys(campaignIn(window.location.search)).length === 0;
+    if (noneNow && Object.keys(arrivedWith).length > 0) posthog.register(arrivedWith);
     const inApp = inAppBrowserName(window.navigator.userAgent);
     if (inApp) posthog.register({ in_app_browser: inApp });
     void errorExtension.then((loaded) => {
@@ -185,7 +213,11 @@ function startPostHog(config: AnalyticsConfig): Promise<PostHog> {
     });
     // Errors from before PostHog was up (it starts once the page has settled): reported now, cleaned by before_send
     // as any other. None unless they were being kept (lib/early-errors.ts).
-    for (const error of earlyErrors()) posthog.captureException(error);
+    // As what they were: unhandled, at the time they happened (captureException would say handled, now).
+    for (const error of earlyErrors()) {
+      const properties = posthog.exceptions?.buildProperties(error.value ?? error.message, { handled: false });
+      if (properties) posthog.capture("$exception", properties, { timestamp: new Date(error.at) });
+    }
     return posthog;
   });
 }
@@ -204,9 +236,11 @@ export function track<K extends AnalyticsEventName>(name: K, properties: Analyti
 
 /** A page view, for a route change (the App Router doesn't reload the page). The address sent is the path only. */
 export function trackPageview(pathname: string): void {
+  if (!client) return;
+  // An organiser's tracking link (?ref=, lib/tracking-ref.ts): a short code, kept for this visit's events. Read
+  // now, not when PostHog is up: it starts late, and the address may have moved on by then.
+  const ref = parseTrackingRef(new URLSearchParams(window.location.search).get("ref"));
   withClient((posthog) => {
-    // An organiser's tracking link (?ref=, lib/tracking-ref.ts): a short code, kept for this visit's events.
-    const ref = parseTrackingRef(new URLSearchParams(window.location.search).get("ref"));
     if (ref) posthog.register_for_session({ tracking_ref: ref });
     posthog.capture("$pageview", {
       $current_url: `${window.location.origin}${sanitizePathname(pathname)}`,
