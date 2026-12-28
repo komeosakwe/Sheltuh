@@ -3,7 +3,9 @@
 Written steps for things worth having ready before they're needed:
 [cancelling an event and refunding everyone](#cancelling-an-event-and-refunding-everyone),
 [paid orders that were never confirmed](#paid-orders-that-were-never-confirmed),
-and [backing up and restoring the database](#backing-up-and-restoring).
+[backing up and restoring the database](#backing-up-and-restoring),
+[database changes](#database-changes) (applying a migration)
+and [rolling back a deploy](#rolling-back-a-deploy).
 Try each once on a [practice project](#a-practice-project), not on the preview
 site: previews use the same database as the live site.
 
@@ -186,8 +188,9 @@ refund after that is yours to make in Stripe.
    stays as it was. Then `DATABASE_URL` and the Supabase variables in Vercel
    have to point at the new one, and the site be redeployed.
 5. **Check the schema matches the code**:
-   `npx supabase migration list`. If the backup is older than the last
-   migration, run the missing ones, in order, before the site is back.
+   `npx supabase migration list --remote`
+   ([Database changes](#database-changes)). If the backup is older than the
+   last migration, run the missing ones, in order, before the site is back.
 6. **Bring back what happened since the backup.** Stripe still has it:
    - in Stripe → Payments, filter from the backup's time to now;
    - an order that's in the database but not paid settles when its event is
@@ -266,3 +269,144 @@ refund after that is yours to make in Stripe.
     second project. If personal information was exposed or lost, check whether
     it has to be reported under the Notifiable Data Breaches scheme: an
     assessment has to be finished within 30 days.
+
+## Database changes
+
+Every schema change is a new file in `supabase/migrations/`, applied to the
+live database **before** the deploy that needs it. Migrations are written so
+the app that's already running keeps working once they're in (new tables,
+columns and functions; nothing the old code reads is removed), which is what
+makes that order safe. The newest is the last file by name:
+`ls supabase/migrations | tail -1`.
+
+Apply them with the Supabase CLI rather than by pasting files into the SQL
+editor. The CLI runs the files that are missing, in order, and records each
+one in `supabase_migrations.schema_migrations`, so the database itself says
+what it has. The SQL editor records nothing.
+
+The commands below are the Supabase CLI's as of version 3 (`npx supabase
+--version`), where a command works on a local database unless it's given
+`--remote`. Older versions used the linked project by default and have no
+`--remote`: check `npx supabase db push --help` for the one you have.
+
+### Once: link the project
+
+```sh
+npx supabase login
+npx supabase link --project-ref <ref>
+```
+
+`<ref>` is the 20 letters in the project's URL (`https://<ref>.supabase.co`).
+The CLI asks for the database password when a command needs it; type it at
+the prompt, and don't put it in a file or on the command line.
+
+### Which migrations production has
+
+```sh
+npx supabase migration list --remote
+```
+
+It lists every file beside the database's record of it: a version with no
+remote entry hasn't been applied (or wasn't recorded). The same record, in
+the SQL editor:
+
+```sql
+select version from supabase_migrations.schema_migrations order by version;
+```
+
+**If some files were run in the SQL editor**, that record is missing them
+though the database has them, and a push would try to run them a second
+time. Settle it once:
+
+1. Run [`scripts/check-applied-migrations.sql`](../scripts/check-applied-migrations.sql)
+   in the SQL editor. It's read-only, and judges each file by an object the
+   file creates: one row per file, `applied` true or false. The rows should
+   be true up to some file and false after it. A false between trues means a
+   file was skipped: stop and work out why before going on.
+2. For each file it shows as applied that `migration list` doesn't, record
+   it without running it (the version is the number at the start of the
+   filename; several can be given at once):
+
+   ```sh
+   npx supabase migration repair --remote --status applied 20261205000000
+   ```
+
+3. `npx supabase migration list --remote` again: the two columns should now
+   agree up to the last applied file.
+
+### Applying a migration
+
+1. Take an export first if the migration changes or removes existing data
+   ([Backing up and restoring](#backing-up-and-restoring)). Most only add.
+2. Try it on a [practice project](#a-practice-project) when it does more
+   than add a table, column or function.
+3. See what would run, then run it:
+
+   ```sh
+   npx supabase db push --remote --dry-run
+   npx supabase db push --remote
+   ```
+
+   The dry run should list exactly the new files. If it lists an old one,
+   stop: the record is behind (above). If it refuses because a file is
+   older than one already applied, the file was named out of order: rename
+   it to sort last rather than reaching for `--include-all`.
+4. `npx supabase migration list --remote` should show nothing pending.
+   Add the file's row to `scripts/check-applied-migrations.sql` in the same
+   pull request as the migration (its test fails without it).
+5. Only now merge or deploy the code that uses it. Vercel deploys `main` on
+   merge, so the migration goes in before the pull request is merged. Where
+   a release's notes in [`DEPLOYMENT.md`](DEPLOYMENT.md) say a different
+   order for a particular file, follow those.
+
+## Rolling back a deploy
+
+When a deploy is misbehaving and the cause isn't a one-line fix, put the
+previous one back first and work out why afterwards.
+
+1. **If one feature is the problem and it has a switch, use the switch.**
+   The variables that turn things off are listed in
+   [`DEPLOYMENT.md`](DEPLOYMENT.md) under "Vercel" and in `.env.example`
+   (for example `TICKET_HOLDS_OFF=1`, `EMAIL_DOMAIN_CHECKS=off`,
+   `NEXT_PUBLIC_DISABLE_SERVICE_WORKER=1`, or unsetting a feature's
+   `…=1` flag). A server-only variable takes effect on the next deployment
+   or redeploy; a `NEXT_PUBLIC_` one needs a fresh build.
+2. **Otherwise roll back in Vercel**: the project → Deployments → the last
+   production deployment that was good → the `⋯` menu → **Instant
+   Rollback** (or `vercel rollback <deployment-url>` from the CLI). The
+   live domain points at that build again within seconds; nothing is
+   rebuilt. It runs with the environment variables it was built with, so a
+   variable changed since isn't seen by it.
+3. **Production then stays on that deployment.** After a rollback Vercel
+   stops putting new pushes to `main` live by themselves. When the fix is
+   merged and its deployment is ready, promote it (Deployments → the
+   deployment → **Promote**), after which pushes to `main` should go live
+   by themselves again: confirm it with the next one. Vercel's page on
+   Instant Rollback has the current wording of these buttons.
+4. **Check after either**: the home page and an event page load,
+   `GET /api/admin/emails/health` as an admin shows a recent
+   `lastCronRun`, Vercel → Settings → Cron Jobs still lists the four jobs
+   (`docs/schedules.md`), and Sentry is quiet.
+
+### When the deploy came with a migration
+
+Roll back the **code only**, and leave the database as it is. Migrations
+here are written to add, not remove (the notes for each in
+[`DEPLOYMENT.md`](DEPLOYMENT.md) say when one isn't), so the previous build
+runs against the newer schema: that's the same state production was in
+between applying the migration and deploying.
+
+Don't drop what a migration added while tickets are on sale. If a
+migration itself has to be undone:
+
+- read its notes in [`DEPLOYMENT.md`](DEPLOYMENT.md) (many say whether
+  they're reversible and how) and the comment at the top of the file;
+- take an export first ([Backing up and restoring](#backing-up-and-restoring));
+- write the undo as a **new** migration and apply it the usual way, after
+  the code that used the old one is no longer live;
+- only if the undo was done by hand in the SQL editor, tell the record so
+  that a later push can apply the file again:
+  `npx supabase migration repair --remote --status reverted <version>`.
+
+If data is wrong rather than the schema, that's a restore, not a rollback:
+[Restoring](#restoring).

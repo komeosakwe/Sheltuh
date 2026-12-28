@@ -22,8 +22,8 @@ Stripe (payments) and Vercel (hosting).
    `20261002000000_whos_going_hardening.sql`,
    `20261003000000_messages.sql`, then
    `20261004000000_messaging_hardening.sql`.
-   (Or use the CLI: `npx supabase link --project-ref <ref>` then
-   `npx supabase db push`.) Every later migration file goes in the same way,
+   (Or use the CLI, which also records what it applied:
+   [`runbooks.md`](runbooks.md#database-changes).) Every later migration file goes in the same way,
    in filename order, up to the newest: see the "Go-live checklist" in
    [`DEPLOYMENT.md`](DEPLOYMENT.md), which also lists `CRON_SECRET`, the cron
    schedules, the `charge.refunded` webhook, the email footer banner, the

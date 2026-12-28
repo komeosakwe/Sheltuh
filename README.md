@@ -43,8 +43,8 @@ and Apple when configured), `/tickets` (My tickets), `/saved`, `/profile`,
 **Admins:** `/admin`: organiser and event review queues, events, orders,
 payouts, reports, invites, trending and email tools.
 
-**Also:** an installable web app (PWA). A native iOS and Android app (Expo)
-is being planned.
+**Also:** an installable web app (PWA), and a native iOS and Android app
+(Expo) in [`mobile/`](mobile/README.md), with its own package and lockfile.
 
 ## Run it locally
 
