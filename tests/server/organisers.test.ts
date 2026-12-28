@@ -314,6 +314,22 @@ describe("GET /admin/organisers?q (admin search)", () => {
   });
 });
 
+/**
+ * Holds every call to the fake Stripe's accounts.create until `count` of them
+ * have arrived, so requests "at once" have all read the organiser (no account
+ * yet) before any of them stores one, whatever the driver's timing.
+ */
+function untilAllArrive(count: number) {
+  let arrived = 0;
+  let open = () => {};
+  const all = new Promise<void>((resolve) => (open = resolve));
+  return async () => {
+    arrived += 1;
+    if (arrived >= count) open();
+    await all;
+  };
+}
+
 describe("Stripe Connect onboarding", () => {
   it("requires an approved organiser", async () => {
     const user = await api.signUp();
@@ -414,7 +430,9 @@ describe("Stripe Connect onboarding", () => {
     const organiser = await approvedOrganiser(api, admin);
     // As Stripe: one account per idempotency key, whoever asks.
     const byKey = new Map<string, string>();
+    const bothArrived = untilAllArrive(2);
     api.stripe.accounts.create.mockImplementation(async (_params: unknown, options?: { idempotencyKey?: string }) => {
+      await bothArrived();
       const key = options?.idempotencyKey ?? `none-${byKey.size}`;
       if (!byKey.has(key)) byKey.set(key, `acct_test_made_${byKey.size + 1}`);
       return { id: byKey.get(key)! };
@@ -450,13 +468,18 @@ describe("Stripe Connect onboarding", () => {
     const admin = await signUpAdmin(api);
     const organiser = await approvedOrganiser(api, admin);
     let made = 0;
-    api.stripe.accounts.create.mockImplementation(async () => ({ id: `acct_test_other_${(made += 1)}` }));
+    const bothArrived = untilAllArrive(2);
+    api.stripe.accounts.create.mockImplementation(async () => {
+      await bothArrived();
+      return { id: `acct_test_other_${(made += 1)}` };
+    });
 
     const responses = await Promise.all([
       api.call(connectOnboard, { token: organiser.token, method: "POST" }),
       api.call(connectOnboard, { token: organiser.token, method: "POST" }),
     ]);
     expect(responses.map((res) => res.status)).toStrictEqual([200, 200]);
+    expect(api.stripe.accounts.create).toHaveBeenCalledTimes(2);
 
     const [row] = await api.db.query<{ stripe_account_id: string }>(
       `select stripe_account_id from public.organisers where id = $1`,
