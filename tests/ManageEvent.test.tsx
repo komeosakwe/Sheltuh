@@ -86,10 +86,10 @@ const EVENT: EventRecord = {
   updatedAt: "2026-10-20T00:00:00.000Z",
 };
 
-function renderManage(overrides: Partial<EventRecord> = {}) {
+function renderManage(overrides: Partial<EventRecord> = {}, organiser: { payoutsEnabled?: boolean; eventReviewRequired?: boolean } = {}) {
   render(
     <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
-      <EventEditor getToken={vi.fn().mockResolvedValue("token")} initial={{ ...EVENT, ...overrides }} payoutsEnabled onSaved={vi.fn()} layout="manage" />
+      <EventEditor getToken={vi.fn().mockResolvedValue("token")} initial={{ ...EVENT, ...overrides }} payoutsEnabled onSaved={vi.fn()} layout="manage" {...organiser} />
     </FakeAuthProvider>,
   );
 }
@@ -104,24 +104,27 @@ describe("Manage event — tabs", () => {
   it("is on Overview, with the other pages greyed out while the draft has never been sent", () => {
     renderManage();
     expect(tabs().getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
-    for (const name of ["Insights", "Orders", "Attendees", "Check-in"]) {
+    for (const name of ["Insights", "Orders", "Check-in"]) {
       expect(tabs().queryByRole("link", { name })).toBeNull();
       expect(tabs().getByText(name).closest("[data-manage-tab]")).toHaveAttribute("aria-disabled", "true");
     }
   });
 
-  it("links a live Sheltüh-ticketed event's Insights, Orders, Attendees and Check-in", () => {
-    renderManage({ status: "published", ticketingMode: "sheltuh" });
+  it("links a live Sheltüh-ticketed event's Insights, Orders and Check-in, each to its own page", () => {
+    renderManage({ status: "published", ticketingMode: "sheltuh", ticketsSold: { ga: 4 } });
     expect(tabs().getByRole("link", { name: "Insights" })).toHaveAttribute("href", "/dashboard/events/evt-1/analytics");
     expect(tabs().getByRole("link", { name: /^Orders/ })).toHaveAttribute("href", "/dashboard/events/evt-1/orders");
-    expect(tabs().getByRole("link", { name: /^Attendees/ })).toHaveAttribute("href", "/dashboard/events/evt-1/orders");
+    // Orders lists everyone with a ticket, so there's no second tab to it; how many have sold is in the Insights box.
+    const pages = tabs().getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(new Set(pages).size).toBe(pages.length);
+    expect(screen.getByRole("region", { name: "Insights" })).toHaveTextContent("4 / 10 sold");
     expect(tabs().getByRole("link", { name: "Check-in" })).toHaveAttribute("href", "/dashboard/evt-1/check-in");
   });
 
-  it("has no Orders, Attendees or Check-in for an event ticketed on another site", () => {
+  it("has no Orders or Check-in for an event ticketed on another site", () => {
     renderManage({ status: "published", ticketingMode: "external", externalTicketUrl: "https://example.com/t", ticketTypes: [] });
     expect(tabs().getByRole("link", { name: "Insights" })).toBeInTheDocument();
-    for (const name of [/^Orders/, /^Attendees/, "Check-in"]) expect(tabs().queryByRole("link", { name })).toBeNull();
+    for (const name of [/^Orders/, "Check-in"]) expect(tabs().queryByRole("link", { name })).toBeNull();
   });
 
   it("opens Check-in only once the event is live", () => {
@@ -268,5 +271,73 @@ describe("Manage event — Promo codes", () => {
   it("isn't there for an event ticketed on another site", () => {
     renderManage({ status: "published", ticketingMode: "external", externalTicketUrl: "https://example.com/t", ticketTypes: [] });
     expect(row()).toBeNull();
+  });
+});
+
+describe("Manage event — the Publish panel", () => {
+  const openPublish = () => {
+    fireEvent.click(screen.getByRole("button", { name: /^(Submit|Resubmit) for review/ }));
+    return within(screen.getByRole("dialog", { name: /^(Publish|Resubmit for review)$/ }));
+  };
+  const todo = () => [...document.querySelectorAll("[data-publish-checklist] [data-check]")].map((row) => row.getAttribute("data-check"));
+
+  it("nothing missing: one line, then the question", () => {
+    renderManage();
+    const panel = openPublish();
+    expect(panel.getByText("Ready to publish.")).toBeInTheDocument();
+    expect(document.querySelector("[data-publish-checklist]")).toBeNull();
+    expect(panel.getByRole("button", { name: "Publish now" })).toBeInTheDocument();
+  });
+
+  it("lists only what's missing, each with the way to it", () => {
+    renderManage({ description: "", venueAddress: "" });
+    const panel = openPublish();
+    expect(todo()).toEqual(["description", "venue"]);
+    expect(panel.getByRole("button", { name: "Go to Description: Add a description" })).toBeInTheDocument();
+    expect(panel.queryByText("Ready to publish.")).toBeNull();
+  });
+
+  it("payouts missing: asked for once, with one link, and no publish that can't go through", () => {
+    renderManage({}, { payoutsEnabled: false });
+    expect(screen.getByRole("button", { name: "Submit for review" })).toHaveAccessibleDescription(/Needed to sell paid tickets/);
+    const panel = openPublish();
+    expect(todo()).toEqual(["payouts"]);
+    expect(panel.getAllByRole("link", { name: "Set up payouts" })).toHaveLength(1);
+    expect(panel.getByText(/Save your changes first\./)).toBeInTheDocument();
+    for (const name of ["Publish now", "Publish…"]) expect(panel.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("payouts missing on an event sent back: the same, with no Send for review", () => {
+    renderManage({ status: "rejected", rejectionReason: "Add the set times." }, { payoutsEnabled: false });
+    const panel = openPublish();
+    expect(todo()).toEqual(["payouts"]);
+    expect(panel.queryByRole("button", { name: "Send for review" })).toBeNull();
+  });
+
+  it("free tickets need no payouts", () => {
+    renderManage({ ticketTypes: [{ ...EVENT.ticketTypes[0], priceCents: 0 }] }, { payoutsEnabled: false });
+    const panel = openPublish();
+    expect(panel.getByText("Ready to publish.")).toBeInTheDocument();
+    expect(panel.getByRole("button", { name: "Publish now" })).toBeInTheDocument();
+  });
+
+  it("events Sheltüh checks first: ready to send, not to publish", () => {
+    renderManage({}, { eventReviewRequired: true });
+    const panel = openPublish();
+    expect(panel.getByText("Ready to send for review.")).toBeInTheDocument();
+    expect(panel.getByRole("button", { name: "Send for review" })).toBeInTheDocument();
+  });
+});
+
+describe("Manage event — the Tickets panel's booking fee", () => {
+  it("is one choice for the event, the same as the page's Booking fee setting", () => {
+    renderManage();
+    fireEvent.click(screen.getByRole("button", { name: /^Capacity/ }));
+    const panel = within(screen.getByRole("dialog", { name: "Tickets" }));
+    expect(panel.queryByLabelText("Who pays the booking fee?")).toBeNull();
+    fireEvent.click(panel.getByRole("radio", { name: "I absorb it" }));
+    // A$30, less 6% + A$0.50.
+    expect(panel.getByText(/^Buyer pays/, { selector: "[data-ticket-fee-line]" })).toHaveTextContent("Buyer pays A$30. You get A$27.70.");
+    expect(document.querySelector("select[aria-labelledby='option-fee']")).toHaveValue("organiser-absorbs");
   });
 });

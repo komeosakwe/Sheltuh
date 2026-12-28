@@ -12,11 +12,11 @@ const SECTION_GAP = "mt-6 md:mt-8 lg:mt-10";
  * full-bleed banner (the slogan, the page's h1, over the featured carousel; the search is in the site header, which
  * suggests the home's loaded events: HomeSearchSuggestions), the category chips, This weekend,
  * From organisers you follow (members who follow someone), All events with its filters, Find
- * your people (the compact "See who's going." band and its three scene cards), and Bring your event to life, then the
+ * your people (the compact "See who's going." band), and Bring your event to life, then the
  * footer. Everything but the banner sits in the page column (up to 1440px of content: four 304px cards at 1440).
  * One tree, one outline; every section is visible from the start, nothing waits for a scroll.
  * The rails, the marquee, What else? and Recently on are gone (the audit), and so are the
- * proposal's invented community counts and Follow (the scene cards show real data only).
+ * proposal's invented community counts and Follow.
  */
 export default function Home() {
   return (

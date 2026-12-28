@@ -19,8 +19,8 @@ import ProfileCard, { DemoProfileCard } from "./ProfileCard";
 const COLUMN = "flex w-full max-w-2xl min-w-0 flex-col gap-6";
 
 /**
- * /profile, the account area's Profile tab: the Your profile section (the same one Settings shows),
- * set up or edited here, and "See your public profile" once other members can open it (visible
+ * /profile, the account area's Profile tab and the one place a profile is set up or edited: the
+ * title is its only heading, then the form, and "See your public profile" once other members can open it (visible
  * and not suspended). Signed out: a way to sign in that comes back here. The demo: the sample,
  * disabled card.
  */
@@ -33,9 +33,7 @@ export default function ProfilePageContent() {
   return (
     <div className={COLUMN}>
       <AccountPageHead
-        title="Profile"
-        intro="How you show on Who’s Going lists."
-        regularIntro
+        title="Your profile"
         action={
           publicHref ? (
             <ButtonLink href={publicHref} variant="outline" className="max-w-full text-center">
@@ -67,7 +65,6 @@ export default function ProfilePageContent() {
           onSaved={setProfile}
           getToken={auth.getAccessToken}
           returnTo={PROFILE_HREF}
-          showMemberPageLink={false}
         />
       )}
     </div>

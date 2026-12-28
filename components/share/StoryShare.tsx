@@ -23,7 +23,7 @@ import type { CustomerOrder } from "@/lib/api/types";
 import type { SheltuhEvent } from "@/lib/types";
 
 /**
- * "Tell people you're going" (Latte's Instagram share, Figma 805:8937): the story card in one of its templates
+ * "Share to your story" (Latte's Instagram share, Figma 805:8937): the story card in one of its templates
  * (components/share/StoryArt.tsx), as a share screen on phones (805:8938, "Share") and a dialog from 768 (805:11132).
  *
  * - The preview is the template itself, live; Save / Download image saves the server's JPEG of the template chosen
@@ -373,8 +373,18 @@ export function LinkQr({ url, label }: { url: string; label: string }) {
   );
 }
 
-/** The dialog's right-hand side from 768 (805:11132). */
-export function StoryShareDesktop({ event, onClose, titleId }: { event: StoryShareEvent; onClose: () => void; titleId: string }) {
+/** The dialog's content from 768 (805:11132). `title`: the ticket page's dialog is named as the box that opens it. */
+export function StoryShareDesktop({
+  event,
+  onClose,
+  titleId,
+  title = "Tell people you’re going",
+}: {
+  event: StoryShareEvent;
+  onClose: () => void;
+  titleId: string;
+  title?: string;
+}) {
   const share = useStoryShare(event);
   const origin = usePageOrigin();
   return (
@@ -383,7 +393,7 @@ export function StoryShareDesktop({ event, onClose, titleId }: { event: StorySha
       <div className="flex w-80 min-w-0 flex-col gap-6">
         <div className="flex items-start justify-between gap-4">
           <h2 id={titleId} className="text-2xl leading-[1.3] font-bold tracking-tight">
-            Tell people you’re going
+            {title}
           </h2>
           <button type="button" onClick={onClose} aria-label="Close" className="-mt-1.5 -mr-2.5 inline-flex size-11 shrink-0 items-center justify-center rounded-control hover:bg-surface">
             <CloseIcon className="size-6" />
@@ -444,7 +454,7 @@ export default function StoryShareDialog({ open, onClose, event }: { open: boole
     >
       {open &&
         (wide ? (
-          <StoryShareDesktop event={event} onClose={close} titleId={titleId} />
+          <StoryShareDesktop event={event} onClose={close} titleId={titleId} title="Share to your story" />
         ) : (
           <StoryShareScreen event={event} onClose={close} titleId={titleId} />
         ))}

@@ -48,18 +48,19 @@ line and a link to Discover.
   only once it's all in; a failed page says so with Try again. The card: 144px photo with the heart, category tag (32px),
   Heading/H3 title, "Suburb · Venue" in Plex Mono, going + price. Ended events keep their Remove list.
 - **Messages** (`MessagesFrame` in `app/(account)/messages/layout.tsx`): the cream conversation list
-  (280 from 768, 360 from 1280; above the thread on phones) beside the thread panel (676 / 764 tall, the
+  (280 from 768, 360 from 1280) beside the thread panel (676 / 764 tall, the
   messages scroll between head and composer). Rows: tinted 44px avatar, name (truncates), short time
   ("2h"), one-line preview, orange unread dot; the open one is white with `aria-current`. Bubbles carry
   their time (Plex Mono) inside, max 392. The 768 frame's stacked head, zero-height avatar, stacked
   composer and 50/50 name/time split are treated as slips (figma NOTES 30). The list stays mounted
   between conversations and reloads (InboxSync) after a read, reply, accept, decline, block or unblock,
-  and when you open another conversation or go back to /messages.
-- **Profile** (`app/(account)/profile/page.tsx`, `ProfilePageContent`): "Profile", "How you show on Who's
-  Going lists.", then Settings' Your profile section (`ProfileCard`: loading, couldn't load + Try again, create,
+  and when you open another conversation or go back to /messages. Below 768px it's one at a time (Dec 2026; the
+  frame had the list above the thread): /messages is the list, and a conversation is on its own under "← All
+  messages". Opening one moves focus to that link, going back to the row it came from (or the title).
+- **Profile** (`app/(account)/profile/page.tsx`, `ProfilePageContent`): "Your profile", its only
+  heading, then the one place it's edited (`ProfileCard`: loading, couldn't load + Try again, create,
   edit, suspended; see "The profile editor" below), head and section in one column (max 672). "See your public
-  profile" (outline) at the head's right, over the section's edge, once other members can open it; the section's
-  own "See your profile as members see it" is left out here (`showMemberPageLink={false}`), so there's one. A
+  profile" (outline) at the head's right, over the section's edge, once other members can open it. A
   sign-in back to `#member-profile` focuses the section once it loads. Signed out: sign in, back to `/profile`.
   Demo: the disabled sample. Delete your profile stays on Settings.
   The avatar menu's Profile row and the drawer's identity are `aria-current="location"` on `/profile`
@@ -97,9 +98,10 @@ line and a link to Discover.
   columns of outlined cards. One column at every width (max 672, `SETTINGS_COLUMN`), no boxes: each section
   (`settingsSectionClass`, both in `account-heads.ts`) has a 1px border/subtle line above it, 16 to its title
   (`heading-section`, 22/28 on phones) and 24 below. In order:
-  - **Your profile**: the editor below.
+  - **Your profile**: one row, to `/profile`, with no title of its own (Dec 2026; the picture had the editor here).
   - **Privacy**: Blocked members, How we handle your information, then Delete your profile, the same size as the
-    rows, Medium, `--danger`, with a down chevron: it opens in place, then asks to confirm.
+    rows, Medium, `--danger`, with a down chevron: it opens in place, then asks to confirm. "Profile deleted." takes
+    its place; if the profile couldn't be loaded, that and Try again are here.
   - **Sign-in**: "Signed in as …", then the ways it signs in on a line of their own ("Email and password · Google"),
     and Sign out (outline, 44): the only log-out below 1024.
   - **Events**: Your events / Organise events, Organisers you follow.
@@ -109,7 +111,7 @@ line and a link to Discover.
   Rows (`AccountLinks`): Body/S Strong over an optional regular 12/16 line, a right chevron, at least 44 tall, 1px
   border/subtle between them.
 
-### The profile editor (Settings and Profile)
+### The profile editor (Profile)
 
 `MemberProfileSettings`, `AvatarField`, and `ProfileCard`'s create form. Regular weight for labels, hints and
 counts; bold for headings, the photo action, the switch's label and Save.

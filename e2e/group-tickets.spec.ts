@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { PublicEvent } from "@/lib/api/public-events";
 import { sampleEvents } from "@/lib/sample-events";
 import { stubStripeJs } from "./stripe-stub";
+import { pressBuyBar } from "./press";
 
 /**
  * Group tickets as a buyer meets them (docs/architecture.md, "Group tickets"), in a real browser on `next dev`
@@ -130,7 +131,7 @@ for (const vp of [
       // Below lg the sticky buy bar is the one Checkout (its total is the summary's); desktop's is in the panel.
       if (vp.width < 1024) {
         await expect(page.locator("[data-buy-bar]")).toContainText("A$480");
-        await page.locator("[data-buy-bar]").getByRole("button", { name: "Buy tickets" }).click();
+        await pressBuyBar(page);
       } else {
         await tickets.getByRole("button", { name: "Checkout" }).click();
       }

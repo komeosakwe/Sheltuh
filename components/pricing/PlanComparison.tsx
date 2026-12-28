@@ -1,11 +1,9 @@
 import type { ReactNode } from "react";
-import DotsMark from "@/components/brand/DotsMark";
-import { describeBookingFeeShort } from "@/lib/fees";
 import { formatAud } from "@/lib/format";
 import { PRO_PRICE_CENTS } from "@/lib/plans";
-import { ENTERPRISE_FEATURES, FREE_GROUPS, PRO_FEATURES } from "./pricing-content";
+import { ENTERPRISE_FEATURES, PRO_FEATURES } from "./pricing-content";
 
-type Availability = "live" | "planned" | "ask" | "none";
+type Availability = "planned" | "ask" | "none";
 
 interface Row {
   label: string;
@@ -14,10 +12,6 @@ interface Row {
 }
 
 const GROUPS: readonly { title: string; rows: readonly Row[] }[] = [
-  ...FREE_GROUPS.map((group) => ({
-    title: group.title,
-    rows: group.features.map((label): Row => ({ label, plans: ["live", "planned", "planned"] })),
-  })),
   {
     title: "More reports",
     rows: PRO_FEATURES.map((feature): Row => ({ label: feature.title, plans: ["none", "planned", "ask"] })),
@@ -28,7 +22,7 @@ const GROUPS: readonly { title: string; rows: readonly Row[] }[] = [
   },
 ];
 
-/** The two dots drawn as outlines: planned, where the solid pair is available now. */
+/** The two dots drawn as outlines: planned, where a solid pair would say it is available. */
 function OutlinedDots() {
   return (
     <svg aria-hidden="true" viewBox="0 0 22 8" fill="none" stroke="currentColor" strokeWidth={1.5} className="h-auto w-5 shrink-0 sm:w-8">
@@ -39,8 +33,7 @@ function OutlinedDots() {
 }
 
 const MARKS: Record<Availability, { mark: ReactNode; label: string }> = {
-  live: { mark: <DotsMark size="sm" className="sm:w-8" />, label: "Available now" },
-  planned: { mark: <OutlinedDots />, label: "Planned, not available yet" },
+  planned: { mark: <OutlinedDots />, label: "Planned" },
   ask: { mark: null, label: "Ask us" },
   none: { mark: <span aria-hidden="true">–</span>, label: "Not included" },
 };
@@ -56,16 +49,13 @@ function Mark({ value }: { value: Availability }) {
   );
 }
 
-const PLAN_HEADS = [
-  { name: "Free", status: "Now" },
-  { name: "Pro", status: "Soon" },
-  { name: "Enterprise", status: "Not yet" },
-] as const;
+const PLAN_NAMES = ["Free", "Pro", "Enterprise"] as const;
 
 const CELL = "border-b border-surface-border px-0.5 py-3 text-center align-middle body-s sm:px-2";
 
 /**
- * Every feature by plan. One real table at every width: on phones the three plan columns are only as wide as
+ * What differs between the plans: the price, and what is planned for Pro and Enterprise (everything in Free has its own
+ * list, FreeFeatures; the ticket fee, the same on every plan, its own section). One real table at every width: on phones the three plan columns are only as wide as
  * their names, and the names stay in view under the site header while the rows scroll.
  */
 export default function PlanComparison({ className = "" }: { className?: string }) {
@@ -74,14 +64,9 @@ export default function PlanComparison({ className = "" }: { className?: string 
       <h2 id="compare-title" className="heading-xl">
         Compare plans
       </h2>
-      <ul aria-label="Key" className="mt-6 flex flex-wrap gap-x-6 gap-y-2 body-s">
-        <li className="flex items-center gap-2">
-          {MARKS.live.mark} {MARKS.live.label}
-        </li>
-        <li className="flex items-center gap-2">
-          {MARKS.planned.mark} {MARKS.planned.label}
-        </li>
-      </ul>
+      <p className="mt-6 flex items-center gap-2 body-s">
+        {MARKS.planned.mark} {MARKS.planned.label}
+      </p>
       <table aria-labelledby="compare-title" className="mt-6 w-full table-fixed border-separate border-spacing-0">
         <colgroup>
           <col />
@@ -94,14 +79,13 @@ export default function PlanComparison({ className = "" }: { className?: string 
             <th scope="col" className="sticky top-(--header-h) z-1 border-b-2 border-foreground bg-background px-0 py-3 text-left">
               <span className="sr-only">Feature</span>
             </th>
-            {PLAN_HEADS.map((plan) => (
+            {PLAN_NAMES.map((name) => (
               <th
-                key={plan.name}
+                key={name}
                 scope="col"
                 className="sticky top-(--header-h) z-1 border-b-2 border-foreground bg-background px-0 py-3 text-center align-bottom"
               >
-                <span className="block text-sm leading-5 font-semibold sm:text-lg sm:leading-6">{plan.name}</span>{" "}
-                <span className="block font-mono text-xs leading-4 font-normal">{plan.status}</span>
+                <span className="block text-sm leading-5 font-semibold sm:text-lg sm:leading-6">{name}</span>
               </th>
             ))}
           </tr>
@@ -110,15 +94,11 @@ export default function PlanComparison({ className = "" }: { className?: string 
           <tr>
             <RowHead>Price a month</RowHead>
             <td className={`${CELL} font-mono`}>{formatAud(0)}</td>
-            <td className={`${CELL} font-mono`}>{formatAud(PRO_PRICE_CENTS)}</td>
-            <td className={CELL}>Ask us</td>
-          </tr>
-          <tr>
-            <RowHead>Fee per paid ticket</RowHead>
-            <td colSpan={3} className={CELL}>
-              <span className="font-mono whitespace-nowrap">{describeBookingFeeShort()}</span>{" "}
-              <span className="block">Same on every plan</span>
+            <td className={CELL}>
+              <span className="block font-mono">{formatAud(PRO_PRICE_CENTS)}</span>{" "}
+              <span className="block text-xs leading-4">Planned</span>
             </td>
+            <td className={CELL}>Ask us</td>
           </tr>
         </tbody>
         {GROUPS.map((group) => (
@@ -132,7 +112,7 @@ export default function PlanComparison({ className = "" }: { className?: string 
               <tr key={row.label}>
                 <RowHead>{row.label}</RowHead>
                 {row.plans.map((value, i) => (
-                  <td key={PLAN_HEADS[i].name} className={CELL}>
+                  <td key={PLAN_NAMES[i]} className={CELL}>
                     <Mark value={value} />
                   </td>
                 ))}

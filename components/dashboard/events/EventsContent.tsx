@@ -290,7 +290,9 @@ function Events({ organiser }: { organiser: OrganiserRecord }) {
                 </ButtonLink>
               }
             >
-              Build the event page, add tickets, then submit it. We review new events within 1 business day.
+              {organiser.eventReviewRequired === true
+                ? "Add your details and tickets, then submit it. We review it within 1 business day."
+                : "Add your details and tickets, then publish."}
             </DashEmptyState>
           </div>
         ) : shown.items.length === 0 ? (

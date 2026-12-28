@@ -70,7 +70,7 @@ for (const theme of ["light", "dark"] as const) {
         await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName("Find your people.");
         await expect(page).toHaveTitle("Community — Sheltüh");
         const headings = (await page.locator("main h2").allTextContents()).map((h) => h.trim());
-        expect(headings).toEqual(["Local discovery", "Your visibility, your choice", "Scenes by city", "Find your people."]);
+        expect(headings).toEqual(["Local discovery", "Your visibility, your choice", "Scenes by city", "See who’s going."]);
         await expect(page.locator("main")).not.toContainText(/Word of mouth|Follow scenes|members|you know/i);
         // Local discovery: real upcoming events, the one EventCard.
         await expect(page.getByRole("list", { name: "Local discovery" }).locator("[data-event-card]").first()).toBeVisible();

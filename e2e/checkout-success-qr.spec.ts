@@ -350,7 +350,7 @@ for (const vp of [
 }
 
 
-// The details beside (or under) the ticket, in Latte's order: the title, Tell people you're going, Add to calendar,
+// The details beside (or under) the ticket, in Latte's order: the title, Share to your story, Add to calendar,
 // Getting there, Before you go, Ticket details and the help line, readable from 320 without sideways scrolling.
 for (const vp of [
   { name: "320px phone", width: 320, height: 640 },
@@ -369,7 +369,7 @@ for (const vp of [
     await page.goto("/checkout/success?session_id=ord_e2e");
     await expect(page.getByRole("heading", { level: 1, name: "Neon Static" })).toBeVisible();
     const share = page.locator("[data-share-box]");
-    await expect(share.getByRole("heading", { level: 2, name: "Tell people you’re going" })).toBeVisible();
+    await expect(share.getByRole("heading", { level: 2, name: "Share to your story" })).toBeVisible();
     await expect(share.getByRole("button", { name: "Share to story" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Add to calendar" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Getting there" })).toBeVisible();
@@ -381,8 +381,8 @@ for (const vp of [
     // In the frame's order, down the details column.
     const top = async (name: string) => (await page.getByRole("heading", { level: 2, name }).boundingBox())?.y ?? 0;
     const titleTop = (await page.getByRole("heading", { level: 1 }).boundingBox())?.y ?? 0;
-    expect(titleTop).toBeLessThan(await top("Tell people you’re going"));
-    expect(await top("Tell people you’re going")).toBeLessThan(await top("Add to calendar"));
+    expect(titleTop).toBeLessThan(await top("Share to your story"));
+    expect(await top("Share to your story")).toBeLessThan(await top("Add to calendar"));
     expect(await top("Add to calendar")).toBeLessThan(await top("Getting there"));
     expect(await top("Getting there")).toBeLessThan(await top("Before you go"));
     expect(await top("Before you go")).toBeLessThan(await top("Ticket details"));

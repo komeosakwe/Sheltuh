@@ -93,7 +93,7 @@ Where this section and the rest of the document disagree, this section is what s
   the ticket on phones, under the event's name beside it from 768. The share prompt before it is
   for sharing only; as that closes, the page comes up just far enough to show this under the QR
   code. The button is solid: Share to story, below it, stays the only orange one.
-  - Title "Let people know you’ll be there"; faces (for members who may see names) and
+  - Title "Who’s going"; faces (for members who may see names) and
     "42 going" (from three).
   - *With a profile:* "Signed-in members will see **Mia T.** on the event page. Others going can
     ask to message you. Remove it any time." and **Show me as going**.
@@ -343,7 +343,8 @@ in the "Signed in as" panel here (§0).
 between sections, each `border-t border-foreground pt-4` with an `h2` `font-heading text-xl`.
 Settings as it looks now is in `account-dashboard.md`, which wins where the two differ.
 
-1. **Your profile** (`section#member-profile`, a region named by its h2): the photo, then one form. How it
+1. **Your profile** (`section#member-profile`, now on `/profile` only, a region with an `aria-label`: the page's h1 is
+   the one heading; Settings has a row to it): the photo, then one form. How it
    looks and behaves now (fields, counts, the @, the photo actions, Save changes) is in
    `account-dashboard.md`, "The profile editor". Still as first built: the photo saves as soon as it's chosen;
    the form sends only what changed in a single `PATCH /profiles/me` (which takes the name too); the API's

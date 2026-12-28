@@ -12,7 +12,7 @@ import { DISPLAY_NAME_MAX, displayNameLength } from "@/lib/display-name";
  * up two of the 40. Length is counted in code points, as the API does; the
  * counter turns red past the limit and the form's validation stops the save.
  *
- * `flat`: drawn as the profile editor's flat fields (Settings and Profile).
+ * `flat`: drawn as the profile editor's flat fields (Profile).
  */
 export default function DisplayNameField({
   id,

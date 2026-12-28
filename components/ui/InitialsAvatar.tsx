@@ -19,7 +19,7 @@ const SIZES = {
   /** An organiser's initials on their profile, in the picture's box (OrganiserLogo `profile`). */
   profile: "size-20 text-2xl leading-8 md:size-32 md:text-4xl md:leading-10 xl:size-40",
   lg: "size-24 text-2xl leading-8 sm:size-32 sm:text-4xl sm:leading-10",
-  /** The profile editor's photo, on Settings and Profile (64px, the owner's picture). */
+  /** The profile editor's photo, on Profile (64px, the owner's picture). */
   setting: "size-16 text-xl leading-7",
   /** The desktop account sidebar's photo (112px, Latte's 1120 frames). */
   sidebar: "size-28 text-3xl leading-9",

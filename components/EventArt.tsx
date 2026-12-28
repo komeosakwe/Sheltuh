@@ -217,7 +217,7 @@ export default function EventArt({
   /** Slowly pushes the photo in and back (reduced-motion safe). For hero and feature images only. */
   motion?: boolean;
   /**
-   * `auto` (the event page, the home's scene cards, editor previews): a portrait poster (at least 1.2 times as tall as
+   * `auto` (the event page, editor previews): a portrait poster (at least 1.2 times as tall as
    * it is wide) in a landscape or square box is shown whole on black rather
    * than cropped to a strip; anything else is cropped to fill (`cover`, the
    * default). The box never changes size, so nothing shifts. A client-side

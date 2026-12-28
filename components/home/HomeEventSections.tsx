@@ -58,7 +58,7 @@ const ROW_ITEM = "flex w-72 min-w-0 shrink-0 snap-start md:w-[calc((100%-1.5rem)
  * first page doesn't repeat them.
  * A section with no cards renders nothing.
  *
- * The chips and All events' dropdowns are one set of filters (lib/home-filters.ts): they narrow
+ * The chips (category, Free) and All events' dropdowns (Price, Date) are one set of filters (lib/home-filters.ts): they narrow
  * This weekend, From organisers you follow and All events (not the carousel, which is above the
  * chips); a section with nothing left is hidden, and All events says so with Reset filters.
  *

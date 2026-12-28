@@ -13,7 +13,7 @@ export const tallInlineLinkClass = `inline-flex min-h-11 items-center ${inlineLi
  * A conversation's panel (live and demo), as Latte's Messages frames draw the thread: a 1px
  * border/subtle outline, radius 16, beside the conversation list from 768px (676px tall, 764px
  * from 1024px) with the messages scrolling between the head and the composer; below 768px it's
- * under the list, as tall as its messages, with the composer stuck to the screen's foot.
+ * on its own, as tall as its messages, with the composer stuck to the screen's foot.
  */
 export const THREAD_PAGE_CLASS =
   "flex min-w-0 flex-1 flex-col rounded-card border border-surface-border md:h-169 md:overflow-hidden lg:h-191";

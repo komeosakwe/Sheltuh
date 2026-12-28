@@ -9,7 +9,7 @@ import { mockBookedGoing, ORDER_ID, SUCCESS, TICKET_CODE } from "./booked-going-
 test.describe.configure({ timeout: 90_000 });
 
 const prompt = (page: Page) => page.getByRole("dialog", { name: "Share that you’re going." });
-const OFFER = "Let people know you’ll be there";
+const OFFER = "Who’s going";
 const LISTED = "You’re on the list.";
 const offers = (page: Page) => page.locator("[data-booked-going]");
 const show = (page: Page) => offers(page).getByRole("button", { name: "Show me as going" });

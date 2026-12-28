@@ -111,9 +111,9 @@ export default function PrivacyPage() {
         </ul>
         <p>
           You can remove yourself from an event at any time on its page. You can change your display
-          name, or delete your Who&rsquo;s Going profile to leave every event at once, on your{" "}
-          <Link href="/account">account page</Link>. To report a display name that shouldn&rsquo;t be
-          there, email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+          name on your <Link href="/profile">profile page</Link>, or delete your Who&rsquo;s Going
+          profile to leave every event at once on your <Link href="/account">account page</Link>.
+          To report a display name that shouldn&rsquo;t be there, email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
         </p>
       </ContentSection>
       <ContentSection title="Messages" id="messages">

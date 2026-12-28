@@ -1,11 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import DemoNotice from "@/components/DemoNotice";
 import SignOutFailed from "@/components/auth/SignOutFailed";
 import { Button, ButtonLink, buttonClass } from "@/components/ui/Button";
-import { EmptyState } from "@/components/ui/Section";
+import { PROFILE_HREF } from "@/components/nav/useNavAccount";
+import { EmptyState, Notice } from "@/components/ui/Section";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { signInMethodsLabel } from "@/lib/auth/oauth";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
@@ -15,17 +16,19 @@ import { withNext } from "@/lib/safe-next-path";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { SETTINGS_COLUMN, settingsSectionClass } from "./account-heads";
-import AccountLinks, { EVENTS_ROWS, type AccountEventsRow } from "./AccountLinks";
+import AccountLinks, { EVENTS_ROWS, type AccountEventsRow, type AccountLink } from "./AccountLinks";
 import DeleteProfile from "./DeleteProfile";
-import ProfileCard, { DemoProfileCard, linkClass } from "./ProfileCard";
+import { linkClass } from "./ProfileCard";
 
 const RETURN_TO = "/account";
 
+/** The profile is edited in one place, /profile. */
+const PROFILE_ROW: AccountLink = { href: PROFILE_HREF, label: "Your profile" };
+
 /**
  * /account (Settings), as the owner's picture lays it out (Dec 2026): one flat column of sections, a
- * 1px line above each and no boxes. Your profile (photo, display name, bio, Instagram, the
- * visibility switch: one Save), Privacy (Blocked members, how we handle your information, Delete
- * your profile behind a disclosure), Sign-in (the email, then how it signs in; Sign out: the only
+ * 1px line above each and no boxes. Your profile (a row: it's edited on /profile), Privacy (Blocked
+ * members, how we handle your information, Delete your profile behind a disclosure), Sign-in (the email, then how it signs in; Sign out: the only
  * log-out on tablet and mobile), Events (Your events for organisers, else Organise events;
  * Organisers you follow), and how to delete the whole account.
  */
@@ -37,6 +40,11 @@ export default function AccountContent() {
   // How this account signs in (Apple's guidelines: show it), on its own line. Text only, no logos.
   const signInMethods = signInMethodsLabel(auth.providers, " · ");
   const [deleted, setDeleted] = useState(false);
+  const deletedRef = useRef<HTMLDivElement>(null);
+  // Deleting takes its own row away, so focus goes to the line that replaces it.
+  useEffect(() => {
+    if (deleted) deletedRef.current?.focus();
+  }, [deleted]);
 
   // Signs out everywhere; if that fails they're still signed in, and it says so under the button.
   const signOut = useSignOutEverywhere(auth, () => router.push("/"));
@@ -74,14 +82,9 @@ export default function AccountContent() {
 
   return (
     <div className={SETTINGS_COLUMN}>
-      <ProfileCard
-        state={state}
-        reload={reload}
-        onSaved={setProfile}
-        getToken={auth.getAccessToken}
-        returnTo={RETURN_TO}
-        deleted={deleted}
-      />
+      <div className={settingsSectionClass}>
+        <AccountLinks label="Profile" links={[PROFILE_ROW]} />
+      </div>
 
       <section className={settingsSectionClass} aria-labelledby="privacy-title">
         <h2 id="privacy-title" className="heading-section">
@@ -102,6 +105,22 @@ export default function AccountContent() {
               setDeleted(true);
             }}
           />
+        )}
+        {deleted && (
+          <div ref={deletedRef} tabIndex={-1} className="mt-2 outline-offset-2">
+            <Notice role="status">Profile deleted.</Notice>
+          </div>
+        )}
+        {/* Without the profile there's no Delete your profile to show: say why. */}
+        {state.status === "error" && (
+          <div className="mt-2 flex flex-col items-start gap-3">
+            <Notice tone="danger" role="alert">
+              Couldn&rsquo;t load your profile.
+            </Notice>
+            <Button variant="outline" size="sm" className="min-h-11" onClick={reload}>
+              Try again
+            </Button>
+          </div>
         )}
       </section>
 
@@ -157,7 +176,9 @@ function DemoAccount() {
   return (
     <div className="flex w-full max-w-2xl min-w-0 flex-col gap-6">
       <DemoNotice>Accounts aren&rsquo;t available in this demo.</DemoNotice>
-      <DemoProfileCard />
+      <div className={settingsSectionClass}>
+        <AccountLinks label="Profile" links={[PROFILE_ROW]} />
+      </div>
     </div>
   );
 }

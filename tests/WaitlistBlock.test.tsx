@@ -105,6 +105,7 @@ describe("TicketSelector, one tier sold out, or few left", () => {
     expect(screen.getAllByText("Sold out")).toHaveLength(1);
     expect(screen.queryByRole("group", { name: "Quantity for General admission" })).toBeNull();
     expect(screen.getByRole("group", { name: "Quantity for Concession" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for Concession" }));
     expect(screen.getByText("Order summary")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Join the waitlist/ })).toBeNull();
   });

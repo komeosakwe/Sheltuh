@@ -1215,7 +1215,7 @@ after the fact, and a few kinds go to the review queue first.
   leaving would lose an unsaved event): Check it has a Profile picture row
   to fix and the picture field (`OrganiserLogoField`) under the list, and
   Publish… says so before asking the API, with the field moved under its
-  refusal. A picture added there clears the refusal, marks the row done and
+  refusal. A picture added there clears the refusal and the row (the steps mark it done), and
   updates the page's organiser (`announceOrganiserChange`, so
   `organiserHasLogo` follows). A new organiser joining with
   a link adds one before the dashboard opens; an applicant is told on the
@@ -2306,7 +2306,7 @@ pay instead of being charged and refunded.
   The ticket selector says "The rest are in other
   people's baskets" for such a tier (`lib/ticket-limits.ts`). The payment
   page's `sold_out` counts other orders' holds, not the order's own. It says
-  "Your tickets are held until h:mm. Going back releases them." when
+  "Going back releases your tickets." (the countdown has the time) when
   `ticketsHeld` is true, and "These tickets aren't held for you: they go to
   whoever pays first" when it's false: an order with a general admission line
   and no live hold for it (made unheld, an admin's release, a lapsed hold, or
@@ -3512,7 +3512,7 @@ external events" under "External ticketing". It shares only the threshold.
 ### Straight after buying
 
 The order's page offers it too (`components/whos-going/BookedGoing.tsx`,
-state in `useBookedGoing.ts`): "Let people know you’ll be there", straight
+state in `useBookedGoing.ts`): "Who’s going", straight
 after the ticket (beside it from 768), so it's what the share prompt closes
 on. The same endpoints and rules as the event page, no others. With a profile
 it's one tap; without one, a display name (starting from the order's buyer
@@ -5481,7 +5481,7 @@ route that serves it is `GET /events/{slug}/story-card?format=story|square`
 `&template=photo|statement-photo|statement` (the Figma's three templates;
 Photo when none is named; a 400 for any other value, a repeat, or a
 template on the square). The share screens in `components/share/` use it
-(the ticket page's "Tell people you’re going" box, its dialog, and
+(the ticket page's "Share to your story" box, its dialog, and
 `/events/{slug}/share`).
 
 - **A page route, not `/api`, and no image extension.** The demo build may

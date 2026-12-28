@@ -284,10 +284,11 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(titlesIn("This weekend")).toEqual(["Event sat"]);
     expect(titlesIn("All events")).toEqual(["Event sat"]);
     expect(screen.getByRole("region", { name: "All events" })).toHaveTextContent("1 upcoming · Across Australia");
-    // The change is announced (a moment later), and the dropdown agrees with the chip.
+    // The change is announced (a moment later), and the chip is the one Category control.
     await act(() => new Promise((r) => setTimeout(r, 150)));
     expect(within(screen.getByRole("region", { name: "All events" })).getByRole("status")).toHaveTextContent("1 event matches");
-    expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("live-music");
+    expect(screen.getByRole("button", { name: "Live music" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("combobox", { name: "Category" })).toBeNull();
     expect(slideTitles()).toEqual(slides);
 
     fireEvent.click(screen.getByRole("button", { name: "Theatre" }));
