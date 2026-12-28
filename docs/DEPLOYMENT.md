@@ -1,14 +1,23 @@
 # Deployment checklist
 
-One page to work through before and on launch day. The detailed steps live in
+The checklist the site went live with, and the one each later release adds
+its own items to. The detailed steps live in
 [`supabase-setup.md`](supabase-setup.md); this is the order to do them in and
-what to check. Nothing here has run against real Supabase, Stripe or Vercel
-yet: treat the first pass as **test mode**, and only then go live.
+what to check. The site is live on Supabase, Stripe and Vercel, so for
+anything new here, treat the first pass as **test mode** (a practice project
+or a Preview deployment), and only then do it on live.
 
-Cancelling an event and refunding everyone, and backing up and restoring:
+Applying a migration, rolling back a deploy, cancelling an event and
+refunding everyone, and backing up and restoring:
 [`runbooks.md`](runbooks.md).
 
 ## Status (as of the last push to the branch)
+
+These notes were written while the first launch was being prepared, and are
+kept as a record of it. The site has gone live since: for what's deployed
+now, read `git log` on `main` and the project's deployments in Vercel, and
+check the database's migrations as
+[`runbooks.md`](runbooks.md#database-changes) describes.
 
 - Built and reviewed: phone home redesign, photos, Who's Going, messaging
   (backend and screens), moderation queue, security hardening. Code, security
@@ -56,7 +65,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 - [ ] **Migrations, in order, up to the newest.**
       **First check what the project has**; don't assume (see Status).
       - If migrations were applied with the Supabase CLI
-        (`npx supabase db push`), it recorded them:
+        (`supabase db push`), it recorded them:
         `select version from supabase_migrations.schema_migrations order by version;`
         Compare that list with the files in `supabase/migrations/`.
       - If any were run in the SQL editor (which records nothing, and is how
@@ -70,8 +79,10 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
         between trues) means a file was skipped, so stop and investigate.
 
       Then run every file that's missing, in filename order, one SQL Editor
-      query per file (or `npx supabase db push`), up to and including the
-      newest, currently `20261205000000_member_refunded_orders_index.sql`. Never
+      query per file (or the CLI: [`runbooks.md`](runbooks.md#database-changes)),
+      up to and including the newest: the last file in `supabase/migrations/`
+      by name (`ls supabase/migrations | tail -1`; the list below stops
+      earlier and isn't kept up to date). Never
       skip one or change the order: later files rely on earlier ones
       (`20261023000100_review_hardening.sql` stops with a list of event ids
       if a stored ticket link breaks a newer rule; fix those and re-run it).
@@ -773,11 +784,13 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       all is also unverified: the check above covers every file.
 - [ ] **`CRON_SECRET`** in Vercel (Production): a long random string
       (`openssl rand -hex 32`). Without it `/api/cron/email-outbox`,
-      `/api/cron/payouts` and `/api/cron/checkout-expiry` refuse every call:
+      `/api/cron/payouts`, `/api/cron/checkout-expiry` and
+      `/api/cron/sales-mail` refuse every call:
       failed ticket emails are never retried, Trending stays empty (the email
       run refreshes it), with `DELAYED_PAYOUTS=1` organisers are never paid,
-      and abandoned checkouts' seats stay held until their hold lapses (20
-      minutes) instead of being released at the 15-minute pay deadline.
+      abandoned checkouts' seats stay held until their hold lapses (20
+      minutes) instead of being released at the 15-minute pay deadline, and
+      the sales tracker's linked Gmail is never read.
 - [ ] **Checkout pay deadline** (`20261123000000_checkout_pay_deadline.sql`,
       docs/architecture.md "Checkout pay deadline"). A card checkout can be
       paid for 15 minutes from when it starts; then the payment page closes
@@ -915,35 +928,24 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       `gave_up=` warning (a session Stripe says doesn't exist: usually the
       wrong Stripe key or mode on the deploy).
 - [ ] **Cron schedules.** See [`schedules.md`](schedules.md) for every
-      timed job (Vercel and Supabase), its time in Melbourne, and how to run
-      it more often. `vercel.json` runs `/api/cron/checkout-expiry` every 2
-      minutes (Vercel Pro only: see "Checkout pay deadline" above), and the
-      other two once a day, the Hobby plan's old limit:
-      `/api/cron/email-outbox` at 21:00 UTC (8:00 am AEDT,
-      7:00 am AEST, so the day-before reminders arrive in the morning), which
-      also refreshes Trending after its drain, and `/api/cron/payouts` at
-      21:30 UTC (8:30 am AEDT, 7:30 am AEST), which sends the organisers'
-      shares that are due. (`/api/cron/trending` is no longer scheduled: the
-      payouts job took its slot; it still works when called.) Moving to
-      **Vercel Pro** changes nothing else by itself: edit `vercel.json`
-      (`*/5 * * * *` for `/api/cron/email-outbox`, which refreshes Trending
-      every run, or add `/api/cron/trending` at `*/15 * * * *` as a third
-      cron) and redeploy. On Hobby, Supabase Cron can run the trending
-      refresh directly or call the outbox route through `pg_net`
-      (`schedules.md`, option 2).
-      - **On Hobby:** set up the 5-minute email retry runner in Supabase
-        (Supabase Cron + `pg_net`, `CRON_SECRET` and the route's URL in
-        Supabase Vault: `supabase-setup.md` §3, "The 5-minute runner on
-        Hobby", which replaces the shorter sketch in `schedules.md`). Without
-        it, a ticket email whose first send failed waits up to about 24 hours
-        for its retry. Keep the daily Vercel run as a backstop; two runs at
-        once never send an email twice.
-      - **On Pro:** edit `vercel.json` as above (full file in
-        `supabase-setup.md` §3, "Switching to Vercel Pro"), commit, redeploy,
-        confirm in Vercel → Settings → Cron Jobs, then
-        `select cron.unschedule('email-outbox-retry');` (and
-        `refresh-trending`) in Supabase and delete the two Vault secrets.
-      - **Either way, check** `GET /api/admin/emails/health` as an admin:
+      timed job (Vercel and Supabase), its time in Melbourne, and what each
+      does. `vercel.json` schedules four routes: `/api/cron/email-outbox`
+      every 5 minutes (it sends the queued emails, retries failed ones and
+      refreshes Trending after its drain), `/api/cron/payouts` hourly at
+      half past (the organisers' shares that are due),
+      `/api/cron/checkout-expiry` every 2 minutes (see "Checkout pay
+      deadline" above) and `/api/cron/sales-mail` every 10 minutes (the
+      sales tracker's Gmail link; it does nothing until that's set up).
+      (`/api/cron/trending` isn't scheduled: it still works when called.)
+      These schedules **need Vercel Pro**: Hobby refuses a deploy with a cron
+      more often than daily. After a deploy that changes `vercel.json`,
+      confirm Vercel → Settings → Cron Jobs lists all four.
+      - **If the Supabase 5-minute runner was ever scheduled** (the Hobby
+        arrangement: Supabase Cron + `pg_net`, `supabase-setup.md` §3), it
+        isn't needed now: `select cron.unschedule('email-outbox-retry');`
+        (and `refresh-trending`) in Supabase and delete the two Vault
+        secrets. Two runs at once never send an email twice.
+      - **Check** `GET /api/admin/emails/health` as an admin:
         `lastCronRun.finishedAt` no more than about 10 minutes old and
         `totals.overdue` 0.
 - [ ] **Stripe webhook `charge.refunded`** on the endpoint, in test **and**
@@ -1499,9 +1501,10 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        its own instance with its own connections to the pooler.
 4. [ ] Pro plan once you sell tickets (Hobby is non-commercial), and now
        required anyway: `vercel.json` schedules `/api/cron/checkout-expiry`
-       every 2 minutes, the email queue every 5 minutes and payouts hourly,
+       every 2 minutes, the email queue every 5 minutes, the sales
+       tracker's mail every 10 minutes and payouts hourly,
        which Hobby refuses to deploy (docs/schedules.md). After the deploy,
-       check Settings → Cron Jobs lists all three; if the Supabase
+       check Settings → Cron Jobs lists all four; if the Supabase
        `email-outbox-retry` runner was ever scheduled (Hobby), unschedule it
        (`select cron.unschedule('email-outbox-retry');`).
 5. [ ] Domain: attach `sheltuh.com.au` (see the owner's private notes for the
@@ -1523,7 +1526,7 @@ an API route's 500 or 502 (`lib/server/route.ts`: never a 4xx, never a 503,
 the API's designed "switched off / busy" answer), with the method, path and
 status only; uncaught browser errors; each cron run as a Sentry Crons
 check-in (`email-outbox` every 5 minutes, `payouts` hourly,
-`checkout-expiry` every 2 minutes; a missed, failed or overlong run becomes
+`checkout-expiry` every 2 minutes, `sales-mail` every 10 minutes; a missed, failed or overlong run becomes
 an issue after two in a row and resolves after one good run); "Email queue
 overdue" when a run leaves jobs overdue (docs/schedules.md). **Errors only:
 no performance tracing**, on the server or in the browser. Tracing is off in
@@ -1573,9 +1576,10 @@ when the organisation is created) before the DSN is set in Production.
        value is baked in at build time). Without `SENTRY_AUTH_TOKEN` errors are still reported,
        but browser stack traces point at minified code.
 4. [ ] Check it: after the deploy, Issues should stay empty under normal
-       use; Crons should show `email-outbox`, `payouts` and
-       `checkout-expiry` with green check-ins within 5 minutes (the free plan
-       may include fewer cron monitors than three: if Sentry refuses one,
+       use; Crons should show `email-outbox`, `payouts`, `checkout-expiry`
+       and `sales-mail` with green check-ins within the hour (`payouts` runs
+       once an hour, the others within 10 minutes; the free plan
+       may include fewer cron monitors than four: if Sentry refuses one,
        keep `email-outbox` and `checkout-expiry`). To see a test error, open
        the browser console on the site and run
        `setTimeout(() => { throw new Error("Sentry test") })`; then resolve

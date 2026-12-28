@@ -1,0 +1,21 @@
+{
+  "about": "High and critical npm advisories in production dependencies that have been looked at and accepted for now. Read by scripts/check-npm-audit.mjs (docs/testing.md, \"Dependency advisories\"). Every entry needs: id (the GHSA id), project (\"web\" or \"mobile\"), package, reason, reviewed and reviewBy (YYYY-MM-DD). After reviewBy the check fails until the entry is looked at again.",
+  "ignore": [
+    {
+      "id": "GHSA-42h4-gpjh-8xhf",
+      "project": "mobile",
+      "package": "domutils",
+      "reason": "domutils 3.x comes only from react-native-svg -> css-select ^5. In react-native-svg only src/css/css.tsx imports css-select (the react-native-svg/css components: SvgCss, SvgCssUri, inlineStyles), and the package's main entry doesn't load that file. The app imports only Svg and shape components (Path, Rect, Circle, ...) from the main entry for its own fixed icons, so it never parses SVG or CSS text and this code doesn't run. No react-native-svg release depends on a domutils with the fix (4.1.0 or later) yet.",
+      "reviewed": "2026-12-28",
+      "reviewBy": "2027-03-28"
+    },
+    {
+      "id": "GHSA-67qx-9g9r-35qr",
+      "project": "mobile",
+      "package": "domutils",
+      "reason": "Same path as GHSA-42h4-gpjh-8xhf (react-native-svg -> css-select ^5 -> domutils 3.x). The advisory is about getFeed(), which reads RSS and Atom documents: neither the app nor react-native-svg calls it.",
+      "reviewed": "2026-12-28",
+      "reviewBy": "2027-03-28"
+    }
+  ]
+}

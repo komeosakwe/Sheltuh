@@ -8061,7 +8061,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /orders/by-session/{orderId}/payment` | public (id is the credential), read-only. `OrderPaymentLookup` (see "Payment flow", step 2), `private, no-store`: `{status: "open", clientSecret, expiresAt, …summary}`, `{status: "processing", delayed}`, `{status: "done"}`, or `{status: "closed" \| "sold_out", eventTitle, eventSlug?, seated}` (`closed` also when the event is no longer published or has ended while the session is open); 404 malformed (no query), unknown or a guest's free booking; 409 still being set up; 503 `code: "payment_provider_unavailable"` when Stripe can't be asked; 429 over 30 reads a minute from this client, or 20 Stripe reads a minute for this order; 500 an open session without a client secret |
 | `GET /health` | public, for an uptime monitor: one hit on a per-client limit (30 a minute per keyed IP, `client_rate_limits` bucket `health`; fails open like the others), then `select 1`, both within a 3-second limit after which the queries are cancelled; 200 `{ok: true}`, 429 `{ok: false}` with `Retry-After` past the limit, else 503 `{ok: false}` (the failure logged with its SQLSTATE only); `no-store`, nothing else in the body (`lib/server/handlers/health.ts`; docs/DEPLOYMENT.md, "Uptime monitoring") |
 | `GET /cron/email-outbox` | Vercel Cron, and on Hobby Supabase Cron + `pg_net` (`Authorization: Bearer $CRON_SECRET`, 401 otherwise): sends due outbox jobs (ops alerts first, then tickets, waitlist, followers, admin review emails, then the admins' `event_published` and `organiser_joined` emails, then the welcome emails, event reminders, messages to ticket holders and hosts' sale emails), first queueing member welcomes (`queue_member_welcomes`), event reminders (`queue_event_reminders`) and hosts' sale emails (`queue_host_sale_emails`), records the run, then refreshes Trending and sweeps stale clip objects (see "Trending"), returns counts `{claimed, sent, retrying, failed}`; after a run that sent something, reports still-overdue jobs to Sentry. Every 5 minutes |
-| `GET /cron/trending` | The same secret, 401 otherwise: rebuilds the trending snapshot, returns `{eligible, ranked}`. Callable but no longer scheduled in `vercel.json`: the email outbox's daily run refreshes trending (and sweeps stale clip objects) after its drain, since the payouts job took trending's slot (the Hobby plan allows two crons) |
+| `GET /cron/trending` | The same secret, 401 otherwise: rebuilds the trending snapshot, returns `{eligible, ranked}`. Callable but not scheduled in `vercel.json`: the email outbox's run, every 5 minutes, refreshes trending (and sweeps stale clip objects) after its drain (docs/schedules.md) |
 | `GET /cron/payouts` | Vercel Cron, hourly at :30 UTC (same secret, 401 otherwise): sends the organiser shares that are due (see "Delayed payouts"), returns `{claimed, sent, retrying, held, failed, leaseLost}`, records the run for `GET /admin/transfers` |
 | `GET /organisers/me/payouts?limit&cursor` | organiser (404 without an application). `OrganiserPayouts`: per event paid out / pending / sent, before refunds, refunded, fees absorbed, paid at; this year's totals and the statement years; 429 over 60 a minute; `private, no-store` (see "Delayed payouts") |
 | `GET /organisers/me/payouts/statement.csv?year=YYYY` | organiser (404 without an application). One year's statement as CSV: per event, gross, refunds, fees absorbed, amount, paid or due date; no buyer data; 400 bad year; 429 over 20 an hour; `private, no-store` (see "Delayed payouts") |
@@ -10284,9 +10284,8 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   one-way ownership transfer, moving door check-in to the new owner), and
   any reminder emails (deliberately none: Spam Act).
 - Organiser logos, later: logos
-  on event cards and the Following list, and logos for platform-managed
-  organisers (an admin upload; today only the organiser's own account can
-  upload, and a platform-managed organiser has none).
+  on event cards and the Following list. (An admin can add a
+  platform-managed organiser's first logo: `POST /admin/organisers/{id}/logo`.)
 - Reserved seating, later (plan): live block/unblock (SQL runbook for now,
   `docs/supabase-setup.md`), a move-seat tool (likewise), standing areas on
   the map, venue templates, Realtime, the Companion Card flow, and
@@ -10316,7 +10315,6 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   deploy window is over.
 - An admin page for payment exceptions (the API exists:
   `GET /api/admin/payment-exceptions`).
-- Delayed payouts' pages: the organiser's per-event amounts on the Payouts panel and the admin transfer queue (`/admin/payouts`) read the APIs in "Delayed payouts"; until they ship the APIs are the interface.
 
 - Drop `private.claim_email_jobs` (superseded by `claim_outbox_jobs` in
   `20261024000000_waitlist.sql`, kept only so a deploy still running the
@@ -10329,16 +10327,9 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   `tests/server/schema-grants.test.ts`.
 - Per-event door staff accounts for check-in (everyone on the door shares
   the organiser's login; see "Accepted limits (check-in)"), and an offline
-  mode for the scanner.
+  mode for the website's scanner (the native app's door has one:
+  `mobile/src/door/`, `mobile/README.md`).
 - Analytics beyond stages A and B (see "Organiser analytics").
-- Admin trending UI (F5): curation has an API (`…/admin/events/{id}/curation`),
-  but there's no admin read of the ranked snapshot yet.
-- Venue location, the editor's side (A-F2): the venue search (an APG
-  combobox over `lib/api/places.ts`, with Google Maps attribution), prefill,
-  "Can't find it on Google Maps?" and the pin step (`VenuePinMap`), and the
-  admin queue's "Linked to Google Maps / Pinned / Address only" line. Until
-  it ships, organisers can't add a location, so `publish` and `submit`
-  answer 409 `location_required` for every event.
 - Venue location, later: legacy events have no pin (no backfill; the maps
   place them at their suburb's centre); wallet passes and the calendar file
   don't carry the pin or the directions link yet.
@@ -10355,8 +10346,9 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   their event (B-D7; they see the reason on the draft meanwhile); a daily
   digest instead of one admin email per self-published event, at scale;
   organisers editing a published event (B-D5: not planned for now).
-- Who's Going beyond increment 2: no admin UI for suspensions or the
-  per-event switch (SQL only, `docs/supabase-setup.md`), and an opt-in isn't
+- Who's Going beyond increment 2: an admin suspends a member only by
+  resolving a report (`/admin/reports`); lifting a suspension and the
+  per-event switch are SQL only (`docs/supabase-setup.md`), and an opt-in isn't
   revisited if the member later changes their email or the order stops being
   `paid`.
 - Messages: no realtime delivery or email notifications (clients poll), no
