@@ -6519,6 +6519,19 @@ filters) and Numbers. Every admin sees the same people.
   `placeOf(column)` to move someone there. The rules for what's next
   (`stepFor`), today's queue, the board and the numbers are pure functions in
   the same file; a host's value is worked out from `lib/fees.ts`, never stored.
+- **Where someone is around their own event**
+  (`20261230000200_sales_event_cycle.sql`; `eventCycle`, `lib/sales.ts`) is
+  worked out, not stored: an event within 6 days is "Event this week", within
+  21 "Event soon", up to 14 days after "Just had an event", further off "Event
+  later", else "No date known". It goes by the day an admin typed
+  (`sales_people.event_on`, with `event_name` and `event_link`) and, for someone
+  linked to an approved organiser, the day their next live event starts and the
+  day their last published one ended, whichever is nearer; one coming up counts
+  before one just been. Today puts replies first, then anyone with an event
+  coming up (soonest first), then one just been, then the longest overdue
+  (`eventOrder`, `todayQueue`); new people the same way. The List filters by it
+  (`?event=`). Without that migration everyone is read with no event and only
+  saving one answers 503, so the code may go live first.
 - **A trigger** (`private.sales_people_rules`) runs on every write, whoever
   makes it. It clears a step the column has no place for and the closing
   details of someone open, gives a new person to whoever added them and an

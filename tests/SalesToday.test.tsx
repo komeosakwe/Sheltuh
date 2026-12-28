@@ -53,6 +53,22 @@ describe("the queue", () => {
     expect(screen.queryByText("Quiet Bar")).toBeNull();
   });
 
+  it("puts someone with an event coming up ahead of what's later, after replies, and says how it's ordered", async () => {
+    const SOON = someone("Summer Fair", { stage: "contacted", activity: tried("2027-01-15"), eventOn: "2027-02-01", eventName: "Fair day" });
+    const HAD = someone("Old Mill", { stage: "contacted", activity: tried("2027-01-15"), eventOn: "2027-01-18" });
+    await show([LATE, HAD, SOON]);
+    expect(screen.getByText("Replies first, then anyone with an event in the next 3 weeks or just after one, then the longest overdue.")).toBeInTheDocument();
+    const card = screen.getByRole("heading", { level: 3, name: "Summer Fair" }).parentElement!;
+    expect(card).toHaveTextContent("Event soon");
+    expect(card).toHaveTextContent("Fair day, Mon 1 Feb, in 12 days");
+    const after = [...document.querySelectorAll<HTMLElement>("[data-sales-person]")].map((row) => row.textContent?.replace(/\s+/g, " "));
+    expect(after).toEqual(["Old Mill Follow up · Hosts Just had an event 1 day late", "Late Hall Follow up · Hosts 2 days late"]);
+    // A reply still comes first.
+    cleanup();
+    await show([SOON, REPLY]);
+    expect(screen.getByRole("heading", { level: 3, name: "Art Club" })).toBeInTheDocument();
+  });
+
   it("opens the record as it is, or with the step ready", async () => {
     await show([REPLY]);
     await press("Open their record");

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import InitialsAvatar from "@/components/ui/InitialsAvatar";
 import { personTitle, personValueCents, type SalesAdmin, type SalesBoardCard } from "@/lib/sales";
 import { adminCardClass, adminTextButtonClass, T } from "../admin-ui";
-import { DoNotContact, NeedsYou } from "./sales-parts";
+import { DoNotContact, EventTag, NeedsYou } from "./sales-parts";
 import { contactName, needText, shortDollars } from "./sales-text";
 
 /**
@@ -53,6 +53,9 @@ export default function SalesCard({
         <span className="line-clamp-2 break-words">{title}</span>
       </button>
       {contact && <p className="truncate text-xs leading-[1.3] text-muted">{contact}</p>}
+      <p className="mt-2 empty:hidden">
+        <EventTag person={person} today={today} />
+      </p>
       {person.doNotContact ? (
         <p className={`mt-2 ${T.tag}`}>
           <DoNotContact />

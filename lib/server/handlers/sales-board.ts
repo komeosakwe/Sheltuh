@@ -21,23 +21,30 @@ import type { Db } from "../db";
 import { HttpError, okPrivate } from "../http";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
-import { withSalesPipeline } from "../sales-pipeline";
+import { salesEventsMissing, withSalesPipeline } from "../sales-pipeline";
 import { salesMailStatus } from "./sales-mail";
 
 /**
  * What the sales views read (docs/architecture.md, "Sales tracker"): everyone
  * as a card, and one person with their history. Admins only. Someone's account
- * on Sheltüh is totals from `organisers`, `events` and `ticket_types`: orders
- * and buyers are never read here.
+ * on Sheltüh is totals from `organisers`, `events` and `ticket_types`, and the
+ * days of their next and last published events: orders and buyers are never
+ * read here.
  */
 export const NOT_FOUND = "That person isn’t in sales any more.";
 
-const personColumns = (notes: string) => `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
+/** Their next event as we were told it; and nobody's, for a database without 20261230000200_sales_event_cycle.sql. */
+const EVENT_COLUMNS = `to_char(event_on, 'YYYY-MM-DD') as "eventOn", event_name as "eventName", event_link as "eventLink"`;
+const NO_EVENT_COLUMNS = `null::text as "eventOn", '' as "eventName", '' as "eventLink"`;
+
+const personColumns = (notes: string, events = EVENT_COLUMNS) => `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
   email_source as "emailSource", ${notes}, do_not_contact as "doNotContact", created_at as "createdAt",
   step, close_reason as "closeReason", close_note as "closeNote", to_char(ask_again_on, 'YYYY-MM-DD') as "askAgainOn", phone, owner_id as "ownerId",
   source, coalesce(event_type::text, '') as "eventType", event_month as "eventMonth", expected_tickets as "expectedTickets",
-  ticket_price_cents as "ticketPriceCents", value_cents as "valueCents", to_char(deadline, 'YYYY-MM-DD') as "deadline", organiser_id as "organiserId"`;
-export const PERSON_COLUMNS = personColumns("notes");
+  ticket_price_cents as "ticketPriceCents", value_cents as "valueCents", to_char(deadline, 'YYYY-MM-DD') as "deadline", organiser_id as "organiserId",
+  ${events}`;
+/** For the page before the pipeline (./sales.ts, adminGetSales), which has no events. */
+export const PERSON_COLUMNS = personColumns("notes", NO_EVENT_COLUMNS);
 /**
  * How much of someone's notes, and of their latest reply, the board has: only
  * the List's search reads the first there, and Today shows the second. Whole
@@ -47,7 +54,7 @@ export const PERSON_COLUMNS = personColumns("notes");
  */
 export const BOARD_NOTES = 500;
 const BOARD_LATEST = 300;
-const BOARD_COLUMNS = personColumns(`left(notes, ${BOARD_NOTES}) as notes, nullif(char_length(notes) > ${BOARD_NOTES}, false) as "notesCut"`);
+const boardNotes = `left(notes, ${BOARD_NOTES}) as notes, nullif(char_length(notes) > ${BOARD_NOTES}, false) as "notesCut"`;
 
 /** What an admin (`u`, and their profile `pr`) is called: their profile's name, or one made from their email address, which is never sent. */
 const NAME = `coalesce(pr.display_name, nullif(btrim(initcap(regexp_replace(split_part(u.email, '@', 1), '[^[:alnum:]]+', ' ', 'g'))), ''), 'Admin')`;
@@ -83,6 +90,7 @@ interface CardRow {
   live_events: number;
   tickets_sold: number;
   next_event_on: string | null;
+  last_event_on: string | null;
 }
 
 /** Whether a move's column counts as reached. One Gmail made only does while what it read is still in the log. */
@@ -90,11 +98,11 @@ const counts = (stage: string, step: string) => `(${stage} <> 'closed' and (v.by
   when 'talking' then a.talked when 'contacted' then a.tries > 0 else true end))`;
 
 /** The board's everyone, or the whole of who `where` finds. */
-const cardSql = (where?: string) => `
-  with p as (select ${where ? PERSON_COLUMNS : BOARD_COLUMNS} from private.sales_people ${where ?? ""})
+const cardSql = (where?: string, events = EVENT_COLUMNS) => `
+  with p as (select ${personColumns(where ? "notes" : boardNotes, events)} from private.sales_people ${where ?? ""})
   select p.*, a.*, l.kind as latest_kind,
          ${where ? "l.note" : `case when char_length(l.note) > ${BOARD_LATEST} then left(l.note, ${BOARD_LATEST}) || '…' else l.note end`} as latest_note, l.created_at as latest_at, m.*,
-         o.display_name as account_name, o.status = 'approved' as account_approved, e.live_events, e.tickets_sold, e.next_event_on
+         o.display_name as account_name, o.status = 'approved' as account_approved, e.live_events, e.tickets_sold, e.next_event_on, e.last_event_on
     from p
     cross join lateral (
       select count(*) filter (where kind in (${OUTREACH}))::int as tries, count(*) filter (where kind = 'email')::int as emails,
@@ -120,8 +128,10 @@ const cardSql = (where?: string) => `
     left join public.organisers o on o.id = p."organiserId"
     cross join lateral (
       select count(*) filter (where x.live)::int as live_events, coalesce(sum(x.sold), 0)::int as tickets_sold,
-             to_char((array_agg(x.starts_at at time zone x.time_zone order by x.starts_at) filter (where x.live))[1], 'YYYY-MM-DD') as next_event_on
-        from (select ev.status = 'published' and ev.ends_at > now() as live, ev.starts_at, ev.time_zone,
+             to_char((array_agg(x.starts_at at time zone x.time_zone order by x.starts_at) filter (where x.live))[1], 'YYYY-MM-DD') as next_event_on,
+             to_char((array_agg(x.ends_at at time zone x.time_zone order by x.ends_at desc) filter (where x.over))[1], 'YYYY-MM-DD') as last_event_on
+        from (select ev.status = 'published' and ev.ends_at > now() as live, ev.status = 'published' and ev.ends_at <= now() as over,
+                     ev.starts_at, ev.ends_at, ev.time_zone,
                      (select sum(t.quantity_sold) from public.ticket_types t where t.event_id = ev.id) as sold
                 from public.events ev where ev.organiser_id = o.id) x
     ) e
@@ -130,7 +140,7 @@ const cardSql = (where?: string) => `
 function toCard(row: SalesPerson & CardRow): SalesCard {
   const {
     tries, emails, first_try, last_try, first_contact, replied, talked, latest_kind, latest_note, latest_at, stage_at, started_at, been,
-    account_name, account_approved, live_events, tickets_sold, next_event_on, ...person
+    account_name, account_approved, live_events, tickets_sold, next_event_on, last_event_on, ...person
   } = row;
   // Moved past To contact by hand with nothing logged by that day: whoever moved them had been in touch.
   const moved = started_at && person.stage !== "todo" && !(first_contact && salesDay(first_contact) <= salesDay(started_at)) ? [started_at] : [];
@@ -156,17 +166,26 @@ function toCard(row: SalesPerson & CardRow): SalesCard {
     account:
       account_name === null
         ? null
-        : { name: account_name, approved: account_approved, liveEvents: live_events, ticketsSold: tickets_sold, nextEventOn: next_event_on },
+        : { name: account_name, approved: account_approved, liveEvents: live_events, ticketsSold: tickets_sold, nextEventOn: next_event_on, lastEventOn: last_event_on },
   };
 }
 
 /** Everyone, oldest first, with long notes cut (BOARD_NOTES); or these people, whole and in this order, without any who are gone. */
 export async function salesCards(db: Db, ids?: readonly string[]): Promise<SalesCard[]> {
+  // The code can be live before the event columns are: everyone is read without them.
+  const read = async <T extends object>(where?: string, params?: unknown[]): Promise<T[]> => {
+    try {
+      return await db.query<T>(cardSql(where), params);
+    } catch (err) {
+      if (!(await salesEventsMissing(db, err))) throw err;
+      return db.query<T>(cardSql(where, NO_EVENT_COLUMNS), params);
+    }
+  };
   if (!ids) {
-    const everyone = await db.query<SalesPerson & CardRow & { notesCut: true | null }>(cardSql());
+    const everyone = await read<SalesPerson & CardRow & { notesCut: true | null }>();
     return everyone.map(({ notesCut, ...row }) => ({ ...toCard(row), ...(notesCut && { notesCut }) }));
   }
-  const rows = await db.query<SalesPerson & CardRow>(cardSql("where id = any($1::uuid[])"), [ids]);
+  const rows = await read<SalesPerson & CardRow>("where id = any($1::uuid[])", [ids]);
   const cards = new Map(rows.map((row) => [row.id, toCard(row)]));
   return ids.flatMap((id) => cards.get(id) ?? []);
 }

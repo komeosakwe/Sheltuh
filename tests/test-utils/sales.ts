@@ -29,6 +29,9 @@ export const salesPerson = (extra: Partial<SalesPerson> = {}): SalesPerson => ({
   valueCents: null,
   deadline: null,
   organiserId: null,
+  eventOn: null,
+  eventName: "",
+  eventLink: "",
   ...extra,
 });
 

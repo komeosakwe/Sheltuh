@@ -5,6 +5,8 @@ import {
   columnLabel,
   columnOf,
   columnOnTrack,
+  eventCycle,
+  eventOrder,
   hasGap,
   newToday,
   parsePastedPeople,
@@ -21,7 +23,7 @@ import {
   type SalesAccount,
   type SalesCard,
 } from "@/lib/sales";
-import { needText } from "@/components/admin/sales/sales-text";
+import { eventText, needText } from "@/components/admin/sales/sales-text";
 import { gmailComposeUrl, gmailSearchUrl, hasConversation, salesEmail, STOP_LINE } from "@/lib/sales-emails";
 import { salesCard, salesPerson } from "./test-utils/sales";
 
@@ -78,7 +80,70 @@ const day = (date: string) => `${date}T01:00:00.000Z`;
 /** Someone contacted on these days and quiet since. */
 const tried = (...days: string[]) => ({ tries: days.length, emails: days.length, contactedAt: day(days[0]), lastTryAt: day(days[days.length - 1]), reached: "contacted" as const });
 const replied = (date: string, note = "") => ({ replied: true, latest: { kind: "reply" as const, note, at: day(date) } });
-const account = (extra: Partial<SalesAccount> = {}): SalesAccount => ({ name: "Night Market", approved: true, liveEvents: 0, ticketsSold: 0, nextEventOn: null, ...extra });
+const account = (extra: Partial<SalesAccount> = {}): SalesAccount => ({ name: "Night Market", approved: true, liveEvents: 0, ticketsSold: 0, nextEventOn: null, lastEventOn: null, ...extra });
+
+describe("eventCycle", () => {
+  const cycle = (extra: Parameters<typeof salesCard>[0]) => eventCycle(salesCard(extra), TODAY);
+
+  it.each([
+    ["2027-01-20", "on", 0],
+    ["2027-01-26", "on", 6],
+    ["2027-01-27", "soon", 7],
+    ["2027-02-10", "soon", 21],
+    ["2027-02-11", "later", 22],
+    ["2027-01-19", "recent", -1],
+    ["2027-01-06", "recent", -14],
+    ["2027-01-05", "none", null],
+  ] as const)("a day we were told, %s, is %s", (eventOn, timing, days) => {
+    expect(cycle({ eventOn, eventName: "Summer market" })).toMatchObject(
+      timing === "none" ? { timing, on: null, days, from: null, name: "" } : { timing, on: eventOn, days, from: "record", name: "Summer market" },
+    );
+  });
+
+  it("is unknown with no day and no account", () => {
+    expect(cycle({})).toEqual({ timing: "none", on: null, days: null, from: null, name: "" });
+    expect(eventOrder(salesCard(), TODAY)).toBe(1000);
+  });
+
+  it("reads their account's published events, and one that's started and is still live is on now", () => {
+    expect(cycle({ account: account({ nextEventOn: "2027-02-01" }) })).toMatchObject({ timing: "soon", days: 12, from: "account" });
+    expect(cycle({ account: account({ nextEventOn: "2027-01-18" }) })).toMatchObject({ timing: "on", days: 0, on: "2027-01-18" });
+    expect(cycle({ account: account({ lastEventOn: "2027-01-17" }) })).toMatchObject({ timing: "recent", days: -3, from: "account" });
+    // One that ended earlier today.
+    expect(cycle({ account: account({ lastEventOn: TODAY }) })).toMatchObject({ timing: "recent", days: 0 });
+    expect(cycle({ account: account({ lastEventOn: "2026-11-01" }) }).timing).toBe("none");
+  });
+
+  it("goes by whichever is nearer, and by one coming up before one just been", () => {
+    expect(cycle({ eventOn: "2027-03-01", account: account({ nextEventOn: "2027-01-25" }) })).toMatchObject({ timing: "on", from: "account" });
+    expect(cycle({ eventOn: "2027-01-23", eventName: "Pop-up", account: account({ nextEventOn: "2027-01-25" }) })).toMatchObject({ timing: "on", from: "record", name: "Pop-up" });
+    expect(cycle({ eventOn: "2027-01-18", account: account({ nextEventOn: "2027-02-08" }) })).toMatchObject({ timing: "soon", from: "account" });
+    // One further off doesn't hide the one they've just had.
+    expect(cycle({ eventOn: "2027-01-18", account: account({ nextEventOn: "2027-05-01" }) })).toMatchObject({ timing: "recent", from: "record" });
+    expect(cycle({ eventOn: "2027-01-02", account: account({ nextEventOn: "2027-05-01" }) })).toMatchObject({ timing: "later", on: "2027-05-01" });
+  });
+
+  it("a closed account's events don't count", () => {
+    expect(cycle({ account: account({ approved: false, nextEventOn: "2027-01-25" }) }).timing).toBe("none");
+  });
+
+  it("orders the soonest coming up first, then the latest just been, then everyone else", () => {
+    const order = (eventOn: string | null) => eventOrder(salesCard({ eventOn }), TODAY);
+    const days = ["2027-01-20", "2027-01-27", "2027-02-10", "2027-01-19", "2027-01-06", "2027-02-11", null];
+    expect(days.map(order)).toEqual([0, 7, 21, 101, 114, 1000, 1000]);
+  });
+
+  it("is said in words", () => {
+    const said = (extra: Parameters<typeof salesCard>[0]) => eventText(cycle(extra), TODAY);
+    expect(said({ eventOn: "2027-02-01", eventName: "Summer market" })).toBe("Summer market, Mon 1 Feb, in 12 days");
+    expect(said({ eventOn: "2027-01-21" })).toBe("Thu 21 Jan, tomorrow");
+    expect(said({ eventOn: TODAY })).toBe("Wed 20 Jan, today");
+    expect(said({ eventOn: "2027-01-19" })).toBe("Tue 19 Jan, yesterday");
+    expect(said({ eventOn: "2027-01-10" })).toBe("Sun 10 Jan, 10 days ago");
+    expect(said({ account: account({ nextEventOn: "2027-01-18" }) })).toBe("Started Mon 18 Jan, on now");
+    expect(said({})).toBe("");
+  });
+});
 
 describe("columns", () => {
   it("every column goes to a stage and step, and back", () => {
@@ -252,6 +317,21 @@ describe("todayQueue", () => {
     expect(ids(queue.fresh)).toEqual(["new-venue", "new-host"]);
     expect(queue.next).toMatchObject({ person: { id: "today" }, task: { day: "2027-01-24" } });
     expect(newToday(people, TODAY)).toEqual({ host: 1, venue: 0, sponsor: 0, funding: 0 });
+  });
+
+  it("puts anyone with an event coming up, then one just been, ahead of the rest, but never ahead of a reply", () => {
+    const withEvents = [
+      ...people,
+      salesCard({ id: "just-had", org: "Just had", stage: "contacted", activity: tried("2027-01-12"), eventOn: "2027-01-15" }),
+      salesCard({ id: "soon", org: "Soon", stage: "contacted", activity: tried("2027-01-15"), eventOn: "2027-02-05" }),
+      salesCard({ id: "this-week", org: "This week", stage: "contacted", activity: tried("2027-01-16"), account: account({ nextEventOn: "2027-01-22" }) }),
+      salesCard({ id: "far-off", org: "Far off", stage: "contacted", activity: tried("2027-01-01"), eventOn: "2027-06-01" }),
+      salesCard({ id: "new-soon", org: "New soon", createdAt: day("2027-01-19"), eventOn: "2027-01-30" }),
+    ];
+    const queue = todayQueue({ people: withEvents, targets, admins }, TODAY);
+    expect(ids(queue.due)).toEqual(["old-reply", "reply", "this-week", "soon", "just-had", "far-off", "late", "later"]);
+    // Before a track that's still short of its target, too.
+    expect(ids(queue.fresh)).toEqual(["new-soon", "new-venue", "new-host"]);
   });
 
   it("a day is Melbourne's: 13:30 UTC is already the next one", () => {

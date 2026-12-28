@@ -4,10 +4,12 @@ import { formatAud } from "@/lib/format";
 import {
   addDays,
   CLOSE_REASON_LABELS,
+  EVENT_SOON_DAYS,
   needsYou,
   personTitle,
   type SalesAdmin,
   type SalesCard,
+  type SalesEventCycle,
   type SalesPerson,
   type SalesTask,
   type SalesTodo,
@@ -40,6 +42,18 @@ export function dueText(day: string, today: string): string {
   if (late > 0) return `${late} ${late === 1 ? "day" : "days"} late`;
   return datedText(day, today);
 }
+
+/** When someone's event is, beside its badge: "Winter Market, Sat 16 Jan, in 12 days". Nothing when we know of none. */
+export function eventText({ on, days, name }: SalesEventCycle, today: string): string {
+  if (on === null || days === null) return "";
+  const away = Math.abs(days);
+  // Their account's event that started before today and is still on.
+  const when = days === 0 ? (on < today ? "on now" : "today") : days > 0 ? (days === 1 ? "tomorrow" : `in ${days} days`) : days === -1 ? "yesterday" : `${away} days ago`;
+  return [name, on < today && days === 0 ? `Started ${datedText(on, today)}` : datedText(on, today), when].filter(Boolean).join(", ");
+}
+
+/** How Today puts people in order, in one line. */
+export const TODAY_ORDER = `Replies first, then anyone with an event in the next ${EVENT_SOON_DAYS / 7} weeks or just after one, then the longest overdue.`;
 
 /** The same day `months` later, or the month's last when it hasn't got one. */
 export function addMonths(day: string, months: number): string {

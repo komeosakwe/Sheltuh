@@ -350,7 +350,7 @@ export default function SalesCrm() {
   const onFilters = (next: ListFilters) => {
     setQuery(next.q);
     // The search follows once it's settled (above).
-    if (next.track !== filters.track || next.stage !== filters.stage || next.source !== filters.source || next.sort !== filters.sort || next.descending !== filters.descending) {
+    if (next.track !== filters.track || next.stage !== filters.stage || next.source !== filters.source || next.event !== filters.event || next.sort !== filters.sort || next.descending !== filters.descending) {
       replace({ view, ...listParams(next) });
     }
   };
