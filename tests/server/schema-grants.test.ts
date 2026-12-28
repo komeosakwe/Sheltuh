@@ -192,6 +192,7 @@ describe("Data API lock-out", () => {
       { table_name: "rate_limits", rls: true },
       { table_name: "refund_status_marks", rls: true },
       { table_name: "report_photos", rls: true },
+      { table_name: "retention_job_watch", rls: true },
       { table_name: "sales_found", rls: true },
       { table_name: "sales_hash_key", rls: true },
       { table_name: "sales_log", rls: true },

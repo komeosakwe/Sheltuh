@@ -36,7 +36,8 @@ Cancelling an event and refunding everyone, and backing up and restoring:
 - **Owner's report, not verified here:** the owner ran migrations 20261001
   to 20261004 in the Supabase SQL editor and saw "Success" for each, the
   first five were already present, and a retention cron is scheduled (job
-  id 1). Nothing in this repo proves which migrations production has: check
+  id 1; `20261231000000_retention_jobs.sql` now schedules all three by
+  name). Nothing in this repo proves which migrations production has: check
   before deploying (the "Migrations" item in the Go-live checklist).
 - **Not done, needs you:** legal sign-off, photo licences (see
   `public/events/README.md`), Supabase/Stripe/Vercel setup below.
@@ -1285,10 +1286,15 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
              subjects, from `supabase/templates/` (`supabase-setup.md`,
              "Auth settings"). Then sign up and reset a password on the
              test project and check all three emails arrive.
-4. [ ] Schedule the daily cleanup in **Supabase Cron**:
-       `select private.purge_social_data();` (deletes attendance 30 days after
-       an event, old messages and reports per the retention rules). Steps are
-       in `supabase-setup.md`. It does nothing until scheduled.
+4. [ ] Schedule the daily cleanups in **Supabase Cron**: enable Cron
+       (Integrations → Cron), then run
+       `supabase/migrations/20261231000000_retention_jobs.sql`, which
+       schedules all three purges (attendance 30 days after an event, old
+       messages and reports per the retention rules, analytics and
+       operational data). `select private.retention_jobs_scheduled();` then
+       answers `true`. Nothing is deleted until they are scheduled; the
+       hourly payouts cron emails `OPS_ALERT_EMAIL` when one is missing or
+       hasn't run (`docs/schedules.md`, "Supabase Cron").
 5. [ ] Promote yourself to admin: `npm run promote-admin -- you@sheltuh.com.au`.
 6. [ ] Database connection: copy the **Transaction pooler** URL (port
        **6543**, not the direct connection on 5432) and add

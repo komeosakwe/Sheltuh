@@ -448,6 +448,11 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'ticket_type_locks' and prosrc like '%ticket_type_held%')
       and exists (select 1 from fn where proname = 'watch_ticket_holds')
       and exists (select 1 from fn where proname = 'admin_release_ticket_holds')
-      and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released'))
+      and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released')),
+    -- Applied, not "scheduled": whether the jobs are in pg_cron is `select private.retention_jobs_scheduled();`.
+    ('20261231000000', 'retention_jobs',
+      to_regclass('private.retention_job_watch') is not null
+      and exists (select 1 from fn where proname = 'retention_jobs')
+      and exists (select 1 from fn where proname = 'retention_jobs_scheduled'))
   ) as m(version, file, applied)
  order by version;
