@@ -9,14 +9,14 @@ const SUPABASE_DIR = path.resolve(import.meta.dirname, "../../../supabase");
 
 /**
  * Supabase's auth stubs, then every migration in order: what a test database is built from (also the journey harness, journey/).
- * `without`: a migration's file name to leave out.
+ * `without`: the file names of migrations to leave out.
  */
-export function setupSql(without?: string): string[] {
+export function setupSql(without: readonly string[] = []): string[] {
   const migrationsDir = path.join(SUPABASE_DIR, "migrations");
   return [
     readFileSync(path.join(SUPABASE_DIR, "test/supabase-stubs.sql"), "utf8"),
     ...readdirSync(migrationsDir)
-      .filter((f) => f.endsWith(".sql") && f !== without)
+      .filter((f) => f.endsWith(".sql") && !without.includes(f))
       .sort()
       .map((f) => readFileSync(path.join(migrationsDir, f), "utf8")),
   ];
@@ -31,7 +31,7 @@ const RESET_SQL = `truncate private.user_reports, private.report_photos, public.
   private.profile_avatars, private.profile_photos, private.profile_moderation_log, private.member_usernames, private.member_username_changes, private.organiser_follow_tokens, private.organiser_event_announcements,
   public.organiser_follows, private.organiser_logos, private.organiser_covers, private.event_image_sizes, private.event_clip_uploads, private.event_clips,
   private.account_invites, private.organiser_invite_links, private.email_job_recipients, private.onboarding_emails,
-  private.sales_found, private.sales_mail_checks, private.sales_mailboxes, private.host_plans, private.host_plan_comps, private.host_sales, private.host_sale_email_opt_outs, private.event_reminders, private.ticket_transfer_tokens, private.ticket_transfers, private.holder_message_stop_tokens, private.holder_message_suppressions, private.holder_message_recipients, private.holder_messages, private.email_outbox, private.cron_runs, private.order_detail_exports, private.order_detail_views, private.order_email_changes, private.payment_exceptions,
+  private.sales_marks, private.sales_moves, private.sales_found, private.sales_mail_checks, private.sales_mailboxes, private.host_plans, private.host_plan_comps, private.host_sales, private.host_sale_email_opt_outs, private.event_reminders, private.ticket_transfer_tokens, private.ticket_transfers, private.holder_message_stop_tokens, private.holder_message_suppressions, private.holder_message_recipients, private.holder_messages, private.email_outbox, private.cron_runs, private.order_detail_exports, private.order_detail_views, private.order_email_changes, private.payment_exceptions,
   private.early_charge_refunds, private.refund_status_marks, private.order_transfers, private.ticket_holds, private.ticket_hold_log, private.ticket_hold_stops, private.ticket_hold_watch, private.organiser_profile_edits, public.ticket_check_ins, public.tickets, public.event_seats, public.event_seat_maps, public.orders, private.event_promo_codes, public.event_moderation_log, public.ticket_types, public.events, public.organisers,
   auth.identities, auth.users cascade;
   update private.analytics_settings set views_tracked_since = (now() at time zone 'Australia/Melbourne')::date`;
@@ -46,17 +46,19 @@ const RESET_SQL = `truncate private.user_reports, private.report_photos, public.
  * the same suite through the production driver (postgres.js) instead; each
  * test file gets its own throwaway database.
  *
- * `without` leaves one migration out (its file name), for the app on a
- * database that doesn't have it yet; `applyMissing` then applies it.
+ * `without` leaves migrations out (their file names, in order), for the app on
+ * a database that doesn't have them yet; `applyMissing` then applies them.
  */
-export async function createTestDb({ without }: { without?: string } = {}): Promise<{
+export async function createTestDb({ without: leaveOut = [] }: { without?: string | readonly string[] } = {}): Promise<{
   db: Db;
   reset: () => Promise<void>;
-  applyMissing: () => Promise<void>;
+  /** All that was left out, or only these. */
+  applyMissing: (files?: readonly string[]) => Promise<void>;
   /** The throwaway database's URL when running against a real server (TEST_DATABASE_URL), for tests that need their own connections. */
   url?: string;
 }> {
   const serverUrl = process.env.TEST_DATABASE_URL;
+  const without = [leaveOut].flat();
   return serverUrl ? createServerTestDb(serverUrl, without) : createPgliteTestDb(without);
 }
 
@@ -76,7 +78,7 @@ function undeclaredArrays(arrays: { oid: number; type: string }[]) {
 }
 const ARRAY_TYPES = `select oid::int as oid, format_type(oid, null) as type from pg_type where typcategory = 'A'`;
 
-async function createPgliteTestDb(without?: string) {
+async function createPgliteTestDb(without: readonly string[]) {
   const pg = new PGlite();
   for (const sql of setupSql(without)) await pg.exec(sql);
   const arrayCheck = async () => undeclaredArrays((await pg.query<{ oid: number; type: string }>(ARRAY_TYPES)).rows);
@@ -91,15 +93,14 @@ async function createPgliteTestDb(without?: string) {
   return {
     db,
     reset: async () => void (await pg.exec(RESET_SQL)),
-    applyMissing: async () => {
-      if (!without) return;
-      await pg.exec(migrationSql(without));
+    applyMissing: async (files: readonly string[] = without) => {
+      for (const file of files) await pg.exec(migrationSql(file));
       check = await arrayCheck();
     },
   };
 }
 
-async function createServerTestDb(serverUrl: string, without?: string) {
+async function createServerTestDb(serverUrl: string, without: readonly string[]) {
   const name = `sheltuh_test_${crypto.randomUUID().replace(/-/g, "")}`;
   const admin = postgres(serverUrl, { max: 1, onnotice: () => {} });
   await admin.unsafe(`create database ${name}`);
@@ -122,11 +123,13 @@ async function createServerTestDb(serverUrl: string, without?: string) {
       return rows;
     },
   };
-  const applyMissing = async () => {
-    if (!without) return;
+  const applyMissing = async (files: readonly string[] = without) => {
     const sql = postgres(url.toString(), { max: 1, onnotice: () => {} });
-    await sql.unsafe(migrationSql(without));
-    await sql.end();
+    try {
+      for (const file of files) await sql.unsafe(migrationSql(file));
+    } finally {
+      await sql.end();
+    }
     check = await arrayCheck();
   };
   return { db, reset: async () => void (await db.query(RESET_SQL)), applyMissing, url: url.toString() };

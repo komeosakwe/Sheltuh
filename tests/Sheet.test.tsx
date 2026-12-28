@@ -105,6 +105,41 @@ describe("Sheet", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("asks its owner before anything closes it, when told to, and stays open on a no", () => {
+    let yes = false;
+    const mayClose = vi.fn(() => yes);
+    const onClose = vi.fn();
+    render(
+      <Sheet open onClose={onClose} title="Add people" dismissLabel="Cancel" mayClose={mayClose}>
+        <input aria-label="Name" />
+      </Sheet>,
+    );
+    const dialog = screen.getByRole("dialog") as HTMLDialogElement;
+    const ways: Record<string, () => void> = {
+      "the ✕": () => fireEvent.click(screen.getByRole("button", { name: "Close" })),
+      Cancel: () => fireEvent.click(screen.getByRole("button", { name: "Cancel" })),
+      "the scrim": () => {
+        fireEvent.pointerDown(dialog);
+        fireEvent.pointerUp(dialog);
+        fireEvent.click(dialog);
+      },
+      // Not prevented, the browser would close it.
+      Escape: () => void (fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Escape" }) && dialog.close()),
+      "a close request": () => void (fireEvent(dialog, new Event("cancel", { cancelable: true })) && dialog.close()),
+      "a phone's back button, which doesn't ask": () => dialog.close(),
+    };
+    for (const [way, close] of Object.entries(ways)) {
+      mayClose.mockClear();
+      close();
+      expect(mayClose, way).toHaveBeenCalled();
+      expect(dialog, way).toHaveAttribute("open");
+    }
+    expect(onClose).not.toHaveBeenCalled();
+    yes = true;
+    ways["the ✕"]();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("stops the page behind from scrolling while open, and restores it after", () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "Open" }));

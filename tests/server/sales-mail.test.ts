@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SalesBoard, SalesPerson } from "@/lib/sales";
+import { addDays, salesDay, type SalesBoard, type SalesPerson, type SalesRecord } from "@/lib/sales";
 import { adminAddSalesPeople, adminDeleteSalesLog, adminDeleteSalesPerson, adminGetSales, adminLogSales, adminUpdateSalesPerson } from "@/lib/server/handlers/sales";
+import { adminGetSalesPerson } from "@/lib/server/handlers/sales-board";
 import {
   adminAnswerSalesFound,
   adminConnectSalesMailbox,
@@ -302,7 +303,7 @@ describe("reading emails", () => {
     const closed = await add("closed@night.test");
     const dated = await add("dated@night.test", { org: "Dated" });
     const change = (id: string, body: object) => api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: id }, body });
-    await change(closed.id, { stage: "closed" });
+    await change(closed.id, { stage: "closed", closeReason: "no_fit" });
     await change(dated.id, { nextDate: "2027-02-01", nextStep: "Call" });
     google.mails = [...wroteTo("closed@night.test"), theirs("closed@night.test", Date.now() + 1000), ours("dated@night.test", Date.now() - HOUR)];
     await connect();
@@ -321,6 +322,259 @@ describe("reading emails", () => {
     await api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: person.id }, body: { email: "new@night.test" } });
     await run();
     expect((await board()).log).toHaveLength(1);
+  });
+});
+
+describe("a reply from someone closed that turns out to be automatic", () => {
+  const FROM = "closed@night.test";
+  const change = (personId: string, body: object) => api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId }, body });
+  const record = async (personId: string): Promise<SalesRecord> => (await api.call(adminGetSalesPerson, { ...as(), params: { personId } })).body;
+  const updatedAt = async (id: string) => (await api.db.query<{ at: string }>(`select updated_at::text as at from private.sales_people where id = $1`, [id]))[0].at;
+  /** Closed two days ago as "not now", with a reminder. */
+  async function closed() {
+    const { id } = await add(FROM);
+    const asked = await change(id, { stage: "closed", closeReason: "not_now", closeNote: "After summer", askAgainOn: addDays(salesDay(Date.now()), 60) });
+    expect(asked.status).toBe(200);
+    expect((await change(id, { nextStep: "Send the new prices", nextDate: addDays(salesDay(Date.now()), 30) })).status).toBe(200);
+    await api.db.query(`update private.sales_moves set moved_at = now() - interval '2 days' where person_id = $1`, [id]);
+    await api.db.query(`update private.sales_people set updated_at = now() - interval '2 days' where id = $1`, [id]);
+    google.mails = wroteTo(FROM);
+    await connect();
+    await run();
+    return { id, before: await record(id), at: await updatedAt(id) };
+  }
+  const away = () => claude.sortReply.mockResolvedValue({ label: "automatic", summary: "Away until Monday" });
+  const claudeDown = () => claude.sortReply.mockRejectedValue(new SalesClaudeError("unavailable", "http_529"));
+
+  it("leaves them closed exactly as they were, and a real one still opens them", async () => {
+    const { id, before, at } = await closed();
+    expect(before.person).toMatchObject({ stage: "closed", closeReason: "not_now", closeNote: "After summer", nextStep: "Send the new prices" });
+    google.mails.push(theirs(FROM, Date.now() - HOUR / 2));
+    away();
+    await run();
+    const after = await record(id);
+    expect(after.person).toEqual(before.person);
+    expect(after.moves).toEqual(before.moves);
+    expect(after.log.at(-1)).toMatchObject({ kind: "note", note: "Automatic reply: Away until Monday" });
+    expect(await updatedAt(id)).toBe(at);
+
+    // Sent before the automatic one, but read after it.
+    claude.sortReply.mockResolvedValue({ label: "interested", summary: "Wants to start" });
+    google.mails.push(theirs(FROM, Date.now() - 0.75 * HOUR));
+    await run();
+    expect((await record(id)).person).toMatchObject({ stage: "talking", closeReason: "", askAgainOn: null, activity: { replied: true } });
+  });
+
+  it("opens them while Claude is down, and closes them again once it has sorted it", async () => {
+    const { id, before } = await closed();
+    google.mails.push(theirs(FROM, Date.now() - HOUR / 2));
+    claudeDown();
+    await run();
+    expect((await record(id)).person).toMatchObject({ stage: "talking", nextDate: null, askAgainOn: null });
+    // A second one meanwhile.
+    google.mails.push(theirs(FROM, Date.now() - HOUR / 4));
+    await run();
+    // Notes aren't a change of where they are.
+    await change(id, { notes: "Prefers email" });
+    away();
+    await run();
+    const after = await record(id);
+    expect(after.person).toEqual({ ...before.person, notes: "Prefers email" });
+    expect(after.moves).toEqual(before.moves);
+  });
+
+  it("a real one sent between two automatic ones, read after both, still opens them", async () => {
+    const { id, before, at } = await closed();
+    google.mails.push(theirs(FROM, Date.now() - HOUR / 2), theirs(FROM, Date.now() - HOUR / 4));
+    away();
+    await run();
+    expect((await record(id)).person).toEqual(before.person);
+    expect(await updatedAt(id)).toBe(at);
+    claude.sortReply.mockResolvedValue({ label: "interested", summary: "Wants to start" });
+    google.mails.push(theirs(FROM, Date.now() - HOUR / 3));
+    await run();
+    expect((await record(id)).person).toMatchObject({ stage: "talking", activity: { replied: true } });
+  });
+
+  it("what we sent them in between still counts, as it does for anyone closed", async () => {
+    const { id, before } = await closed();
+    const sent = Date.now() - HOUR / 3;
+    google.mails.push(theirs(FROM, Date.now() - HOUR / 2), ours(FROM, sent), theirs(FROM, Date.now() - HOUR / 4));
+    away();
+    await run();
+    const { person, moves } = await record(id);
+    expect([person.stage, person.askAgainOn, moves]).toEqual(["closed", before.person.askAgainOn, before.moves]);
+    expect(Date.parse(await updatedAt(id))).toBe(sent);
+  });
+
+  it("stays open when another reply is a real one, whichever is sorted first", async () => {
+    const { id } = await closed();
+    google.mails.push(theirs(FROM, Date.now() - HOUR / 2, { text: "I am away" }), theirs(FROM, Date.now() - HOUR / 4, { text: "Tell me more" }));
+    claude.sortReply.mockImplementation(async (text) => (text.includes("away") ? { label: "automatic", summary: "Away" } : { label: "question", summary: "Wants more" }));
+    await run();
+    expect((await record(id)).person).toMatchObject({ stage: "talking", activity: { replied: true } });
+  });
+
+  it.each([
+    ["a call before the day they said", "call", false, "closed"],
+    ["a call on the day they said", "call", true, "contacted"],
+    ["a meeting", "meeting", false, "talking"],
+    ["a reply", "reply", false, "talking"],
+  ])("%s logged in between counts as it does for anyone closed", async (_what, kind, due, stage) => {
+    const { id } = await closed();
+    if (due) await api.db.query(`update private.sales_people set ask_again_on = (now() at time zone 'Australia/Melbourne')::date where id = $1`, [id]);
+    google.mails.push(theirs(FROM, Date.now() - HOUR / 2));
+    claudeDown();
+    await run();
+    const logged = await api.call(adminLogSales, { ...as(), method: "POST", params: { personId: id }, body: { kind, note: "Spoke about March" } });
+    expect(logged.status).toBe(201);
+    away();
+    await run();
+    expect((await record(id)).person.stage).toBe(stage);
+  });
+
+  it.each([
+    ["moved them", { stage: "talking", step: "agreed" }],
+    ["set a reminder", { nextStep: "Ring them", nextDate: "2027-05-01" }],
+    ["closed them for another reason", { stage: "closed", closeReason: "no_fit" }],
+    ["marked them contacted", { stage: "contacted" }],
+  ])("an admin who %s in between wins", async (_what, body) => {
+    const { id } = await closed();
+    google.mails.push(theirs(FROM, Date.now() - HOUR / 2));
+    claudeDown();
+    await run();
+    const changed = await change(id, body);
+    expect([changed.status, changed.body]).toMatchObject([200, body]);
+    away();
+    await run();
+    const { person } = await record(id);
+    // Only a reminder on someone still just talking: they go back to Contacted, as anyone does, and keep it.
+    const stage = "nextStep" in body ? "contacted" : body.stage;
+    expect(person).toMatchObject({ ...body, stage, askAgainOn: null });
+  });
+});
+
+describe("replies Claude isn't given", () => {
+  const reply = async (email: string, text: string) => {
+    google.mails.push(...wroteTo(email), theirs(email, Date.now() - HOUR / 2, { text }));
+  };
+
+  it("someone linked to an account, at whatever address", async () => {
+    const { organiserId } = await approvedOrganiser(api, admin);
+    const { id } = await add("sam@night.test");
+    const linked = await api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: id }, body: { organiserId, was: { organiserId: null } } });
+    expect(linked.status).toBe(200);
+    await reply("sam@night.test", "Jo Smith says her order never arrived");
+    await connect();
+    await run();
+    expect((await board()).log.filter(({ kind }) => kind === "reply")).toHaveLength(1);
+    expect(claude.sortReply).not.toHaveBeenCalled();
+    expect(google.calls.filter(({ url }) => url.includes("format=full"))).toEqual([]);
+  });
+
+  it("nor someone linked, or marked, while the run was on its way to theirs", async () => {
+    const { organiserId } = await approvedOrganiser(api, admin);
+    const [linked, marked] = [await add("a@night.test"), await add("b@night.test", { org: "B" })];
+    await reply("a@night.test", "One");
+    await reply("b@night.test", "Two");
+    await connect();
+    const db = api.db;
+    api = new TestApi({
+      query: async <T,>(text: string, params?: unknown[], options?: Parameters<typeof db.query>[2]) => {
+        const rows = await db.query<T>(text, params, options);
+        if (text.includes("select l.id, l.gmail_id")) {
+          expect(rows).toHaveLength(2);
+          await db.query(`update private.sales_people set organiser_id = $2 where id = $1`, [linked.id, organiserId]);
+          await db.query(`update private.sales_people set do_not_contact = true where id = $1`, [marked.id]);
+        }
+        return rows;
+      },
+    });
+    api.salesMail = createSalesMail(ENV, google.fetch);
+    api.salesClaude = claude;
+    await run();
+    api = new TestApi(db);
+    expect(claude.sortReply).not.toHaveBeenCalled();
+  });
+});
+
+describe("asking us to stop, while the reply is being read", () => {
+  const FROM = "stop@night.test";
+  const people = () => api.db.query(`select email, do_not_contact from private.sales_people order by email`);
+  /** They write "stop", and `during` happens while Claude reads it. */
+  async function reads(during: (personId: string) => Promise<unknown>) {
+    const { id } = await add(FROM);
+    google.mails = [...wroteTo(FROM), theirs(FROM, Date.now() - HOUR, { text: "Please stop emailing me" })];
+    claude.sortReply.mockImplementation(async () => {
+      await during(id);
+      return { label: "stop", summary: "Asked for no more emails" };
+    });
+    await connect();
+    await run();
+    expect(claude.sortReply).toHaveBeenCalledOnce();
+    const again = await api.call(adminAddSalesPeople, { ...as(), method: "POST", body: { people: [{ track: "host", email: FROM }] } });
+    return { status: again.status, skipped: again.body.skipped };
+  }
+  const change = (id: string, body: object) => api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: id }, body });
+  const remove = (id: string) => api.call(adminDeleteSalesPerson, { ...as(), method: "DELETE", params: { personId: id } });
+
+  it("they're deleted: the address is remembered", async () => {
+    expect(await reads(remove)).toEqual({ status: 409, skipped: undefined });
+    expect(await people()).toEqual([]);
+  });
+
+  it.each([[1, 0], [2, 1]])("a stop the database ended as a deadlock is tried once more (ended %i×, mailboxes failed: %i)", async (times, failed) => {
+    const db = api.db;
+    const { id } = await add(FROM);
+    google.mails = [...wroteTo(FROM), theirs(FROM, Date.now() - HOUR, { text: "Please stop emailing me" })];
+    claude.sortReply.mockImplementation(async () => {
+      await db.query(`update private.sales_people set email = 'new@night.test' where id = $1`, [id]);
+      return { label: "stop", summary: "Asked for no more emails" };
+    });
+    await connect();
+    let tries = 0;
+    api = new TestApi({
+      query: async <T,>(text: string, params?: unknown[], options?: Parameters<typeof db.query>[2]) => {
+        if (text.includes("stop_sales_address") && ++tries <= times) throw Object.assign(new Error("deadlock detected"), { code: "40P01" });
+        return db.query<T>(text, params, options);
+      },
+    });
+    api.salesMail = createSalesMail(ENV, google.fetch);
+    api.salesClaude = claude;
+    const result = await run();
+    api = new TestApi(db);
+    expect([tries, result.failed]).toEqual([2, failed]);
+    const kept = await db.query(`select 1 from private.sales_found where stopped and address_hash = private.sales_address_hash($1)`, [FROM]);
+    expect([await people(), kept.length]).toEqual([[{ email: "new@night.test", do_not_contact: failed === 0 }], 1 - failed]);
+  });
+
+  it("they're given another address: they're marked, and the one that wrote is remembered", async () => {
+    expect(await reads((id) => change(id, { email: "new@night.test" }))).toEqual({ status: 409, skipped: undefined });
+    expect(await people()).toEqual([{ email: "new@night.test", do_not_contact: true }]);
+  });
+
+  it("they're deleted and added again: the new one is marked", async () => {
+    const again = await reads(async (id) => {
+      await remove(id);
+      await add(FROM);
+    });
+    expect(again).toEqual({ status: 201, skipped: 1 });
+    expect(await people()).toEqual([{ email: FROM, do_not_contact: true }]);
+  });
+});
+
+describe("one inbox written two ways", () => {
+  it("isn't offered when the person is in the tracker, and can't be added from an offer", async () => {
+    google.mails = [ours("sam.lee@gmail.com", Date.now() - HOUR)];
+    claude.findSales.mockImplementation(async (mails) => mails.map(() => ({ track: "host", org: "Night", summary: "" })));
+    await connect();
+    await run();
+    const [{ id }] = (await board()).mail!.found;
+    const person = await add("samlee@gmail.com");
+    await api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: person.id }, body: { doNotContact: true } });
+    expect((await board()).mail!.found).toEqual([]);
+    expect((await api.call(adminAnswerSalesFound, { ...as(), method: "POST", params: { foundId: id }, body: { track: "host" } })).status).toBe(204);
+    expect((await board()).people.map(({ email }) => email)).toEqual(["samlee@gmail.com"]);
   });
 });
 
@@ -907,7 +1161,7 @@ describe("newsletters", () => {
     "with %s don't open someone closed again",
     async (header, value) => {
       const person = await add("closed@night.test");
-      await api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: person.id }, body: { stage: "closed" } });
+      await api.call(adminUpdateSalesPerson, { ...as(), method: "PATCH", params: { personId: person.id }, body: { stage: "closed", closeReason: "no_fit" } });
       google.mails = [...wroteTo("closed@night.test"), theirs("closed@night.test", Date.now() + 1000, { headers: { [header]: value } })];
       await connect();
       await run();

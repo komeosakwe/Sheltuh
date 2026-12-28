@@ -307,9 +307,13 @@ export default function PrivacyPage() {
       <ContentSection title="Sales contacts" id="sales-contacts">
         {/* Keep this true to lib/server/sales-sync.ts and sales-claude.ts (docs/architecture.md, "Sales tracker: Gmail"). */}
         <p>
-          If we contact you about hosting, sponsoring or funding, we keep your name, business, contact
-          details, and a short history of when we emailed and what you said. We get these from you,
-          from public sources such as your website, or from emails between us.
+          If we contact you about hosting, events at your venue, sponsoring or funding, we keep your
+          name, business, contact details, our notes (such as the kind of events you run and what
+          working together could be worth), and a short history of when we were in touch and what you
+          said. We get these from you, from public sources such as your website, from people who
+          introduce us, or from emails between us. If you have a host account on Sheltüh, we may link
+          it to see how many live events you have, when the next one is and how many tickets
+          you&rsquo;ve sold. That never includes who bought them.
         </p>
         <p>
           We use <strong>Claude</strong>, an AI service made by Anthropic, to sort those emails. It
@@ -321,7 +325,8 @@ export default function PrivacyPage() {
           We never use this for tickets, orders or messages on Sheltüh. If you ask us to stop, we
           stop. To see, correct or delete what we hold, email{" "}
           <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. If we delete your details, we
-          keep only a scrambled copy of your address, so we don&rsquo;t contact you again.
+          keep only a scrambled copy of your email address, or of your phone number if that&rsquo;s
+          all we had, so we don&rsquo;t contact you again.
         </p>
       </ContentSection>
       <ContentSection title="Who we share it with">
@@ -336,7 +341,7 @@ export default function PrivacyPage() {
       <ContentSection title="Marketing email">
         <p>
           We’ll only send you marketing email if you’ve agreed to it. The exception is businesses: we
-          may email a publicly listed business address about hosting, sponsoring or funding, where it
+          may email a publicly listed business address about hosting, venues, sponsoring or funding, where it
           relates to that person’s work. Every message will have a way to opt out. Ticket and account
           emails are not marketing.
         </p>

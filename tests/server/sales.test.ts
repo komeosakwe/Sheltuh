@@ -119,7 +119,7 @@ describe("people", () => {
     const other = await addOne({ org: "Other", email: "other@night.test" });
     const res = await update(other.id, { email: "HI@night.test" });
     expect(res.status).toBe(409);
-    expect(res.body.fieldErrors?.email).toMatch(/already in the tracker/);
+    expect(res.body.fieldErrors?.email).toMatch(/already in sales/);
   });
 
   it("deletes a person with their history", async () => {
@@ -162,7 +162,7 @@ describe("someone who asked us to stop, whose address is changed", () => {
   const STOPPED = "They asked us not to contact them, so they can’t be added.";
   const remove = (personId: string) => api.call(adminDeleteSalesPerson, { token: admin.token, method: "DELETE", params: { personId } });
 
-  it.each([{ email: "new@night.test" }, { email: "new@night.test", doNotContact: false }, { email: "", org: "Night Market" }])(
+  it.each([{ email: "new@night.test" }, { email: "new@night.test", doNotContact: false, was: { doNotContact: true } }, { email: "", org: "Night Market" }])(
     "is remembered by the old one (%o)",
     async (change) => {
       const person = await addOne();
@@ -192,7 +192,10 @@ describe("someone who asked us to stop, whose address is changed", () => {
     await update(person.id, { doNotContact: true });
     await update(person.id, { email: "typo@night.test" });
     expect((await update(person.id, { email: "hi@night.test" })).status).toBe(200);
-    expect((await update(person.id, { doNotContact: false })).status).toBe(409);
+    expect((await update(person.id, { doNotContact: false, was: { doNotContact: true } })).body).toMatchObject({
+      error: "They asked us not to contact them.",
+      fieldErrors: { email: "They asked us not to contact them." },
+    });
     expect((await update(person.id, { notes: "Rang them" })).status).toBe(200);
   });
 
@@ -247,8 +250,12 @@ describe("targets", () => {
   it("saves whole numbers from 0 to 99", async () => {
     const set = (body: Body) => api.call(adminSetSalesTargets, { token: admin.token, method: "PATCH", body });
     expect((await set({ host: 8, sponsor: 0, funding: 1 })).status).toBe(200);
-    expect((await board()).targets).toEqual({ host: 8, sponsor: 0, funding: 1 });
-    expect((await set({ host: 1.5, sponsor: 100 })).body).toMatchObject({ fieldErrors: { host: expect.any(String), sponsor: expect.any(String), funding: expect.any(String) } });
+    expect((await board()).targets).toEqual({ host: 8, venue: 0, sponsor: 0, funding: 1 });
+    expect((await set({ host: 1.5, sponsor: 100 })).body.fieldErrors).toEqual({ host: expect.any(String), sponsor: expect.any(String) });
     expect((await board()).targets.host).toBe(8);
+    // Only the tracks sent change: a tab from before venues sends three.
+    expect((await set({ venue: 3 })).body).toEqual({ host: 8, venue: 3, sponsor: 0, funding: 1 });
+    expect((await set({ host: 7, sponsor: 1, funding: 2 })).body).toEqual({ host: 7, venue: 3, sponsor: 1, funding: 2 });
+    expect((await set({})).body.venue).toBe(3);
   });
 });
