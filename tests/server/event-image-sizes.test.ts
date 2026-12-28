@@ -3,8 +3,9 @@ import sharp from "sharp";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_PHOTO_WIDTHS } from "@/lib/event-photo-sizes";
 import type { Db } from "@/lib/server/db";
+import * as eventImage from "@/lib/server/event-image";
 import { encodeEventImageSizes, encodeEventImageUpload } from "@/lib/server/event-image";
-import { storeEventImageSizes } from "@/lib/server/event-image-sizes";
+import { resetEventImageSizesOnDemand, storeEventImageSizes } from "@/lib/server/event-image-sizes";
 import { adminPutEventImage } from "@/lib/server/handlers/admin-authoring";
 import { adminApproveEvent } from "@/lib/server/handlers/admin";
 import { submitEventForReview } from "@/lib/server/handlers/events";
@@ -54,6 +55,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  resetEventImageSizesOnDemand();
   await reset();
   api = new TestApi(api.db);
   admin = await signUpAdmin(api);
@@ -162,7 +164,7 @@ describe("making the sizes", () => {
     expect((await sizeRows(eventId)).map((r) => r.current)).toEqual(EVENT_PHOTO_WIDTHS.map(() => true));
   });
 
-  it("an upload whose copies can't be saved still succeeds, and the photo stands in for them", async () => {
+  it("an upload whose copies can't be saved still succeeds, and they're made by the first request for one", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const failing: Db = {
       query: (text, params) =>
@@ -176,8 +178,8 @@ describe("making the sizes", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).not.toContain(draft.eventId);
     const read = await get(draft.eventId, "?w=320", { token: organiser.token });
-    expect([read.status, read.headers.get("content-type")]).toEqual([200, "image/jpeg"]);
-    expect(Buffer.from(await read.arrayBuffer())).toEqual(await stored(draft.eventId));
+    expect([read.status, read.headers.get("content-type")]).toEqual([200, "image/webp"]);
+    expect((await sizeRows(draft.eventId)).map((r) => r.current)).toEqual(EVENT_PHOTO_WIDTHS.map(() => true));
   });
 
   it("copies made from a photo that was replaced meanwhile are never attached to the new one", async () => {
@@ -327,9 +329,58 @@ describe("serving the sizes", () => {
     expect((await get("not-a-uuid", "?w=500")).status).toBe(404);
   });
 
-  it("a missing copy: the photo stands in, cached for an hour (not a day), with the photo's own ETag", async () => {
+  it("a missing copy is made on the first request, with every other width, stored, and served as the copy", async () => {
+    const { eventId, version } = await publishedWithPhoto();
+    // A photo stored before copies were made: none at all.
+    await api.db.query(`delete from private.event_image_sizes where event_id = $1`, [eventId]);
+    const res = await get(eventId, `?v=${version}&w=640`);
+    expect([res.status, res.headers.get("content-type"), res.headers.get("cache-control"), res.headers.get("etag")]).toEqual([
+      200,
+      "image/webp",
+      EVENT_IMAGE_SIZED_CACHE,
+      `"${version}-w640"`,
+    ]);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const meta = await sharp(bytes).metadata();
+    expect([meta.format, meta.width, meta.height, meta.exif, meta.icc]).toEqual(["webp", 640, 427, undefined, undefined]);
+    // Stored, all four, for the photo's current version: the next request is a plain read of the same bytes.
+    expect((await sizeRows(eventId)).map((row) => [row.width, row.current])).toEqual(EVENT_PHOTO_WIDTHS.map((w) => [w, true]));
+    const encode = vi.spyOn(eventImage, "encodeEventImageSizesOnDemand");
+    const again = await get(eventId, `?v=${version}&w=640`);
+    expect(Buffer.from(await again.arrayBuffer())).toEqual(bytes);
+    expect((await get(eventId, `?v=${version}&w=320`)).headers.get("content-type")).toBe("image/webp");
+    expect(encode).not.toHaveBeenCalled();
+    expect((await get(eventId, `?v=${version}&w=640`, { headers: { "if-none-match": `"${version}-w640"` } })).status).toBe(304);
+    // The photo itself is untouched, and so is its version.
+    expect((await get(eventId, `?v=${version}`)).headers.get("content-type")).toBe("image/jpeg");
+  });
+
+  it("several requests for a photo without copies decode it once", async () => {
+    const { eventId, version } = await publishedWithPhoto();
+    await api.db.query(`delete from private.event_image_sizes where event_id = $1`, [eventId]);
+    const encode = vi.spyOn(eventImage, "encodeEventImageSizesOnDemand");
+    const answers = await Promise.all(EVENT_PHOTO_WIDTHS.map((width) => get(eventId, `?v=${version}&w=${width}`)));
+    expect(answers.map((res) => res.headers.get("content-type"))).toEqual(EVENT_PHOTO_WIDTHS.map(() => "image/webp"));
+    expect(encode.mock.calls.length).toBe(1);
+  });
+
+  it("an unpublished photo's copies are made only for someone who may read it", async () => {
+    const draft = await draftEvent(api, organiser);
+    expect((await upload(putEventImage, draft.eventId, photo, organiser.token)).status).toBe(200);
+    await api.db.query(`delete from private.event_image_sizes where event_id = $1`, [draft.eventId]);
+    const encode = vi.spyOn(eventImage, "encodeEventImageSizesOnDemand");
+    expect((await get(draft.eventId, "?w=640")).status).toBe(404);
+    expect(encode).not.toHaveBeenCalled();
+    expect(await sizeRows(draft.eventId)).toEqual([]);
+    const res = await get(draft.eventId, "?w=640", { token: organiser.token });
+    expect([res.status, res.headers.get("content-type"), res.headers.get("cache-control")]).toEqual([200, "image/webp", "private, no-store"]);
+  });
+
+  it("where no copy can be made, the photo stands in, cached for an hour (not a day), with the photo's own ETag", async () => {
     const { eventId, version } = await publishedWithPhoto();
     await api.db.query(`delete from private.event_image_sizes where event_id = $1 and width = 640`, [eventId]);
+    // The on-demand queue is full right now: nothing fails, and nothing is remembered against the photo.
+    const encode = vi.spyOn(eventImage, "encodeEventImageSizesOnDemand").mockResolvedValueOnce({ sizes: null, busy: true });
     const res = await get(eventId, `?v=${version}&w=640`);
     expect([res.status, res.headers.get("content-type"), res.headers.get("cache-control"), res.headers.get("etag")]).toEqual([
       200,
@@ -338,9 +389,39 @@ describe("serving the sizes", () => {
       `"${version}"`,
     ]);
     expect(Buffer.from(await res.arrayBuffer())).toEqual(await stored(eventId));
+    // A browser that holds the photo for this URL is told so without the bytes (and without a decode).
     expect((await get(eventId, `?v=${version}&w=640`, { headers: { "if-none-match": `"${version}"` } })).status).toBe(304);
-    // The other widths are still their copies.
+    expect(encode).toHaveBeenCalledTimes(1);
+    // The other widths are still their copies; and the next request makes the missing one.
     expect((await get(eventId, `?v=${version}&w=320`)).headers.get("content-type")).toBe("image/webp");
+    expect((await get(eventId, `?v=${version}&w=640`)).headers.get("content-type")).toBe("image/webp");
+  });
+
+  it("a photo that can't have copies (animated, or it doesn't decode) is served as stored and decoded only once", async () => {
+    const { eventId } = await publishedWithPhoto();
+    // An APNG stored before uploads were re-encoded: a PNG with an acTL chunk before its image data.
+    const png = await sharp({ create: { width: 40, height: 30, channels: 3, background: "#804020" } }).png().toBuffer();
+    const actl = Buffer.concat([Buffer.from([0, 0, 0, 8]), Buffer.from("acTL"), Buffer.alloc(8), Buffer.alloc(4)]);
+    const apng = Buffer.concat([png.subarray(0, 33), actl, png.subarray(33)]);
+    expect(await eventImage.isAnimatedEventImage(apng)).toBe(true);
+    expect(await eventImage.isAnimatedEventImage(png)).toBe(false);
+    expect(await eventImage.isAnimatedEventImage(photo)).toBe(false);
+    await api.db.query(
+      `update public.event_images set data = $2, content_type = 'image/png', updated_at = updated_at + interval '2 seconds' where event_id = $1`,
+      [eventId, apng],
+    );
+    const [{ version }] = await api.db.query<{ version: string }>(
+      `select floor(extract(epoch from updated_at))::bigint::text as version from public.event_images where event_id = $1`,
+      [eventId],
+    );
+    const encode = vi.spyOn(eventImage, "encodeEventImageSizesOnDemand");
+    for (const width of [640, 640, 1280]) {
+      const res = await get(eventId, `?v=${version}&w=${width}`);
+      expect([res.headers.get("content-type"), res.headers.get("cache-control")]).toEqual(["image/png", EVENT_IMAGE_CACHE]);
+      expect(Buffer.from(await res.arrayBuffer())).toEqual(apng);
+    }
+    expect(encode).toHaveBeenCalledTimes(1);
+    expect((await sizeRows(eventId)).filter((row) => row.current)).toEqual([]);
   });
 
   it("a copy whose source version isn't the photo's is never served, even with the photo's own bytes", async () => {
@@ -351,16 +432,19 @@ describe("serving the sizes", () => {
       `update private.event_image_sizes set source_updated_at = source_updated_at - interval '1 millisecond' where event_id = $1 and width = 640`,
       [eventId],
     );
-    const res = await get(eventId, `?v=${version}&w=640`);
-    expect([res.headers.get("content-type"), res.headers.get("cache-control"), res.headers.get("etag")]).toEqual([
-      "image/jpeg",
-      EVENT_IMAGE_CACHE,
-      `"${version}"`,
-    ]);
-    expect(Buffer.from(await res.arrayBuffer())).toEqual(await stored(eventId));
-    // Its own ETag is no longer a 304 either.
-    expect((await get(eventId, `?v=${version}&w=640`, { headers: { "if-none-match": `"${version}-w640"` } })).status).toBe(200);
-    // The copy whose source still matches is served.
+    const [{ data: stale }] = await api.db.query<{ data: Uint8Array }>(
+      `update private.event_image_sizes set data = $2 where event_id = $1 and width = 640 returning data`,
+      [eventId, await sharp({ create: { width: 8, height: 8, channels: 3, background: "#ff0000" } }).webp().toBuffer()],
+    );
+    // Its own ETag isn't a 304 (the copy isn't the photo's), and the stale copy is never the answer: a copy is
+    // made again from the photo itself, and replaces it.
+    const res = await get(eventId, `?v=${version}&w=640`, { headers: { "if-none-match": `"${version}-w640"` } });
+    expect([res.status, res.headers.get("content-type"), res.headers.get("etag")]).toEqual([200, "image/webp", `"${version}-w640"`]);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    expect(bytes).not.toEqual(Buffer.from(stale));
+    expect((await sharp(bytes).metadata()).width).toBe(640);
+    expect((await sizeRows(eventId)).map((row) => row.current)).toEqual([true, true, true, true]);
+    // The copy whose source still matched is served as it was.
     expect((await get(eventId, `?v=${version}&w=1280`)).headers.get("content-type")).toBe("image/webp");
   });
 
@@ -376,11 +460,14 @@ describe("serving the sizes", () => {
       `select floor(extract(epoch from updated_at))::bigint::text as version from public.event_images where event_id = $1`,
       [eventId],
     );
+    // Each width is a copy of the replacement (300 × 200, never enlarged), not of the photo it replaced (2400 × 1600).
     for (const width of EVENT_PHOTO_WIDTHS) {
       const res = await get(eventId, `?v=${version}&w=${width}`);
-      expect([width, res.headers.get("content-type"), res.headers.get("cache-control")]).toEqual([width, "image/png", EVENT_IMAGE_CACHE]);
-      expect(Buffer.from(await res.arrayBuffer())).toEqual(replacement);
+      expect([width, res.headers.get("content-type"), res.headers.get("cache-control")]).toEqual([width, "image/webp", EVENT_IMAGE_SIZED_CACHE]);
+      const meta = await sharp(Buffer.from(await res.arrayBuffer())).metadata();
+      expect([meta.width, meta.height]).toEqual([300, 200]);
     }
+    expect((await sizeRows(eventId)).map((row) => row.current)).toEqual([true, true, true, true]);
   });
 });
 

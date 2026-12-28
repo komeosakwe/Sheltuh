@@ -14,7 +14,7 @@ import {
   type EncodedEventImage,
   type EncodedEventImageUpload,
 } from "../event-image";
-import { attachEventImageSizes } from "../event-image-sizes";
+import { attachEventImageSizes, makeEventImageSizeOnDemand } from "../event-image-sizes";
 import { MAX_EVENT_IMAGE_BYTES, readCappedBytes, sniffImageType } from "../image-upload";
 import { EVENT_PHOTO_WIDTHS, parseEventPhotoWidth } from "../../event-photo-sizes";
 
@@ -272,10 +272,15 @@ export async function requireUnpublishedImageAccess(
  * private.event_image_sizes), under exactly the same access rule, with its
  * own ETag (`"<version>-w<width>"`) and, at the current version,
  * EVENT_IMAGE_SIZED_CACHE. A copy that doesn't exist for the photo's current
- * version (not made yet, or made for a photo since replaced) is never
- * served: the photo itself stands in, as the plain URL serves it (its type,
- * its ETag, EVENT_IMAGE_CACHE at the current version), so a sized URL always
- * works and the copy takes over within the hour once it exists.
+ * version (a photo stored before copies were made, or replaced by a writer
+ * that doesn't make them; a copy made for a photo since replaced is never
+ * served) is made on that first request, from the photo, with the other
+ * widths, and stored (makeEventImageSizeOnDemand), so phones never download
+ * the full-size photo and the owner's backfill isn't needed for it. Only
+ * where no copy can be made (an animated photo, one that doesn't decode, or
+ * the on-demand queue full right now) does the photo itself stand in, as the
+ * plain URL serves it (its type, its ETag, EVENT_IMAGE_CACHE at the current
+ * version), so a sized URL always works.
  */
 export const getEventImage: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
   if (!isUuid(eventId)) throw new HttpError(404, "Image not found.");
@@ -322,7 +327,14 @@ export const getEventImage: Handler<{ eventId: string }> = async (req, { eventId
     await requireUnpublishedImageAccess(req, { db, verifyAccessToken }, row.organiser_id);
   }
 
-  const sized = width !== null && row.sized;
+  // A sized URL whose copy doesn't exist yet (and whose bytes are wanted: not a 304, not a redirect): made now
+  // from the photo just read, and stored, so this is the only request that pays for it. After the access
+  // check above, so only someone who may read the photo can have its copies made.
+  let made: Buffer | null = null;
+  if (width !== null && !row.sized && row.data !== null) {
+    made = await makeEventImageSizeOnDemand(db, eventId, row.version, new Uint8Array(row.data), width);
+  }
+  const sized = width !== null && (row.sized || made !== null);
   const currentVersion = asked === row.version;
   // The browser already holds what this URL answers with (the copy, or the photo standing in for it).
   const held = claimed.any || (sized ? claimedSized : claimed).versions.includes(row.version);
@@ -348,5 +360,5 @@ export const getEventImage: Handler<{ eventId: string }> = async (req, { eventId
     "last-modified": new Date(Number(row.version) * 1000).toUTCString(),
   };
   if (row.data === null) return new Response(null, { status: 304, headers });
-  return new Response(new Uint8Array(row.data), { status: 200, headers });
+  return new Response(new Uint8Array(made ?? row.data), { status: 200, headers });
 };

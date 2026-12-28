@@ -5362,12 +5362,24 @@ uploaded, and every surface asks for the copy its box needs
   handler, query and access rule as the photo (public once published;
   before that the owner or an admin with a token, `private, no-store`, 404
   to anyone else, a matching ETag included). A copy is served only when its
-  `source_updated_at` equals the photo's `updated_at`; otherwise the photo
-  as stored stands in, with its own type, ETag and hour
-  (`EVENT_IMAGE_CACHE`), so a sized URL always works, before the backfill
-  and after a photo was replaced by something that makes no copies (the
-  previous app, `scripts/backfill-event-image-metadata.ts`), and the copy
-  takes over within the hour once it exists. A copy at the current `v`:
+  `source_updated_at` equals the photo's `updated_at`. **Made on demand**:
+  a photo with no current copy at the width asked for (one stored before
+  copies were made, or replaced by something that makes none: the previous
+  app, `scripts/backfill-event-image-metadata.ts`) has all four made on
+  that first request, from the stored bytes the read already holds, with
+  the upload's own encoder (`encodeSizes`: the same loader check, pixel
+  limit, timeout and output), after the access check, and stored with
+  `storeEventImageSizes` (`makeEventImageSizeOnDemand`,
+  `lib/server/event-image-sizes.ts`); the answer is the copy. So no page
+  depends on the backfill, and a phone never downloads the full-size photo.
+  The cost is one decode and four small encodes of CPU on the first request
+  for a photo, never again. Bounded: only the four fixed widths; slots of
+  their own (`EVENT_IMAGE_ON_DEMAND_CONCURRENCY`, apart from the uploads');
+  requests for the same photo share one encode; a photo that can't have
+  copies (animated, or it doesn't decode) is remembered for an hour per
+  instance. Where no copy can be made (those photos, or the on-demand queue
+  full right now) the photo as stored stands in, with its own type, ETag
+  and hour (`EVENT_IMAGE_CACHE`), so a sized URL always works. A copy at the current `v`:
   `public, max-age=86400, s-maxage=3600` (`EVENT_IMAGE_SIZED_CACHE`), ETag
   `"<version>-w<width>"`, 304 on a match (an owner's or admin's 304 on an
   unpublished event's copy stays `private, no-store`). Any other `v` is a 307
@@ -5415,8 +5427,9 @@ uploaded, and every surface asks for the copy its box needs
   upload cost a little storage, have no per-request charge, and keep the
   photo's own access rule and CDN hour. Revisit (with Supabase Storage and
   its image transformations, or a CDN) if storage grows past the plan.
-- **Backfill.** Photos stored before this have no copies (and are served as
-  stored at every size) until the owner runs
+- **Backfill.** Optional since copies are made on demand: it only saves each
+  old photo's first visitor the wait. Photos stored before this have no
+  copies until one is asked for, or the owner runs
   `scripts/backfill-event-image-sizes.ts` (runbook: `docs/supabase-setup.md`,
   "Event photo sizes"). Dry run by default; `--apply` writes each photo's
   copies with `storeEventImageSizes`, one statement per photo, skipping a

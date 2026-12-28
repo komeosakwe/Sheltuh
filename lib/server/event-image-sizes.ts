@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Db } from "./db";
-import type { EventImageSize } from "./event-image";
+import type { EventPhotoWidth } from "../event-photo-sizes";
+import { encodeEventImageSizesOnDemand, type EventImageSize } from "./event-image";
 
 /**
  * Writes an event photo's sized copies (private.event_image_sizes;
@@ -68,4 +69,81 @@ export async function attachEventImageSizes(db: Db, eventId: string, source: Uin
   } catch {
     console.warn("event photo: the sized copies couldn't be saved; the photo is served as stored until the backfill runs");
   }
+}
+
+/**
+ * A photo's copies being made right now, by event and photo version: a page
+ * asks for several photos, and several visitors for the same one, so a
+ * second request for a photo whose copies are under way waits for those
+ * instead of decoding it again.
+ */
+const makingSizes = new Map<string, Promise<EventImageSize[] | null>>();
+
+/**
+ * Photos whose copies can't be made (animated, or they don't decode), by
+ * event and photo version, and when to try again: such a photo is served as
+ * stored, and without this every request for it would decode it again to
+ * find out. An hour, and at most ON_DEMAND_FAILURES_KEPT photos (the oldest
+ * is forgotten first). Per server instance; a busy queue is never recorded.
+ */
+const failedSizes = new Map<string, number>();
+const ON_DEMAND_FAILURE_MS = 60 * 60 * 1000;
+const ON_DEMAND_FAILURES_KEPT = 500;
+
+/** Forgets every remembered failure and in-flight encode (tests). */
+export function resetEventImageSizesOnDemand(): void {
+  makingSizes.clear();
+  failedSizes.clear();
+}
+
+/**
+ * The `width` copy of an event photo that has no current copy at that width
+ * (one stored before copies were made, or by a writer that doesn't make
+ * them): made now, from the stored bytes the read already holds, with every
+ * other width, and stored (storeEventImageSizes, so only while those bytes
+ * are still the photo's), so it's made once and every later request is a
+ * plain read. The cost is the CPU of one decode and four small WebP encodes,
+ * on the first request for the photo only.
+ *
+ * Null when there's no copy to serve (the photo is animated or doesn't
+ * decode, or the on-demand queue is full): the caller serves the photo
+ * itself, as it always has. Never throws. A failure to store the copies is
+ * logged (no ids, no image data) and the copy is still served; the next
+ * request then makes them again.
+ */
+export async function makeEventImageSizeOnDemand(
+  db: Db,
+  eventId: string,
+  version: string,
+  stored: Uint8Array,
+  width: EventPhotoWidth,
+): Promise<Buffer | null> {
+  const key = `${eventId}:${version}`;
+  const failedUntil = failedSizes.get(key);
+  if (failedUntil !== undefined) {
+    if (failedUntil > Date.now()) return null;
+    failedSizes.delete(key);
+  }
+  let making = makingSizes.get(key);
+  if (!making) {
+    making = (async () => {
+      const made = await encodeEventImageSizesOnDemand(stored);
+      if (!made.sizes) {
+        if (!made.busy) {
+          if (failedSizes.size >= ON_DEMAND_FAILURES_KEPT) failedSizes.delete(failedSizes.keys().next().value as string);
+          failedSizes.set(key, Date.now() + ON_DEMAND_FAILURE_MS);
+        }
+        return null;
+      }
+      try {
+        await storeEventImageSizes(db, eventId, stored, made.sizes);
+      } catch {
+        console.warn("event photo: the sized copies made for a request couldn't be saved; they'll be made again");
+      }
+      return made.sizes;
+    })().finally(() => makingSizes.delete(key));
+    makingSizes.set(key, making);
+  }
+  const sizes = await making;
+  return sizes?.find((size) => size.width === width)?.bytes ?? null;
 }
