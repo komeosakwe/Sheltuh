@@ -2837,9 +2837,11 @@ and the device that paid keeps a token for the order in its browser storage.
   no longer showing the address. Open item if support changes turn out to be
   abused.
 - **One secret for many keys.** The order access token is derived from
-  `STRIPE_WEBHOOK_SECRET`, as the client and order keys are; a separate
+  `STRIPE_WEBHOOK_SECRET`, as the client and order keys are unless
+  `RATE_LIMIT_SECRET` is set (then only the token is); a separate
   `ORDER_ACCESS_SECRET` (rotated on its own, without touching the webhook)
-  isn't built. Open item.
+  isn't built: moving the token to another secret would stop the links
+  already emailed from working. Open item.
 - **A Who's Going opt-in made by the old address's account isn't withdrawn**,
   as with refunds today.
 - **Two scans**: the account check reads `auth.users` by `lower(email)` (as
@@ -7786,10 +7788,18 @@ unchanged.
   IPv4-mapped one as IPv4. Only a keyed
   SHA-256 is stored (`client_rate_limits`), never the address; the salt is
   derived (HMAC, labelled `sheltuh/client-key/v1`) from
-  `STRIPE_WEBHOOK_SECRET`, which paid checkout needs anyway, so there's no
-  new environment variable, and rotating that secret only restarts the
-  counters. It fails open, with a log line that carries no request detail,
-  when there's no usable IP header (never on Vercel) or the secret isn't set.
+  `RATE_LIMIT_SECRET` when that is set, else from `STRIPE_WEBHOOK_SECRET`
+  (which paid checkout needs anyway, and what every key was salted with
+  before `RATE_LIMIT_SECRET` existed; `lib/server/client-limits.ts`
+  `rateLimitSecretOf`, the one place every client and order key gets its
+  secret). Wherever this document says a limit fails open "without
+  `STRIPE_WEBHOOK_SECRET`", read "with neither of the two set". Rotating
+  the secret in use only restarts the counters (and the client binding of
+  checkout attempts in progress: "Checkout idempotency"). It fails open,
+  with a log line that carries no request detail, when there's no usable IP
+  header (never on Vercel) or neither secret is set; the second is also
+  reported to error tracking once per server instance (`reportOpsNotice`,
+  "Rate limits are off: RATE_LIMIT_SECRET isn't set").
 - **Back from the payment page.** A paid checkout's 201 (seated `{url,
   holdExpiresAt, orderId}`, general admission `{url, orderId}`, both
   `private, no-store`; `url` is `/checkout/pay?order={orderId}`) carries the

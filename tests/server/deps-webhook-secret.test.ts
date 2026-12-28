@@ -21,3 +21,18 @@ it.each([
   const { getDeps } = await import("@/lib/server/deps");
   expect(getDeps().stripeConnectWebhookSecret()).toBe(expected);
 });
+
+// The rate limits' own secret: optional, trimmed the same way; unset or blank falls back (lib/server/client-limits.ts).
+it.each([
+  [" a-long-random-value\n", "a-long-random-value"],
+  ["a-long-random-value", "a-long-random-value"],
+  ["  ", undefined],
+  ["", undefined],
+])("RATE_LIMIT_SECRET %j is read as %j", async (value, expected) => {
+  vi.stubEnv("DATABASE_URL", "postgres://localhost:1/none");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:1");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "placeholder");
+  vi.stubEnv("RATE_LIMIT_SECRET", value);
+  const { getDeps } = await import("@/lib/server/deps");
+  expect(getDeps().rateLimitSecret()).toBe(expected);
+});

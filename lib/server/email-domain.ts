@@ -1,5 +1,5 @@
 import { emailDomainOf, isKnownMailDomain, suggestEmail, typoCorrection } from "@/lib/email-typos";
-import { type KeyedLimit, takeClientLimit } from "./client-limits";
+import { type KeyedLimit, rateLimitSecretOf, takeClientLimit } from "./client-limits";
 import type { Deps } from "./deps";
 import { HttpError } from "./http";
 
@@ -28,7 +28,7 @@ import { HttpError } from "./http";
  * limits, so without this one client could make the server look up any
  * number of domains. Over it, the lookup is skipped and the address accepted
  * (fail open, like a lookup that doesn't answer); so too without a client IP
- * or STRIPE_WEBHOOK_SECRET.
+ * or the secret the keys are salted with (./client-limits.ts rateLimitSecretOf).
  */
 export const EMAIL_DOMAIN_LOOKUP_LIMIT = { bucket: "email_domain_lookups", hits: 30, window: "10 minutes" } as const satisfies KeyedLimit;
 
@@ -45,13 +45,7 @@ export const EMAIL_NO_MAIL_MESSAGE = "That email address can't receive email. Ch
  * client IP or the secret.
  */
 async function takeLookupAllowance(req: Request, deps: Deps): Promise<boolean> {
-  let secret: string | undefined;
-  try {
-    secret = deps.stripeWebhookSecret();
-  } catch {
-    secret = undefined;
-  }
-  return takeClientLimit(req, deps, secret, EMAIL_DOMAIN_LOOKUP_LIMIT, null);
+  return takeClientLimit(req, deps, rateLimitSecretOf(deps), EMAIL_DOMAIN_LOOKUP_LIMIT, null);
 }
 
 /**
