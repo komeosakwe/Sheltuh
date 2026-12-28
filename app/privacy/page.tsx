@@ -187,6 +187,12 @@ export default function PrivacyPage() {
             results. Our usage analytics tools may estimate a country or city from it (see{" "}
             <a href="#analytics">Usage analytics</a>).
           </li>
+          <li>
+            Maps on Sheltüh use map tiles from Mapbox, or Esri when Mapbox isn&rsquo;t available. To
+            draw a map, your browser asks them for the area on screen, which shares your IP address
+            and that area with them, as any web request does. We don&rsquo;t send them your name or
+            account details.
+          </li>
         </ul>
         <p>
           To forget the suburb, choose &ldquo;All of Australia&rdquo; under the search
