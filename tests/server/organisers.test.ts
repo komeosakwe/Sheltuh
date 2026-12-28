@@ -7,6 +7,7 @@ import {
   getMyOrganiser,
   resubmitOrganiser,
 } from "@/lib/server/handlers/organisers";
+import { HttpError } from "@/lib/server/http";
 import { TestApi } from "./helpers/api";
 import { application, approvedOrganiser, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
@@ -313,6 +314,22 @@ describe("GET /admin/organisers?q (admin search)", () => {
   });
 });
 
+/**
+ * Holds every call to the fake Stripe's accounts.create until `count` of them
+ * have arrived, so requests "at once" have all read the organiser (no account
+ * yet) before any of them stores one, whatever the driver's timing.
+ */
+function untilAllArrive(count: number) {
+  let arrived = 0;
+  let open = () => {};
+  const all = new Promise<void>((resolve) => (open = resolve));
+  return async () => {
+    arrived += 1;
+    if (arrived >= count) open();
+    await all;
+  };
+}
+
 describe("Stripe Connect onboarding", () => {
   it("requires an approved organiser", async () => {
     const user = await api.signUp();
@@ -341,31 +358,169 @@ describe("Stripe Connect onboarding", () => {
         country: "AU",
         email: application.contactEmail,
       }),
+      { idempotencyKey: expect.stringMatching(new RegExp(`^connect-account-${organiser.organiserId}-[0-9a-f]{16}$`)) },
     );
     expect(api.stripe.accountLinks.create).toHaveBeenLastCalledWith(
       expect.objectContaining({ account: "acct_test_1", return_url: "https://sheltuh.test/dashboard/payouts?connected=1" }),
     );
   });
 
-  it("passes on Stripe's reason when it refuses onboarding, instead of a bare 500, and saves nothing", async () => {
+  it("answers a Stripe refusal with a short 502 that carries none of Stripe's wording, and saves nothing", async () => {
     const admin = await signUpAdmin(api);
     const organiser = await approvedOrganiser(api, admin);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const stripeMessage = "Please complete your platform profile before creating connected accounts (acct_platform_123).";
     api.stripe.accounts.create.mockRejectedValueOnce(
-      Object.assign(new Error("Please complete your platform profile before creating connected accounts."), {
-        type: "StripeInvalidRequestError",
-      }),
+      Object.assign(new Error(stripeMessage), { type: "StripeInvalidRequestError", code: "platform_profile_incomplete", statusCode: 400 }),
     );
     const res = await api.call(connectOnboard, { token: organiser.token, method: "POST" });
     expect(res.status).toBe(502);
-    expect(res.body.error).toBe(
-      "Stripe couldn't start payouts setup: Please complete your platform profile before creating connected accounts.",
-    );
+    expect(res.body.error).toBe("Payouts setup isn't available right now. Try again in a moment.");
+    expect(JSON.stringify(res.body)).not.toMatch(/platform profile|connected accounts|acct_platform_123|StripeInvalidRequestError/);
     expect((await api.call(getMyOrganiser, { token: organiser.token })).body.stripeAccountId).toBeFalsy();
+    // The detail stays on the server: Stripe's error type and code, and its message.
+    expect(errors).toHaveBeenCalledWith(
+      "Stripe Connect onboarding refused (StripeInvalidRequestError/platform_profile_incomplete/400):",
+      stripeMessage,
+    );
+
+    // The onboarding link's refusal reads the same.
+    api.stripe.accountLinks.create.mockRejectedValueOnce(
+      Object.assign(new Error("You requested an account link for an account that is not connected to your platform."), {
+        type: "StripeInvalidRequestError",
+      }),
+    );
+    const link = await api.call(connectOnboard, { token: organiser.token, method: "POST" });
+    expect(link.status).toBe(502);
+    expect(link.body.error).toBe("Payouts setup isn't available right now. Try again in a moment.");
+    expect(JSON.stringify(link.body)).not.toMatch(/account link|not connected/);
 
     // Anything that isn't a Stripe API error stays a plain 500.
+    await api.db.query(`update public.organisers set stripe_account_id = null where id = $1`, [organiser.organiserId]);
     api.stripe.accounts.create.mockRejectedValueOnce(new Error("socket hang up"));
-    expect((await api.call(connectOnboard, { token: organiser.token, method: "POST" })).status).toBe(500);
+    const other = await api.call(connectOnboard, { token: organiser.token, method: "POST" });
+    expect(other.status).toBe(500);
+    expect(other.body.error).toBe("Something went wrong.");
+    errors.mockRestore();
+  });
+
+  it("keeps Stripe's error as the 502's cause, for error tracking", async () => {
+    const admin = await signUpAdmin(api);
+    const organiser = await approvedOrganiser(api, admin);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const refusal = Object.assign(new Error("Invalid URL: business_profile[url]"), { type: "StripeInvalidRequestError" });
+    api.stripe.accounts.create.mockRejectedValueOnce(refusal);
+    const thrown = await connectOnboard(
+      new Request("https://sheltuh.test/api/organisers/me/connect/onboard", {
+        method: "POST",
+        headers: { authorization: `Bearer ${organiser.token}` },
+      }),
+      {},
+      api.deps,
+    ).catch((err: unknown) => err);
+    expect(thrown).toBeInstanceOf(HttpError);
+    expect((thrown as HttpError).statusCode).toBe(502);
+    expect((thrown as HttpError).message).not.toContain("business_profile");
+    expect((thrown as HttpError).cause).toBe(refusal);
+    errors.mockRestore();
+  });
+
+  it("two requests at once send Stripe one idempotency key and end with the one stored account", async () => {
+    const admin = await signUpAdmin(api);
+    const organiser = await approvedOrganiser(api, admin);
+    // As Stripe: one account per idempotency key, whoever asks.
+    const byKey = new Map<string, string>();
+    const bothArrived = untilAllArrive(2);
+    api.stripe.accounts.create.mockImplementation(async (_params: unknown, options?: { idempotencyKey?: string }) => {
+      await bothArrived();
+      const key = options?.idempotencyKey ?? `none-${byKey.size}`;
+      if (!byKey.has(key)) byKey.set(key, `acct_test_made_${byKey.size + 1}`);
+      return { id: byKey.get(key)! };
+    });
+
+    const [first, second] = await Promise.all([
+      api.call(connectOnboard, { token: organiser.token, method: "POST" }),
+      api.call(connectOnboard, { token: organiser.token, method: "POST" }),
+    ]);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+
+    expect(api.stripe.accounts.create).toHaveBeenCalledTimes(2);
+    const keys = api.stripe.accounts.create.mock.calls.map(([, options]) => (options as { idempotencyKey?: string }).idempotencyKey);
+    expect(keys[0]).toMatch(new RegExp(`^connect-account-${organiser.organiserId}-[0-9a-f]{16}$`));
+    expect(keys[1]).toBe(keys[0]);
+    expect(byKey.size).toBe(1);
+
+    const [row] = await api.db.query<{ stripe_account_id: string }>(
+      `select stripe_account_id from public.organisers where id = $1`,
+      [organiser.organiserId],
+    );
+    expect(row.stripe_account_id).toBe("acct_test_made_1");
+    const linked = api.stripe.accountLinks.create.mock.calls.map(([params]) => (params as { account: string }).account);
+    expect(linked).toStrictEqual(["acct_test_made_1", "acct_test_made_1"]);
+
+    // A later click makes nothing new.
+    await api.call(connectOnboard, { token: organiser.token, method: "POST" });
+    expect(api.stripe.accounts.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the account already stored when two requests were each given a different one", async () => {
+    const admin = await signUpAdmin(api);
+    const organiser = await approvedOrganiser(api, admin);
+    let made = 0;
+    const bothArrived = untilAllArrive(2);
+    api.stripe.accounts.create.mockImplementation(async () => {
+      await bothArrived();
+      return { id: `acct_test_other_${(made += 1)}` };
+    });
+
+    const responses = await Promise.all([
+      api.call(connectOnboard, { token: organiser.token, method: "POST" }),
+      api.call(connectOnboard, { token: organiser.token, method: "POST" }),
+    ]);
+    expect(responses.map((res) => res.status)).toStrictEqual([200, 200]);
+    expect(api.stripe.accounts.create).toHaveBeenCalledTimes(2);
+
+    const [row] = await api.db.query<{ stripe_account_id: string }>(
+      `select stripe_account_id from public.organisers where id = $1`,
+      [organiser.organiserId],
+    );
+    expect(["acct_test_other_1", "acct_test_other_2"]).toContain(row.stripe_account_id);
+    // Both onboarding links are for the stored account, never the other one.
+    const linked = api.stripe.accountLinks.create.mock.calls.map(([params]) => (params as { account: string }).account);
+    expect(linked).toStrictEqual([row.stripe_account_id, row.stripe_account_id]);
+  });
+
+  it("a request Stripe turned away while another was creating the account uses the one that request stored", async () => {
+    const admin = await signUpAdmin(api);
+    const organiser = await approvedOrganiser(api, admin);
+    // The other request finishes first; this one's key was still in use at Stripe (409).
+    api.stripe.accounts.create.mockImplementationOnce(async () => {
+      await api.db.query(`update public.organisers set stripe_account_id = 'acct_test_first' where id = $1`, [organiser.organiserId]);
+      throw Object.assign(new Error("There is currently another in-progress request using this Idempotent Key."), {
+        type: "StripeIdempotencyError",
+        code: "idempotency_key_in_use",
+        statusCode: 409,
+      });
+    });
+    const res = await api.call(connectOnboard, { token: organiser.token, method: "POST" });
+    expect(res.status).toBe(200);
+    expect(api.stripe.accountLinks.create).toHaveBeenLastCalledWith(expect.objectContaining({ account: "acct_test_first" }));
+  });
+
+  it("an organiser who changed their contact details since gets another key", async () => {
+    const admin = await signUpAdmin(api);
+    const organiser = await approvedOrganiser(api, admin);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    api.stripe.accounts.create.mockRejectedValueOnce(Object.assign(new Error("Try again."), { type: "StripeAPIError" }));
+    expect((await api.call(connectOnboard, { token: organiser.token, method: "POST" })).status).toBe(502);
+    await api.db.query(`update public.organisers set contact_email = 'new-contact@example.com' where id = $1`, [organiser.organiserId]);
+    expect((await api.call(connectOnboard, { token: organiser.token, method: "POST" })).status).toBe(200);
+    const [before, after] = api.stripe.accounts.create.mock.calls.map(
+      ([, options]) => (options as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(before).not.toBe(after);
+    expect(after.startsWith(`connect-account-${organiser.organiserId}-`)).toBe(true);
     errors.mockRestore();
   });
 

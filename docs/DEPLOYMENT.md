@@ -41,11 +41,12 @@ check the database's migrations as
   protection on seat holds (Turnstile or a Vercel WAF rule), keep seating
   off for real on-sales by not approving seated events (an organiser's
   publish of a seated event always goes to the review queue). The per-visitor
-  hold limit needs `STRIPE_WEBHOOK_SECRET` set (it fails open without it).
+  hold limit needs `RATE_LIMIT_SECRET` or `STRIPE_WEBHOOK_SECRET` set (it fails open without both).
 - **Owner's report, not verified here:** the owner ran migrations 20261001
   to 20261004 in the Supabase SQL editor and saw "Success" for each, the
   first five were already present, and a retention cron is scheduled (job
-  id 1). Nothing in this repo proves which migrations production has: check
+  id 1; `20261231000000_retention_jobs.sql` now schedules all three by
+  name). Nothing in this repo proves which migrations production has: check
   before deploying (the "Migrations" item in the Go-live checklist).
 - **Not done, needs you:** legal sign-off, photo licences (see
   `public/events/README.md`), Supabase/Stripe/Vercel setup below.
@@ -985,6 +986,22 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       confirmed again and again until the pay deadline. Unsetting it later
       stops new app checkouts only; app orders already paying keep working
       until their pay deadline.
+- [ ] **`RATE_LIMIT_SECRET`** (optional) in Vercel (Production): a long
+      random string (`openssl rand -hex 32`), server-only. The anonymous rate
+      limits store a keyed hash of the visitor's IP address (or of an order
+      id), and this is the key's salt (`lib/server/client-limits.ts`
+      `rateLimitSecretOf`). Unset, the salt is `STRIPE_WEBHOOK_SECRET`, as
+      before the variable existed, so nothing changes until it is set; set,
+      the limits no longer depend on the webhook's secret and can be rotated
+      on their own. Setting or changing it restarts every visitor's counters,
+      and a card checkout in progress at that moment gets a 409 and starts a
+      new attempt (as a buyer who moves from wifi to mobile does), so set it
+      at a quiet time and redeploy. The order links in emails are not
+      affected: their tokens stay on `STRIPE_WEBHOOK_SECRET`
+      (`lib/server/order-access.ts`). With neither variable set the limits
+      let every request through (the site stays up) and Sentry gets one
+      "Rate limits are off: RATE_LIMIT_SECRET isn't set" issue per server
+      instance.
 - [ ] **`OPS_ALERT_EMAIL`** (optional) in Vercel (Production): where ops
       alerts go (e.g. `support@sheltuh.com.au`). Without it, alerts are only
       logged; check `GET /api/admin/payment-exceptions` instead. Before go-live,
@@ -1271,10 +1288,15 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
              subjects, from `supabase/templates/` (`supabase-setup.md`,
              "Auth settings"). Then sign up and reset a password on the
              test project and check all three emails arrive.
-4. [ ] Schedule the daily cleanup in **Supabase Cron**:
-       `select private.purge_social_data();` (deletes attendance 30 days after
-       an event, old messages and reports per the retention rules). Steps are
-       in `supabase-setup.md`. It does nothing until scheduled.
+4. [ ] Schedule the daily cleanups in **Supabase Cron**: enable Cron
+       (Integrations → Cron), then run
+       `supabase/migrations/20261231000000_retention_jobs.sql`, which
+       schedules all three purges (attendance 30 days after an event, old
+       messages and reports per the retention rules, analytics and
+       operational data). `select private.retention_jobs_scheduled();` then
+       answers `true`. Nothing is deleted until they are scheduled; the
+       hourly payouts cron emails `OPS_ALERT_EMAIL` when one is missing or
+       hasn't run (`docs/schedules.md`, "Supabase Cron").
 5. [ ] Promote yourself to admin: `npm run promote-admin -- you@sheltuh.com.au`.
 6. [ ] Database connection: copy the **Transaction pooler** URL (port
        **6543**, not the direct connection on 5432) and add
@@ -1417,6 +1439,9 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        DNS problem on the host, then redeploy.
        Optional: `OPS_ALERT_EMAIL` (server-only), one address for ops alerts
        about payment exceptions and checkout surges (unset = logged only).
+       Optional: `RATE_LIMIT_SECRET` (server-only, never `NEXT_PUBLIC_`), a
+       long random string the anonymous rate limits' keys are salted with
+       (unset = `STRIPE_WEBHOOK_SECRET`, as before; see the checklist above).
        Optional: `ADMIN_NOTIFY_EMAILS` (server-only, never `NEXT_PUBLIC_`),
        a comma-separated list of the addresses that get the "event /
        organiser to review" emails. Use an inbox only admins read, never a

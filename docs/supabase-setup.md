@@ -661,15 +661,20 @@ Opt-ins are deleted 30 days after their event ends, conversations (with
 their messages) 12 months after their last message, and resolved reports 2
 years after they were resolved, by `private.purge_social_data()`, which also
 clears stale rate-limit counters. Open reports are never deleted. Nothing
-runs it automatically until you schedule it once:
+runs it until it's scheduled:
 
 1. Integrations → **Cron** → enable it (this installs the `pg_cron`
    extension).
-2. Create a job: name `purge-social-data`, schedule `17 3 * * *` (daily at
-   03:17 UTC), type "SQL snippet", with the command
-   `select private.purge_social_data();`
+2. Run `supabase/migrations/20261231000000_retention_jobs.sql` in the SQL
+   editor. It schedules this job and the two below (analytics, operational
+   data) under the names and schedules shown here, and is safe to run again;
+   `select private.retention_jobs_scheduled();` then answers `true`. If Cron
+   was enabled after the migrations were applied, run the file again. See
+   `docs/schedules.md`, "Supabase Cron", for the hourly check that reports a
+   job that is missing or hasn't run.
 
-Or in the SQL editor, once Cron is enabled:
+What that file runs for this job (the same command as scheduling it by hand
+before the file existed; a job made that way is taken over in place):
 
 ```sql
 select cron.schedule('purge-social-data', '17 3 * * *', $$select private.purge_social_data()$$);
@@ -690,7 +695,8 @@ counted, per-event view rate-limit counters once idle for a day, and the
 door check-in log and tickets' check-in times 25 months after their event
 ends, by `private.purge_analytics()`. Nothing about visitors is stored in the first
 place (no cookie, IP address or user id), so this only bounds how long the
-aggregate numbers are kept. Schedule it alongside the job above:
+aggregate numbers are kept. `20261231000000_retention_jobs.sql` schedules it
+alongside the job above, as:
 
 ```sql
 select cron.schedule('purge-analytics', '27 3 * * *', $$select private.purge_analytics()$$);
@@ -1345,7 +1351,8 @@ were accepted, withdrawn or expired, refunds Stripe reported before their
 payment was recorded and refund status marks (after 35 days), checkout
 attempts (after 2 days) and resolved payment exceptions (2 years after
 resolution; open ones are never deleted), by
-`private.purge_operational_data()`:
+`private.purge_operational_data()`, scheduled by
+`20261231000000_retention_jobs.sql` as:
 
 ```sql
 select cron.schedule('purge-operational-data', '37 3 * * *', $$select private.purge_operational_data()$$);

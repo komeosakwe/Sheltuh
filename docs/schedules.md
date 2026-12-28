@@ -93,25 +93,90 @@ Payout retries (Stripe unreachable, the platform balance too low) now come
 back within the hour instead of the next day; an organiser's share becomes
 due 48 hours after `ends_at` and is sent by the next hourly run.
 
-### Supabase Cron (`pg_cron`, scheduled by hand)
+The payouts run also ends with a look at the database's data retention jobs
+("The check on them", below).
 
-These are in the database, not the repo: `docs/supabase-setup.md` §1 has the
-`cron.schedule(...)` commands. Nothing runs until each one is scheduled.
-Check what's scheduled with `select jobname, schedule, active from cron.job;`
-and recent runs with
+### Supabase Cron (`pg_cron`)
+
+These run inside the database. Check what's scheduled with
+`select jobname, schedule, active from cron.job;` and recent runs with
 `select * from cron.job_run_details order by start_time desc limit 10;`.
+
+#### Data retention jobs (scheduled by a migration)
+
+`supabase/migrations/20261231000000_retention_jobs.sql` schedules the three
+daily purges, by name, with `cron.schedule(name, schedule, command)`, which
+creates the job or updates the one of that name (its id and run history are
+kept). So a job made earlier by hand under the same name (the
+`cron.schedule(...)` commands in `docs/supabase-setup.md`) is taken over in
+place, and running the file again changes nothing. The list is
+`private.retention_jobs()`; the app's copy is `RETENTION_JOBS` in
+`lib/server/retention-jobs.ts`, and `tests/server/retention-jobs.test.ts`
+holds the two together (and fails if a `private.purge_*` function has no
+job).
 
 | Job | Schedule (UTC) | Melbourne, AEDT | Melbourne, AEST | What it does |
 | --- | --- | --- | --- | --- |
 | `purge-social-data` | `17 3 * * *` (daily 03:17) | 2:17 pm | 1:17 pm | `private.purge_social_data()`: Who's Going opt-ins 30 days after the event, old conversations and resolved reports, stale rate-limit counters. |
 | `purge-analytics` | `27 3 * * *` (daily 03:27) | 2:27 pm | 1:27 pm | `private.purge_analytics()`: view counters after 25 months, idle view rate limits, check-in records 25 months after the event. |
 | `purge-operational-data` | `37 3 * * *` (daily 03:37) | 2:37 pm | 1:37 pm | `private.purge_operational_data()`: expired unconfirmed guest free orders, idle platform counters, old refusal counts, old outbox jobs, idle per-client counters, account invites 90 days after they were accepted, revoked or expired, early refunds and refund status marks after 35 days, checkout attempts after 2 days, resolved payment exceptions after 2 years (open ones never). |
+
+Daily is what the Privacy Policy's periods need (conversations 12 months
+after their last message, reports 2 years after they're resolved): each run
+deletes whatever is past its period that day, so nothing is kept more than a
+day over. The three are ten minutes apart so they don't run at once.
+
+- **It needs Supabase Cron.** On a database without `pg_cron` (the tests'
+  PGlite, CI's Postgres, a project where Integrations → Cron hasn't been
+  enabled) the migration schedules nothing and doesn't fail. Enable Cron,
+  then run the file again.
+- **Is it scheduled?** `select private.retention_jobs_scheduled();` answers
+  `true` when every job is in `cron.job`, active, on its schedule and with its
+  command (`false` without `pg_cron`).
+- **A job made by hand under another name** that calls the same function is
+  left alone. It only runs the same purge a second time (the purges are
+  idempotent); remove it with `select cron.unschedule(<jobid>);`.
+- **The jobs run as the role that scheduled them** (`cron.job.username`),
+  which must be able to run the purges: the role the migration is run as.
+
+#### The check on them (hourly, from the payouts cron)
+
+Nothing outside the database sees a `pg_cron` job that is gone or failing,
+so `GET /api/cron/payouts`, once its own work is done and recorded, looks at
+`cron.job` and `cron.job_run_details` (`watchRetentionJobs`,
+`lib/server/retention-jobs.ts`) and raises one ops notice, "Data retention
+jobs need a look" (`lib/server/ops-notice.ts`: a log line each time, a Sentry
+issue and an email to `OPS_ALERT_EMAIL` at most once a day), naming each job
+that is:
+
+- **not scheduled**, **switched off** (`active = false`), or **scheduled with
+  another schedule or command** than the repo's;
+- **overdue**: no `succeeded` run that ended within twice its interval (48
+  hours for a daily job). A job that has never succeeded is overdue only once
+  the check has seen it scheduled for that long
+  (`private.retention_job_watch` records when it first saw each job, since
+  `pg_cron` doesn't record when a job was made), so a job scheduled a minute
+  ago isn't reported.
+
+The fix for all but a failing job is to run the migration file again. For a
+failing one, read `return_message` in `cron.job_run_details`.
+
+The check reads only (but for its own `retention_job_watch` rows), takes at
+most 3 seconds, and can't fail or delay the payouts run: an error in it is
+logged by its code and the run answers as usual. It does nothing where
+`pg_cron`'s tables don't exist or the server's database role can't read them
+(`cron.job` shows a role only its own jobs, so the role the server connects
+as must be the one that scheduled them, as it is today).
+
+#### Other jobs (scheduled by hand, optional)
+
+These are in the database, not the repo: `docs/supabase-setup.md` has the
+commands. Nothing runs until each one is scheduled.
+
+| Job | Schedule (UTC) | Melbourne, AEDT | Melbourne, AEST | What it does |
+| --- | --- | --- | --- | --- |
 | `email-outbox-retry` (Hobby) | `*/5 * * * *` | every 5 min | every 5 min | Calls `GET /api/cron/email-outbox` through `pg_net`, so failed emails are retried within minutes instead of a day: `docs/supabase-setup.md` §3, "The 5-minute runner on Hobby". |
 | `refresh-trending` (optional) | `*/15 * * * *` | every 15 min | every 15 min | `private.refresh_trending()`, only if you chose to run it from the database (below). |
-
-The owner reported scheduling one retention job (job id 1); which one, and
-whether the other two exist, isn't recorded in this repo. Check with the
-query above.
 
 ## Running the Vercel jobs more often
 

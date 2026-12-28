@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { concurrencyLimit, POOL_MAX } from "@/lib/server/db";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { concurrencyLimit, DATABASE_BUSY_MESSAGE, POOL_MAX, QUEUE_MAX_WAIT_MS } from "@/lib/server/db";
+import { HttpError } from "@/lib/server/http";
 
 /**
  * lib/server/db.ts: never more queries in flight than pool connections, so
@@ -55,5 +56,134 @@ describe("concurrencyLimit", () => {
     finish();
     await Promise.all([first, waiting, late]);
     expect([peak, order]).toEqual([1, ["waiting", "late"]]);
+  });
+});
+
+/** A task that runs until `finish()` is called, and says whether it ever started. */
+function held<T>(value: T) {
+  let finish = () => {};
+  const gate = new Promise<void>((resolve) => (finish = resolve));
+  const state = { started: false };
+  const task = async () => {
+    state.started = true;
+    await gate;
+    return value;
+  };
+  return { task, finish, state };
+}
+
+describe("concurrencyLimit: a maximum wait", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("the pool's default is 10 seconds", () => {
+    expect(QUEUE_MAX_WAIT_MS).toBe(10_000);
+  });
+
+  it("a task that waited the whole time is turned away with a 503, leaves the line and never runs", async () => {
+    vi.useFakeTimers();
+    const turnedAway = vi.fn();
+    const run = concurrencyLimit(1, { maxWaitMs: 1_000, onTurnedAway: turnedAway });
+    const first = held("first");
+    const second = held("second");
+    const running = run(first.task);
+    const waiting = run(second.task);
+    const outcome = waiting.catch((err: unknown) => err);
+
+    await vi.advanceTimersByTimeAsync(999);
+    expect(turnedAway).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    const err = await outcome;
+    expect(err).toBeInstanceOf(HttpError);
+    expect((err as HttpError).statusCode).toBe(503);
+    expect((err as HttpError).message).toBe(DATABASE_BUSY_MESSAGE);
+    expect(DATABASE_BUSY_MESSAGE).toBe("Sheltüh is busy. Try again in a moment.");
+    expect(turnedAway).toHaveBeenCalledTimes(1);
+
+    // The slot comes free: the one turned away still never runs, and the limiter still works.
+    first.finish();
+    await expect(running).resolves.toBe("first");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(second.state.started).toBe(false);
+    await expect(run(async () => "after")).resolves.toBe("after");
+  });
+
+  it("a task given its slot in time runs, and its timer never turns it away afterwards", async () => {
+    vi.useFakeTimers();
+    const turnedAway = vi.fn();
+    const run = concurrencyLimit(1, { maxWaitMs: 1_000, onTurnedAway: turnedAway });
+    const first = held("first");
+    const second = held("second");
+    const running = run(first.task);
+    const waiting = run(second.task);
+
+    await vi.advanceTimersByTimeAsync(900);
+    first.finish();
+    await expect(running).resolves.toBe("first");
+    // Well past its limit while it runs: the wait is for a slot, not for the task.
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(second.state.started).toBe(true);
+    second.finish();
+    await expect(waiting).resolves.toBe("second");
+    expect(turnedAway).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("only the one that timed out leaves: those behind it keep their order and the slot count stays right", async () => {
+    vi.useFakeTimers();
+    const run = concurrencyLimit(2, { maxWaitMs: 1_000 });
+    const a = held("a");
+    const b = held("b");
+    const runningA = run(a.task);
+    const runningB = run(b.task);
+    const order: string[] = [];
+    let active = 0;
+    let peak = 0;
+    const quick = (name: string) => async () => {
+      order.push(name);
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active -= 1;
+      return name;
+    };
+    const early = run(quick("early")).catch((err: unknown) => err);
+    await vi.advanceTimersByTimeAsync(600);
+    const later1 = run(quick("later1"));
+    const later2 = run(quick("later2"));
+    const later3 = run(quick("later3"));
+
+    // `early` has waited 1 s; the three behind it only 400 ms.
+    await vi.advanceTimersByTimeAsync(400);
+    expect(await early).toBeInstanceOf(HttpError);
+    a.finish();
+    b.finish();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await Promise.all([runningA, runningB, later1, later2, later3])).toEqual(["a", "b", "later1", "later2", "later3"]);
+    expect(order).toEqual(["later1", "later2", "later3"]);
+    expect(peak).toBe(2);
+
+    // Both slots are free again: two more run side by side at once.
+    const c = held("c");
+    const d = held("d");
+    const runningC = run(c.task);
+    const runningD = run(d.task);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([c.state.started, d.state.started]).toEqual([true, true]);
+    c.finish();
+    d.finish();
+    await Promise.all([runningC, runningD]);
+  });
+
+  it("without a maximum wait a task waits as long as it takes", async () => {
+    vi.useFakeTimers();
+    const run = concurrencyLimit(1);
+    const first = held("first");
+    const running = run(first.task);
+    const waiting = run(async () => "patient");
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    first.finish();
+    await expect(running).resolves.toBe("first");
+    await expect(waiting).resolves.toBe("patient");
   });
 });

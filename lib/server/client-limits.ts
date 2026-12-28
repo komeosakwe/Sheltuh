@@ -2,6 +2,7 @@ import { clientIp, clientKey } from "./client-key";
 import type { Db } from "./db";
 import type { Deps } from "./deps";
 import type { RateWindow } from "./http";
+import { reportOpsNotice } from "./monitoring";
 
 /**
  * Fixed-window limits on private.take_client_rate_limit, keyed on a client
@@ -41,17 +42,53 @@ export async function giveBackOneHit(db: Db, key: string, limit: Pick<KeyedLimit
   );
 }
 
+/** How a log line names the missing secret (it is followed by the limits skipped). */
+export const RATE_LIMIT_SECRET_MISSING = "RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET)";
+
+/** Whether this process has already told error tracking that no secret is configured. */
+let missingSecretReported = false;
+
+/** For tests: lets the next missing secret be reported again. */
+export function forgetRateLimitSecretReport(): void {
+  missingSecretReported = false;
+}
+
 /**
- * The secret rate-limit keys are salted with, or undefined when it isn't
- * configured (logged, naming only the limits skipped): the caller fails open.
+ * The secret every client and order key is salted with (./client-key.ts):
+ * RATE_LIMIT_SECRET when it's set, else STRIPE_WEBHOOK_SECRET (what the keys
+ * were salted with before RATE_LIMIT_SECRET existed, so a deployment that
+ * hasn't set the new variable keeps its counters). Undefined when neither is
+ * set: the caller then fails open, so the site keeps answering, and error
+ * tracking is told once per process (reportOpsNotice, a fixed title only).
+ * Silent otherwise: rateLimitSecret logs.
+ *
+ * Not the order access token's secret (./order-access.ts), which stays on
+ * STRIPE_WEBHOOK_SECRET: links already emailed carry tokens made with it.
+ */
+export function rateLimitSecretOf(deps: Pick<Deps, "rateLimitSecret" | "stripeWebhookSecret" | "defer">): string | undefined {
+  const own = deps.rateLimitSecret();
+  if (own) return own;
+  try {
+    const shared = deps.stripeWebhookSecret();
+    if (shared) return shared;
+  } catch {
+    // Not set: reported below.
+  }
+  if (!missingSecretReported) {
+    missingSecretReported = true;
+    void reportOpsNotice("rate-limit-secret-missing", "Rate limits are off: RATE_LIMIT_SECRET isn't set", deps.defer);
+  }
+  return undefined;
+}
+
+/**
+ * rateLimitSecretOf, logged when there's none (naming only the limits
+ * skipped): the caller fails open.
  */
 export function rateLimitSecret(deps: Deps, skipped: string): string | undefined {
-  try {
-    return deps.stripeWebhookSecret();
-  } catch {
-    console.error(`STRIPE_WEBHOOK_SECRET isn't set: ${skipped}.`);
-    return undefined;
-  }
+  const secret = rateLimitSecretOf(deps);
+  if (!secret) console.error(`${RATE_LIMIT_SECRET_MISSING}: ${skipped}.`);
+  return secret;
 }
 
 /**

@@ -6,7 +6,7 @@ import { calculateBookingFeeCents } from "@/lib/fees";
 import { formatSeatLine } from "@/lib/seating/format";
 import { SUPPORT_LABEL } from "@/lib/support";
 import { clientIp, clientKey } from "./client-key";
-import { giveBackOneHit } from "./client-limits";
+import { giveBackOneHit, RATE_LIMIT_SECRET_MISSING, rateLimitSecretOf } from "./client-limits";
 import type { Db } from "./db";
 import type { Deps } from "./deps";
 import { sendOpsAlertsSoon } from "./email-outbox";
@@ -452,11 +452,8 @@ export interface RequestClient {
 export function requestClientKey(req: Request, deps: Deps): RequestClient {
   const ip = clientIp(req);
   if (!ip) return { key: null, missing: "ip" };
-  try {
-    return { key: clientKey(ip, deps.stripeWebhookSecret()) };
-  } catch {
-    return { key: null, missing: "secret" };
-  }
+  const secret = rateLimitSecretOf(deps);
+  return secret ? { key: clientKey(ip, secret) } : { key: null, missing: "secret" };
 }
 
 /** Logs a per-client limit skipped for want of a client key, without any request detail. */
@@ -464,7 +461,7 @@ function logClientKeyMissing(client: RequestClient, labels: { subject: string; l
   if (client.missing === "ip") {
     console.warn(`${labels.subject} without a client IP header: the per-client ${labels.limit} limit was skipped.`);
   } else if (client.missing === "secret") {
-    console.error(`STRIPE_WEBHOOK_SECRET isn't set: the per-client ${labels.limit} limit was skipped.`);
+    console.error(`${RATE_LIMIT_SECRET_MISSING}: the per-client ${labels.limit} limit was skipped.`);
   }
 }
 
