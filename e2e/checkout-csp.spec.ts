@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { watchViolations } from "./csp-violations";
 import { stubStripeJs } from "./stripe-stub";
 
 /**
@@ -6,9 +7,10 @@ import { stubStripeJs } from "./stripe-stub";
  * Report-Only for now: its final response headers beside next.config.ts's
  * site-wide `frame-ancestors 'none'`, the nonce on the page's scripts, and no
  * violation while the page loads Stripe.js (the e2e stub, served from
- * https://js.stripe.com as the real one is) and mounts its form. Other pages
- * don't get the policy. The real Stripe form's own needs (its frames, 3DS,
- * wallets) are only exercised against Stripe's sandbox, not here.
+ * https://js.stripe.com as the real one is) and mounts its form. The public
+ * pages don't get the policy (the signed-in areas do, enforced:
+ * e2e/signed-in-csp.spec.ts). The real Stripe form's own needs (its frames,
+ * 3DS, wallets) are only exercised against Stripe's sandbox, not here.
  */
 
 const ORDER_ID = `ord_${"c5b0".repeat(8)}`;
@@ -45,49 +47,6 @@ async function mockApi(page: Page) {
   });
 }
 
-interface Violation {
-  directive: string;
-  blocked: string;
-  disposition: string;
-  sample: string;
-}
-
-/** Every CSP violation the page reports: its securitypolicyviolation events, and the browser's own log lines. */
-async function watchViolations(page: Page) {
-  await page.addInitScript(() => {
-    const list: Violation[] = [];
-    (window as unknown as { __cspViolations: Violation[] }).__cspViolations = list;
-    document.addEventListener(
-      "securitypolicyviolation",
-      (event) => {
-        list.push({
-          directive: event.effectiveDirective,
-          blocked: event.blockedURI,
-          disposition: event.disposition,
-          sample: event.sample,
-        });
-      },
-      true,
-    );
-  });
-  const logged: string[] = [];
-  // The browser logs a violation itself (not through console.*): read Chromium's log directly.
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Log.enable");
-  cdp.on("Log.entryAdded", ({ entry }) => {
-    if (/Content Security Policy/i.test(entry.text) && /refused|violat/i.test(entry.text)) logged.push(entry.text);
-  });
-  page.on("console", (message) => {
-    const text = message.text();
-    if (/Content Security Policy/i.test(text) && /refused|violat/i.test(text)) logged.push(text);
-  });
-  return {
-    logged,
-    events: () =>
-      page.evaluate(() => (window as unknown as { __cspViolations?: Violation[] }).__cspViolations ?? []),
-  };
-}
-
 test.describe("/checkout/pay Content Security Policy (Report-Only)", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -108,7 +67,7 @@ test.describe("/checkout/pay Content Security Policy (Report-Only)", () => {
       "'strict-dynamic'",
       "https://js.stripe.com",
       // Cloudflare Turnstile: the policy outlives a client-side navigation to /login's human check (lib/csp.ts).
-      "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://checkout.stripe.com https://challenges.cloudflare.com",
+      "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://checkout.stripe.com https://challenges.cloudflare.com ",
       "connect-src 'self'",
       "object-src 'none'",
       "base-uri 'none'",
@@ -171,7 +130,7 @@ test.describe("/checkout/pay Content Security Policy (Report-Only)", () => {
   });
 });
 
-test.describe("other pages don't get the payment page's policy", () => {
+test.describe("the public pages don't get the policy", () => {
   // The email auth pages too: with Cloudflare Turnstile on (NEXT_PUBLIC_TURNSTILE_SITE_KEY), its script and
   // iframe (https://challenges.cloudflare.com) load there, and this policy doesn't restrict either.
   for (const path of [
