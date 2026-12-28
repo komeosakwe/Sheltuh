@@ -380,6 +380,8 @@ for (const vp of [
       const melbourneDay = (days: number) => salesDay(now + days * DAY);
       people.push(
         salesCard({ id: "p4", org: "Summer Fair", email: "hi@fair.example", stage: "contacted", createdAt: new Date(now - 6 * DAY).toISOString(), eventOn: melbourneDay(12), eventName: "Fair day", activity: people[0].activity }),
+        // Emailed two days ago, so nothing else is due: here for their event alone.
+        salesCard({ id: "p6", org: "Fernway", email: "hi@fernway.example", stage: "contacted", createdAt: new Date(now - 4 * DAY).toISOString(), eventOn: melbourneDay(20), activity: { ...people[0].activity, contactedAt: new Date(now - 2 * DAY).toISOString(), lastTryAt: new Date(now - 2 * DAY).toISOString() } }),
         salesCard({ id: "p5", org: "Old Mill", email: "hi@mill.example", createdAt: new Date(now - 2 * DAY).toISOString(), eventOn: melbourneDay(-3) }),
       );
       await page.goto("/admin/sales");
@@ -390,12 +392,12 @@ for (const vp of [
       await expect(next).toContainText(/Fair day, .+, in 12 days/);
       await expect(page.getByText("Replies first, then anyone with an event in the next 3 weeks or just after one, then the longest overdue.")).toBeVisible();
       // Among new people too: added after Quiet Bar, listed before it.
-      await expect(page.locator("[data-sales-person]")).toHaveText([/Night Market/, /Old Mill.*Just had an event/, /Quiet Bar/]);
+      await expect(page.locator("[data-sales-person]")).toHaveText([/Fernway.*Pitch now.*Event soon/, /Night Market/, /Old Mill.*Just had an event/, /Quiet Bar/]);
       await noSidewaysScroll(page);
 
       await page.goto("/admin/sales?view=list&event=soon");
-      await expect(page.getByRole("heading", { level: 2, name: "1 of 5 people" })).toBeVisible({ timeout: 30_000 });
-      await expect(page.locator("[data-sales-event]:visible")).toHaveText(["Event soon"]);
+      await expect(page.getByRole("heading", { level: 2, name: "2 of 6 people" })).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator("[data-sales-event]:visible")).toHaveText(["Event soon", "Event soon"]);
       await noSidewaysScroll(page);
 
       await page.locator('[data-sales-person="p4"]:visible').click();

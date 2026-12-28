@@ -390,8 +390,8 @@ export interface SalesTask {
   /** The button's words. */
   what: string;
   why: string;
-  /** Set for the two that are a day someone chose. */
-  about?: "reminder" | "deadline";
+  /** Set for the two that are a day someone chose, and for one that's only there for their event. */
+  about?: "reminder" | "deadline" | "event";
   /** YYYY-MM-DD. It shows from `from` and is late after `day`. */
   from: string;
   day: string;
@@ -405,9 +405,41 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - D
  * first that applies: a reminder someone set, a reply, their account being
  * ahead of us, a deadline, a first email, two follow-ups and then stop, or
  * checking in. A reminder for after a deadline that's coming up doesn't hide
- * it. Someone closed only comes back on the day they said to ask.
+ * it. Someone closed only comes back on the day they said to ask. When none of
+ * that is due, their own event is a step by itself (eventStep).
  */
 export function stepFor(card: SalesCard, today: string): SalesTask | null {
+  const task = ownStep(card, today);
+  return (task && task.from <= today ? null : eventStep(card, today)) ?? task;
+}
+
+/**
+ * Someone with an event in the next EVENT_SOON_DAYS, or one in the last
+ * EVENT_RECENT_DAYS, is someone to talk to now, once: until we've been in
+ * touch since it came that close, or since it was. Due today and never late.
+ * Not while a reminder is set (someone chose that day), and never for anyone
+ * won, closed or marked do not contact.
+ */
+function eventStep(card: SalesCard, today: string): SalesTask | null {
+  if (card.doNotContact || card.stage === "closed" || card.stage === "won" || card.nextDate) return null;
+  const { timing, on } = eventCycle(card, today);
+  if (on === null || timing === "later" || timing === "none") return null;
+  const coming = timing !== "recent";
+  // One that's on, or ended today, has been close since before today.
+  const since = [coming ? addDays(on, -EVENT_SOON_DAYS) : addDays(on, 1), today].sort()[0];
+  const { lastTryAt } = card.activity;
+  if (lastTryAt && salesDay(lastTryAt) >= since) return null;
+  return {
+    action: card.email ? "write" : "step",
+    what: coming ? "Pitch now" : "Follow up",
+    why: coming ? "Their event is coming up" : "They’ve just had an event",
+    about: "event",
+    from: since,
+    day: today,
+  };
+}
+
+function ownStep(card: SalesCard, today: string): SalesTask | null {
   const { activity } = card;
   const at = (day: string, action: SalesTask["action"], what: string, why: string): SalesTask => ({ action, what, why, from: day, day });
   // Someone we only call or message has no email to write.

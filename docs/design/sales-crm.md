@@ -165,6 +165,8 @@ One queue across all four tracks. Order:
 
 One line under "To do" says so, when there's more than one person (`T.bodyS text-muted`): "Replies first, then anyone with an event in the next 3 weeks or just after one, then the longest overdue."
 
+**There for their event alone:** someone with nothing else due, whose event is in the next 3 weeks or was in the last 2, is in "To do" until we've been in touch since it came that close (or since it was). The step is **Pitch now** ("Their event is coming up") or **Follow up** ("They’ve just had an event"), due today and never late. Not while a reminder is set; never for won, closed or do not contact. It counts towards no target.
+
 **Event tag** (`EventTag`, §7.1): on the Next card with the event in words beside it ("Fair day, Mon 1 Feb, in 12 days"), and under the step on a row.
 
 `h2` "To do" with a count of groups 1 and 2 only, left out when it's 0. New people have their own count further down, so pasting a long list doesn't make the day look impossible.

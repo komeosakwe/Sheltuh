@@ -124,7 +124,7 @@ export const isLate = (task: SalesTask, today: string) => task.day < today;
 /** Why a card needs you, in the fewest words. */
 export function needText({ person, task }: SalesTodo, today: string): string {
   if (task.action === "reply") return "They replied";
-  if (task.action === "move" || isCheckIn(task)) return task.why;
+  if (task.action === "move" || isCheckIn(task) || task.about === "event") return task.why;
   const late = isLate(task, today);
   if (task.about === "deadline") return late ? task.why : `Deadline ${dayText(task.day)}`;
   if (late) return dueText(task.day, today);

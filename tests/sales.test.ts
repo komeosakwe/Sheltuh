@@ -334,6 +334,39 @@ describe("todayQueue", () => {
     expect(ids(queue.fresh)).toEqual(["new-soon", "new-venue", "new-host"]);
   });
 
+  it("an event coming up, or just been, puts someone in what's due by itself, once, and counts towards no target", () => {
+    const quiet = { stage: "contacted" as const, activity: tried("2026-12-20", "2026-12-25", "2026-12-28") };
+    const event = [
+      // Follow-up not due until the 24th.
+      salesCard({ id: "soon", org: "Soon", stage: "contacted", activity: tried(TODAY), eventOn: "2027-03-01" }),
+      salesCard({ id: "pitch", org: "Pitch", stage: "talking", activity: { ...tried("2027-01-18"), reached: "talking" }, eventOn: "2027-02-09" }),
+      salesCard({ id: "had", org: "Had", stage: "contacted", activity: tried("2027-01-17"), account: account({ lastEventOn: "2027-01-18" }) }),
+      // In touch since the event came within three weeks, or since it was: done.
+      salesCard({ id: "pitched", org: "Pitched", stage: "contacted", activity: tried("2027-01-19"), eventOn: "2027-02-05" }),
+      salesCard({ id: "followed", org: "Followed", stage: "contacted", activity: tried("2027-01-19"), eventOn: "2027-01-18" }),
+      salesCard({ id: "today", org: "Handled today", stage: "contacted", activity: tried(TODAY), eventOn: "2027-01-22" }),
+      // Someone chose a day; and nobody won, closed or who asked us to stop.
+      salesCard({ id: "reminder", org: "Reminder", ...quiet, nextDate: "2027-01-25", eventOn: "2027-01-22" }),
+      salesCard({ id: "won", org: "Won", stage: "won", activity: tried("2026-12-01"), eventOn: "2027-01-22" }),
+      salesCard({ id: "closed", org: "Closed", stage: "closed", closeReason: "price", activity: tried("2026-12-01"), eventOn: "2027-01-22" }),
+      salesCard({ id: "stopped", org: "Stopped", doNotContact: true, stage: "contacted", activity: tried("2026-12-01"), eventOn: "2027-01-22" }),
+    ];
+    const queue = todayQueue({ people: [...people, ...event], targets, admins }, TODAY);
+    expect(ids(queue.due)).toEqual(["old-reply", "reply", "pitch", "had", "late", "later"]);
+    expect(ids(queue.fresh)).toEqual(["new-venue", "new-host"]);
+    const [pitch, had] = [stepFor(event[1], TODAY), stepFor(event[2], TODAY)];
+    expect(pitch).toEqual({ action: "write", what: "Pitch now", why: "Their event is coming up", about: "event", from: "2027-01-19", day: TODAY });
+    expect(had).toEqual({ action: "write", what: "Follow up", why: "They’ve just had an event", about: "event", from: "2027-01-19", day: TODAY });
+    expect(needText({ person: event[1], task: pitch! }, TODAY)).toBe("Their event is coming up");
+    // Someone we only call has no email to write.
+    expect(stepFor({ ...event[1], email: "" }, TODAY)).toMatchObject({ action: "step", what: "Pitch now" });
+    // What was already due stays what it is: nobody is there twice.
+    expect(stepFor(salesCard({ stage: "contacted", activity: tried("2027-01-02"), eventOn: "2027-01-22" }), TODAY)).toMatchObject({ what: "Follow up", why: "No reply yet" });
+    expect(stepFor(event[0], TODAY)).toMatchObject({ what: "Follow up", from: "2027-01-24" });
+    expect(stepFor(event[3], TODAY)).toMatchObject({ what: "Follow up", from: "2027-01-23" });
+    expect(newToday([...people, ...event], TODAY)).toEqual({ host: 3, venue: 0, sponsor: 0, funding: 0 });
+  });
+
   it("a day is Melbourne's: 13:30 UTC is already the next one", () => {
     expect(salesDay("2027-01-09T13:30:00Z")).toBe("2027-01-10");
     const late = salesCard({ activity: { tries: 1, contactedAt: "2027-01-09T13:30:00Z", lastTryAt: "2027-01-09T13:30:00Z" } });

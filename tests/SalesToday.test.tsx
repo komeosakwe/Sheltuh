@@ -69,6 +69,23 @@ describe("the queue", () => {
     expect(screen.getByRole("heading", { level: 3, name: "Art Club" })).toBeInTheDocument();
   });
 
+  it("someone with nothing else due is there for their event alone, until they've been contacted", async () => {
+    const PITCH = someone("Summer Fair", { stage: "contacted", activity: tried("2027-01-18"), eventOn: "2027-02-09", eventName: "Fair day" });
+    const HAD = someone("Old Mill", { stage: "contacted", activity: tried("2027-01-17"), eventOn: "2027-01-18" });
+    const PITCHED = someone("Done Hall", { stage: "contacted", activity: tried("2027-01-19"), eventOn: "2027-02-09" });
+    await show([LATER, PITCHED, HAD, PITCH]);
+    expect(screen.getByRole("heading", { name: "To do 2" })).toBeInTheDocument();
+    const card = screen.getByRole("heading", { level: 3, name: "Summer Fair" }).parentElement!;
+    expect(card).toHaveTextContent("Event soon");
+    expect(card).toHaveTextContent("Pitch nowTheir event is coming up");
+    expect(within(card).getByRole("button", { name: "Pitch now: Summer Fair" })).toBeInTheDocument();
+    const after = [...document.querySelectorAll<HTMLElement>("[data-sales-person]")].map((row) => row.textContent?.replace(/\s+/g, " "));
+    expect(after).toEqual(["Old Mill Follow up · Hosts Just had an event Today"]);
+    expect(screen.queryByText("Done Hall")).toBeNull();
+    // Nobody counts towards a target for it.
+    expect(within(screen.getByRole("region", { name: "First contacted today" })).getAllByRole("definition")[0]).toHaveTextContent(/^0/);
+  });
+
   it("opens the record as it is, or with the step ready", async () => {
     await show([REPLY]);
     await press("Open their record");

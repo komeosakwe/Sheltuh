@@ -6529,7 +6529,11 @@ filters) and Numbers. Every admin sees the same people.
   day their last published one ended, whichever is nearer; one coming up counts
   before one just been. Today puts replies first, then anyone with an event
   coming up (soonest first), then one just been, then the longest overdue
-  (`eventOrder`, `todayQueue`); new people the same way. The List filters by it
+  (`eventOrder`, `todayQueue`); new people the same way. An event in that
+  window is also a step by itself when nothing else is due (`eventStep`:
+  "Pitch now" or "Follow up", due today, never late), until we've been in touch
+  since it came within 21 days or since it was; not while a reminder is set, and
+  never for anyone won, closed or marked do not contact. The List filters by it
   (`?event=`). Without that migration everyone is read with no event and only
   saving one answers 503, so the code may go live first.
 - **A trigger** (`private.sales_people_rules`) runs on every write, whoever
