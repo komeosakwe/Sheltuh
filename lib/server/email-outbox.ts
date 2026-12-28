@@ -20,6 +20,7 @@ import { buildFollowerNewEventsEmail, FOLLOWER_EMAIL_MAX_ALSO_FOLLOWING, FOLLOWE
 import { findEventById } from "./handlers/event-queries";
 import { buildHolderMessageEmail } from "./holder-message-email";
 import { CHECKOUT_LIMITS } from "./checkout-attempts";
+import { buildAccountDeletedEmail } from "./account-deleted-email";
 import { buildMemberWelcomeEmail, buildOrganiserNextStepsEmail, buildOrganiserWelcomeEmail } from "./onboarding-email";
 import { buildCheckoutSurgeAlertEmail, buildOpsAlertEmail } from "./ops-alert-email";
 import { buildHostSaleEmail } from "./host-sale-email";
@@ -93,6 +94,11 @@ import { buildWaitlistAvailableEmail, waitlistEventLink, waitlistLeaveLink } fro
  *   when an organiser messages their event's ticket holders; one email each,
  *   sent by Sheltüh with no Reply-To. Leased by kind only, like the reminder
  *   (docs/architecture.md, "Messages to ticket holders").
+ * - `account_deleted`: private.delete_account queues one, in the deletion's
+ *   own transaction, for an account with a confirmed address; one short note
+ *   to that address, which the job itself carries (the account is gone) and
+ *   which is cleared once the note is sent. Leased by kind only
+ *   (docs/architecture.md, "Account deletion").
  * - `host_sale`: private.queue_host_sale_emails queues one per event whose
  *   sales the host hasn't been told about; one email to the host, covering
  *   every sale by then, sent after the buyers' emails. Leased by kind
@@ -1666,7 +1672,35 @@ async function deliverHostSaleEmail(deps: Deps, job: ClaimedJob): Promise<Outcom
   }
 }
 
+/**
+ * Sends the note that confirms an account's deletion to the address the job
+ * carries, then clears the address from the job: after that the database
+ * holds it nowhere. A job without one has been sent already (a lease that
+ * ran out after the send) and is skipped, never sent twice. Never throws,
+ * and never puts the address in an error.
+ */
+async function deliverAccountDeletedEmail(deps: Deps, jobId: string): Promise<Outcome> {
+  try {
+    const [row] = await deps.db.query<{ email: string | null }>(
+      `select j.account_deleted_email as email from private.email_outbox j where j.id = $1::bigint`,
+      [jobId],
+    );
+    if (!row?.email) return skip("already sent, or its address was cleared");
+    if (!isPlainEmailAddress(row.email)) return skip("no usable email address");
+    await deps.sendEmail(buildAccountDeletedEmail({ to: row.email, siteUrl: deps.siteUrl() }));
+  } catch (err) {
+    return { sent: false, error: redactForLog(err instanceof Error ? err.message : "unknown error"), permanent: false };
+  }
+  try {
+    await deps.db.query(`update private.email_outbox set account_deleted_email = null where id = $1::bigint`, [jobId]);
+  } catch {
+    // Sent all the same: private.purge_account_deletions deletes the job, address and all, within 7 days.
+  }
+  return { sent: true };
+}
+
 function deliver(deps: Deps, job: ClaimedJob, leaseEndsAt: number): Promise<Outcome> {
+  if (job.job_kind === "account_deleted") return deliverAccountDeletedEmail(deps, String(job.job_id));
   if (job.job_kind === "host_sale") return deliverHostSaleEmail(deps, job);
   if (job.job_kind === "ops_alert") return deliverOpsAlert(deps, String(job.job_id));
   if (job.job_kind === "onboarding") return deliverOnboardingEmail(deps, String(job.job_id));
@@ -1705,6 +1739,8 @@ function jobLabel(kind: EmailJobKind): string {
       return "Ticket transfer";
     case "host_sale":
       return "Host sale";
+    case "account_deleted":
+      return "Account deleted";
     case "ticket_email":
       return "Ticket";
     default:
@@ -1768,6 +1804,7 @@ async function runJob(deps: Deps, job: ClaimedJob, leaseEndsAt: number, summary:
     job.job_kind === "event_reminder" ||
     job.job_kind === "holder_message" ||
     job.job_kind === "host_sale" ||
+    job.job_kind === "account_deleted" ||
     isTransferKind(job.job_kind)
   ) {
     // The job id only: never the address, the entry, the follow, the account, the exception, the order or the message.
@@ -1877,7 +1914,7 @@ export async function drainEmailOutbox(
     ? [kind]
     : orderId
       ? [null]
-      : ["ops_alert", null, "event_published", "organiser_joined", ...TICKET_TRANSFER_EMAIL_KINDS, "onboarding", "event_reminder", "holder_message", "host_sale"];
+      : ["ops_alert", null, "event_published", "organiser_joined", ...TICKET_TRANSFER_EMAIL_KINDS, "onboarding", "account_deleted", "event_reminder", "holder_message", "host_sale"];
   const phases = order.map((phase) => ({ phase, bulk: phase === "event_reminder" || phase === "holder_message" }));
   const bulkBudget = Math.floor(maxJobs * BULK_SHARE_OF_DRAIN);
   let bulkClaimed = 0;
@@ -2012,6 +2049,19 @@ export const ONBOARDING_DRAIN_MAX_JOBS = 10;
 export function sendOnboardingEmailsSoon(deps: Deps): void {
   deps.defer(async () => {
     await drainEmailOutbox(deps, { kind: "onboarding", maxJobs: ONBOARDING_DRAIN_MAX_JOBS });
+  });
+}
+
+/** Notes that confirm a deletion, sent straight after the response to it (any due ones). */
+export const ACCOUNT_DELETED_DRAIN_MAX_JOBS = 5;
+
+/**
+ * Queues a run over due `account_deleted` notes for straight after the
+ * response to a deletion. Whatever it doesn't send waits for the cron route.
+ */
+export function sendAccountDeletedEmailSoon(deps: Deps): void {
+  deps.defer(async () => {
+    await drainEmailOutbox(deps, { kind: "account_deleted", maxJobs: ACCOUNT_DELETED_DRAIN_MAX_JOBS });
   });
 }
 

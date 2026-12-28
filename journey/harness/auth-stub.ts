@@ -5,12 +5,15 @@ import type postgres from "postgres";
 /**
  * Supabase Auth's `GET /auth/v1/user`, the one endpoint the API calls (the
  * production verifyAccessToken in lib/server/deps.ts, through supabase-js's
- * auth.getUser). Bearer tokens are opaque strings the harness hands out; the
+ * auth.getUser). Bearer tokens are the ones the harness hands out (issue()):
+ * shaped like Supabase's JWTs, so the app can read their `amr` sign-in time,
+ * but unsigned (`alg: none`, a random signature) and valid only because the
+ * stub issued them and hasn't revoked them; the stub never decodes them. The
  * user behind one is read from the database's auth.users on every request,
  * so a role or confirmation changed there applies at once, as in production.
  * It also checks the app sends the project's publishable key. Not GoTrue:
- * sign-in, sessions, JWTs and email confirmation are Supabase's own (layer d
- * in docs/testing.md).
+ * sign-in, sessions, signed JWTs, token refresh and email confirmation are
+ * Supabase's own (layer d in docs/testing.md).
  */
 export class AuthStub {
   port = 0;
@@ -24,9 +27,20 @@ export class AuthStub {
     private readonly publishableKey: string,
   ) {}
 
-  /** A bearer token for `userId`. Revoke it to simulate a signed-out or expired session. */
-  issue(userId: string): string {
-    const token = `journey-${crypto.randomUUID()}`;
+  /**
+   * A bearer token for `userId`. Revoke it to simulate a signed-out or expired session. Shaped like a
+   * Supabase access token (header.payload.signature, base64url) so the app can read when this session
+   * signed in (`amr`, lib/server/token-claims.ts) once the stub has accepted it: `authenticatedAt` in Unix
+   * seconds, now by default. The signature is random: only the stub's own lookup makes a token valid.
+   */
+  issue(userId: string, options: { authenticatedAt?: number } = {}): string {
+    const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const timestamp = options.authenticatedAt ?? Math.floor(Date.now() / 1000);
+    const token = [
+      part({ alg: "none", typ: "JWT" }),
+      part({ sub: userId, role: "authenticated", amr: [{ method: "password", timestamp }] }),
+      crypto.randomUUID().replace(/-/g, ""),
+    ].join(".");
     this.tokens.set(token, userId);
     return token;
   }

@@ -1,6 +1,7 @@
 import { isAuthApiError, isAuthSessionMissingError, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { MFA_REQUIRED_CODE } from "../two-step";
 import { HttpError } from "./http";
+import { authenticatedAtFromToken } from "./token-claims";
 
 /** The verified identity behind a request's bearer token. */
 export interface Caller {
@@ -19,6 +20,13 @@ export interface Caller {
    * routes answer `mfa_required` so the site can ask for a code.
    */
   mfaRequired?: true;
+  /**
+   * When this session last signed in, in Unix seconds (the token's `amr`, read
+   * only after Supabase Auth accepted the token: lib/server/token-claims.ts).
+   * Undefined when the token doesn't say: treat that as not recent (fail
+   * closed). Only the account deletion's recency check reads it.
+   */
+  authenticatedAt?: number;
 }
 
 /** A caller whose email address Supabase Auth has confirmed. */
@@ -84,9 +92,14 @@ export function tokenChecks(
   auth: AuthUserLookup,
   requireMfa: () => boolean = adminMfaRequired,
 ): { verifyAccessToken: VerifyAccessToken; checkAccessToken: VerifyAccessToken } {
-  /** `token`: the one Auth has just accepted for `user`. */
+  /** `token`: the one Auth has just accepted for `user` (only then are its assurance level and sign-in time read). */
   const caller = (user: User, token: string): Caller => {
-    const base = { userId: user.id, email: user.email, emailVerified: Boolean(user.email_confirmed_at) };
+    const base = {
+      userId: user.id,
+      email: user.email,
+      emailVerified: Boolean(user.email_confirmed_at),
+      authenticatedAt: authenticatedAtFromToken(token, user.id),
+    };
     const hasAdminRole = user.app_metadata?.role === "admin";
     if (hasAdminRole && requireMfa() && assuranceLevelOf(token) !== "aal2") {
       return { ...base, isAdmin: false, mfaRequired: true };

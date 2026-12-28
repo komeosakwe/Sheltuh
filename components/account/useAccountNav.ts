@@ -122,7 +122,15 @@ export function useAccountNav(pathname: string): AccountNav {
       countText: account.unreadCount ? `, ${account.unreadCount} unread` : undefined,
       current: at("/messages"),
     },
-    { key: "settings", label: "Settings", href: "/account", count: null, current: at("/account") },
+    // Delete your account (/account/delete) is under Settings: its location, not its page.
+    {
+      key: "settings",
+      label: "Settings",
+      href: "/account",
+      count: null,
+      current: at("/account"),
+      currentKind: pathname === "/account" ? "page" : "location",
+    },
   ];
   return { account, items, summary };
 }

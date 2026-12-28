@@ -3,10 +3,16 @@ import Link from "next/link";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
 import { DETAILS_VISIBLE_MONTHS } from "@/lib/buyer-details";
 import { SUPPORT_EMAIL } from "@/lib/contact";
+import { accountDeletionEnabled } from "@/lib/server/account-deletion-flag";
 
 export const metadata: Metadata = { title: "Privacy Policy — Sheltüh" };
 
 export default function PrivacyPage() {
+  // While members can't delete their own accounts (lib/server/account-deletion-flag.ts), the page says what it
+  // always said: ask us. The wording below it is the owner's, approved word for word (tests/PrivacyPage.test.tsx).
+  const selfServe = accountDeletionEnabled();
+  const support = <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>;
+  const section = <a href="#account-deletion">Deleting your account</a>;
   return (
     <ContentPage
       eyebrow="Legal"
@@ -290,8 +296,12 @@ export default function PrivacyPage() {
         </p>
         <p>
           To opt out, turn on Do Not Track or Global Privacy Control in your browser: both tools then
-          switch themselves off for you. You can also ask us to delete what we hold about your
-          account by emailing <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+          switch themselves off for you.{" "}
+          {selfServe ? (
+            <>You can also delete your account yourself (see {section}).</>
+          ) : (
+            <>You can also ask us to delete what we hold about your account by emailing {support}.</>
+          )}
         </p>
       </ContentSection>
       <ContentSection title="Error reports" id="error-reports">
@@ -352,12 +362,54 @@ export default function PrivacyPage() {
           emails are not marketing.
         </p>
       </ContentSection>
+      {selfServe && (
+        <ContentSection title="Deleting your account" id="account-deletion">
+          <p>
+            You can delete your account yourself: sign in, go to Settings, then Delete your account. You&rsquo;ll sign
+            in again to confirm it&rsquo;s you. If you host events, you can&rsquo;t delete it yourself, because ticket
+            buyers and payouts come first: email {support} from the address on your account and we&rsquo;ll reply
+            within 30 days about closing your host page and account. Some records of sales must be kept by law.
+            Can&rsquo;t sign in? Email {support} from the address on your account.
+          </p>
+          <p>
+            What&rsquo;s deleted straight away: your sign-in, on every device; your profile, profile photo and other
+            photos; your messages and conversations (the other person loses them too), and your blocks; your saved
+            events, follows, Who&rsquo;s Going and &ldquo;I&rsquo;m going&rdquo; taps; waitlist places joined with this
+            account or its email; an organiser application with no events.
+          </p>
+          <p>
+            What&rsquo;s kept, and for how long: orders bought with this account&rsquo;s email, with the email and the
+            amounts, as financial records (organisers no longer see your name or email on them); orders bought with
+            another email address keep your name and email for their organisers, and our support team can withdraw
+            them for each address you ask about; tickets passed on that were accepted, by you or from you, keep both
+            people&rsquo;s names and emails with the order; if we invited you to make an account, the email we invited
+            is kept for up to 90 days after the invite was used or ran out; your tickets still work, and their QR
+            codes are in your email; your username is held for 30 days; reports by or about you are kept until 2 years
+            after they&rsquo;re resolved, without your account; a record that the account was deleted (its id and the
+            time, nothing else) for 35 days.
+          </p>
+          <p>
+            We use that record to erase what our usage analytics holds about your account, and to delete the account
+            again if we ever restore a database backup. Copies in our backups expire as the backups roll off. We
+            can&rsquo;t recall lists of buyers that organisers have already downloaded. Stripe keeps its own payment
+            records, under its own privacy policy.
+          </p>
+        </ContentSection>
+      )}
       <ContentSection title="Your choices">
         <p>
-          You can ask to access or correct the personal information we hold about you, or to delete
-          your account, by emailing{" "}
-          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. We handle personal
-          information in line with the Privacy Act 1988 (Cth) and the Australian Privacy Principles.
+          {selfServe ? (
+            <>
+              You can ask to access or correct the personal information we hold about you by emailing {support}, and
+              delete your account yourself (see {section}).
+            </>
+          ) : (
+            <>
+              You can ask to access or correct the personal information we hold about you, or to delete your account,
+              by emailing {support}.
+            </>
+          )}{" "}
+          We handle personal information in line with the Privacy Act 1988 (Cth) and the Australian Privacy Principles.
         </p>
       </ContentSection>
     </ContentPage>

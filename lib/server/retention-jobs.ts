@@ -5,7 +5,8 @@ import { raiseOpsNotice } from "./ops-notice";
 /**
  * The database's data retention jobs (docs/schedules.md, "Supabase Cron"):
  * the daily purges that delete what is past its retention period, scheduled
- * with pg_cron by supabase/migrations/20261231000000_retention_jobs.sql.
+ * with pg_cron by supabase/migrations/20261231000000_retention_jobs.sql (and
+ * 20270101000200_retention_jobs_account_deletions.sql, which adds the fourth).
  * They run inside the database, where nothing else would notice one that is
  * gone or failing, so the hourly payouts cron (handlers/payouts.ts) looks at
  * pg_cron's own tables and raises an ops notice (log, Sentry, email) when a
@@ -38,6 +39,8 @@ export const RETENTION_JOBS: readonly RetentionJob[] = [
   { name: "purge-social-data", schedule: "17 3 * * *", command: "select private.purge_social_data()", intervalHours: 24 },
   { name: "purge-analytics", schedule: "27 3 * * *", command: "select private.purge_analytics()", intervalHours: 24 },
   { name: "purge-operational-data", schedule: "37 3 * * *", command: "select private.purge_operational_data()", intervalHours: 24 },
+  // Added to the list by supabase/migrations/20270101000200_retention_jobs_account_deletions.sql.
+  { name: "purge-account-deletions", schedule: "47 3 * * *", command: "select private.purge_account_deletions()", intervalHours: 24 },
 ];
 
 /** A job is overdue when it hasn't succeeded within this many of its intervals. */

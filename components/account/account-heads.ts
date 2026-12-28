@@ -12,3 +12,11 @@ export const settingsSectionClass = "flex min-w-0 flex-col gap-2 border-t border
 export const SETTINGS_HEAD = { title: "Settings", intro: "Your profile, privacy and sign-in.", regularIntro: true } as const;
 export const MY_TICKETS_HEAD = { title: "My tickets", intro: "Tickets you’ve bought or been sent." } as const;
 export const SAVED_HEAD = { title: "Saved", intro: "Events you’ve saved for later." } as const;
+
+/** /account/delete signed out and in the demo: the public explainer. */
+export const DELETE_PUBLIC_HEAD = {
+  title: "Delete your Sheltüh account",
+  intro: "How to delete your account, and what happens to your information.",
+} as const;
+/** /account/delete signed in, in every state but deleted. */
+export const DELETE_HEAD = { title: "Delete your account", intro: "What’s deleted, what’s kept, and how to do it." } as const;

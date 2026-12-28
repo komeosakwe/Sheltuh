@@ -729,6 +729,7 @@ describe("admin health", () => {
         "transfer_expired",
         "transfer_ticket",
         "host_sale",
+        "account_deleted",
       ].map(
         (kind) => ({ kind, ...zeros }),
       ),

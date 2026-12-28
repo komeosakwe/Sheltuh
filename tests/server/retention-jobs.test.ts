@@ -16,8 +16,9 @@ import { createTestDb } from "./helpers/test-db";
  * stands a `cron` schema in for it, with the columns and the
  * cron.schedule(name, schedule, command) upsert the real one has.
  */
-const MIGRATION = "20261231000000_retention_jobs.sql";
-const MIGRATION_SQL = readFileSync(path.resolve(import.meta.dirname, "../../supabase/migrations", MIGRATION), "utf8");
+// The second adds the account deletion log's purge to the first's list, and schedules it the same way.
+const MIGRATIONS = ["20261231000000_retention_jobs.sql", "20270101000200_retention_jobs_account_deletions.sql"];
+const MIGRATION_SQL = MIGRATIONS.map((file) => readFileSync(path.resolve(import.meta.dirname, "../../supabase/migrations", file), "utf8")).join("\n");
 
 const cronHeaders = { authorization: `Bearer ${CRON_SECRET}` };
 /** The payouts cron's answer with nothing due: its own counts, and nothing about this check. */
@@ -162,8 +163,8 @@ describe("with pg_cron", () => {
   let applyMigration: () => Promise<void>;
 
   beforeAll(async () => {
-    // The database as it is before this migration, with pg_cron (the stand-in) enabled; then the migration.
-    const testDb = await createTestDb({ without: MIGRATION });
+    // The database as it is before these migrations, with pg_cron (the stand-in) enabled; then the two, in order.
+    const testDb = await createTestDb({ without: MIGRATIONS });
     db = testDb.db;
     reset = testDb.reset;
     applyMigration = testDb.applyMissing;
@@ -278,6 +279,7 @@ describe("with pg_cron", () => {
       await ran("purge-analytics", "succeeded", overdueHours + 1);
       await ran("purge-analytics", "failed", 2);
       await ran("purge-operational-data", "succeeded", 5);
+      await ran("purge-account-deletions", "succeeded", 5);
       expect(await checkRetentionJobs(db)).toEqual({ available: true, problems: [{ name: "purge-analytics", problem: "overdue" }] });
     });
 
@@ -294,6 +296,7 @@ describe("with pg_cron", () => {
       expect((await checkRetentionJobs(db)).problems).toEqual([
         { name: "purge-analytics", problem: "overdue" },
         { name: "purge-operational-data", problem: "overdue" },
+        { name: "purge-account-deletions", problem: "overdue" },
       ]);
     });
 
@@ -333,6 +336,7 @@ describe("with pg_cron", () => {
       expect((await checkRetentionJobs(noTable)).problems).toEqual([
         { name: "purge-analytics", problem: "overdue" },
         { name: "purge-operational-data", problem: "overdue" },
+        { name: "purge-account-deletions", problem: "overdue" },
       ]);
     });
   });

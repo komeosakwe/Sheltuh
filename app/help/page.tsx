@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
 import { describeBookingFee } from "@/lib/fees";
+import { accountDeletionEnabled } from "@/lib/server/account-deletion-flag";
 
 export const metadata: Metadata = { title: "Help & FAQs — Sheltüh" };
 
@@ -50,6 +51,16 @@ export default function HelpPage() {
           <a href="mailto:support@sheltuh.com.au">support@sheltuh.com.au</a>.
         </p>
       </ContentSection>
+      {/* Only once members can delete their own accounts (lib/server/account-deletion-flag.ts). The owner's wording. */}
+      {accountDeletionEnabled() && (
+        <ContentSection id="delete-account" title="How do I delete my account?">
+          <p>
+            Go to <Link href="/account/delete">Delete your account</Link> (Settings, then Delete your account). It says
+            what&rsquo;s deleted and what&rsquo;s kept before you confirm. Tickets you&rsquo;ve bought still work from
+            your emails.
+          </p>
+        </ContentSection>
+      )}
       <ContentSection title="Still stuck?">
         <p>
           Email <a href="mailto:support@sheltuh.com.au">support@sheltuh.com.au</a>.

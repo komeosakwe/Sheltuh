@@ -1580,6 +1580,130 @@ behaviours aren't covered by the automated tests):
    (account invites)"). Delete any unconfirmed accounts an abandoned test
    left in Authentication → Users.
 
+### Account deletion
+
+Members delete their own accounts at `/account/delete` once
+`ACCOUNT_DELETION=1` (docs/architecture.md, "Account deletion";
+docs/DEPLOYMENT.md, "Account deletion" for turning it on). Two migrations:
+`20270101000000_account_deletion.sql`, then, as a separate query,
+`20270101000100_account_deletion_email.sql`. This section is what's left to
+do by hand.
+
+**The log.** Every deletion leaves one row: the account's id and when.
+Nothing else about the person, and no email. Rows are deleted after 35 days
+(`purge-account-deletions`, docs/schedules.md), so do the two jobs below
+within that time.
+
+```sql
+select user_id, deleted_at from private.account_deletions order by deleted_at desc limit 100;
+```
+
+**Erasing deleted accounts from PostHog (weekly, while PostHog is on).**
+PostHog knows a signed-in person by their Supabase user id (its
+`distinct_id`). Once a week, list the week's deletions and delete each
+person in PostHog: People, search for the id, open the person, **Delete
+person**, and tick "delete all events" too. An id PostHog doesn't know
+needs nothing (they never used the site signed in while PostHog was on, or
+they had opted out). Visits that were never signed in carry no account
+link, so they can't be found from an account.
+
+```sql
+select user_id from private.account_deletions where deleted_at > now() - interval '8 days' order by deleted_at;
+```
+
+**After restoring a database backup.** A restore brings back every account
+deleted since the backup was taken. Before the site goes back up, copy the
+log out of the database you are about to replace (the query above, without
+the 8-day filter), restore, then delete those accounts again. Each call is
+one deletion, exactly as the member's own; `gone` means the backup was
+newer than that deletion, and anything else but `deleted` means look at
+that account by hand:
+
+```sql
+select d.user_id, r.result
+from (values ('<user id>'::uuid), ('<user id>'::uuid)) as d(user_id),
+     lateral private.delete_account(d.user_id) r;
+```
+
+Each of these queues the "Your Sheltüh account is deleted" note again. To
+not send it twice, delete the queued notes straight after, before the next
+outbox run (every 5 minutes):
+
+```sql
+delete from private.email_outbox where kind = 'account_deleted' and status = 'pending';
+```
+
+If the log itself was lost with the database (the backup is all there is),
+deletions made after the backup can't be listed: say so to the owner, who
+decides whether the people affected have to be told.
+
+**The note.** A deletion emails "Your Sheltüh account is deleted" to the
+account's confirmed address. Until it's sent, the outbox job holds that
+address (the only place a deleted account's email is kept); it's cleared
+when the note is sent, and the job is deleted after 7 days either way.
+Notes still waiting, without showing an address:
+
+```sql
+select id, status, attempts, next_attempt_at, last_error, created_at
+from private.email_outbox where kind = 'account_deleted' and status <> 'sent' order by id;
+```
+
+**Accounts we close ourselves.** The page sends some people to support
+instead: hosts (they're told why), and accounts that get one neutral line,
+"We need to close this account for you." Never tell the person which of
+these applied. To see why for yourself (verify the request comes from the
+account's address first):
+
+```sql
+select u.id,
+       u.raw_app_meta_data ->> 'role' = 'admin' as is_admin,
+       private.account_needs_support(u.id) as is_host,
+       exists (select 1 from private.social_suspensions s where s.user_id = u.id) as suspended,
+       exists (select 1 from public.user_blocks b where b.blocked_id = u.id) as blocked_by_someone,
+       exists (select 1 from private.user_reports r where r.reported_user_id = u.id and r.status = 'open') as open_report,
+       exists (select 1 from public.conversations c where c.initiator_id = u.id and c.status = 'declined') as request_declined,
+       private.account_closed_by_support(u.id) as closed_by_support
+from auth.users u where lower(u.email) = lower('<address>');
+```
+
+`closed_by_support` true with the four before it false means the account
+appears as the team member who acted somewhere (a review, a moderation
+entry, an email change and so on): a past or present member of the team.
+
+What to do is the owner's call each time; the usual answers:
+
+- **A host:** settle upcoming events, refunds and payouts with them first,
+  then close the host page and the account (reply within 30 days).
+- **An open report:** resolve it first (Admin, Reports). If nothing else
+  holds the account, the person can then delete it themselves.
+- **Suspended, blocked or declined:** deleting the account would let the
+  person start again with those gone. Either keep the account and stop
+  showing their details instead (the statement below withdraws their name
+  from organisers' order lists; ban the user in Supabase, Authentication,
+  Users, so it can't be signed in to), or, if the owner decides the records
+  can go, remove them and delete.
+- **A team member's account:** keep it, with admin access removed and the
+  user banned, so the records keep saying who acted. Delete only if the
+  owner decides those names can go.
+
+Withdrawing someone's details without deleting the account (the same as
+"Withdrawing someone's details" above, as one call):
+
+```sql
+select * from private.withdraw_buyer_details('<address>');
+```
+
+Deleting an account for someone who can't sign in, or once nothing holds it
+(the member's own deletion, exactly; it answers `host` or `support` and
+changes nothing if something still does):
+
+```sql
+select * from private.delete_account('<user id>');
+```
+
+Never delete a user from Supabase's Authentication page instead: that
+skips the order and ticket steps and the log.
+
 ## 2. Stripe (Connect)
 
 1. In the Stripe dashboard, stay in **test mode** and enable **Connect**. Use

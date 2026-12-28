@@ -2048,3 +2048,83 @@ link stays off, and the sales pipeline's migration above can't be run.
 To switch it off, press Disconnect for every mailbox first, then remove the
 settings: without them the site can't take back Google's permission, and
 someone has to remove it at myaccount.google.com/connections.
+
+## Account deletion
+
+Optional, and off until you turn it on (docs/architecture.md, "Account
+deletion"). While `ACCOUNT_DELETION` is unset, `/account/delete` tells
+people to email support, as before, and the deletion routes answer 503.
+
+1. Run `20270101000000_account_deletion.sql` (as one query, off-peak: its
+   six plain `create index` statements hold a SHARE lock on orders, ticket
+   transfers, order transfers, check-ins and the moderation log while they
+   build; every lock is waited for at most 5 seconds, and a timeout changes
+   nothing: run it again). Additive: a log table, five functions, six
+   indexes. Reversible: drop them (deletions already made stay made).
+   Then, as a second query once the first has committed, run
+   `20270101000100_account_deletion_email.sql` (it locks the email outbox
+   for a moment; never in the same transaction as the first, which could
+   deadlock with a payment). Additive: one outbox column, the
+   `account_deleted` kind and an index. Until both are in, the routes
+   answer 503 as if the switch were off.
+2. Run `20270101000200_retention_jobs_account_deletions.sql`: it schedules
+   the log's purge with the other data retention jobs (docs/schedules.md,
+   `purge-account-deletions`), and the hourly check then watches it. Needs
+   the first file above (it made the function the job runs).
+3. Check, in the SQL editor, that the API's database role may delete from
+   `auth.users` and that nothing Supabase added blocks it. The second query
+   follows the cascades, as `tests/server/account-deletion.test.ts` does:
+
+   ```sql
+   select has_table_privilege('postgres', 'auth.users', 'DELETE');
+   -- expect true (use the role in DATABASE_URL if it isn't postgres)
+   with recursive fks as (
+     select c.conrelid, c.confrelid, c.conname, c.confdeltype::text as action from pg_constraint c where c.contype = 'f'
+   ),
+   reach(tbl) as (
+     select 'auth.users'::regclass::oid
+     union
+     select f.conrelid from fks f join reach r on f.confrelid = r.tbl where f.action = 'c'
+   )
+   select f.conrelid::regclass::text as child, f.confrelid::regclass::text as parent, f.conname, f.action
+     from fks f join reach r on f.confrelid = r.tbl
+    where f.action not in ('c', 'n', 'd')
+    order by 1, 3;
+   -- expect exactly one row: organisers, auth.users, organisers_owner_user_id_fkey, r
+   ```
+
+   `false`, or any other row: leave the switch off (a deletion that reached
+   such a row would roll back and answer 409, changing nothing).
+4. Check the sign-in time the 10-minute rule reads. On the test project,
+   sign in by each path that's on (password, the sign-up code, a password
+   reset, Google, Apple), and decode the access token's payload locally
+   (it's a credential: never an online decoder). `amr` must be a list of
+   `{method, timestamp}` with the sign-in's method and time, and must keep
+   that time after the token refreshes (wait past its expiry and look
+   again).
+5. Required before the switch goes on, because the 10-minute rule is only
+   as strong as these (Supabase → Authentication). Check each one, and
+   leave the switch off if any can't be set:
+   - **Secure password change: on** (Sign In / Providers → Email). A
+     password can't be changed from a session older than 24 hours without
+     the current one.
+   - **Secure email change: on** (same page). An email change must be
+     confirmed from the old address as well as the new one, so a borrowed
+     session can't move the account to another inbox and sign in there.
+   - **Phone (SMS) provider: off** (Sign In / Providers → Phone). With it
+     on, a phone number could be added to a session and used as a new
+     sign-in.
+   - **Multi-factor: off**, as now (a second factor's time is ignored by
+     the rule, and nothing else here handles one).
+6. The privacy policy and help page say what a deletion removes and keeps
+   once the switch is on (`/privacy#account-deletion`, `/help`): both read
+   the switch when they're built, so they change with the redeploy below.
+   Read them on the Preview deployment first.
+7. Set `ACCOUNT_DELETION=1` in Vercel (Production) and redeploy. Try it on a
+   Preview deployment against the test project first: delete a throwaway
+   member, and check a host and an admin are refused. Then check the user
+   is really gone in Supabase → Authentication → Users (search the
+   throwaway address: no row), that "Your Sheltüh account is deleted"
+   arrived at that address, and that
+   `select count(*) from private.email_outbox where account_deleted_email is not null;`
+   is 0 a few minutes later.
