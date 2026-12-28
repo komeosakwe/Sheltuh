@@ -345,6 +345,8 @@ export default function EventArt({
     <div
       ref={boxRef}
       aria-hidden="true"
+      // EARLY_FIT_SCRIPT may have marked the box (EARLY_FIT_ATTRIBUTE) before React sees it.
+      suppressHydrationWarning={early || undefined}
       className={`relative overflow-hidden ${className ?? ""}`}
       // Behind a photo that fills the box, a neutral surface, not the poster colour: phones anti-alias
       // the rounded clip's edge, and a bright poster colour showed through as a thin line under it.
@@ -367,6 +369,8 @@ export default function EventArt({
           data-art-backdrop=""
           className="absolute inset-0 hidden scale-125 bg-cover bg-center opacity-60 blur-2xl"
           style={{ backgroundPosition: position }}
+          // EARLY_FIT_SCRIPT may have given it its picture before React sees it.
+          suppressHydrationWarning
         />
       ) : null}
       {showImage && photo ? (

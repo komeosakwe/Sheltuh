@@ -159,7 +159,17 @@ describe("a phone never downloads more of a photo than its screen can show", () 
     { width: 412, dpr: 3.5 },
     { width: 430, dpr: 3 },
     { width: 360, dpr: 4 },
+    { width: 480, dpr: 2 },
+  ];
+  /** Wider than a phone, still one column: a small tablet upright, a narrow window, a zoomed page. */
+  const BETWEEN = [
+    { width: 481, dpr: 2 },
     { width: 600, dpr: 1.5 },
+    { width: 600, dpr: 2 },
+    { width: 700, dpr: 2 },
+    { width: 744, dpr: 2 },
+    { width: 767, dpr: 2 },
+    { width: 600, dpr: 3 },
   ];
 
   it("the event page's photo and a card's: the 640 copy on every phone, at any density", () => {
@@ -170,6 +180,19 @@ describe("a phone never downloads more of a photo than its screen can show", () 
     // A plain 1x screen that narrow asks for what it needs, as before.
     expect(copyChosen(EVENT_PAGE_PHOTO_SIZES, { width: 390, dpr: 1 })).toBe(640);
     expect(copyChosen(CARD_PHOTO_SIZES, { width: 320, dpr: 1 })).toBe(320);
+  });
+
+  it("between a phone and a tablet (481 to 767px at 2x) a near-full-width photo gets the 1280 copy, not a soft 640", async () => {
+    for (const screen of BETWEEN) {
+      expect([screen, copyChosen(CARD_PHOTO_SIZES, screen)]).toEqual([screen, 1280]);
+      expect([screen, copyChosen(BANNER_COVER_PHOTO_SIZES, screen)]).toEqual([screen, 1280]);
+    }
+    // The event page's strip, to 640px; from there its photo is as on a tablet (what its box needs).
+    for (const screen of BETWEEN.filter((s) => s.width < 640)) {
+      expect([screen, copyChosen(EVENT_PAGE_PHOTO_SIZES, screen)]).toEqual([screen, 1280]);
+    }
+    expect(copyChosen(EVENT_PAGE_PHOTO_SIZES, { width: 700, dpr: 2 })).toBe(1920);
+    expect(copyChosen(EVENT_PAGE_PHOTO_SIZES, { width: 700, dpr: 1 })).toBe(1280);
   });
 
   it("the home banner: the 1280 copy on every phone (it's drawn 840px wide there), never the 1920", () => {

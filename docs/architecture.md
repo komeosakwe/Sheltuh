@@ -10078,14 +10078,29 @@ Most visitors arrive on a phone from an Instagram link, so the first HTML of
   component applies after hydration, so the largest paint doesn't wait for
   the script bundle.
 - **Photos.** A missing sized copy is made on its first request (see "Event
-  photo sizes"). `sizes` caps what a phone downloads (`phoneCap` in
-  `lib/responsive-image.ts`): the 1280 copy for the home banner, the 640
-  copy for the event page's photo and for cards.
+  photo sizes"). While one can't be served yet (the on-demand queue is full,
+  or the copies couldn't be saved a moment ago: not made again for a minute)
+  the photo stands in with `EVENT_IMAGE_STAND_IN_CACHE` (30 s at the CDN, none
+  in the browser), so the full-size photo isn't what a sized URL answers with
+  for an hour. `sizes` caps what a phone downloads (`phoneCap` in
+  `lib/responsive-image.ts`): the 1280 copy for the home banner; the 640 copy
+  for the event page's photo and for cards on screens up to 30rem wide, the
+  1280 copy from there to the layout's next width.
 - **Analytics and error tracking** start once the page has settled
-  (`lib/page-settled.ts`: load plus an idle moment, the first tap, key or
-  scroll, or 10 s). Errors thrown before that are kept (`lib/early-errors.ts`,
-  the first 10) and reported when Sentry or PostHog starts. A visitor who
-  leaves before the page settles isn't counted by PostHog.
+  (`lib/page-settled.ts`: load plus an idle moment, the first press, key,
+  touch or turn of the wheel, or 10 s; not a `scroll` event, which the home
+  carousel causes by itself). Until then:
+  - errors are kept (`lib/early-errors.ts`, the first 10, with which handler
+    caught them and when) and reported when Sentry or PostHog starts, as
+    unhandled and at their own time;
+  - an error boundary's report (`lib/sentry/report.ts`) waits for Sentry's
+    start (`lib/sentry/started.ts`);
+  - the campaign (`utm_*`) the visit arrived with is read at boot and
+    registered after PostHog starts if the address has moved on, and a
+    `?ref=` is read when the page view is tracked, not when it's sent.
+    PostHog's first-touch copies (`$initial_*`) are still its own reading of
+    the address when it starts.
+  A visitor who leaves before the page settles isn't counted by PostHog.
 
 ## Usage analytics (PostHog)
 

@@ -27,6 +27,9 @@ export function isOptimizablePhoto(src: string): boolean {
  * photo is still drawn at 1.5x density or better where it's widest. A browser that doesn't know `min-resolution`
  * here skips the clauses and reads the honest ones after them, as before.
  */
+/** The widest screen treated as a phone's (480px): past it a full-width photo needs more than the 640 copy. */
+const PHONE_MAX_WIDTH = "30rem";
+
 function phoneCap(copy: 640 | 1280, below: string | null): string {
   const narrow = below ? `(max-width: ${below}) and ` : "";
   return [
@@ -42,9 +45,12 @@ function phoneCap(copy: 640 | 1280, below: string | null): string {
 /**
  * An event card's photo box at each width (EventCard): the home grid's one, two, three and four columns
  * (components/ui/grids.ts HOME_GRID); narrower rows and lists stay within it. Below 768px a card is at most the
- * screen's width (380px on a large phone), so a phone gets the 640 copy at most (phoneCap): 1.7x density or better.
+ * screen's width. On a phone (up to 30rem wide, where that's 450px at most) it gets the 640 copy at most
+ * (phoneCap): 1.4x density or better, 1.7x on a 380px card. Wider than a phone but still one column (a small
+ * tablet upright, a narrow window, a zoomed page: up to 735px of card) the 640 copy would be soft, so there the
+ * cap is the 1280 copy.
  */
-export const CARD_PHOTO_SIZES = `${phoneCap(640, "47.99rem")}, (min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw`;
+export const CARD_PHOTO_SIZES = `${phoneCap(640, PHONE_MAX_WIDTH)}, ${phoneCap(1280, "47.99rem")}, (min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw`;
 
 /**
  * The home banner's slide: full bleed, the window's whole width at every size (Latte's 1203 frames). A phone gets
@@ -72,10 +78,11 @@ export const SWIPE_PHOTO_SIZES = "(max-aspect-ratio: 3/2) 150vh, 100vw";
 /**
  * The event page's photo: the page column below 1024px, then 7 of 12 columns, 8 of 12 from 1280px. Below 640px it's
  * a strip no taller than 22% of the screen (components/EventDetailsView.tsx), where a photo is drawn at most the
- * screen's width and usually whole, about 280px wide: a phone gets the 640 copy at most (phoneCap), 1.5x density
- * or better, a third of the 1280 copy's bytes for the page's largest paint.
+ * screen's width and usually whole, about 280px wide: a phone (up to 30rem wide) gets the 640 copy at most
+ * (phoneCap), 1.4x density or better, a third of the 1280 copy's bytes for the page's largest paint. From there to
+ * 640px (a narrow window, a zoomed page) the strip can be 600px wide, and the cap is the 1280 copy.
  */
-export const EVENT_PAGE_PHOTO_SIZES = `${phoneCap(640, "39.99rem")}, (min-width: 1280px) 66vw, (min-width: 1024px) 58vw, 100vw`;
+export const EVENT_PAGE_PHOTO_SIZES = `${phoneCap(640, PHONE_MAX_WIDTH)}, ${phoneCap(1280, "39.99rem")}, (min-width: 1280px) 66vw, (min-width: 1024px) 58vw, 100vw`;
 
 /** A ticket's photo row: the ticket is 360px at most, and the full width of a phone when it's shown full screen. */
 export const TICKET_PHOTO_SIZES = "(min-width: 768px) 360px, 100vw";

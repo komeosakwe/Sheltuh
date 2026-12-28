@@ -67,12 +67,17 @@ const serverNull = () => null;
  * session to be known first, so sections are split once and events don't
  * jump between them; signing in or out splits them again.
  *
- * With `initial` (live: the public feed and trending the server read for the
- * page's HTML, lib/server/home-page.ts), the sections are on the page from
- * the first paint, with no loading state. The browser still loads everything
- * as before, and that answer replaces the server's copy (the page is never
- * older than the API's answer, and a member's followed organisers arrive
- * with it); if that load fails, the server's copy stays.
+ * With `initial` (live only: the public feed and trending the server read
+ * for the page's HTML, lib/server/home-page.ts; null in the demo, or when
+ * that read failed), the sections are on the page from the first paint with
+ * no loading state: split against the clock the server rendered with
+ * (`renderedAt`, so the browser's first render matches the HTML however old
+ * the page is) and with no followed organisers (the server doesn't know the
+ * visitor, so that rail isn't there yet). Once the session is known the
+ * browser loads as it does without `initial`, and its answer replaces the
+ * server's copy: anything newer, the browser's own clock, and a member's
+ * followed organisers. If that load fails the server's copy stays and no
+ * error is shown; Try again only ever shows on a page with no events.
  *
  * With a saved "near" suburb, This weekend shows only its state's events and
  * every other section lists them first (owner decisions D5 and Round 2 B1): the state saved with the suburb (lib/near-storage.ts
