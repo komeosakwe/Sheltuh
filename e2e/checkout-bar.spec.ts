@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { PublicEvent } from "@/lib/api/public-events";
 import { sampleEvents } from "@/lib/sample-events";
 import { stubStripeJs } from "./stripe-stub";
+import { pressBuyBar } from "./press";
 
 /**
  * The phone's sticky buy bar (owner, 6 Nov 2026), in a real browser on `next dev` with /api intercepted: at
@@ -239,7 +240,7 @@ test.describe("the sticky buy bar at 390×844", () => {
     // (with Checkout and its Total both on screen, the bar gives way to them).
     await tickets.getByRole("heading").first().evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
     await expect(tickets.getByRole("button", { name: "Checkout" })).not.toBeInViewport({ ratio: 0.5 });
-    await page.locator("[data-buy-bar]").getByRole("button", { name: "Buy tickets" }).click();
+    await pressBuyBar(page);
     await expect(page).toHaveURL(`/checkout/pay?order=${ORDER_ID}`);
     expect(seen.checkouts).toEqual([
       { lineItems: [{ ticketTypeId: expect.stringContaining("cinder-warehouse-sessions-1"), quantity: 1 }], buyerEmail: "alex@example.com", buyerName: "Alex Doe" },

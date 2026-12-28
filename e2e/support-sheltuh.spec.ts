@@ -5,6 +5,7 @@ import { sampleEvents } from "@/lib/sample-events";
 import { encodeAvailability } from "@/lib/seating/availability";
 import type { SheltuhEvent } from "@/lib/types";
 import { stubStripeJs } from "./stripe-stub";
+import { pressBuyBar } from "./press";
 
 /**
  * Support Sheltüh at checkout (components/checkout/SupportSheltuh.tsx) in a
@@ -483,7 +484,7 @@ test.describe("payment page on a phone at 375", () => {
     await tickets.getByLabel("Your name").fill("Alex Doe");
     await tickets.getByLabel("Email for your tickets").fill("alex@example.com");
     // On a phone the sticky buy bar is the one Checkout.
-    await page.locator("[data-buy-bar]").getByRole("button", { name: "Buy tickets" }).click();
+    await pressBuyBar(page);
     await expect(page).toHaveURL(`/checkout/pay?order=${GA_ORDER}`);
     expect(seen.checkouts.at(-1)?.supportCents).toBe(200);
 
