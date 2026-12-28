@@ -161,8 +161,9 @@ describe("EventEditor seating — organiser, new event", () => {
     createEventDraft.mockResolvedValue({ ...EVENT, eventId: "evt-9" });
     renderOrganiser();
     chooseSeating("reserved");
-    expect(within(seatingGroup()).getByText(/seat map’s price tiers/)).toBeInTheDocument();
-    expect(within(seatingGroup()).getByText(/Saving takes you to the seat map/)).toBeInTheDocument();
+    expect(within(seatingGroup()).getByText("Each ticket type is a price tier (up to 5). The seat map sets quantities.")).toBeInTheDocument();
+    // They're above it on this step, not below.
+    expect(within(seatingGroup()).queryByText(/below/)).toBeNull();
 
     fillNewEvent();
     fireEvent.click(screen.getByRole("button", { name: "Save draft and set up seats" }));

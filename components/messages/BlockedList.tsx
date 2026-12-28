@@ -2,14 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { EmptyState, Notice } from "@/components/ui/Section";
+import { Notice } from "@/components/ui/Section";
 import ActionErrorNotice from "@/components/whos-going/ActionErrorNotice";
 import type { GetToken } from "@/lib/api/client";
 import { listBlocks, unblockMember } from "@/lib/api/messages";
 import type { BlockRecord } from "@/lib/api/types";
 import { endSentence } from "@/lib/display-name";
 import { formatDayWithYear } from "@/lib/format";
-import { BLOCK_EFFECT, errorText, loadErrorMessage, messagingError } from "./shared";
+import { errorText, loadErrorMessage, messagingError } from "./shared";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 
 const RETURN_TO = "/messages/blocked";
@@ -25,7 +25,7 @@ type LoadState =
 /**
  * /messages/blocked: everyone the member has blocked, with Unblock. After an
  * unblock the row goes, it's announced, and focus moves to the next row's
- * Unblock (or the list's heading when it was the last).
+ * Unblock (or the empty line when it was the last). The page's title and line say what blocking does.
  */
 export default function BlockedList({ getToken }: { getToken: GetToken }) {
   const [attempt, setAttempt] = useState(0);
@@ -36,8 +36,8 @@ export default function BlockedList({ getToken }: { getToken: GetToken }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const pendingFocus = useRef<string | "heading" | null>(null);
+  const emptyRef = useRef<HTMLParagraphElement>(null);
+  const pendingFocus = useRef<string | "empty" | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,7 +57,7 @@ export default function BlockedList({ getToken }: { getToken: GetToken }) {
   useEffect(() => {
     const target = pendingFocus.current;
     if (!target) return;
-    const element = target === "heading" ? headingRef.current : document.getElementById(`unblock-${target}`);
+    const element = target === "empty" ? emptyRef.current : document.getElementById(`unblock-${target}`);
     if (!element) return; // Not rendered yet: an earlier render's effects can run first.
     pendingFocus.current = null;
     element.focus();
@@ -87,7 +87,7 @@ export default function BlockedList({ getToken }: { getToken: GetToken }) {
       const next = items[index + 1] ?? items[index - 1];
       setItems((current) => current.filter((b) => b.blockId !== block.blockId));
       setAnnouncement(`Unblocked ${endSentence(block.displayName ?? NO_NAME)}`);
-      pendingFocus.current = next ? next.blockId : "heading";
+      pendingFocus.current = next ? next.blockId : "empty";
     } catch (err) {
       const mapped = messagingError(err, { rateLimited: "Try again in a few minutes.", fallback: "Couldn’t unblock. Try again." });
       setRowError({ blockId: block.blockId, message: errorText(mapped, "Couldn’t unblock. Try again.") });
@@ -115,15 +115,7 @@ export default function BlockedList({ getToken }: { getToken: GetToken }) {
   }
 
   return (
-    <section aria-labelledby="blocked-title" aria-busy={state.status === "loading" ? true : undefined}>
-      <h2 id="blocked-title" ref={headingRef} tabIndex={-1} className="font-heading mb-3 text-xl leading-6 outline-offset-2">
-        People you&rsquo;ve blocked
-      </h2>
-      <p className="mb-6 max-w-xl text-sm leading-5 text-muted">
-        {BLOCK_EFFECT} You also won&rsquo;t see each other on Who&rsquo;s Going lists. Unblocking brings a
-        conversation back if it&rsquo;s still there.
-      </p>
-
+    <div aria-busy={state.status === "loading" ? true : undefined}>
       {state.status === "loading" && <LoadingState text="Loading…" />}
 
       {state.status === "error" && (
@@ -136,41 +128,49 @@ export default function BlockedList({ getToken }: { getToken: GetToken }) {
       )}
 
       {state.status === "ready" && state.items.length === 0 && (
-        <EmptyState title="Nobody blocked">You haven&rsquo;t blocked anyone.</EmptyState>
+        <p ref={emptyRef} tabIndex={-1} className="body-m outline-offset-2">
+          You haven&rsquo;t blocked anyone.
+        </p>
       )}
 
       {state.status === "ready" && state.items.length > 0 && (
-        <ul aria-label="People you’ve blocked" className="border-t border-foreground">
-          {state.items.map((block, index, items) => {
-            const name = block.displayName ?? NO_NAME;
-            return (
-              <li key={block.blockId} className="flex flex-col gap-3 border-b border-surface-border py-4">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex min-w-0 flex-col">
-                    <span className={`truncate text-base ${block.displayName ? "" : "text-muted italic"}`.trim()}>
-                      {name}
-                    </span>
-                    <span className="text-xs text-muted">Blocked {formatDayWithYear(block.createdAt)}</span>
+        <>
+          <p id="unblock-note" className="mb-4 body-s text-muted">
+            Unblocking brings a conversation back if it&rsquo;s still there.
+          </p>
+          <ul aria-label="People you’ve blocked" className="border-t border-foreground">
+            {state.items.map((block, index, items) => {
+              const name = block.displayName ?? NO_NAME;
+              return (
+                <li key={block.blockId} className="flex flex-col gap-3 border-b border-surface-border py-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex min-w-0 flex-col">
+                      <span className={`truncate text-base ${block.displayName ? "" : "text-muted italic"}`.trim()}>
+                        {name}
+                      </span>
+                      <span className="text-xs text-muted">Blocked {formatDayWithYear(block.createdAt)}</span>
+                    </div>
+                    <Button
+                      id={`unblock-${block.blockId}`}
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11 shrink-0"
+                      busy={busyId !== null}
+                      aria-label={`Unblock ${name}`}
+                      aria-describedby="unblock-note"
+                      onClick={() => unblock(block, index, items)}
+                    >
+                      {busyId === block.blockId ? "Unblocking…" : "Unblock"}
+                    </Button>
                   </div>
-                  <Button
-                    id={`unblock-${block.blockId}`}
-                    variant="outline"
-                    size="sm"
-                    className="min-h-11 shrink-0"
-                    busy={busyId !== null}
-                    aria-label={`Unblock ${name}`}
-                    onClick={() => unblock(block, index, items)}
-                  >
-                    {busyId === block.blockId ? "Unblocking…" : "Unblock"}
-                  </Button>
-                </div>
-                {rowError?.blockId === block.blockId && (
-                  <ActionErrorNotice message={rowError.message} returnTo={RETURN_TO} />
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                  {rowError?.blockId === block.blockId && (
+                    <ActionErrorNotice message={rowError.message} returnTo={RETURN_TO} />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
 
       {state.status === "ready" && state.nextCursor && (
@@ -185,6 +185,6 @@ export default function BlockedList({ getToken }: { getToken: GetToken }) {
       <p role="status" className="sr-only">
         {announcement}
       </p>
-    </section>
+    </div>
   );
 }

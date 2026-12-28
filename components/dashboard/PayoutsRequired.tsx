@@ -9,10 +9,6 @@ export const PAYOUTS_SETUP_HREF = "/dashboard/payouts";
 export const PAYOUTS_NEEDED_TO_PUBLISH =
   "Paid tickets need payouts set up before you can publish.";
 
-/** By the Publish button (its aria-describedby), for the same reason. */
-export const PAYOUTS_PUBLISH_HINT =
-  "Set up payouts to publish. You can still save a draft.";
-
 /** Its own line, so it's a 44px target. */
 function SetUpPayoutsLink() {
   return (
@@ -47,16 +43,6 @@ export function PayoutsNeededNotice() {
       <p>{PAYOUTS_NEEDED_TO_PUBLISH}</p>
       <SetUpPayoutsLine />
     </Notice>
-  );
-}
-
-/** By the Publish button, which names it with aria-describedby: why publishing will be refused. */
-export function PayoutsPublishHint({ id }: { id: string }) {
-  return (
-    <div id={id} className="flex flex-col text-sm text-muted">
-      <p>{PAYOUTS_PUBLISH_HINT}</p>
-      <SetUpPayoutsLine />
-    </div>
   );
 }
 

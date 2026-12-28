@@ -420,6 +420,20 @@ describe("ApplicationForm — an account change mid-submit (after the check, bef
   });
 });
 
+describe("ApplicationForm: the privacy line", () => {
+  it("links the Privacy Policy right after the contact email, in the words the site's other forms use", () => {
+    render(
+      <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
+        <ApplicationForm mode="apply" onSuccess={vi.fn()} />
+      </FakeAuthProvider>,
+    );
+    const link = screen.getByRole("link", { name: "Privacy Policy" });
+    expect(link).toHaveAttribute("href", "/privacy");
+    expect(link.closest("p")).toHaveTextContent("How we handle your details: Privacy Policy · Terms of Use.");
+    expect(screen.getByLabelText("Contact email").parentElement).toContainElement(link);
+  });
+});
+
 describe("ApplicationForm: the browser's saved details", () => {
   it("suggests the organisation, contact email and website, with matching types", () => {
     render(

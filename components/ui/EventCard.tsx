@@ -18,7 +18,7 @@ import { CARD_PHOTO_SIZES } from "@/lib/responsive-image";
 /** The image box: 2:1 at every width (Round 2 §1.5), radius 16 (the rules' card anatomy). */
 const MEDIA = "aspect-[2/1]";
 
-/** A meta line: black and medium, three lines at most, so the whole time and venue show on a phone card (owner, 25 Dec 2026: the grey line, cut short, was hard to read). */
+/** A meta line: black and regular (owner, 27 Dec 2026), three lines at most, so the whole time and venue show on a phone card (owner, 25 Dec 2026: the grey line, cut short, was hard to read). */
 const META = "card-meta line-clamp-3 break-words text-balance text-foreground";
 
 /**
@@ -79,7 +79,7 @@ const SURFACES = {
  * "soon" tag when it's close, "🔥 Tonight" (components/ui/SoonTag.tsx), then
  * any state: "Sold out", "Ended", "Reserved seating", or a trending
  * qualifier, then "5 dates" or "2 cities" for an event with other dates; no "Free" tag, since the price label says it); the title
- * (Heading/H4, at most two lines); two meta lines, "Sat 14 Nov · 5pm" and
+ * (Bootzy, as entered, at most two lines: owner, 27 Dec 2026); two meta lines, "Sat 14 Nov · 5pm" and
  * "Coburg, VIC · The Depot Theatre" (cardWhenParts and cardWhereLabel, shown
  * as written, never in capitals, each cut short if it doesn't fit); then the
  * foot, with who's going on the left and the orange price label on the right. No ticket button and no "By
@@ -123,7 +123,6 @@ export default function EventCard({
   priority = false,
   now = new Date(),
   surface = "default",
-  titleFace = "heading",
   className = "",
 }: {
   event: SheltuhEvent;
@@ -135,11 +134,6 @@ export default function EventCard({
   now?: Date;
   /** What the card sits on: `cream` for a cream panel (an outlined white card, Round 2 §1.5). */
   surface?: "default" | "cream";
-  /**
-   * The title's face: Instrument Sans (Heading/H4, everywhere), or `display`, the brand's Bootzy, as entered (the
-   * home page's cards only: the owner, 19 Dec 2026).
-   */
-  titleFace?: "heading" | "display";
   className?: string;
 }) {
   const look = SURFACES[surface];
@@ -196,7 +190,7 @@ export default function EventCard({
           ))}
         </p>
         {/* The card's one link, named by the title alone (the rest is read as the text around it). */}
-        <h3 data-card-title={titleFace} className={`${titleFace === "display" ? "event-title-display" : "heading-h4"} line-clamp-2 break-words`}>
+        <h3 className="event-title-display line-clamp-2 break-words">
           <Link
             href={href}
             data-card-link=""

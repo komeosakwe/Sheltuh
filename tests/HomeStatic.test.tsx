@@ -10,6 +10,7 @@ import HomeSectionHead from "@/components/home/HomeSectionHead";
 import { HOME_LEDE, HOME_TITLE, HOME_TITLE_LINES } from "@/components/home/home-content";
 import SectionHead from "@/components/ui/SectionHead";
 import { NO_HOME_FILTERS, type HomeFilters } from "@/lib/home-filters";
+import { EVENT_CATEGORIES } from "@/lib/types";
 
 afterEach(() => {
   cleanup();
@@ -135,7 +136,7 @@ describe("CategoryRow: the category chips (the proposal, redesign PR 3; the 1203
     const group = screen.getByRole("group", { name: "Browse by category" });
     const chips = within(group).getAllByRole("button");
     expect(chips.map((chip) => chip.textContent)).toEqual(["All events", ...HOME_CATEGORIES.map((c) => c.label), "Free"]);
-    expect(chips.map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false", "false", "false", "false"]);
+    expect(chips.map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false", "false", "false", "false", "false"]);
     for (const chip of chips) {
       expect(chip).toHaveAttribute("aria-controls", "home-all-events");
       // The frames' Category chip L: 64px, radius 8, the 1.5px foreground stroke, 24px sides, Medium 18, cream (Dark #1A1A1A) on hover.
@@ -152,6 +153,15 @@ describe("CategoryRow: the category chips (the proposal, redesign PR 3; the 1203
     }
     // Nothing here navigates: they're the page's own filters.
     expect(within(group).queryAllByRole("link")).toEqual([]);
+  });
+
+  it("every category an event can have has a chip that filters to it", () => {
+    render(<Chips />);
+    expect(HOME_CATEGORIES.map((item) => item.category).sort()).toEqual(EVENT_CATEGORIES.map((item) => item.value).sort());
+    for (const { label, category } of HOME_CATEGORIES) {
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      expect(JSON.parse(screen.getByTestId("filters").textContent ?? "")).toEqual({ ...NO_HOME_FILTERS, category });
+    }
   });
 
   it("a category chip sets the category (and unsets All); pressed again it goes back to all", () => {
@@ -179,10 +189,10 @@ describe("CategoryRow: the category chips (the proposal, redesign PR 3; the 1203
     expect(screen.getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("is one row that scrolls sideways inside its own container below 1280px (bleeding to the page edges, Round 2 §1.2), and is seven equal columns from 1280px", () => {
+  it("is one row that scrolls sideways inside its own container below 1280px (bleeding to the page edges, Round 2 §1.2), fits on one line from 1280px, and is eight equal columns from 1440px", () => {
     render(<Chips />);
     const list = screen.getByRole("list");
-    expect(list).toHaveClass("flex", "gap-4", "overflow-x-auto", "px-4", "md:px-8", "xl:overflow-visible", "xl:px-0", "xl:grid", "xl:grid-cols-7");
+    expect(list).toHaveClass("flex", "gap-4", "overflow-x-auto", "px-4", "md:px-8", "xl:overflow-visible", "xl:px-0", "min-[90rem]:grid", "min-[90rem]:grid-cols-8");
     expect(list.className).not.toMatch(/(?:^|\s)lg:/);
     expect(list.parentElement).toHaveClass("-mx-4", "md:-mx-8", "xl:mx-0");
     expect(list.parentElement?.className).not.toContain("lg:mx-0");

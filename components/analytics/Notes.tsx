@@ -3,15 +3,22 @@ import { formatCount, formatDay, formatDayLong } from "@/lib/analytics-format";
 import { formatAudExact } from "@/lib/format";
 import type { EventAnalytics } from "@/lib/api/types";
 
+/** The words of "How we count": an event's report shows them, the overview's section opens to them. */
+export function HowWeCountText() {
+  return (
+    <p className="max-w-2xl text-sm leading-relaxed">
+      We add up page views and sales once per event per day, as totals. We don&rsquo;t use cookies, store IP
+      addresses or give visitors an ID, so we can&rsquo;t show unique visitors. A view counts under where the
+      visit to Sheltüh began. Today&rsquo;s numbers are still adding up.
+    </p>
+  );
+}
+
 /** "How we count" (§5.16): also the explainer whenever there's no data. */
 export function AnalyticsPrivacyNote() {
   return (
     <Panel title="How we count" titleId="how-we-count">
-      <p className="max-w-2xl text-sm leading-relaxed">
-        We add up page views and sales once per event per day, as totals. We don&rsquo;t use cookies, store IP
-        addresses or give visitors an ID, so we can&rsquo;t show unique visitors. A view counts under where the
-        visit to Sheltüh began. Today&rsquo;s numbers are still adding up.
-      </p>
+      <HowWeCountText />
     </Panel>
   );
 }

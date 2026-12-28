@@ -111,6 +111,57 @@ for (const theme of ["light", "dark"] as const) {
   }
 }
 
+for (const width of [390, 320]) {
+  test.describe(`the application form, signed in, at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    test("every field fits the screen: nothing scrolls sideways, and the last fields are whole", async ({ page }) => {
+      const now = Date.now();
+      const session = {
+        access_token: "e2e.token.x",
+        token_type: "bearer",
+        expires_in: 31_536_000,
+        expires_at: Math.floor(now / 1000) + 31_536_000,
+        refresh_token: "r",
+        user: {
+          id: "u1",
+          aud: "authenticated",
+          role: "authenticated",
+          email: "latte@example.com",
+          email_confirmed_at: new Date(now - 86_400_000).toISOString(),
+          app_metadata: { provider: "email" },
+          user_metadata: {},
+          created_at: new Date(now - 86_400_000).toISOString(),
+        },
+      };
+      await page.addInitScript((s) => localStorage.setItem("sb-127-auth-token", JSON.stringify(s)), session);
+      await page.route("**/supabase-mock/**", (route) => route.fulfill({ status: 200, json: {} }));
+      await mockApi(page); // No application yet (a 404), so the form is shown.
+      await page.goto("/organisers/apply");
+      const panel = page.getByRole("region", { name: "Become an organiser" });
+      await expect(panel.getByLabel("Contact email")).toBeVisible({ timeout: 60_000 });
+      await noSidewaysScroll(page);
+      for (const field of await panel.locator("input:not([type=checkbox]), textarea").all()) {
+        const box = await field.boundingBox();
+        if (!box) throw new Error("not laid out");
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+      await expect(panel.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy");
+    });
+  });
+}
+
+test("/partners, which has no page of its own, goes to the organisers page for good", async ({ page, request }) => {
+  const answer = await request.get("/partners", { maxRedirects: 0 });
+  expect(answer.status()).toBe(308);
+  expect(answer.headers().location).toBe("/organisers/apply");
+  await mockApi(page);
+  await page.goto("/about");
+  await expect(page.locator("#main").getByRole("link", { name: "Apply as an organiser" })).toHaveAttribute("href", "/organisers/apply");
+  await expect(page.locator('a[href="/partners"]')).toHaveCount(0);
+});
+
 test("Find my tickets lands on Help's Where are my tickets?", async ({ page }) => {
   await mockApi(page);
   await page.goto("/login");

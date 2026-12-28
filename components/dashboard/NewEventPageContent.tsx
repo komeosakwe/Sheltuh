@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import EventEditor from "@/components/dashboard/EventEditor";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useKeptWhileSignedOut } from "@/lib/auth/useKeptWhileSignedOut";
-import { useOrganiser } from "@/lib/auth/useOrganiser";
+import { recheckOrganiser, useOrganiser } from "@/lib/auth/useOrganiser";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 
 export default function NewEventPageContent() {
@@ -33,7 +33,9 @@ export default function NewEventPageContent() {
         key={editor.account}
         getToken={auth.getAccessToken}
         payoutsEnabled={organiser ? organiser.payoutsEnabled === true : undefined}
+        onCheckPayouts={async () => (await recheckOrganiser(auth.getAccessToken)).payoutsEnabled === true}
         organiserHasLogo={organiser ? Boolean(organiser.logoUrl) : undefined}
+        eventReviewRequired={organiser?.eventReviewRequired === true}
         organiserName={organiser?.displayName}
         onSaved={(record) => router.push(`/dashboard/${record.eventId}`)}
       />

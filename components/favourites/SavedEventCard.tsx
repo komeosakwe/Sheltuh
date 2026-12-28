@@ -69,7 +69,7 @@ export default function SavedEventCard({
           </span>
         )}
       </p>
-      <h3 className="heading-h3 line-clamp-2 break-words max-md:text-2xl max-md:leading-8">
+      <h3 className="font-display line-clamp-2 text-2xl leading-8 break-words">
         <Link
           href={`/events/${event.slug}`}
           data-card-link=""

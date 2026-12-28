@@ -3,7 +3,7 @@ import { SUPPORT_EMAIL } from "@/lib/contact";
 import { PRO_MAILTO } from "./pricing-content";
 
 const QUESTIONS: readonly { question: string; answer: ReactNode }[] = [
-  { question: "When does Pro start?", answer: "We don’t have a date yet. Until it’s ready, you can’t buy it or use it." },
+  { question: "When does Pro start?", answer: "We don’t have a date yet." },
   { question: "Will Free change when Pro starts?", answer: "No. Everything in Free stays free." },
   {
     question: "Who pays the ticket fee?",

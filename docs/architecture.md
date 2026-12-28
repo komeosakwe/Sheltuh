@@ -1215,7 +1215,7 @@ after the fact, and a few kinds go to the review queue first.
   leaving would lose an unsaved event): Check it has a Profile picture row
   to fix and the picture field (`OrganiserLogoField`) under the list, and
   Publish… says so before asking the API, with the field moved under its
-  refusal. A picture added there clears the refusal, marks the row done and
+  refusal. A picture added there clears the refusal and the row (the steps mark it done), and
   updates the page's organiser (`announceOrganiserChange`, so
   `organiserHasLogo` follows). A new organiser joining with
   a link adds one before the dashboard opens; an applicant is told on the
@@ -2306,7 +2306,7 @@ pay instead of being charged and refunded.
   The ticket selector says "The rest are in other
   people's baskets" for such a tier (`lib/ticket-limits.ts`). The payment
   page's `sold_out` counts other orders' holds, not the order's own. It says
-  "Your tickets are held until h:mm. Going back releases them." when
+  "Going back releases your tickets." (the countdown has the time) when
   `ticketsHeld` is true, and "These tickets aren't held for you: they go to
   whoever pays first" when it's false: an order with a general admission line
   and no live hold for it (made unheld, an admin's release, a lapsed hold, or
@@ -3512,7 +3512,7 @@ external events" under "External ticketing". It shares only the threshold.
 ### Straight after buying
 
 The order's page offers it too (`components/whos-going/BookedGoing.tsx`,
-state in `useBookedGoing.ts`): "Let people know you’ll be there", straight
+state in `useBookedGoing.ts`): "Who’s going", straight
 after the ticket (beside it from 768), so it's what the share prompt closes
 on. The same endpoints and rules as the event page, no others. With a profile
 it's one tap; without one, a display name (starting from the order's buyer
@@ -4560,11 +4560,10 @@ The pages: the Overview is the dashboard's home, `/dashboard`
 `/dashboard/events`; the nav (`lib/organiser-nav.ts`) lists both. Both show
 only what the summaries say: no stand-in numbers, and what they can't say
 (Latte's unexplained "3", who follows) is left out. The Events tab's cards
-keep what the old list said for the undrawn stages (Sheltüh's note, the next
-step, the paid-draft payouts line) and its other actions (View public page,
-Orders, Analytics, Check-in) in a "···" menu per card
-(`lib/organiser-event-card.ts`) until the Manage tabs hold them; `?filter=`
-in the address opens a filter.
+keep what the old list said (Sheltüh's note, the next step, the paid-draft
+payouts line); an event's other places (Orders, Analytics, Check-in) are on
+its Manage page, which the card opens. `?filter=` in the address opens a
+filter. Design: `docs/design/organiser-dashboard.md`.
 
 - **Access.** `requireCaller`, then the caller's own approved organiser
   (`requireApprovedOrganiser`): signed out 401; a member, an applicant, a
@@ -4712,11 +4711,12 @@ The home page's Trending section (`lib/server/handlers/trending.ts`,
 Computed in the database into a snapshot, which the public endpoint serves.
 
 **Sheltüh-ticketed first** (owner decision, December 2026). On the home page,
-Popular right now gives its first two places to trending events ticketed
-through Sheltüh (not `external`), the best-ranked of them after the visitor's
-state preference; everything else keeps its order
-(`sheltuhTicketedFirst`, `lib/home-sections.ts`). The snapshot and the API
-order are unchanged.
+events ticketed through Sheltüh (not `external`) lead the carousel, both as
+Popular right now and as its Coming up fallback; everything else keeps its
+order (`sheltuhFirst`, `lib/home-sections.ts`). With a saved state, every one
+of ours in that state leads, but at most two from elsewhere, so the carousel
+still shows events near the visitor. The snapshot and the API order are
+unchanged.
 
 **Score** `S = R · P · B`, defined only in SQL (`private.trending_*`):
 
@@ -5481,7 +5481,7 @@ route that serves it is `GET /events/{slug}/story-card?format=story|square`
 `&template=photo|statement-photo|statement` (the Figma's three templates;
 Photo when none is named; a 400 for any other value, a repeat, or a
 template on the square). The share screens in `components/share/` use it
-(the ticket page's "Tell people you’re going" box, its dialog, and
+(the ticket page's "Share to your story" box, its dialog, and
 `/events/{slug}/share`).
 
 - **A page route, not `/api`, and no image extension.** The demo build may
@@ -6172,7 +6172,9 @@ Members follow organisers (owner request, 21 Oct 2026;
   the follow is kept), and `GET /me/following/ids` just their ids (`{organiserIds}`,
   newest follow first, at most 500; what `GET /favourites/ids` is for hearts,
   for Follow buttons).
-- **New-event emails.** Chosen when following (off unless chosen), and only
+- **New-event emails.** Off unless the member ticks them: beside Follow on
+  the event page, or in the "Following" panel once they follow on the
+  organiser's profile (where Follow itself never asks for them). Sent only
   to an account whose email Supabase Auth has confirmed
   (`email_confirmed_at`: checked when queueing and again when sending). When an event is
   published for the first time (an approval, an organiser's own publish, an

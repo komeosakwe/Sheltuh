@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   displayHandle,
-  formatMemberSince,
+  formatJoined,
   handleFromProfileUrl,
   isHttpUrl,
   organiserProfilePath,
@@ -16,16 +16,16 @@ import {
   websiteUrlError,
 } from "@/lib/organiser-profile";
 
-describe("formatMemberSince", () => {
-  it("spells out YYYY-MM as month and year", () => {
-    expect(formatMemberSince("2026-03")).toBe("March 2026");
-    expect(formatMemberSince("2025-12")).toBe("December 2025");
-    expect(formatMemberSince("2026-01")).toBe("January 2026");
+describe("formatJoined", () => {
+  it("says YYYY-MM as a short month and the year", () => {
+    expect(formatJoined("2026-03")).toBe("Mar 2026");
+    expect(formatJoined("2025-12")).toBe("Dec 2025");
+    expect(formatJoined("2026-01")).toBe("Jan 2026");
   });
 
   it("returns anything else unchanged rather than guessing", () => {
-    expect(formatMemberSince("2026-13")).toBe("2026-13");
-    expect(formatMemberSince("March 2026")).toBe("March 2026");
+    expect(formatJoined("2026-13")).toBe("2026-13");
+    expect(formatJoined("March 2026")).toBe("March 2026");
   });
 });
 

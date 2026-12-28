@@ -25,6 +25,22 @@ const DEFINITIONS: Record<string, string> = {
     "Times the “Buy tickets” link of an event sold on another site was opened. We count clicks, not people, and can’t see what happens on that site.",
 };
 
+/** What each of these numbers is, in words. A label without a definition is left out. */
+export function StatDefinitions({ labels }: { labels: string[] }) {
+  return (
+    <dl className="flex max-w-2xl flex-col gap-3">
+      {labels
+        .filter((label) => DEFINITIONS[label])
+        .map((label) => (
+          <div key={label} className="grid grid-cols-1 gap-1 sm:grid-cols-[8rem_1fr]">
+            <dt className="font-semibold">{label}</dt>
+            <dd className="text-muted">{DEFINITIONS[label]}</dd>
+          </div>
+        ))}
+    </dl>
+  );
+}
+
 /**
  * The headline numbers (§5.10): big Instrument Sans numerals on a hairline rule,
  * with the change in words underneath and the definitions in a disclosure.
@@ -49,16 +65,9 @@ export default function StatGrid({ stats, footnote }: { stats: Stat[]; footnote?
         <summary className="inline-flex min-h-11 cursor-pointer items-center underline underline-offset-4">
           How these are worked out
         </summary>
-        <dl className="mt-2 flex max-w-2xl flex-col gap-3">
-          {stats
-            .filter((stat) => DEFINITIONS[stat.label])
-            .map((stat) => (
-              <div key={stat.label} className="grid grid-cols-1 gap-1 sm:grid-cols-[8rem_1fr]">
-                <dt className="font-semibold">{stat.label}</dt>
-                <dd className="text-muted">{DEFINITIONS[stat.label]}</dd>
-              </div>
-            ))}
-        </dl>
+        <div className="mt-2">
+          <StatDefinitions labels={stats.map((stat) => stat.label)} />
+        </div>
       </details>
     </div>
   );

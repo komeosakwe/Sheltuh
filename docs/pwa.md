@@ -167,7 +167,7 @@ Two levels, both documented here so they can be used without reading the code.
 `components/pwa/InstallPrompt.tsx`, rendered at the top of the footer.
 
 - **Where it can appear:** `/`, `/events`, `/map`, `/search`, `/about`,
-  `/help`, `/partners` only (an allow-list in `lib/pwa/install.ts`). Never on
+  `/help` only (an allow-list in `lib/pwa/install.ts`). Never on
   an event page (ticket selector and buy bar), checkout, messages, sign-in,
   sign-up, account, dashboard or admin.
 - **Never when already installed** (`display-mode: standalone` or iOS

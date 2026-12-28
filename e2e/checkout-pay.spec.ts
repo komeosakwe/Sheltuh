@@ -160,7 +160,7 @@ test.describe("general admission at 1280×900", () => {
     await expect(summary.locator("[data-order-total]")).toHaveText("A$32.30");
     await expect(summary).toContainText("Includes A$2.30 in booking fees.");
     await expect(page.getByRole("link", { name: "Back to the event" })).toHaveAttribute("href", `/events/${sample!.slug}`);
-    await expect(page.getByText(/^Your tickets are held until .+ Melbourne time\. Going back releases them\.$/)).toBeVisible();
+    await expect(page.getByText("Going back releases your tickets.", { exact: true })).toBeVisible();
     // Under the form (the footer has its own links too).
     const legal = page.getByText(/^By paying you agree to the Purchase Terms/);
     await expect(legal.getByRole("link", { name: "Purchase Terms" })).toHaveAttribute("href", "/purchase-terms");

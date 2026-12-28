@@ -91,6 +91,7 @@ test.describe("search suggestions on /search, desktop", () => {
       "Workshops",
       "Pop-ups",
       "Theatre",
+      "Fashion",
     ]);
     // No events passed on /search: the categories only.
     await expect(list.getByRole("group", { name: "Coming up" })).toHaveCount(0);
@@ -216,26 +217,26 @@ test.describe("rounded dropdown lists", () => {
   test("an open filter's list is the customizable select: 40px rows, under the filter", async ({ page }) => {
     await mockApi(page);
     await page.goto("/");
-    const category = page.getByRole("combobox", { name: "Category", exact: true });
-    await expect(category).toBeVisible({ timeout: 30_000 });
+    const price = page.getByRole("combobox", { name: "Price", exact: true });
+    await expect(price).toBeVisible({ timeout: 30_000 });
     // This Chromium has base-select (the Playwright config pins one that does).
-    expect(await category.evaluate((el) => getComputedStyle(el).appearance)).toBe("base-select");
+    expect(await price.evaluate((el) => getComputedStyle(el).appearance)).toBe("base-select");
     // Near the top of the window (under the sticky header), so there's room for the list below it.
-    await category.evaluate((el) => {
+    await price.evaluate((el) => {
       // Instant: the page scrolls smoothly otherwise, and would be measured mid-scroll.
       el.scrollIntoView({ block: "start", behavior: "instant" });
       window.scrollBy({ top: -200, behavior: "instant" });
     });
-    const closed = await category.boundingBox();
-    await category.click();
-    expect(await category.evaluate((el) => el.matches(":open"))).toBe(true);
-    const art = category.getByRole("option", { name: "Art" });
-    const row = await art.boundingBox();
+    const closed = await price.boundingBox();
+    await price.click();
+    expect(await price.evaluate((el) => el.matches(":open"))).toBe(true);
+    const free = price.getByRole("option", { name: "Free" });
+    const row = await free.boundingBox();
     expect(row?.height ?? 0).toBeGreaterThanOrEqual(40);
     expect(row?.y ?? 0).toBeGreaterThan((closed?.y ?? 0) + (closed?.height ?? 0));
-    await art.click();
-    await expect(category).toHaveValue("art");
+    await free.click();
+    await expect(price).toHaveValue("free");
     // The closed filter keeps its width (its widest option's), whatever is chosen.
-    expect((await category.boundingBox())?.width).toBe(closed?.width);
+    expect((await price.boundingBox())?.width).toBe(closed?.width);
   });
 });

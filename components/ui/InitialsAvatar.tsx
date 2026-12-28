@@ -18,10 +18,11 @@ const SIZES = {
   card: "size-12 text-base leading-6",
   /** The avatar menu's identity row (navigation-search.md §4.1): 40px. */
   nav: "size-10 text-sm leading-5",
+  /** An organiser's initials on their profile, in the picture's box (OrganiserLogo `profile`). */
+  profile: "size-20 text-2xl leading-8 md:size-32 md:text-4xl md:leading-10 xl:size-40",
   lg: "size-24 text-2xl leading-8 sm:size-32 sm:text-4xl sm:leading-10",
-  field: "size-18 text-xl leading-7",
-  /** Settings' profile photo (56px, Latte's 1120 Settings frames). */
-  setting: "size-14 text-lg leading-6",
+  /** The profile editor's photo, on Profile (64px, the owner's picture). */
+  setting: "size-16 text-xl leading-7",
   /** The desktop account sidebar's photo (112px, Latte's 1120 frames). */
   sidebar: "size-28 text-3xl leading-9",
 } as const;
@@ -32,7 +33,6 @@ const SIZES = {
  * Orange with black initials (6.18:1); the rest take turns by `index`, so a
  * list doesn't read as one grey block. Initials are 12px, never under 11px.
  * `size="lg"`: a member profile's header (96px, 128px from 640px).
- * `size="field"`: the photo beside its controls on /account (72px).
  * `shape="logo"`: an organiser's initials in place of their logo, in the
  * logo's own rounded square (OrganiserLogo), so the two swap without a change
  * of shape. `shape="square"`: the same rounded square for a member, where the

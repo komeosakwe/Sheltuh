@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import LegalNote from "@/components/auth/LegalNote";
 import InlineReauth, { signedInAgainMessage } from "@/components/auth/InlineReauth";
 import FeaturedVideoField, { featuredVideoInitial, featuredVideoUrlError } from "@/components/organisers/FeaturedVideoField";
 import SocialHandleFields from "@/components/organisers/SocialHandleFields";
@@ -229,6 +230,7 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
             {errors.contactEmail}
           </p>
         )}
+        <LegalNote />
       </div>
 
       <div className="flex flex-col gap-1">
@@ -305,7 +307,8 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
         )}
       </div>
 
-      <fieldset className="flex flex-col gap-4">
+      {/* min-w-0: a fieldset is otherwise at least as wide as its widest row, wider than a phone. */}
+      <fieldset className="flex min-w-0 flex-col gap-4">
         <legend className="eyebrow text-muted">Social links (optional)</legend>
         <SocialHandleFields
           idPrefix={ID_PREFIX}

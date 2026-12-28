@@ -9,6 +9,7 @@ import DashSelect from "@/components/dashboard/ui/DashSelect";
 import ProgressBar from "@/components/dashboard/ui/ProgressBar";
 import SettingRow from "@/components/dashboard/ui/SettingRow";
 import StatCard from "@/components/dashboard/ui/StatCard";
+import DashEmptyState from "@/components/dashboard/ui/DashEmptyState";
 import StatusPill from "@/components/dashboard/ui/StatusPill";
 import Toggle from "@/components/dashboard/ui/Toggle";
 
@@ -104,6 +105,27 @@ describe("DashChip", () => {
   });
 });
 
+describe("DashEmptyState", () => {
+  it("is roomy unless asked to be compact (the Overview's Upcoming events)", () => {
+    const icon = ({ className }: { className?: string }) => <svg data-testid="icon" className={className} />;
+    const { container, rerender } = render(
+      <DashEmptyState name="x" icon={icon} title="Nothing yet">
+        Words.
+      </DashEmptyState>,
+    );
+    expect(container.firstElementChild).toHaveClass("gap-4", "px-6", "py-10");
+    expect(screen.getByText("Nothing yet")).toHaveClass("dash-h4");
+    expect(screen.getByTestId("icon").parentElement).toHaveClass("size-14");
+    rerender(
+      <DashEmptyState name="x" icon={icon} title="Nothing yet" compact>
+        Words.
+      </DashEmptyState>,
+    );
+    expect(container.firstElementChild).toHaveClass("gap-3", "px-4", "py-5");
+    expect(screen.getByTestId("icon").parentElement).toHaveClass("size-10");
+  });
+});
+
 describe("StatusPill", () => {
   it.each([
     ["green", "pop-up"],
@@ -131,6 +153,18 @@ describe("StatusPill", () => {
     expect(screen.getByText("Owner")).toHaveClass("bg-foreground", "text-background");
     expect(screen.getByText("Owner")).not.toHaveAttribute("data-tag");
     expect(screen.getByText("↑ 13%")).toHaveClass("bg-card");
+  });
+
+  it("is 24px and Medium, or 20px and Regular at size sm (the event cards)", () => {
+    render(
+      <>
+        <StatusPill>Draft</StatusPill>
+        <StatusPill size="sm">Ended</StatusPill>
+      </>,
+    );
+    expect(screen.getByText("Draft")).toHaveClass("min-h-6", "px-2");
+    expect(screen.getByText("Draft")).not.toHaveClass("font-normal");
+    expect(screen.getByText("Ended")).toHaveClass("min-h-5", "px-1.5", "font-normal");
   });
 
   it("reads its words in place of a symbol", () => {

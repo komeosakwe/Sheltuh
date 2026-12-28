@@ -12,7 +12,6 @@ import {
   HOME_PRICE_OPTIONS,
   matchesHomeFilters,
   NO_HOME_FILTERS,
-  type HomeCategoryFilter,
   type HomeDateFilter,
   type HomeFilters,
   type HomePriceFilter,
@@ -21,7 +20,7 @@ import {
 import { onePerGroup, stateArea } from "@/lib/event-group";
 import type { StateCode } from "@/lib/time-zones";
 import type { TrendingSignal } from "@/lib/home-sections";
-import { EVENT_CATEGORIES, type SheltuhEvent } from "@/lib/types";
+import type { SheltuhEvent } from "@/lib/types";
 import HomeSectionHead from "./HomeSectionHead";
 import { ArrowRightIcon } from "./icons";
 
@@ -68,8 +67,8 @@ const ANNOUNCE_DELAY_MS = 100;
 /**
  * All events (the proposal, redesign PR 3): every upcoming event the home loaded, soonest first
  * (the saved suburb's state first), as a grid of the one EventCard, with the filters the loaded
- * events can answer: Price, Category and Date (FilterDropdown; Distance, Accessibility and Sort
- * are deferred). The category chips above set the same filters (`filters` lives in the parent).
+ * events can answer: Price and Date (FilterDropdown; Distance, Accessibility and Sort are deferred).
+ * The category is the chips' above, which set the same filters (`filters` lives in the parent).
  * It shows whole rows of cards (8 from 1280px, 6 from 768px, 4 below), with no paging (Round 2: no
  * "Show more events"): "See all events →" leads to the full list (/events, with the Category and
  * Free filters it shares: seeAllEventsLink), in the head and, when more match than are shown or the
@@ -175,19 +174,6 @@ export default function HomeAllEvents({
           ))}
         </FilterDropdown>
         <FilterDropdown
-          label="Category"
-          active={filters.category !== "all"}
-          value={filters.category}
-          onChange={(event) => onFiltersChange({ ...filters, category: event.target.value as HomeCategoryFilter })}
-        >
-          <option value="all">All categories</option>
-          {EVENT_CATEGORIES.map((category) => (
-            <option key={category.value} value={category.value}>
-              {category.label}
-            </option>
-          ))}
-        </FilterDropdown>
-        <FilterDropdown
           label="Date"
           active={filters.date !== "all"}
           value={filters.date}
@@ -234,7 +220,7 @@ export default function HomeAllEvents({
         <ul aria-labelledby={titleId} className={`mt-8 ${HOME_GRID}`}>
           {visible.map((event) => (
             <li key={event.id} className="flex min-w-0">
-              <EventCard titleFace="display" event={event} mode={mode} signal={signals[event.id]} now={now} />
+              <EventCard event={event} mode={mode} signal={signals[event.id]} now={now} />
             </li>
           ))}
         </ul>

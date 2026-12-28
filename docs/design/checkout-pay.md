@@ -84,7 +84,7 @@ Step 2 is current. The current step's `li` gets `aria-current="step"`.
 
 **h1:** `Pay for your tickets` in loading, open and Stripe-failed. Each terminal state has its own h1 (table below).
 
-**Seated hold line** (`open` and seated only), between the summary and the form: `Your seats are held until {h:mm am/pm} Melbourne time. Going back releases them.` Melbourne time like the event's own times, and said so for a device in another zone.
+**Hold line** (`open`), under the summary: `Going back releases your seats.` or `Going back releases your tickets.` The deadline is the countdown's to say, once.
 
 **Countdown** (`components/checkout/CheckoutCountdown.tsx`, `lib/checkout-countdown.ts`; owner, Nov 2026: a checkout is payable for `CHECKOUT_PAY_MINUTES`, 15, general admission and seated). At the top of the form column, above the details notice: `Complete your order in {mm:ss}`, the time in `font-semibold tabular-nums`, in a `min-h-11 rounded-control border border-foreground bg-card px-4 text-sm` box. It's `sticky` just under the site header (`top: calc(var(--header-h) + safe area)`, on a `bg-background` strip), so it stays in view while scrolling through Stripe's form; nothing is put inside or over the iframe's own content.
 - **Time left** is worked out from the deadline every time, never by counting ticks: `expiresAt` moved by the clock offset (`serverTime` less this device's clock when the answer arrived; 0 without `serverTime`), so a phone with a wrong clock counts to the server's moment. It's recomputed each second and whenever the page is shown again (`visibilitychange`, `pageshow`, `focus`: a tab brought back, a phone woken). It never shows more than 15:00.

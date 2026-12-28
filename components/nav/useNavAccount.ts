@@ -25,7 +25,7 @@ import {
  */
 export { MY_TICKETS_HREF };
 
-/** Where an own profile is edited: the account area's Profile page (Settings has the same card). */
+/** Where an own profile is edited: the account area's Profile page (Settings links to it). */
 export const PROFILE_HREF = "/profile";
 
 /** The pages behind the avatar menu's rows that have no header item of their own. */

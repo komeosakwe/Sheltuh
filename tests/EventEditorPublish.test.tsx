@@ -162,17 +162,19 @@ describe("removedBefore / publishReviewReason (lib/organiser-events.ts)", () => 
 });
 
 describe("EventEditor — Publish… asks first", () => {
-  it("says it goes live now, followers are emailed, and it can't be edited here; Cancel is focused", async () => {
+  it("says it goes live now, followers are emailed, and what can't be changed here after; Cancel is focused", async () => {
     renderEditor();
     fireEvent.click(publishButton());
     const question = screen.getByRole("group", { name: "Publish this event now?" });
-    expect(question).toHaveTextContent("It goes live on Sheltüh straight away");
+    expect(question).toHaveTextContent("goes live straight away, unless Sheltüh needs to check it first.");
     expect(question).toHaveTextContent("Your followers are emailed about it. Emails can’t be unsent.");
-    expect(question).toHaveTextContent("You can’t edit it here afterwards.");
+    expect(question).toHaveTextContent(
+      "You can still edit the description and a few other details. To change its name, photo, date, venue, prices or refunds, you’d contact Sheltüh.",
+    );
     await waitFor(() => expect(within(question).getByRole("button", { name: "Cancel" })).toHaveFocus());
     // The confirm button is described by what happens.
     expect(within(question).getByRole("button", { name: "Publish now" })).toHaveAccessibleDescription(
-      /goes live on Sheltüh straight away/,
+      /goes live straight away/,
     );
     expect(screen.queryByRole("button", { name: "Publish…" })).toBeNull();
     expect(publishEvent).not.toHaveBeenCalled();
@@ -223,6 +225,8 @@ describe("EventEditor — what publishing did", () => {
     await waitFor(() => expect(outcome).toHaveFocus());
     expect(outcome).toHaveAccessibleDescription("It’s live on Sheltüh now, and your followers are being emailed about it.");
     expect(within(outcome).getByRole("link", { name: "View your event page" })).toHaveAttribute("href", "/events/night-market");
+    // The form is locked here (no Save changes on this page), so it says so.
+    expect(outcome).toHaveTextContent("It can’t be edited here now. To change something, contact Sheltüh.");
     expect(within(outcome).getByRole("link", { name: "contact Sheltüh" })).toHaveAttribute(
       "href",
       expect.stringMatching(/^mailto:/),
@@ -529,5 +533,46 @@ describe("EventEditor — publishing needs a profile picture", () => {
     expect(document.querySelector("[data-check='picture']")).toHaveAttribute("data-state", "done");
     fireEvent.click(publishButton());
     expect(screen.getByRole("button", { name: "Publish now" })).toBeInTheDocument();
+  });
+});
+
+describe("EventEditor — What happens next (step 3)", () => {
+  const box = () => document.querySelector("[data-what-happens-next]");
+  function renderNew(eventReviewRequired: boolean) {
+    render(
+      <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
+        <EventEditor getToken={vi.fn().mockResolvedValue("token")} onSaved={vi.fn()} eventReviewRequired={eventReviewRequired} />
+      </FakeAuthProvider>,
+    );
+  }
+
+  it("an organiser whose events go live themselves: no review promised, only that some are checked", () => {
+    renderNew(false);
+    showStep(3);
+    expect(box()).toHaveTextContent("Most events go live straight away. If we need to check yours, it usually takes 1 business day.");
+    expect(box()).not.toHaveTextContent("The Sheltüh team checks it");
+  });
+
+  it("with paid tickets, says a first paid event is always checked", () => {
+    renderNew(false);
+    showStep(2);
+    fireEvent.change(screen.getByLabelText("Price (A$)"), { target: { value: "25" } });
+    showStep(3);
+    expect(box()).toHaveTextContent("Your first paid event is always checked, usually within 1 business day.");
+  });
+
+  it("an organiser whose events are checked first: what the review does", () => {
+    renderNew(true);
+    showStep(3);
+    expect(box()).toHaveTextContent("2. The Sheltüh team checks it, usually within 1 business day.");
+    expect(box()).not.toHaveTextContent("straight away");
+  });
+
+  it("an event with seats, or sent back before, goes to review too", () => {
+    renderEditor({ ...EVENT, seating: { version: 1, seatCount: 40 } });
+    expect(box()).toHaveTextContent("The Sheltüh team checks it");
+    cleanup();
+    renderEditor(REJECTED);
+    expect(box()).toHaveTextContent("The Sheltüh team checks it");
   });
 });

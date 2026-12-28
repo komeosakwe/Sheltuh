@@ -4,12 +4,11 @@ import Link from "next/link";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import JoinedWelcome, { useJoinedWelcome } from "@/components/dashboard/JoinedWelcome";
 import OrganiserGate from "@/components/dashboard/OrganiserGate";
-import OrgEventCard from "@/components/dashboard/OrgEventCard";
-import { DashButtonLink } from "@/components/dashboard/ui/DashButton";
+import OrgEventCard, { EVENT_CARD_GRID } from "@/components/dashboard/OrgEventCard";
 import DashEmptyState from "@/components/dashboard/ui/DashEmptyState";
 import { AlertIcon, TicketIcon } from "@/components/dashboard/ui/icons";
 import { useToday } from "@/components/dashboard/useToday";
-import { Button } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import { ApiError } from "@/lib/api/client";
 import { getOrganiserEventsSummary, getOrganiserOverview } from "@/lib/api/organiser-summary";
 import type { OrganiserOverview, OrganiserRecord } from "@/lib/api/types";
@@ -24,10 +23,13 @@ import { overviewShowsEvents } from "@/lib/organiser-dashboard";
 import DraftsBar from "./DraftsBar";
 import GetStarted from "./GetStarted";
 import HighlightBanner from "./HighlightBanner";
-import OverviewStats, { StatCards } from "./OverviewStats";
+import OverviewStats, { STAT_GRID } from "./OverviewStats";
 
 /** The Events tab, showing the drafts. */
 export const DRAFTS_HREF = "/dashboard/events?filter=drafts";
+
+/** What Upcoming events says while there are none. */
+const EMPTY_UPCOMING = "Live events and their sales will appear here.";
 
 /** The Overview's numbers, and whether the organiser has any event (in any stage). */
 interface OverviewData {
@@ -85,13 +87,13 @@ function useOverview(enabled: boolean) {
 }
 
 /**
- * The organiser dashboard's Overview (/dashboard; Latte's FINAL frames 807:11407, 807:11605 for a new organiser,
- * 807:11719 loading, 807:11744 error and 807:11772 at 390).
+ * The organiser dashboard's Overview (/dashboard; docs/design/organiser-dashboard.md, over Latte's FINAL frames
+ * 807:11407, 807:11605 for a new organiser and 807:11744 for an error).
  *
  * - An organiser with events: "Welcome back, {name}!" and today's date; the banner for the event selling now;
  *   this week's tickets, page views and new followers; the next two events as cards with their sales and
  *   "Manage →"; and the drafts bar.
- * - A new organiser (no event in any stage): "Welcome to Sheltüh, {name}" and a mono line ("Wed 25 Nov · Let's
+ * - A new organiser (no event in any stage): "Welcome to Sheltüh, {name}" and a line ("Wed 25 Nov · Let's
  *   get your first event live"), then the same page with nothing in it yet: zeros on the cards, and the grey
  *   "No events yet" block.
  * - A new organiser also gets the get-set-up steps card under the heading (GetStarted: profile, an event, payouts),
@@ -149,7 +151,7 @@ function Overview({ organiser, overview }: { organiser: OrganiserRecord; overvie
   const isNew = data !== null && !data.hasEvents;
 
   return (
-    <div data-overview="" className="flex flex-col gap-6 md:gap-8">
+    <div data-overview="" className="@container flex flex-col gap-5 md:gap-6">
       {load.status === "loading" ? (
         <>
           <h1 ref={headingRef} tabIndex={-1} className="sr-only">
@@ -158,19 +160,13 @@ function Overview({ organiser, overview }: { organiser: OrganiserRecord; overvie
           <OverviewSkeleton />
         </>
       ) : (
-        <div className="flex flex-col gap-2">
-          <h1 ref={headingRef} tabIndex={-1} className="dash-h2 break-words focus:outline-none!">
+        <div className="flex flex-col gap-1">
+          <h1 ref={headingRef} tabIndex={-1} className="dash-greeting break-words focus:outline-none!">
             {isNew ? `Welcome to Sheltüh, ${name}` : `${welcome ? "Welcome" : "Welcome back"}, ${name}!`}
           </h1>
-          {isNew ? (
-            <p data-overview-date="" className="dash-mono-m text-muted">
-              {formatEventDateShort(now.toISOString())} · Let’s get your first event live
-            </p>
-          ) : (
-            <p data-overview-date="" className="dash-body-s text-muted md:text-base">
-              {formatLongWeekdayDate(now)}
-            </p>
-          )}
+          <p data-overview-date="" className="dash-body-s text-muted md:text-base">
+            {isNew ? `${formatEventDateShort(now.toISOString())} · Let’s get your first event live` : formatLongWeekdayDate(now)}
+          </p>
         </div>
       )}
       {welcome && <JoinedWelcome name={name} />}
@@ -178,11 +174,7 @@ function Overview({ organiser, overview }: { organiser: OrganiserRecord; overvie
       {load.status === "error" && (
         <>
           <OverviewError reason={load.reason} onRetry={tryAgain} retrying={retrying} />
-          <div aria-hidden="true" className="flex flex-col gap-8">
-            <div className="h-50 rounded-control bg-surface/50" />
-            <div className="h-[114px] rounded-control bg-surface/50" />
-            <div className="h-[282px] rounded-control bg-surface/50" />
-          </div>
+          <OverviewBlocks className="bg-surface/50" />
         </>
       )}
       {data && (
@@ -198,54 +190,61 @@ function Overview({ organiser, overview }: { organiser: OrganiserRecord; overvie
   );
 }
 
-/**
- * The Overview while it loads (Latte's FINAL 807:11719, "skeleton, no spinner"): grey blocks (radius 8) where the
- * greeting, banner, stat cards, "Upcoming events" and its two cards will be, then "Loading your dashboard…" (said once,
- * as a status) over the stat cards at 40%, without numbers. The blocks pulse unless reduced motion is asked for.
- */
-function OverviewSkeleton() {
-  const block = "rounded-control bg-surface motion-safe:animate-pulse";
+/** Grey blocks (radius 16) where the stat cards and Upcoming events' two cards will be, each about its card's height. */
+function OverviewBlocks({ className }: { className: string }) {
+  const block = `rounded-card ${className}`;
   return (
-    <div data-overview-loading="" className="flex flex-col gap-8">
-      <div aria-hidden="true" className="flex flex-col gap-8">
-        <div className={`h-10 w-90 max-w-full ${block}`} />
-        <div className={`h-5 w-50 max-w-full ${block}`} />
-        <div className={`h-50 ${block}`} />
-        <div className="grid grid-cols-3 gap-2 sm:gap-4">
-          <div className={`h-[114px] ${block}`} />
-          <div className={`h-[114px] ${block}`} />
-          <div className={`h-[114px] ${block}`} />
-        </div>
-        <div className={`h-8 w-60 max-w-full ${block}`} />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className={`h-[282px] ${block}`} />
-          <div className={`hidden h-[282px] sm:block ${block}`} />
-        </div>
+    <div aria-hidden="true" className="flex flex-col gap-5 md:gap-6">
+      <div className={STAT_GRID}>
+        <div className={`h-22 ${block}`} />
+        <div className={`h-22 ${block}`} />
+        <div className={`h-22 ${block}`} />
       </div>
-      <p role="status" className="dash-body-s text-muted">
-        Loading your dashboard…
-      </p>
-      {/* The frame's faded stat cards: their places and names, no numbers until they've loaded. */}
-      <div aria-hidden="true" className="opacity-40">
-        <StatCards tickets="—" views="—" followers="—" />
+      <div className="flex flex-col gap-3">
+        <div className={`h-6 w-40 max-w-full ${block}`} />
+        <div className={EVENT_CARD_GRID}>
+          <div className={`h-27 ${block}`} />
+          <div className={`h-27 ${block}`} />
+        </div>
       </div>
     </div>
   );
 }
 
 /**
+ * The Overview while it loads ("skeleton, no spinner"): grey blocks where the greeting, its date, the stat cards and
+ * the event cards will be, then "Loading your dashboard…" (said once, as a status). The blocks pulse unless reduced
+ * motion is asked for.
+ */
+function OverviewSkeleton() {
+  const block = "bg-surface motion-safe:animate-pulse";
+  return (
+    <div data-overview-loading="" className="flex flex-col gap-5 md:gap-6">
+      <div aria-hidden="true" className="flex flex-col gap-1">
+        <div className={`h-7 w-70 max-w-full rounded-control md:h-8 ${block}`} />
+        <div className={`h-5 w-40 max-w-full rounded-control ${block}`} />
+      </div>
+      <OverviewBlocks className={block} />
+      <p role="status" className="dash-body-s text-muted">
+        Loading your dashboard…
+      </p>
+    </div>
+  );
+}
+
+/**
  * The Overview when it couldn't load (Latte's FINAL 807:11744): a card with a 1.5px edge in the text colour, the warning
- * triangle, "We couldn't load your dashboard." and the frame's reassurance, and Try again (128 × 48, busy while it
+ * triangle, "We couldn't load your dashboard." and the frame's reassurance, and Try again (busy while it
  * tries) at the right (under the words on a phone).
  */
 function OverviewError({ reason, onRetry, retrying }: { reason: string | null; onRetry: () => void; retrying: boolean }) {
   return (
     <div
       data-overview-error=""
-      className="border-control flex flex-col gap-4 rounded-card border-foreground bg-card p-6 sm:flex-row sm:items-start"
+      className="border-control flex flex-col gap-3 rounded-card border-foreground bg-card p-4 sm:flex-row sm:items-start"
     >
       <AlertIcon className="size-6 shrink-0 text-foreground" />
-      <div role="alert" className="flex min-w-0 flex-1 flex-col gap-2">
+      <div role="alert" className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="dash-body-s font-medium break-words text-foreground">We couldn’t load your dashboard.</p>
         <p className="dash-body-s break-words text-muted">
           {/* The frame's words for a network or server fault; a refusal the server explains says its own reason instead. */}
@@ -253,7 +252,7 @@ function OverviewError({ reason, onRetry, retrying }: { reason: string | null; o
           Your events, tickets and payouts are safe.
         </p>
       </div>
-      <Button variant="signal" onClick={onRetry} busy={retrying} className="h-12 w-32 shrink-0 self-start px-4">
+      <Button variant="signal" size="sm" onClick={onRetry} busy={retrying} className="w-32 shrink-0 self-start px-4">
         Try again
       </Button>
     </div>
@@ -261,14 +260,14 @@ function OverviewError({ reason, onRetry, retrying }: { reason: string | null; o
 }
 
 /**
- * "Upcoming events" (Heading/H3) and the next two live or sold-out events as event cards, two across from 640px
- * (with "All events →" beside the heading on a phone, as the 390 frame draws it). With none, the grey empty block:
+ * "Upcoming events" (Heading/H3) and the next two live or sold-out events as the Events tab's cards, side by side
+ * where there's room (with "All events →" beside the heading on a phone). With none, the compact grey empty block:
  * "No events yet" for a new organiser, or "No upcoming events" with Create event.
  */
 function UpcomingEvents({ events, now, hasEvents }: { events: OrganiserOverview["upcoming"]; now: Date; hasEvents: boolean }) {
   const titleId = useId();
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-4 sm:gap-8">
+    <section aria-labelledby={titleId} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h2 id={titleId} className="dash-h3 wrap-anywhere">
           Upcoming events
@@ -284,29 +283,30 @@ function UpcomingEvents({ events, now, hasEvents }: { events: OrganiserOverview[
         )}
       </div>
       {events.length > 0 ? (
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <ul className={EVENT_CARD_GRID}>
           {events.map((event) => (
             <li key={event.eventId} className="flex min-w-0">
-              <OrgEventCard event={event} now={now} rowOnPhone />
+              <OrgEventCard event={event} now={now} />
             </li>
           ))}
         </ul>
       ) : hasEvents ? (
         <DashEmptyState
           name="upcoming"
+          compact
           icon={TicketIcon}
           title="No upcoming events"
           action={
-            <DashButtonLink href={NEW_EVENT_HREF} variant="primary" className="pointer-coarse:min-h-11">
+            <ButtonLink href={NEW_EVENT_HREF} variant="signal" size="sm" className="dash-body-s max-w-full px-5 text-center font-medium">
               Create event
-            </DashButtonLink>
+            </ButtonLink>
           }
         >
-          Your next events show here once they’re live, with their sales.
+          {EMPTY_UPCOMING}
         </DashEmptyState>
       ) : (
-        <DashEmptyState name="upcoming" icon={TicketIcon} title="No events yet">
-          Your events show up here with tickets sold, page views and check-ins.
+        <DashEmptyState name="upcoming" compact icon={TicketIcon} title="No events yet">
+          {EMPTY_UPCOMING}
         </DashEmptyState>
       )}
     </section>

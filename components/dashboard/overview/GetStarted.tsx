@@ -97,11 +97,11 @@ export default function GetStarted({ organiser, hasEvents }: { organiser: Organi
             key={step.key}
             data-get-started-step={step.key}
             data-done={step.done ? "" : undefined}
-            className="flex items-start gap-4 p-4 sm:items-center sm:p-6"
+            className="flex items-start gap-3 p-3 sm:items-center sm:p-4"
           >
             <StepMark done={step.done} />
             <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-              <div className="flex min-w-0 flex-col gap-2">
+              <div className="flex min-w-0 flex-col gap-1">
                 <p className={`dash-body-s font-medium break-words ${step.done ? "text-muted" : "text-foreground"}`}>
                   {step.title}
                   <span className="sr-only">{step.done ? " (done)" : " (to do)"}</span>

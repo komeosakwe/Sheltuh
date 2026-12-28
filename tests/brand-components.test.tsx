@@ -160,10 +160,9 @@ describe("Footer", () => {
       ["For organisers", "/organisers/apply"],
       ["Pricing", "/pricing"],
     ]);
-    // The frames' two, then the legal links (Privacy Act, ACL: reachable from every page), as its links.
+    // About, then the legal links (Privacy Act, ACL: reachable from every page), as its links.
     expect(links("Our company")).toEqual([
       ["About Sheltüh", "/about"],
-      ["Become a partner", "/partners"],
       ["Privacy Policy", "/privacy"],
       ["Terms of Use", "/terms"],
       ["Purchase Terms", "/purchase-terms"],

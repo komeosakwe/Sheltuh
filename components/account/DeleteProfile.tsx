@@ -26,7 +26,7 @@ function ChevronDownIcon({ open }: { open: boolean }) {
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={`size-5 shrink-0 motion-safe:transition-transform motion-safe:duration-150 ${open ? "rotate-180" : ""}`.trim()}
+      className={`-mr-1 size-5 shrink-0 motion-safe:transition-transform motion-safe:duration-150 ${open ? "rotate-180" : ""}`.trim()}
     >
       <path d="m6 9 6 6 6-6" />
     </svg>
@@ -34,9 +34,9 @@ function ChevronDownIcon({ open }: { open: boolean }) {
 }
 
 /**
- * "Delete your profile" at the foot of /account: a disclosure (a heading
- * holding a 48px button with `aria-expanded`), closed at first, in danger
- * red. Open, it says what goes, then Delete profile asks to confirm inline:
+ * "Delete your profile", the last row of Settings' Privacy section: a disclosure
+ * (a heading holding a 44px button with `aria-expanded`), closed at first, in
+ * danger red at the rows' own size. Open, it says what goes, then Delete profile asks to confirm inline:
  * opening the confirm focuses its safe choice (Cancel), cancelling returns
  * focus to Delete profile, and a failure keeps focus on Yes, delete to retry.
  */
@@ -73,15 +73,16 @@ export default function DeleteProfile({ getToken, onDeleted }: { getToken: GetTo
   }
 
   return (
-    <div>
-      {/* An h3: it sits in Settings' Privacy card, under that card's h2. */}
-      <h3 className="font-heading text-xl leading-6">
+    // The next row under AccountLinks' (no gap); closed, its own padding stands in for some of the section's.
+    <div className={`-mt-2 border-t border-surface-border ${open ? "" : "-mb-3"}`.trim()}>
+      {/* An h3: it sits in Settings' Privacy section, under its h2. */}
+      <h3 className="body-s">
         <button
           type="button"
           aria-expanded={open}
           aria-controls={panelId}
           onClick={() => setOpen((value) => !value)}
-          className="flex min-h-12 w-full items-center justify-between gap-4 text-left text-danger"
+          className="flex min-h-11 w-full items-center justify-between gap-4 text-left font-medium text-danger"
         >
           Delete your profile
           <ChevronDownIcon open={open} />
@@ -99,13 +100,12 @@ export default function DeleteProfile({ getToken, onDeleted }: { getToken: GetTo
             </p>
             <div className="flex flex-col gap-3 sm:flex-row">
               {/* busy, not disabled: after a failure focus is still here to retry. */}
-              <Button variant="danger" size="lg" busy={deleting} onClick={confirmDelete} className="w-full sm:w-auto">
+              <Button variant="danger" busy={deleting} onClick={confirmDelete} className="w-full sm:w-auto">
                 {deleting ? "Deleting…" : "Yes, delete"}
               </Button>
               <Button
                 id="delete-profile-cancel"
                 variant="outline"
-                size="lg"
                 busy={deleting}
                 onClick={() => {
                   setConfirming(false);
@@ -122,7 +122,6 @@ export default function DeleteProfile({ getToken, onDeleted }: { getToken: GetTo
           <Button
             id="delete-profile"
             variant="danger"
-            size="lg"
             onClick={() => {
               setConfirming(true);
               pendingFocus.current = "delete-profile-cancel";
