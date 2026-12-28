@@ -231,6 +231,74 @@ describe("someone with no email", () => {
   });
 });
 
+describe("scheduling an email", () => {
+  it("is a day instead of Gmail now: three weekdays in one press, or a date, then changed or taken off from their record", async () => {
+    await record(COFFEE);
+    await press("Write email");
+    await press("Schedule for later");
+    expect(screen.getByLabelText("Schedule for")).toHaveFocus();
+    expect(screen.getByLabelText("Schedule for")).toHaveAccessibleDescription("Nothing is sent. On that day they’ll be in Today with an email ready.");
+    await press("Schedule email");
+    expect(screen.getByLabelText("Schedule for")).toHaveAccessibleDescription(/^Choose a day after today\./);
+    expect(api.updateSalesPerson).not.toHaveBeenCalled();
+    // Wednesday: Thursday, Friday, then Monday.
+    for (const [name, day] of [["Thursday, Thu 21 Jan", "2027-01-21"], ["Monday, Mon 25 Jan", "2027-01-25"], ["Friday, Fri 22 Jan", "2027-01-22"]]) {
+      await press(name);
+      expect(screen.getByLabelText("Schedule for")).toHaveValue(day);
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+    }
+    await press("Schedule email");
+    expect(api.updateSalesPerson).toHaveBeenLastCalledWith("Coffee Co", { nextDate: "2027-01-22", nextStep: "Send email" }, expect.any(Function), { nextDate: null, nextStep: "" });
+    expect(open).not.toHaveBeenCalled();
+    expect(next().getByText("Email scheduled for Fri 22 Jan.")).toBeInTheDocument();
+    expect(screen.getByText("Email scheduled for Fri 22 Jan.", { selector: "[role=status]" })).toBeInTheDocument();
+    expect(next().getByRole("heading")).toHaveFocus();
+    // Not due yet: no orange button, and no "Done".
+    expect(screen.queryByRole("button", { name: "Done with the reminder" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Set a reminder" })).toBeNull();
+
+    await press("Change day for the email");
+    expect(screen.getByLabelText("Schedule for")).toHaveValue("2027-01-22");
+    type("Schedule for", "2027-02-03");
+    await press("Schedule email");
+    expect(api.updateSalesPerson.mock.lastCall?.[1]).toEqual({ nextDate: "2027-02-03", nextStep: "Send email" });
+    expect(next().getByText("Email scheduled for Wed 3 Feb.")).toBeInTheDocument();
+
+    await press("Unschedule");
+    expect(api.updateSalesPerson.mock.lastCall?.[1]).toEqual({ nextDate: null, nextStep: "" });
+    expect(next().getByRole("button", { name: "Write email" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set a reminder" })).toBeInTheDocument();
+  });
+
+  it("says what typed changes and a reminder become", async () => {
+    await record({ ...LATER, nextDate: "2027-01-29", nextStep: "Send the venue list" });
+    await press("Write email");
+    type("Email", "Hi Sam,\n\nHello.\n\nAlex\n\nReply “stop” and I won’t email again.");
+    await press("Schedule for later");
+    expect(screen.getByLabelText("Schedule for")).toHaveAccessibleDescription(
+      "Nothing is sent. On that day they’ll be in Today with an email ready. Your changes to this one are kept only while this page is open. This replaces the reminder for Fri 29 Jan.",
+    );
+    await press("Cancel");
+    expect(screen.getByRole("button", { name: "Schedule for later" })).toBeInTheDocument();
+  });
+
+  it("on the day, is the step, with the email ready", async () => {
+    await record({ ...LATER, nextDate: "2027-01-20", nextStep: "Send email" });
+    expect(next().getByText("Email scheduled for today.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Done with the reminder" })).toBeNull();
+    await press("Send email");
+    expect(screen.getByRole("button", { name: "Copy and open Gmail" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Unschedule" })).toBeInTheDocument();
+  });
+
+  it("isn't offered for someone closed, even on the day to ask again", async () => {
+    await record({ ...LATER, stage: "closed", closeReason: "not_now", askAgainOn: "2027-01-20" });
+    await press("Write email");
+    expect(screen.getByRole("button", { name: "Copy and open Gmail" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Schedule for later" })).toBeNull();
+  });
+});
+
 describe("a reminder", () => {
   it("that's due is done in one press", async () => {
     await record({ ...LATER, nextDate: "2027-01-20", nextStep: "Send the venue list" });

@@ -53,6 +53,26 @@ describe("the queue", () => {
     expect(screen.queryByText("Quiet Bar")).toBeNull();
   });
 
+  it("shows an email scheduled for a day on that day, ready to write, and never before", async () => {
+    const PLANNED = someone("Planned Co", { nextDate: "2027-01-21", nextStep: "Send email" });
+    await show([PLANNED, LATE]);
+    // Not even among new people: it's waiting for its day.
+    expect(screen.queryByText("Planned Co")).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Not contacted yet/ })).toBeNull();
+    cleanup();
+
+    vi.setSystemTime(NOW + 86_400_000);
+    await show([PLANNED, LATE]);
+    expect(screen.getByRole("heading", { name: "To do 2" })).toBeInTheDocument();
+    const row = screen.getByRole("button", { name: "Planned Co Send email · Hosts Today" });
+    await press(row);
+    const record = within(screen.getByRole("dialog", { name: "Planned Co" }));
+    expect(record.getByText("Email scheduled for today.")).toBeInTheDocument();
+    // The email is open, ready for Gmail.
+    expect(record.getByRole("button", { name: "Open in Gmail" })).toBeInTheDocument();
+    expect(record.getByLabelText<HTMLTextAreaElement>("Email").value).toMatch(/^Hi Sam,/);
+  });
+
   it("puts someone with an event coming up ahead of what's later, after replies, and says how it's ordered", async () => {
     const SOON = someone("Summer Fair", { stage: "contacted", activity: tried("2027-01-15"), eventOn: "2027-02-01", eventName: "Fair day" });
     const HAD = someone("Old Mill", { stage: "contacted", activity: tried("2027-01-15"), eventOn: "2027-01-18" });

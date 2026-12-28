@@ -101,6 +101,28 @@ describe("people", () => {
     expect((await board()).people).toEqual([]);
   });
 
+  it("schedules an email only for someone open, with an address, who hasn't asked us to stop; sending it clears the day", async () => {
+    const person = await addOne();
+    const scheduled = { nextDate: "2027-01-22", nextStep: "Send email" };
+    expect((await update(person.id, scheduled)).body).toMatchObject(scheduled);
+    expect((await update(person.id, { nextDate: "2027-01-25" })).body).toMatchObject({ nextDate: "2027-01-25", nextStep: "Send email" });
+    expect((await log(person.id, { kind: "email" })).body.person).toMatchObject({ nextDate: null, nextStep: "" });
+
+    const phoneOnly = await addOne({ org: "Phone only", email: "" });
+    expect((await update(phoneOnly.id, scheduled)).body.fieldErrors).toEqual({ nextDate: "Only someone open with an email can have one scheduled." });
+    const closed = await addOne({ org: "Closed", email: "closed@night.test" });
+    await update(closed.id, { stage: "closed", closeReason: "price" });
+    expect((await update(closed.id, scheduled)).body.fieldErrors).toEqual({ nextDate: "Only someone open with an email can have one scheduled." });
+    // Nor when it's in the same change as closing them.
+    expect((await update(person.id, { ...scheduled, stage: "closed", closeReason: "price" })).status).toBe(400);
+    const stopped = await addOne({ org: "Stopped", email: "stopped@night.test" });
+    await update(stopped.id, { doNotContact: true });
+    expect((await update(stopped.id, scheduled)).body.fieldErrors).toEqual({ nextDate: "They asked us not to contact them." });
+    // Any other reminder, and taking one off, as before.
+    expect((await update(stopped.id, { nextDate: null, nextStep: "" })).status).toBe(200);
+    expect((await update(closed.id, { nextDate: "2027-01-22", nextStep: "Call" })).status).toBe(200);
+  });
+
   it("changes only what's sent, and checks it", async () => {
     const person = await addOne({ notes: "Met at the market" });
     const res = await update(person.id, { stage: "talking", nextDate: "2027-01-08", nextStep: "Call Sam" });

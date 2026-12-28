@@ -5,6 +5,7 @@ import {
   addDays,
   CLOSE_REASON_LABELS,
   EVENT_SOON_DAYS,
+  isScheduledEmail,
   needsYou,
   personTitle,
   type SalesAdmin,
@@ -115,9 +116,14 @@ const isCheckIn = (task: SalesTask) => task.what === "Check in";
 /** A step with how long it's been quiet: "Check in, quiet 9 days". */
 export const stepLine = (task: SalesTask) => (isCheckIn(task) ? `${task.what}, ${task.why.toLowerCase()}` : stepLabel(task));
 
-/** The reminder someone set: "Reminder: today. Send the venue list." */
-export const reminderText = ({ nextDate, nextStep }: Pick<SalesPerson, "nextDate" | "nextStep">, today: string) =>
-  nextDate ? `Reminder: ${nextDate === today ? "today" : datedText(nextDate, today)}.${nextStep ? ` ${nextStep}` : ""}` : "";
+/** The reminder someone set: "Reminder: today. Send the venue list.", or for an email planned for a day, "Email scheduled for Wed 27 Jan." */
+export function reminderText(person: Pick<SalesPerson, "nextDate" | "nextStep" | "email">, today: string): string {
+  const { nextDate, nextStep } = person;
+  if (!nextDate) return "";
+  const when = nextDate === today ? "today" : datedText(nextDate, today);
+  if (isScheduledEmail(person)) return `Email scheduled for ${when}.`;
+  return `Reminder: ${when}.${nextStep ? ` ${nextStep}` : ""}`;
+}
 
 export const isLate = (task: SalesTask, today: string) => task.day < today;
 
@@ -129,7 +135,7 @@ export function needText({ person, task }: SalesTodo, today: string): string {
   if (task.about === "deadline") return late ? task.why : `Deadline ${dayText(task.day)}`;
   if (late) return dueText(task.day, today);
   if (person.stage === "closed") return "Ask again today";
-  return task.about === "reminder" ? "Reminder today" : `${stepLabel(task)} today`;
+  return task.about === "reminder" && task.action !== "write" ? "Reminder today" : `${stepLabel(task)} today`;
 }
 
 /** Why someone's closed: "Price", "Ask again Tue 6 Apr". Nothing for people closed before reasons were asked for. */
