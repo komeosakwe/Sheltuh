@@ -52,6 +52,8 @@ export const SearchIcon = icon(
 );
 export const ArrowRightIcon = icon(<path d="M4 12h15m-6-6 6 6-6 6" />, "ArrowRightIcon");
 export const SendIcon = icon(<path d="M21 3 3 10.5l7 2.5 2.5 7zM21 3l-11 10" />, "SendIcon");
+/** A table heading that sorts, before it does. */
+export const SortIcon = icon(<path d="m8 9 4-4 4 4M8 15l4 4 4-4" />, "SortIcon");
 export const MenuIcon = icon(<path d="M4 7h16M4 12h16M4 17h16" />, "MenuIcon");
 
 export const LinkIcon = icon(

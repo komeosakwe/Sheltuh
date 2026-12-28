@@ -20,6 +20,10 @@ interface TitledDrawer extends DrawerBase {
   footer?: ReactNode;
   /** False while its action runs: Escape, the scrim and the ✕ do nothing (as DashDialog's). */
   dismissible?: boolean;
+  /** Asked before Escape, the scrim, the ✕ or a phone's back button closes it: false keeps it open. */
+  mayClose?: () => boolean;
+  /** `lg`: 880 wide, for two columns (a person in sales). */
+  size?: "md" | "lg";
 }
 
 /** A bare panel whose content draws itself (the organiser nav drawer): name it with `label`. */
@@ -50,7 +54,8 @@ interface BareDrawer extends DrawerBase {
 export default function DashDrawer(props: TitledDrawer | BareDrawer) {
   const { open, onClose, children } = props;
   const dismissible = props.side === "left" || props.dismissible !== false;
-  const { ref, scrimProps, keyProps, close } = useModalDialog(open, { dismissible });
+  const mayClose = props.side === "left" ? undefined : props.mayClose;
+  const { ref, scrimProps, keyProps, close, closed } = useModalDialog(open, { dismissible, mayClose });
   const titleId = useId();
   const subtitleId = useId();
 
@@ -73,17 +78,17 @@ export default function DashDrawer(props: TitledDrawer | BareDrawer) {
     );
   }
 
-  const { title, subtitle, footer } = props;
+  const { title, subtitle, footer, size = "md" } = props;
   return (
     <dialog
       ref={ref}
       aria-labelledby={titleId}
       aria-describedby={subtitle ? subtitleId : undefined}
-      onClose={onClose}
+      onClose={closed(onClose)}
       {...scrimProps}
       {...keyProps}
       data-dash-drawer="right"
-      className="m-0 ml-auto h-dvh max-h-none w-130 max-w-full overflow-y-auto bg-card p-0 text-foreground backdrop:bg-ink/40 motion-safe:open:transition-transform motion-safe:open:duration-200 motion-safe:open:ease-out motion-safe:starting:open:translate-x-8"
+      className={`m-0 ml-auto h-dvh max-h-none max-w-full overflow-y-auto bg-card p-0 text-foreground backdrop:bg-ink/40 motion-safe:open:transition-transform motion-safe:open:duration-200 motion-safe:open:ease-out motion-safe:starting:open:translate-x-8 ${size === "lg" ? "w-220" : "w-130"}`}
     >
       {open && (
         <div className="flex min-h-full flex-col gap-4 p-6 md:p-8">

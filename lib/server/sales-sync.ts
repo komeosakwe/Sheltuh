@@ -1,8 +1,10 @@
+import { pgErrorCode } from "./db";
 import type { Deps } from "./deps";
 import { isPlainEmailAddress } from "./email-address";
 import { reportOpsNotice } from "./monitoring";
 import { SalesClaudeError, type FoundSale, type ReplyLabel, type SalesClaude } from "./sales-claude";
 import { SalesMailError, type Mailbox, type MailSummary } from "./sales-mail";
+import { salesPipelineMissing } from "./sales-pipeline";
 import { salesPrivacyMissing } from "./sales-privacy";
 
 /**
@@ -28,6 +30,7 @@ const MAX_BAD = 3;
 const RETRY_AFTER_MS = 500;
 /** Who Gmail's own bounces are from. */
 const BOUNCES_FROM = ["mailer-daemon@googlemail.com", "mailer-daemon@google.com"];
+const PG_DEADLOCK = "40P01";
 /** Gmail can be a little late listing an email. */
 const OVERLAP_MS = 60 * 60_000;
 /** The most Claude is asked in a run, for one mailbox: halving batches that fail adds up. */
@@ -53,6 +56,14 @@ export const SORTING_DOWN = `(problem is distinct from 'reconnect' and sorting_f
 /** SQL: every address an organiser gave us or signs in with, as private.email_key. Their mail can be about orders. */
 const ORGANISER_KEYS = `select private.email_key(contact_email) as key from public.organisers
   union select private.email_key(u.email) from public.organisers o join auth.users u on u.id = o.owner_user_id where u.email is not null`;
+
+/**
+ * Whose replies (`p`) Claude may read: not someone won or with an account on
+ * Sheltüh, who may be writing about their event, or who asked us to stop. Read
+ * as JSON, the link to an account is null before 20261229000500_sales_pipeline.sql too.
+ */
+const MAY_BE_READ = `p.stage <> 'won' and not p.do_not_contact and to_jsonb(p) ->> 'organiser_id' is null
+  and not exists (select 1 from (${ORGANISER_KEYS}) o where o.key = private.email_key(p.email))`;
 
 /** How a sorted reply starts in the history. */
 const LABEL_WORDS: Record<ReplyLabel, string> = {
@@ -454,11 +465,9 @@ class MailboxReader {
     const claude = this.deps.salesClaude();
     if (!claude) return;
     const entries = await this.deps.db.query<{ id: string; gmail_id: string; email: string }>(
-      // Not from someone won or an organiser, who may be writing about their event, or who asked us to stop.
       `select l.id, l.gmail_id, p.email from private.sales_log l join private.sales_people p on p.id = l.person_id
         where l.unsorted and not l.removed and l.mailbox_id = $1 and l.sort_tries < ${MAX_SORT_TRIES}
-          and p.stage <> 'won' and not p.do_not_contact
-          and not exists (select 1 from (${ORGANISER_KEYS}) o where o.key = private.email_key(p.email))
+          and ${MAY_BE_READ}
         order by l.created_at desc limit $2`,
       [this.box.id, SALES_MAIL_RUN.replies],
     );
@@ -467,8 +476,13 @@ class MailboxReader {
     await eachOf(entries, 4, async (entry) => {
       if (this.outOfTime || this.claudeDown) return;
       let answer: { label: ReplyLabel; summary: string } = { label: "other", summary: "" };
-      // Counted before it's opened: one that stops the whole run is given up on too.
-      await this.deps.db.query(`update private.sales_log set sort_tries = sort_tries + 1 where id = $1`, [entry.id]);
+      // Counted before it's opened: one that stops the whole run is given up on too. And only if it may still be read.
+      const mayRead = await this.deps.db.query(
+        `update private.sales_log l set sort_tries = l.sort_tries + 1 from private.sales_people p
+          where l.id = $1 and l.unsorted and not l.removed and p.id = l.person_id and ${MAY_BE_READ} returning l.id`,
+        [entry.id],
+      );
+      if (mayRead.length === 0) return;
       try {
         // From an address they've since changed: whose it is now wasn't looked up, so it stays closed.
         const mail = this.summaries.get(entry.gmail_id) ?? (await twice(() => this.mailbox.summary(entry.gmail_id)));
@@ -494,6 +508,7 @@ class MailboxReader {
         } else unsure.push({ id: entry.id, err });
         return;
       }
+      if (answer.label === "stop") await this.stopAddress(entry.email);
       const [row] = await this.deps.db.query<{ sorted: boolean }>(`select private.sort_sales_reply($1, $2, $3) as sorted`, [
         entry.id,
         answer.label,
@@ -507,6 +522,25 @@ class MailboxReader {
     for (const { id, err } of unsure) {
       if (counts) console.error("Sales reply not sorted:", reasonOf(err));
       else await giveTryBack(id);
+    }
+  }
+
+  /**
+   * Remembers who wrote it, before their person is marked: they may have been
+   * given another address, or deleted, while Claude was reading. Tried once
+   * more when it and an offer of the address being accepted waited for each
+   * other: by then that's saved.
+   */
+  private async stopAddress(address: string) {
+    const stop = () => this.deps.db.query(`select private.stop_sales_address($1)`, [address]);
+    try {
+      await stop().catch((err: unknown) => {
+        if (pgErrorCode(err) !== PG_DEADLOCK) throw err;
+        return stop();
+      });
+    } catch (err) {
+      // Without that migration only the person is marked, as before it.
+      if (!(await salesPipelineMissing(this.deps.db, err))) throw err;
     }
   }
 
@@ -621,13 +655,20 @@ class MailboxReader {
       track: sale?.track ?? null,
       summary: sale?.summary ?? "",
     }));
-    await this.deps.db.query(
+    const save = (found: typeof rows) => this.deps.db.query(
       `insert into private.sales_found (address_hash, state, email, name, org, track, summary, mailbox_id)
        select private.sales_address_hash(r.address), r.state, r.email, r.name, r.org, r.track, r.summary, case when r.state = 'offered' then $2::uuid end
          from jsonb_to_recordset($1::text::jsonb) as r(address text, state text, email text, name text, org text, track text, summary text)
        on conflict (address_hash) do nothing`,
-      [JSON.stringify(rows), this.box.id],
+      [JSON.stringify(found), this.box.id],
     );
+    try {
+      await save(rows);
+    } catch (err) {
+      if (!(await salesPipelineMissing(this.deps.db, err))) throw err;
+      // No venues before that migration: they were sponsors.
+      await save(rows.map((row) => (row.track === "venue" ? { ...row, track: "sponsor" } : row)));
+    }
     this.run.found += rows.filter((row) => row.state === "offered").length;
   }
 }

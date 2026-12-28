@@ -1,4 +1,13 @@
-import { PG_UNDEFINED_COLUMN, PG_UNDEFINED_FUNCTION, PG_UNDEFINED_TABLE, pgErrorCode, type Db } from "./db";
+import { PG_CHECK_VIOLATION, PG_UNDEFINED_COLUMN, PG_UNDEFINED_FUNCTION, PG_UNDEFINED_TABLE, pgConstraint, pgErrorCode, type Db } from "./db";
+
+export const STOPPED = "They asked us not to contact them, so they can’t be added.";
+
+/** What was refused because it belongs to someone who asked us to stop (the trigger sales_people_stopped). */
+export function stoppedField(err: unknown): "email" | "phone" | null {
+  if (pgErrorCode(err) !== PG_CHECK_VIOLATION) return null;
+  const broken = pgConstraint(err);
+  return broken === "sales_people_stopped_email" ? "email" : broken === "sales_people_stopped_phone" ? "phone" : null;
+}
 
 /** Logged once per process while the database lacks the migration. */
 let missingWarned = false;
@@ -15,14 +24,11 @@ async function migrationMissing(db: Db): Promise<boolean> {
   return row?.missing === true;
 }
 
-/** Whether the address of someone who asked us to stop can be remembered: the database does it itself once the migration is applied. */
-export const stoppedAreRemembered = async (db: Db): Promise<boolean> => !(await migrationMissing(db));
-
 /**
  * True when `err` is an undefined table, column or function error AND the
  * catalogue confirms 20261229000400_sales_mail_privacy.sql isn't applied (as
- * hostPlansMissing, ./host-plan.ts): the sales tracker works without it, with
- * the Gmail link off.
+ * hostPlansMissing, ./host-plan.ts): the Gmail link is off without it. The
+ * pipeline's migration needs it, so then the page is off too (./sales-pipeline.ts).
  */
 export async function salesPrivacyMissing(db: Db, err: unknown): Promise<boolean> {
   const code = pgErrorCode(err);
