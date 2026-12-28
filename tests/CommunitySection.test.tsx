@@ -91,7 +91,7 @@ describe("CommunitySection: the head and the band", () => {
     expect(b).toHaveAttribute("data-surface", "signal");
     expect(b).toHaveClass("rounded-card");
     expect(within(b).getByRole("heading", { level: 3, name: "See who’s going." })).toBeInTheDocument();
-    expect(COMMUNITY_BAND_LINE).toBe("Ticket holders choose to appear.");
+    expect(COMMUNITY_BAND_LINE).toBe("People choose whether to appear.");
     expect(within(b).getByText(COMMUNITY_BAND_LINE)).toBeInTheDocument();
     // No communities to follow yet (§7): the proposal's second half is cut.
     expect(b).not.toHaveTextContent(/follow a community/i);

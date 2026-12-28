@@ -178,7 +178,7 @@ describe("BuyerEmailField", () => {
   it("signed in: the account's hint, and Not you? Sign out, a 44px button", () => {
     const onSignOut = vi.fn();
     render(<Harness initial="mia@example.com" onSignOut={onSignOut} />);
-    expect(field()).toHaveAccessibleDescription("Tickets are sent here. Use your account email to join Who’s Going.");
+    expect(field()).toHaveAccessibleDescription("Tickets are sent here. Use your account email to see them in My tickets.");
     const out = screen.getByRole("button", { name: "Not you? Sign out" });
     expect(out).toHaveClass("min-h-11");
     fireEvent.click(out);

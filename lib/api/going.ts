@@ -22,8 +22,9 @@ export async function getMyGoingStatus(eventId: string, getToken: GetToken) {
 
 /**
  * Opts the caller in to being shown as going. ApiError 403 if they aren't
- * eligible (no matching ticket, unverified email, suspended), 409 if they
- * need to create a profile first, 404 if Who's Going isn't open for the event.
+ * eligible (unverified email, suspended, or no matching ticket while one is needed), 409 if they
+ * need to create a profile first, 404 if Who's Going isn't open for the event,
+ * 429 after too many in an hour.
  */
 export async function setGoing(eventId: string, getToken: GetToken) {
   const token = await getToken();

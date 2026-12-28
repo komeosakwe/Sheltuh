@@ -169,7 +169,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ticket transfer races (real Pos
     }
   });
 
-  it("accept against the buyer opting in to Who's Going: the buyer never ends up going with nothing held", async () => {
+  it("accept against the buyer opting in to Who's Going: while a ticket is needed, the buyer never ends up going with nothing held", async () => {
+    vi.stubEnv("GOING_NEEDS_TICKET", "1");
     for (let i = 0; i < 10; i++) {
       buyers += 1;
       const email = `buyer${buyers}@example.com`;

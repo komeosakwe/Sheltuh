@@ -5,11 +5,11 @@ import EventDetailsView from "@/components/EventDetailsView";
 import { ApiError } from "@/lib/api/client";
 import type { GoingAttendee, MyGoingStatus, Paginated, ProfileRecord } from "@/lib/api/types";
 import { SessionExpiredError, type AuthContextValue } from "@/lib/auth/AuthContext";
-import { HOW_IT_WORKS_STEPS } from "@/components/whos-going/HowItWorks";
+import { howItWorksSteps } from "@/components/whos-going/HowItWorks";
 import { getSampleGoing } from "@/lib/sample-going";
 import { sampleEvents } from "@/lib/sample-events";
 import type { SheltuhEvent } from "@/lib/types";
-import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
+import { callsTokenFirst, fakeAuthValue, FakeAuthProvider, switchableSession } from "./test-utils/fakeAuth";
 
 // Live mode is on for the whole file; demo is a sample event with no organiser
 // (the same gate TicketSelector uses), so it must still make no API calls.
@@ -168,12 +168,13 @@ describe("Who's Going — how it works, in the panel", () => {
     expect(summary).toHaveClass("min-h-11");
     expect(summary?.className).not.toMatch(/outline-none/);
     const steps = within(details as HTMLElement).getAllByRole("listitem", { hidden: true }).map((li) => li.textContent);
-    expect(steps).toEqual([...HOW_IT_WORKS_STEPS]);
+    expect(steps).toEqual(howItWorksSteps());
     // The facts: the count from three, names and faces with a free verified profile (no ticket),
-    // adding yourself after a ticket, messaging once on the list.
+    // adding yourself without one, so the list isn't of ticket holders, messaging once on the list.
     expect(steps[0]).toMatch(/three people/);
     expect(steps[1]).toMatch(/free profile and a verified email/);
-    expect(steps[2]).toMatch(/^Add yourself with a ticket/);
+    expect(steps[2]).toBe("You can add yourself without a ticket, but you’ll need one to get in.");
+    expect(howItWorksSteps(true)[2]).toMatch(/^Add yourself with a ticket/);
     expect(steps[3]).toMatch(/message others going/);
   });
 
@@ -198,7 +199,7 @@ describe("Who's Going — demo", () => {
     );
     expect(names(region)).toHaveLength(6);
     expect(names(region)[0]).toContain(sampleData.attendees[0].displayName);
-    const add = within(region).getByRole("button", { name: "Add yourself" });
+    const add = within(region).getByRole("button", { name: "I’m going" });
     expect(add).toBeDisabled();
     // The shared button and its disabled style (brand-direction-one.md §6.1), not a one-off.
     expect(add).toHaveClass("btn");
@@ -288,7 +289,7 @@ describe("Who's Going — loading and errors", () => {
 });
 
 describe("Who's Going — signed out", () => {
-  it("shows the count only (no names are requested) and a sign-in link back to this event", async () => {
+  it("shows the count only (no names are requested), and I'm going goes to sign in and back to this section", async () => {
     api.getGoingSummary.mockResolvedValue(summary(14));
     renderEvent(LIVE_EVENT, signedOut());
     const region = await panel();
@@ -296,10 +297,12 @@ describe("Who's Going — signed out", () => {
     expect(within(region).getByText("14").closest("p")).toHaveTextContent("14 going");
     // The names list (the panel also holds "How Who's Going works", an ordered list of steps).
     expect(within(region).queryByRole("list", { name: "People going" })).toBeNull();
-    expect(within(region).getByRole("link", { name: "Sign in to see who’s going" })).toHaveAttribute(
-      "href",
-      `/login?next=${encodeURIComponent(`/events/${LIVE_EVENT.slug}`)}`,
-    );
+    const signIn = `/login?next=${encodeURIComponent(`/events/${LIVE_EVENT.slug}#whos-going`)}`;
+    const going = within(region).getByRole("link", { name: "I’m going" });
+    expect(going).toHaveAttribute("href", signIn);
+    expect(going).toHaveAccessibleDescription("Sign in to add yourself and see who’s going.");
+    // And beside the ticket panel (from lg), the same way.
+    expect(within(summaryCard() as HTMLElement).getByRole("link", { name: "I’m going" })).toHaveAttribute("href", signIn);
     // Signed out the API sends no names: the count, no faces and no "+N".
     expect(summaryCard()).toHaveTextContent("14 going");
     expect(summaryCard()?.querySelector("[data-going-faces]")).toBeNull();
@@ -318,7 +321,20 @@ describe("Who's Going — signed out", () => {
     expect(summaryCard()).not.toHaveTextContent(/\d/);
     expect(summaryCard()?.querySelector("[data-going-empty]")).toHaveTextContent(/^Who’s going\?$/);
     expect(within(region).queryByText("Be one of the first to add yourself.")).toBeNull();
-    expect(within(region).getByRole("link", { name: "Sign in to see who’s going" })).toBeInTheDocument();
+    expect(within(region).getByRole("link", { name: "I’m going" })).toBeInTheDocument();
+  });
+
+  it("while a ticket is needed: offers the names, not I'm going", async () => {
+    api.getGoingSummary.mockResolvedValue({ ...summary(14), needsTicket: true });
+    renderEvent(LIVE_EVENT, signedOut());
+    const region = await panel();
+    expect(within(region).getByRole("link", { name: "Sign in to see who’s going" })).toHaveAttribute(
+      "href",
+      `/login?next=${encodeURIComponent(`/events/${LIVE_EVENT.slug}#whos-going`)}`,
+    );
+    expect(screen.queryByRole("link", { name: "I’m going" })).toBeNull();
+    expect(region).not.toHaveTextContent("without a ticket");
+    expect(region).toHaveTextContent("Add yourself with a ticket, if you want.");
   });
 
   it("with a shown count, doesn't say be one of the first", async () => {
@@ -331,8 +347,9 @@ describe("Who's Going — signed out", () => {
 });
 
 describe("Who's Going — signed in", () => {
-  it("without a ticket: shows names and points to the tickets, booked with their email", async () => {
-    member({ count: 5, attendees: people(5) });
+  it("without a ticket while one is needed: shows names and points to the tickets, booked with their email", async () => {
+    member({ count: 5, attendees: people(5), me: status({ needs: "ticket" }) });
+    api.getGoingSummary.mockResolvedValue({ ...summary(5), needsTicket: true });
     renderEvent(LIVE_EVENT);
     const region = await panel();
     openList(region);
@@ -340,7 +357,7 @@ describe("Who's Going — signed in", () => {
     expect(names(region)).toHaveLength(5);
     expect(within(region).getByRole("link", { name: "Get a ticket" })).toHaveAttribute("href", "#tickets");
     expect(region).toHaveTextContent("Tickets count when they’re booked with mia@example.com.");
-    expect(within(region).queryByRole("button", { name: "Add yourself" })).toBeNull();
+    expect(within(region).queryByRole("button", { name: "I’m going" })).toBeNull();
     const report = within(region).getByRole("link", { name: "Report a name (by email)" });
     expect(report.getAttribute("href")).toMatch(/^mailto:support@sheltuh\.com\.au\?subject=/);
     expect(api.getMyGoingStatus).toHaveBeenCalledWith(LIVE_EVENT.id, expect.any(Function));
@@ -373,12 +390,149 @@ describe("Who's Going — signed in", () => {
     const region = await panel();
     // The names list (the panel also holds "How Who's Going works", an ordered list of steps).
     expect(within(region).queryByRole("list", { name: "People going" })).toBeNull();
-    expect(region).toHaveTextContent("Verify your email to see who’s going.");
+    expect(region).toHaveTextContent("Verify your email to add yourself and see who’s going.");
     expect(within(region).getByText("4").closest("p")).toHaveTextContent("4 going");
   });
 
-  it("without a profile or a ticket (403 on names): points to setting up a profile", async () => {
-    member({ count: 4 });
+  it("adding yourself for the first time shows the names, refused until then, with yours first", async () => {
+    member({ count: 5, me: status({ eligible: true }) });
+    api.listGoingAttendees.mockReset().mockRejectedValueOnce(new ApiError(403, "Create a profile to see who's going."));
+    api.listGoingAttendees.mockResolvedValue({
+      items: [{ attendeeId: "me", displayName: "Mia T.", isYou: true }, ...people(5)],
+    });
+    api.saveMyProfile.mockResolvedValue(PROFILE);
+    api.setGoing.mockResolvedValue(status({ going: true, eligible: true, hasProfile: true }));
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(within(region).queryByRole("button", { name: "See who’s going" })).toBeNull();
+    fireEvent.click(within(region).getByRole("button", { name: "I’m going" }));
+    fireEvent.change(within(region).getByLabelText("Display name"), { target: { value: "Mia T." } });
+    fireEvent.click(within(region).getByRole("checkbox"));
+    fireEvent.click(within(region).getByRole("button", { name: "Show me as going" }));
+    const you = (await within(region).findByText("Shown as Mia T.")).closest("li");
+    expect(you?.parentElement?.firstElementChild).toBe(you);
+    expect(within(region).getByText(people(1)[0].displayName)).toBeInTheDocument();
+    expect(document.activeElement).toHaveTextContent("You");
+    expect(within(region).getByRole("button", { name: "Stop showing me" })).toBeInTheDocument();
+  });
+
+  it("if the names then can't be had, they're still going, and focus is on the way off", async () => {
+    member({ count: 5, me: status({ eligible: true }) });
+    api.listGoingAttendees.mockReset().mockRejectedValue(new ApiError(403, "Create a profile to see who's going."));
+    api.saveMyProfile.mockResolvedValue(PROFILE);
+    api.setGoing.mockResolvedValue(status({ going: true, eligible: true, hasProfile: true }));
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    fireEvent.click(within(region).getByRole("button", { name: "I’m going" }));
+    fireEvent.change(within(region).getByLabelText("Display name"), { target: { value: "Mia T." } });
+    fireEvent.click(within(region).getByRole("checkbox"));
+    fireEvent.click(within(region).getByRole("button", { name: "Show me as going" }));
+    const off = await within(region).findByRole("button", { name: "Stop showing me" });
+    await waitFor(() => expect(off).toHaveFocus());
+    expect(within(region).queryByRole("alert")).toBeNull();
+  });
+
+  describe("a first-time opt-in, with the names refused until there's a profile", () => {
+    const VERIFY = "Verify your email";
+
+    async function submitForm() {
+      member({ count: 5, me: status({ eligible: true }) });
+      api.listGoingAttendees.mockReset().mockRejectedValue(new ApiError(403, "Create a profile to see who's going."));
+      api.saveMyProfile.mockResolvedValue(PROFILE);
+      renderEvent(LIVE_EVENT);
+      const region = await panel();
+      fireEvent.click(within(region).getByRole("button", { name: "I’m going" }));
+      fireEvent.change(within(region).getByLabelText("Display name"), { target: { value: "Mia T." } });
+      fireEvent.click(within(region).getByRole("checkbox"));
+      fireEvent.click(within(region).getByRole("button", { name: "Show me as going" }));
+      return region;
+    }
+
+    it("while it's sent: Adding you…, never to verify an email that is", async () => {
+      api.setGoing.mockReturnValue(new Promise(() => {}));
+      const region = await submitForm();
+      // The form (its button says the same) gives way to the one-tap button once the profile is saved.
+      await waitFor(() => expect(within(region).queryByRole("form")).toBeNull());
+      expect(within(region).getByRole("button", { name: "Adding you…" })).toBeInTheDocument();
+      expect(region).not.toHaveTextContent(VERIFY);
+    });
+
+    it.each([
+      ["rate-limited", new ApiError(429, "Too many requests. Try again later."), "Too many requests. Try again later."],
+      ["a server error", new ApiError(500, "boom"), "Couldn't update that. Try again."],
+      ["offline", new TypeError("Failed to fetch"), "Couldn't update that. Try again."],
+    ])("if it fails (%s): says so, with one tap left to try again", async (_why, error, message) => {
+      api.setGoing.mockRejectedValueOnce(error);
+      const region = await submitForm();
+      expect(await within(region).findByRole("alert")).toHaveTextContent(message);
+      expect(region).not.toHaveTextContent(VERIFY);
+      const again = within(region).getByRole("button", { name: "I’m going" });
+      await waitFor(() => expect(again).toHaveFocus());
+      api.setGoing.mockResolvedValue(status({ going: true, eligible: true, hasProfile: true }));
+      fireEvent.click(again);
+      expect(await within(region).findByRole("button", { name: "Stop showing me" })).toBeInTheDocument();
+      expect(api.saveMyProfile).toHaveBeenCalledTimes(1);
+    });
+
+    it("if the names can't be had after it, taking themselves off brings the button back", async () => {
+      api.setGoing.mockResolvedValue(status({ going: true, eligible: true, hasProfile: true }));
+      api.unsetGoing.mockResolvedValue(status({ eligible: true, hasProfile: true }));
+      const region = await submitForm();
+      fireEvent.click(await within(region).findByRole("button", { name: "Stop showing me" }));
+      expect(await within(region).findByRole("button", { name: "I’m going" })).toBeInTheDocument();
+      expect(region).not.toHaveTextContent(VERIFY);
+    });
+  });
+
+  it("taking themselves off after the event ended or was unpublished: neutral words, not a suspension's", async () => {
+    member({ count: 5, profile: PROFILE, me: status({ going: true, eligible: true, hasProfile: true }) });
+    api.unsetGoing.mockResolvedValue(status({ hasProfile: true }));
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    fireEvent.click(within(region).getByRole("button", { name: "Stop showing me" }));
+    expect(await within(region).findByText("You can’t add yourself right now.")).toBeInTheDocument();
+    expect(region).not.toHaveTextContent("Your profile can’t be shown");
+  });
+
+  it("someone else signed in, in another tab: nobody is added with their token", async () => {
+    const session = switchableSession({ userId: "mia", email: "mia@example.com" });
+    member({ count: 5, profile: PROFILE, me: status({ eligible: true, hasProfile: true }) });
+    const sent = vi.fn();
+    api.setGoing.mockImplementation(async (...args: unknown[]) => {
+      const answer = await callsTokenFirst(status({ going: true, eligible: true, hasProfile: true }))(...args);
+      sent();
+      return answer;
+    });
+    renderEvent(LIVE_EVENT, fakeAuthValue({ userId: "mia", email: "mia@example.com", ...session.auth }));
+    const region = await panel();
+    session.become({ userId: "sam", email: "sam@example.com" });
+    fireEvent.click(within(region).getByRole("button", { name: "I’m going" }));
+    expect(await within(region).findByRole("alert")).toBeInTheDocument();
+    expect(sent).not.toHaveBeenCalled();
+    expect(within(region).queryByRole("button", { name: "Stop showing me" })).toBeNull();
+  });
+
+  it("an unverified email without a profile: says that, not to get a ticket", async () => {
+    member({ count: 4, me: status({ needs: "verified-email" }) });
+    api.listGoingAttendees.mockReset().mockRejectedValue(new ApiError(403, "Verify your email address first."));
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(region).toHaveTextContent("Verify your email to add yourself and see who’s going.");
+    expect(within(region).queryByRole("link", { name: "Get a ticket" })).toBeNull();
+    expect(within(region).queryByRole("button", { name: "I’m going" })).toBeNull();
+  });
+
+  it("not eligible, with nothing to put right (suspended, with no profile): says so", async () => {
+    member({ count: 4, me: status() });
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(region).toHaveTextContent("Your profile can’t be shown on events right now.");
+    expect(within(region).queryByRole("link", { name: "Get a ticket" })).toBeNull();
+    expect(within(region).queryByRole("button", { name: "I’m going" })).toBeNull();
+  });
+
+  it("without a profile or a ticket while one is needed (403 on names): points to setting up a profile", async () => {
+    member({ count: 4, me: status({ needs: "ticket" }) });
     api.listGoingAttendees.mockReset().mockRejectedValue(new ApiError(403, "Create a profile to see who's going."));
     renderEvent(LIVE_EVENT);
     const region = await panel();
@@ -400,7 +554,7 @@ describe("Who's Going — signed in", () => {
     expect(region).not.toHaveTextContent("Couldn't load who's going.");
     expect(within(region).queryByRole("alert")).toBeNull();
     // Opting in still works meanwhile.
-    expect(within(region).getByRole("button", { name: "Show me as going" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "I’m going" })).toBeInTheDocument();
 
     api.listGoingAttendees.mockResolvedValue({ items: people(4) });
     expect(within(region).getByRole("button", { name: "Try again" }).className).not.toMatch(/btn-sm|min-h-11/);
@@ -417,14 +571,14 @@ describe("Who's Going — signed in", () => {
     async function openForm() {
       renderEvent(LIVE_EVENT);
       const region = await panel();
-      const add = within(region).getByRole("button", { name: "Add yourself" });
+      const add = within(region).getByRole("button", { name: "I’m going" });
       // The rules' Secondary M (48px, the button label at every width; Round 2: no 12px label from lg).
       expect(add).toHaveClass("btn", "btn-outline");
       expect(add.className).not.toMatch(/btn-(sm|lg)|text-xs/);
       fireEvent.click(add);
       const form = within(region).getByRole("form", { name: "Add yourself to who’s going" });
       // The form takes the button's place: it isn't left above it with nothing to do (Kome, 24 Dec 2026).
-      expect(within(region).queryByRole("button", { name: "Add yourself" })).toBeNull();
+      expect(within(region).queryByRole("button", { name: "I’m going" })).toBeNull();
       return { region, form };
     }
 
@@ -555,7 +709,7 @@ describe("Who's Going — signed in", () => {
       // The names list (the panel also holds "How Who's Going works", an ordered list of steps).
     expect(within(region).queryByRole("list", { name: "People going" })).toBeNull();
       expect(region).toHaveTextContent("Add yourself to see who else is going.");
-      expect(within(region).getByRole("button", { name: "Add yourself" })).toBeInTheDocument();
+      expect(within(region).getByRole("button", { name: "I’m going" })).toBeInTheDocument();
       expect(region).not.toHaveTextContent("Verify your email");
     });
 
@@ -615,11 +769,11 @@ describe("Who's Going — signed in", () => {
       expect(within(region).getByRole("button", { name: "Stop showing me" })).toBeInTheDocument();
     });
 
-    it("Cancel closes the form and returns focus to Add yourself", async () => {
+    it("Cancel closes the form and returns focus to I'm going", async () => {
       const { region, form } = await openForm();
       fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
       expect(within(region).queryByRole("form")).toBeNull();
-      expect(within(region).getByRole("button", { name: "Add yourself" })).toHaveFocus();
+      expect(within(region).getByRole("button", { name: "I’m going" })).toHaveFocus();
     });
 
     it("marks the panel expanded while the form is open, outside the sticky ticket column", async () => {
@@ -639,9 +793,12 @@ describe("Who's Going — signed in", () => {
     const region = await panel();
 
     expect(region).toHaveTextContent("Show up as Mia T. Edit name");
+    // Being on the list isn't a way in: said once, in "How Who's Going works" (owner, 27 Dec 2026).
+    const ticketLine = within(region).getByText("You can add yourself without a ticket, but you’ll need one to get in.");
+    expect(ticketLine.closest("details")).toHaveAttribute("data-how-it-works");
     expect(region).not.toHaveTextContent("Mia T..");
     expect(within(region).getByRole("link", { name: "Edit name" })).toHaveAttribute("href", "/profile");
-    const button = within(region).getByRole("button", { name: "Show me as going" });
+    const button = within(region).getByRole("button", { name: "I’m going" });
     button.focus();
     fireEvent.click(button);
     const busy = within(region).getByRole("button", { name: "Adding you…" });
@@ -681,7 +838,7 @@ describe("Who's Going — signed in", () => {
     expect(api.unsetGoing).toHaveBeenCalledWith(LIVE_EVENT.id, expect.any(Function));
     expect(names(region)).toHaveLength(3);
     expect(within(region).getByText("3").closest("p")).toHaveTextContent("3 going");
-    await waitFor(() => expect(within(region).getByRole("button", { name: "Show me as going" })).toHaveFocus());
+    await waitFor(() => expect(within(region).getByRole("button", { name: "I’m going" })).toHaveFocus());
   });
 
   describe("messaging people on the list", () => {
@@ -743,22 +900,22 @@ describe("Who's Going — signed in", () => {
     api.setGoing.mockRejectedValue(new ApiError(500, "Internal error"));
     renderEvent(LIVE_EVENT);
     const region = await panel();
-    fireEvent.click(within(region).getByRole("button", { name: "Show me as going" }));
+    fireEvent.click(within(region).getByRole("button", { name: "I’m going" }));
     expect(await within(region).findByRole("alert")).toHaveTextContent("Couldn't update that. Try again.");
-    const button = within(region).getByRole("button", { name: "Show me as going" });
+    const button = within(region).getByRole("button", { name: "I’m going" });
     expect(button).toBeEnabled();
     expect(button).not.toHaveAttribute("aria-disabled");
     await waitFor(() => expect(button).toHaveFocus());
   });
 
-  it("when the profile has gone (409), moves focus to Add yourself rather than losing it", async () => {
+  it("when the profile has gone (409), moves focus to I'm going rather than losing it", async () => {
     member({ count: 3, attendees: people(3), me: status({ eligible: true, hasProfile: true }), profile: PROFILE });
     api.setGoing.mockRejectedValue(new ApiError(409, "Set up your Who's Going profile first."));
     renderEvent(LIVE_EVENT);
     const region = await panel();
-    fireEvent.click(within(region).getByRole("button", { name: "Show me as going" }));
+    fireEvent.click(within(region).getByRole("button", { name: "I’m going" }));
     expect(await within(region).findByRole("alert")).toHaveTextContent("Set up your Who's Going profile first.");
-    await waitFor(() => expect(within(region).getByRole("button", { name: "Add yourself" })).toHaveFocus());
+    await waitFor(() => expect(within(region).getByRole("button", { name: "I’m going" })).toHaveFocus());
   });
 
   it("keeps focus on Stop showing me when opting out fails", async () => {
@@ -785,7 +942,7 @@ describe("Who's Going — signed in", () => {
     api.setGoing.mockRejectedValue(new SessionExpiredError());
     renderEvent(LIVE_EVENT);
     const region = await panel();
-    fireEvent.click(within(region).getByRole("button", { name: "Show me as going" }));
+    fireEvent.click(within(region).getByRole("button", { name: "I’m going" }));
     const alert = await within(region).findByRole("alert");
     expect(alert).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(within(alert).getByRole("link", { name: "Sign in" })).toHaveAttribute(

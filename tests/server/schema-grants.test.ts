@@ -634,7 +634,8 @@ describe("Data API lock-out", () => {
       "tickets_code_not_reissued",
       "undo_check_in",
     ];
-    expect(await privateFunctions(names)).toEqual(locked(names));
+    // set_going: with p_needs_ticket, and the form without it (20261230000100_going_without_ticket.sql).
+    expect(await privateFunctions(names)).toEqual(locked(names, { set_going: 2 }));
     const [definer] = await db.query<{ n: number }>(
       `select count(*)::int as n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'private' and p.proname = any($1::text[]) and p.prosecdef`,

@@ -10,7 +10,7 @@ import { dismissKeyboardOnEnter } from "@/lib/use-soft-keyboard";
 export const BUYER_EMAIL_GUEST_HINT = "Tickets are sent here.";
 
 /** The field's hint when signed in (the account's address filled in): where the tickets go, and why that address matters. */
-export const BUYER_EMAIL_HINT = "Tickets are sent here. Use your account email to join Who’s Going.";
+export const BUYER_EMAIL_HINT = "Tickets are sent here. Use your account email to see them in My tickets.";
 
 /** How long typing has to pause before the "Did you mean …?" is worked out. */
 export const EMAIL_HINT_DELAY_MS = 500;
@@ -40,7 +40,7 @@ const DOMAIN_WITH_DOT = /@[^@\s]*\.[^@\s]*$/;
  * edge); `plain` the seat page's and the confirmation page's default field.
  * `onSignOut`: signed in, with the account's address filled in: "Not you?
  * Sign out" (this browser only), so someone else's account isn't booked
- * with; the hint then says the account's address joins Who's Going.
+ * with; the hint then says the account's address shows them in My tickets.
  * `detailsNotice`: the checkout's "Your name and email are shared with the
  * organiser" under the field (the name field above leaves it out then).
  * `submitOnEnter`: the field is in a form whose submit Enter should press

@@ -3,6 +3,13 @@
 > **Placement (owner, 24 Dec 2026):** on the event page the section comes before the tickets, at every width. The
 > small row by the ticket panel shows from `lg` only: below that it would repeat the section straight after it.
 
+> **No ticket needed (owner, Dec 2026):** a signed-in member with a verified email can add themselves without a
+> ticket. The button is "I’m going" on the event page: one tap with a profile; without one, the short form (§5.2).
+> Signed out it goes to sign in and back to the section. "How Who’s Going works" says "You can add
+> yourself without a ticket, but you’ll need one to get in." (owner, 27 Dec 2026). Never call the people listed ticket holders. "Get a ticket to add yourself." and the
+> other ticket wording below show only while the server asks for a ticket (`GOING_NEEDS_TICKET=1`;
+> `docs/architecture.md`, "Who's Going").
+
 Status: built (Sept 2026); consent and /privacy copy still need product/legal sign-off ·
 Owner: ui-design-director · Scope: the "Who's Going" panel on the event page
 (`components/EventDetailsView.tsx` aside, above Tickets), a new `/account` page (edit display
@@ -36,7 +43,7 @@ Where this section and the rest of the document disagree, this section is what s
     else is."
   - *No profile, no ticket:* "Names are shown to members with a Who's Going profile. Set up
     your profile" (links to `/account`), plus the Get a ticket line.
-  - *Has a profile:* "Verify your email address to see who's going and add yourself."
+  - *Email not verified:* "Verify your email to add yourself and see who’s going."
   - *Suspended:* checked before "going", so a suspended member sees only the notice (name
     hidden, email support@), never "You" or "Stop showing me", and the count isn't adjusted
     for them.
@@ -86,8 +93,7 @@ Where this section and the rest of the document disagree, this section is what s
   `/verify` lands on `safeNextPath(next) ?? "/dashboard"`.
 - **Getting a ticket that counts.** Signed-in buyers book with their account email: free
   orders prefill the email field, and paid orders send it to Stripe as the prefilled email.
-  The Tickets panel says "Booking as {email}, your account email, so you can add yourself to
-  Who's Going." above Checkout. The order confirmation links to "Add yourself to Who's Going"
+  The email step says "Tickets are sent here. Use your account email to see them in My tickets." The order confirmation links to "Add yourself to Who's Going"
   (`/events/{slug}#whos-going`) and "Back to the event".
 - **Straight after buying (Dec 2026).** `BookedGoing`, a card on the ticket page: straight after
   the ticket on phones, under the event's name beside it from 768. The share prompt before it is
@@ -99,9 +105,9 @@ Where this section and the rest of the document disagree, this section is what s
     ask to message you. Remove it any time." and **Show me as going**.
   - *Without:* Display name (the order's name to start from), "I’m 18 or older" (never ticked),
     the consent copy (§5.2) in full, open, with its privacy link (principle 3), then the same button.
-  - *Signed out:* "Signed-in members can see who’s going. Use an account with a\*\*\*@example.com."
-    and **Sign in to show you’re going**, which comes back here with the card in focus.
-  - *Back from signing in with another email:* "You’re signed in with another email", "Who’s going
+  - *Signed out:* "Signed-in members can see who’s going." (and, while a ticket is needed, "Use an account with
+    a\*\*\*@example.com.") and **Sign in to show you’re going**, which comes back here with the card in focus.
+  - *Back from signing in with another email, while a ticket is needed:* "You’re signed in with another email", "Who’s going
     needs the account with a\*\*\*@example.com, where your ticket was sent." and **Switch account**.
   - *Added:* "You’re on the list.", the name shown, and **Undo**. Someone already on the list
     sees that just after buying, and nothing on later visits.

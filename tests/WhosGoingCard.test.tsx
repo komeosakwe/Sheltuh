@@ -24,13 +24,14 @@ const api = {
   getGoingSummary: vi.fn(),
   getMyGoingStatus: vi.fn(),
   listGoingAttendees: vi.fn(),
+  setGoing: vi.fn(),
   getMyProfile: vi.fn(),
 };
 vi.mock("@/lib/api/going", () => ({
   getGoingSummary: (...args: unknown[]) => api.getGoingSummary(...args),
   getMyGoingStatus: (...args: unknown[]) => api.getMyGoingStatus(...args),
   listGoingAttendees: (...args: unknown[]) => api.listGoingAttendees(...args),
-  setGoing: vi.fn(),
+  setGoing: (...args: unknown[]) => api.setGoing(...args),
   unsetGoing: vi.fn(),
 }));
 vi.mock("@/lib/api/profiles", () => ({
@@ -160,7 +161,7 @@ describe("Who's going? card", () => {
     expect(within(region).queryByRole("link", { name: "I’m going" })).toBeNull();
   });
 
-  it("says I'm going to a ticket holder who can add themselves and hasn't, even under three going", async () => {
+  it("says I'm going to a member who can add themselves and hasn't, even under three going", async () => {
     member({ count: 2, attendees: people(1), me: { going: false, eligible: true, hasProfile: true } });
     renderEvent(LIVE_EVENT);
     const region = await card();
@@ -174,17 +175,39 @@ describe("Who's going? card", () => {
     expect(region.querySelector("[data-going-empty]")).toHaveTextContent(/^Who’s going\?/);
   });
 
-  it("I'm going moves focus to the panel's opt-in control itself", async () => {
+  it("I'm going is one tap with a profile: it presses the panel's own button, where the list then shows", async () => {
     member({ count: 9, attendees: people(3), me: { going: false, eligible: true, hasProfile: true } });
     renderEvent(LIVE_EVENT);
     const region = await card();
     const going = await within(region).findByRole("link", { name: "I’m going" });
-    const optIn = await screen.findByRole("button", { name: "Show me as going" });
+    // Who sees them, before the press.
+    const who = "Signed-in members will see your display name. Others going can send you a message request.";
+    expect(going).toHaveAccessibleDescription(who);
+    api.setGoing.mockResolvedValue({ going: true, eligible: true, hasProfile: true });
+    const optIn = await screen.findByRole("button", { name: "I’m going" });
     fireEvent.click(going);
     expect(optIn).toHaveFocus();
+    expect(api.setGoing).toHaveBeenCalledTimes(1);
+    expect(await within(region).findByText("10 going")).toBeInTheDocument();
+    expect(region).not.toHaveTextContent(who);
+    expect(within(region).queryByRole("link", { name: "I’m going" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Stop showing me" })).toBeInTheDocument();
   });
 
-  it("isn't I'm going for someone without a ticket, or for a suspended member", async () => {
+  it("without a profile it opens the form, and adds nobody", async () => {
+    member({ count: 9, attendees: people(3), me: { going: false, eligible: true, hasProfile: false }, profile: null });
+    renderEvent(LIVE_EVENT);
+    const region = await card();
+    const going = await within(region).findByRole("link", { name: "I’m going" });
+    // Nobody's listed by this press, and the form says who'd see them.
+    expect(region).not.toHaveTextContent("Signed-in members will see");
+    fireEvent.click(going);
+    const form = screen.getByRole("form", { name: "Add yourself to who’s going" });
+    expect(within(form).getByRole("checkbox")).not.toBeChecked();
+    expect(api.setGoing).not.toHaveBeenCalled();
+  });
+
+  it("isn't I'm going for someone who isn't eligible, or for a suspended member", async () => {
     member({ count: 9, attendees: people(3), me: { going: false, eligible: false, hasProfile: true } });
     renderEvent(LIVE_EVENT);
     let region = await card();
@@ -220,7 +243,8 @@ describe("Who's going? card", () => {
     expect(region).toHaveTextContent("14 going");
     expect(region.querySelector("[data-going-faces]")).toBeNull();
     expect(region.querySelector("[data-going-rest]")).toBeNull();
-    expect(within(region).queryByRole("link")).toBeNull();
+    // Its one link: to sign in, and back.
+    expect(within(region).getAllByRole("link")).toEqual([within(region).getByRole("link", { name: "I’m going" })]);
   });
 
   it("faces are rounded squares (the app's Avatar stack), ringed in the page’s colour and 4px over each other (two-letter initials stay whole)", async () => {
@@ -255,7 +279,7 @@ describe("Who's going? card", () => {
       expect(tile).toHaveAttribute("aria-hidden", "true");
       if (i > 0) expect(tile).toHaveClass("-ml-1");
     }
-    expect(within(region).queryByRole("link")).toBeNull();
+    expect(within(region).getAllByRole("link")).toEqual([within(region).getByRole("link", { name: "I’m going" })]);
     // Named by that line alone (it says what it is), once.
     expect(screen.getByRole("region", { name: "Who’s going?" })).toBe(region);
   });

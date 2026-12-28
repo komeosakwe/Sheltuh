@@ -32,7 +32,7 @@ function Icon({ kind }: { kind: PointIcon }) {
  * "Your visibility, your choice" (the owner's newer card, 13 Nov 2026, replacing the proposal's
  * "You choose who sees you" panel): its title and line, then two plain points with line icons, not in
  * a white card, and "How Who's going works", the full rules in the Privacy Policy. A cream panel
- * (--hover), as Local discovery's. Text only: opting in happens on an event's page, with a ticket.
+ * (--hover), as Local discovery's. Text only: opting in happens on an event's page.
  *
  * Its content is set large (owner, "make this bigger", 13 Nov 2026): from 1024px the line steps up a
  * size (the heading stays a section title, Round 2 §1.3), the points are large with 32px icons and the

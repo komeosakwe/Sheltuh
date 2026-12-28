@@ -96,7 +96,9 @@ test.describe("on a 390 phone", () => {
   test("signed out: sign in and back to the same order, the order never in the address on the way", async ({ page }) => {
     const world = await mockBookedGoing(page, { signedIn: false });
     await openTicket(page);
-    await expect(offers(page)).toContainText("Use an account with a***@example.com");
+    await expect(offers(page)).toContainText("Signed-in members can see who’s going.");
+    // No ticket is needed, so any account will do.
+    await expect(offers(page)).not.toContainText("Use an account with");
     await offers(page).getByRole("link", { name: "Sign in to show you’re going" }).tap();
     await expect(page).toHaveURL(/\/login\?next=%2Fcheckout%2Fsuccess%3Fgoing%3D1$/, { timeout: 30_000 });
     await signIn(page, "alex@example.com");
@@ -110,9 +112,10 @@ test.describe("on a 390 phone", () => {
     await expect(offers(page).getByRole("heading", { name: LISTED })).toBeVisible();
   });
 
-  test("signed in with the wrong account: says which it needs, switches, and comes back to add them", async ({ page }) => {
-    const world = await mockBookedGoing(page, { signedIn: false, eligible: false });
+  test("while a ticket is needed, signed in with the wrong account: says which it needs, switches, and comes back to add them", async ({ page }) => {
+    const world = await mockBookedGoing(page, { signedIn: false, eligible: false, needsTicket: true });
     await openTicket(page);
+    await expect(offers(page)).toContainText("Use an account with a***@example.com");
     await offers(page).getByRole("link", { name: "Sign in to show you’re going" }).tap();
     await signIn(page, "sam@work.example");
     const wrong = page.getByRole("region", { name: "You’re signed in with another email" });
@@ -131,7 +134,7 @@ test.describe("on a 390 phone", () => {
   });
 
   test("with the wrong account, a reload is an ordinary visit: nothing is said", async ({ page }) => {
-    const world = await mockBookedGoing(page, { signedIn: false, eligible: false });
+    const world = await mockBookedGoing(page, { signedIn: false, eligible: false, needsTicket: true });
     await openTicket(page);
     await offers(page).getByRole("link", { name: "Sign in to show you’re going" }).tap();
     await signIn(page, "sam@work.example");
@@ -243,7 +246,7 @@ test.describe("on a 390 phone", () => {
   });
 
   for (const [why, options] of [
-    ["this account has no ticket (another email, or not verified)", { eligible: false }],
+    ["a ticket is needed and this account has none", { eligible: false, needsTicket: true }],
     ["it's off for the event", { closed: true }],
     ["the lookup fails", { failLookup: 500 }],
   ] as const) {

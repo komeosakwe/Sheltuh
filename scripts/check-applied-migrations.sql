@@ -448,6 +448,9 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'ticket_type_locks' and prosrc like '%ticket_type_held%')
       and exists (select 1 from fn where proname = 'watch_ticket_holds')
       and exists (select 1 from fn where proname = 'admin_release_ticket_holds')
-      and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released'))
+      and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released')),
+    ('20261230000100', 'going_without_ticket',
+      exists (select 1 from fn where proname = 'set_going' and 'p_needs_ticket' = any(proargnames))
+      and exists (select 1 from fn where proname = 'trending_day_utility' and prosrc like '%+ 8 * least(greatest(coalesce(p_going%'))
   ) as m(version, file, applied)
  order by version;

@@ -105,9 +105,8 @@ const ATTENDEES: GoingAttendee[] = [
   { attendeeId: "a4", displayName: "Lena D.", isYou: false },
 ];
 
-async function signedIn(page: Page) {
-  const now = Date.now();
-  const session = {
+function sessionOf(now = Date.now()) {
+  return {
     access_token: "e2e.token.x",
     token_type: "bearer",
     expires_in: 31_536_000,
@@ -124,7 +123,10 @@ async function signedIn(page: Page) {
       created_at: new Date(now - 300 * DAY).toISOString(),
     },
   };
-  await page.addInitScript((s) => localStorage.setItem("sb-127-auth-token", JSON.stringify(s)), session);
+}
+
+async function signedIn(page: Page) {
+  await page.addInitScript((s) => localStorage.setItem("sb-127-auth-token", JSON.stringify(s)), sessionOf());
 }
 
 /** `whosGoingOff`: the events whose host switched Who's Going off (the payload's `whosGoingShown: false`). */
@@ -274,7 +276,7 @@ for (const [width, cardWidth] of [
     });
 
     // The row by the ticket panel is lg's.
-    if (width >= 1024) test("a ticket holder's I'm going never covers the count", async ({ page }) => {
+    if (width >= 1024) test("I'm going never covers the count", async ({ page }) => {
       await signedIn(page);
       await mockApi(page, { eligible: true });
       await page.goto("/events/here-and-now");
@@ -366,7 +368,7 @@ for (const { width, going } of [{ width: 1280, going: 42 }, { width: 390, going:
     await mockApi(page, { going });
     await page.goto("/events/here-and-now");
     const section = page.getByRole("region", { name: "Who's going", exact: true });
-    const button = section.getByRole("link", { name: "Sign in to see who’s going" });
+    const button = section.getByRole("link", { name: "I’m going" });
     await expect(button).toBeVisible({ timeout: 30_000 });
     const at = await button.boundingBox();
     const above = width >= 1024 ? section.getByText("42", { exact: true }) : section.locator("[data-going-filler] > *").first();
@@ -380,7 +382,7 @@ for (const { width, going } of [{ width: 1280, going: 42 }, { width: 390, going:
 test.describe("adding yourself on the event page, first time, at 390×844", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  /** A ticket holder with no Who's Going profile yet. `saved`: the names sent to be saved. */
+  /** Someone with no Who's Going profile yet (with a ticket when there's a `ticketName`). `saved`: the names sent to be saved. */
   async function firstTimer(page: Page, ticketName?: string) {
     await signedIn(page);
     await mockApi(page);
@@ -401,13 +403,13 @@ test.describe("adding yourself on the event page, first time, at 390×844", () =
     });
     await page.goto("/events/here-and-now");
     const panel = page.getByRole("region", { name: "Who's going", exact: true });
-    await panel.getByRole("button", { name: "Add yourself" }).tap({ timeout: 30_000 });
+    await panel.getByRole("button", { name: "I’m going" }).tap({ timeout: 30_000 });
     return { panel, saved };
   }
 
   test("the form takes the button's place with their ticket's name in it: tick, tap, on the list", async ({ page }) => {
     const { panel, saved } = await firstTimer(page, "Mia Tran");
-    await expect(panel.getByRole("button", { name: "Add yourself" })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "I’m going" })).toHaveCount(0);
     await expect(panel.getByLabel("Display name")).toHaveValue("Mia Tran");
     // Not in the name: a phone's keyboard would cover the rest.
     await expect(panel.getByLabel("Display name")).not.toBeFocused();
@@ -423,12 +425,101 @@ test.describe("adding yourself on the event page, first time, at 390×844", () =
     expect(saved).toEqual([{ displayName: "Mia Tran", adultConfirmed: true }]);
   });
 
-  test("with no name on the ticket it's typed; Cancel brings the button back", async ({ page }) => {
+  test("with no ticket's name to start from it's typed; Cancel brings the button back", async ({ page }) => {
     const { panel } = await firstTimer(page);
     await expect(panel.getByLabel("Display name")).toHaveValue("");
     await expect(panel.getByLabel("Display name")).toBeFocused();
     await panel.getByRole("button", { name: "Cancel" }).tap();
     await expect(panel.getByRole("form")).toHaveCount(0);
-    await expect(panel.getByRole("button", { name: "Add yourself" })).toBeFocused();
+    await expect(panel.getByRole("button", { name: "I’m going" })).toBeFocused();
   });
 });
+
+for (const width of [390, 1440]) {
+  test(`without a ticket at ${width}px: I'm going signs in, comes back to the same button, and is then one tap`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockApi(page);
+    let going = false;
+    const changes: string[] = [];
+    await page.route("**/api/events/*/going/me", (route) => {
+      const method = route.request().method();
+      if (method !== "GET") {
+        changes.push(method);
+        going = method === "PUT";
+      }
+      return route.fulfill({ json: { going, eligible: true, hasProfile: true } });
+    });
+    await page.goto("/events/here-and-now");
+    const panel = page.getByRole("region", { name: "Who's going", exact: true });
+    // From lg the row beside the ticket panel has it too.
+    const start = width >= 1024 ? page.locator("[data-whos-going-card]") : panel;
+    await start.getByRole("link", { name: "I’m going" }).click({ timeout: 30_000 });
+    await expect(page).toHaveURL(/\/login\?next=%2Fevents%2Fhere-and-now%23whos-going$/, { timeout: 30_000 });
+
+    // Signed in: back where they were, with nobody added yet.
+    await page.route("**/supabase-mock/auth/v1/token**", (route) => route.fulfill({ json: sessionOf() }));
+    await page.getByRole("textbox", { name: "Email" }).fill("mia@example.com");
+    await page.getByLabel("Password", { exact: true }).fill("a long password");
+    await page.getByRole("main").getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page).toHaveURL(/\/events\/here-and-now#whos-going$/, { timeout: 30_000 });
+    await expect(page.locator("#whos-going")).toBeFocused({ timeout: 30_000 });
+    await expect(panel.getByRole("button", { name: "I’m going" })).toBeInViewport();
+    expect(changes).toEqual([]);
+    await (width >= 1024 ? start.getByRole("link", { name: "I’m going" }) : panel.getByRole("button", { name: "I’m going" })).click();
+    await expect(panel.getByRole("button", { name: "Stop showing me" })).toBeInViewport();
+    expect(changes).toEqual(["PUT"]);
+    await panel.getByRole("button", { name: "Stop showing me" }).click();
+    await expect(panel.getByRole("button", { name: "I’m going" })).toBeFocused();
+    expect(changes).toEqual(["PUT", "DELETE"]);
+    expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`first time at ${width}px, the save failing: says so, and one tap finishes it`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signedIn(page);
+    await mockApi(page);
+    // As the API answers: no names without a profile.
+    let profile: string | null = null;
+    let going = false;
+    const changes: string[] = [];
+    await page.route("**/api/profiles/me", (route) => {
+      if (route.request().method() === "PUT") {
+        profile = (route.request().postDataJSON() as { displayName: string }).displayName;
+        changes.push("PUT profile");
+      }
+      const at = "2026-09-01T00:00:00.000Z";
+      return profile === null
+        ? route.fulfill({ status: 404, json: { error: "No profile." } })
+        : route.fulfill({ json: { displayName: profile, suspended: false, createdAt: at, updatedAt: at } });
+    });
+    await page.route("**/api/events/*/going/attendees*", (route) =>
+      profile === null
+        ? route.fulfill({ status: 403, json: { error: "Create a profile to see who's going." } })
+        : route.fulfill({ json: { items: [...(going ? [{ attendeeId: "me", displayName: profile, isYou: true }] : []), ...ATTENDEES] } }),
+    );
+    await page.route("**/api/events/*/going/me", (route) => {
+      if (route.request().method() === "PUT") {
+        changes.push("PUT going");
+        if (changes.filter((c) => c === "PUT going").length === 1) return route.fulfill({ status: 500, json: { error: "no" } });
+        going = true;
+      }
+      return route.fulfill({ json: { going, eligible: true, hasProfile: profile !== null } });
+    });
+    await page.goto("/events/here-and-now");
+    const panel = page.getByRole("region", { name: "Who's going", exact: true });
+    await panel.getByRole("button", { name: "I’m going" }).click({ timeout: 30_000 });
+    await panel.getByLabel("Display name").fill("Mia T.");
+    await panel.getByRole("checkbox", { name: "I’m 18 or older" }).check();
+    await panel.getByRole("button", { name: "Show me as going" }).click();
+    await expect(panel.getByRole("alert")).toHaveText("Couldn't update that. Try again.");
+    await expect(panel).not.toContainText("Verify your email");
+    const again = panel.getByRole("button", { name: "I’m going" });
+    await expect(again).toBeFocused();
+    await again.click();
+    await expect(panel.getByRole("button", { name: "Stop showing me" })).toBeVisible();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    expect(changes).toEqual(["PUT profile", "PUT going", "PUT going"]);
+  });
+}

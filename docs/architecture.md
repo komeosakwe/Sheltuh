@@ -190,7 +190,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `external_ticket_url_ok` | Immutable check behind the `events_external_ticket_url_valid` trigger (run when a link is inserted or changed): the stored ticket link's rules (see "External ticketing"). Its shortener and non-public-name lists mirror `lib/ticketing.ts`; `tests/server/ticketing-url.test.ts` checks they agree. |
 | `replace_ticket_types` | Upserts by id and removes ticket types that were dropped. Refuses to remove one with sales, or to cut a quantity below what's already sold. |
 | `transition_event` | Changes status and writes the moderation log entry in one step. It only moves an event from an expected status, so two admins acting at once can't both succeed; the loser gets a 409. |
-| `set_going` | Opts a member in to an event's Who's Going, checking everything in one step: the event is published, enabled, Sheltüh-ticketed and hasn't ended; the member isn't suspended (checked before the profile, so a suspended member without one still gets `suspended`); they have a profile; and a `paid` order for the event has their verified email (case-insensitive). Share-locks the event, then the profile, so an unpublish or profile deletion can't interleave. A suspension recorded mid-call can't be locked in advance, but every count and list filters suspensions at read time. Idempotent. Returns `going`, `event_unavailable`, `suspended`, `no_profile` or `not_eligible`. |
+| `set_going` | Opts a member in to an event's Who's Going, checking everything in one step: the event is published, enabled, Sheltüh-ticketed and hasn't ended; the member isn't suspended (checked before the profile, so a suspended member without one still gets `suspended`); they have a profile; and, only when `p_needs_ticket` isn't false, they hold a ticket for it (`member_held_tickets`). The server passes the rule (`goingNeedsTicket()`; see "Who's Going"); the three-argument form always needs a ticket. Share-locks the event, then the profile, so an unpublish or profile deletion can't interleave. A suspension recorded mid-call can't be locked in advance, but every count and list filters suspensions at read time. Idempotent. Returns `going`, `event_unavailable`, `suspended`, `no_profile` or `not_eligible`. |
 | `take_rate_limit` | Records one hit on a member's `(user, bucket)` counter and says whether it's within the limit for the window. One upsert, so concurrent requests can't both take the last slot. |
 | `set_external_going` | "I'm going" on an external event: share-locks the event row, then re-checks it is published, external and not ended in the same step as the insert. Idempotent. Returns `going`, `event_unavailable` (404), `not_external` (409), `ended` (409) or `user_unavailable` (the account was deleted mid-call; 401). |
 | `unset_external_going` | Deletes the member's tap; works in any event state. Idempotent. |
@@ -308,7 +308,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `admin_release_ticket_holds` | An admin's say over an event's ticket holds (`POST /admin/events/{id}/release-holds`): releases them (`p_release`), stops new ones for a while (`p_stop`; zero lets them start again), or both, and logs `holds_released` (actor, reason, `{orders, people, stoppedUntil}`) in `event_moderation_log`, in one transaction that waits for checkouts being made; `not_found` for an unknown event. The orders stay pending. Not security definer; search_path pinned. |
 | `ticket_type_held` | People held on a ticket type by live holds, except one order's (its own). `stable`, one `ticket_holds_tier_idx` range. Used by the public counts, the early checks, the payment page and `fulfil_order`. |
 | `fulfil_order` | Queues the ticket email in the same step (see "Payment flow"). Takes inventory for every line item, issues the tickets and marks the order paid. If any ticket type has sold out, or the event is no longer published, it takes nothing and marks the order `oversold_refund_required`. Rows are locked in a fixed order, so concurrent orders can't deadlock. It's idempotent, so Stripe's webhook redeliveries are harmless. A seated order takes the event's seat lock first, needs every seat (free, its own hold, or an expired hold) and lines that match its seats exactly (no order buys a seated tier without seats), and gives each ticket one of its tier's seats; otherwise the oversold path, which also clears its holds. A paid order takes the payment intent's lock first and, after the pending check, applies an early refund recorded for its payment (once), by `record_payment_refund`'s rule (`20261111000300_refund_no_inference.sql`): in full (Stripe's `refunded`, or at least `total_cents`), the order becomes `refunded` with nothing taken, issued or emailed (holds cleared; returns `refunded`); in part (anything less), it's fulfilled as normal, then the amount is recorded and a `partial_refund` exception opened. A general admission line the order has no live hold for needs its people beside other orders' live ticket holds (`ticket_type_held`, read after the tier's row lock), so a held ticket is never sold to anyone else (`20261230000000_ga_ticket_holds.sql`); the order's own hold is deleted as it leaves pending. The body is `fulfil_order_detailed`, which also returns `alert_queued` (that exception queued an ops alert), so the webhook drains the alert outbox only then; `fulfil_order` (same signature, the free paths') returns its status. |
-| `member_held_tickets` | Stable: the one definition of "holds a ticket" (see "Ticket transfers"): each ticket of a `paid` order whose `buyer_email` is the given verified address (ignoring case) that hasn't been sent to someone who accepted it, plus each ticket the given account accepted and still holds (not superseded, its order paid). Read by `set_going`, `GET /me`, `GET /me/tickets`, `GET /events/{id}/going/me` and the accept's Who's Going cleanup. |
+| `member_held_tickets` | Stable: the one definition of "holds a ticket" (see "Ticket transfers"): each ticket of a `paid` order whose `buyer_email` is the given verified address (ignoring case) that hasn't been sent to someone who accepted it, plus each ticket the given account accepted and still holds (not superseded, its order paid). Read by `set_going` and `GET /events/{id}/going/me` (both only while adding yourself needs a ticket), `GET /me`, `GET /me/tickets` and the accept's Who's Going cleanup. |
 | `create_ticket_transfer`, `create_holder_ticket_transfer` | A send (`20261203000000_ticket_transfers.sql`; see "Ticket transfers"): event (share), order (share) (`owner_only` for the paying browser, `p_sender_user_id` null, once support has changed the order's email, and for a signed-in sender whose `p_sender_email` isn't the order's `buyer_email` any more), ticket (update) by its number in the order; then `ticket_offer_refusal` (`not_paid`, `event_unlisted`, `closed`, `type_not_allowed`, `checked_in`, then, after expiring the ticket's overdue offer, `pending`, `already_sent`, `own_email`, `attempts_used`, `pending_cap`) and `insert_ticket_offer` (the account's, recipient address's and platform's allowances, then the offer and its `transfer_offer` job, in one block that rolls the hits back on `rate_limited`; a lost race on the one-pending index is `pending`). The rules and limits are parameters. The holder's form is refused by the API while recipients may not re-send. |
 | `cancel_ticket_transfer` | The buyer's (with the order it must belong to, a buyer's offer only, and the signed-in account or null for the paying browser) or support's (with a reason) cancel of a pending, unexpired offer: order (share; `owner_only` as the send's), ticket (update), transfer (update). `cancelled`, `not_pending`, `not_found`, `owner_only`. No email. |
 | `accept_ticket_transfer` | The accept, by the link token's hash, for any verified account: first an advisory lock on the account (its accepts one at a time, so `held_cap` is exact), then event, order, ticket, transfer locked in that order; an overdue offer is expired then (its email queued) and `unavailable`; `closed`, `ticket_unavailable`, `own_ticket`, `held_cap`, `user_unavailable`, `code_taken`; the account's allowance last (`rate_limited`, nothing written). Then the new code and serial, the notice time, a re-send's previous holding superseded, the giver's Who's Going opt-in removed unless they still hold a ticket for the event, and the `transfer_accepted` and `transfer_ticket` jobs. `already_accepted` for the same account again. |
@@ -3114,7 +3114,8 @@ carries its payment intent, its cumulative `amount_refunded`, and `refunded`
   (the runbook). Before or after fulfilment alike.
 - **Who's Going opt-ins survive a refund.** An opt-in isn't revisited when
   its order stops being `paid` (as for a changed email; see "Not built yet").
-  The member can't opt in again to an event they hold no paid order for.
+  While a ticket is needed (`GOING_NEEDS_TICKET=1`), they can't opt in again
+  to an event they hold no paid order for.
 - **Early refund edge cases.** A refund failure reported before both the
   payment and its `charge.refunded` (out of order) finds nothing to attach to
   and writes nothing; the early refund then still voids the order at
@@ -3467,16 +3468,33 @@ A member is shown as going to an event only when all of these hold:
 - They're signed in, and Supabase Auth has confirmed their email
   (`Caller.emailVerified`, from `email_confirmed_at`; `requireVerifiedCaller`
   returns 403 otherwise).
-- They hold a ticket for the event (`private.member_held_tickets`): a `paid`
-  order for the event (free tickets are A$0 paid orders) has a `buyer_email`
-  equal, ignoring case, to that verified email, and they haven't sent all of
-  its tickets to someone who accepted them; or they accepted a ticket someone
-  sent them (by their account; see "Ticket transfers"). Guest checkout has
-  no account, so the email is the only link between a bought ticket and a
-  member. Giving away the last ticket for an event removes their opt-in.
 - They've created a profile (display name plus an 18+ confirmation) that
   isn't suspended.
 - They opted in for that event. It's off by default.
+
+**No ticket is needed** (owner decision, Dec 2026, "at least for now"), so the
+list is of people who say they're going, not of ticket holders, and nothing in
+the product calls them that. "How Who's Going works" on the event page says "You can
+add yourself without a ticket, but you'll need one to get in."
+
+**Asking for a ticket again** takes no migration and no release:
+`GOING_NEEDS_TICKET=1` on the server, then a redeploy. One place reads it,
+`goingNeedsTicket()` in `lib/server/going-ticket-flag.ts`, and passes it to
+`private.set_going(event, user, email, needs_ticket)`. Then a new opt-in also
+needs a ticket the member holds (`private.member_held_tickets`): a `paid`
+order for the event (free tickets are A$0 paid orders) with a `buyer_email`
+equal, ignoring case, to their verified email, whose tickets they haven't all
+sent to someone who accepted them; or a ticket someone sent them that they
+accepted. Opt-ins made before the switch stay. The clients keep no copy of
+the rule: `GET …/going/me` says `eligible` and, when not, what's missing
+(`needs`: `verified-email` or `ticket`), and `GET …/going` says
+`needsTicket: true` only while it's on (absent otherwise), for people signed
+out. Two passages of the Privacy Policy go with the rule, so change both with the
+switch: Who's Going (no ticket is needed), and Hide My Email under "Signing in
+with Google or Apple" (which no longer says to book with that address).
+
+Giving away the last ticket for an event still removes the opt-in, whichever
+rule is on; without the ticket rule they can add themselves again.
 
 Who sees what:
 
@@ -3490,7 +3508,9 @@ Who sees what:
   only for a member who made their member profile visible, its `profileId`
   and photo thumbnail (`hasAvatar`, `avatarThumbUrl`; see "Member profiles").
   Never an email, user id or ticket type. The list is rate-limited per
-  member (30 requests per 10 minutes, then 429).
+  member (30 requests per 10 minutes, then 429). Adding yourself is limited
+  too: 30 per member in 24 hours (`GOING_RATE_LIMIT`), then 429 with
+  `retry-after`. Taking yourself off never is.
 - Suspended members (`private.social_suspensions`) are left out of every
   count and list, can't see names, and can't create, rename or recreate a
   profile. Deleting their profile doesn't lift the suspension.
@@ -3501,8 +3521,7 @@ Who sees what:
   (`purge_social_data`, run daily by Supabase Cron).
 - Once the event ends, or `whos_going_enabled` is off, it's `closed`: the
   count is 0, the list is empty, and new opt-ins are refused. An external
-  event's Who's Going is always closed (its tickets aren't ours, so nobody
-  can show they hold one).
+  event's Who's Going is always closed (it has its own count: below).
 - Opting out (`DELETE …/going/me`) and deleting the profile always work,
   whatever state the event is in, and need no verified email.
 
@@ -3521,7 +3540,7 @@ you’re going". Nobody is added without pressing the button. Someone already on
 the list is told so just after buying, and sees nothing on later visits.
 
 - **Hidden** when it can't work: `going` is `closed`, `/going/me` says neither
-  `going` nor `eligible` (another email, not verified, suspended), the event is
+  `going` nor `eligible` (not verified, suspended, or, while a ticket is needed, another email), the event is
   external, ended or unlisted, or any of those lookups fails. The share and the
   ticket never wait for it. The faces are extra: refused or rate-limited, it
   goes without them.
@@ -3536,8 +3555,9 @@ the list is told so just after buying, and sees nothing on later visits.
   the ticket from its email or My tickets.
 - **Its token** is the account's the page shows (`useAccountToken`), and it's
   "on the list" only once the `PUT`'s answer says `going`.
-- **A guest needs an account** with the buying email: a profile and an opt-in
-  belong to a member, so there's no way to add an order without one.
+- **A guest needs an account** (any; with the buying email while a ticket is
+  needed): a profile and an opt-in belong to a member, so there's no way to
+  add an order without one.
 
 Tests: `tests/BookedGoing.test.tsx`, `e2e/easier-going-opt-in.spec.ts`.
 
@@ -4721,11 +4741,12 @@ unchanged.
 **Score** `S = R · P · B`, defined only in SQL (`private.trending_*`):
 
 - **Daily utility**, per Melbourne day:
-  `u = 6·ln(1+V) + 8F + 15G + 25Op + 10Of`. V: page views (`event_view_counts`,
+  `u = 6·ln(1+V) + 8F + 8G + 25Op + 10Of`. V: page views (`event_view_counts`,
   all sources), capped at 300 a day, and 0 on a day the view cap was reached
   (`event_view_cap_days`: a flood day counts no views at all). F: favourites
   added that day. G: Who's Going opt-ins that day, not counting suspended
-  members. Op: `paid` orders with a price; Of: `paid` A$0 (free) orders.
+  members; the same weight as a favourite, as neither needs a ticket (15
+  before `20261230000100`), and a ticket counts by its order. Op: `paid` orders with a price; Of: `paid` A$0 (free) orders.
   F, G, Op and Of are each capped at 50 a day. Pending, failed and refunded
   orders don't count.
 - **People.** Each favourite, opt-in and order belongs to a person: a
@@ -5161,9 +5182,8 @@ to (`lib/ticketing.ts`, `lib/server/event-input.ts`,
 
 ### Going on external events
 
-Owner decision (Nov 2026): Who's Going stays off for an external event
-(Sheltüh can't verify tickets sold elsewhere), but it gets a count-only
-signal. Not for Sheltüh-ticketed events, which keep the real Who's Going.
+Owner decision (Nov 2026): Who's Going stays off for an external event, but
+it gets a count-only signal. Not for Sheltüh-ticketed events, which keep the real Who's Going.
 
 - **What it is.** A signed-in member with a verified email taps "I'm going"
   (and taps again to undo). The page shows "12 going" once at least
@@ -7321,10 +7341,10 @@ before the migration, have none. A request id replayed with the ticket's
 other credential is a `conflict`, as for another ticket. Older door clients
 show an unknown outcome as Not verified (fail closed).
 
-**Who's Going, GET /me and My tickets** use `member_held_tickets`: a member who gave
-away every ticket for an event can't opt in, and their opt-in is removed when
-the transfer is accepted (so they can't keep messaging its attendees); a
-recipient can opt in; `upcomingCount` counts held tickets (given-away ones
+**Who's Going, GET /me and My tickets** use `member_held_tickets`: when a member gives
+away every ticket for an event, their opt-in is removed as the transfer is
+accepted. They can add themselves again unless a ticket is needed
+(`GOING_NEEDS_TICKET=1`; "Who's Going"); a recipient can opt in either way; `upcomingCount` counts held tickets (given-away ones
 out, received ones in), and My tickets' `section` is upcoming only for them.
 
 **The organiser and support.** The event's Orders view lists each order's
@@ -7438,7 +7458,7 @@ one, and two sends.
 - **Admin list's sender**: a buyer whose account was deleted since reads as
   the paying browser.
 - **`member_held_tickets` isn't inlined** (it pins `search_path`), so
-  `set_going` reads all of one member's held tickets to ask about one event:
+  `set_going`, while a ticket is needed, reads all of one member's held tickets to ask about one event:
   bounded by one person's tickets.
 - **Privacy**: new personal data: the sender's typed name; a third party's
   typed name and email (deleted 30 days after the event unless accepted); the
@@ -8005,10 +8025,10 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `PUT /events/{id}/image[?fx=&fy=]` · `PATCH /events/{id}/image` (`{focus?, bannerFit?}`, at least one) · `DELETE /events/{id}/image` | organiser (own events, while draft or rejected). The photo is re-encoded with no metadata before it's stored (see `event_images`): 400 if it doesn't decode (or takes over 10 seconds), 413 over 2 MB, 429 (PUT) over 50 uploads a day per account (`Retry-After`), 503 when the decode queue is full. Admins: `…/admin/events/{id}/image`. See "Photo focus". PATCH: 200 with the event; 400 `fieldErrors.imageFocus` / `bannerFit`; 404; 409 locked or no photo |
 | `GET /events/{id}/image?v=[&w=]` | public once published: at the current `v` (as `imageUrl` gives it) `public, max-age=3600, s-maxage=3600`, any other `v` or none (an old link) is a 307 to the current one, `w` kept (`no-store`, the bytes not read), so a guessed future version can't be cached ahead of a replacement; before that, the owning organiser or an admin, `private, no-store`. ETag `"<version>"` and Last-Modified; a matching `If-None-Match` (RFC 9110 §13.1.2: any tag of a list, weak or strong, or `*`; parsed by `lib/server/if-none-match.ts`, which ignores headers over 1 KB or 32 tags) is a 304 with the same headers (after the same access check, and without reading the bytes). `w` (additive; `320`, `640`, `1280` or `1920`, else 400 `fieldErrors.w`): the photo's WebP copy that wide, under the same access rule; at the current `v` `public, max-age=86400, s-maxage=3600` with ETag `"<version>-w<width>"`; a copy that doesn't exist for the photo's current version is answered with the photo as stored (its type, ETag `"<version>"`, the hour above). See "Event photo sizes" |
 | `GET /events/{id}/photos/{photoId}` | as the photo above: public once published (`public, max-age=3600, s-maxage=3600`), before that the owning organiser or an admin (`private, no-store`). An extra photo (see "Extra event photos"); its bytes never change, so its id is its ETag (a match is a 304). 404 |
-| `GET /events/{id}/going` | public (published only): `{count, closed, countHidden}`. No cache header (not CDN-cached, so the count keeps up with the names list) |
+| `GET /events/{id}/going` | public (published only): `{count, closed, countHidden}`, plus `needsTicket: true` only while adding yourself needs a ticket. No cache header (not CDN-cached, so the count keeps up with the names list) |
 | `GET /events/{id}/going/attendees?cursor` | verified email with a profile that isn't suspended (403 otherwise); published only; 429 when rate-limited |
-| `GET /events/{id}/going/me` · `DELETE /events/{id}/going/me` | signed in (own opt-in). `ticketName` (the name on the caller's own paid order here, to start a display name from) only while they are eligible with no profile; never the buyer's name of a ticket passed on to them |
-| `PUT /events/{id}/going/me` | verified email, eligible ticket holder with a profile. 404 if Who's Going isn't open, 409 without a profile, 403 if not eligible or suspended |
+| `GET /events/{id}/going/me` · `DELETE /events/{id}/going/me` | signed in (own opt-in): `{going, eligible, hasProfile}`, plus `needs` (`verified-email` or `ticket`) when that's all that's missing. `ticketName` (the name on the caller's own paid order here, to start a display name from) only while they are eligible with no profile; never the buyer's name of a ticket passed on to them |
+| `PUT /events/{id}/going/me` | verified email and a profile; a ticket only with `GOING_NEEDS_TICKET=1`. 404 if Who's Going isn't open, 409 without a profile, 403 if suspended (or a ticket is needed), 429 after 30 in 24 hours |
 | `GET /events/{id}/external-going` | public (published only): `{count, closed, countHidden}` for an external event ("Going on external events"). `public, max-age=0, s-maxage=15, stale-while-revalidate=45` |
 | `GET /events/{id}/external-going/me` · `DELETE …/me` | signed in; `{going, open}`, `private, no-store`. DELETE idempotent, 429 over 30 an hour (shared with PUT) |
 | `PUT /events/{id}/external-going/me` | verified email (403); 404 unpublished, 409 not external or ended, 429 over 30 an hour |
@@ -9401,8 +9421,8 @@ EAS values: `DEPLOYMENT.md`. Store answers: `app-store-setup.md`.
   `@sheltuh.com.au` Workspace accounts with 2-Step Verification.
 - **Apple relay duplicates.** With Hide My Email the account's email is
   `…@privaterelay.appleid.com`, which never matches an existing account, so
-  the person gets a second account; Who's Going needs tickets booked with the
-  relay address (the existing "booked with {email}" copy says so); our
+  the person gets a second account; My tickets shows the tickets booked with
+  the relay address (Who's Going needs none, unless `GOING_NEEDS_TICKET=1`); our
   emails reach it only if our senders are registered as Apple email sources
   (`supabase-setup.md`); Stripe's own receipts probably won't (unverified).
   Apple's user IDs and relay addresses are **per developer team**: moving to

@@ -17,11 +17,11 @@ export const SESSION_EXPIRED_MESSAGE = "Your session has expired. Sign in again 
 /**
  * What to tell someone when a Who's Going change fails. The API's own
  * message is used where it explains something they can act on (not
- * eligible, verify your email, sign in again); anything else is generic.
+ * eligible, verify your email, too many tries); anything else is generic.
  */
 export function mutationErrorMessage(err: unknown): string {
   if (err instanceof SessionExpiredError) return SESSION_EXPIRED_MESSAGE;
-  if (err instanceof ApiError && [403, 404, 409].includes(err.status)) return err.message;
+  if (err instanceof ApiError && [403, 404, 409, 429].includes(err.status)) return err.message;
   return GENERIC_MUTATION_ERROR;
 }
 

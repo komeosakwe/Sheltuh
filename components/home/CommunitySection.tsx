@@ -16,7 +16,7 @@ export const COMMUNITY_LIVE_NOTE = "Popular right now · Real count";
 /** Demo mode's footnote: a real sample event, with its sample (made-up) count. */
 export const COMMUNITY_DEMO_NOTE = "Example event · Sample count";
 /** The band's line under "See who's going." (the proposal's, with its second half cut: §7, no communities to follow). */
-export const COMMUNITY_BAND_LINE = "Ticket holders choose to appear.";
+export const COMMUNITY_BAND_LINE = "People choose whether to appear.";
 
 interface Example {
   title: string;

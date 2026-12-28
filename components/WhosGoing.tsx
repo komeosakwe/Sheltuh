@@ -220,15 +220,25 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
     // (showing "Adding you…") while the opt-in itself is sent.
     update((d) =>
       d.viewer.kind === "signed-in"
-        ? { ...d, viewer: { ...d.viewer, profile, me: { ...d.viewer.me, hasProfile: true } } }
+        ? // The names were refused for want of the profile, so that no longer stands (left on, it would read as an email that isn't verified).
+          { ...d, viewer: { ...d.viewer, profile, namesDenied: false, me: { ...d.viewer.me, hasProfile: true } } }
         : d,
     );
     setFormOpen(false);
     setBusy("join");
     try {
       const next = await setGoing(event.id, getToken);
-      update((d) => withStatus(d, next));
+      // The names were refused without a profile: they can see them now, their own among them. They're on the list
+      // whether or not this answers (a reload asks again).
+      const names = others ? null : await listGoingAttendees(event.id, getToken).catch(() => null);
+      update((d) => {
+        const after = withStatus(d, next);
+        if (!names || after.viewer.kind !== "signed-in") return after;
+        const { self, others: attendees } = splitSelf(names.items);
+        return { ...after, attendees, nextCursor: names.nextCursor, viewer: { ...after.viewer, namesDenied: false, self } };
+      });
       if (next.going) joined(profile.displayName);
+      if (!others && !names) pendingFocus.current = { kind: "action" };
     } catch (err) {
       setMutationError(mutationErrorMessage(err));
       pendingFocus.current = { kind: "action" };
@@ -336,7 +346,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
         {data && renderReady(data)}
 
         {/* The how-to, here where you'd act on it (it left the home's band). */}
-        {data && <HowItWorks />}
+        {data && <HowItWorks needsTicket={data.needsTicket} />}
 
         {/* One polite live region for the panel, always mounted. */}
         <p role="status" className="sr-only">
@@ -464,7 +474,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
             somethingAbove ? "mt-5 border-t border-surface-border pt-4" : ""
           }`.trim()}
         >
-          {mode === "demo" ? renderDemoActions() : signedIn ? renderMemberActions(d, signedIn) : renderSignedOutActions()}
+          {mode === "demo" ? renderDemoActions() : signedIn ? renderMemberActions(d, signedIn) : renderSignedOutActions(d)}
         </div>
       </>
     );
@@ -475,20 +485,32 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
       <>
         {/* The shared disabled style (§6.1). */}
         <Button size="md" disabled className="w-full sm:w-auto">
-          Add yourself
+          I&rsquo;m going
         </Button>
         <DemoNotice>Sample names.</DemoNotice>
       </>
     );
   }
 
-  function renderSignedOutActions() {
-    return (
-      <>
-        {/* The API withholds counts under three (including none), so this can't tell 0 from 1–2. */}
-        <ButtonLink variant="outline" size="md" href={withNext("/login", `/events/${event.slug}`)} className={pillClass}>
+  function renderSignedOutActions(d: GoingData) {
+    // Back to this section, where the same button then does it.
+    const signIn = withNext("/login", `/events/${event.slug}#whos-going`);
+    // Without a ticket most people couldn't add themselves yet, so it offers the names only.
+    if (d.needsTicket) {
+      return (
+        <ButtonLink variant="outline" size="md" href={signIn} className={pillClass}>
           Sign in to see who&rsquo;s going
         </ButtonLink>
+      );
+    }
+    return (
+      <>
+        <ButtonLink variant="outline" size="md" href={signIn} aria-describedby="wg-sign-in" className={pillClass}>
+          I&rsquo;m going
+        </ButtonLink>
+        <p id="wg-sign-in" className="text-sm text-muted">
+          Sign in to add yourself and see who&rsquo;s going.
+        </p>
       </>
     );
   }
@@ -539,10 +561,10 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
       );
     }
 
-    // Names are refused (403) with a profile: the email isn't verified.
-    // Without one, it's the missing profile, handled with the states below.
-    if (viewer.namesDenied && profile) {
-      return <p className="text-sm">Verify your email to see who&rsquo;s going.</p>;
+    // The email isn't verified: said by the API, or by the names being refused (403) to someone with a profile.
+    // Refused without one, it's the missing profile, handled with the states below.
+    if (me.needs === "verified-email" || (viewer.namesDenied && profile)) {
+      return <p className="text-sm">Verify your email to add yourself and see who&rsquo;s going.</p>;
     }
     const namesNeedProfile = viewer.namesDenied && !profile;
 
@@ -557,7 +579,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
           </p>
           {errorNotice}
           <Button variant="outline" size="md" busy={busy !== null} onClick={join} className={pillClass} data-opt-in="">
-            {busy === "join" ? "Adding you…" : "Show me as going"}
+            {busy === "join" ? "Adding you…" : "I’m going"}
           </Button>
           <ConsentCopy className="text-xs leading-4 text-muted" />
           {report}
@@ -581,9 +603,22 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
             </div>
           ) : (
             <Button id="wg-add" variant="outline" size="md" onClick={openForm} className={pillClass} data-opt-in="">
-              Add yourself
+              I&rsquo;m going
             </Button>
           )}
+          {report}
+        </>
+      );
+    }
+
+    // Nothing they can put right. With no profile, they're suspended (with one, that's said above); with one, the
+    // event closed after the page loaded (it ended, or was unpublished or switched off).
+    if (me.needs !== "ticket") {
+      return (
+        <>
+          <p className="text-sm">
+            {profile ? "You can’t add yourself right now." : "Your profile can’t be shown on events right now."}
+          </p>
           {report}
         </>
       );

@@ -845,6 +845,15 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       applied before or after the code: until it is, every host is on Free
       and an admin can't give free access (503). To roll back, roll the code
       back and leave the tables.
+- [ ] **Who's Going without a ticket**
+      (`20261230000100_going_without_ticket.sql`; docs/architecture.md "Who's
+      Going"). Run it before the code that needs it is deployed: the new code
+      calls the new form of `private.set_going`. The code before it keeps
+      working once it's applied, and keeps asking for a ticket. To ask for
+      tickets again later: `GOING_NEEDS_TICKET=1` in Vercel (server-only) and
+      redeploy, no migration. Put back both of the Privacy Policy's passages
+      with it (Who's Going, and Hide My Email under "Signing in with Google
+      or Apple"; the wording before is in `app/privacy/page.tsx`'s history).
 - [ ] **Selling Pro** (off until all of this is done, in test mode first,
       then live):
       1. Apply the migration above.
@@ -1842,8 +1851,11 @@ from an email.
       max-age=3600, s-maxage=3600` (if Vercel rewrites the header sent to
       the browser, note what it sends).
 - [ ] Sign up, verify email code, sign in, `/account`.
+- [ ] With a new account and no ticket, press "I'm going" on an event signed
+      out: sign in, land back on Who's Going, add yourself (name, 18+ box),
+      see the names. Withdraw, then add yourself again in one tap.
 - [ ] Buy a ticket with your account email, then add yourself to Who's Going
-      on that event (opt-in form, 18+ box). Withdraw.
+      from the ticket page. Withdraw.
 - [ ] With a second account that also went, start a message request, reply,
       block, report; check `/admin/reports` as admin.
 - [ ] Organiser flow: apply, approve as admin, submit an event with a photo,

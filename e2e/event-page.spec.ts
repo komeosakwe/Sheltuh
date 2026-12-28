@@ -389,7 +389,7 @@ test.describe("Save and Share on the first screen with a going count, at 390×84
     if (!ticketsBox) throw new Error("no tickets");
     expect(ticketsBox.y).toBeGreaterThanOrEqual(rowBox.y + rowBox.height);
     // Its button is the rules' Secondary M: 48px.
-    expect((await row.getByRole("link", { name: "Sign in to see who’s going" }).boundingBox())?.height).toBe(48);
+    expect((await row.getByRole("link", { name: "I’m going" }).boundingBox())?.height).toBe(48);
     await noSidewaysScroll(page);
   });
 });
