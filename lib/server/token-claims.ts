@@ -29,10 +29,9 @@ const BASE64URL = /^[A-Za-z0-9_-]+$/;
  * and **not verified**: undefined for anything that isn't a string of that
  * shape, past MAX_TOKEN_LENGTH, or whose payload isn't a JSON object. Only
  * for a token whose origin something else vouches for: one Supabase Auth has
- * just accepted (below), or an id_token received straight from Apple over
- * TLS in answer to our client secret (lib/server/apple-sign-in.ts).
+ * just accepted (below).
  */
-export function unverifiedJwsPayload(token: unknown): Record<string, unknown> | undefined {
+function unverifiedJwsPayload(token: unknown): Record<string, unknown> | undefined {
   if (typeof token !== "string" || token.length > MAX_TOKEN_LENGTH) return undefined;
   const parts = token.split(".");
   if (parts.length !== 3 || !BASE64URL.test(parts[1])) return undefined;

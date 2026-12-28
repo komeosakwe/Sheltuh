@@ -1,7 +1,8 @@
 import postgres from "postgres";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { DELETE_ACCOUNT_CONFIRM, RECENT_SIGN_IN_MINUTES } from "@/lib/account-deletion";
-import type { Caller } from "@/lib/server/auth";
+import { DELETE_ACCOUNT_CONFIRM, RECENT_SIGN_IN_MINUTES, SUPPORT_CLOSES_ACCOUNT } from "@/lib/account-deletion";
+import { ACCOUNT_DELETED_SUBJECT } from "@/lib/server/account-deleted-email";
+import { AuthUnavailableError, type Caller } from "@/lib/server/auth";
 import type { Db } from "@/lib/server/db";
 import {
   ACCOUNT_DELETION_RATE_LIMIT,
@@ -16,12 +17,13 @@ import { putFavourite } from "@/lib/server/handlers/favourites";
 import { followOrganiser } from "@/lib/server/handlers/follows";
 import { putMyGoing } from "@/lib/server/handlers/going";
 import { getMe } from "@/lib/server/handlers/me";
-import { startConversation } from "@/lib/server/handlers/messages";
+import { declineConversation, startConversation } from "@/lib/server/handlers/messages";
 import { createCheckout, stripeWebhook } from "@/lib/server/handlers/orders";
 import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
 import { createReport } from "@/lib/server/handlers/reports";
+import { drainEmailOutbox } from "@/lib/server/email-outbox";
 import { runHandler } from "@/lib/server/route";
-import { ACCOUNT_DELETION_LOG_DAYS, USERNAME_HOLD_DAYS } from "@/lib/retention";
+import { ACCOUNT_DELETED_EMAIL_DAYS, ACCOUNT_DELETION_LOG_DAYS, USERNAME_HOLD_DAYS } from "@/lib/retention";
 import { SITE_URL, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
 import { application, approvedOrganiser, draftEvent } from "./helpers/fixtures";
 import { goingMember, member } from "./helpers/members";
@@ -29,7 +31,7 @@ import { createTestDb } from "./helpers/test-db";
 import { accept, checkIn, codesOf, mintToken, offer, paidOrder, send, transferRow, transferWorld, type TransferWorld } from "./helpers/ticket-transfers";
 
 // Account deletion (docs/architecture.md, "Account deletion";
-// supabase/migrations/20270101000000_account_deletion.sql).
+// supabase/migrations/20270101000000_account_deletion.sql and 20270101000100_account_deletion_email.sql).
 
 let api: TestApi;
 let reset: () => Promise<void>;
@@ -130,9 +132,10 @@ async function csvText(token: string): Promise<string> {
 /**
  * A member with as much as the app can give one: a profile and photo, a
  * username, a paid order with their name (two tickets), Who's Going, a
- * conversation, blocks both ways, a favourite, a follow, a waitlist entry, a
+ * conversation, a block of someone, a favourite, a follow, a waitlist entry, a
  * ticket offer they sent (pending) and a ticket they accepted from someone
- * else, a report about them, rate limits and a suspension.
+ * else, a resolved report about them and rate limits. Nothing that makes the
+ * account support's to close (those are "closed by support" below).
  */
 async function busyMember() {
   const mia = await member(api, { email: "mia.rossi@example.com", displayName: "Mia" });
@@ -156,9 +159,9 @@ async function busyMember() {
     body: { conversationId, messageId, reason: "harassment" },
   });
   expect(reported.status, JSON.stringify(reported.body)).toBe(201);
+  // Looked at and closed: a resolved report is kept without her account, and doesn't hold the deletion up.
+  await api.db.query(`update private.user_reports set status = 'dismissed', resolved_at = now()`);
   expect((await api.call(createBlock, { token: mia.token, body: { attendeeId: kim.attendeeId } })).status).toBe(201);
-  // Sam blocks her too, from the conversation (she can't be seen by Kim any more, having blocked Kim).
-  expect((await api.call(createBlock, { token: sam.token, body: { conversationId } })).status).toBe(201);
   expect((await api.call(putFavourite, { token: mia.token, params: { eventId: world.eventId }, method: "PUT" })).status).toBeLessThan(300);
   const followed = await api.call(followOrganiser, {
     token: mia.token,
@@ -179,7 +182,6 @@ async function busyMember() {
   const accepted = await accept(api, await mintToken(api, received), mia, "Mia Rossi");
   expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
 
-  await api.db.query(`insert into private.social_suspensions (user_id, reason) values ($1, 'test')`, [mia.userId]);
   return { mia, sam, order, pendingOffer, received, alexs, conversationId };
 }
 
@@ -314,14 +316,12 @@ describe("private.delete_account", () => {
         "private.member_usernames.user_id",
         "private.onboarding_emails.user_id",
         "private.rate_limits.user_id",
-        "private.social_suspensions.user_id",
         "private.ticket_transfers.accepted_user_id",
         "private.ticket_transfers.sender_user_id",
         "private.user_reports.reported_user_id",
         "public.event_favourites.user_id",
         "public.organiser_follows.user_id",
         "public.profiles.user_id",
-        "public.user_blocks.blocked_id",
         "public.user_blocks.blocker_id",
       ]),
     );
@@ -479,6 +479,200 @@ describe("private.delete_account", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Accounts our support team closes (private.account_closed_by_support)
+// ---------------------------------------------------------------------------
+
+describe("closed by support", () => {
+  /** Two members going to the world's event; `a` has sent `b` a message request. */
+  async function pair() {
+    const event = { eventId: world.eventId, organiserId: world.organiser.organiserId };
+    const a = await goingMember(api, event, { displayName: "Ari" });
+    const b = await goingMember(api, event, { displayName: "Bo" });
+    const started = await api.call(startConversation, { token: a.token, body: { attendeeId: b.attendeeId, body: "Hello" } });
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    return { a, b, conversationId: started.body.conversationId as string };
+  }
+
+  async function refused(userId: string) {
+    expect(await deleteAccount(userId)).toEqual({ result: "support", email: null });
+    expect(await accountExists(userId)).toBe(true);
+    expect(await api.db.query(`select 1 from private.account_deletions`)).toEqual([]);
+    expect(await api.db.query(`select 1 from private.email_outbox where kind = 'account_deleted'`)).toEqual([]);
+  }
+
+  async function deleted(userId: string) {
+    expect((await deleteAccount(userId)).result).toBe("deleted");
+    expect(await accountExists(userId)).toBe(false);
+  }
+
+  it("a suspended account: `support`, nothing written, the suspension kept", async () => {
+    const m = await member(api);
+    await api.db.query(`insert into private.social_suspensions (user_id, reason) values ($1, 'test')`, [m.userId]);
+    await refused(m.userId);
+    expect(await api.db.query(`select 1 from private.social_suspensions where user_id = $1`, [m.userId])).toHaveLength(1);
+  });
+
+  it("an account another member has blocked: `support`, the block kept; the member who blocked can delete theirs", async () => {
+    const { a, b, conversationId } = await pair();
+    expect((await api.call(createBlock, { token: b.token, body: { conversationId } })).status).toBe(201);
+    await refused(a.userId);
+    expect(await api.db.query(`select 1 from public.user_blocks where blocked_id = $1`, [a.userId])).toHaveLength(1);
+    await deleted(b.userId);
+  });
+
+  it("an account with an open report about it: `support`, the report kept; once resolved, and for the member who reported, it deletes", async () => {
+    const { a, b, conversationId } = await pair();
+    const [{ id: messageId }] = await api.db.query<{ id: string }>(`select id::text as id from public.messages where conversation_id = $1`, [
+      conversationId,
+    ]);
+    const reported = await api.call(createReport, { token: b.token, body: { conversationId, messageId, reason: "spam" } });
+    expect(reported.status, JSON.stringify(reported.body)).toBe(201);
+    await refused(a.userId);
+    expect(await api.db.query(`select reported_user_id, status from private.user_reports`)).toEqual([{ reported_user_id: a.userId, status: "open" }]);
+
+    await api.db.query(`update private.user_reports set status = 'dismissed', resolved_at = now()`);
+    await deleted(a.userId);
+    // The report outlives the account, as before; the member who made it isn't held up either.
+    expect(await api.db.query(`select reported_user_id, status from private.user_reports`)).toEqual([{ reported_user_id: null, status: "dismissed" }]);
+    await deleted(b.userId);
+  });
+
+  it("an account whose message request was declined: `support`, the decline kept; the member who declined can delete theirs", async () => {
+    const { a, b, conversationId } = await pair();
+    const declined = await api.call(declineConversation, { token: b.token, params: { conversationId }, method: "POST" });
+    expect(declined.status, JSON.stringify(declined.body)).toBeLessThan(300);
+    await refused(a.userId);
+    expect(await api.db.query(`select status from public.conversations where id = $1`, [conversationId])).toEqual([{ status: "declined" }]);
+    await deleted(b.userId);
+  });
+
+  it("a request still waiting, or accepted, holds nobody up", async () => {
+    const { a } = await pair();
+    await deleted(a.userId);
+  });
+
+  /** Every column that names an account, deleted or not, with what a deletion does to it. */
+  const STAFF_COLUMNS = [
+    "private.account_invites.invited_by",
+    "private.account_invites.last_sent_by",
+    "private.account_invites.revoked_by",
+    "private.event_curation.updated_by",
+    "private.holder_messages.cancelled_by",
+    "private.host_plan_comps.ended_by",
+    "private.host_plan_comps.granted_by",
+    "private.order_detail_exports.actor_id",
+    "private.order_email_changes.admin_id",
+    "private.order_transfers.last_admin_id",
+    "private.organiser_invite_links.cancelled_by",
+    "private.organiser_invite_links.created_by",
+    "private.organiser_profile_edits.actor_id",
+    "private.payment_exceptions.resolved_by",
+    "private.profile_moderation_log.admin_id",
+    "private.sales_log.created_by",
+    "private.sales_mailboxes.connected_by",
+    "private.sales_people.created_by",
+    "private.ticket_transfers.cancel_admin_id",
+    "private.user_reports.resolved_by",
+    "public.event_moderation_log.actor_id",
+    "public.organisers.reviewed_by",
+  ];
+  /** Set null too, but the member's own doing (or about them): a deletion goes ahead and the row stays, without the account. */
+  const MEMBER_COLUMNS = [
+    "private.account_invites.accepted_by",
+    "private.holder_messages.sender_id",
+    "private.member_usernames.user_id",
+    "private.organiser_invite_links.used_by",
+    "private.ticket_transfers.accepted_user_id",
+    "private.ticket_transfers.sender_user_id",
+    "private.user_reports.reported_user_id",
+    "private.user_reports.reporter_id",
+    "public.ticket_check_ins.actor_user_id",
+  ];
+
+  it("every set-null column on the account is known: a team member's action (support closes the account) or the member's own", async () => {
+    const rows = await api.db.query<{ col: string }>(
+      `select n.nspname || '.' || c.relname || '.' || a.attname as col
+         from pg_constraint k
+         join pg_class c on c.oid = k.conrelid
+         join pg_namespace n on n.oid = c.relnamespace
+         join pg_attribute a on a.attrelid = k.conrelid and a.attnum = any (k.conkey)
+        where k.contype = 'f' and k.confrelid = 'auth.users'::regclass and k.confdeltype = 'n'
+        order by 1`,
+    );
+    // A new one belongs in one list or the other, and a team member's also in private.account_closed_by_support.
+    expect(rows.map((r) => r.col)).toEqual([...STAFF_COLUMNS, ...MEMBER_COLUMNS].sort());
+    const [{ src }] = await api.db.query<{ src: string }>(`select prosrc as src from pg_proc where proname = 'account_closed_by_support'`);
+    for (const column of STAFF_COLUMNS) {
+      const [, table, col] = column.split(".");
+      expect(src, column).toContain(table);
+      expect(src, column).toContain(col);
+    }
+  });
+
+  it("an account recorded as the team member who acted, in any one place: `support`, and the record keeps it", async () => {
+    const order = await paidOrder(api, world.eventId, "buyer@example.com", 1);
+    const cases: [string, (id: string) => Promise<unknown>][] = [
+      ["organisers.reviewed_by", (id) => api.db.query(`update public.organisers set reviewed_by = $1 where id = $2`, [id, world.organiser.organiserId])],
+      [
+        "event_moderation_log.actor_id",
+        (id) => api.db.query(`insert into public.event_moderation_log (event_id, action, actor_id, reason) values ($1, 'curated', $2, 'x')`, [world.eventId, id]),
+      ],
+      [
+        "organiser_profile_edits.actor_id",
+        (id) =>
+          api.db.query(
+            `insert into private.organiser_profile_edits (organiser_id, actor_id, kind, changed_fields)
+             values ($1, $2, 'profile_edit', '{"description": {"old": "a", "new": "b"}}'::jsonb)`,
+            [world.organiser.organiserId, id],
+          ),
+      ],
+      [
+        "order_email_changes.admin_id",
+        (id) =>
+          api.db.query(
+            `insert into private.order_email_changes (order_id, changed_by, admin_id, reason, old_email_masked, new_email_masked)
+             values ($1, 'admin', $2, 'Typo', 'b***@example.com', 'b***@example.org')`,
+            [order.orderId, id],
+          ),
+      ],
+      [
+        "order_detail_exports.actor_id",
+        (id) =>
+          api.db.query(`insert into private.order_detail_exports (event_id, organiser_id, actor_id, row_count) values ($1, $2, $3, 1)`, [
+            world.eventId,
+            world.organiser.organiserId,
+            id,
+          ]),
+      ],
+      ["event_curation.updated_by", (id) => api.db.query(`insert into private.event_curation (event_id, updated_by) values ($1, $2)`, [world.eventId, id])],
+    ];
+    for (const [name, record] of cases) {
+      const m = await member(api);
+      await record(m.userId);
+      expect([name, (await deleteAccount(m.userId)).result]).toEqual([name, "support"]);
+      expect([name, await accountExists(m.userId)]).toEqual([name, true]);
+    }
+    expect(await api.db.query(`select 1 from private.account_deletions`)).toEqual([]);
+  });
+
+  it("a member's own check-ins at a door, and an applicant's edits to their own page, hold nobody up", async () => {
+    const m = await member(api);
+    await api.db.query(
+      `insert into public.ticket_check_ins (event_id, ticket_code, actor_user_id, request_id, result) values ($1, null, $2, gen_random_uuid(), 'invalid')`,
+      [world.eventId, m.userId],
+    );
+    expect((await api.call(applyAsOrganiser, { token: m.token, body: application })).status).toBe(201);
+    await api.db.query(
+      `insert into private.organiser_profile_edits (organiser_id, actor_id, kind, changed_fields)
+       values ($1, $2, 'profile_edit', '{"description": {"old": "a", "new": "b"}}'::jsonb)`,
+      [await organiserOf(m.userId), m.userId],
+    );
+    await deleted(m.userId);
+    expect(await api.db.query(`select actor_user_id from public.ticket_check_ins where event_id = $1`, [world.eventId])).toEqual([{ actor_user_id: null }]);
+  });
+});
+
 describe("private.withdraw_buyer_details", () => {
   it("clears only orders that have a name, by the exact address; counts what it changed", async () => {
     const named = await paidOrder(api, world.eventId, "jo@example.com", 1, "Jo Bloggs");
@@ -528,10 +722,35 @@ describe("the deletion log's retention", () => {
       api.db.query(`update private.account_deletions set deleted_at = now() - make_interval(days => $1) - interval '1 minute'`, [days]);
 
     await backdate(ACCOUNT_DELETION_LOG_DAYS - 1);
-    expect(await api.db.query(`select * from private.purge_account_deletions()`)).toEqual([{ account_deletions_deleted: 0 }]);
+    expect(await api.db.query(`select account_deletions_deleted from private.purge_account_deletions()`)).toEqual([{ account_deletions_deleted: 0 }]);
     await backdate(ACCOUNT_DELETION_LOG_DAYS);
-    expect(await api.db.query(`select * from private.purge_account_deletions()`)).toEqual([{ account_deletions_deleted: 1 }]);
+    expect(await api.db.query(`select account_deletions_deleted from private.purge_account_deletions()`)).toEqual([{ account_deletions_deleted: 1 }]);
     expect(await api.db.query(`select 1 from private.account_deletions`)).toEqual([]);
+  });
+
+  it(`deletes the note's outbox job ${ACCOUNT_DELETED_EMAIL_DAYS} days after the deletion, sent or not, address and all; other kinds are left`, async () => {
+    const sent = await member(api, { email: "sent@example.com" });
+    const unsent = await member(api, { email: "unsent@example.com" });
+    await deleteAccount(sent.userId);
+    await deleteAccount(unsent.userId);
+    await api.db.query(
+      `update private.email_outbox set status = 'sent', sent_at = now(), account_deleted_email = null where account_deleted_email = $1`,
+      [sent.email],
+    );
+    const other = await api.db.query<{ n: number }>(`select count(*)::int as n from private.email_outbox where kind <> 'account_deleted'`);
+    const purge = () => api.db.query(`select account_deleted_emails_deleted from private.purge_account_deletions()`);
+    const backdate = (days: number) =>
+      api.db.query(
+        `update private.email_outbox set created_at = now() - make_interval(days => $1) - interval '1 minute' where kind = 'account_deleted'`,
+        [days],
+      );
+
+    await backdate(ACCOUNT_DELETED_EMAIL_DAYS - 1);
+    expect(await purge()).toEqual([{ account_deleted_emails_deleted: 0 }]);
+    await backdate(ACCOUNT_DELETED_EMAIL_DAYS);
+    expect(await purge()).toEqual([{ account_deleted_emails_deleted: 2 }]);
+    expect(await api.db.query(`select 1 from private.email_outbox where kind = 'account_deleted'`)).toEqual([]);
+    expect(await api.db.query(`select count(*)::int as n from private.email_outbox`)).toEqual(other);
   });
 });
 
@@ -795,15 +1014,11 @@ describe("DELETE /api/me", () => {
     for (const secret of [m.email, "jo.bloggs", m.token, m.userId]) expect(logged).not.toContain(secret);
   });
 
-  it("a demoted ex-admin with audit rows (others' organisers, email changes, moderation, reviews, check-ins): 204, actors nulled", async () => {
+  it("a demoted ex-admin with audit rows (others' organisers, email changes, moderation, reviews): 409 `needs_support`, every actor kept", async () => {
     const ex = await api.signUp({ admin: true, email: "ex.admin@example.com" });
     // As an admin: approves someone's application (organisers.reviewed_by), edits the world's organiser's profile,
     // moderates the world's event, changes a buyer's email.
     const reviewed = await approvedOrganiser(api, ex);
-    const [{ reviewed_by }] = await api.db.query<{ reviewed_by: string | null }>(`select reviewed_by from public.organisers where id = $1`, [
-      reviewed.organiserId,
-    ]);
-    expect(reviewed_by).toBe(ex.userId);
     await api.db.query(
       `insert into private.organiser_profile_edits (organiser_id, actor_id, kind, changed_fields)
        values ($1, $2, 'profile_edit', '{"description": {"old": "a", "new": "b"}}'::jsonb)`,
@@ -819,35 +1034,109 @@ describe("DELETE /api/me", () => {
        values ($1, 'admin', $2, 'Typo fixed by support', 'b***@example.com', 'b***@example.org')`,
       [order.orderId, ex.userId],
     );
-    // Demoted; then scans at the door of the world's organiser's event (the guard lets a non-admin actor through).
     await api.db.query(`update auth.users set raw_app_meta_data = '{}'::jsonb where id = $1`, [ex.userId]);
-    await api.db.query(
-      `insert into public.ticket_check_ins (event_id, ticket_code, actor_user_id, request_id, result) values ($1, null, $2, gen_random_uuid(), 'invalid')`,
-      [world.eventId, ex.userId],
-    );
-
     const token = api.tokenFor({ userId: ex.userId, email: ex.email, emailVerified: true, isAdmin: false, authenticatedAt: nowSeconds() });
-    const res = await del(token);
-    expect(res.status, JSON.stringify(res.body)).toBe(204);
-    expect(await accountExists(ex.userId)).toBe(false);
-    expect(await rowsReferencing(ex.userId)).toEqual([]);
 
-    // Every row kept, its actor nulled (the append-only triggers allow exactly that).
+    expect((await preview(token)).body.mode).toBe("support");
+    const res = await del(token);
+    expect([res.status, res.body.code, res.body.error]).toEqual([409, "needs_support", SUPPORT_CLOSES_ACCOUNT]);
+    expect(await accountExists(ex.userId)).toBe(true);
+    expect(await api.db.query(`select 1 from private.account_deletions`)).toEqual([]);
+
+    // Every row still names who did it.
     expect(await api.db.query(`select actor_id from private.organiser_profile_edits where organiser_id = $1`, [world.organiser.organiserId])).toEqual([
-      { actor_id: null },
+      { actor_id: ex.userId },
     ]);
     expect(await api.db.query(`select actor_id from public.event_moderation_log where action = 'curated' and event_id = $1`, [world.eventId])).toEqual([
-      { actor_id: null },
+      { actor_id: ex.userId },
     ]);
-    expect(await api.db.query(`select admin_id, reason from private.order_email_changes where order_id = $1`, [order.orderId])).toEqual([
-      { admin_id: null, reason: "Typo fixed by support" },
+    expect(await api.db.query(`select admin_id from private.order_email_changes where order_id = $1`, [order.orderId])).toEqual([{ admin_id: ex.userId }]);
+    expect(await api.db.query(`select reviewed_by from public.organisers where id = $1`, [reviewed.organiserId])).toEqual([{ reviewed_by: ex.userId }]);
+  });
+
+  it("409 `needs_support`, in the same words whatever the reason, and nothing changes; the preview says `support`", async () => {
+    const m = await member(api, { email: "held@example.com" });
+    const order = await paidOrder(api, world.eventId, m.email, 1, "Held Member");
+    await api.db.query(`insert into private.social_suspensions (user_id, reason) values ($1, 'test')`, [m.userId]);
+
+    const shown = await preview(m.token);
+    expect([shown.status, shown.body.mode]).toEqual([200, "support"]);
+    const res = await del(m.token);
+    expect(res.status).toBe(409);
+    // The code and the one neutral line: nothing else, so nothing about why.
+    expect(res.body).toEqual({ error: SUPPORT_CLOSES_ACCOUNT, code: "needs_support" });
+    expect(SUPPORT_CLOSES_ACCOUNT).toBe("We need to close this account for you. Email support@sheltuh.com.au from the address on your account.");
+    expect(JSON.stringify([shown.body, res.body])).not.toMatch(/suspen|block|report|declin|admin|staff/i);
+
+    expect(await accountExists(m.userId)).toBe(true);
+    expect(await api.db.query(`select buyer_name from public.orders where id = $1`, [order.orderId])).toEqual([{ buyer_name: "Held Member" }]);
+    expect(await api.db.query(`select 1 from private.social_suspensions where user_id = $1`, [m.userId])).toHaveLength(1);
+    expect(await api.db.query(`select 1 from private.account_deletions`)).toEqual([]);
+    expect(await api.db.query(`select 1 from private.email_outbox where kind = 'account_deleted'`)).toEqual([]);
+  });
+
+  it("a deletion queues one short note to the confirmed address, sent after the response; the address is then held nowhere, and never logged", async () => {
+    const m = await member(api, { email: "pat.nguyen@example.com" });
+    const spies = (["log", "info", "warn", "error"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+
+    expect((await del(m.token)).status).toBe(204);
+    // Queued with the deletion, not yet sent: the job is the one place the address is.
+    expect(await api.db.query(`select kind, status, account_deleted_email, order_id from private.email_outbox where kind = 'account_deleted'`)).toEqual([
+      { kind: "account_deleted", status: "pending", account_deleted_email: m.email, order_id: null },
     ]);
-    expect(await api.db.query(`select reviewed_by, status from public.organisers where id = $1`, [reviewed.organiserId])).toEqual([
-      { reviewed_by: null, status: "approved" },
+    expect(api.sendEmail).not.toHaveBeenCalled();
+
+    await api.runDeferred();
+    expect(api.sendEmail).toHaveBeenCalledTimes(1);
+    const [message] = api.sendEmail.mock.calls[0];
+    expect(message.to).toBe(m.email);
+    expect(message.subject).toBe(ACCOUNT_DELETED_SUBJECT);
+    expect(message.subject).toBe("Your Sheltüh account is deleted");
+    expect(message.text).toContain("Your Sheltüh account has been deleted, and you’re signed out everywhere.");
+    expect(message.text).toContain("Tickets you’ve bought still work from the emails we sent you.");
+    expect(message.text).toContain("If this wasn’t you, email support@sheltuh.com.au.");
+    for (const body of [message.text, message.html]) expect(body).not.toContain(m.email);
+    expect(await api.db.query(`select status, account_deleted_email from private.email_outbox where kind = 'account_deleted'`)).toEqual([
+      { status: "sent", account_deleted_email: null },
     ]);
-    expect(await api.db.query(`select actor_user_id, result from public.ticket_check_ins where event_id = $1`, [world.eventId])).toEqual([
-      { actor_user_id: null, result: "invalid" },
+
+    // Run again (the cron route, or a lease that ran out): never a second note.
+    await api.db.query(`update private.email_outbox set status = 'pending', next_attempt_at = now() where kind = 'account_deleted'`);
+    await drainEmailOutbox(api.deps, { kind: "account_deleted" });
+    expect(api.sendEmail).toHaveBeenCalledTimes(1);
+
+    const logged = JSON.stringify(spies.flatMap((spy) => spy.mock.calls));
+    for (const secret of [m.email, "pat.nguyen", m.token, m.userId]) expect(logged).not.toContain(secret);
+  });
+
+  it("a failed send keeps the address for the retry, and logs the job id only", async () => {
+    const m = await member(api, { email: "retry.me@example.com" });
+    const spies = (["log", "info", "warn", "error"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+    api.sendEmail.mockRejectedValueOnce(new Error(`550 mailbox ${m.email} unavailable`));
+
+    expect((await del(m.token)).status).toBe(204);
+    await api.runDeferred();
+    expect(await api.db.query(`select status, account_deleted_email from private.email_outbox where kind = 'account_deleted'`)).toEqual([
+      { status: "pending", account_deleted_email: m.email },
     ]);
+    expect(JSON.stringify(await api.db.query(`select last_error from private.email_outbox where kind = 'account_deleted'`))).not.toContain("retry.me");
+    const logged = JSON.stringify(spies.flatMap((spy) => spy.mock.calls));
+    for (const secret of [m.email, "retry.me", m.userId]) expect(logged).not.toContain(secret);
+
+    await api.db.query(`update private.email_outbox set next_attempt_at = now() where kind = 'account_deleted'`);
+    await drainEmailOutbox(api.deps, { kind: "account_deleted" });
+    expect(api.sendEmail).toHaveBeenCalledTimes(2);
+    expect(await api.db.query(`select status, account_deleted_email from private.email_outbox where kind = 'account_deleted'`)).toEqual([
+      { status: "sent", account_deleted_email: null },
+    ]);
+  });
+
+  it("an unconfirmed address gets no note: nothing is queued", async () => {
+    const u = await api.signUp({ emailVerified: false });
+    expect((await del(u.token)).status).toBe(204);
+    await api.runDeferred();
+    expect(await api.db.query(`select 1 from private.email_outbox where kind = 'account_deleted'`)).toEqual([]);
+    expect(api.sendEmail).not.toHaveBeenCalled();
   });
 
   it("an unverified account can delete itself too", async () => {
@@ -867,6 +1156,42 @@ describe("DELETE /api/me", () => {
       expect(await accountExists(m.userId)).toBe(false);
     }
     expect(await api.db.query(`select count(*)::int as n from private.account_deletions`)).toEqual([{ n: 2 }]);
+  });
+
+  it("no account's row, but the token is still accepted or couldn't be checked: a 500, never a 204 on our word alone", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const m = await member(api);
+    const caller: Caller = { userId: m.userId, email: m.email, emailVerified: true, isAdmin: false, authenticatedAt: nowSeconds() };
+    const accepted = async () => caller;
+    const unavailable = async (): Promise<Caller | null> => {
+      throw new AuthUnavailableError();
+    };
+    const refused = async () => null;
+    // The row goes at the allowance (its foreign key), or at the deletion itself (`gone`).
+    for (const pattern of ["private.take_rate_limit", "private.delete_account"]) {
+      for (const [name, checkAccessToken, status] of [
+        ["accepted", accepted, 500],
+        ["unavailable", unavailable, 500],
+        ["refused", refused, 204],
+      ] as const) {
+        await api.db.query(`insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now()) on conflict (id) do nothing`, [m.userId, m.email]);
+        const racing = apiWithHook(pattern, async () => {
+          await api.db.query(`delete from auth.users where id = $1`, [m.userId]);
+        });
+        const res = await runHandler(
+          deleteMe,
+          new Request(`${SITE_URL}/api/me`, {
+            method: "DELETE",
+            headers: { authorization: "Bearer any", "content-type": "application/json" },
+            body: JSON.stringify({ confirm: DELETE_ACCOUNT_CONFIRM }),
+          }),
+          {},
+          { ...racing.deps, verifyAccessToken: accepted, checkAccessToken },
+        );
+        expect([pattern, name, res.status]).toEqual([pattern, name, status]);
+        if (status === 500) expect(await res.text()).not.toMatch(/gone|token/i);
+      }
+    }
   });
 
   it("503 `try_again` with Retry-After on a deadlock, serialization failure or lock timeout; anything else is a 500", async () => {

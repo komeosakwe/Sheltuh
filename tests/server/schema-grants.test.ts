@@ -1090,7 +1090,7 @@ describe("Data API lock-out", () => {
   });
 
   it("the account deletion functions exist, pin search_path, aren't security definer or client-executable; the log has RLS, no policies and no grants", async () => {
-    const names = ["account_needs_support", "delete_account", "purge_account_deletions", "withdraw_buyer_details"];
+    const names = ["account_closed_by_support", "account_needs_support", "delete_account", "purge_account_deletions", "withdraw_buyer_details"];
     expect(await privateFunctions(names)).toEqual(locked(names));
     const definers = await db.query(
       `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
@@ -1105,6 +1105,21 @@ describe("Data API lock-out", () => {
          from pg_class c where c.oid = 'private.account_deletions'::regclass`,
     );
     expect(table).toEqual({ rls: true, policies: 0, grants: 0 });
+    // The outbox accepts the note's kind, with the address as its only key; no other kind may carry one.
+    const [checks] = await db.query<{ kinds: string; keys: string }>(
+      `select (select pg_get_constraintdef(c.oid) from pg_constraint c
+                where c.conrelid = 'private.email_outbox'::regclass and c.conname = 'email_outbox_kind_check') as kinds,
+              (select pg_get_constraintdef(c.oid) from pg_constraint c
+                where c.conrelid = 'private.email_outbox'::regclass and c.conname = 'email_outbox_kind_key') as keys`,
+    );
+    for (const kind of ["account_deleted", "host_sale", "ticket_email"]) expect(checks.kinds).toContain(kind);
+    expect(checks.keys).toContain("account_deleted_email IS NULL");
+    await expect(
+      db.query(`insert into private.email_outbox (kind, order_id, account_deleted_email) values ('account_deleted', 'x', 'a@example.com')`),
+    ).rejects.toThrow();
+    await expect(
+      db.query(`insert into private.email_outbox (kind, host_sale_event_id, account_deleted_email) values ('host_sale', gen_random_uuid(), 'a@example.com')`),
+    ).rejects.toThrow();
   });
 
   it("every `public` and `private` function pins its search_path", async () => {

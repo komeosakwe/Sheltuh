@@ -27,7 +27,7 @@ const ERROR_ID = "delete-account-error";
 const STALE_ID = "delete-account-stale";
 
 /** What a refused DELETE /api/me (lib/api/types.ts DeleteAccountErrorCode) sends the page to; the rest are said here. */
-export type DeleteOutcome = "signed-out" | "stale" | "host" | "admin";
+export type DeleteOutcome = "signed-out" | "stale" | "host" | "admin" | "support";
 
 export const DELETE_ERRORS = {
   tooMany: "Too many tries. Wait an hour, then try again.",
@@ -72,6 +72,7 @@ function deleteFailure(err: unknown): Failure | { check: { exists: Failure; unkn
   if (err.status === 403 && code === "recent_sign_in_required") return { outcome: "stale" };
   if (err.status === 409 && code === "host_account") return { outcome: "host" };
   if (err.status === 409 && code === "admin_account") return { outcome: "admin" };
+  if (err.status === 409 && code === "needs_support") return { outcome: "support" };
   if (err.status === 429) return { error: { text: DELETE_ERRORS.tooMany } };
   if (err.status === 503 && code === "try_again") return { error: { text: DELETE_ERRORS.busy } };
   if (err.status === 503 && code === "account_deletion_unavailable") return { error: { text: DELETE_ERRORS.unavailable, support: true } };

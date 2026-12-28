@@ -42,3 +42,10 @@ export const ACCOUNT_INVITE_DAYS = 90;
  * re-apply deletions after a backup restore (docs/supabase-setup.md, "Account deletion").
  */
 export const ACCOUNT_DELETION_LOG_DAYS = 35;
+
+/**
+ * The note that confirms a deletion is the one place a deleted account's email address is held: on its outbox job,
+ * until the note is sent (minutes, normally). The job is deleted, address and all, this many days after the
+ * deletion, sent or not: private.purge_account_deletions, supabase/migrations/20270101000000_account_deletion.sql.
+ */
+export const ACCOUNT_DELETED_EMAIL_DAYS = 7;

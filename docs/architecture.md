@@ -7892,7 +7892,8 @@ unchanged.
 
 A member deletes their own account straight away at `/account/delete`, in
 one database call (`private.delete_account`,
-`20270101000000_account_deletion.sql`), which ends with `delete from
+`20270101000000_account_deletion.sql`; the outbox's part is
+`20270101000100_account_deletion_email.sql`), which ends with `delete from
 auth.users`: our foreign keys and Supabase Auth's cascade or set null the
 rest, in the same transaction. There is no Supabase Auth admin call, so
 there is no partial state and no new secret. Other devices' sessions stop
@@ -7900,12 +7901,15 @@ working on their next API call (`verifyAccessToken` asks Supabase Auth,
 which no longer knows the user).
 
 - **Off by default.** `ACCOUNT_DELETION=1`
-  (`lib/server/account-deletion-flag.ts`) turns it on. Off, or until the
-  migration is applied (`accountDeletionReady`), both routes answer 503
+  (`lib/server/account-deletion-flag.ts`) turns it on. Off, or until both
+  migrations are applied (`accountDeletionReady`), both routes answer 503
   `account_deletion_unavailable`, nothing read or changed, and the delete
   page shows "Contact support" with the support email instead (signed in,
   from the API's answer; signed out, from the switch as the page was
-  built). Settings links to the page either way.
+  built). Settings links to the page either way. `/privacy` and `/help`
+  read the same switch when they're built: on, the privacy policy has its
+  "Deleting your account" section (`#account-deletion`) and help its
+  "How do I delete my account?"; off, both read as they did before.
 - **Whose.** The token's account only (`requireCaller`): nothing in the URL
   or the body picks an account.
 - **Confirming.** The session must have signed in within 10 minutes
@@ -7926,10 +7930,9 @@ which no longer knows the user).
 - **What goes.** The sign-in record (Supabase's identities, sessions and
   refresh tokens cascade), the profile, its photos, the username-change
   clock and the profile moderation log; Who's Going opt-ins, conversations
-  and messages (the other member loses the thread too), blocks both ways;
-  favourites, follows (their unsubscribe tokens and queued emails),
-  external "going" taps, onboarding records, rate limits and any
-  suspension; waitlist entries by account and, for a confirmed email, by
+  and messages (the other member loses the thread too), the blocks they
+  made; favourites, follows (their unsubscribe tokens and queued emails),
+  external "going" taps, onboarding records and rate limits; waitlist entries by account and, for a confirmed email, by
   that exact address (never a Gmail dot or `+tag` variant, which is someone
   else's); an organiser application or page with no events and no Stripe
   account (its logo, cover, follows, profile log and queued review email
@@ -7946,8 +7949,7 @@ which no longer knows the user).
   QR codes are in the email); received ones get
   `holder_details_withdrawn_at` and lose `accepted_user_id`. Pending offers
   they sent stay acceptable. Reports by or about them keep their evidence
-  with the ids nulled, until 2 years after resolution. Audit actor columns
-  keep their rows with the id nulled. Holder-message opt-outs (hashed) are
+  with the ids nulled, until 2 years after resolution. Holder-message opt-outs (hashed) are
   kept, so an unsubscribe is still honoured. The username is held for 30
   days with no account (`member_usernames_hold`). Stripe is never called:
   its payment records are its own.
@@ -7961,17 +7963,49 @@ which no longer knows the user).
   page and the account: upcoming events, refunds and payouts come first,
   and records of sales are kept. There is no host request queue and no
   Stripe Connect account is closed from here.
+- **Closed by support.** `private.account_closed_by_support` (`support`, 409
+  `needs_support`, preview mode `support`; nothing is written) sends two
+  more kinds of account to support, so that deleting an account never
+  removes something the team still relies on. One: a record about the
+  account that its deletion would remove or loosen: a suspension, a block
+  of it by another member, an open report about it, or a message request
+  of its own that was declined. Two: the account's id in a column that
+  records which member of our team did something (reviews, moderation,
+  email changes, payout and payment decisions, invites, exports and the
+  like), so those records keep naming who acted. The page and the API say
+  one neutral line for all of them (`SUPPORT_CLOSES_ACCOUNT`,
+  `lib/account-deletion.ts`) and never which applied. A member's own
+  blocks, the reports they made, resolved reports about them and requests
+  they declined hold nothing up. `tests/server/account-deletion.test.ts`
+  fails when a new set-null column on `auth.users` is in neither of its two
+  lists (a team member's action, or the member's own).
+- **The note.** For a confirmed address the deletion queues one short email
+  ("Your Sheltüh account is deleted": it's done, tickets still work from
+  their emails, write to support if it wasn't you;
+  `lib/server/account-deleted-email.ts`) as an outbox job of kind
+  `account_deleted`, in the deletion's own transaction, sent straight after
+  the response (`sendAccountDeletedEmailSoon`) or by the outbox cron. The
+  account is gone by then, so the job carries the address: the only place
+  it is held, cleared as soon as the note is sent, and the job is deleted
+  after 7 days either way (`ACCOUNT_DELETED_EMAIL_DAYS`,
+  `private.purge_account_deletions`). An unconfirmed address gets none. The
+  address is never logged, and the outbox's admin pages show counts only.
 - **Order of work** (`delete_account`): `lock_timeout` 5 seconds; the
   account row `for update` (writes that reference it wait, then fail their
   foreign key instead of leaving orphans); the admin check; the organiser
-  row `for update`, then the host check or its deletion; the
+  row `for update`, then the host check, the closed-by-support check, or
+  the organiser's deletion; the
   confirmed-email steps; the accepted-ticket stamp by account; the log row;
   the delete. From the organiser's deletion on it's all or nothing: a
   foreign key that refuses undoes the lot and answers `host`, and the API
   answers the same 409 to one that only refuses at commit (a deferred key),
   never a 500. Lock trouble (a deadlock, a serialization failure, the lock
-  timeout) is a 503 `try_again`, rolled back whole. A second call is `gone`
-  (204), or a 401 once the token is refused.
+  timeout) is a 503 `try_again`, rolled back whole. A second call is a 401
+  once the token is refused. One that finds no account while its token was
+  accepted a moment before (`gone`, or the allowance's foreign key) asks
+  Supabase Auth again (`checkAccessToken`): 204 only if the token is now
+  refused, otherwise a 500, so "deleted" is never answered on the
+  database's word alone.
   `tests/server/account-deletion.test.ts` checks that every foreign key into
   `auth.users`, and into every table the deletion cascades to, is cascade or
   set null, except `organisers.owner_user_id`.
@@ -7986,16 +8020,19 @@ which no longer knows the user).
   Supabase Cron job: `docs/schedules.md`): the owner erases those people
   from PostHog by hand and, after a backup restore, deletes them again.
 - **Accepted limits.** A CSV an organiser already exported can't be
-  recalled, and backups roll off on Supabase's schedule. Suspensions and
-  blocks don't follow a person who deletes and signs up again. Supabase's
+  recalled, and backups roll off on Supabase's schedule. A member's own
+  profile deletion already removes a declined request's conversation, so
+  that one isn't seen by the closed-by-support check (the pair record still
+  stops a new request until the account goes). Supabase's
   own auth audit log keeps the email until its retention. Deletion needs
   the API's database role to have DELETE on `auth.users`
   (`docs/DEPLOYMENT.md`). Sign in with Apple's authorisation isn't revoked:
   the person removes Sheltüh in their Apple account settings. The recency
   check bounds a stale session to 10 minutes from its sign-in, but someone
   holding a stolen session can change the password and sign in again: that
-  is bounded by Supabase Auth's "Secure password change", not by this
-  check.
+  is bounded by Supabase Auth's "Secure password change" and "Secure email
+  change", and by the phone (SMS) provider staying off, not by this check
+  (`docs/DEPLOYMENT.md` makes all three conditions of the switch).
 
 ## API
 

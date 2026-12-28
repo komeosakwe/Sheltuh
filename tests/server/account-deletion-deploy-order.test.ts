@@ -6,19 +6,11 @@ import { TestApi } from "./helpers/api";
 import { member } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
-// The app deployed before 20270101000000_account_deletion.sql: deletion is refused as if switched off, the rest of
-// the account works, and it's picked up once the migration is applied, with no restart.
+// The app deployed before either of its two migrations (20270101000000_account_deletion.sql, then
+// 20270101000100_account_deletion_email.sql): deletion is refused as if switched off, the rest of the account works,
+// and it's picked up once the missing one is applied, with no restart.
 
-const MIGRATION = "20270101000000_account_deletion.sql";
-
-let api: TestApi;
-let applyMissing: () => Promise<void>;
-
-beforeAll(async () => {
-  const testDb = await createTestDb({ without: MIGRATION });
-  applyMissing = testDb.applyMissing;
-  api = new TestApi(testDb.db);
-}, 120_000);
+const MIGRATIONS = ["20270101000000_account_deletion.sql", "20270101000100_account_deletion_email.sql"];
 
 beforeEach(() => {
   vi.stubEnv("ACCOUNT_DELETION", "1");
@@ -28,7 +20,16 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("account deletion before its migration", () => {
+describe.each(MIGRATIONS)("account deletion before %s", (migration) => {
+  let api: TestApi;
+  let applyMissing: () => Promise<void>;
+
+  beforeAll(async () => {
+    const testDb = await createTestDb({ without: migration });
+    applyMissing = testDb.applyMissing;
+    api = new TestApi(testDb.db);
+  }, 120_000);
+
   it("switched on but not migrated: 503 `account_deletion_unavailable`, nothing changed; then it works once applied", async () => {
     const m = await member(api, { email: "early@example.com" });
     const del = () => api.call(deleteMe, { token: m.token, method: "DELETE", body: { confirm: DELETE_ACCOUNT_CONFIRM } });

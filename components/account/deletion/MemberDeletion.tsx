@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { Notice } from "@/components/ui/Section";
-import { HOST_REPLY_DAYS, PROFILE_VS_ACCOUNT, SALES_RECORDS_KEPT } from "@/lib/account-deletion";
+import { HOST_REPLY_DAYS, PROFILE_VS_ACCOUNT, SALES_RECORDS_KEPT, SUPPORT_CLOSES_ACCOUNT } from "@/lib/account-deletion";
 import { ApiError } from "@/lib/api/client";
 import { apiErrorCode } from "@/lib/api/error-code";
 import { getAccountDeletion } from "@/lib/api/me";
@@ -26,6 +26,9 @@ const SIGN_IN_AGAIN_TITLE_ID = "deletion-sign-in-again-title";
 const SWITCHED_TITLE_ID = "deletion-switched-title";
 const HOST_TITLE_ID = "deletion-host-title";
 const ADMIN_TITLE_ID = "deletion-admin-title";
+const SUPPORT_TITLE_ID = "deletion-support-title";
+/** SUPPORT_CLOSES_ACCOUNT around the address, so the address can be a link: the words stay exactly its own. */
+const [SUPPORT_CLOSES_BEFORE, SUPPORT_CLOSES_AFTER] = SUPPORT_CLOSES_ACCOUNT.split(SUPPORT_EMAIL);
 const UNAVAILABLE_TITLE_ID = "deletion-unavailable-title";
 /** The notice that explains why the page changed (a 409): focus goes there. */
 const PAGE_NOTICE_ID = "deletion-page-notice";
@@ -99,7 +102,8 @@ function PageNotice({ children }: { children: ReactNode }) {
  * /account/delete for `account`, the account the page was opened for (pinned by AccountDeletion: it's never
  * swapped for whoever signs in meanwhile; docs/architecture.md, "Account deletion"). Loads what deleting it would do
  * (GET /api/me/account-deletion), then, by its mode, delete mode (State D: the lists, upcoming tickets, then
- * DeleteAccountAction), host mode (State F: support closes a host's account, so it says how to ask; no button) or
+ * DeleteAccountAction), host mode (State F: support closes a host's account, so it says how to ask; no button),
+ * support mode (our support team closes it: SUPPORT_CLOSES_ACCOUNT and nothing about why; no button) or
  * admin mode (State H: no button). Loading is
  * State B, a failure State C (Try again), and a 401 State G (sign in again, then it loads again).
  *
@@ -192,7 +196,7 @@ export default function MemberDeletion({
       }
       if (why === "host-notice" && mode !== "admin") return focusById(PAGE_NOTICE_ID);
       if (why === "retry") return focusById(headRef);
-      focusById(mode === "host" ? HOST_TITLE_ID : mode === "admin" ? ADMIN_TITLE_ID : headRef);
+      focusById(mode === "host" ? HOST_TITLE_ID : mode === "admin" ? ADMIN_TITLE_ID : mode === "support" ? SUPPORT_TITLE_ID : headRef);
     };
     getAccountDeletion(async () => {
       sent.token = await getToken();
@@ -416,6 +420,18 @@ export default function MemberDeletion({
                 from <span className="break-words">{shownEmail}</span>. We&rsquo;ll reply within {HOST_REPLY_DAYS} days
                 about closing {hostName ?? "your host page"} and your account. {SALES_RECORDS_KEPT} If you have upcoming
                 events with tickets sold, or payouts on the way, we&rsquo;ll ask you about them first.
+              </p>
+            </DeletionSection>
+          )}
+
+          {state.mode === "support" && (
+            <DeletionSection id={SUPPORT_TITLE_ID} title="Contact support" focusable>
+              <p className="body-m">
+                {SUPPORT_CLOSES_BEFORE}
+                <a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>
+                  {SUPPORT_EMAIL}
+                </a>
+                {SUPPORT_CLOSES_AFTER}
               </p>
             </DeletionSection>
           )}

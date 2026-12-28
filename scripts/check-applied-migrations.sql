@@ -453,11 +453,19 @@ select version, file, coalesce(applied, false) as applied
       to_regclass('private.account_deletions') is not null
       and exists (select 1 from fn where proname = 'delete_account')
       and exists (select 1 from fn where proname = 'account_needs_support')
+      and exists (select 1 from fn where proname = 'account_closed_by_support')
       and exists (select 1 from fn where proname = 'withdraw_buyer_details')
       and exists (select 1 from fn where proname = 'purge_account_deletions')
       and to_regclass('public.orders_named_email_idx') is not null
       and to_regclass('private.ticket_transfers_withdrawable_email_idx') is not null
       and to_regclass('public.ticket_check_ins_actor_idx') is not null
-      and to_regclass('public.event_moderation_log_actor_idx') is not null)
+      and to_regclass('public.event_moderation_log_actor_idx') is not null
+      and to_regclass('private.order_transfers_last_admin_idx') is not null
+      and to_regclass('private.ticket_transfers_cancel_admin_idx') is not null),
+    ('20270101000100', 'account_deletion_email',
+      exists (select 1 from col where attrelid = to_regclass('private.email_outbox') and attname = 'account_deleted_email')
+      and exists (select 1 from pg_constraint where conrelid = to_regclass('private.email_outbox') and conname = 'email_outbox_kind_check'
+                   and pg_get_constraintdef(oid) like '%account_deleted%')
+      and to_regclass('private.email_outbox_account_deleted_idx') is not null)
   ) as m(version, file, applied)
  order by version;

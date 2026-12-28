@@ -45,7 +45,7 @@ function session() {
  */
 async function signedIn(
   page: Page,
-  { recent, mode = "delete", unavailable = false }: { recent: boolean; mode?: "delete" | "host" | "admin"; unavailable?: boolean },
+  { recent, mode = "delete", unavailable = false }: { recent: boolean; mode?: "delete" | "host" | "support" | "admin"; unavailable?: boolean },
 ) {
   let recentSignIn = recent;
   const deletes: unknown[] = [];
@@ -202,6 +202,21 @@ for (const vp of [
       await shot(page, `account-delete-host-${vp.name}`);
     });
 
+    test("an account our support team closes: one neutral line with the address, and nothing to press", async ({ page }) => {
+      const { deletes } = await signedIn(page, { recent: true, mode: "support" });
+      await page.goto("/account/delete");
+      const support = page.getByRole("region", { name: "Contact support" });
+      await expect(support).toContainText(
+        "We need to close this account for you. Email support@sheltuh.com.au from the address on your account.",
+        { timeout: 60_000 },
+      );
+      await expect(support.getByRole("link", { name: "support@sheltuh.com.au" })).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
+      await expect(page.getByRole("button", { name: /delet/i })).toHaveCount(0);
+      expect(deletes).toEqual([]);
+      await noSidewaysScroll(page);
+      await shot(page, `account-delete-support-${vp.name}`);
+    });
+
     test("an admin can't delete here either", async ({ page }) => {
       const { deletes } = await signedIn(page, { recent: true, mode: "admin" });
       await page.goto("/account/delete");
@@ -225,6 +240,32 @@ for (const vp of [
       expect(deletes).toEqual([]);
       await noSidewaysScroll(page);
       await shot(page, `account-delete-unavailable-${vp.name}`);
+    });
+  });
+}
+
+for (const vp of [
+  { name: "375", width: 375, height: 812 },
+  { name: "1280", width: 1280, height: 800 },
+]) {
+  test.describe(`the policy and help pages at ${vp.width}px`, () => {
+    test.use({ viewport: { width: vp.width, height: vp.height } });
+
+    test("the delete page's privacy link lands on Deleting your account, and help answers how", async ({ page }) => {
+      await page.goto("/privacy#account-deletion");
+      const section = page.locator("section#account-deletion");
+      await expect(section.getByRole("heading", { name: "Deleting your account" })).toBeInViewport({ timeout: 60_000 });
+      await expect(section).toContainText("You can delete your account yourself: sign in, go to Settings, then Delete your account.");
+      await expect(section).toContainText("a record that the account was deleted (its id and the time, nothing else) for 35 days.");
+      await expect(page.getByRole("link", { name: "Deleting your account" })).toHaveCount(2);
+      await noSidewaysScroll(page);
+      await shot(page, `privacy-account-deletion-${vp.name}`);
+
+      await page.goto("/help#delete-account");
+      const answer = page.locator("section#delete-account");
+      await expect(answer.getByRole("heading", { name: "How do I delete my account?" })).toBeVisible({ timeout: 60_000 });
+      await answer.getByRole("link", { name: "Delete your account" }).click();
+      await expect(page).toHaveURL(/\/account\/delete$/);
     });
   });
 }

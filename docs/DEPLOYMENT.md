@@ -1951,11 +1951,17 @@ deletion"). While `ACCOUNT_DELETION` is unset, `/account/delete` tells
 people to email support, as before, and the deletion routes answer 503.
 
 1. Run `20270101000000_account_deletion.sql` (as one query, off-peak: its
-   four plain `create index` statements hold a SHARE lock on orders, ticket
-   transfers, check-ins and the moderation log while they build; every lock
-   is waited for at most 5 seconds, and a timeout changes nothing: run it
-   again). Additive: a log table, four functions, four indexes. Reversible:
-   drop them (deletions already made stay made).
+   six plain `create index` statements hold a SHARE lock on orders, ticket
+   transfers, order transfers, check-ins and the moderation log while they
+   build; every lock is waited for at most 5 seconds, and a timeout changes
+   nothing: run it again). Additive: a log table, five functions, six
+   indexes. Reversible: drop them (deletions already made stay made).
+   Then, as a second query once the first has committed, run
+   `20270101000100_account_deletion_email.sql` (it locks the email outbox
+   for a moment; never in the same transaction as the first, which could
+   deadlock with a payment). Additive: one outbox column, the
+   `account_deleted` kind and an index. Until both are in, the routes
+   answer 503 as if the switch were off.
 2. Schedule the log's purge (docs/schedules.md, `purge-account-deletions`).
 3. Check, in the SQL editor, that the API's database role may delete from
    `auth.users` and that nothing Supabase added blocks it. The second query
@@ -1987,10 +1993,30 @@ people to email support, as before, and the deletion routes answer 503.
    (it's a credential: never an online decoder). `amr` must be a list of
    `{method, timestamp}` with the sign-in's method and time, and must keep
    that time after the token refreshes (wait past its expiry and look
-   again). Multi-factor stays off in the project, and "Secure password
-   change" on.
-5. Update the privacy policy so it says what a deletion removes and keeps
-   (`lib/account-deletion.ts` holds the lists the page shows).
-6. Set `ACCOUNT_DELETION=1` in Vercel (Production) and redeploy. Try it on a
+   again).
+5. Required before the switch goes on, because the 10-minute rule is only
+   as strong as these (Supabase → Authentication). Check each one, and
+   leave the switch off if any can't be set:
+   - **Secure password change: on** (Sign In / Providers → Email). A
+     password can't be changed from a session older than 24 hours without
+     the current one.
+   - **Secure email change: on** (same page). An email change must be
+     confirmed from the old address as well as the new one, so a borrowed
+     session can't move the account to another inbox and sign in there.
+   - **Phone (SMS) provider: off** (Sign In / Providers → Phone). With it
+     on, a phone number could be added to a session and used as a new
+     sign-in.
+   - **Multi-factor: off**, as now (a second factor's time is ignored by
+     the rule, and nothing else here handles one).
+6. The privacy policy and help page say what a deletion removes and keeps
+   once the switch is on (`/privacy#account-deletion`, `/help`): both read
+   the switch when they're built, so they change with the redeploy below.
+   Read them on the Preview deployment first.
+7. Set `ACCOUNT_DELETION=1` in Vercel (Production) and redeploy. Try it on a
    Preview deployment against the test project first: delete a throwaway
-   member, and check a host and an admin are refused.
+   member, and check a host and an admin are refused. Then check the user
+   is really gone in Supabase → Authentication → Users (search the
+   throwaway address: no row), that "Your Sheltüh account is deleted"
+   arrived at that address, and that
+   `select count(*) from private.email_outbox where account_deleted_email is not null;`
+   is 0 a few minutes later.

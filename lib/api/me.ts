@@ -64,7 +64,7 @@ export async function checkUsername(username: string, getToken: GetToken, signal
 
 /**
  * What deleting the signed-in account would do (GET /api/me/account-deletion;
- * docs/architecture.md, "Account deletion"): its `mode` (`delete`, `host` or
+ * docs/architecture.md, "Account deletion"): its `mode` (`delete`, `host`, `support` or
  * `admin`), whether this session signed in recently enough to delete, and
  * the upcoming events it holds tickets for. ApiError 401 (signed out); 503
  * `account_deletion_unavailable` (switched off: support deletes accounts); or
@@ -80,7 +80,7 @@ export async function getAccountDeletion(getToken: GetToken, signal?: AbortSigna
  * "DELETE"}). Resolves once it's deleted (or was already). The session is
  * then useless everywhere: sign this device out next. ApiError (`body.code`,
  * DeleteAccountErrorCode) 401; 403 `recent_sign_in_required` (sign in again
- * first); 409 `host_account` / `admin_account`; 429; 503 `try_again`
+ * first); 409 `host_account` / `admin_account` / `needs_support`; 429; 503 `try_again`
  * (nothing changed; try again shortly); 0 (no answer: it may or may not have
  * happened, so check the session before saying either).
  */
