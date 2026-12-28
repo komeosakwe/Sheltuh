@@ -1,58 +1,74 @@
-import BrandU from "@/components/brand/BrandU";
-import Strap from "@/components/ui/Strap";
-import FreeFeatures from "./FreeFeatures";
-import PlanBands from "./PlanBands";
+import OrganisersLink from "@/components/nav/OrganisersLink";
+import { buttonClass } from "@/components/ui/Button";
+import { describeBookingFeeShort } from "@/lib/fees";
+import { formatAud } from "@/lib/format";
+import { PRO_PRICE_CENTS } from "@/lib/plans";
+import PlanCard from "./PlanCard";
 import PlanComparison from "./PlanComparison";
-import PricingQuestions from "./PricingQuestions";
-import TicketFee from "./TicketFee";
-import { PRICING_LEDE } from "./pricing-content";
+import PlanPanel from "./PlanPanel";
+import {
+  ENTERPRISE_ACTION,
+  ENTERPRISE_FEATURES,
+  ENTERPRISE_MAILTO,
+  ENTERPRISE_NOTE,
+  ENTERPRISE_PRICE,
+  PLAN_NAMES,
+  PRO_ACTION,
+  PRO_FEATURES,
+  PRO_MAILTO,
+  PRO_NOTE,
+} from "./pricing-content";
 
 /**
- * /pricing, the host plans: the question in Display, the three plans as full-width bands (Free in Signal Orange, the
- * page's one orange section; Pro in ink; Enterprise outlined), the ticket fee, everything in Free, what Pro and Enterprise
- * would add, and four questions.
+ * /pricing, the owner's "One plan at a time" design (Dec 2026). Free is the page itself: "Host for free.", the ticket
+ * fee (always lib/fees.ts's, never typed here) and Start hosting. Beside it, the black card shows Pro or Enterprise,
+ * one at a time (PlanCard). Under them, every plan against the other ticketing sites (PlanComparison).
  */
 export default function PricingPage() {
   return (
-    <div className="page-container pt-10 pb-16 md:pt-16 md:pb-24">
-      <header className="lg:grid lg:grid-cols-12 lg:items-end lg:gap-8">
-        <div className="lg:col-span-8">
-          <Strap label="Pricing for hosts" rule={false} />
-          <h1 className="mt-6 display-xl">
-            <BrandU spoken="What does it cost you?">
-              What does it{" "}
-              <span className="relative inline-block whitespace-nowrap">
-                cost Ü?
-                <Scribble />
-              </span>
-            </BrandU>
-          </h1>
+    <div className="pricing-page">
+      <div className="pricing-column mx-auto max-w-270 px-6 pb-16 md:pb-24">
+        <div className="flex flex-wrap items-center gap-x-18 gap-y-10">
+          <div className="flex grow basis-75 flex-col items-start gap-5.5">
+            <h1 className="font-display pricing-title">Host for free.</h1>
+            <p className="pricing-lede text-muted">
+              {describeBookingFeeShort()} per paid ticket.
+              <br />
+              No fee on free tickets.
+            </p>
+            <OrganisersLink className={buttonClass("signal", "lg", "min-h-15 min-w-55 pricing-action text-lg squircle")}>
+              Start hosting
+            </OrganisersLink>
+          </div>
+          <PlanCard
+            panels={{
+              pro: (
+                <PlanPanel
+                  id="plan-pro"
+                  name={PLAN_NAMES.pro}
+                  figure={formatAud(PRO_PRICE_CENTS)}
+                  note={PRO_NOTE}
+                  features={PRO_FEATURES}
+                  action={PRO_ACTION}
+                  href={PRO_MAILTO}
+                />
+              ),
+              enterprise: (
+                <PlanPanel
+                  id="plan-enterprise"
+                  name={PLAN_NAMES.enterprise}
+                  figure={ENTERPRISE_PRICE}
+                  note={ENTERPRISE_NOTE}
+                  features={ENTERPRISE_FEATURES}
+                  action={ENTERPRISE_ACTION}
+                  href={ENTERPRISE_MAILTO}
+                />
+              ),
+            }}
+          />
         </div>
-        <p className="mt-10 max-w-xl body-l font-medium lg:col-span-4 lg:mt-0">{PRICING_LEDE}</p>
-      </header>
-      <PlanBands className="mt-12 md:mt-16" />
-      <TicketFee className="mt-16 lg:mt-24" />
-      <FreeFeatures className="mt-16 lg:mt-24" />
-      <PlanComparison className="mt-16 lg:mt-24" />
-      <PricingQuestions className="mt-16 lg:mt-24" />
+        <PlanComparison />
+      </div>
     </div>
-  );
-}
-
-/** A loose hand-drawn underline in Signal Orange (docs/design/brand-guidelines.md, "Graphic language"). Decorative. */
-function Scribble() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 320 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={6}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="absolute top-full left-0 -mt-1 h-auto w-full text-signal md:-mt-2"
-    >
-      <path d="M4 13C70 5 178 3 314 7c-88 1-176 4-238 13 58-4 118-5 172-3" />
-    </svg>
   );
 }
