@@ -130,7 +130,7 @@ export function MenuAccount({ account }: { account: NavAccount }) {
 
   if (!auth.configured || auth.status === "signed-out") {
     return (
-      <div className="mt-auto flex flex-col gap-4 pt-8">
+      <div className="flex flex-col gap-4 pt-8">
         <Link
           href="/login"
           aria-current={current("/login")}
@@ -145,7 +145,7 @@ export function MenuAccount({ account }: { account: NavAccount }) {
 
   if (auth.status === "loading") {
     return (
-      <div className="mt-auto flex flex-col gap-4 pt-8">
+      <div className="flex flex-col gap-4 pt-8">
         <div className="flex min-h-16 items-center gap-4">
           <span aria-hidden="true" data-avatar-placeholder="" className="size-12 shrink-0 rounded-full bg-avatar-placeholder" />
           <span className="label-nav text-muted">…</span>
@@ -169,7 +169,7 @@ export function MenuAccount({ account }: { account: NavAccount }) {
 
   const shownName = profile === undefined ? auth.email ?? "…" : name;
   return (
-    <div className="mt-auto flex flex-col pt-8">
+    <div className="flex flex-col pt-8">
       <Link
         href={profileHref}
         aria-label={`${shownName}, view profile`}

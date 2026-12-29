@@ -87,7 +87,9 @@ describe("Nav — phone menu", () => {
     expect(signIn).toHaveClass("btn", "btn-signal", "btn-lg", "w-full");
     expect(signIn).not.toHaveClass("btn-solid");
     expect(within(menu).getByRole("link", { name: "For organisers", hidden: true })).toHaveClass("btn", "btn-outline", "btn-lg", "w-full");
-    expect(signIn.parentElement).toHaveClass("mt-auto", "gap-4");
+    // Right under For organisers, 32px down, not pushed to the drawer's foot.
+    expect(signIn.parentElement).toHaveClass("pt-8", "gap-4");
+    expect(signIn.parentElement).not.toHaveClass("mt-auto");
     expect(signIn.parentElement?.className).not.toMatch(/border-t/);
   });
 
