@@ -302,7 +302,7 @@ function ReportBody({
       {/* An event ticketed on another site has no door or waitlist here; with neither to show, no empty row either. */}
       {data.event.ticketingMode !== "external" &&
         (attendanceShown(data.attendance, data.event, now) || waitlistShown(data.waitlistCount)) && (
-          <div data-door-waitlist="" className="@container">
+          <div data-attendance-waitlist="" className="@container">
             <div className="flex flex-col gap-12 sm:gap-16 col-lg:grid col-lg:grid-cols-12 col-lg:gap-14">
               <div className="empty:hidden col-lg:col-span-7">
                 <Attendance attendance={data.attendance} event={data.event} doorLink={!admin} />
