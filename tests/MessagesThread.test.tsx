@@ -333,16 +333,21 @@ describe("Thread — sending", () => {
     expect(box.style.height).not.toBe("");
   });
 
-  it("409 (still waiting for a reply): the composer gives way to the waiting line, which takes focus", async () => {
+  it("409 (still waiting for a reply): says the message wasn't sent (focused), keeps it read-only, then the waiting line", async () => {
     api.sendMessage.mockRejectedValue(new ApiError(409, "Wait for a reply before sending another message."));
     renderThread();
     await ready();
     await type("One more thing");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    const note = await screen.findByText("You can send more once Sam K. replies.");
-    await waitFor(() => expect(note).toHaveFocus());
-    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(await screen.findByText("You can send more once Sam K. replies.")).toBeInTheDocument();
+    const notSent = screen.getByText("Your message wasn’t sent.");
+    await waitFor(() => expect(notSent.closest("[tabindex='-1']")).toHaveFocus());
+    // The draft stays, to copy: read-only, with no Send that can't be used.
+    const draft = screen.getByRole("textbox", { name: "Your unsent message" });
+    expect(draft).toHaveValue("One more thing");
+    expect(draft).toHaveAttribute("readonly");
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /^Message/ })).toBeNull();
   });
 
   it("404 while sending: the conversation has gone, and focus moves to the explanation", async () => {
