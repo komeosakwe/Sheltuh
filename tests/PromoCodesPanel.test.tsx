@@ -240,6 +240,33 @@ describe("PromoCodesPanel: a new code", () => {
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["MATES5", "EARLY20"]);
   });
 
+  it("still focuses the form when New code is pressed before the list's effects have run", async () => {
+    let answer: (list: { items: PromoCode[] }) => void = () => {};
+    api.listPromoCodes.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { container } = render(<PromoCodesPanel event={EVENT} open getToken={getToken} />);
+    // Resume as soon as New code is in the DOM: a microtask after React's commit,
+    // before its passive effects (a later scheduler task) have run. Busy machines
+    // (CI) hit this between the list showing and the click.
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const shown = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!screen.queryByRole("button", { name: "New code" })) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(container, { childList: true, subtree: true });
+      });
+      answer({ items: [code()] });
+      await shown;
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    fireEvent.click(button("New code"));
+    await waitFor(() => expect(screen.getByLabelText("Code")).toHaveFocus());
+  });
+
   it("shows every mistake at its field, focuses the first and sends nothing", async () => {
     await open();
     type("Code", "a!");
