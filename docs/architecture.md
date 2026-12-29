@@ -8501,7 +8501,15 @@ What a crawler gets without running the page's JavaScript.
   `components/dashboard/JoinedWelcome.tsx` (on the Overview); tests
   `tests/server/organiser-links.test.ts`, `tests/OrganiserLinksAdmin.test.tsx`,
   `tests/OrganiserJoinFlow.test.tsx`, `e2e/organiser-links.spec.ts`.
-- `lib/auth/AuthContext.tsx`: Supabase Auth in the browser.
+- `lib/auth/AuthContext.tsx`: Supabase Auth in the browser. Supabase's SDK
+  isn't in every page's JavaScript (only `lib/supabase/browser.ts`,
+  `lib/auth/end-every-session.ts` and `lib/auth/oauth-exchange-error.ts`
+  import it in the browser, and nothing every page loads imports them):
+  `lib/supabase/lazy-browser.ts` loads the client at once when this
+  browser's session key is in localStorage, and otherwise on the first
+  account action, on the sign-in forms (`usePreloadAuth`), or when another
+  tab stores a session (the `storage` event). A signed-out visitor browsing
+  never downloads it. Tests `tests/AuthLazyClient.test.tsx`.
 - Human check (see that section): `lib/auth/turnstile.ts` (the site key,
   the script loader, the captcha-failure copy), `lib/auth/useHumanCheck.ts`,
   `components/auth/HumanCheckField.tsx`; tests `tests/HumanCheck.test.tsx`,

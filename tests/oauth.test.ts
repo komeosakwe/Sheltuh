@@ -10,13 +10,13 @@ import {
   signInMethodsLabel,
   oauthCallbackUrl,
   oauthErrorKind,
-  oauthExchangeErrorKind,
   oauthQueryParams,
   oauthReturnPath,
   parseAuthProviders,
   parseOAuthCallback,
   type OAuthErrorKind,
 } from "@/lib/auth/oauth";
+import { oauthExchangeErrorKind } from "@/lib/auth/oauth-exchange-error";
 
 const ORIGIN = "https://app.sheltuh.com.au";
 
