@@ -68,6 +68,18 @@ This guide covers getting the Sheltüh app (`mobile/`) into the App Store and Go
 5. **Sign in with Apple capability.** Every iOS build has the Sign in with Apple entitlement (the `expo-apple-authentication` plugin in `app.config.ts` adds it). EAS should turn the capability on for the App ID when it syncs capabilities *(unverified)*. After the first build, check developer.apple.com → Identifiers: `au.com.sheltuh.app` (and `au.com.sheltuh.app.dev`) have Sign in with Apple on.
 6. **Guideline 4.8.** An iOS app that offers Google sign-in must also offer Sign in with Apple. A production build that lists `google` without `apple` in `EXPO_PUBLIC_AUTH_PROVIDERS` refuses to build. Android shows Google only: Apple's sign-in has no Android version in the app.
 
+### Apple Pay: merchant ID and Stripe's certificate *(Stripe's steps unverified)*
+
+Apple Pay in the iOS app needs an Apple merchant ID and a payment processing certificate that Stripe makes. Without them the app still offers card payment; Apple Pay just doesn't show. Stripe's pages couldn't be read when this was written: follow Stripe's current Apple Pay guide for iOS if a screen differs.
+
+1. **Make the merchant ID.** developer.apple.com → Certificates, Identifiers & Profiles → Identifiers → **+** → **Merchant IDs**. Description: `Sheltüh`. Identifier: `merchant.au.com.sheltuh` (the build accepts `merchant.` followed by lower-case letters, digits, dots or hyphens).
+2. **Ask Stripe for a certificate request.** In the Stripe Dashboard of the **platform** account (the one the checkout charges on; organisers' connected accounts need nothing), in live mode: Settings → Payment methods → Apple Pay → iOS certificates → add a new application. Download the certificate signing request (`.certSigningRequest`) Stripe gives you. Use Stripe's file, not one made on your own computer: the private key has to stay at Stripe.
+3. **Make the certificate at Apple.** Back in Identifiers, open the merchant ID → **Apple Pay Payment Processing Certificate** → **Create Certificate**. Upload Stripe's request, download the `.cer` Apple makes, and upload that `.cer` to the same place in Stripe.
+4. **Add the merchant ID to the app.** Identifiers → `au.com.sheltuh.app` → tick **Apple Pay Payment Processing** → **Edit** → choose the merchant ID → Save. EAS may do this itself when it syncs capabilities *(unverified)*: check it after the first build either way.
+5. **(engineer)** Add `EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID=merchant.au.com.sheltuh` to the **production** EAS environment, then build again. Only a build made after this has the Apple Pay entitlement.
+6. **Check it on a real iPhone** (part 9): a paid ticket with Apple Pay, then refund it.
+7. **Diary note.** Apple's payment processing certificates expire *(about 25 months: unverified)*. Make a new one the same way before then, or Apple Pay stops working in the app. No key, certificate or request file goes in git.
+
 ---
 
 ## 2. Decisions to make
@@ -213,7 +225,7 @@ The privacy policy, Apple's label and Google's form must all say the same thing.
 ## 5. Screenshots
 
 1. **iPhone only.** The app is phone-only (`supportsTablet: false`), so no iPad screenshots are needed. Apple may still try it on an iPad, where it runs as an iPhone app, so check that too.
-2. **Apple, required:** at least one screenshot for **iPhone with Dynamic Island**, at **1206 × 2622** or **1179 × 2556**, portrait. Recommended: also a large set at **1320 × 2868** (Pro Max). 1 to 10 per size, PNG or JPEG, no transparency.
+2. **Apple, required:** at least one screenshot for **iPhone with Dynamic Island**, at **1206 × 2622** or **1179 × 2556**, portrait. Recommended: also the **6.9" set at 1320 × 2868** portrait (Apple's "iPhone with Dynamic Island, large display": 16 Pro Max, 17 Pro Max; 1290 × 2796 and 1260 × 2736 are accepted there too). With a 6.9" set, no 6.5" set (1284 × 2778) is needed. 1 to 10 per size, PNG or JPEG, no transparency. *(Sizes checked 29 December 2026.)*
 3. **Google Play** *(unverified)*: at least 2 phone screenshots, a **512 × 512 icon** and a **1024 × 500 feature graphic**.
 4. **What to show, in this order:** the map; the feed; an event page; choosing tickets; a ticket with its QR code; the door's green **LET IN**.
 5. **Take them on a real phone**, from the build you submit. Use test events, test accounts and photos you have the right to use: no real names, emails or ticket codes.
@@ -364,7 +376,7 @@ If the build offers Continue with Apple and Google, add:
 - **Encryption export answer.** The app declares no non-exempt encryption (`usesNonExemptEncryption: false`). Its on-device encryption uses the phone's own crypto (Apple CryptoKit on iOS, Android's built-in `javax.crypto`), with no bundled crypto library. Have counsel confirm.
 - **Privacy manifest.** After the first `eas build`, check App Store Connect for privacy-manifest warning emails, and add any category Apple names.
 - **Android barcode reader.** Confirmed: ML Kit with the built-in model (`com.google.mlkit:barcode-scanning`). Its diagnostics are declared in part 4. Optional: expo-camera also includes Google's code-scanner and document-scanner modules, which the app doesn't use. An engineer can turn them off with gradle properties (for example `expo.camera.document-scanner-enabled=false`).
-- **Android permissions.** After the first build, check the final permission list in Play Console's App bundle explorer. Expect CAMERA, INTERNET, ACCESS_NETWORK_STATE, VIBRATE, ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION (the map, only while the app is open) and maybe biometric ones from secure storage. **No photo or storage permission** (READ_MEDIA_IMAGES, READ_EXTERNAL_STORAGE): Edit profile uses the system photo picker, which needs none.
+- **Android permissions.** After the first build, check the final permission list in Play Console's App bundle explorer. Expect CAMERA, INTERNET, ACCESS_NETWORK_STATE, VIBRATE, ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION (the map, only while the app is open) and maybe biometric ones from secure storage. **No advertising ID** (`com.google.android.gms.permission.AD_ID` is blocked in `app.config.ts`), so Play Console's Advertising ID question is answered *No* *(form wording unverified)*. **No photo or storage permission** (READ_MEDIA_IMAGES, READ_EXTERNAL_STORAGE): Edit profile uses the system photo picker, which needs none.
 - **Target API.** Google requires API 36 from 31 August 2026. Confirmed: the build targets 36.
 - **The server first.** The app uses parts of the website's API that aren't live yet. Deploy the website from the same code, with its migrations, before submitting the app.
 - **Account deletion is on.** Set `ACCOUNT_DELETION=1` in Vercel and redeploy, once the checks in `DEPLOYMENT.md` pass and before the store build: it's off until then, and Apple requires it. `https://sheltuh.com.au/account/delete` loads, and Me → Account → Delete account works in the build you submit.
@@ -396,6 +408,7 @@ If the build offers Continue with Apple and Google, add:
 - Required reason APIs: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
 - Encryption export: https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations
 - Screenshot specifications: https://developer.apple.com/help/app-store-connect/reference/screenshot-specifications
+- Screenshot specifications, re-read 29 December 2026 for the 6.9" size: https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/
 - Age ratings: https://developer.apple.com/help/app-store-connect/reference/age-ratings-values-and-definitions
 - D-U-N-S: https://developer.apple.com/help/account/membership/D-U-N-S/
 - Unlisted distribution: https://developer.apple.com/support/unlisted-app-distribution/
