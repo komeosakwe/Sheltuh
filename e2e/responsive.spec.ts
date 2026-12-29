@@ -506,10 +506,15 @@ test.describe("footer at 1280px", () => {
       expect(Math.round(boxes[i].y)).toBe(Math.round(boxes[0].y));
       expect(Math.round(boxes[i].x - (boxes[i - 1].x + boxes[i - 1].width))).toBe(64);
     }
-    // Contact Sheltüh's three 44px icons (brand-supplement.md §1.4), 8 apart, end at the content's right edge (64 in
-    // from 1280px).
+    // Contact Sheltüh's two 44px icons (brand-supplement.md §1.4; no envelope, as Fan support's "Contact support" is
+    // the same email: minimalism audit, fan #48), 8 apart; the column ends at the content's right edge (64 in from
+    // 1280px).
     const last = boxes[boxes.length - 1];
-    expect(Math.round(last.width)).toBe(148);
+    const icons = await footer.getByRole("navigation", { name: "Contact Sheltüh" }).getByRole("link").all();
+    expect(icons).toHaveLength(2);
+    const [first, second] = await Promise.all(icons.map((icon) => icon.boundingBox()));
+    expect([Math.round(first?.width ?? NaN), Math.round(second?.width ?? NaN)]).toEqual([44, 44]);
+    expect(Math.round((second?.x ?? NaN) - ((first?.x ?? NaN) + (first?.width ?? NaN)))).toBe(8);
     expect(Math.round(last.x + last.width)).toBe(1280 - 64);
     const help = footer.getByRole("link", { name: "Help & FAQs" });
     expect(await help.evaluate((el) => getComputedStyle(el).fontSize)).toBe("14px");
