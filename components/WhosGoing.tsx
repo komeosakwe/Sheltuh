@@ -118,18 +118,22 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
   /** The attendee whose "Message" form is open (one at a time). */
   const [composeFor, setComposeFor] = useState<string | null>(null);
 
-  const pendingFocus = useRef<PendingFocus | null>(null);
+  /**
+   * Where focus goes once a change is on screen. It's state, set with the change, so only the render that
+   * shows it acts on it: a flag in a ref could be used up by an earlier render's effect still waiting to run
+   * (Show more pressed again straight after the last page appeared, on a slow device), and focus would stay put.
+   */
+  const [focusTo, setFocusTo] = useState<PendingFocus | null>(null);
   const youRef = useRef<HTMLLIElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const actionRowRef = useRef<HTMLDivElement>(null);
 
   // Focus only ever moves in response to something the person did (never on
-  // load): set pendingFocus alongside the state change, and it's applied once
+  // load): set focusTo alongside the state change, and it's applied once
   // that render has committed.
   useEffect(() => {
-    const target = pendingFocus.current;
+    const target = focusTo;
     if (!target) return;
-    pendingFocus.current = null;
     if (target.kind === "you") {
       youRef.current?.focus();
     } else if (target.kind === "row") {
@@ -140,7 +144,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
       const row = actionRowRef.current;
       (row?.querySelector<HTMLElement>("button:not(:disabled)") ?? row)?.focus();
     }
-  });
+  }, [focusTo]);
 
   if (state.status === "ready" && state.data.closed) return null;
 
@@ -155,7 +159,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
     // Their own row confirms it (and takes focus), so the list opens.
     setListOpen(true);
     setAnnouncement(displayName ? `You're now shown as going as ${endSentence(displayName)}` : "You're now shown as going.");
-    pendingFocus.current = { kind: "you" };
+    setFocusTo({ kind: "you" });
   }
 
   async function join() {
@@ -179,7 +183,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
       setMutationError(mutationErrorMessage(err));
       // The button may have been replaced (a 409 swaps in "Add yourself"):
       // keep focus on the action row rather than losing it to the page.
-      pendingFocus.current = { kind: "action" };
+      setFocusTo({ kind: "action" });
     } finally {
       setBusy(null);
     }
@@ -194,10 +198,10 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
       update((d) => withStatus(d, next));
       setYouIsNew(false);
       setAnnouncement("You're no longer shown as going.");
-      pendingFocus.current = { kind: "action" };
+      setFocusTo({ kind: "action" });
     } catch (err) {
       setMutationError(mutationErrorMessage(err));
-      pendingFocus.current = { kind: "action" };
+      setFocusTo({ kind: "action" });
     } finally {
       setBusy(null);
     }
@@ -231,7 +235,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
       if (next.going) joined(profile.displayName);
     } catch (err) {
       setMutationError(mutationErrorMessage(err));
-      pendingFocus.current = { kind: "action" };
+      setFocusTo({ kind: "action" });
     } finally {
       setBusy(null);
     }
@@ -245,7 +249,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
 
   function cancelForm() {
     setFormOpen(false);
-    pendingFocus.current = { kind: "add" };
+    setFocusTo({ kind: "add" });
   }
 
   async function showMore() {
@@ -284,7 +288,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
     setNewFrom(from);
     const addedText = added > 0 ? `${added} more ${added === 1 ? "name" : "names"} shown.` : "";
     setAnnouncement(atEnd ? `${addedText} That's everyone.`.trim() : addedText);
-    if (added > 0) pendingFocus.current = { kind: "row", index: from };
+    if (added > 0) setFocusTo({ kind: "row", index: from });
   }
 
   function toggleList() {

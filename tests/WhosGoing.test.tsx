@@ -840,6 +840,43 @@ describe("Who's Going — signed in", () => {
     expect(api.listGoingAttendees).toHaveBeenCalledTimes(2);
   });
 
+  it("focuses the first new name when Show more is pressed again before the last page's effects have run", async () => {
+    member({ count: 40, attendees: people(6), nextCursor: "c2" });
+    const { container } = renderEvent(LIVE_EVENT);
+    const region = await panel();
+    openList(region);
+    let answer: (page: Paginated<GoingAttendee>) => void = () => {};
+    api.listGoingAttendees.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    fireEvent.click(within(region).getByRole("button", { name: "Show more" }));
+    // Resume as soon as the fetched names are in the DOM: a microtask after React's
+    // commit, before its passive effects (a later scheduler task) have run. A second
+    // press landing in that gap (a busy machine, a slow phone) is the next click.
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const shown = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (names(region).length < 18) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(container, { childList: true, subtree: true });
+      });
+      answer({ items: people(20, "More") });
+      await shown;
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    // 8 loaded but unshown remain, and no further cursor: revealed without a fetch.
+    fireEvent.click(within(region).getByRole("button", { name: "Show more" }));
+    expect(names(region)).toHaveLength(26);
+    const list = within(region).getByRole("list", { name: "People going" });
+    const firstNew = within(list).getAllByRole("listitem")[18];
+    expect(firstNew).toHaveTextContent("More M.");
+    await waitFor(() => expect(firstNew).toHaveFocus());
+    expect(api.listGoingAttendees).toHaveBeenCalledTimes(2);
+  });
+
   it("says to try later when Show more is rate-limited (429)", async () => {
     member({ count: 30, attendees: people(6), nextCursor: "c2" });
     renderEvent(LIVE_EVENT);
