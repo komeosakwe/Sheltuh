@@ -1,13 +1,45 @@
-# Gitleaks configuration (.github/workflows/gitleaks.yml): the default rules, plus the
-# placeholder values the repository documents on purpose. A false positive in history can
-# also be silenced by its fingerprint in .gitleaksignore (gitleaks prints it with --verbose).
+# Gitleaks configuration (.github/workflows/gitleaks.yml): the default rules, with three
+# narrow allowlists. Anything else that looks like a secret fails the scan. A new false
+# positive can be silenced by its fingerprint in .gitleaksignore (the scan prints it).
 title = "Sheltuh"
 
 [extend]
 useDefault = true
 
-[allowlist]
-description = "Documented placeholders, never real values"
+# The .env.example files' documented placeholders, exactly as written there (a value
+# that is only a prefix and "...", or the password placeholder). Matched by value, not
+# by file, so a real key pasted into either file is still caught.
+[[allowlists]]
+description = "Placeholders in the .env.example files"
+regexTarget = "secret"
+regexes = [
+  '''^(?:sb_publishable_|sb_secret_|sk_test_|pk_test_|whsec_)\.\.\.$''',
+  '''^YOUR-DB-PASSWORD$''',
+]
+
+# Test fixtures: made-up tokens, ids and JWTs that tests feed through scrubbing and
+# validation code. Only the generic and JWT rules are relaxed there; every
+# provider-specific rule still applies to test files.
+[[allowlists]]
+description = "Made-up values in test fixtures"
+targetRules = ["generic-api-key", "jwt"]
 paths = [
-  '''(?:^|/)\.env\.example$''',
+  '''^tests/''',
+  '''^e2e/''',
+  '''^journey/''',
+  '''^mobile/__tests__/''',
+  '''^playwright\.config\.ts$''',
+]
+
+# The made-up Stripe keys that tests use to check keys are never shipped or logged.
+[[allowlists]]
+description = "Made-up Stripe keys in tests"
+condition = "AND"
+targetRules = ["stripe-access-token"]
+paths = [
+  '''^tests/''',
+]
+regexTarget = "secret"
+regexes = [
+  '''^(?:sk_live_51Habcdefghijkl|sk_live_abcdefghijk|[rs]k_(?:live|test)_51SecretValue)$''',
 ]

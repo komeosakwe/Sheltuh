@@ -1,8 +1,14 @@
 import type { TicketTypeInput } from "@/lib/api/types";
 import { normalisePromoCode, PROMO_CODE_INVALID, promoPriceCents, type PromoDiscount } from "@/lib/promo-codes";
 import { admitsOf } from "@/lib/ticket-groups";
-import { clientIp, clientKey } from "./client-key";
-import { giveBackOneHit, type KeyedLimit, rateLimitSecret, takeClientLimit } from "./client-limits";
+import {
+  giveBackOneHit,
+  type KeyedLimit,
+  rateLimitSecretOf,
+  requiredClientKey,
+  takeKeyedLimit,
+  takeRequiredClientLimit,
+} from "./client-limits";
 import { PG_UNDEFINED_COLUMN, PG_UNDEFINED_FUNCTION, PG_UNDEFINED_TABLE, pgErrorCode, type Db } from "./db";
 import type { Deps } from "./deps";
 import { HttpError, type RateWindow, tooManyRequests, windowSeconds } from "./http";
@@ -21,8 +27,10 @@ import { fail } from "./validation";
  * checkouts together: what bounds guessing. Every try takes a hit before the
  * code is looked at, so tries at once can't get past it, and a code that can
  * be used gives its own hit back, so buyers sharing one address don't use the
- * limit up. Fails open, logged, without a client IP or the secret, as the
- * checkout's other limits.
+ * limit up. Without a client IP or the secret it can't be applied, so a try
+ * is refused (503 `client_limits_unavailable`, ./client-limits.ts
+ * requiredClientKey), as paid checkout is. A booking without a code never
+ * takes it.
  */
 export const PROMO_CODE_LIMIT = { bucket: "promo_codes", hits: 60, window: "10 minutes" } as const satisfies KeyedLimit;
 
@@ -43,11 +51,15 @@ function tooManyTries(window: RateWindow): HttpError {
   return tooManyRequests(TOO_MANY_TRIES, windowSeconds(window), undefined, { code: "client_rate_limited" });
 }
 
-/** One lookup: 429 `client_rate_limited` over PROMO_LOOKUP_LIMIT. */
+/**
+ * One lookup: 429 `client_rate_limited` over PROMO_LOOKUP_LIMIT; 503
+ * `client_limits_unavailable` when it can't be applied (requiredClientKey).
+ */
 export async function takePromoLookup(req: Request, deps: Deps): Promise<void> {
-  const secret = rateLimitSecret(deps, "the promo code lookup limit was skipped");
-  // Silent without a client IP: the try taken next says so.
-  if (!(await takeClientLimit(req, deps, secret, PROMO_LOOKUP_LIMIT, null))) throw tooManyTries(PROMO_LOOKUP_LIMIT.window);
+  const secret = rateLimitSecretOf(deps);
+  if (!(await takeRequiredClientLimit(req, deps, secret, PROMO_LOOKUP_LIMIT, "A promo code lookup"))) {
+    throw tooManyTries(PROMO_LOOKUP_LIMIT.window);
+  }
 }
 
 /**
@@ -84,17 +96,17 @@ export function countWrongCode(deps: Deps, event: Pick<EventRecord, "eventId" | 
 }
 
 /**
- * One try of a code: 429 `client_rate_limited` over PROMO_CODE_LIMIT. Returns
- * what to call once the code turns out to be usable, to give this try back.
+ * One try of a code: 429 `client_rate_limited` over PROMO_CODE_LIMIT; 503
+ * `client_limits_unavailable` when it can't be applied (requiredClientKey).
+ * Returns what to call once the code turns out to be usable, to give this try
+ * back.
  */
 export async function takePromoCodeTry(req: Request, deps: Deps): Promise<() => Promise<void>> {
-  const secret = rateLimitSecret(deps, "the promo code limit was skipped");
-  if (await takeClientLimit(req, deps, secret, PROMO_CODE_LIMIT, "A promo code")) {
-    const ip = clientIp(req);
+  const key = requiredClientKey(req, rateLimitSecretOf(deps), "A promo code try");
+  if (await takeKeyedLimit(deps.db, key, PROMO_CODE_LIMIT)) {
     return async () => {
-      if (!secret || !ip) return;
       try {
-        await giveBackOneHit(deps.db, clientKey(ip, secret), PROMO_CODE_LIMIT);
+        await giveBackOneHit(deps.db, key, PROMO_CODE_LIMIT);
       } catch (err) {
         // The buyer's code is good: not worth failing them for. The hit goes with its window.
         console.error(`A promo code try couldn't be given back (${pgErrorCode(err) ?? "unknown"}).`);

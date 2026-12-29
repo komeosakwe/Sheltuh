@@ -63,13 +63,16 @@ requests.
 Two workflows run beside `ci.yml`, neither required for a merge:
 
 - `.github/workflows/gitleaks.yml` runs the open-source Gitleaks CLI
-  (pinned by `GITLEAKS_VERSION`, checked against the release's checksums)
+  (pinned by `GITLEAKS_VERSION`, its tarball checked against the SHA-256 in
+  `GITLEAKS_SHA256`; bump both together)
   over the commits each push adds (a new branch: what it adds over the
   default branch), over a pull request from a fork, and over the whole
-  history every Monday. Findings are redacted in the log. Its rules are
-  Gitleaks' defaults plus `.gitleaks.toml`, which only allowlists
-  `.env.example`. A false positive is silenced by adding the fingerprint
-  Gitleaks prints to a `.gitleaksignore` file.
+  history every Monday. Runs are never cancelled by a later push. Findings
+  are redacted in the log. Its rules are Gitleaks' defaults plus
+  `.gitleaks.toml`, which allowlists only the exact placeholder values in
+  the `.env.example` files, the generic-key and JWT rules in test files, and
+  a few named fake Stripe keys in tests. A false positive is silenced by
+  adding the fingerprint Gitleaks prints to a `.gitleaksignore` file.
 - `.github/workflows/codeql.yml` runs CodeQL's default JavaScript and
   TypeScript queries on pushes to `main`, pull requests into it and every
   Tuesday; results appear under the repository's Security tab. Use either

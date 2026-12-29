@@ -54,7 +54,9 @@ const MAX_BODY_BYTES = 8_192;
  * checks and prices it again. 400 without a code; 404 / 409 as the checkout
  * for an event that isn't on sale; 409 `promo_code_invalid`, one answer for
  * every code that can't be used; 429 after too many of those (PROMO_CODE_LIMIT),
- * or of any lookups (PROMO_LOOKUP_LIMIT, far looser).
+ * or of any lookups (PROMO_LOOKUP_LIMIT, far looser); 503
+ * `client_limits_unavailable` when those can't be applied (no client IP or no
+ * secret).
  */
 export const lookUpPromoCode: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   const event = await findEventById(deps.db, eventId, { log: false });

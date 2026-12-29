@@ -24,7 +24,7 @@ beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
   vi.spyOn(console, "info").mockImplementation(() => {});
-  // Checkout without a client IP header warns; not what these tests are about.
+  // Any warning logged along the way stays out of the output; none is what these tests are about.
   vi.spyOn(console, "warn").mockImplementation(() => {});
   // Sending tickets is behind its switch (lib/ticket-transfers flag).
   vi.stubEnv("NEXT_PUBLIC_TICKET_TRANSFERS", "1");

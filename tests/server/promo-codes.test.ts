@@ -18,9 +18,11 @@ import {
 } from "@/lib/server/handlers/promo-codes";
 import { CHECKOUT_LIMITS } from "@/lib/server/checkout-attempts";
 import { runOrderTransfers } from "@/lib/server/order-transfers";
+import { CLIENT_LIMITS_UNAVAILABLE } from "@/lib/server/client-limits";
 import { PROMO_CODE_LIMIT, PROMO_LOOKUP_LIMIT, WRONG_CODE_ALERT } from "@/lib/server/promo-codes";
+import { runHandler } from "@/lib/server/route";
 import type { EventRecord } from "@/lib/server/types";
-import { embeddedSession, OPS_ALERT_EMAIL, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
+import { embeddedSession, NO_CLIENT_IP, OPS_ALERT_EMAIL, SITE_URL, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
@@ -447,6 +449,61 @@ describe("a code's numbers and status", () => {
 // ---------------------------------------------------------------------------
 // The lookup
 // ---------------------------------------------------------------------------
+
+describe("when the per-client limits can't be applied (no client IP, or no secret)", () => {
+  const unavailable = { code: "client_limits_unavailable", error: CLIENT_LIMITS_UNAVAILABLE };
+  const noSecret = () => ({
+    ...api.deps,
+    stripeWebhookSecret: () => {
+      throw new Error("Missing required environment variable: STRIPE_WEBHOOK_SECRET");
+    },
+  });
+  const post = (body: Body) =>
+    new Request(`${SITE_URL}/api/test`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.7" },
+      body: JSON.stringify(body),
+    });
+
+  it("a lookup is refused (503) before the code is looked at, logged without the code", async () => {
+    await made({ code: "SPRING", percentOff: 20 });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const noIp = await api.call(lookUpPromoCode, { params: { eventId: event.eventId }, body: { code: "SPRING" }, headers: NO_CLIENT_IP });
+    expect([noIp.status, noIp.body]).toEqual([503, unavailable]);
+    expect(warn).toHaveBeenCalledWith("A promo code lookup without a client IP header: refused, as its per-client limit can't be applied.");
+    const res = await runHandler(lookUpPromoCode, post({ code: "SPRING" }), { eventId: event.eventId }, noSecret());
+    expect([res.status, await res.json()]).toEqual([503, unavailable]);
+    expect(error).toHaveBeenCalledWith("RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET): a promo code lookup was refused.");
+    expect(JSON.stringify([warn.mock.calls, error.mock.calls])).not.toMatch(/spring/i);
+    expect(await api.db.query(`select 1 from private.client_rate_limits`)).toEqual([]);
+    // With a client IP and the secret, the same lookup works.
+    expect((await lookUp("SPRING")).status).toBe(200);
+  });
+
+  it("a checkout with a code is refused (503), free or paid; a free booking without a code still goes ahead", async () => {
+    await made({ code: "FREEBIE", percentOff: 100 });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const free = await api.call(createCheckout, {
+      params: { eventId: event.eventId },
+      body: basket("FREEBIE"),
+      headers: NO_CLIENT_IP,
+    });
+    expect([free.status, free.body]).toEqual([503, unavailable]);
+    const res = await runHandler(createCheckout, post(basket("FREEBIE")), { eventId: event.eventId }, noSecret());
+    expect([res.status, await res.json()]).toEqual([503, unavailable]);
+    expect(await orders()).toEqual([]);
+    expect(api.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    // No code: a free booking isn't limited per client this way, so it goes ahead without a client IP.
+    const rsvp = await api.call(createCheckout, {
+      params: { eventId: event.eventId },
+      body: basket(undefined, [line("rsvp")]),
+      headers: NO_CLIENT_IP,
+    });
+    expect(rsvp.status).toBe(202);
+  });
+});
 
 describe("looking a code up", () => {
   it("the prices of the tickets it makes cheaper, and nothing else about it", async () => {

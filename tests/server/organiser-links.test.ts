@@ -18,7 +18,7 @@ import {
 import { applyAsOrganiser, getMyOrganiser, resubmitOrganiser } from "@/lib/server/handlers/organisers";
 import { ORGANISER_LINK_UNAVAILABLE } from "@/lib/invites";
 import { runHandler } from "@/lib/server/route";
-import { SITE_URL, TestApi, WEBHOOK_SECRET } from "./helpers/api";
+import { NO_CLIENT_IP, SITE_URL, TestApi, WEBHOOK_SECRET } from "./helpers/api";
 import { application, approvedOrganiser, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
@@ -641,7 +641,7 @@ describe("joining (POST /api/organiser-links/join)", () => {
     const { linkId, token } = await createLink();
     const person = await api.signUp();
     const responses = [
-      await view(token), // no client IP: the per-client limit is skipped, with a warning
+      await view(token, NO_CLIENT_IP), // no client IP: the per-client limit is skipped, with a warning
       await join(person.token, { token }), // 400
       await join(person.token, { token, ...DETAILS }),
       await join(person.token, { token, ...DETAILS }),
