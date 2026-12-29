@@ -1116,8 +1116,10 @@ describe("Data API lock-out", () => {
  */
 describe("Data API lock-out: schema-wide guarantees", () => {
   it("the test database starts from Supabase's default grants in `public`, so the checks above catch a missing revoke", async () => {
+    // Sorted byte-wise (collate "C"), as PGlite does, so a server whose default
+    // collation is a locale's (CI's Postgres 16: en_US) gives the same order.
     const defaults = await db.query<{ objtype: string; grantee: string }>(
-      `select distinct d.defaclobjtype::text as objtype, a.grantee::regrole::text as grantee
+      `select distinct d.defaclobjtype::text collate "C" as objtype, a.grantee::regrole::text collate "C" as grantee
          from pg_default_acl d, aclexplode(d.defaclacl) a
         where d.defaclnamespace = 'public'::regnamespace and a.grantee in ('anon'::regrole, 'authenticated'::regrole)
         order by 1, 2`,
