@@ -13,7 +13,6 @@ export default function PayoutsPage() {
       <div className="flex max-w-3xl flex-col gap-6">
         <div data-account-head="" className="flex flex-col gap-2">
           <h1 className="dash-h1 break-words">Payouts</h1>
-          <p className="dash-body-s text-muted md:dash-body-m">Money from ticket sales, paid to your bank account.</p>
         </div>
         <Suspense fallback={<LoadingIndicator />}>
           <PayoutsPanel />

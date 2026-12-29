@@ -14,6 +14,8 @@ import { formatAud, formatEventDateShort } from "@/lib/format";
 import { DELAYED_PAYOUTS_COPY, PARTIAL_REFUNDS_COPY } from "@/lib/payouts-copy";
 
 const PAGE_SIZE = 20;
+/** Up to this many History rows (and no more to load), the statements are in view without a jump link. */
+const SHORT_HISTORY_ROWS = 3;
 
 type LoadState =
   | { status: "loading" }
@@ -206,7 +208,8 @@ export default function PayoutsEarnings({ account, payoutsEnabled }: { account?:
                 <h2 id="payouts-history-heading" className="dash-h4">
                   History
                 </h2>
-                {statementYears.length > 0 && (
+                {/* A jump to the statements under History, only once History is long enough to hide them. */}
+                {statementYears.length > 0 && (ready.items.length > SHORT_HISTORY_ROWS || ready.nextCursor) && (
                   <a
                     href="#payout-statements"
                     className="dash-body-s inline-flex min-h-11 items-center gap-1 font-medium text-foreground underline underline-offset-4 hover:decoration-2 sm:min-h-0"
