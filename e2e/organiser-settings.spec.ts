@@ -104,7 +104,7 @@ for (const width of [390, 1440]) {
       await signedInOrganiser(page);
       await page.goto("/dashboard/profile");
       await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByText("Your organiser profile, team and notifications.")).toBeVisible();
+      await expect(page.getByText("Your organiser profile, team and notifications.")).toHaveCount(0);
       const profile = page.getByRole("region", { name: "Organiser profile" });
       await expect(profile.getByLabel("Name")).toHaveValue("Here & Now Collective");
       await expect(profile.getByLabel("About")).toHaveValue("Phone-free nights for people who want to be in the room.");
