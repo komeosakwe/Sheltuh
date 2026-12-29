@@ -207,7 +207,7 @@ function withDataUris(email: EmailMessage): string {
   return html;
 }
 
-/** The SVG QR (as the ticket page draws it, with the centre ü) next to the email's PNG, for comparing the two renderings. */
+/** The SVG QR (as the ticket page draws it, with the centre Ü) next to the email's PNG, for comparing the two renderings. */
 function qrSvgPage(code: string, email: EmailMessage): string {
   const symbol = ticketQrSymbol(code);
   if (!symbol) throw new Error(`${code} isn't a ticket code`);

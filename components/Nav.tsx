@@ -19,8 +19,8 @@ const MENU_ID = "site-menu";
 
 /**
  * The phone bar's logo: the orange SHELTÜH wordmark of the "Header / Mobile" and "Menu drawer /
- * Mobile" boards (navigation-search.md §5.3), which are newer than the Mobile (390) spec's ü mark.
- * Pending Latte's confirmation (§9.2 Q2): "umark" puts the ü back.
+ * Mobile" boards (navigation-search.md §5.3), which are newer than the Mobile (390) spec's Ü mark.
+ * Pending Latte's confirmation (§9.2 Q2): "umark" puts the Ü back.
  */
 const COMPACT_LOGO: "wordmark" | "umark" = "wordmark";
 

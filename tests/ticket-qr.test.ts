@@ -17,7 +17,7 @@ import {
 /*
  * These tests check the symbol against the QR standard (ISO/IEC 18004)
  * structurally, and pin one known-good matrix. That golden matrix (level H,
- * version 2, since the centre ü: docs/design/ticket-email.md §6) decodes to
+ * version 2, since the centre Ü: docs/design/ticket-email.md §6) decodes to
  * `SH1:7KQM-2HXD` with ZXing, and tests/ticket-qr-decode.test.ts decodes
  * every image the email and the ticket page draw. If the golden test fails,
  * the encoder's output has changed: re-verify it with a decoder before
@@ -169,7 +169,7 @@ describe("ticketQrMatrix", () => {
   });
 });
 
-describe("ticketQrSymbol (the centre ü's cleared area)", () => {
+describe("ticketQrSymbol (the centre Ü's cleared area)", () => {
   it("clears the centre 7 × 7 modules (rows and columns 9 to 15) and keeps every other module", () => {
     const plain = ticketQrMatrix("7KQM-2HXD")!;
     const symbol = ticketQrSymbol("7KQM-2HXD")!;

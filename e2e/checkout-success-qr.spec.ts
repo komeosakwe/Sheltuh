@@ -90,7 +90,7 @@ for (const vp of VIEWPORTS) {
       expect(box?.height).toBeCloseTo(vp.plate, 0);
       // Black modules on a white plate, whatever the page colours.
       expect(await qr.locator("rect").getAttribute("fill")).toBe("#ffffff");
-      // The modules, black; no centre ü on the 1201 ticket (the frame's plain QR).
+      // The modules, black; no centre Ü on the 1201 ticket (the frame's plain QR).
       const modules = qr.locator('path[data-qr="modules"]');
       expect(await modules.getAttribute("fill")).toBe("#000000");
       expect(await modules.evaluate((el) => getComputedStyle(el).fill)).toBe("rgb(0, 0, 0)");
