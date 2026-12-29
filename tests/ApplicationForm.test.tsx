@@ -93,6 +93,11 @@ describe("ApplicationForm — validation errors are announced and focused", () =
     );
   }
 
+  it("says in one line that the profile picture comes after approval (minimalism audit, apply #7)", () => {
+    renderForm();
+    expect(document.querySelector("[data-picture-note]")).toHaveTextContent(/^You’ll add a profile picture once you’re approved\.$/);
+  });
+
   it("flags every missing field, says so in an alert and focuses the first, without submitting", async () => {
     renderForm();
     fireEvent.change(screen.getByLabelText("Website (optional)"), { target: { value: "not a url" } });

@@ -5,7 +5,8 @@ import { Page, PageHeader } from "@/components/ui/Section";
  * Shared layout for the static information pages (About, Help, legal…):
  * an editorial header and a readable single column of text
  * (docs/design/brand-direction-one.md §7): black-ruled sections with
- * display-md heads, the brand's square bullets and black underlined links.
+ * display-md heads, the brand's square bullets and black underlined links (text links only: a button link, such as
+ * /about's "Apply as an organiser", keeps its button look; minimalism audit, partners #2).
  */
 export default function ContentPage({
   eyebrow,
@@ -21,7 +22,7 @@ export default function ContentPage({
   return (
     <Page width="narrow">
       <PageHeader eyebrow={eyebrow} title={title} intro={intro} />
-      <div className="square-bullets flex flex-col gap-10 text-base leading-relaxed [&_a]:underline [&_a]:underline-offset-4 [&_h2]:mb-3 [&_p+p]:mt-3">
+      <div className="square-bullets flex flex-col gap-10 text-base leading-relaxed [&_a:not(.btn)]:underline [&_a:not(.btn)]:underline-offset-4 [&_h2]:mb-3 [&_p+p]:mt-3">
         {children}
       </div>
     </Page>
