@@ -131,7 +131,7 @@ describe("EventEditor — Before you go", () => {
   it("is an optional group of rows in Basics, after the description, with its hint, starting with three empty rows", () => {
     renderEditor();
     expect(group()).toHaveAccessibleDescription(BEFORE_YOU_GO_HINT);
-    expect(BEFORE_YOU_GO_HINT).toBe("What people should know before they arrive. Up to 5 short rows. No links.");
+    expect(BEFORE_YOU_GO_HINT).toBe("Up to 5 rows. No links.");
     const details = screen.getByRole("heading", { name: "Basics" }).closest("section");
     expect(details).not.toBeNull();
     if (details) expect(within(details as HTMLElement).getByRole("group", { name: "Before you go (optional)" })).toBe(group());

@@ -15,6 +15,9 @@ export interface GroupContext {
   sold: number;
 }
 
+/** The share of the description's limit from which its count shows. */
+const DESCRIPTION_COUNT_FROM = 0.8;
+
 /**
  * One ticket type's fields (docs/design/event-editor.md §5.6): name, price, people per ticket (when shown),
  * quantity, and the optional description buyers see under the name, then what the buyer pays and the organiser gets
@@ -33,6 +36,7 @@ export default function TicketTypeFields({
   errors,
   groups,
   feeChoice,
+  rowHeading = false,
   onChange,
   onRemove,
 }: {
@@ -45,6 +49,8 @@ export default function TicketTypeFields({
   groups: GroupContext;
   /** Show this ticket's own "Who pays the booking fee?" (while it has a price): the event's tickets differ. */
   feeChoice: boolean;
+  /** Inside a row that already shows the ticket's name (the steps page): "Ticket N" is then for screen readers only. */
+  rowHeading?: boolean;
   onChange: (patch: Partial<TicketTypeInput>) => void;
   onRemove: () => void;
 }) {
@@ -63,6 +69,7 @@ export default function TicketTypeFields({
       </p>
     ) : null;
   const description = ticket.description ?? "";
+  const nearLimit = description.length >= MAX_TICKET_DESCRIPTION_LENGTH * DESCRIPTION_COUNT_FROM;
   // Sequential release: only a general admission ticket after the first can wait for the one above it.
   const canWait = index > 0 && ticket.seated !== true;
   const admits = admitsOf(ticket);
@@ -73,8 +80,12 @@ export default function TicketTypeFields({
   const groupCount = groupsIn(ticket, Math.max(ticket.quantityAvailable, 0));
   return (
     <div className={`flex flex-col gap-3 ${index > 0 ? "border-t border-surface-border pt-5" : ""}`.trim()}>
-      <div className="flex items-center justify-between gap-3">
-        <p className={FORM_LABEL}>Ticket {index + 1}</p>
+      <div
+        className={
+          !rowHeading ? "flex items-center justify-between gap-3" : count > 1 ? "flex items-center justify-end gap-3" : "sr-only"
+        }
+      >
+        <p className={rowHeading ? "sr-only" : FORM_LABEL}>Ticket {index + 1}</p>
         {count > 1 && (
           <button
             type="button"
@@ -203,17 +214,15 @@ export default function TicketTypeFields({
             maxLength={MAX_TICKET_DESCRIPTION_LENGTH}
             value={description}
             onChange={(e) => onChange({ description: e.target.value })}
-            aria-describedby={`ticket-${index}-description-hint`}
+            aria-describedby={nearLimit ? `ticket-${index}-description-count` : undefined}
             className={FORM_INPUT}
           />
-          <div className="flex items-start justify-between gap-3">
-            <p id={`ticket-${index}-description-hint`} className="text-xs leading-4 text-muted">
-              Shown under the ticket name.
-            </p>
-            <p className="meta shrink-0 text-muted tabular-nums">
+          {/* The count only near the limit (the box stops at it). */}
+          {nearLimit && (
+            <p id={`ticket-${index}-description-count`} className="meta self-end text-muted tabular-nums">
               {description.length}/{MAX_TICKET_DESCRIPTION_LENGTH}
             </p>
-          </div>
+          )}
         </div>
         {canWait && (
           <div className="flex flex-col gap-1 sm:col-span-2">

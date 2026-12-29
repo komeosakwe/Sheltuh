@@ -454,6 +454,14 @@ describe("Before you publish (Check it)", () => {
 });
 
 describe("ticket descriptions", () => {
+  it("doesn't repeat the row's name inside the open ticket (\"Ticket 1\" is for screen readers), with no hint under the description", () => {
+    renderEditor();
+    showStep(2);
+    expect(screen.getByText("Ticket 1")).toHaveClass("sr-only");
+    expect(screen.queryByText("Shown under the ticket name.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Buyers pick from these. You can add more later.")).not.toBeInTheDocument();
+  });
+
   it("is optional, has a limit, and is sent trimmed with the ticket", async () => {
     updateEventDraft.mockResolvedValue(EVENT);
     renderEditor();
@@ -462,7 +470,12 @@ describe("ticket descriptions", () => {
     expect(field).toHaveAttribute("maxlength", "300");
     expect(field).toHaveValue("");
     fireEvent.change(field, { target: { value: "  Standing room, all four bands.  " } });
-    expect(screen.getByText("34/300")).toBeInTheDocument();
+    // The count shows only near the limit (from 240 of 300).
+    expect(screen.queryByText("34/300")).not.toBeInTheDocument();
+    fireEvent.change(field, { target: { value: "a".repeat(240) } });
+    expect(screen.getByText("240/300")).toBeInTheDocument();
+    expect(field).toHaveAccessibleDescription("240/300");
+    fireEvent.change(field, { target: { value: "  Standing room, all four bands.  " } });
     save();
     await waitFor(() => expect(updateEventDraft).toHaveBeenCalledTimes(1));
     expect(updateEventDraft.mock.calls[0][1].ticketTypes[0]).toEqual({
@@ -523,7 +536,6 @@ describe("the preview", () => {
     expect(card).toHaveTextContent("Choose your tickets");
     // The buyer's all-inclusive price (A$30 + 6% + A$0.50).
     expect(card).toHaveTextContent("A$32.30");
-    expect(column).toHaveTextContent("How buyers see it on a phone.");
     const hide = within(column).getByRole("button", { name: "Hide preview" });
     expect(hide).toHaveAttribute("aria-expanded", "true");
     expect(hide).toHaveAttribute("aria-controls", "steps-phone-preview");
