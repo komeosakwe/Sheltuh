@@ -297,11 +297,11 @@ describe("PromoCodesPanel: a new code", () => {
   it("says what each kind of discount can do: only 100% makes a ticket free", async () => {
     await open([], { ticketTypes: [paid("g", "Group of 4", 8000, { admits: 4 })] });
     expect(screen.getByLabelText("Percent off each ticket")).toHaveAccessibleDescription(
-      "Minimum A$1.00, or 100% off for free (up to 4 per booking). A group ticket can’t be made free.",
+      "A paid ticket never goes below A$1.00. Only 100% off makes it free, up to 4 per booking. A group ticket can’t be made free.",
     );
     fireEvent.click(screen.getByRole("radio", { name: "Dollar amount" }));
     expect(screen.getByLabelText("Dollars off each ticket")).toHaveAccessibleDescription(
-      "Minimum A$1.00. Only 100% off makes tickets free.",
+      "A paid ticket never goes below A$1.00. Only a 100% code makes tickets free.",
     );
   });
 

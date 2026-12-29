@@ -7,7 +7,6 @@ import type {
   RecordViewInput,
   TrackingLink,
 } from "./types";
-import { isQrLink, QR_TRACKING_LABEL } from "@/lib/qr-tracking-link";
 
 /**
  * Organiser analytics (docs/architecture.md, "Organiser analytics"). Every
@@ -102,7 +101,11 @@ export async function createTrackingLink(eventId: string, input: CreateTrackingL
   return apiFetch<TrackingLink>(`${myEvent(eventId)}/tracking-links`, { method: "POST", body: input, token });
 }
 
-export { QR_TRACKING_LABEL };
+/** The label of the tracking link an event's QR code carries (docs/architecture.md, "Event QR codes"). */
+export const QR_TRACKING_LABEL = "QR code";
+
+/** Whether a tracking link is the one the event's QR code counts its visits under. */
+export const isQrLink = (link: Pick<TrackingLink, "label">) => link.label.trim().toLowerCase() === QR_TRACKING_LABEL.toLowerCase();
 
 /**
  * The event's "QR code" tracking link, made the first time it's needed: the

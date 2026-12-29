@@ -7,12 +7,13 @@ import BackLink, { backLinkClass } from "@/components/ui/BackLink";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { EmptyState, Notice } from "@/components/ui/Section";
 import Strap from "@/components/ui/Strap";
-
-const QR_STRAP = "QR code";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { EVENTS_HREF, eventQrHref, eventQrSignHref, manageEventHref } from "@/lib/organiser-nav";
 import { withNext } from "@/lib/safe-next-path";
 import type { EventQrState } from "./useEventQr";
+
+/** The small label over the sign's title (not over "QR code" itself, which it would only repeat). */
+const QR_STRAP = "QR code";
 
 /**
  * The ways back, above the header: to the Events tab and the event (the QR page), or to the QR page (the

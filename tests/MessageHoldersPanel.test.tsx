@@ -525,7 +525,12 @@ describe("MessageHoldersPanel: after sending", () => {
     // The <dialog> closes in an effect after the render that shows the message; wait for it.
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Send…" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Message ticket holders" })).toHaveFocus();
+    const title = screen.getByRole("heading", { name: "Message ticket holders" });
+    expect(title).toHaveFocus();
+    // Focusable only while it has focus: not left in as a click target.
+    expect(title).toHaveAttribute("tabindex", "-1");
+    title.blur();
+    expect(title).not.toHaveAttribute("tabindex");
   });
 
   it("on a 409 that blocks sending, closes the dialog and says why", async () => {

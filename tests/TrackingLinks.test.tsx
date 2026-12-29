@@ -6,7 +6,9 @@ import { ApiError } from "@/lib/api/client";
 import { link } from "./test-utils/analyticsFixtures";
 
 const api = { listTrackingLinks: vi.fn(), createTrackingLink: vi.fn(), deleteTrackingLink: vi.fn() };
-vi.mock("@/lib/api/analytics", () => ({
+vi.mock("@/lib/api/analytics", async (importOriginal) => ({
+  // The real isQrLink (which link the QR code counts under); the requests are mocked.
+  ...(await importOriginal<typeof import("@/lib/api/analytics")>()),
   listTrackingLinks: (...a: unknown[]) => api.listTrackingLinks(...a),
   createTrackingLink: (...a: unknown[]) => api.createTrackingLink(...a),
   deleteTrackingLink: (...a: unknown[]) => api.deleteTrackingLink(...a),

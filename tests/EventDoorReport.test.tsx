@@ -81,8 +81,17 @@ describe("At the door", () => {
 
   it("nothing scanned, more than a day before the event: not shown", async () => {
     at(Date.parse("2026-10-23T09:00:00.000Z") - DAY - 60_000);
-    await show({ attendance: attendance(["General", 0, 48]) });
+    await show({ attendance: attendance(["General", 0, 48]), waitlistCount: 0 });
     expect(screen.queryByRole("region", { name: "At the door" })).toBeNull();
+    // With the waitlist empty too, not even their empty row (it would leave a gap in the page).
+    expect(document.querySelector("[data-door-waitlist]")).toBeNull();
+  });
+
+  it("nothing scanned days before, but someone on the waitlist: the row holds the waitlist alone", async () => {
+    at(Date.parse("2026-10-23T09:00:00.000Z") - 3 * DAY);
+    await show({ attendance: attendance(["General", 0, 48]), waitlistCount: 3 });
+    expect(screen.queryByRole("region", { name: "At the door" })).toBeNull();
+    expect(waitlist().closest("[data-door-waitlist]")).not.toBeNull();
   });
 
   it("nothing scanned, event still to come: Not scanned yet", async () => {

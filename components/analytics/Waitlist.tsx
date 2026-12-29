@@ -6,8 +6,12 @@ import { formatCount } from "@/lib/analytics-format";
  * (docs/architecture.md, "Waitlist"). Nothing shows while it's empty, or
  * when it's absent from older responses.
  */
+export function waitlistShown(count: number | undefined): count is number {
+  return count !== undefined && count > 0;
+}
+
 export default function Waitlist({ count }: { count: number | undefined }) {
-  if (count === undefined || count === 0) return null;
+  if (!waitlistShown(count)) return null;
 
   return (
     <Panel title="Waitlist" titleId="waitlist">

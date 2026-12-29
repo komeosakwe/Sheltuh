@@ -173,9 +173,8 @@ export default function PromoCodeForm({
           </div>
           {errors.amount && <PromoFieldError id={`${id}-amount-error`}>{errors.amount}</PromoFieldError>}
           <p id={amountHint} className={FORM_HINT}>
-            {percent
-              ? "Minimum A$1.00, or 100% off for free (up to 4 per booking)."
-              : "Minimum A$1.00. Only 100% off makes tickets free."}
+            A paid ticket never goes below A$1.00.{" "}
+            {percent ? "Only 100% off makes it free, up to 4 per booking." : "Only a 100% code makes tickets free."}
             {percent && tickets.some(isGroupTicket) && " A group ticket can’t be made free."}
           </p>
           {/* Always there, so it's read out when 100 is typed. */}

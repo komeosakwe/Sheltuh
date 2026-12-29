@@ -59,11 +59,15 @@ export default function MessageHoldersPanel({
   return <Panel eventId={event.eventId} getToken={getToken} titleId={titleId} />;
 }
 
-/** Focus a heading that isn't in the tab order (made focusable by script only, so a dialog's first focus never lands on it). */
+/**
+ * Focus a heading that isn't in the tab order: focusable only while it has focus (so a dialog's first focus never
+ * lands on it, and it isn't left a click target afterwards).
+ */
 function focusTitle(id: string) {
   const title = document.getElementById(id);
   if (!title) return;
   title.tabIndex = -1;
+  title.addEventListener("blur", () => title.removeAttribute("tabindex"), { once: true });
   title.focus();
 }
 

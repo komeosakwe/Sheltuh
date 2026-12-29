@@ -2738,11 +2738,12 @@ export default function EventEditor(props: Props) {
         </p>
       </div>
     );
+    // Messaging ticket holders is the Manage page's (its More ⋯ opens it in a panel): the API answers only the event's
+    // own organiser, so an admin's editor has none, and an event just published here has no holders yet.
     const livePanels = published && current && (
       <>
         <ReleaseTicketsPanel event={current} getToken={getToken} />
         <TicketLockPanel event={current} getToken={getToken} />
-        <MessageHoldersPanel event={current} getToken={getToken} titleId="panel-message-title" />
       </>
     );
     if (manage && current) {
