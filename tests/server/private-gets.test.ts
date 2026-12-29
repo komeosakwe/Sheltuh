@@ -16,6 +16,7 @@ import { listBlocks } from "@/lib/server/handlers/blocks";
 import { getCheckInSummary } from "@/lib/server/handlers/check-ins";
 import { adminEmailOutboxHealth, adminListEmailJobs, runEmailOutboxCron } from "@/lib/server/handlers/email-outbox";
 import { getEventOrders, getEventOrdersCsv } from "@/lib/server/handlers/event-orders";
+import { adminGetShareCounts } from "@/lib/server/handlers/event-shares";
 import { getMyEvent, listMyEvents } from "@/lib/server/handlers/events";
 import { adminListHolderMessages, getHolderMessages } from "@/lib/server/handlers/holder-messages";
 import { listFavouriteIds, listFavourites } from "@/lib/server/handlers/favourites";
@@ -120,6 +121,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "adminGetSalesCrm", handler: h(adminGetSalesCrm), as: asAdmin },
   { name: "adminGetSalesPerson", handler: h(adminGetSalesPerson), as: asAdmin, params: () => ({ personId: salesPersonId }) },
   { name: "adminSummary", handler: h(adminSummary), as: asAdmin },
+  { name: "adminGetShareCounts", handler: h(adminGetShareCounts), as: asAdmin },
   { name: "adminListTransfers", handler: h(adminListTransfers), as: asAdmin },
   // Cron
   { name: "runEmailOutboxCron", handler: h(runEmailOutboxCron), as: asCron },

@@ -7,6 +7,7 @@ import {
   type PublicEvent,
   type PublicOrganiserProfile,
   type SheltuhEvent,
+  type ShareMethod,
 } from "~/shared";
 import { ApiError, type ApiClient } from "./client";
 import { isUuid } from "./ids";
@@ -131,6 +132,15 @@ export type ViewBeacon = { source: "direct"; code?: string };
 export async function recordView(api: ApiClient, eventId: string, beacon: ViewBeacon): Promise<void> {
   if (!isUuid(eventId)) return;
   await api.request<void>(`/events/${eventId}/view`, { method: "POST", body: beacon, auth: false, noContent: true });
+}
+
+/**
+ * Counts one share of the event (204; docs/architecture.md, "Share counts"): how it was shared, nothing about who.
+ * The app's share is `app_share`, once the system share sheet says it was used.
+ */
+export async function recordShare(api: ApiClient, eventId: string, method: Extract<ShareMethod, "app_share">): Promise<void> {
+  if (!isUuid(eventId)) return;
+  await api.request<void>(`/events/${eventId}/shares`, { method: "POST", body: { method }, auth: false, noContent: true });
 }
 
 /** Counts a tap on an external event's ticket link (204), before the ticket site opens. */

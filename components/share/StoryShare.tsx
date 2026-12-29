@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import StoryArt, { type StoryArtText } from "@/components/share/StoryArt";
 import { usePageOrigin } from "@/components/tickets/TicketCalendarCard";
+import { countShare } from "@/components/share/count-share";
 import { buttonClass } from "@/components/ui/Button";
 import { CloseIcon } from "@/components/ui/Sheet";
 import { useModalDialog } from "@/components/ui/useModalDialog";
@@ -40,6 +41,8 @@ import type { SheltuhEvent } from "@/lib/types";
 
 export interface StoryShareEvent {
   slug: string;
+  /** The event's id, when known (its public page loaded): what the share count is keyed on. Without it, shares aren't counted. */
+  eventId?: string;
   text: StoryArtText;
   /** The event's photo URL, or null: only the Statement template is offered. */
   photo: string | null;
@@ -48,10 +51,13 @@ export interface StoryShareEvent {
 }
 
 /** What the share needs from the event's public page: the card's words (storyCardText, as the server draws them), its photo and focus. */
-export function storyShareEvent(event: StoryCardEventFields & Pick<SheltuhEvent, "slug"> & Partial<Pick<SheltuhEvent, "imageUrl" | "imageFocus">>): StoryShareEvent {
+export function storyShareEvent(
+  event: StoryCardEventFields & Pick<SheltuhEvent, "slug"> & Partial<Pick<SheltuhEvent, "id" | "imageUrl" | "imageFocus">>,
+): StoryShareEvent {
   const text = storyCardText(event);
   return {
     slug: event.slug,
+    ...(event.id ? { eventId: event.id } : {}),
     text: { title: text.title || STORY_CARD_FALLBACK_TITLE, kicker: text.kicker ?? "", date: text.date, venue: text.venue ?? "" },
     photo: event.imageUrl ?? null,
     photoPosition: event.imageFocus ? `${event.imageFocus.x}% ${event.imageFocus.y}%` : undefined,
@@ -175,6 +181,11 @@ const neverChanges = () => () => {};
  * The share's working parts: the chosen template, the link, and what the buttons do. `prepare`: download the chosen
  * card now, so the tap opens the share sheet at once (iOS Safari only opens it while the tap still counts, which a
  * slow download outlives).
+ *
+ * Each share that happens is counted (countShare): the card through the share sheet (`instagram_story`), the card saved
+ * or downloaded (`story_download`, the Download link's own click: `downloaded`), the link copied (`copy_link`; not the
+ * quiet copy for the Link sticker, part of the story share). A share sheet closed, or a copy or download that failed,
+ * isn't.
  */
 export function useStoryShare(event: StoryShareEvent, { prepare = false }: { prepare?: boolean } = {}) {
   const offered = storyCardTemplatesFor(event.photo !== null);
@@ -203,7 +214,10 @@ export function useStoryShare(event: StoryShareEvent, { prepare = false }: { pre
     if (!link) return false;
     try {
       await navigator.clipboard.writeText(link);
-      if (!quiet) say("Event link copied");
+      if (!quiet) {
+        say("Event link copied");
+        countShare(event, "copy_link");
+      }
       return true;
     } catch {
       if (!quiet) say(`Couldn’t copy. The link is ${link}`);
@@ -218,6 +232,12 @@ export function useStoryShare(event: StoryShareEvent, { prepare = false }: { pre
     document.body.append(a);
     a.click();
     a.remove();
+    countShare(event, "story_download");
+  }
+
+  /** The Download image link was used (it downloads by itself). */
+  function downloaded() {
+    countShare(event, "story_download");
   }
 
   const card = useRef<PreparedCard | null>(null);
@@ -263,6 +283,7 @@ export function useStoryShare(event: StoryShareEvent, { prepare = false }: { pre
       const file = ready ?? (await (loading ?? fetchCard(image, fileName)));
       if (canShareFile(file)) {
         await navigator.share({ files: [file] });
+        countShare(event, "instagram_story");
         say((await copying) ? "Event link copied for the Link sticker" : "Couldn’t copy the event link. Tap Copy event link to try again.");
         return;
       }
@@ -286,7 +307,7 @@ export function useStoryShare(event: StoryShareEvent, { prepare = false }: { pre
     }
   }
 
-  return { template: chosen, setTemplate, image, fileName, status, copyLink, save, shareToInstagram, opensShareMenu };
+  return { template: chosen, setTemplate, image, fileName, status, copyLink, save, downloaded, shareToInstagram, opensShareMenu };
 }
 
 /**
@@ -402,7 +423,7 @@ export function StoryShareDesktop({
         <p className="body-s text-muted">Instagram stories are posted from your phone. Download the card here, or scan to open it on your phone.</p>
         <TemplatePicker event={event} value={share.template} onChange={share.setTemplate} thumbWidth={72} />
         <div className="flex flex-col gap-6">
-          <a href={share.image} download={share.fileName} className={buttonClass("signal", "md", "w-full")}>
+          <a href={share.image} download={share.fileName} onClick={share.downloaded} className={buttonClass("signal", "md", "w-full")}>
             Download image
           </a>
           <button type="button" onClick={() => void share.copyLink()} className={buttonClass("outline", "md", "w-full")}>

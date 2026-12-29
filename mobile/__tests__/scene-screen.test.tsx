@@ -337,6 +337,7 @@ describe("the feed item: host row, card, actions", () => {
       if (path === "/organisers/me") throw new ApiError(404, "Not found.");
       if (path.endsWith("/follow")) return options.method === "POST" ? { following: true } : undefined;
       if (path.endsWith("/favourite")) return { favourited: options.method === "PUT" };
+      if (path.endsWith("/shares")) return undefined;
       throw new Error(`unexpected ${path}`);
     });
   }
@@ -499,6 +500,9 @@ describe("the feed item: host row, card, actions", () => {
       await fireEvent.press(await screen.findByRole("button", { name: "Share Here & Now" }));
       expect(share).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("Here & Now") }));
       expect(JSON.stringify(share.mock.calls[0]?.[0])).toContain("/events/here-and-now");
+      // Used, so counted (app_share), public and with nothing about who.
+      await waitFor(() => expect(mockApi.calls.filter((call) => call.path.endsWith("/shares"))).toHaveLength(1));
+      expect(mockApi.calls.find((call) => call.path.endsWith("/shares"))?.options).toEqual({ method: "POST", body: { method: "app_share" }, auth: false, noContent: true });
     });
 
     it("says under the row when the sheet won't open, until the next tap in the item", async () => {

@@ -87,13 +87,14 @@ describe("Data API lock-out", () => {
     expect(open).toEqual([]);
   });
 
-  it("the messaging, favourites, analytics, outbound-click, check-in and seating tables exist in `public` with RLS on, no policies and no client grants", async () => {
+  it("the messaging, favourites, analytics, outbound-click, share-count, check-in and seating tables exist in `public` with RLS on, no policies and no client grants", async () => {
     const tables = [
       "conversations",
       "event_favourites",
       "event_outbound_clicks",
       "event_seat_maps",
       "event_seats",
+      "event_share_counts",
       "event_tracking_links",
       "event_view_counts",
       "messages",
@@ -304,6 +305,14 @@ describe("Data API lock-out", () => {
       "trending_shrink",
     ];
     expect(await privateFunctions(names)).toEqual(locked(names));
+  });
+
+  it("share counts: record_share exists, pins search_path, isn't security definer and isn't client-executable", async () => {
+    expect(await privateFunctions(["record_share"])).toEqual(locked(["record_share"]));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = 'record_share' and p.prosecdef`,
+    );
+    expect(definers).toEqual([]);
   });
 
   it("the waitlist functions and triggers exist, pin search_path and aren't client-executable", async () => {

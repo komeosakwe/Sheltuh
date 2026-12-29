@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
 import { isValidElement } from "react";
 import { AccessibilityInfo, AppState, Platform, Share, type AppStateStatus, type RefreshControlProps } from "react-native";
@@ -64,7 +64,7 @@ function route({ event, going = OPEN_GOING }: Answers) {
     if (path.endsWith("/favourite")) return { favourited: options.method === "PUT" };
     if (path.startsWith("/events/slug/")) return typeof event === "function" ? event() : event;
     if (path.endsWith("/going") || path.endsWith("/external-going")) return typeof going === "function" ? going() : going;
-    if (path.endsWith("/view") || path.endsWith("/outbound")) return undefined;
+    if (path.endsWith("/view") || path.endsWith("/outbound") || path.endsWith("/shares")) return undefined;
     throw new Error(`unexpected ${path}`);
   };
 }
@@ -363,6 +363,18 @@ describe("the event page", () => {
       const content = JSON.stringify(share.mock.calls[0]?.[0]);
       expect(content).toContain(siteUrl("/events/here-and-now"));
       expect(content).not.toContain("abc234");
+      // Used, so counted: how (app_share), never who (docs/architecture.md, "Share counts").
+      await waitFor(() => expect(mockApi.calls.filter((c) => c.path.endsWith("/shares"))).toHaveLength(1));
+      expect(mockApi.calls.find((c) => c.path.endsWith("/shares"))?.options).toEqual({ method: "POST", body: { method: "app_share" }, auth: false, noContent: true });
+      share.mockRestore();
+    });
+
+    it("counts nothing when the share sheet is dismissed", async () => {
+      const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "dismissedAction", activityType: undefined });
+      await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Share Here & Now" }));
+      expect(share).toHaveBeenCalledTimes(1);
+      expect(mockApi.calls.filter((c) => c.path.endsWith("/shares"))).toEqual([]);
       share.mockRestore();
     });
 

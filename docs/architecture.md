@@ -148,6 +148,7 @@ iframe served by Stripe), with the publishable key
 | `private.host_plan_comps` | `id` | Free Pro access an admin gave: the last day (`until`, Melbourne) and the moment it's over (`ends_at`), the reason, who gave and ended it. One open row per organiser; earlier ones are kept. |
 | `event_view_counts` | `(event_id, day, source, coalesce(link_code, ''))` (unique index) | Aggregate page-view counters, one row per event, Melbourne day, source bucket and tracking code: no visitor data of any kind. `link_code` is a plain copy of the code (no foreign key), so a deleted link's counts are kept. Deleted with the event, and by `purge_analytics` after 25 months. |
 | `event_outbound_clicks` | `(event_id, day)` | Clicks on an external event's ticket link, one row per event and Melbourne day: `clicks` (≥ 0) and `cap_reached` (the per-minute click cap was reached that day, so `clicks` is a lower bound). No visitor data of any kind. Deleted with the event, and by `purge_analytics` after 25 months. |
+| `event_share_counts` | `(event_id, method, day)` | Shares of an event, one row per event, share method and Melbourne day: `shares` (≥ 0); `method` checked against `SHARE_METHODS` (see "Share counts"; `20270102000000_event_share_counts.sql`). No data about who shared of any kind. Deleted with the event. RLS on, no policies, no grants. |
 | `private.event_rate_limits` | `(event_id, bucket)` | Fixed-window counters keyed on an event, never a person (`take_event_rate_limit`): caps the views (bucket `views`) and ticket-link clicks (`outbound`) counted per event per minute. Deleted with the event; idle rows purged daily. |
 | `private.client_rate_limits` | `(client_key, bucket)` | Fixed-window counters keyed on a client (`take_client_rate_limit`): the per-client seat-hold limit (buckets `seat_holds:<event id>` and `seat_holds`, see "Reserved seating"), paid general admission checkouts per minute (`paid_checkouts`) and per 10 minutes (`checkouts:<event id>` and `checkouts`, see "Checkout idempotency"), payment page reads (`order_payment`; see "Payment flow"), the buyer email checks' DNS lookups (`email_domain_lookups`) and the buyer's email changes (`order_email_change`; see "Buyer email checks"). Two buckets, `order_payment:order` and `order_email_change:order`, are keyed on an order instead: their `client_key` is the keyed SHA-256 of the order id (salt labelled `sheltuh/order-key/v1`), never the id. `client_key` is the API's keyed SHA-256 (HMAC) of the client's IP address (an IPv6 address's /56), salted with a value derived from `STRIPE_WEBHOOK_SECRET` (`lib/server/client-key.ts`); the raw address is never stored or sent to the database (check constraint: 64 hex characters). Idle rows purged daily (`purge_operational_data`). |
 | `private.checkout_attempts` | `idempotency_key` | One checkout attempt per `Idempotency-Key` (see "Checkout idempotency"; a free one's row is `completed` from the start, with `free_answer`, `placed` or `confirmation_sent`, for `placed` the account, `member_id`, for a guest's when its link was sent, `link_sent_at`, and no `client_key`: `20261225000000_free_order_keys.sql`, check `checkout_attempts_free`): event, kind (`ga` or `seated`), `fingerprint` (SHA-256 hex of the event, kind, canonical basket, normalised buyer email and tracking code: no email is stored), status (`in_progress` with a lease, `open` with the URL the client was given (our payment page, `/checkout/pay?order=…`) and the session's expiry and, seated, the hold's expiry, `failed`, `completed`), the order id (chosen before the order exists, so no foreign key), and `client_key`: the requester's keyed IP hash (null when the API had none), which a replay must match. Deleted 2 days after creation (`purge_operational_data`; `checkout_attempts_created_idx` serves it). |
@@ -204,6 +205,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `add_favourite` | Favourites a published event, idempotently, within the per-account cap (favourites of published events only: hidden ones don't count). A transaction-scoped advisory lock on the account serialises one member's adds, so concurrent requests can't both take the last slot. Returns `added`, `exists`, `not_found` or `limit`. |
 | `take_event_rate_limit` | `take_rate_limit`'s fixed-window counter, keyed on an event instead of a member. Once a live window is over the limit it refuses with a plain read and writes nothing, so a flood isn't a write per request. |
 | `record_outbound_click` | Counts one click on an external event's ticket link: the event must be published and external (`not_found` otherwise); then the event's per-minute cap (`take_event_rate_limit`, bucket `outbound`; a refused click flags the day `cap_reached`: the first refusal writes the flag, and every later one is plain reads, the cap's counter and then the flag, with no write, row lock or transaction id, `20261022000200_external_ticketing_hardening.sql`); then one upsert increment. Like `record_view`, no row lock on the event and no exception block. Returns `recorded`, `not_found` or `rate_limited`. |
+| `record_share` | Counts one share of an event by a method (see "Share counts"): the event must be published (`not_found` otherwise); then the event's per-minute cap (`take_event_rate_limit`, bucket `shares`; `rate_limited`, nothing counted); then one upsert increment. Like `record_view`, no row lock on the event and no exception block. Returns `recorded`, `not_found` or `rate_limited`. Not security definer; search_path pinned. |
 | `record_view` | Counts one view: the event must be published; the source is bucketed (unknown → `other`); a code that's one of the event's tracking codes makes it `tracking` under that code (any other code is ignored); then the event's per-minute cap (a refused view records the day in `event_view_cap_days`; after the first, that's a no-op); then one upsert increment. No row lock on the event and no exception block, to keep the hot path to two small upserts. Returns `recorded`, `not_found` or `rate_limited`. |
 | `create_tracking_link` | Adds a link to an event the organiser owns, under an advisory lock on the event (so the 20-link cap holds under concurrency, without locking the events row that checkouts share-lock). Returns `created`, `not_found`, `limit`, `label_taken`, or `code_taken` (the API retries with a fresh code). |
 | `create_promo_code` | Adds a promo code to an event the organiser owns, under an advisory lock on the event as `create_tracking_link`. Returns `created`, `not_found`, `code_taken` or `limit` (20 per event). |
@@ -5675,6 +5677,81 @@ Tests: `tests/share-prompt.test.ts`, `tests/BookedSharePrompt.test.tsx`,
   is checked against the files in tests.
 - **Demo deployments** have no rate limit (no database), only the slots.
 
+## Share counts
+
+Owner decision (29 Dec 2026): see how much the sharing features are used,
+as **counts per event and per share method only**. Nobody who shared is
+stored: no user id, IP address, device, user agent, link or time finer than
+the day.
+
+**What's counted**, once the share has happened (never for a share sheet
+closed, a copy refused, or an image that couldn't be made), through
+`countShare` (`components/share/count-share.ts`):
+
+| Method | Where |
+| --- | --- |
+| `native_share` | `ShareButton` (the event page's mark, the dashboard's "Share event"): `navigator.share` resolved |
+| `copy_link` | `ShareButton`'s copy (or its copy-by-hand popover's Copy), the story share's Copy event link, the ticket page's More ways Copy link: the clipboard write succeeded |
+| `instagram_story` | Share to Instagram / Share to story (`useStoryShare`): the card went through the share sheet |
+| `story_download` | Save image, Download image (the link's click), or the card saved where it can't be shared |
+| `whatsapp`, `messages`, `email` | the ticket page's More ways: the app's link chosen (what's sent there can't be known) |
+| `app_share` | the app's Share (feed card, event page): the system sheet says it was used (`Share.sharedAction`; Android always says so) |
+
+Not counted: an organiser's profile shared (not an event), the quiet link
+copy inside the story share (part of it), a share before the event's page has
+loaded its id (the story share straight after buying, rarely), the share
+links in ticket emails (no click comes back to us), and anything in demo mode.
+
+**Recording** (`POST /api/events/{id}/shares` `{method}`, public,
+`lib/server/handlers/event-shares.ts`): the view beacon's rules (bots, link
+previews and prefetches by user agent and `Sec-Purpose`, checked and never
+stored; a JSON body only; `Sec-Fetch-Site` `same-origin` or absent; bodies over
+1 KB ignored). 400 `fieldErrors.method` for a method not in `SHARE_METHODS`
+(`lib/api/types.ts`); 404 for an event that isn't published; 204 otherwise,
+counted or not. Two limits, both quiet (204, not counted): 30 shares per
+client per 10 minutes across all events (`SHARE_CLIENT_RATE_LIMIT`, the keyed
+IP hash every per-client limit uses, `lib/server/client-limits.ts`: held for
+the window and purged within a day, never beside a count; fails open without a
+client IP or the secret), and 60 per event per minute
+(`SHARE_EVENT_RATE_LIMIT`, `take_event_rate_limit`, bucket `shares`). The web
+sends it with `keepalive`, fire-and-forget (`recordEventShare`,
+`lib/api/analytics.ts`); the app through its API client (`recordShare`,
+`mobile/src/api/events.ts`). The share never waits on it.
+
+**Storage** (`20270102000000_event_share_counts.sql`):
+`public.event_share_counts (event_id, method, day, shares)`, one row per
+event, method and Melbourne day, the method checked against the same list;
+`private.record_share` checks the event is published, takes the event's cap
+and upserts the counter. RLS on, no policies, no grants; the function pins
+`search_path`, isn't security definer and isn't client-executable. Deleted
+with the event; otherwise kept (no personal data).
+
+**Before the migration** the API answers 204 and counts nothing (one warning
+per process, `shareCountsMissing`), and the admin page says counting hasn't
+started (`available: false`).
+
+**Admin view**: `/admin/shares` (Overview, Manage, "Shares"), from
+`GET /api/admin/shares` (`requireAdmin`, `private, no-store`): the last 30
+Melbourne days (today included) and all time, for every event together (three
+figures and each method) and for the 100 most shared events (each method they
+were shared by, with links to their analytics). Organisers don't see share
+counts.
+
+**PostHog**: each counted share also sends `event_shared` `{event_slug,
+method}` where usage analytics is on ("Usage analytics (PostHog)"), so it can
+sit in funnels beside the other events.
+
+Accepted limits: the counts are indicative. A determined faker below the
+limits can add to an event's count (nothing is paid on it); several people
+behind one address share the per-client limit, so a busy venue's Wi-Fi could
+lose a few; Android's share sheet always reports a share, so `app_share`
+counts Android sheets opened.
+
+Tests: `tests/server/event-shares.test.ts`,
+`tests/server/event-shares-before-migration.test.ts`,
+`tests/share-counts.test.tsx`, `tests/AdminShareCounts.test.tsx`,
+`mobile/__tests__/share.test.ts`.
+
 ## Admin authoring
 
 Admins create events themselves, for any organiser
@@ -8163,6 +8240,8 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `PUT /events/{id}/favourite` · `DELETE /events/{id}/favourite` | signed in (no verified email needed). `{eventId, favourited}`. PUT: 404 not published, 409 at 500. DELETE: idempotent; 404 only with no favourite and the event not published |
 | `POST /events/{id}/view` `{source?, code?}` | public. 204 (counted or not); 404 not published |
 | `POST /events/{id}/outbound` | public, no body needed (`{}`). 204 (counted or not); 404 not a published external event |
+| `POST /events/{id}/shares` `{method}` | public. 204 (counted or not: over a limit, before the migration); 400 `fieldErrors.method`; 404 not published. See "Share counts" |
+| `GET /admin/shares` | admin. `AdminShareCounts`: share counts per method, for every event together and the 100 most shared, last 30 days and all time; `available: false` before the migration. See "Share counts" |
 | `GET /organisers/me/events/{id}/tracking-links` · `POST …` `{label}` · `DELETE …/tracking-links/{linkId}` | organiser (own events). POST 201; 400 label; 409 label taken or 20 links. DELETE 204, idempotent |
 | `GET /organisers/me/events/{id}/promo-codes` · `POST …` (`CreatePromoCodeInput`) · `PATCH …/promo-codes/{promoCodeId}` `{active?, maxUses?, endsOn?}` · `DELETE …/promo-codes/{promoCodeId}` | organiser (own events), `private, no-store`. GET 200 `{items}`; POST 201 `PromoCode`; PATCH 200 (a field left out is unchanged, null clears it); 400 with `fieldErrors`; POST 409 code taken (`fieldErrors.code`), 20 codes, external event or reserved seating. DELETE 204, idempotent; 409 `promo_code_used` once an order has used it. 503 `promo_codes_unavailable` before the migration. See "Promo codes" |
 | `GET /organisers/me/events/{id}/analytics?from&to&compare` · `…/analytics.csv` | organiser (own events). 400 bad range. The JSON has `waitlistCount` (people on the event's waitlist now: a count only) |
@@ -10295,6 +10374,7 @@ public event slugs or internal uuids; never an order id.
 | `search_performed` | `SearchPerformedTracker` (`/search` with words or a place) | `has_query`, `has_location` |
 | `organiser_event_created` | `EventEditor` (first save of a draft) | none |
 | `organiser_event_published` | `EventEditor` (the organiser's own publish; **an event published by an admin's approval after review is not counted**) | `event_slug` |
+| `event_shared` | `countShare` (`ShareButton`, the story share, the ticket page's More ways; once the share happened: "Share counts") | `event_slug`, `method` |
 
 Every event of a visit from an Instagram, TikTok, Facebook, etc. in-app browser
 also carries the super property `in_app_browser` (`inAppBrowserName`,

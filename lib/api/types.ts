@@ -2859,6 +2859,81 @@ export const VIEW_SOURCES: readonly ViewSource[] = [
   "tracking",
 ];
 
+/**
+ * How an event was shared (docs/architecture.md, "Share counts"), counted per
+ * event, method and day with nothing about who shared. The same list is the
+ * check on event_share_counts.method (20270102000000_event_share_counts.sql).
+ *
+ * - `native_share`: the web's Share button, the device's share sheet used
+ * - `copy_link`: the event's link copied (Share button, story screen, ticket page)
+ * - `instagram_story`: the story card handed to the share sheet (Share to Instagram / Share to story)
+ * - `story_download`: the story card saved or downloaded as an image
+ * - `whatsapp`, `messages`, `email`: the ticket page's More ways
+ * - `app_share`: the app's Share, the system share sheet used
+ */
+export type ShareMethod =
+  | "native_share"
+  | "copy_link"
+  | "instagram_story"
+  | "story_download"
+  | "whatsapp"
+  | "messages"
+  | "email"
+  | "app_share";
+
+export const SHARE_METHODS: readonly ShareMethod[] = [
+  "native_share",
+  "copy_link",
+  "instagram_story",
+  "story_download",
+  "whatsapp",
+  "messages",
+  "email",
+  "app_share",
+];
+
+/** POST /api/events/{eventId}/shares (public). 204 whether counted or not; 400 an unknown method; 404 not published. */
+export interface RecordShareInput {
+  method: ShareMethod;
+}
+
+/** One method's shares: over the last 30 Melbourne days (today included) and all time. */
+export interface ShareMethodCount {
+  method: ShareMethod;
+  last30Days: number;
+  allTime: number;
+}
+
+/** One event's shares, every method in SHARE_METHODS order (zero-filled). */
+export interface EventShareCounts {
+  eventId: string;
+  title: string;
+  slug: string;
+  status: EventStatus;
+  startsAt: string;
+  /** The event's own time zone, for its date. */
+  timeZone: AustralianTimeZone;
+  last30Days: number;
+  allTime: number;
+  byMethod: ShareMethodCount[];
+}
+
+/** GET /api/admin/shares (admin): share counts per event and per method. Counts only: nobody who shared. */
+export interface AdminShareCounts {
+  /** False until the share counts migration is applied: nothing has been counted, and everything below is empty. */
+  available: boolean;
+  /** The first Melbourne day (YYYY-MM-DD) of the last-30-days window; today is its last. */
+  recentFrom: string;
+  /** The earliest Melbourne day with a share counted, or null for none yet. */
+  countedSince: string | null;
+  /** Every event together, per method (zero-filled). */
+  totals: { last30Days: number; allTime: number; byMethod: ShareMethodCount[] };
+  /** How many events have been shared at all. */
+  eventCount: number;
+  /** The most shared events (all time, then the last 30 days), at most 100. */
+  events: EventShareCounts[];
+}
+
 /** POST /api/events/{eventId}/view (public). Both optional; anything unrecognised is ignored. */
 export interface RecordViewInput {
   source?: ViewSource;

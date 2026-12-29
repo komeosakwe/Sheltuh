@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { countShare, type SharedEvent } from "@/components/share/count-share";
 import StoryShareDialog, { StoryPreview, type StoryShareEvent } from "@/components/share/StoryShare";
 import { usePageOrigin } from "@/components/tickets/TicketCalendarCard";
 import Sheet, { SheetRow, SheetRows } from "@/components/ui/Sheet";
 import { publicEventUrl } from "@/lib/event-url";
+import type { ShareMethod } from "@/lib/api/types";
 import { storyCardTemplatesFor } from "@/lib/story-card";
 import { tellAFriendLinks } from "@/lib/tell-a-friend";
 
@@ -52,13 +54,31 @@ export default function ShareStoryBox({ event, inviteTitle, inviteDate }: { even
         </div>
       </div>
       <StoryShareDialog open={open === "share"} onClose={() => setOpen(null)} event={event} />
-      <MoreWaysSheet open={open === "more"} onClose={() => setOpen(null)} slug={event.slug} title={inviteTitle} date={inviteDate} />
+      <MoreWaysSheet open={open === "more"} onClose={() => setOpen(null)} event={event} title={inviteTitle} date={inviteDate} />
     </section>
   );
 }
 
-/** More ways: the ready-written invite in WhatsApp, Messages (phones) or Email, and Copy link (the event's page). */
-function MoreWaysSheet({ open, onClose, slug, title, date }: { open: boolean; onClose: () => void; slug: string; title: string; date: string }) {
+/** Which share an invite link is (its scheme): counted when it's chosen. */
+function inviteMethod(href: string): ShareMethod | null {
+  if (href.startsWith("https://wa.me/")) return "whatsapp";
+  if (href.startsWith("sms:")) return "messages";
+  if (href.startsWith("mailto:")) return "email";
+  return null;
+}
+
+function countInvite(event: SharedEvent, href: string) {
+  const method = inviteMethod(href);
+  if (method) countShare(event, method);
+}
+
+/**
+ * More ways: the ready-written invite in WhatsApp, Messages (phones) or Email, and Copy link (the event's page). Each
+ * is counted (countShare) as it's chosen: the app it opens is where it's sent, so choosing it is all we can know; Copy
+ * link once the copy worked.
+ */
+function MoreWaysSheet({ open, onClose, event, title, date }: { open: boolean; onClose: () => void; event: SharedEvent; title: string; date: string }) {
+  const { slug } = event;
   const origin = usePageOrigin();
   const [copied, setCopied] = useState<"" | "copied" | "failed">("");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -74,6 +94,7 @@ function MoreWaysSheet({ open, onClose, slug, title, date }: { open: boolean; on
     try {
       await navigator.clipboard.writeText(link);
       result = "copied";
+      countShare(event, "copy_link");
     } catch {
       result = "failed";
     }
@@ -96,7 +117,7 @@ function MoreWaysSheet({ open, onClose, slug, title, date }: { open: boolean; on
           entry.href.startsWith("sms:") ? (
             // Messages (an sms: link) is for phones and tablets only: a touch screen's coarse pointer.
             <li key={entry.label} className="-mx-3 hidden pointer-coarse:block">
-              <a href={entry.href} className="flex w-full items-center justify-between gap-4 rounded-control px-3 py-4 text-left text-foreground hover:bg-surface">
+              <a href={entry.href} onClick={() => countInvite(event, entry.href)} className="flex w-full items-center justify-between gap-4 rounded-control px-3 py-4 text-left text-foreground hover:bg-surface">
                 <span className="label-button">{entry.label}</span>
                 <span aria-hidden="true" className="label-button shrink-0">
                   ›
@@ -104,7 +125,14 @@ function MoreWaysSheet({ open, onClose, slug, title, date }: { open: boolean; on
               </a>
             </li>
           ) : (
-            <SheetRow key={entry.label} title={entry.label} mark={entry.href.startsWith("https:") ? "↗" : "›"} href={entry.href} newTab={entry.href.startsWith("https:")} />
+            <SheetRow
+              key={entry.label}
+              title={entry.label}
+              mark={entry.href.startsWith("https:") ? "↗" : "›"}
+              href={entry.href}
+              newTab={entry.href.startsWith("https:")}
+              onClick={() => countInvite(event, entry.href)}
+            />
           ),
         )}
         <SheetRow title="Copy link" onClick={() => void copy()} />

@@ -1,4 +1,6 @@
 import { Platform, Share } from "react-native";
+import type { ApiClient } from "~/api/client";
+import { recordShare } from "~/api/events";
 import {
   eventZone,
   formatEventDateShort,
@@ -40,11 +42,22 @@ export function hostShareContent(host: { organiserId: string; displayName: strin
 }
 
 /**
- * Opens the system share sheet. Resolves whether it was shared or dismissed; a sheet the system couldn't open
- * rejects, for the caller to say so.
+ * Opens the system share sheet. Resolves whether it was shared (true) or dismissed (false); a sheet the system
+ * couldn't open rejects, for the caller to say so. Android can't tell: it always says shared.
  */
-export async function openShareSheet(shared: ShareContent): Promise<void> {
-  await Share.share(shared);
+export async function openShareSheet(shared: ShareContent): Promise<boolean> {
+  const result = await Share.share(shared);
+  return result?.action === Share.sharedAction;
+}
+
+/**
+ * An event's Share: the share sheet, and once it says it was used, the share counted (`app_share`, docs/architecture.md
+ * "Share counts": how, never who). The count is fire-and-forget: never waited on, never shown if it fails, and
+ * nothing without an API client. Rejects as openShareSheet does.
+ */
+export async function shareEvent(api: ApiClient | null, event: SheltuhEvent, origin: string, os: ShareOs = Platform.OS): Promise<void> {
+  const used = await openShareSheet(eventShareContent(event, origin, os));
+  if (used && api) recordShare(api, event.id, "app_share").catch(() => undefined);
 }
 
 /** Said when the system share sheet wouldn't open. */

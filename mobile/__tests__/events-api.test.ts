@@ -8,6 +8,7 @@ import {
   listUpcomingEvents,
   NotFoundError,
   recordOutbound,
+  recordShare,
   recordView,
 } from "~/api/events";
 import { eventId, fakeApi, HOST_ID, publicEvent, queryOf } from "./fan-fixtures";
@@ -81,6 +82,7 @@ describe("the fan side's API calls", () => {
     await expect(getGoingCount(api, { id: "nope", ticketingMode: "sheltuh" })).rejects.toBeInstanceOf(NotFoundError);
     await recordView(api, "nope", { source: "direct" });
     await recordOutbound(api, "nope");
+    await recordShare(api, "nope", "app_share");
     expect(api.calls).toEqual([]);
   });
 
@@ -117,10 +119,12 @@ describe("the fan side's API calls", () => {
     await recordView(api, eventId(1), { source: "direct", code: "abc234" });
     await recordView(api, eventId(1), { source: "direct" });
     await recordOutbound(api, eventId(1));
+    await recordShare(api, eventId(1), "app_share");
     expect(api.calls).toEqual([
       { path: `/events/${eventId(1)}/view`, options: { method: "POST", body: { source: "direct", code: "abc234" }, auth: false, noContent: true } },
       { path: `/events/${eventId(1)}/view`, options: { method: "POST", body: { source: "direct" }, auth: false, noContent: true } },
       { path: `/events/${eventId(1)}/outbound`, options: { method: "POST", body: {}, auth: false, noContent: true } },
+      { path: `/events/${eventId(1)}/shares`, options: { method: "POST", body: { method: "app_share" }, auth: false, noContent: true } },
     ]);
   });
 });

@@ -5,6 +5,8 @@ import { buttonClass, photoMarkClass, photoMarkLabelClass, photoMarkTargetClass,
 import { PHONE_QUERY } from "@/components/ui/useIsPhone";
 import { publicEventUrl } from "@/lib/event-url";
 import { absoluteUrl } from "@/lib/share-metadata";
+import type { ShareMethod } from "@/lib/api/types";
+import { countShare } from "@/components/share/count-share";
 
 const COPIED_FOR_MS = 4000;
 /** The popover's gap below the button on phones, matching `sm:mt-2`. */
@@ -41,8 +43,11 @@ function CopiedIcon({ className }: { className: string }) {
   );
 }
 
-/** What's shared: an event (`slug`), or any other page of the site by its `path` ("/organisers/{id}"). */
-type ShareTarget = { slug: string; path?: never } | { path: string; slug?: never };
+/**
+ * What's shared: an event (`slug`, and its `eventId` so the share is counted: components/share/count-share.ts), or
+ * any other page of the site by its `path` ("/organisers/{id}"), which isn't counted.
+ */
+type ShareTarget = { slug: string; eventId?: string; path?: never } | { path: string; slug?: never; eventId?: never };
 
 /** The address shared: the origin and the page's path alone, never a query string or fragment. */
 function shareUrl(target: ShareTarget, origin: string): string {
@@ -129,6 +134,7 @@ export type ShareButtonProps = ShareTarget &
 
 export default function ShareButton({
   slug,
+  eventId,
   path,
   title,
   text,
@@ -208,6 +214,11 @@ export default function ShareButton({
     clearTimer.current = setTimeout(() => setStatus(""), COPIED_FOR_MS);
   }
 
+  /** An event's share that happened (never a cancelled or failed one) is counted; another page's isn't. */
+  function shared(method: ShareMethod) {
+    if (slug !== undefined) countShare({ slug, eventId }, method);
+  }
+
   function closePopover() {
     setManualUrl(null);
     buttonRef.current?.focus();
@@ -230,6 +241,7 @@ export default function ShareButton({
     if (typeof navigator.share === "function" && navigator.canShare?.({ url }) !== false) {
       try {
         await navigator.share({ title, text, url });
+        shared("native_share");
         return;
       } catch (err) {
         // Cancelled by the person: nothing to say. Anything else falls back to copying.
@@ -238,6 +250,7 @@ export default function ShareButton({
     }
     if (await copy(url)) {
       announce("Link copied");
+      shared("copy_link");
       return;
     }
     setManualUrl(url);
@@ -250,6 +263,7 @@ export default function ShareButton({
       setManualUrl(null);
       buttonRef.current?.focus();
       announce("Link copied");
+      shared("copy_link");
     } else {
       // The browser won't let us copy: the link is selected, so the keyboard shortcut works.
       setManualHint("Couldn’t copy it automatically. The link is selected: copy it from the field.");

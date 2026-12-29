@@ -13,7 +13,7 @@ import {
 import { orderFingerprint, orderIdInUrl } from "@/lib/order-fingerprint";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { parseTrackingRef } from "@/lib/tracking-ref";
-import type { CustomerOrder } from "@/lib/api/types";
+import type { CustomerOrder, ShareMethod } from "@/lib/api/types";
 import type { EventCategory } from "@/lib/types";
 import type { TicketingMode } from "@/lib/ticketing";
 
@@ -58,6 +58,8 @@ export interface AnalyticsEvents {
   search_performed: { has_query: boolean; has_location: boolean };
   organiser_event_created: Record<string, never>;
   organiser_event_published: { event_slug: string };
+  /** An event shared, and how (the share sheet used, the link copied, the story card shared or saved, a More ways app opened). Never with whom. */
+  event_shared: { event_slug: string; method: ShareMethod };
 }
 
 export type AnalyticsEventName = keyof AnalyticsEvents;

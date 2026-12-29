@@ -223,7 +223,7 @@ function PromptDialog({
                   {share.opensShareMenu && <ShareMenuHint id={`${id}-menu`} />}
                 </>
               ) : (
-                <a href={share.image} download={share.fileName} className={buttonClass("signal", "md", "w-full")}>
+                <a href={share.image} download={share.fileName} onClick={share.downloaded} className={buttonClass("signal", "md", "w-full")}>
                   Download image
                 </a>
               )}

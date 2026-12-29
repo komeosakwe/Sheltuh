@@ -405,7 +405,7 @@ export default function EventDetailsView({
                 covers their photo's corner. */}
             <div data-event-actions="" className="absolute top-1 right-1 flex sm:top-3 sm:right-3 sm:gap-2">
               {/* No photo, just the generated poster (which can be paper-toned): the marks get a faint edge. */}
-              <ShareButton slug={event.slug} title={event.title} text={shareText} look="photo" onPoster={!event.imageUrl} />
+              <ShareButton slug={event.slug} eventId={demo || preview ? undefined : event.id} title={event.title} text={shareText} look="photo" onPoster={!event.imageUrl} />
               <SaveButton event={saveTarget} variant="photo" onPoster={!event.imageUrl} />
             </div>
           </div>

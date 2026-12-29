@@ -20,6 +20,7 @@ import type {
   AdminOrganiserRecord,
   AdminReport,
   AdminSetEventTicketingInput,
+  AdminShareCounts,
   AdminSummary,
   AdminTicketTransfer,
   AdminTicketTransferPage,
@@ -208,6 +209,17 @@ export async function adminListEvents(query: EventStatus | AdminListEventsQuery,
 export async function adminGetSummary(getToken: GetToken) {
   const token = await getToken();
   return apiFetch<AdminSummary>("/admin/summary", { token });
+}
+
+/**
+ * Share counts (docs/architecture.md, "Share counts"): every event together
+ * and the 100 most shared, per method, over the last 30 days and all time.
+ * Counts only. `available: false` until the database has the migration.
+ * ApiError 401/403 for anyone but an admin.
+ */
+export async function adminGetShareCounts(getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<AdminShareCounts>("/admin/shares", { token });
 }
 
 /**

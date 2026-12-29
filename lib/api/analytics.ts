@@ -4,7 +4,9 @@ import type {
   AnalyticsQuery,
   CreateTrackingLinkInput,
   EventAnalytics,
+  RecordShareInput,
   RecordViewInput,
+  ShareMethod,
   TrackingLink,
 } from "./types";
 
@@ -70,6 +72,29 @@ export function recordOutboundClick(eventId: string): void {
     }).catch(() => {});
   } catch {
     // Counting a click must never break the link.
+  }
+}
+
+/**
+ * Counts one share of an event (docs/architecture.md, "Share counts"): how it
+ * was shared, nothing about who (public, no account, no cookie). Call it once
+ * the share has happened (the share sheet used, the link copied, the image
+ * saved), never before. Fire-and-forget: it never throws, never delays the
+ * share, and does nothing in demo mode.
+ */
+export function recordEventShare(eventId: string, method: ShareMethod): void {
+  if (!isApiConfigured) return;
+  try {
+    const body: RecordShareInput = { method };
+    void fetch(`/api/events/${encodeURIComponent(eventId)}/shares`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      keepalive: true,
+      credentials: "omit",
+    }).catch(() => {});
+  } catch {
+    // Counting a share must never break it.
   }
 }
 

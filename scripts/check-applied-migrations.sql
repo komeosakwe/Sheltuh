@@ -461,6 +461,9 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released')),
     ('20261230000200', 'sales_event_cycle',
       exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_on')
-      and exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_link'))
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_link')),
+    ('20270102000000', 'event_share_counts',
+      to_regclass('public.event_share_counts') is not null
+      and exists (select 1 from fn where proname = 'record_share'))
   ) as m(version, file, applied)
  order by version;

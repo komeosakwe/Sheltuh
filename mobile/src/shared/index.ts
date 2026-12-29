@@ -58,6 +58,7 @@ export type {
   PublishEventConflictCode,
   PublishEventResponse,
   ReceivedTicket,
+  ShareMethod,
   StateCode,
   TicketGroup,
   TicketingMode,

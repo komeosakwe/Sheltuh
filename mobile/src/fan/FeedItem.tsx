@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
+import type { ApiClient } from "~/api/client";
 import type { SheltuhEvent } from "~/shared";
 import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -7,7 +8,7 @@ import { CardActions } from "./CardActions";
 import { feedGoingCount } from "./card-labels";
 import { EventCard } from "./EventCard";
 import { HostRow } from "./HostRow";
-import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "./share";
+import { SHARE_FAILED_MESSAGE, shareEvent } from "./share";
 
 interface Props {
   event: SheltuhEvent;
@@ -16,6 +17,8 @@ interface Props {
   now: Date;
   /** The site's origin, for Share's public address. */
   origin: string;
+  /** For counting a share (none: not counted). */
+  api?: ApiClient | null;
   onOpen: () => void;
   onHost: (organiserId: string) => void;
 }
@@ -25,7 +28,7 @@ interface Props {
  * (link, Follow), the card (one link), the action row (Save, Share). Focus and reading order: host link, Follow,
  * card, Save, Share. A Share that won't open is said under the row, until the next tap in the item.
  */
-export function FeedItem({ event, imageUri, logoUri, now, origin, onOpen, onHost }: Props) {
+export function FeedItem({ event, imageUri, logoUri, now, origin, api = null, onOpen, onHost }: Props) {
   const [error, setError] = useState<string | null>(null);
   const clear = () => setError(null);
   const organiserId = event.organiserId;
@@ -50,7 +53,7 @@ export function FeedItem({ event, imageUri, logoUri, now, origin, onOpen, onHost
         goingCount={feedGoingCount(event)}
         onAction={clear}
         onShare={() => {
-          openShareSheet(eventShareContent(event, origin)).catch(() => setError(SHARE_FAILED_MESSAGE));
+          shareEvent(api, event, origin).catch(() => setError(SHARE_FAILED_MESSAGE));
         }}
       />
       {error ? (

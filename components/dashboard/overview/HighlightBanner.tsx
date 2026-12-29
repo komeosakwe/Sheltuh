@@ -33,6 +33,7 @@ export default function HighlightBanner({ event, now }: { event: OrganiserEventS
       {event.slug ? (
         <ShareButton
           slug={event.slug}
+          eventId={event.eventId}
           title={event.title}
           label="Share event"
           className="-me-2 max-w-full"

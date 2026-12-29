@@ -102,6 +102,7 @@ export default function SceneScreen() {
           logoUri={api?.assetUrl(item.organiserLogoThumbUrl)}
           now={now}
           origin={siteUrl("")}
+          api={api}
           onOpen={() => router.push({ pathname: "/events/[slug]", params: { slug: item.slug } })}
           onHost={(organiserId) => router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } })}
         />

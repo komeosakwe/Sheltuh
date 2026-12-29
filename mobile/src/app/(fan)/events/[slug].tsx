@@ -15,7 +15,7 @@ import { EventDetails } from "~/fan/EventDetails";
 import { FanHeader } from "~/fan/FanHeader";
 import { RefreshNotice } from "~/fan/FeedParts";
 import { SaveButton } from "~/fan/SaveButton";
-import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
+import { SHARE_FAILED_MESSAGE, shareEvent } from "~/fan/share";
 import { trackingRefs } from "~/fan/tracking-refs";
 import { useEvent } from "~/fan/useEvent";
 import { ticketPanel } from "~/fan/ticket-panel";
@@ -100,7 +100,7 @@ export default function EventScreen() {
         label={`Share ${event.title}`}
         onPress={() => {
           setShareFailedFor(null);
-          openShareSheet(eventShareContent(event, siteUrl(""))).catch(() => setShareFailedFor(slug));
+          shareEvent(api, event, siteUrl("")).catch(() => setShareFailedFor(slug));
         }}
       />
       <SaveButton eventId={event.id} title={event.title} onPress={() => setShareFailedFor(null)} />

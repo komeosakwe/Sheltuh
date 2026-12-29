@@ -69,7 +69,7 @@ const card = (template: string) => `/events/neon-static/story-card?format=story&
 
 const share = vi.fn<(data: ShareData) => Promise<void>>();
 const writeText = vi.fn<(text: string) => Promise<void>>();
-const fetchCard = vi.fn<(url: string) => Promise<unknown>>();
+const fetchCard = vi.fn<(url: string, init?: RequestInit) => Promise<unknown>>();
 const jpeg = () => ({ ok: true, status: 200, blob: async () => new Blob(["jpeg"], { type: "image/jpeg" }) });
 
 beforeAll(() => {
@@ -289,7 +289,9 @@ describe("the prompt after buying", () => {
     expect(data.files?.map((file) => [file.name, file.type])).toEqual([["sheltuh-neon-static-story.jpg", "image/jpeg"]]);
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/events/neon-static`);
     await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent("Event link copied for the Link sticker"));
-    expect(fetchCard).toHaveBeenCalledTimes(1);
+    // The card was downloaded once; the only other request is the share's count (docs/architecture.md, "Share counts").
+    expect(fetchCard.mock.calls.map(([url]) => url)).toEqual([card("photo"), `/api/events/${EVENT.eventId}/shares`]);
+    expect(fetchCard.mock.calls[1][1]).toMatchObject({ method: "POST", body: JSON.stringify({ method: "instagram_story" }), credentials: "omit" });
   });
 
   it("shows where the ticket went, but none of its code, reference or name", async () => {
