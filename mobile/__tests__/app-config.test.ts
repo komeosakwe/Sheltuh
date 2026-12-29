@@ -126,6 +126,11 @@ describe("app.config.ts", () => {
     expect(LOCATION_PERMISSION).toBe("Sheltüh shows where you are on the map and finds events near you. It stays on your phone.");
   });
 
+  it.each([[{}], [{ APP_PROFILE: "development" }]])("never declares the advertising ID on Android (%j)", (profile) => {
+    // A Google Play services library can merge it into the manifest; the app shows no ads and never reads it.
+    expect(configFor(profile).android?.blockedPermissions).toContain("com.google.android.gms.permission.AD_ID");
+  });
+
   it.each([
     [{}],
     [{ APP_PROFILE: "preview" }],

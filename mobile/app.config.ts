@@ -369,6 +369,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         "android.permission.ACCESS_WIFI_STATE",
         // The map's locate-me button needs the position only while the app is open.
         "android.permission.ACCESS_BACKGROUND_LOCATION",
+        // No advertising ID: the app shows no ads and never reads it (a Google Play services library can add it).
+        "com.google.android.gms.permission.AD_ID",
       ],
       ...(development ? {} : { intentFilters: INTENT_FILTERS }),
       // Read from the build's env, never written here. Expo leaves `android.config` out of the config the app carries.
