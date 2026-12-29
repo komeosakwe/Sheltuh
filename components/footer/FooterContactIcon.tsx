@@ -1,8 +1,8 @@
-export type FooterContactKind = "linkedin" | "instagram" | "email";
+export type FooterContactKind = "linkedin" | "instagram";
 
 /**
  * Contact Sheltüh's 26px line icons (in the 28px frame) (the 1201 frames' "Social icon"), drawn after Latte's 1120 footer ("Social icon": LinkedIn's "in"
- * inside a rounded square, Instagram, an envelope), in currentColor. Plain geometric marks, not the
+ * inside a rounded square, Instagram; its envelope is left out, as "Contact support" is the same email), in currentColor. Plain geometric marks, not the
  * brands' artwork. Decorative: the link around each one carries the name.
  */
 export default function FooterContactIcon({ kind }: { kind: FooterContactKind }) {
@@ -30,12 +30,6 @@ export default function FooterContactIcon({ kind }: { kind: FooterContactKind })
           <rect x="1.75" y="1.25" width="20.5" height="21.25" rx="5.5" />
           <circle cx="12" cy="12" r="4.75" />
           <circle cx="18.5" cy="5.25" r="0.9" fill="currentColor" stroke="none" />
-        </>
-      )}
-      {kind === "email" && (
-        <>
-          <rect x="1.75" y="3.75" width="20.5" height="16.5" rx="2" />
-          <path d="m2 5.5 10 7 10-7" />
         </>
       )}
     </svg>

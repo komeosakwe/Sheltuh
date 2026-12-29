@@ -791,9 +791,9 @@ for (const width of [390, 768, 1280]) {
       await expect(page.locator("[data-rail-layout], [data-rail-clone], [data-what-else], [data-variant='weekend']")).toHaveCount(0);
       // Each event section's link onward, named for where it goes.
       await expect(page.getByRole("region", { name: "This weekend" }).getByRole("link", { name: "See all this weekend" })).toHaveAttribute("href", "/map?time=weekend&within=all");
-      // All events has two, the head's and the bottom's (Round 2: in place of Show more), both to /events.
+      // All events has one, at the bottom (Round 2: in place of Show more; none in the head: minimalism audit, fan #36).
       const seeAll = page.getByRole("region", { name: "All events" }).getByRole("link", { name: "See all events" });
-      await expect(seeAll).toHaveCount(2);
+      await expect(seeAll).toHaveCount(1);
       for (const link of await seeAll.all()) await expect(link).toHaveAttribute("href", "/events");
       // Find your people: Explore communities to /community, then the band, with no invented counts.
       const people = page.locator("#find-your-people");

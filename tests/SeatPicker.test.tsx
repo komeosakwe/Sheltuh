@@ -214,7 +214,11 @@ describe("seat page: summary (§5.10; ACCC all-inclusive prices)", () => {
     expect(status()).toHaveTextContent("Removed North, Row A, Seat 1. 1 seat, total A$37.60 incl. booking fees.");
     fireEvent.click(screen.getByRole("button", { name: "Remove North, Row A, Seat 2" }));
     expect(screen.getByRole("heading", { name: "Your seats" })).toHaveFocus();
-    expect(screen.getByText("No seats chosen yet. Choose up to 10 seats.")).toBeInTheDocument();
+    // Nothing chosen: just what to do, with no zeros (minimalism audit, fan #40).
+    expect(screen.getByText("Choose up to 10 seats.")).toBeInTheDocument();
+    expect(screen.queryByText("Ticket face value")).toBeNull();
+    expect(screen.queryByText("Total")).toBeNull();
+    expect(screen.queryByText("0 seats")).toBeNull();
   });
 
   it("on phones the summary is a sheet opened from the seat bar, which takes focus", () => {
@@ -285,7 +289,7 @@ describe("seat page: checkout (§5.11)", () => {
     // The notice is said once, after the email field (both fields it's about).
     expect(name).toHaveAccessibleDescription("");
     expect(screen.getByLabelText("Email for your tickets")).toHaveAccessibleDescription(
-      "Tickets are sent here. Your name and email are shared with the organiser of this event.",
+      "Your name and email are shared with the organiser of this event.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
     expect(createSeatedCheckout).not.toHaveBeenCalled();
@@ -561,7 +565,7 @@ describe("seat page: availability polling (§5.2)", () => {
     getSeatAvailability.mockResolvedValue(availability(sample.unavailable));
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(getSeatAvailability).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("No seats chosen yet. Choose up to 10 seats.")).toBeInTheDocument();
+    expect(screen.getByText("Choose up to 10 seats.")).toBeInTheDocument();
   });
 
   it("every seat taken and the event sold out: the waitlist", () => {

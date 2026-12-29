@@ -252,7 +252,7 @@ test.describe("seated event at 1280×900", () => {
   test("event page → seat page; seats taken at Checkout are removed with an alert, then Checkout goes to the payment page", async ({ page }) => {
     const seen = await mockApi(page, { takenAtCheckout: ["N-A1"] });
     await page.goto(`/events/${event!.slug}`);
-    const cta = page.locator("#tickets").getByRole("link", { name: "Choose your seats" });
+    const cta = page.locator("[data-ticket-panel]").getByRole("link", { name: "Choose seats" });
     await expect(cta).toBeVisible({ timeout: 30_000 });
     await cta.click();
     await expect(page.getByRole("img", { name: /^Seat map of/ })).toBeVisible({ timeout: 30_000 });

@@ -330,9 +330,9 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
 
       {/* The picture can't be uploaded until the application is approved (the logo API is for approved organisers):
           said here, so it's expected; the dashboard then asks for it, and publishing waits for it. */}
+      {/* Short: the dashboard asks for it, and says why, once they're approved (minimalism audit, apply #7). */}
       <p data-picture-note="" className="text-sm text-muted">
-        Once you&rsquo;re approved, you&rsquo;ll add a profile picture (your logo, or a photo of you). You need one
-        before you can publish an event.
+        You&rsquo;ll add a profile picture once you&rsquo;re approved.
       </p>
 
       {submitError && sessionExpired && (

@@ -82,7 +82,8 @@ describe("/community (live)", () => {
     expect(loadLocation).toHaveBeenCalled();
     expect(cityLink("Melbourne")).toHaveTextContent("Art · 2 upcoming");
     expect(cityLink("Perth")).toHaveTextContent("Art · 1 upcoming");
-    expect(cityLink("Sydney")).toHaveTextContent("No upcoming events");
+    // Every event counted: a city with none upcoming is left out (minimalism audit, fan #31).
+    expect(cityLink("Sydney")).toBeNull();
     const local = screen.getByRole("list", { name: "Local discovery" });
     expect(within(local).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Event a", "Event b", "Event c"]);
     // Each city goes to Nearby around it.

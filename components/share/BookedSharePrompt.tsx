@@ -26,7 +26,8 @@ export const SETTLE_MS = 400;
  *    at once with a tap, Enter or Escape. Everything it says is on the next moment or the ticket, so nobody has to
  *    keep up with it.
  * 2. "Share that you’re going.": the event's story card as it'll look once posted (StoryFrame, only ever drawn here:
- *    what's shared is the card alone), and Share to story. ✕, Escape or "View your ticket" leaves their ticket.
+ *    what's shared is the card alone), and Share to story. ✕ or Escape leaves their ticket (one way out, so no second
+ *    "View your ticket" that only closes it too: minimalism audit, fan #22).
  *
  * Once per order, only in the tab that bought it (lib/share-prompt.ts), and only for an event the ticket page's own
  * share box is offered for (orderShareEvent). Both moments name the email the tickets went to, so a mistyped one is
@@ -133,12 +134,8 @@ function PromptDialog({
   const cardWidth = wide ? 270 : tall ? 228 : medium ? 156 : 116;
   const words = (
     <>
+      {/* No line explaining Download image and the QR code: they say it themselves (minimalism audit, fan #42). */}
       {heading("Share that you’re going.", "display-m text-2xl md:text-3xl")}
-      {!phone && (
-        <p id={`${id}-how`} className="body-s text-muted">
-          Stories are posted from your phone: download the card here, or scan to open it there.
-        </p>
-      )}
       {sent}
     </>
   );
@@ -149,7 +146,7 @@ function PromptDialog({
       data-surface="ink"
       data-booked-share={moment}
       aria-labelledby={`${id}-title`}
-      aria-describedby={[moment === "in" ? `${id}-event` : phone ? "" : `${id}-how`, sentTo ? `${id}-sent` : ""].filter(Boolean).join(" ") || undefined}
+      aria-describedby={[moment === "in" ? `${id}-event` : "", sentTo ? `${id}-sent` : ""].filter(Boolean).join(" ") || undefined}
       onClose={moment === "in" ? () => setMoment("share") : onClose}
       {...(moment === "in" ? { onClick: () => setMoment("share") } : scrimProps)}
       onPointerDownCapture={() => {
@@ -248,13 +245,6 @@ function PromptDialog({
                 </div>
               </div>
             )}
-            <button
-              type="button"
-              onClick={close}
-              className="label-button inline-flex min-h-11 items-center justify-center self-center px-4 underline underline-offset-4 hover:no-underline md:self-start md:px-0"
-            >
-              {several ? "View your tickets" : "View your ticket"}
-            </button>
           </div>
         </div>
       )}

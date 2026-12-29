@@ -9,11 +9,11 @@ import { THREAD_STATE_CLASS, threadHref } from "./shared";
 
 /**
  * /messages beside the list (from 768px): where a conversation opens. Below 768px the list is the
- * page, so it isn't shown.
+ * page, so it isn't shown; nor is it with no conversations to pick (the list's empty state, in MessagesFrame's split).
  */
 export function PickConversation() {
   return (
-    <div className="hidden min-w-0 flex-1 items-center justify-center rounded-card border border-surface-border p-6 md:flex md:h-169 lg:h-191">
+    <div className="hidden min-w-0 flex-1 items-center justify-center rounded-card border border-surface-border p-6 md:flex md:h-169 md:group-has-[[data-inbox-empty]]/split:hidden lg:h-191">
       <p className="body-s text-center text-muted">Pick a conversation to read it here.</p>
     </div>
   );

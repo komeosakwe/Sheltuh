@@ -63,7 +63,6 @@ export function SeatLegendFull({ tiers, treatments, patterns, mixed }: LegendPro
           </div>
         )}
       </dl>
-      <p className="mt-1 text-xs text-muted">Unavailable includes sold, held and reserved seats.</p>
     </section>
   );
 }

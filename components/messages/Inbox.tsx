@@ -246,13 +246,16 @@ export const CONVERSATIONS_PANEL_CLASS =
   "flex w-full shrink-0 flex-col gap-1 rounded-card bg-hover p-2 md:w-70 md:self-stretch xl:w-90";
 const CONVERSATIONS_LIST_CLASS = "flex flex-col gap-1";
 
-/** No conversations yet (until Latte designs it: one line and a link to Discover). */
+/**
+ * No conversations yet (until Latte designs it): "No messages yet" and a link to Discover. The page's intro already
+ * says who messages you, so it isn't said again; from 768px the empty right-hand panel goes too (`data-inbox-empty`,
+ * read by PickConversation; minimalism audit, messages #4).
+ */
 export function InboxEmpty() {
   return (
-    <div className="flex flex-col gap-1 p-4">
+    <div data-inbox-empty="" className="flex flex-col gap-1 p-4">
       <p className="body-s font-semibold">No messages yet</p>
-      <p className="body-s text-muted">
-        When someone going to the same event messages you, it shows up here.{" "}
+      <p className="body-s">
         <Link href="/" className="font-semibold text-foreground underline underline-offset-4 hover:decoration-2">
           Discover events
         </Link>

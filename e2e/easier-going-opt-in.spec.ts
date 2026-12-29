@@ -31,7 +31,7 @@ async function signIn(page: Page, email: string) {
 /** Past the prompt, as a buyer in a hurry goes. */
 async function openTicket(page: Page) {
   await openPrompt(page);
-  await prompt(page).getByRole("button", { name: "View your ticket" }).click();
+  await prompt(page).getByRole("button", { name: "Close" }).click();
   await expect(prompt(page)).toHaveCount(0);
 }
 
@@ -43,7 +43,7 @@ test.describe("on a 390 phone", () => {
     await openPrompt(page);
     await expect(prompt(page).locator("[data-booked-going]")).toHaveCount(0);
     await expect(show(page)).toBeAttached();
-    await prompt(page).getByRole("button", { name: "View your ticket" }).tap();
+    await prompt(page).getByRole("button", { name: "Close" }).tap();
     await expect(page.getByRole("region", { name: "Your tickets" })).toBeFocused();
     await expect(code(page)).toBeInViewport({ ratio: 1 });
     await expect(show(page)).toBeInViewport({ ratio: 1 });
@@ -250,7 +250,7 @@ test.describe("on a 390 phone", () => {
     test(`nothing offered when ${why}`, async ({ page }) => {
       await mockBookedGoing(page, options);
       await openPrompt(page);
-      await prompt(page).getByRole("button", { name: "View your ticket" }).tap();
+      await prompt(page).getByRole("button", { name: "Close" }).tap();
       await expect(code(page)).toBeInViewport();
       await expect(page.locator("[data-booked-going]")).toHaveCount(0);
     });
@@ -263,11 +263,11 @@ for (const size of [
 ]) {
   test.describe(`a short phone, ${size.width}×${size.height}`, () => {
     test.use({ viewport: size, hasTouch: true, isMobile: true });
-    test("View your ticket can be reached, the QR code stays in view, and the longest form fits", async ({ page }) => {
+    test("the ✕ can be reached, the QR code stays in view, and the longest form fits", async ({ page }) => {
       await mockBookedGoing(page, { profile: null });
       await openPrompt(page);
       expect(await prompt(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-      const view = prompt(page).getByRole("button", { name: "View your ticket" });
+      const view = prompt(page).getByRole("button", { name: "Close" });
       await view.scrollIntoViewIfNeeded();
       await expect(view).toBeInViewport({ ratio: 0.99 });
       await expect(show(page)).toBeAttached();

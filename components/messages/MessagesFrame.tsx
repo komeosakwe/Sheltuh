@@ -73,7 +73,7 @@ export default function MessagesFrame({ children }: { children: ReactNode }) {
   if (segment === "blocked") return children;
 
   const split = (list: ReactNode) => (
-    <div className="flex flex-col gap-4 md:flex-row md:items-start">
+    <div className="group/split flex flex-col gap-4 md:flex-row md:items-start">
       {/* No box of its own; it hides the list below 768px while a conversation is open. */}
       <div data-conversation-list="" className={selectedId ? "hidden md:contents" : "contents"}>
         {list}

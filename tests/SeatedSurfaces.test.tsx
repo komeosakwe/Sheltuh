@@ -54,13 +54,15 @@ describe("event page for a seated event (docs/design/seating.md §5.1)", () => {
     const tickets = container.querySelector("#tickets") as HTMLElement;
     expect(within(tickets).queryByRole("button", { name: /Increase quantity/ })).toBeNull();
     expect(within(tickets).queryByRole("list", { name: "How booking works" })).toBeNull();
-    expect(within(tickets).getByRole("link", { name: "Choose your seats" })).toHaveAttribute("href", "/events/off-kilter-a-new-play/seats");
+    // Minimalism audit, fan #4 to #6: the bar and the panel have the price and "Choose seats", so this box doesn't repeat them.
+    expect(within(tickets).queryByRole("link", { name: "Choose your seats" })).toBeNull();
+    expect(within(tickets).queryByText(/^From /)).toBeNull();
     expect(within(tickets).getByText("A$37.60 incl. booking fee")).toBeInTheDocument();
     const left = within(tickets).getByText("Only 10 seats left");
     // Round 2: a decorative 🔥 before the words, hidden from screen readers.
     expect(left.firstElementChild).toHaveAttribute("data-flame");
     expect(left.firstElementChild).toHaveAttribute("aria-hidden", "true");
-    expect(within(tickets).getByText("Few seats left in Concession.")).toBeInTheDocument();
+    expect(within(tickets).queryByText(/^Few seats left/)).toBeNull();
     const bar = container.querySelector("[data-buy-bar]") as HTMLElement;
     const cta = within(bar).getByRole("link", { name: "Choose seats" });
     expect(cta).toHaveAttribute("href", "/events/off-kilter-a-new-play/seats");
@@ -75,7 +77,7 @@ describe("event page for a seated event (docs/design/seating.md §5.1)", () => {
     };
     const { container } = render(<EventDetailsView event={soldOut} demo />);
     expect(screen.queryByRole("link", { name: "Choose your seats" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "Sold out. Join the waitlist." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Join the waitlist" })).toBeInTheDocument();
     expect(within(container.querySelector("[data-buy-bar]") as HTMLElement).getByRole("link", { name: "Join waitlist" })).toHaveAttribute(
       "href",
       "#tickets",
@@ -105,8 +107,8 @@ describe("seated panel tier rows (V6: the standard ticket row)", () => {
   it("a tier on sale is a link to the seat page (owner, 13 Nov: the colour key read as a checkbox)", () => {
     render(<SeatedTicketsPanel event={seated} demo />);
     const tierLinks = screen.getAllByRole("link").filter((link) => link.getAttribute("href") === `/events/${seated.slug}/seats`);
-    // Every on-sale tier, plus the "Choose your seats" button.
-    expect(tierLinks.length).toBeGreaterThan(1);
+    // Every on-sale tier (the "Choose seats" action is the bar's and the panel's).
+    expect(tierLinks.length).toBeGreaterThan(0);
     const onSale = seated.ticketTypes.filter((t) => !t.soldOut);
     for (const tier of onSale) {
       expect(tierLinks.some((link) => link.textContent?.includes(tier.name))).toBe(true);

@@ -333,14 +333,21 @@ describe("Thread — sending", () => {
     expect(box.style.height).not.toBe("");
   });
 
-  it("409 (still waiting for a reply): says so and disables the composer", async () => {
+  it("409 (still waiting for a reply): says the message wasn't sent (focused), keeps it read-only, then the waiting line", async () => {
     api.sendMessage.mockRejectedValue(new ApiError(409, "Wait for a reply before sending another message."));
     renderThread();
     await ready();
     await type("One more thing");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(await screen.findByText("Wait for Sam K. to reply before sending another message.")).toBeInTheDocument();
-    expect(composer()).toBeDisabled();
+    expect(await screen.findByText("You can send more once Sam K. replies.")).toBeInTheDocument();
+    const notSent = screen.getByText("Your message wasn’t sent.");
+    await waitFor(() => expect(notSent.closest("[tabindex='-1']")).toHaveFocus());
+    // The draft stays, to copy: read-only, with no Send that can't be used.
+    const draft = screen.getByRole("textbox", { name: "Your unsent message" });
+    expect(draft).toHaveValue("One more thing");
+    expect(draft).toHaveAttribute("readonly");
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /^Message/ })).toBeNull();
   });
 
   it("404 while sending: the conversation has gone, and focus moves to the explanation", async () => {
@@ -441,16 +448,14 @@ describe("Thread — requests", () => {
     expect(screen.getByRole("button", { name: "Yes, decline" })).not.toHaveAttribute("aria-disabled");
   });
 
-  it("sent: waiting for a reply, with the composer disabled and honest copy", async () => {
+  it("sent: waiting for a reply, with one honest line in place of a box and Send that can't be used", async () => {
     api.getMessages.mockResolvedValue(page([msg(1, true)], conversation({ status: "request_sent" })));
     renderThread();
     await ready();
-    const box = composer();
-    expect(box).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
-    expect(box).toHaveAccessibleDescription(
-      expect.stringContaining("Waiting for Sam K. to reply. You can send more once they do."),
-    );
+    // Minimalism audit, messages #6: no dead controls.
+    expect(screen.getByText("You can send more once Sam K. replies.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
     // Declining is silent: nothing here hints that it might have happened.
     expect(document.body.textContent).not.toMatch(/declined/i);
   });
