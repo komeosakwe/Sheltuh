@@ -152,13 +152,16 @@ test.describe("phone drawer at 390px", () => {
     await expect(site.locator("[data-unread-badge], [data-menu-count]")).toHaveCount(0);
     await expect(site.getByRole("link", { name: "Your events" })).toHaveCount(0);
     expect(Math.round((await site.getByRole("link", { name: "For organisers" }).boundingBox())?.height ?? 0)).toBe(56);
-    // Tab stays in the bar and the drawer: past For organisers to the logo, with the drawer still open.
-    await site.getByRole("link", { name: "For organisers" }).focus();
+    // For organisers sits right under the three places, before who's signed in.
+    const organisersTop = (await site.getByRole("link", { name: "For organisers" }).boundingBox())?.y ?? 0;
+    expect(organisersTop).toBeLessThan((await identity.boundingBox())?.y ?? 0);
+    // Tab stays in the bar and the drawer: past the last row (Messages) to the logo, with the drawer still open.
+    await site.getByRole("link", { name: "Messages", exact: true }).focus();
     await page.keyboard.press("Tab");
     await expect(page.locator("[data-header-row]").getByRole("link", { name: "Sheltuh home" })).toBeFocused();
     await expect(page.locator("#site-menu")).toBeVisible();
     await page.keyboard.press("Shift+Tab");
-    await expect(site.getByRole("link", { name: "For organisers" })).toBeFocused();
+    await expect(site.getByRole("link", { name: "Messages", exact: true })).toBeFocused();
     await expect(page.locator("#site-menu")).toBeVisible();
   });
 });
