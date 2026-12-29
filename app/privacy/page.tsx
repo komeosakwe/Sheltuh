@@ -250,7 +250,7 @@ export default function PrivacyPage() {
           <li>
             <strong>PostHog</strong> records page views and a few actions: opening an event, starting
             and finishing a checkout (the number of tickets and the amount, never an order number or
-            ticket code), saving an event, following an organiser, joining Who&rsquo;s Going, using
+            ticket code), saving an event, following an organiser, joining Who&rsquo;s Going, sharing an event (how, never with whom), using
             “Near me”, searching (only whether you used words or a place, never which) and signing
             in or up. If you&rsquo;re signed in, these are linked to a random account ID, not your
             name, email address or phone number. It doesn&rsquo;t record your screen, what you type
