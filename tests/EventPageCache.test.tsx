@@ -6,8 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 /**
  * The public event page is cached for everyone (ISR, app/events/[slug]/page.tsx),
  * so its server-rendered HTML must never hold anything about the visitor. In
- * live mode the server renders only the link-preview metadata and the
- * client-side shell; the event and everything personal load in the browser.
+ * live mode the server renders the link-preview metadata and the published
+ * event as the public API sends it (tests/server/event-page-render.test.ts);
+ * everything personal loads in the browser. This run has no database, which
+ * is the page's fallback: the client-side shell alone.
  */
 
 vi.mock("@/lib/api/client", async (importOriginal) => ({
@@ -48,9 +50,15 @@ describe("/events/[slug] caching", () => {
     expect(page.generateStaticParams()).toEqual([]);
   });
 
-  it("the live server render is the visitor-independent shell: no API call, nothing personal in the HTML", async () => {
+  it("without the database the live server render is the visitor-independent shell: no API call, nothing personal in the HTML", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const { default: EventDetailsPage } = await import("@/app/events/[slug]/page");
     const html = renderToString(await EventDetailsPage({ params: Promise.resolve({ slug: "neon-static" }) }));
+
+    // The failed read is reported, and the page still renders: the browser loads the event.
+    expect(error).toHaveBeenCalledWith("Event page rendered without its content:", expect.stringContaining("DATABASE_URL"));
+    expect(html).toContain("Loading event");
+    expect(html).not.toContain("application/ld+json");
 
     expect(browserFetches.getPublicEventBySlug).not.toHaveBeenCalled();
     expect(browserFetches.getMyGoingStatus).not.toHaveBeenCalled();
@@ -77,6 +85,7 @@ describe("/events/[slug] caching", () => {
   });
 
   it("renders every real slug shape: the longest allowed, digits, a unique suffix", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const { default: EventDetailsPage } = await import("@/app/events/[slug]/page");
     for (const slug of ["a".repeat(200), "2026-open-studio", "neon-static-3f9a1c"]) {
       expect(renderToString(await EventDetailsPage({ params: Promise.resolve({ slug }) }))).toBeTruthy();
@@ -84,7 +93,15 @@ describe("/events/[slug] caching", () => {
   });
 
   it("no request-time API (cookies, headers, draft mode, search params) in the page, its layout or its metadata", () => {
-    for (const file of ["app/layout.tsx", "app/events/[slug]/page.tsx", "lib/server/share-metadata.ts", "lib/share-metadata.ts"]) {
+    for (const file of [
+      "app/layout.tsx",
+      "app/events/[slug]/page.tsx",
+      "lib/server/share-metadata.ts",
+      "lib/share-metadata.ts",
+      "lib/server/event-page.ts",
+      "lib/event-json-ld.ts",
+      "components/seo/JsonLd.tsx",
+    ]) {
       const source = readFileSync(path.join(root, file), "utf8");
       expect(source, file).not.toMatch(/from ["']next\/headers["']/);
       expect(source, file).not.toMatch(/\bsearchParams\b/);

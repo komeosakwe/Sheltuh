@@ -315,6 +315,36 @@ describe("the real posthog-js through page views and a capture", () => {
     }
   });
 
+  it("an error from before PostHog started is reported as unhandled, at its own time, cleaned as any other", async () => {
+    setUrl("/");
+    vi.resetModules();
+    // The handler is called directly: an error event dispatched on the window would be reported as the test's own.
+    let onError: (event: { error: unknown }) => void = () => {};
+    const listen = vi.spyOn(window, "addEventListener").mockImplementation((name: string, handler: unknown) => {
+      if (name === "error") onError = handler as typeof onError;
+    });
+    (await import("@/lib/early-errors")).watchEarlyErrors();
+    listen.mockRestore();
+    const happened = Date.parse("2026-12-28T01:02:03.000Z");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(happened);
+    onError({ error: new TypeError("Hydration failed for mia@example.com") });
+    clock.mockRestore();
+
+    const analytics = await import("@/lib/analytics");
+    analytics.initAnalytics();
+    const { default: posthog } = await import("posthog-js");
+    await vi.waitFor(() => expect(posthog.__loaded).toBe(true));
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    window.dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(sent.some((event) => event.event === "$exception")).toBe(true), { timeout: 5000 });
+
+    const [report, ...others] = sent.filter((event) => event.event === "$exception");
+    expect(others).toEqual([]);
+    const list = report.properties.$exception_list as { type: string; value: string; mechanism?: { handled?: boolean } }[];
+    expect([list[0].type, list[0].value, list[0].mechanism?.handled]).toEqual(["TypeError", "Hydration failed for [email]", false]);
+    expect(new Date((report as unknown as { timestamp: string }).timestamp).getTime()).toBe(happened);
+  });
+
   it("sends no error report from an /admin page", async () => {
     setUrl("/admin/events/9f3c/edit");
     vi.resetModules();

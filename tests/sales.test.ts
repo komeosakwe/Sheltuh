@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import { calculateBookingFeeCents } from "@/lib/fees";
 import {
   boardColumns,
+  canScheduleEmail,
   columnLabel,
   columnOf,
   columnOnTrack,
+  EMAIL_STEP,
   eventCycle,
   eventOrder,
   hasGap,
+  isScheduledEmail,
   newToday,
   parsePastedPeople,
   personValueCents,
@@ -23,7 +26,8 @@ import {
   type SalesAccount,
   type SalesCard,
 } from "@/lib/sales";
-import { eventText, needText } from "@/components/admin/sales/sales-text";
+import { nextWeekdays } from "@/components/admin/sales/SalesSchedule";
+import { eventText, nextText, needText, reminderText } from "@/components/admin/sales/sales-text";
 import { gmailComposeUrl, gmailSearchUrl, hasConversation, salesEmail, STOP_LINE } from "@/lib/sales-emails";
 import { salesCard, salesPerson } from "./test-utils/sales";
 
@@ -365,6 +369,48 @@ describe("todayQueue", () => {
     expect(stepFor(event[0], TODAY)).toMatchObject({ what: "Follow up", from: "2027-01-24" });
     expect(stepFor(event[3], TODAY)).toMatchObject({ what: "Follow up", from: "2027-01-23" });
     expect(newToday([...people, ...event], TODAY)).toEqual({ host: 3, venue: 0, sponsor: 0, funding: 0 });
+  });
+
+  it("an email scheduled for a day is a step on that day and never before, first email or not, and counts towards no target until it's sent", () => {
+    const scheduled = { nextDate: "2027-01-22", nextStep: EMAIL_STEP };
+    const fresh = salesCard({ id: "fresh", org: "Fresh", ...scheduled });
+    const quiet = salesCard({ id: "quiet", org: "Quiet", stage: "contacted", activity: tried("2027-01-02"), eventOn: "2027-01-25", ...scheduled });
+    const everyone = [...people, fresh, quiet];
+    const before = todayQueue({ people: everyone, targets, admins }, TODAY);
+    expect(ids(before.due)).toEqual(["old-reply", "reply", "late", "later"]);
+    expect(ids(before.fresh)).toEqual(["new-venue", "new-host"]);
+    expect(stepFor(fresh, TODAY)).toEqual({ action: "write", what: "Send email", why: EMAIL_STEP, about: "reminder", from: "2027-01-22", day: "2027-01-22" });
+    // Not late follow-ups, nor their event: they're waiting for the day chosen.
+    expect(stepFor(quiet, TODAY)).toMatchObject({ what: "Send email", from: "2027-01-22" });
+    expect(nextText(fresh, stepFor(fresh, TODAY), TODAY)).toEqual({ text: "Send email,", when: "Fri 22 Jan", needsYou: false });
+
+    const onTheDay = todayQueue({ people: everyone, targets, admins }, "2027-01-22");
+    // Their event comes first, as anyone's does; then the longest overdue.
+    expect(ids(onTheDay.due)).toEqual(["old-reply", "reply", "quiet", "late", "later", "fresh"]);
+    expect(ids(onTheDay.fresh)).toEqual(["new-host", "new-venue"]);
+    expect(needText({ person: fresh, task: stepFor(fresh, "2027-01-22")! }, "2027-01-22")).toBe("Send email today");
+    expect(needText({ person: fresh, task: stepFor(fresh, "2027-01-23")! }, "2027-01-23")).toBe("1 day late");
+    expect(reminderText(fresh, "2027-01-22")).toBe("Email scheduled for today.");
+    expect(reminderText(fresh, TODAY)).toBe("Email scheduled for Fri 22 Jan.");
+    expect(newToday(everyone, "2027-01-22")).toEqual(newToday(people, "2027-01-22"));
+  });
+
+  it("an email is only scheduled for someone with an address, open and not marked do not contact", () => {
+    const scheduled = { nextDate: "2027-01-22", nextStep: EMAIL_STEP };
+    expect(isScheduledEmail(salesCard(scheduled))).toBe(true);
+    // Without an address it's a reminder in those words.
+    expect(isScheduledEmail(salesCard({ ...scheduled, email: "" }))).toBe(false);
+    expect(stepFor(salesCard({ ...scheduled, email: "" }), "2027-01-22")).toMatchObject({ action: "step", what: "Open", why: EMAIL_STEP });
+    expect(isScheduledEmail(salesCard({ ...scheduled, nextStep: "Send the deck" }))).toBe(false);
+    expect(canScheduleEmail(salesCard({}))).toBe(true);
+    for (const cant of [{ email: "" }, { stage: "closed", closeReason: "price" }, { doNotContact: true }] as const) expect(canScheduleEmail(salesCard(cant))).toBe(false);
+    expect(stepFor(salesCard({ ...scheduled, doNotContact: true }), "2027-01-22")).toBeNull();
+  });
+
+  it("offers the next three weekdays to schedule for", () => {
+    // Wednesday, then Friday: the weekend is skipped.
+    expect(nextWeekdays(TODAY, 3)).toEqual(["2027-01-21", "2027-01-22", "2027-01-25"]);
+    expect(nextWeekdays("2027-01-22", 3)).toEqual(["2027-01-25", "2027-01-26", "2027-01-27"]);
   });
 
   it("a day is Melbourne's: 13:30 UTC is already the next one", () => {

@@ -6,8 +6,8 @@
  *   /api/events/{id}/image?v={version}           the photo as stored (JPEG, PNG or WebP), unchanged
  *   /api/events/{id}/image?v={version}&w=640     the 640 px wide WebP copy
  *
- * A copy that doesn't exist yet (a photo stored before sizes, until the owner's backfill reaches it) is answered
- * with the photo as stored, so a sized URL always works. Any other `w` is a 400.
+ * A copy that doesn't exist yet (a photo stored before sizes) is made by the first request for it and stored; only
+ * a photo that can't have copies is answered with the photo as stored, so a sized URL always works. Any other `w` is a 400.
  *
  * Browser-safe and free of imports, so the native app may share it (mobile/shared-modules.json).
  */

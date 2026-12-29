@@ -1,12 +1,11 @@
 import Svg, { Path } from "react-native-svg";
-import { U_MARK_PATH, U_MARK_VIEW_BOX } from "~/brand/u-mark-path";
+import { U_MARK_HEIGHT, U_MARK_PATH, U_MARK_VIEW_BOX, U_MARK_WIDTH } from "~/brand/u-mark-path";
 
-/** The ü mark (public/brand/sheltuh-u.svg). Decorative: what it sits in carries the name. */
+/** The Ü mark (public/brand/sheltuh-u-upper.svg), `size` tall. Decorative: what it sits in carries the name. */
 export function UMark({ size = 24, color }: { size?: number; color: string }) {
-  // The mark is 66.741 × 100.391.
   return (
     <Svg
-      width={(size * 66.741) / 100.391}
+      width={(size * U_MARK_WIDTH) / U_MARK_HEIGHT}
       height={size}
       viewBox={U_MARK_VIEW_BOX}
       fill={color}

@@ -20,7 +20,7 @@ export function qrSide(modules: number, windowWidth: number, pixelRatio: number)
 /**
  * A ticket's scannable QR (docs/design/app-fan-b4.md §5.10, P5), drawn natively from the web's shared encoder
  * (`ticketQrSymbol`, the same symbol as the web's TicketQr and the ticket email): pure black modules on a white plate
- * with its 4-module quiet zone, the ü in the cleared centre. Literal black and white, so no theme can tint a code a
+ * with its 4-module quiet zone, the Ü in the cleared centre. Literal black and white, so no theme can tint a code a
  * door must read. An image named "QR code for ticket {code}". Nothing for a code that isn't a real one.
  * react-native-svg has no `shapeRendering`: whole points per module (7 or 8) keep every edge on a pixel instead.
  */

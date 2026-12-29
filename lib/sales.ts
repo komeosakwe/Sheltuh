@@ -384,6 +384,16 @@ export function suggestedMove(card: SalesCard): SalesColumnKey | null {
   return to && columnIndex(track, to) > columnIndex(track, columnOf(card)) ? to : null;
 }
 
+/**
+ * A reminder with these words is an email planned for that day: on it, the
+ * step is to write it, with the email ready as for any other. Nothing is sent
+ * by itself. Only for someone with an address, who isn't closed or marked do
+ * not contact (`canScheduleEmail`).
+ */
+export const EMAIL_STEP = "Send email";
+export const isScheduledEmail = (person: Pick<SalesPerson, "nextDate" | "nextStep" | "email">) => person.nextDate !== null && person.nextStep === EMAIL_STEP && person.email !== "";
+export const canScheduleEmail = (person: Pick<SalesPerson, "email" | "stage" | "doNotContact">) => person.email !== "" && person.stage !== "closed" && !person.doNotContact;
+
 export interface SalesTask {
   /** `write`: an email, first or not. `step`: open their record. `move`: to `to`, in one press. `close`: as "no_reply", in one press. */
   action: SalesAction | "move";
@@ -402,7 +412,8 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - D
 
 /**
  * What to do next for someone and when, or null when there's nothing. The
- * first that applies: a reminder someone set, a reply, their account being
+ * first that applies: a reminder someone set (or an email planned for that
+ * day, EMAIL_STEP), a reply, their account being
  * ahead of us, a deadline, a first email, two follow-ups and then stop, or
  * checking in. A reminder for after a deadline that's coming up doesn't hide
  * it. Someone closed only comes back on the day they said to ask. When none of
@@ -453,7 +464,10 @@ function ownStep(card: SalesCard, today: string): SalesTask | null {
   const deadline = card.track === "funding" && columnOf(card) !== "applied" && card.stage !== "won" ? card.deadline : null;
   const deadlineFrom = deadline && addDays(deadline, -DEADLINE_DAYS);
   const deadlineFirst = deadline && deadlineFrom && deadlineFrom <= today && deadline >= today && card.nextDate && card.nextDate > deadline;
-  if (card.nextDate && !deadlineFirst) return { ...at(card.nextDate, "step", "Open", card.nextStep || "Reminder"), about: "reminder" };
+  if (card.nextDate && !deadlineFirst) {
+    const email = isScheduledEmail(card);
+    return { ...at(card.nextDate, email ? "write" : "step", email ? EMAIL_STEP : "Open", card.nextStep || "Reminder"), about: "reminder" };
+  }
   if (card.stage === "won") return null;
   if (activity.latest?.kind === "reply") return at(salesDay(activity.latest.at), "reply", "Reply", activity.latest.note || "They wrote back");
 
@@ -491,8 +505,9 @@ export interface SalesTodo {
   task: SalesTask;
 }
 
-/** Someone we've never contacted: they wait their turn, and nothing about them is late. */
-const isNew = ({ person, task }: SalesTodo) => !person.activity.contactedAt && person.stage !== "closed" && (task.action === "write" || task.action === "add-email");
+/** Someone we've never contacted: they wait their turn, and nothing about them is late. A first email planned for a day isn't waiting its turn. */
+const isNew = ({ person, task }: SalesTodo) =>
+  !person.activity.contactedAt && person.stage !== "closed" && task.about !== "reminder" && (task.action === "write" || task.action === "add-email");
 /** Whether a card gets the two dots: something is due, other than a first email. */
 export const needsYou = (todo: SalesTodo, today: string) => todo.task.from <= today && !isNew(todo);
 

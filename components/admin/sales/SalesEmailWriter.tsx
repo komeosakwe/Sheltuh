@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Notice } from "@/components/ui/Section";
-import { hasGap, type SalesActivity, type SalesCard } from "@/lib/sales";
+import { hasGap, isScheduledEmail, type SalesActivity, type SalesCard } from "@/lib/sales";
 import { gmailComposeUrl, gmailSearchUrl, hasConversation, salesEmail, STOP_LINE } from "@/lib/sales-emails";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
 import { useTyped, type OnTyped } from "./SalesDiscard";
 import SalesField, { fieldProps } from "./SalesField";
+import SalesSchedule from "./SalesSchedule";
 import { EmailText } from "./sales-parts";
+import { datedText } from "./sales-text";
 
 const SENDER_KEY = "sheltuh-sales-sender";
 function savedSender(): string {
@@ -67,17 +69,20 @@ function draftFor(person: SalesCard, kept: EmailDraft | undefined): EmailDraft {
 
 type Field = "subject" | "body" | "sender" | "source";
 
-/** The email, ready to change. Gmail opens with it filled in; nothing is sent from here. */
+/** The email, ready to change. Gmail opens with it filled in, or it's scheduled for a day; nothing is sent from here. */
 export default function SalesEmailWriter({
   person,
+  today,
   busy,
   kept,
   onDraft,
   onTyped,
   onSource,
   onSent,
+  onSchedule,
 }: {
   person: SalesCard;
+  today: string;
   busy: boolean;
   /** What was typed before the record was closed. */
   kept: EmailDraft | undefined;
@@ -85,6 +90,8 @@ export default function SalesEmailWriter({
   onTyped: OnTyped;
   onSource: (source: string) => Promise<boolean>;
   onSent: () => Promise<boolean>;
+  /** To write it on a later day instead; left out for someone who can't have one scheduled (canScheduleEmail). */
+  onSchedule?: (day: string) => Promise<boolean>;
 }) {
   const inThread = hasConversation(person.activity);
   const [draft, setDraft] = useState(() => draftFor(person, kept));
@@ -99,6 +106,8 @@ export default function SalesEmailWriter({
   const [copyFailed, setCopyFailed] = useState(false);
   const formRef = useRef<HTMLElement>(null);
   const sentRef = useRef<HTMLButtonElement>(null);
+  const laterRef = useRef<HTMLButtonElement>(null);
+  const [scheduling, setScheduling] = useState(false);
   const change = (changes: Partial<EmailDraft>) => {
     const next = { ...draft, ...changes };
     setDraft(next);
@@ -220,10 +229,42 @@ export default function SalesEmailWriter({
           </button>
         </>
       ) : (
-        <button type="button" className={adminButtonClass("primary")} onClick={openGmail}>
-          {inThread ? "Copy and open Gmail" : "Open in Gmail"}
-        </button>
+        <>
+          <button type="button" className={adminButtonClass("primary")} onClick={openGmail}>
+            {inThread ? "Copy and open Gmail" : "Open in Gmail"}
+          </button>
+          {onSchedule &&
+            (scheduling ? (
+              <SalesSchedule
+                today={today}
+                day={isScheduledEmail(person) ? person.nextDate : null}
+                busy={busy}
+                hint={scheduleHint(person, draft.typed, today)}
+                onTyped={onTyped}
+                onSave={(day) => void onSchedule(day)}
+                onCancel={() => {
+                  setScheduling(false);
+                  requestAnimationFrame(() => laterRef.current?.focus());
+                }}
+              />
+            ) : (
+              <button type="button" ref={laterRef} className={`${adminTextButtonClass} -my-2 -ml-1 self-start`} onClick={() => setScheduling(true)}>
+                Schedule for later
+              </button>
+            ))}
+        </>
       )}
     </section>
   );
+}
+
+/** What scheduling does, and what it doesn't keep. */
+function scheduleHint(person: SalesCard, typed: boolean, today: string): string {
+  return [
+    "Nothing is sent. On that day they’ll be in Today with an email ready.",
+    typed && "Your changes to this one are kept only while this page is open.",
+    person.nextDate && !isScheduledEmail(person) && `This replaces the reminder for ${datedText(person.nextDate, today)}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

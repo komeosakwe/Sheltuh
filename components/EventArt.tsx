@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { responsivePhoto } from "@/lib/responsive-image";
 import type { EventPoster, ImageFocus } from "@/lib/types";
@@ -177,6 +177,26 @@ const FAR_STRIP = 1.3;
 /** At least this many times as tall as it is wide, an image is a portrait poster (`auto` and `poster`). */
 const PORTRAIT_POSTER = 1.2;
 
+/** Set on the box by EARLY_FIT_SCRIPT when the photo is to be shown whole; app/globals.css draws it so. */
+const EARLY_FIT_ATTRIBUTE = "data-art-early";
+
+/**
+ * `fit="auto"` on a server-rendered page's main photo (`priority`): the same decision as fitLoaded below, made
+ * by a few lines of inline script as soon as the photo has loaded, without waiting for the page's script to
+ * arrive and take over. Otherwise the photo is painted cropped first and changes to whole (on its blurred
+ * backdrop) seconds later on a slow phone, and that late backdrop is what the browser times as the page's
+ * largest paint. It marks the box (EARLY_FIT_ATTRIBUTE) and gives the backdrop the copy the browser chose
+ * (`currentSrc`: no second download); app/globals.css does the rest. Once React has made the decision itself
+ * the mark is removed (the layout effect below). The numbers are PORTRAIT_POSTER and FAR_STRIP. React doesn't
+ * run a script it renders in the browser, so on a page opened from another page this does nothing and
+ * fitLoaded decides, as it always has.
+ */
+const EARLY_FIT_SCRIPT = `(function(){var s=document.currentScript,g=s&&s.previousElementSibling;if(!g||g.tagName!=="IMG")return;function f(){var w=g.naturalWidth,h=g.naturalHeight,b=g.parentElement,r=b.getBoundingClientRect();if(!w||!h||!r.width||!r.height)return;if((h/w>=${PORTRAIT_POSTER}&&r.height<=r.width)||(w/h)/(r.width/r.height)<=1/${FAR_STRIP}){b.setAttribute("${EARLY_FIT_ATTRIBUTE}","contain");var d=b.querySelector("[data-art-backdrop]");if(d)d.style.backgroundImage="url("+JSON.stringify(g.currentSrc||g.src)+")"}}if(g.complete)f();else g.addEventListener("load",f,{once:true})})()`;
+
+const neverChanges = () => () => {};
+const notFromServer = () => false;
+const isFromServer = () => true;
+
 export default function EventArt({
   poster,
   title,
@@ -245,6 +265,8 @@ export default function EventArt({
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [containedUrl, setContainedUrl] = useState<string | null>(null);
+  /** `auto`: the photo fitLoaded has decided for (whole or cropped), so EARLY_FIT_SCRIPT's mark can go. */
+  const [decidedUrl, setDecidedUrl] = useState<string | null>(null);
   /**
    * The photo that has loaded, and the copy of it the browser chose (`currentSrc`, one of the srcset's): the
    * blurred backdrop (which `loading="lazy"` doesn't cover) waits for it, and reuses that copy, so it costs
@@ -265,6 +287,16 @@ export default function EventArt({
   const position = imageFocus ? `${imageFocus.x}% ${imageFocus.y}%` : undefined;
   const photo = imageUrl ? responsivePhoto(imageUrl, sizes) : null;
   const backdropSrc = loaded && loaded.url === imageUrl ? loaded.src : photo?.src;
+  /** The page's main photo with `auto`: the decision is made before the page's script runs (EARLY_FIT_SCRIPT). */
+  const early = fit === "auto" && priority === true && showImage;
+  // The script itself is only in the server's HTML (and the render that takes it over): rendered in the browser it
+  // would never run, and React says so.
+  const fromServer = useSyncExternalStore(neverChanges, notFromServer, isFromServer);
+
+  // The decision is React's from here on: in the same commit that draws it, so nothing flickers.
+  useLayoutEffect(() => {
+    if (decidedUrl !== null) boxRef.current?.removeAttribute(EARLY_FIT_ATTRIBUTE);
+  }, [decidedUrl]);
 
   // `poster`: the box's shape can change with the viewport (the banner is 4:5 below 640px and 2:1 or
   // 5:2 from it), so it's observed rather than measured once on load. The first observation reports
@@ -306,12 +338,15 @@ export default function EventArt({
     const mismatch = box && box.width > 0 && box.height > 0 ? (img.naturalWidth / img.naturalHeight) / (box.width / box.height) : 1;
     const stripBox = mismatch <= 1 / FAR_STRIP;
     setContainedUrl((portraitPoster && boxNotPortrait) || stripBox ? (imageUrl ?? null) : null);
+    setDecidedUrl(imageUrl ?? null);
   }
 
   return (
     <div
       ref={boxRef}
       aria-hidden="true"
+      // EARLY_FIT_SCRIPT may have marked the box (EARLY_FIT_ATTRIBUTE) before React sees it.
+      suppressHydrationWarning={early || undefined}
       className={`relative overflow-hidden ${className ?? ""}`}
       // Behind a photo that fills the box, a neutral surface, not the poster colour: phones anti-alias
       // the rounded clip's edge, and a bright poster colour showed through as a thin line under it.
@@ -321,13 +356,23 @@ export default function EventArt({
           black, so the letterboxing reads as the poster's own colours. Decorative (the box is aria-hidden).
           `contain` (always whole): only once the photo has loaded, so a lazy photo off screen (a later banner
           slide) isn't fetched early by its backdrop; the photo itself is contained from the first paint. */}
-      {contain && backdropSrc && (fit !== "contain" || loadedUrl === imageUrl) && (
+      {contain && backdropSrc && (fit !== "contain" || loadedUrl === imageUrl) ? (
         <div
           data-art-backdrop=""
           className="absolute inset-0 scale-125 bg-cover bg-center opacity-60 blur-2xl"
           style={{ backgroundImage: `url(${JSON.stringify(backdropSrc)})`, backgroundPosition: position }}
         />
-      )}
+      ) : early ? (
+        // The backdrop's place, empty and not drawn until the photo is to be shown whole: EARLY_FIT_SCRIPT fills
+        // it in before the page's script runs, and the branch above takes it over (the same element) after.
+        <div
+          data-art-backdrop=""
+          className="absolute inset-0 hidden scale-125 bg-cover bg-center opacity-60 blur-2xl"
+          style={{ backgroundPosition: position }}
+          // EARLY_FIT_SCRIPT may have given it its picture before React sees it.
+          suppressHydrationWarning
+        />
+      ) : null}
       {showImage && photo ? (
         // eslint-disable-next-line @next/next/no-img-element -- remote/organiser-supplied URLs; sized by the parent
         <img
@@ -360,7 +405,9 @@ export default function EventArt({
           style={contain ? undefined : { objectPosition: position }}
           className={`absolute inset-0 h-full w-full ${contain ? "object-contain" : "object-cover"} ${motion ? "ken-burns" : ""} ${imgClassName ?? ""}`.replace(/\s+/g, " ").trim()}
         />
-      ) : (
+      ) : null}
+      {showImage && photo && early && fromServer && <script dangerouslySetInnerHTML={{ __html: EARLY_FIT_SCRIPT }} />}
+      {showImage && photo ? null : (
       <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
         <text
           x="50"

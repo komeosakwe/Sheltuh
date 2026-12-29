@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isApiConfigured } from "@/lib/api/client";
 import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
-import { loadHomeFeed, loadHomeFollowing, loadHomeTrending } from "@/lib/home-events";
+import { loadHomeFeed, loadHomeFollowing, loadHomeTrending, type HomeInitial } from "@/lib/home-events";
 import { isUpcomingEvent } from "@/lib/data";
 import { bySoonest, preferState, selectHomeSections, type HomeSections, type TrendingItem } from "@/lib/home-sections";
 import { readStoredNearState, subscribeStoredNear } from "@/lib/near-storage";
@@ -67,6 +67,18 @@ const serverNull = () => null;
  * session to be known first, so sections are split once and events don't
  * jump between them; signing in or out splits them again.
  *
+ * With `initial` (live only: the public feed and trending the server read
+ * for the page's HTML, lib/server/home-page.ts; null in the demo, or when
+ * that read failed), the sections are on the page from the first paint with
+ * no loading state: split against the clock the server rendered with
+ * (`renderedAt`, so the browser's first render matches the HTML however old
+ * the page is) and with no followed organisers (the server doesn't know the
+ * visitor, so that rail isn't there yet). Once the session is known the
+ * browser loads as it does without `initial`, and its answer replaces the
+ * server's copy: anything newer, the browser's own clock, and a member's
+ * followed organisers. If that load fails the server's copy stays and no
+ * error is shown; Try again only ever shows on a page with no events.
+ *
  * With a saved "near" suburb, This weekend shows only its state's events and
  * every other section lists them first (owner decisions D5 and Round 2 B1): the state saved with the suburb (lib/near-storage.ts
  * readStoredNearState), read in the browser and never sent. The suburb table
@@ -75,7 +87,7 @@ const serverNull = () => null;
  * in the search bar's location menu (or Nearby) re-orders the sections at
  * once, without loading again (subscribeStoredNear, as useMapLocate does).
  */
-export function HomeEventsProvider({ children }: { children: ReactNode }) {
+export function HomeEventsProvider({ children, initial }: { children: ReactNode; initial?: HomeInitial | null }) {
   const mode = isApiConfigured ? "live" : "demo";
   const auth = useOptionalAuth();
   const authStatus = mode === "live" ? (auth?.status ?? "signed-out") : "signed-out";
@@ -83,7 +95,13 @@ export function HomeEventsProvider({ children }: { children: ReactNode }) {
   // null while the session is still being read: nothing is split until it's known.
   const viewer = authStatus === "loading" ? null : authStatus === "signed-in" ? `member:${auth?.email ?? ""}` : "anonymous";
   const [attempt, setAttempt] = useState(0);
-  const [load, setState] = useState<LoadState>({ status: "loading" });
+  // With the server's read (live: app/page.tsx), the events are on the page from its HTML on, split against the
+  // clock that render used, so the browser's first render matches it whatever the page's age.
+  const [load, setState] = useState<LoadState>(() =>
+    initial
+      ? { status: "ready", loaded: { feed: initial.feed, trending: initial.trending, following: [], now: new Date(initial.renderedAt) } }
+      : { status: "loading" },
+  );
   const preferredState = useSyncExternalStore(subscribeStoredNear, readStoredNearState, serverNull);
   const state = useMemo<HomeEventsState>(() => {
     if (load.status !== "ready") return load;
@@ -117,7 +135,8 @@ export function HomeEventsProvider({ children }: { children: ReactNode }) {
         if (!cancelled) setState({ status: "ready", loaded: { feed, trending, following, now } });
       },
       () => {
-        if (!cancelled) setState({ status: "error", retrying: false });
+        // Events already on the page (the server's copy, or an earlier load) stay: the error is for a page with none.
+        if (!cancelled) setState((prev) => (prev.status === "ready" ? prev : { status: "error", retrying: false }));
       },
     );
     return () => {

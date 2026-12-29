@@ -61,7 +61,7 @@ describe("FullTicket (Latte's \"UI / Ticket · 1201\")", () => {
     expect(code).toHaveClass("select-all");
     expect(within(card).getByText("Backup code")).toHaveClass("text-signal-text");
     expect(within(card).getByText("Find your place, find your people.")).toBeInTheDocument();
-    // The 1201 QR: the plain symbol (no centre ü), no quiet zone of its own, 150px (6px modules).
+    // The 1201 QR: the plain symbol (no centre Ü), no quiet zone of its own, 150px (6px modules).
     expect(card.querySelector('[data-qr="mark"]')).toBeNull();
     expect(qr.parentElement).toHaveClass("size-37.5");
     expect(qr).toHaveAttribute("viewBox", "4 4 25 25");

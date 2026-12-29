@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OrganiserProfilePage, { generateMetadata } from "@/app/organisers/[organiserId]/page";
+import LiveOrganiserProfile from "@/components/organisers/LiveOrganiserProfile";
 import { ApiError } from "@/lib/api/client";
 import type { PublicEvent } from "@/lib/api/public-events";
 import type { PublicOrganiserProfile } from "@/lib/api/types";
@@ -657,6 +660,97 @@ describe("/organisers/[organiserId] (live)", () => {
     // The network's mark and the new-tab arrow, both hidden from the accessibility tree.
     expect(icons).toHaveLength(2);
     for (const icon of icons) expect(icon).toHaveAttribute("aria-hidden", "true");
+  });
+});
+
+describe("/organisers/[organiserId] with the profile the server rendered", () => {
+  // "soon" runs 8:00 pm to 11:00 pm on 20 Nov 2026 in Melbourne.
+  const BEFORE_IT = Date.parse("2026-11-01T00:00:00.000Z");
+  const AFTER_IT = Date.parse("2027-02-01T00:00:00.000Z");
+  const served = () => ({ profile: profile(), renderedAt: BEFORE_IT });
+
+  it("the profile is on the page from the first render, with no loading layout", () => {
+    getOrganiserProfile.mockReturnValue(new Promise(() => {}));
+    const { container } = render(<LiveOrganiserProfile organiserId={ORGANISER_ID} initial={served()} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Northside Noise" })).toBeInTheDocument();
+    expect(container.querySelector("[aria-busy='true']")).toBeNull();
+    expect(document.title).toBe("Northside Noise — Sheltüh");
+  });
+
+  it("is in the server's HTML: the name, the bio and their events", () => {
+    getOrganiserProfile.mockReturnValue(new Promise(() => {}));
+    const html = renderToString(<LiveOrganiserProfile organiserId={ORGANISER_ID} initial={served()} />);
+    for (const text of ["Northside Noise", "Loud nights in small rooms.", "Event soon", "Event later", "Event gone", "/events/soon"]) {
+      expect(html, text).toContain(text);
+    }
+    // A server render reads nothing in the browser's name.
+    expect(getOrganiserProfile).not.toHaveBeenCalled();
+  });
+
+  it("still loads the profile in the browser, and that answer replaces the server's copy", async () => {
+    const load = deferred<PublicOrganiserProfile>();
+    getOrganiserProfile.mockReturnValue(load.promise);
+    render(<LiveOrganiserProfile organiserId={ORGANISER_ID} initial={served()} />);
+    expect(getOrganiserProfile).toHaveBeenCalledTimes(1);
+    expect(getOrganiserProfile).toHaveBeenCalledWith(ORGANISER_ID);
+
+    await act(async () => load.resolve(profile({ upcomingEvents: [publicEvent("soon"), publicEvent("just-added")] })));
+    expect(screen.getByText("Event just-added")).toBeInTheDocument();
+    expect(screen.queryByText("Event later")).toBeNull();
+  });
+
+  it("a 404 from the API takes the profile off the page: no longer approved since the server rendered it", async () => {
+    getOrganiserProfile.mockRejectedValue(new ApiError(404, "Organiser not found."));
+    render(<LiveOrganiserProfile organiserId={ORGANISER_ID} initial={served()} />);
+    expect(await screen.findByRole("heading", { level: 1, name: "This organiser isn’t available" })).toBeInTheDocument();
+    expect(screen.queryByText("Northside Noise")).toBeNull();
+    expect(screen.queryByText("Event soon")).toBeNull();
+  });
+
+  it("any other failure leaves the server's copy up, with no error in its place", async () => {
+    const load = deferred<PublicOrganiserProfile>();
+    getOrganiserProfile.mockReturnValue(load.promise);
+    render(<LiveOrganiserProfile organiserId={ORGANISER_ID} initial={served()} />);
+    await act(async () => load.reject(new ApiError(503, "The service is busy.")));
+    expect(screen.getByRole("heading", { level: 1, name: "Northside Noise" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Couldn’t load this organiser" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("takes over HTML rendered in an earlier year without a mismatch, then dates a past event by the real clock", async () => {
+    getOrganiserProfile.mockReturnValue(new Promise(() => {}));
+    // A past event from the year the server rendered in: listed without its year then, with it the year after.
+    const initial = {
+      profile: profile({ recentEvents: [publicEvent("gone", { startsAt: "2026-08-01T09:00:00.000Z", endsAt: "2026-08-01T12:00:00.000Z" })] }),
+      renderedAt: BEFORE_IT,
+    };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    container.innerHTML = renderToString(<LiveOrganiserProfile organiserId={ORGANISER_ID} initial={initial} />);
+    expect(container.textContent).toContain("Sat 1 Aug");
+    expect(container.textContent).not.toContain("1 Aug 2026");
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(AFTER_IT);
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const recoverable = vi.fn();
+    let root!: ReturnType<typeof hydrateRoot>;
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, <LiveOrganiserProfile organiserId={ORGANISER_ID} initial={initial} />, {
+          onRecoverableError: recoverable,
+        });
+      });
+      expect(recoverable).not.toHaveBeenCalled();
+      expect(consoleError.mock.calls.filter(([message]) => /hydrat|did not match|didn't match/i.test(String(message)))).toEqual([]);
+      expect(container.querySelector("h1")?.textContent).toBe("Northside Noise");
+      expect(container.textContent).toContain("1 Aug 2026");
+    } finally {
+      await act(async () => root?.unmount());
+      container.remove();
+      consoleError.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
 

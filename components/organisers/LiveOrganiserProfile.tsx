@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { OrganiserProfileFrame } from "@/components/organisers/OrganiserProfileLayout";
 import OrganiserProfileSkeleton from "@/components/organisers/OrganiserProfileSkeleton";
 import OrganiserProfileView from "@/components/organisers/OrganiserProfileView";
@@ -41,13 +41,48 @@ function titleFor(state: State): string {
 }
 
 /**
- * Loads an organiser's public profile client-side (live mode), with loading,
- * 404 and error states. The document title follows the state (the organiser's
- * name once loaded). After "Try again", focus goes to whichever heading the
- * new state shows, instead of being lost with the button.
+ * The approved organiser's profile the server rendered the page with
+ * (app/organisers/[organiserId]/page.tsx), as GET /api/organisers/{id}/profile
+ * answers it, and the time it was read: the clock that render used.
  */
-export default function LiveOrganiserProfile({ organiserId }: { organiserId: string }) {
-  const [state, setState] = useState<State>({ status: "loading" });
+export interface InitialOrganiserProfile {
+  profile: PublicOrganiserProfile;
+  renderedAt: number;
+}
+
+const neverChanges = () => () => {};
+
+/**
+ * An organiser's public profile in live mode, with loading, 404 and error
+ * states. The document title follows the state (the organiser's name once
+ * loaded). After "Try again", focus goes to whichever heading the new state
+ * shows, instead of being lost with the button.
+ *
+ * With `initial` (the profile the server read), the profile is on the page
+ * from the server's HTML on, so a search engine reads it without running
+ * this. The browser still loads the profile as before and that answer
+ * replaces the server's copy; a 404 then takes it off the page (no longer
+ * approved), and any other failure leaves the server's copy up. Without
+ * `initial` it loads in the browser from a loading state, as it always has.
+ */
+export default function LiveOrganiserProfile({
+  organiserId,
+  initial,
+}: {
+  organiserId: string;
+  initial?: InitialOrganiserProfile;
+}) {
+  const [state, setState] = useState<State>(() =>
+    initial ? { status: "loaded", profile: initial.profile, attempt: 0 } : { status: "loading" },
+  );
+  // While the server's HTML is taken over, the profile is read against the server's clock (which of an event's
+  // dates stands for it, a past date's year), so that render matches the HTML; straight after, against the real one.
+  const hydrating = useSyncExternalStore(
+    neverChanges,
+    () => false,
+    () => true,
+  );
+  const now = hydrating && initial ? initial.renderedAt : undefined;
   // Bumped by "Try again" to re-run the load.
   const [attempt, setAttempt] = useState(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -66,7 +101,8 @@ export default function LiveOrganiserProfile({ organiserId }: { organiserId: str
         if (err instanceof ApiError && err.status === 404) {
           setState({ status: "not-found", attempt });
         } else {
-          setState({ status: "error", message: loadErrorMessage(err), attempt });
+          // A profile already on the page (the server's copy) stays: the error is for a page with nothing to show.
+          setState((prev) => (prev.status === "loaded" ? prev : { status: "error", message: loadErrorMessage(err), attempt }));
         }
       });
     return () => {
@@ -121,6 +157,7 @@ export default function LiveOrganiserProfile({ organiserId }: { organiserId: str
           upcoming={state.profile.upcomingEvents.map(adaptPublicEvent)}
           past={state.profile.recentEvents.map(adaptPublicEvent)}
           headingRef={headingRef}
+          now={now}
         />
       )}
     </OrganiserProfileFrame>

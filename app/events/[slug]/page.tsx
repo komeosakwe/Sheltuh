@@ -2,8 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import EventDetailsView from "@/components/EventDetailsView";
 import LiveEventDetails from "@/components/LiveEventDetails";
+import JsonLd from "@/components/seo/JsonLd";
 import { isApiConfigured } from "@/lib/api/client";
 import { getEventBySlug } from "@/lib/data";
+import { eventJsonLd } from "@/lib/event-json-ld";
+import { adaptPublicEvent } from "@/lib/live/adapt";
+import { readLiveEventPage } from "@/lib/server/event-page";
 import { isEventSlug, liveEventMetadata } from "@/lib/server/share-metadata";
 import { EVENT_NOT_FOUND_METADATA, eventMetadata, siteOrigin } from "@/lib/share-metadata";
 
@@ -14,15 +18,17 @@ interface EventDetailsPageProps {
 /**
  * Cached for everyone (Incremental Static Regeneration), so a visit doesn't
  * render the page and read the database again: the HTML is the same for every
- * visitor, because live mode's server render is only the link-preview metadata
- * (a published event's public fields) and the client-side shell; the event
- * itself, and everything about the visitor (signed in, going, saved, Who's
- * Going) loads in the browser (components/LiveEventDetails.tsx). A cached page
- * is served for up to 60 seconds (EVENT_PAGE_REVALIDATE_SECONDS,
- * lib/server/deps.ts), then rendered again in the background; a publish, an
- * edit of a published event, an image change or a takedown marks every event
- * page stale at once (Deps.revalidateEventPages). Next needs this value as a
- * literal.
+ * visitor. Live mode's server render is the link-preview metadata and the
+ * published event itself, read as GET /api/events/slug/{slug} reads it
+ * (lib/server/event-page.ts): its public fields only, so a search engine reads
+ * the event in the HTML. Everything about the visitor (signed in, going,
+ * saved, Who's Going) still loads in the browser, and so does the event once
+ * more, so what's left to buy is as fresh as the API's answer, never this
+ * page's copy (components/LiveEventDetails.tsx). A cached page is served for
+ * up to 60 seconds (EVENT_PAGE_REVALIDATE_SECONDS, lib/server/deps.ts), then
+ * rendered again in the background; a publish, an edit of a published event,
+ * an image change or a takedown marks every event page stale at once
+ * (Deps.revalidateEventPages). Next needs this value as a literal.
  */
 export const revalidate = 60;
 
@@ -33,9 +39,8 @@ export function generateStaticParams(): { slug: string }[] {
 
 /**
  * Server-side, so link previews (Open Graph, Twitter/X) and the canonical URL
- * are in the HTML crawlers read, though live mode renders the page itself
- * client-side. Live: a published event's details, read with the page's own
- * visibility rule (lib/server/share-metadata.ts); anything else is the same
+ * are in the HTML crawlers read. Live: a published event's details, read with
+ * the page's own visibility rule (lib/server/share-metadata.ts); anything else is the same
  * noindex "not found", and a database error generic metadata, never a 500.
  * Demo: the sample event's, the same way. The preview image is the segment's
  * own opengraph-image / twitter-image (the event's card), which Next only
@@ -55,10 +60,18 @@ export default async function EventDetailsPage({ params }: EventDetailsPageProps
   if (!isEventSlug(slug)) notFound();
 
   if (isApiConfigured) {
-    // Live mode fetches (and shows loading/error states) client-side —
-    // see components/LiveEventDetails.tsx.
+    // A published event is rendered here, with its structured data, and loaded again in the browser
+    // (components/LiveEventDetails.tsx). Anything else (not published, or the read failed) is the page as it
+    // always was: it loads in the browser, which shows "not found", the error or the event.
     // Keyed, so going from one date of an event to another loads that page afresh.
-    return <LiveEventDetails key={slug} slug={slug} />;
+    const read = await readLiveEventPage(slug);
+    if (read.status !== "found") return <LiveEventDetails key={slug} slug={slug} />;
+    return (
+      <>
+        <JsonLd data={eventJsonLd(adaptPublicEvent(read.value), { origin: siteOrigin(), now: read.readAt })} />
+        <LiveEventDetails key={slug} slug={slug} initial={{ event: read.value, renderedAt: read.readAt }} />
+      </>
+    );
   }
 
   const event = await getEventBySlug(slug);

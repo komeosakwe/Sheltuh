@@ -9,7 +9,7 @@ import AcceptTicketLoading from "@/app/(account)/tickets/accept/loading";
 import MyTicketsLoading from "@/app/(account)/tickets/(list)/loading";
 import ReceivedTicketLoading from "@/app/(account)/tickets/received/[transferId]/loading";
 import DashboardLoading from "@/app/dashboard/loading";
-import EventLoading from "@/app/events/[slug]/loading";
+import EventPageLoading from "@/components/events/EventPageLoading";
 
 /**
  * The routes' loading.tsx: what a tap shows at once while the next page loads. Each is the page's own first
@@ -20,8 +20,14 @@ import EventLoading from "@/app/events/[slug]/loading";
 afterEach(cleanup);
 
 describe("route loading states", () => {
-  it("the event page: the event page's own loader, said once in a polite status", () => {
-    render(<EventLoading />);
+  it("the event page has no route loading screen: its event is in the server's HTML, inline", () => {
+    // A loading.tsx wraps the page in a Suspense boundary, and React then sends content of the page's size
+    // out of line, hidden until a script moves it into place: the first paint was "Loading event…" instead of
+    // the event. Without one the event is in the first HTML as it's drawn. Going there from another page, the
+    // route indicator shows (components/RouteProgress.tsx) until the page is in.
+    expect(existsSync(path.join(process.cwd(), "app", "events", "[slug]", "loading.tsx"))).toBe(false);
+    // The page's own loader, for an event the server didn't render (it loads in the browser), said once.
+    render(<EventPageLoading />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading event…");
   });
 

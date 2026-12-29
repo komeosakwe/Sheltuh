@@ -168,11 +168,12 @@ const ENDED_TEXT = "This event has ended.";
  * existing Purchase Terms and refund pages. (The age restriction is in Good
  * to know, once.)
  */
-function BookingInfo({ event }: { event: SheltuhEvent }) {
+function BookingInfo({ event, now }: { event: SheltuhEvent; now: number }) {
   const linkClass = "underline underline-offset-4 hover:decoration-2";
   // Against the start: the date refunds close, or that they have (lib/refund-policy.ts).
   const policy = refundTermsLine(event.refundPolicy ?? DEFAULT_REFUND_POLICY, event.refundDays, event.startsAt, {
     timeZone: eventZone(event.timeZone),
+    now: new Date(now),
   });
   return (
     <dl data-booking-info="" className="flex flex-col gap-2 text-sm leading-5">
@@ -233,9 +234,16 @@ export default function EventDetailsView({
   demo,
   preview,
   onTicketsReleased,
+  now,
 }: {
   event: SheltuhEvent;
   demo: boolean;
+  /**
+   * The time to read the event against (ended, a refund deadline, another date's "Ended"), in ms since the epoch;
+   * absent: now. Only the live page passes it, and only while it takes over the server's HTML: that render must
+   * agree with the server's, whose clock was this one (components/LiveEventDetails.tsx).
+   */
+  now?: number;
   /** Reads what's left again, once the buyer's own held tickets are released (TicketSelector). */
   onTicketsReleased?: () => Promise<boolean>;
   /** The editor's live preview (see EventPreview): the page without its live behaviour. */
@@ -272,7 +280,8 @@ export default function EventDetailsView({
   // (§6.10, §6.11). Once an event has ended there's nothing to buy, so there's
   // no bar (docs/design/mobile-redesign.md §6.5).
   const soldOut = isSoldOut(event);
-  const ended = Date.parse(event.endsAt ?? event.startsAt) <= new Date().getTime();
+  const nowMs = now ?? new Date().getTime();
+  const ended = Date.parse(event.endsAt ?? event.startsAt) <= nowMs;
   // The two buy bars below render on exactly these conditions.
   const hasBuyBar = (Boolean(price) || Boolean(ticketUrl)) && !ended;
   const buyBarLabel = quickBuyLabel(event) ?? "Buy tickets";
@@ -561,7 +570,7 @@ export default function EventDetailsView({
               </div>
             </dl>
             {/* The event's other dates and places, right under this one's (nothing for an event with one date). */}
-            <EventDates event={event} />
+            <EventDates event={event} now={new Date(nowMs)} />
             {/* The ticket panel, from lg only: just the price and the one orange action (owner, 27 Nov 2026: Option A;
                 Save and Share are on the photo), boxed, sticky under the header while the details scroll by, and last
                 in the column (after Who's going, as in the mock). None once the event has ended, or before anything's
@@ -624,11 +633,11 @@ export default function EventDetailsView({
                     ) : event.seating ? (
                       // Reserved seating: tiers are chosen on the seat page, never as quantities here.
                       <div className={ended ? "mt-4" : undefined}>
-                        <SeatedTicketsPanel event={event} demo={demo} />
+                        <SeatedTicketsPanel event={event} demo={demo} now={now} />
                       </div>
                     ) : (
                       <div className={ended ? "mt-4" : undefined}>
-                        <TicketSelector event={event} onTicketsReleased={onTicketsReleased} />
+                        <TicketSelector event={event} onTicketsReleased={onTicketsReleased} now={now} />
                       </div>
                     )}
                   </>
@@ -657,7 +666,7 @@ export default function EventDetailsView({
             {/* Where it is, with a small map and the Google Maps and Apple Maps links (none without a venue or suburb). */}
             <EventLocation event={event} map={!preview} />
 
-            {paidPurchasePossible && <BookingInfo event={event} />}
+            {paidPurchasePossible && <BookingInfo event={event} now={nowMs} />}
 
             {goodToKnow.length > 0 && (
               <Panel title="Good to know" titleId="good-to-know-title" variant="plain">

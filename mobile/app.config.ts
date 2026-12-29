@@ -159,7 +159,7 @@ const BLACK = "#000000";
 const CREAM = "#FFFAE7";
 
 /**
- * The icon and splash (scripts/make-icons.mjs draws them from public/brand/sheltuh-u.svg). The store app: a
+ * The icon and splash (scripts/make-icons.mjs draws them from public/brand/sheltuh-u-upper.svg). The store app: a
  * signal-orange Ü on black. "Sheltüh Dev": a black Ü on cream with a DEV band, so it's never taken for the store app.
  */
 export function brandAssets(development: boolean) {

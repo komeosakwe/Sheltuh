@@ -98,7 +98,7 @@ describe.skipIf(!journeyEnabled)("payments and the door (journey harness)", () =
       expect(html).toContain(code);
       expect(text).toContain(code);
     }
-    // Each inline QR, as delivered, decodes (ZXing, centre ü and all) to exactly one issued code's payload
+    // Each inline QR, as delivered, decodes (ZXing, centre Ü and all) to exactly one issued code's payload
     // (the success page draws the same symbol, lib/ticket-qr.ts): one per ticket, none for anything else.
     const decoded = await Promise.all(
       images.map(async (img) => {
