@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { salesCard } from "../tests/test-utils/sales";
-import { salesDay, type SalesActivity, type SalesCard, type SalesCrm } from "@/lib/sales";
+import { addDays, salesDay, type SalesActivity, type SalesCard, type SalesCrm } from "@/lib/sales";
 import type { AdminEventRecord, AdminInviteRecord, AdminOrganiserRecord, AdminSummary, CheckInSummary } from "@/lib/api/types";
 
 /**
@@ -403,6 +403,40 @@ for (const vp of [
       await page.locator('[data-sales-person="p4"]:visible').click();
       const record = page.getByRole("dialog", { name: "Summer Fair" });
       await expect(record.getByText(/Fair day, .+, in 12 days/)).toBeVisible();
+      await noSidewaysScroll(page);
+    });
+
+    test("Sales: an email scheduled for later is in Today on its day, ready to open in Gmail, and not before", async ({ page }) => {
+      const { changes } = await salesPeople(page);
+      await page.goto("/admin/sales");
+      const row = page.locator('[data-sales-person="p2"]');
+      await expect(row).toContainText("Write email");
+      await row.press("Enter");
+      const record = page.getByRole("dialog", { name: "Quiet Bar" });
+      await record.getByRole("button", { name: "Schedule for later" }).press("Enter");
+      await expect(record.getByLabel("Schedule for")).toBeFocused();
+      await noSidewaysScroll(page);
+      // The first weekday after today in Melbourne.
+      let day = addDays(salesDay(now), 1);
+      while ([0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay())) day = addDays(day, 1);
+      await record.getByRole("button", { name: /^(Monday|Tuesday|Wednesday|Thursday|Friday), / }).first().press("Enter");
+      await expect(record.getByLabel("Schedule for")).toHaveValue(day);
+      await record.getByRole("button", { name: "Schedule email" }).press("Enter");
+      await expect(record).toBeHidden();
+      await expect(page.getByText(/^Email scheduled for .+\. Next is Night Market\.$/).first()).toBeVisible();
+      expect(changes).toEqual([{ nextDate: day, nextStep: "Send email", was: { nextDate: null, nextStep: "" } }]);
+      await expect(row).toBeHidden();
+
+      // On the day.
+      await page.clock.setFixedTime(new Date(`${day}T02:00:00Z`));
+      await page.reload();
+      await expect(row).toContainText("Send email");
+      await expect(row).toContainText("Today");
+      await noSidewaysScroll(page);
+      await row.press("Enter");
+      await expect(record.getByText("Email scheduled for today.")).toBeVisible();
+      await expect(record.getByRole("button", { name: "Open in Gmail" })).toBeVisible();
+      await expect(record.getByRole("button", { name: "Unschedule" })).toBeVisible();
       await noSidewaysScroll(page);
     });
 

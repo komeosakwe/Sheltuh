@@ -1,5 +1,7 @@
 import {
+  canScheduleEmail,
   columnIndex,
+  EMAIL_STEP,
   MAX_PASTED_PEOPLE,
   SALES_CLOSE_REASONS,
   SALES_LOG_KINDS,
@@ -269,12 +271,15 @@ export const adminAddSalesPeople: Handler = withSalesPipeline(async (req, _param
 /**
  * What else has to change, or be checked, given who they are now. Closing
  * takes a reason, "not now" a day to ask again and "other" a note, and clears
- * the reminder.
+ * the reminder. An email is only scheduled (EMAIL_STEP) for someone with an
+ * address who isn't closed or marked do not contact.
  */
 function completeChanges(before: SalesCard, given: Partial<SalesPersonInput>): Partial<SalesPersonInput> {
   const changes = { ...given };
   const after = { ...before, ...changes };
   if (changes.step && (after.stage !== "talking" || columnIndex(after.track, changes.step) < 0)) fail({ step: "Choose a stage." });
+  const scheduling = (changes.nextDate !== undefined || changes.nextStep !== undefined) && after.nextDate !== null && after.nextStep === EMAIL_STEP;
+  if (scheduling && !canScheduleEmail(after)) fail({ nextDate: after.doNotContact ? DO_NOT_CONTACT : "Only someone open with an email can have one scheduled." });
 
   const closing = (["closeReason", "closeNote", "askAgainOn"] as const).some((field) => changes[field] !== undefined && changes[field] !== before[field]);
   if (after.stage !== "closed") {

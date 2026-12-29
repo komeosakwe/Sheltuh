@@ -6504,7 +6504,11 @@ filters) and Numbers. Every admin sees the same people.
   (`lib/server/handlers/sales.ts`), which `requireAdmin` guards.
 - **What's next** is worked out, not stored (`stepFor`): a date someone set or
   a reply first, then a follow-up on day 4 and day 11, then stop. A day's
-  target counts people first contacted that day in Melbourne, once each.
+  target counts people first contacted that day in Melbourne, once each. An
+  email scheduled for a day is that date with the words "Send email"
+  (`EMAIL_STEP`): on the day it's the step to write it, never before, and
+  sending it clears the date as any contact does. The server refuses one for
+  someone closed, marked do not contact or without an email.
 - **It sends no email.** "Open in Gmail" opens Gmail's own window with the
   text filled in, in whichever account is signed in there; a follow-up or an
   answer is copied, and Gmail opens on the emails with that person. The admin
