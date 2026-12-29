@@ -2646,7 +2646,7 @@ export default function EventEditor(props: Props) {
     );
   }
 
-  /** The sections added (each a row that opens its panel), then "+ New section" (frame: "New section"). */
+  /** The sections added (each a row that opens its panel), then "More to say? + New section" (frame: "New section"). */
   function sectionRows() {
     const icons = { links: <LinkIcon />, lineup: <UsersIcon />, playlist: <MusicIcon />, custom: <TextIcon /> };
     return (
@@ -2672,6 +2672,7 @@ export default function EventEditor(props: Props) {
         })}
         {canAddSection(sections, "custom") && (
           <div data-new-section="" className="flex flex-wrap items-center justify-center gap-4">
+            <p className="text-base leading-[1.3] tracking-[-0.0075em] text-muted">More to say?</p>
             <button
               id={addSectionId("custom")}
               type="button"

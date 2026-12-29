@@ -19,7 +19,7 @@ import {
 
 /**
  * The Manage event page's sections (lib/event-sections.ts; Latte's FINAL frame 807:11475: "+ Link", "+ Lineup" and
- * "+ Playlist" by Show more, "+ New section" under the description). Each section, once added, is a
+ * "+ Playlist" by Show more, "More to say? + New section" under the description). Each section, once added, is a
  * row that opens its editor in a panel. The rows as typed are kept here (with ids for React), sent as typed with the
  * save, and checked by validateEventSections (the API's rules) first.
  */

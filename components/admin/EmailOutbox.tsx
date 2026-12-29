@@ -408,16 +408,16 @@ export function countWords(n: number, start = false): string {
  * The page's summary sentence ("One failed and two are retrying on their own. Nothing is sending right now."),
  * the count that needs someone underlined in hand-drawn orange. Only counts the API has: the failed and
  * retrying counts from the admin summary, and the sending count from the Sending now list. Nothing until
- * they're in, and nothing while nothing has failed: the Failed chip and its empty list already say so.
+ * they're in.
  */
 export function EmailStory({ failed, retrying, sending }: { failed: number | null; retrying: number | null; sending: number | null }) {
-  if (failed === null || retrying === null || failed === 0) return null;
-  const failedWords = `${countWords(failed, true)} failed`;
+  if (failed === null || retrying === null) return null;
+  const failedWords = failed === 0 ? "Nothing failed" : `${countWords(failed, true)} failed`;
   const retryingWords =
     retrying === 0 ? "nothing is retrying" : `${countWords(retrying)} ${retrying === 1 ? "is" : "are"} retrying on ${retrying === 1 ? "its" : "their"} own`;
   return (
     <p className="max-w-[55rem] text-lg leading-[1.625rem] font-medium tracking-[-0.015em] md:text-[1.375rem] md:leading-[1.875rem]">
-      <HandUnderline>{failedWords}</HandUnderline> and {retryingWords}.
+      {failed > 0 ? <HandUnderline>{failedWords}</HandUnderline> : failedWords} and {retryingWords}.
       {sending !== null && (
         <span className="text-muted">
           {" "}

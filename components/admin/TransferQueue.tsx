@@ -206,7 +206,16 @@ export default function TransferQueue() {
                 : "No payouts run yet"
             }
           />
-          {/* The Failed and Held counts are on their filters just below. */}
+          <AdminStat
+            value={page.counts.failed.toLocaleString("en-AU")}
+            label="Failed"
+            helper={page.counts.failed > 0 ? "Retry or cancel them below" : "Nothing to retry"}
+          />
+          <AdminStat
+            value={page.counts.held.toLocaleString("en-AU")}
+            label="Held"
+            helper={page.counts.held > 0 ? "Release or cancel them below" : "Nothing on hold"}
+          />
         </AdminStats>
       )}
 

@@ -188,16 +188,14 @@ describe("EmailOutbox: the storyline", () => {
     expect(within(again).getByRole("button", { name: /^Sending now/ })).toHaveTextContent(/^Sending now$/);
   });
 
-  it("says what failed, what's retrying and what's sending, in words; nothing while nothing failed", () => {
+  it("says what failed, what's retrying and what's sending, in words", () => {
     const { container, rerender } = render(<EmailStory failed={2} retrying={1} sending={0} />);
     expect(container).toHaveTextContent("Two failed and one is retrying on its own. Nothing is sending right now.");
     // The failed phrase is underlined by hand (decorative).
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-    rerender(<EmailStory failed={1} retrying={0} sending={null} />);
-    expect(container).toHaveTextContent(/^One failed and nothing is retrying\.$/);
-    // Nothing failed: the Failed chip (· 0) and its list say so already.
-    rerender(<EmailStory failed={0} retrying={1} sending={0} />);
-    expect(container).toBeEmptyDOMElement();
+    rerender(<EmailStory failed={0} retrying={0} sending={null} />);
+    expect(container).toHaveTextContent(/^Nothing failed and nothing is retrying\.$/);
+    expect(container.querySelector("svg")).toBeNull();
     rerender(<EmailStory failed={null} retrying={0} sending={3} />);
     expect(container).toBeEmptyDOMElement();
   });
