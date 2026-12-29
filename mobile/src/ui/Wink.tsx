@@ -2,21 +2,21 @@ import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, { useReducedMotion, Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming, type DerivedValue, type SharedValue } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
-import { U_MARK_PATH, U_MARK_VIEW_BOX } from "~/brand/u-mark-path";
+import { U_MARK_HEIGHT, U_MARK_PATH, U_MARK_VIEW_BOX, U_MARK_WIDTH } from "~/brand/u-mark-path";
 import { brand, space } from "~/theme/tokens";
 
 /**
- * The supplied Ü (src/brand/u-mark-path.ts, public/brand/sheltuh-u.svg) in its three parts, unchanged: the U, the
+ * The supplied Ü (src/brand/u-mark-path.ts, public/brand/sheltuh-u-upper.svg) in its three parts, unchanged: the U, the
  * right dot and the left dot. Only the dot's own path moves, so the mark is never redrawn.
  */
 export function markParts(path: string = U_MARK_PATH): { body: string; rightDot: string; leftDot: string } {
   const parts = path.split(/(?= M )/);
-  // The artwork's subpaths: a stray move, the U, the right dot, the left dot, a stray move.
+  // The artwork's subpaths: the glyph's empty origin move, the U, the right dot, the left dot.
   return { body: parts.slice(0, 2).join(""), rightDot: parts[2] ?? "", leftDot: parts.slice(3).join("") };
 }
 
-/** Where the dots' middle sits down the mark (their centre line at y 282.4 of the 100.391-tall view box). */
-const DOT_LINE = "9.75%";
+/** Where the dots' middle sits down the mark (their centre line at y 211.8, 7.5 below the view box's top at 204.325, of its 98.749). */
+const DOT_LINE = "7.58%";
 
 export interface Track {
   /** Times, 0 to 1 of the whole run. */
@@ -54,7 +54,7 @@ function useEye(progress: SharedValue<number> | DerivedValue<number>) {
 /** The Ü in signal orange, `height` tall, its right dot winking as `progress` runs 0 to 1. */
 export function WinkMark({ height, progress }: { height: number; progress: SharedValue<number> | DerivedValue<number> }) {
   const parts = markParts();
-  const width = (height * 66.741) / 100.391;
+  const width = (height * U_MARK_WIDTH) / U_MARK_HEIGHT;
   const eye = useEye(progress);
   const layer = (d: string) => (
     <Svg width={width} height={height} viewBox={U_MARK_VIEW_BOX} fill={brand.signal}>

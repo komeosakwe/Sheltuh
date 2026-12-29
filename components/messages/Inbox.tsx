@@ -240,7 +240,7 @@ function appendNew(items: ConversationSummary[], more: ConversationSummary[]): C
 
 /**
  * The conversations' panel (Latte's Messages frames): cream (surface/card-hover), radius 16, 8px
- * in; 280px wide beside the thread from 768px and 360px from 1280px, full width above it on phones.
+ * in; 280px wide beside the thread from 768px and 360px from 1280px, full width and on its own on phones.
  */
 export const CONVERSATIONS_PANEL_CLASS =
   "flex w-full shrink-0 flex-col gap-1 rounded-card bg-hover p-2 md:w-70 md:self-stretch xl:w-90";

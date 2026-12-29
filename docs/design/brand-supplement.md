@@ -213,7 +213,9 @@ These are the existing `.btn` classes (`app/globals.css`, `components/ui/Button.
 
 ### 4.3 Inputs
 
-Inputs follow `fieldClass` (`components/ui/Field.tsx`) and the base layer in `globals.css`.
+Inputs follow `fieldClass` (`components/ui/Field.tsx`) and the base layer in `globals.css`. A member's own profile
+editor (Settings and Profile) uses `flatFieldClass` instead: 44px, a 1px grey-500 border (owner, 27 Dec 2026;
+[`account-dashboard.md`](account-dashboard.md), "The profile editor").
 
 | Part | Spec |
 | --- | --- |

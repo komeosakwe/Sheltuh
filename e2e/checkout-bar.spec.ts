@@ -2,10 +2,12 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { PublicEvent } from "@/lib/api/public-events";
 import { sampleEvents } from "@/lib/sample-events";
 import { stubStripeJs } from "./stripe-stub";
+import { pressBuyBar } from "./press";
 
 /**
  * The phone's sticky buy bar (owner, 6 Nov 2026), in a real browser on `next dev` with /api intercepted: at
- * 390×844 the bar and the panel's Checkout (shown on phones too, owner request 7 Nov) press one handler; pressing
+ * 390×844 the bar and the panel's Checkout (shown on phones too, owner request 7 Nov) press one handler, and the bar
+ * gives way while that Checkout and the summary's Total are on screen; pressing
  * the bar with no name focuses the field
  * (and says so); the bar never covers the name field when it has focus; and a press posts the checkout with
  * the buyer's name. The event is Cinder Warehouse Sessions with its first release sold out and its second on
@@ -119,7 +121,7 @@ async function clearOfTheBar(page: Page, bar: Locator, field: Locator, error: Lo
 test.describe("the sticky buy bar at 390×844", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("the panel's Checkout shows on phones beside the bar; the bar's total follows the summary", async ({ page }) => {
+  test("the panel's Checkout shows on phones, and the bar gives way to it while it's on screen; the bar's total follows the summary", async ({ page }) => {
     await stubStripeJs(page);
     await mockApi(page);
     await page.goto(`/events/${sample!.slug}`);
@@ -142,10 +144,36 @@ test.describe("the sticky buy bar at 390×844", () => {
     await expect(bar.locator("[data-bar-note]")).toHaveText("Total · incl. booking fee");
     await expect(tickets.getByText("Total").locator("xpath=following-sibling::dd")).toHaveText("A$37.60");
 
-    // Both the bar's Buy tickets and the panel's Checkout are there on a phone (owner request); they press one handler.
-    await expect(bar.getByRole("button", { name: "Buy tickets" })).toBeVisible();
-    await tickets.getByRole("button", { name: "Checkout" }).scrollIntoViewIfNeeded();
-    await expect(tickets.getByRole("button", { name: "Checkout" })).toBeVisible();
+    // One way to check out at a time: the bar's Buy tickets while the panel's Checkout is off screen, and only that
+    // Checkout once it and its Total are on.
+    const checkout = tickets.getByRole("button", { name: "Checkout" });
+    const buy = bar.getByRole("button", { name: "Buy tickets" });
+    const toBottom = () => checkout.evaluate((el) => el.scrollIntoView({ block: "end", behavior: "instant" }));
+    const totalRow = tickets.getByText("Total", { exact: true }).locator("xpath=..");
+    await toBottom();
+    await expect(checkout).toBeInViewport({ ratio: 1 });
+    await expect(totalRow).toBeInViewport({ ratio: 1 });
+    await expect(bar).toBeHidden();
+    // Scrolled on until the summary's Total has gone, the bar's is back.
+    await checkout.evaluate((el) => window.scrollBy({ top: el.getBoundingClientRect().top - 200, behavior: "instant" }));
+    await expect(checkout).toBeInViewport({ ratio: 1 });
+    await expect(bar).toBeVisible();
+    // Its place is kept, so the page is no shorter.
+    expect((await bar.boundingBox())?.height ?? 0).toBeGreaterThan(48);
+    const top = () => page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await top();
+    await expect(checkout).not.toBeInViewport();
+    await expect(bar).toBeVisible();
+    // With focus in the bar it stays while Checkout scrolls into view, and goes when focus moves on.
+    await buy.focus();
+    await toBottom();
+    await expect(checkout).toBeInViewport({ ratio: 1 });
+    await expect(buy).toBeFocused();
+    await expect(bar).toBeVisible();
+    await checkout.focus();
+    await expect(bar).toBeHidden();
+    await top();
+    await expect(buy).toBeVisible();
     // 48px thumb target, 44px steppers.
     expect((await bar.getByRole("button", { name: "Buy tickets" }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(48);
     expect((await tickets.getByRole("button", { name: "Increase quantity for Second release" }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -208,7 +236,11 @@ test.describe("the sticky buy bar at 390×844", () => {
     await tickets.getByRole("button", { name: "Increase quantity for Second release" }).click({ timeout: 30_000 });
     await tickets.getByLabel("Your name").fill("Alex Doe");
     await tickets.getByLabel("Email for your tickets").fill("alex@example.com");
-    await page.locator("[data-buy-bar]").getByRole("button", { name: "Buy tickets" }).click();
+    // Back up at the ticket rows the section's own Checkout is off screen, so the bar is the way to check out
+    // (with Checkout and its Total both on screen, the bar gives way to them).
+    await tickets.getByRole("heading").first().evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+    await expect(tickets.getByRole("button", { name: "Checkout" })).not.toBeInViewport({ ratio: 0.5 });
+    await pressBuyBar(page);
     await expect(page).toHaveURL(`/checkout/pay?order=${ORDER_ID}`);
     expect(seen.checkouts).toEqual([
       { lineItems: [{ ticketTypeId: expect.stringContaining("cinder-warehouse-sessions-1"), quantity: 1 }], buyerEmail: "alex@example.com", buyerName: "Alex Doe" },
@@ -295,6 +327,38 @@ test.describe("the bar's height and layout (WCAG 1.4.4, 1.4.10, 2.4.11)", () => 
   });
 });
 
+test.describe("the panel's Checkout never stands alone without a total (a short screen, large text)", () => {
+  for (const { name, viewport, text } of [
+    { name: "844×390", viewport: { width: 844, height: 390 }, text: "100%" },
+    { name: "390×844 at 200% text", viewport: { width: 390, height: 844 }, text: "200%" },
+  ]) {
+    test.describe(name, () => {
+      test.use({ viewport, hasTouch: true });
+
+      test("Checkout and the summary's Total don't fit together: the bar stays with the total", async ({ page }) => {
+        await mockApi(page);
+        await page.goto(`/events/${sample!.slug}`);
+        const tickets = page.locator("#tickets");
+        const bar = page.locator("[data-buy-bar]");
+        await expect(bar).toBeVisible({ timeout: 30_000 });
+        await page.addStyleTag({ content: `html { font-size: ${text} !important; }` });
+        await tickets.getByRole("button", { name: "Increase quantity for Second release" }).click();
+        const checkout = tickets.getByRole("button", { name: "Checkout" });
+        await checkout.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+        await expect(checkout).toBeInViewport({ ratio: 1 });
+        await expect(tickets.getByText("Total", { exact: true })).not.toBeInViewport();
+        // Two frames on, once the observers have answered.
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await expect(bar).toBeVisible();
+        await expect(bar.locator("[data-bar-amount]")).toHaveText("A$37.60");
+        // It doesn't cover the Checkout it stands beside.
+        const [button, over] = [await checkout.boundingBox(), await bar.boundingBox()];
+        expect((button?.y ?? 0) + (button?.height ?? 0)).toBeLessThanOrEqual(over?.y ?? 0);
+      });
+    });
+  }
+});
+
 test.describe("the bar before anything is chosen, at 390×844", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -314,6 +378,56 @@ test.describe("the bar before anything is chosen, at 390×844", () => {
       })
       .toBeGreaterThanOrEqual(0);
   });
+});
+
+test.describe("nothing chosen, then a ticket, then nothing again", () => {
+  for (const viewport of [
+    { width: 320, height: 640 },
+    { width: 1280, height: 800 },
+  ]) {
+    test.describe(`at ${viewport.width}px`, () => {
+      test.use({ viewport });
+
+      test("the order's summary, fields and Checkout come with the first ticket and go with the last; what's typed is kept", async ({ page }) => {
+        await mockApi(page);
+        await page.goto(`/events/${sample!.slug}`);
+        const tickets = page.locator("#tickets");
+        const plus = tickets.getByRole("button", { name: "Increase quantity for Second release" });
+        const minus = tickets.getByRole("button", { name: "Decrease quantity for Second release" });
+        const checkout = tickets.getByRole("button", { name: "Checkout" });
+        await expect(plus).toBeVisible({ timeout: 30_000 });
+        await expect(tickets).not.toContainText("A$0");
+        await expect(tickets.getByText("Order summary")).toHaveCount(0);
+        await expect(tickets.getByLabel("Your name")).toHaveCount(0);
+        await expect(checkout).toHaveCount(0);
+        // The promo code can still be entered first.
+        await expect(tickets.getByLabel("Promo code")).toBeVisible();
+
+        // In the middle of the screen, at rest, so a move can only be the page's own.
+        await plus.evaluate((el) => {
+          el.scrollIntoView({ block: "center", behavior: "instant" });
+          el.focus({ preventScroll: true });
+        });
+        const y = (await plus.boundingBox())!.y;
+        await page.keyboard.press("Enter");
+        await expect(checkout).toBeEnabled();
+        // Nothing jumps: focus and the pressed + stay where they were.
+        await expect(plus).toBeFocused();
+        expect(Math.abs((await plus.boundingBox())!.y - y)).toBeLessThanOrEqual(1);
+        await tickets.getByLabel("Your name").fill("Mia Tran");
+        await tickets.getByLabel("Email for your tickets").fill("mia@example.com");
+
+        await minus.click();
+        await expect(checkout).toHaveCount(0);
+        await expect(minus).toBeFocused();
+        await plus.click();
+        await expect(tickets.getByLabel("Your name")).toHaveValue("Mia Tran");
+        await expect(tickets.getByLabel("Email for your tickets")).toHaveValue("mia@example.com");
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(overflow).toBeLessThanOrEqual(0);
+      });
+    });
+  }
 });
 
 test.describe("desktop keeps the panel's Checkout and has no buy bar", () => {

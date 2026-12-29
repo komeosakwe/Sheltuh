@@ -291,6 +291,19 @@ describe("public/auth: Google's G is committed (docs/auth-logos.md)", () => {
   });
 });
 
+/** Pages that moved: a permanent redirect each, so links already out there still work. */
+const PAGE_REDIRECTS = [
+  { source: "/organisers", destination: "/organisers/apply", permanent: true },
+  { source: "/partners", destination: "/organisers/apply", permanent: true },
+];
+
+describe("redirects", () => {
+  it("sends /organisers and /partners to the organisers page, for good, with no page left behind them", async () => {
+    expect(await nextConfig.redirects?.()).toEqual(expect.arrayContaining(PAGE_REDIRECTS));
+    for (const { source } of PAGE_REDIRECTS) expect(existsSync(path.join(process.cwd(), "app", source, "page.tsx"))).toBe(false);
+  });
+});
+
 describe("usage analytics' first-party proxy (/ingest)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -307,7 +320,7 @@ describe("usage analytics' first-party proxy (/ingest)", () => {
   it("is absent without NEXT_PUBLIC_POSTHOG_KEY: no redirect rule, no headers, the trailing-slash redirect left alone", async () => {
     const off = await loadWith("");
     expect(off.skipTrailingSlashRedirect).toBeUndefined();
-    expect(await off.redirects?.()).toEqual([{ source: "/organisers", destination: "/organisers/apply", permanent: true }]);
+    expect(await off.redirects?.()).toEqual(PAGE_REDIRECTS);
     expect((await off.headers?.())?.some((rule) => rule.source.startsWith("/ingest"))).toBe(false);
   });
 
@@ -315,7 +328,7 @@ describe("usage analytics' first-party proxy (/ingest)", () => {
     const on = await loadWith("phc_abc123", "https://eu.i.posthog.com");
     expect(on.skipTrailingSlashRedirect).toBe(true);
     const rules = (await on.redirects?.()) ?? [];
-    expect(rules).toEqual([{ source: "/organisers", destination: "/organisers/apply", permanent: true }, { source: "/:path((?!ingest(?:/|$)).+)/", destination: "/:path", permanent: true }]);
+    expect(rules).toEqual([...PAGE_REDIRECTS, { source: "/:path((?!ingest(?:/|$)).+)/", destination: "/:path", permanent: true }]);
   });
 
   it("with a key, hardens the responses it relays", async () => {

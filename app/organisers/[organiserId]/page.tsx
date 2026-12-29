@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
 import LiveOrganiserProfile from "@/components/organisers/LiveOrganiserProfile";
+import { OrganiserProfileFrame } from "@/components/organisers/OrganiserProfileLayout";
 import OrganiserProfileView from "@/components/organisers/OrganiserProfileView";
 import OrganiserUnavailable from "@/components/organisers/OrganiserUnavailable";
 import { isApiConfigured } from "@/lib/api/client";
 import { getSampleOrganiser } from "@/lib/sample-organisers";
+import { readLiveOrganiserPage } from "@/lib/server/event-page";
 import { liveOrganiserMetadata } from "@/lib/server/share-metadata";
 import { ORGANISER_NOT_FOUND_METADATA, organiserMetadata, siteOrigin } from "@/lib/share-metadata";
 
-// Live: the profile itself is fetched client-side from this app's own API (as
-// on the event page), but the metadata is read server-side
-// (lib/server/share-metadata.ts, an approved organiser only), so a shared link
-// has the organiser's name, bio and canonical URL. Anything else is the same
-// noindex "not available"; a database error the plain "Organiser" title.
+// Live: the metadata is read server-side (lib/server/share-metadata.ts, an
+// approved organiser only), so a shared link has the organiser's name, bio and
+// canonical URL. Anything else is the same noindex "not available"; a database
+// error the plain "Organiser" title.
 // Demo: the sample organiser's, the same way. The preview image is the
 // segment's own opengraph-image / twitter-image (the organiser's card), so no
 // `images` here (Next ignores the file when there are some).
@@ -29,9 +30,25 @@ export default async function OrganiserProfilePage({ params }: PageProps<"/organ
   if (!isApiConfigured) {
     const sample = getSampleOrganiser(organiserId);
     if (!sample) return <OrganiserUnavailable demo />;
-    return <OrganiserProfileView profile={sample.profile} upcoming={sample.upcoming} past={sample.past} />;
+    return (
+      <OrganiserProfileFrame>
+        <OrganiserProfileView profile={sample.profile} upcoming={sample.upcoming} past={sample.past} />
+      </OrganiserProfileFrame>
+    );
   }
 
-  // key: moving to another organiser starts from a fresh loading state.
-  return <LiveOrganiserProfile key={organiserId} organiserId={organiserId} />;
+  // An approved organiser's profile is rendered here, as GET /api/organisers/{id}/profile answers it
+  // (lib/server/event-page.ts), so a search engine reads it in the HTML, and loaded again in the browser
+  // (components/organisers/LiveOrganiserProfile.tsx). Anything else (not approved, or the read failed) is the page
+  // as it always was: it loads in the browser, which shows "not available", the error or the profile. Rendered for
+  // each request, never cached: a profile that is taken down is gone from the next request on.
+  // key: moving to another organiser starts afresh.
+  const read = await readLiveOrganiserPage(organiserId);
+  return (
+    <LiveOrganiserProfile
+      key={organiserId}
+      organiserId={organiserId}
+      initial={read.status === "found" ? { profile: read.value, renderedAt: read.readAt } : undefined}
+    />
+  );
 }

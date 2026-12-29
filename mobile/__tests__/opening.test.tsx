@@ -34,8 +34,8 @@ describe("the wink", () => {
   it("splits the supplied Ü into its U and two dots without changing a character", () => {
     const { body, rightDot, leftDot } = markParts();
     expect(`${body}${rightDot}${leftDot}`).toBe(U_MARK_PATH);
-    expect(rightDot.startsWith(" M 425.578125 272.6875")).toBe(true);
-    expect(leftDot.startsWith(" M 410.578125 291.90625")).toBe(true);
+    expect(rightDot.startsWith(" M 539.179688 204.378906")).toBe(true);
+    expect(leftDot.startsWith(" M 527.058594 219.449219")).toBe(true);
   });
 
   it("closes the right dot to a line and opens it again, inside 0.8s", () => {

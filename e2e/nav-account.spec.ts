@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /**
  * The phone drawer and the desktop avatar menu (docs/design/navigation-search.md §5.2, §5.3;
@@ -152,14 +152,48 @@ test.describe("phone drawer at 390px", () => {
     await expect(site.locator("[data-unread-badge], [data-menu-count]")).toHaveCount(0);
     await expect(site.getByRole("link", { name: "Your events" })).toHaveCount(0);
     expect(Math.round((await site.getByRole("link", { name: "For organisers" }).boundingBox())?.height ?? 0)).toBe(56);
-    // Tab stays in the bar and the drawer: past For organisers to the logo, with the drawer still open.
-    await site.getByRole("link", { name: "For organisers" }).focus();
+    // For organisers sits right under the three places, before who's signed in.
+    const organisersTop = (await site.getByRole("link", { name: "For organisers" }).boundingBox())?.y ?? 0;
+    expect(organisersTop).toBeLessThan((await identity.boundingBox())?.y ?? 0);
+    // Tab stays in the bar and the drawer: past the last row (Messages) to the logo, with the drawer still open.
+    await site.getByRole("link", { name: "Messages", exact: true }).focus();
     await page.keyboard.press("Tab");
     await expect(page.locator("[data-header-row]").getByRole("link", { name: "Sheltuh home" })).toBeFocused();
     await expect(page.locator("#site-menu")).toBeVisible();
     await page.keyboard.press("Shift+Tab");
-    await expect(site.getByRole("link", { name: "For organisers" })).toBeFocused();
+    await expect(site.getByRole("link", { name: "Messages", exact: true })).toBeFocused();
     await expect(page.locator("#site-menu")).toBeVisible();
+  });
+});
+
+test.describe("phone drawer opened by tap", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  const outline = (link: Locator) => link.evaluate((el) => getComputedStyle(el).outlineStyle);
+
+  test("no box round Discover after a tap; the outline is back as soon as a key is pressed", async ({ page }) => {
+    await as(page, "signed-out");
+    await page.goto("/events");
+    const drawer = page.locator("#site-menu");
+    const discover = page.getByRole("navigation", { name: "Site menu" }).getByRole("link", { name: "Discover" });
+    // Safari shows :focus-visible after a tap where Chromium doesn't: ask for it.
+    const refocus = () =>
+      discover.evaluate((el: HTMLElement) => {
+        el.blur();
+        el.focus({ focusVisible: true } as FocusOptions);
+        return el.matches(":focus-visible");
+      });
+    await expect(async () => {
+      if (!(await drawer.isVisible())) await page.getByRole("button", { name: /^Menu/ }).tap();
+      await expect(discover).toBeFocused({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
+    expect(await refocus()).toBe(true);
+    expect(await outline(discover)).toBe("none");
+
+    await page.keyboard.press("Tab");
+    const nearby = page.getByRole("navigation", { name: "Site menu" }).getByRole("link", { name: "Nearby" });
+    await expect(nearby).toBeFocused();
+    expect(await outline(nearby)).toBe("solid");
   });
 });
 

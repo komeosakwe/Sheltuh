@@ -1251,7 +1251,7 @@ after the fact, and a few kinds go to the review queue first.
   leaving would lose an unsaved event): Check it has a Profile picture row
   to fix and the picture field (`OrganiserLogoField`) under the list, and
   Publish… says so before asking the API, with the field moved under its
-  refusal. A picture added there clears the refusal, marks the row done and
+  refusal. A picture added there clears the refusal and the row (the steps mark it done), and
   updates the page's organiser (`announceOrganiserChange`, so
   `organiserHasLogo` follows). A new organiser joining with
   a link adds one before the dashboard opens; an applicant is told on the
@@ -2348,7 +2348,7 @@ pay instead of being charged and refunded.
   The ticket selector says "The rest are in other
   people's baskets" for such a tier (`lib/ticket-limits.ts`). The payment
   page's `sold_out` counts other orders' holds, not the order's own. It says
-  "Your tickets are held until h:mm. Going back releases them." when
+  "Going back releases your tickets." (the countdown has the time) when
   `ticketsHeld` is true, and "These tickets aren't held for you: they go to
   whoever pays first" when it's false: an order with a general admission line
   and no live hold for it (made unheld, an admin's release, a lapsed hold, or
@@ -3775,7 +3775,7 @@ count-only signal: see "Interested (going without a ticket)" below.
 ### Straight after buying
 
 The order's page offers it too (`components/whos-going/BookedGoing.tsx`,
-state in `useBookedGoing.ts`): "Let people know you’ll be there", straight
+state in `useBookedGoing.ts`): "Who’s going", straight
 after the ticket (beside it from 768), so it's what the share prompt closes
 on. The same endpoints and rules as the event page, no others. With a profile
 it's one tap; without one, a display name (starting from the order's buyer
@@ -5117,11 +5117,10 @@ The pages: the Overview is the dashboard's home, `/dashboard`
 `/dashboard/events`; the nav (`lib/organiser-nav.ts`) lists both. Both show
 only what the summaries say: no stand-in numbers, and what they can't say
 (Latte's unexplained "3", who follows) is left out. The Events tab's cards
-keep what the old list said for the undrawn stages (Sheltüh's note, the next
-step, the paid-draft payouts line) and its other actions (View public page,
-Orders, Analytics, Check-in) in a "···" menu per card
-(`lib/organiser-event-card.ts`) until the Manage tabs hold them; `?filter=`
-in the address opens a filter.
+keep what the old list said (Sheltüh's note, the next step, the paid-draft
+payouts line); an event's other places (Orders, Analytics, Check-in) are on
+its Manage page, which the card opens. `?filter=` in the address opens a
+filter. Design: `docs/design/organiser-dashboard.md`.
 
 - **Access.** `requireCaller`, then the caller's own approved organiser
   (`requireApprovedOrganiser`): signed out 401; a member, an applicant, a
@@ -5279,11 +5278,12 @@ The home page's Trending section (`lib/server/handlers/trending.ts`,
 Computed in the database into a snapshot, which the public endpoint serves.
 
 **Sheltüh-ticketed first** (owner decision, December 2026). On the home page,
-Popular right now gives its first two places to trending events ticketed
-through Sheltüh (not `external`), the best-ranked of them after the visitor's
-state preference; everything else keeps its order
-(`sheltuhTicketedFirst`, `lib/home-sections.ts`). The snapshot and the API
-order are unchanged.
+events ticketed through Sheltüh (not `external`) lead the carousel, both as
+Popular right now and as its Coming up fallback; everything else keeps its
+order (`sheltuhFirst`, `lib/home-sections.ts`). With a saved state, every one
+of ours in that state leads, but at most two from elsewhere, so the carousel
+still shows events near the visitor. The snapshot and the API order are
+unchanged.
 
 **Score** `S = R · P · B`, defined only in SQL (`private.trending_*`):
 
@@ -5929,12 +5929,24 @@ uploaded, and every surface asks for the copy its box needs
   handler, query and access rule as the photo (public once published;
   before that the owner or an admin with a token, `private, no-store`, 404
   to anyone else, a matching ETag included). A copy is served only when its
-  `source_updated_at` equals the photo's `updated_at`; otherwise the photo
-  as stored stands in, with its own type, ETag and hour
-  (`EVENT_IMAGE_CACHE`), so a sized URL always works, before the backfill
-  and after a photo was replaced by something that makes no copies (the
-  previous app, `scripts/backfill-event-image-metadata.ts`), and the copy
-  takes over within the hour once it exists. A copy at the current `v`:
+  `source_updated_at` equals the photo's `updated_at`. **Made on demand**:
+  a photo with no current copy at the width asked for (one stored before
+  copies were made, or replaced by something that makes none: the previous
+  app, `scripts/backfill-event-image-metadata.ts`) has all four made on
+  that first request, from the stored bytes the read already holds, with
+  the upload's own encoder (`encodeSizes`: the same loader check, pixel
+  limit, timeout and output), after the access check, and stored with
+  `storeEventImageSizes` (`makeEventImageSizeOnDemand`,
+  `lib/server/event-image-sizes.ts`); the answer is the copy. So no page
+  depends on the backfill, and a phone never downloads the full-size photo.
+  The cost is one decode and four small encodes of CPU on the first request
+  for a photo, never again. Bounded: only the four fixed widths; slots of
+  their own (`EVENT_IMAGE_ON_DEMAND_CONCURRENCY`, apart from the uploads');
+  requests for the same photo share one encode; a photo that can't have
+  copies (animated, or it doesn't decode) is remembered for an hour per
+  instance. Where no copy can be made (those photos, or the on-demand queue
+  full right now) the photo as stored stands in, with its own type, ETag
+  and hour (`EVENT_IMAGE_CACHE`), so a sized URL always works. A copy at the current `v`:
   `public, max-age=86400, s-maxage=3600` (`EVENT_IMAGE_SIZED_CACHE`), ETag
   `"<version>-w<width>"`, 304 on a match (an owner's or admin's 304 on an
   unpublished event's copy stays `private, no-store`). Any other `v` is a 307
@@ -5982,8 +5994,9 @@ uploaded, and every surface asks for the copy its box needs
   upload cost a little storage, have no per-request charge, and keep the
   photo's own access rule and CDN hour. Revisit (with Supabase Storage and
   its image transformations, or a CDN) if storage grows past the plan.
-- **Backfill.** Photos stored before this have no copies (and are served as
-  stored at every size) until the owner runs
+- **Backfill.** Optional since copies are made on demand: it only saves each
+  old photo's first visitor the wait. Photos stored before this have no
+  copies until one is asked for, or the owner runs
   `scripts/backfill-event-image-sizes.ts` (runbook: `docs/supabase-setup.md`,
   "Event photo sizes"). Dry run by default; `--apply` writes each photo's
   copies with `storeEventImageSizes`, one statement per photo, skipping a
@@ -6048,7 +6061,7 @@ route that serves it is `GET /events/{slug}/story-card?format=story|square`
 `&template=photo|statement-photo|statement` (the Figma's three templates;
 Photo when none is named; a 400 for any other value, a repeat, or a
 template on the square). The share screens in `components/share/` use it
-(the ticket page's "Tell people you’re going" box, its dialog, and
+(the ticket page's "Share to your story" box, its dialog, and
 `/events/{slug}/share`).
 
 - **A page route, not `/api`, and no image extension.** The demo build may
@@ -6751,7 +6764,9 @@ Members follow organisers (owner request, 21 Oct 2026;
   the follow is kept), and `GET /me/following/ids` just their ids (`{organiserIds}`,
   newest follow first, at most 500; what `GET /favourites/ids` is for hearts,
   for Follow buttons).
-- **New-event emails.** Chosen when following (off unless chosen), and only
+- **New-event emails.** Off unless the member ticks them: beside Follow on
+  the event page, or in the "Following" panel once they follow on the
+  organiser's profile (where Follow itself never asks for them). Sent only
   to an account whose email Supabase Auth has confirmed
   (`email_confirmed_at`: checked when queueing and again when sending). When an event is
   published for the first time (an approval, an organiser's own publish, an
@@ -7076,17 +7091,22 @@ link to the event's Orders tab. It never names a buyer or an order.
 ## Sales tracker
 
 `/admin/sales` (`components/admin/sales/`, `lib/sales.ts`): who the team is
-talking to about selling tickets, sponsoring or funding. Three columns, each
-with the day's target, the one person to contact next, and who comes after.
-Every admin sees the same tracker.
+talking to about selling tickets, hosting events in their venue, sponsoring or
+funding. Four views, kept in the address: Today (the day's targets and one
+queue, most urgent first), Pipeline (a board for each track), List (search and
+filters) and Numbers. Every admin sees the same people.
 
 - **Tables** (`20261229000200_sales_crm.sql`): `private.sales_people`,
   `private.sales_log` (what happened, by hand) and `private.sales_targets`.
   RLS on, no grants; read and written only by `/api/admin/sales*`
   (`lib/server/handlers/sales.ts`), which `requireAdmin` guards.
-- **What's next** is worked out, not stored (`nextStep`): a reply or a date
-  someone set first, then a follow-up on day 4 and day 11, then stop. A day's
-  target counts people first contacted that day in Melbourne, once each.
+- **What's next** is worked out, not stored (`stepFor`): a date someone set or
+  a reply first, then a follow-up on day 4 and day 11, then stop. A day's
+  target counts people first contacted that day in Melbourne, once each. An
+  email scheduled for a day is that date with the words "Send email"
+  (`EMAIL_STEP`): on the day it's the step to write it, never before, and
+  sending it clears the date as any contact does. The server refuses one for
+  someone closed, marked do not contact or without an email.
 - **It sends no email.** "Open in Gmail" opens Gmail's own window with the
   text filled in, in whichever account is signed in there; a follow-up or an
   answer is copied, and Gmail opens on the emails with that person. The admin
@@ -7094,6 +7114,84 @@ Every admin sees the same tracker.
 - **Spam Act:** writing to anyone needs where their address was
   found and a line saying how to stop; someone marked do not contact can't be
   written to, or logged as contacted (409).
+- **The pipeline** (`20261229000500_sales_pipeline.sql`; design:
+  `docs/design/sales-crm.md`). Four tracks (`host`, `venue`, `sponsor`,
+  `funding`), each with its own columns (`TRACK_COLUMNS`, `lib/sales.ts`). A
+  column is one of the five stages or, inside `talking`, a `step`: send
+  `placeOf(column)` to move someone there. The rules for what's next
+  (`stepFor`), today's queue, the board and the numbers are pure functions in
+  the same file; a host's value is worked out from `lib/fees.ts`, never stored.
+- **Where someone is around their own event**
+  (`20261230000200_sales_event_cycle.sql`; `eventCycle`, `lib/sales.ts`) is
+  worked out, not stored: an event within 6 days is "Event this week", within
+  21 "Event soon", up to 14 days after "Just had an event", further off "Event
+  later", else "No date known". It goes by the day an admin typed
+  (`sales_people.event_on`, with `event_name` and `event_link`) and, for someone
+  linked to an approved organiser, the day their next live event starts and the
+  day their last published one ended, whichever is nearer; one coming up counts
+  before one just been. Today puts replies first, then anyone with an event
+  coming up (soonest first), then one just been, then the longest overdue
+  (`eventOrder`, `todayQueue`); new people the same way. An event in that
+  window is also a step by itself when nothing else is due (`eventStep`:
+  "Pitch now" or "Follow up", due today, never late), until we've been in touch
+  since it came within 21 days or since it was; not while a reminder is set, and
+  never for anyone won, closed or marked do not contact. The List filters by it
+  (`?event=`). Without that migration everyone is read with no event and only
+  saving one answers 503, so the code may go live first.
+- **A trigger** (`private.sales_people_rules`) runs on every write, whoever
+  makes it. It clears a step the column has no place for and the closing
+  details of someone open, gives a new person to whoever added them and an
+  unowned one to whoever first contacts them, and records each change of track,
+  stage or step in `private.sales_moves`. Who did it travels in
+  `sales_people.moved_by`, which is always emptied again: a query is one
+  statement (`lib/server/db.ts`), so nothing else could carry it.
+  `sales_moves.by_hand` says whether an admin did it, also once their account
+  is gone. A move Gmail made isn't contact by itself: only what it logged is,
+  so removing that entry takes the contact back.
+- **Its API** (`/api/admin/sales`, admins only, `private, no-store`):
+  `GET board` is everyone as a card, with what's been done summed up
+  (`SalesActivity`) but no history; `GET people/{id}` adds their log, moves and
+  `marks` (below);
+  `PATCH people/{id}` takes `was`, what the changed fields showed on screen, and
+  saves nothing if one has changed since (409, `code: "person_changed"`).
+  Closing needs a reason, "not now" a later day, and "other" a note. A linked
+  organiser account shows totals from `organisers`, `events` and
+  `ticket_types`: orders and buyers are never read. The board has the first 500
+  characters of someone's notes (`notesCut` says there's more), which only the
+  List's search reads, and the first 300 of their latest entry's: whole ones
+  could pass Vercel's 4.5 MB limit on an answer. Every other answer has them
+  whole, and only those may be shown as the notes or edited: changing long notes
+  without `was.notes` is 409 `person_changed`. `GET /api/admin/sales` is what the page
+  before this one loads: it's kept only for tabs open during the deploy, and
+  can go in the release after.
+- **`updated_at`** is what Gmail compares an email's time with, so only a change
+  an email could undo moves it: stage, closing, reminder and address
+  (`TIMED_FIELDS`, `lib/server/handlers/sales.ts`). Moving it for a note would
+  hide a reply that hasn't been read yet.
+- **Someone closed** opens again when they reply or we meet, logged by hand or
+  read from Gmail. Our own email, call or message opens only someone who said
+  "not now", from the day they said. Gmail's reply opens them at once, even with
+  Claude off or down. If Claude then says it was automatic, `sort_sales_reply`
+  closes them exactly as they were (`sales_people.reopened_from`), as if it had
+  never come, unless an admin has moved them or set a reminder since. A reply
+  Claude never sorts, like an organiser's, leaves them open.
+- **Without that migration** the page and its API answer 503. Emails with people
+  in the tracker are still logged, and a venue found in Gmail is offered as a
+  sponsor. Run the SQL before deploying the code.
+- **One inbox is one person**, however its address is written
+  (`private.email_key`): a unique index, `sales_people_inbox_key`. A second one
+  is refused (409), or skipped and counted in a pasted list, and Gmail doesn't
+  offer one either.
+- **Do not contact:** everyone who marks or unmarks someone is kept in
+  `private.sales_marks`, with when, and shown in their record (`marks`; `by` is
+  null when their own email asked). Only a caller whose screen showed the mark
+  can take it off: `was.doNotContact` must be `true`, or it's 409
+  `person_changed`. Nobody who may be contacted can have an address or phone
+  number that asked us to stop (below): `private.sales_people_stopped` checks
+  it in the transaction that saves, so it holds whatever else is being saved.
+  A stop read from Gmail counts for the address that wrote it
+  (`private.stop_sales_address`), even if its person was given another address
+  or deleted while it was being read.
 - **Personal details:** names and work contact details of people we approach.
   Deleting a person (`private.delete_sales_person`) deletes their history and
   any offer of them from Gmail. Nothing is deleted by itself.
@@ -7103,16 +7201,21 @@ Every admin sees the same tracker.
   `stopped`, and adding that address again is refused (409), or skipped and
   counted in a pasted list. So is their old address when it's changed or
   cleared, by a trigger (`sales_people_address_changed`), also when the same
-  change unticks do not contact. It's a hash of `private.email_key`, so one
-  Gmail address written with other dots or a `+tag` is the same person. It's
+  change unticks do not contact. The phone number of someone marked
+  who has no email is refused for anyone else who may be contacted, while they're
+  in sales and, remembered the same way, once they're deleted or it's changed.
+  However it's written: `private.sales_phone_key` (+61 as 0, a mobile's missing
+  0, no extension; two numbers in one field aren't told apart). Someone with an
+  email is remembered by that alone: a venue's number can be a colleague's too.
+  An address is a hash of `private.email_key`, so one Gmail address written with other dots or a `+tag` is the same person. Both are
   keyed with a random key the migration made (`private.sales_hash_key`): it works
   with the Gmail link off and no setting changes it. Never delete that row, or
   everyone who asked us to stop is forgotten. If one of them asks us to write
   after all: `delete from private.sales_found where address_hash =
-  private.sales_address_hash('<their address>')`. Until that migration is
-  applied the tracker works as before with the Gmail link off
-  (`salesPrivacyMissing`), but someone marked do not contact can't be deleted
-  or have their address changed (409), as nothing would remember them.
+  private.sales_address_hash('<their address>')`, or
+  `private.sales_phone_hash('<their number>')`. `20261229000500` needs that
+  migration and stops, changing nothing, without it. With neither, someone marked
+  do not contact can't be deleted (409), as nothing would remember them.
 
 ### Sales tracker: Gmail
 
@@ -7145,8 +7248,10 @@ the week's counts and the cron does nothing.
     Gmail itself (a Message-ID at `mail.gmail.com`), and its bounces: the
     site's older emails aren't marked automatic, and Gmail can put the
     mailbox's own address in their From;
-  - for Claude, replies from people won, marked do not contact or at an
-    organiser's contact or sign-in address (logged, never opened), and, when looking for new people, answers to someone else's email.
+  - for Claude, replies from people won, marked do not contact, linked to an
+    organiser account or at an organiser's contact or sign-in address (logged,
+    never opened; checked again just before each is, so one of these asking us
+    to stop has to be marked do not contact by hand), and, when looking for new people, answers to someone else's email.
 
   Known limits: a sender is who Gmail delivered the email as from (bounces only
   count from Google's own address, and for someone this mailbox wrote to);
@@ -9036,7 +9141,7 @@ the same URL that someone ran that search moments ago.
 | Organiser profile `GET /organisers/{id}/profile` | the same | about 3 minutes |
 | Event `GET /events/slug/{slug}` (event and seat pages) | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (the seat page's reload after a map change adds `?seatMapVersion={v}`, a new cache key, so it never gets a copy from before the change) |
 | Going counts `GET /events/{id}/going` (`count`, `interestedCount`) and `…/external-going` | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (also behind the live Who's Going names list) |
-| Event page HTML `/events/{slug}` (a page, not the API: its link-preview metadata and the client-side shell) | Next's ISR, `revalidate = 60` (`app/events/[slug]/page.tsx`): served from Vercel's cache, rendered again in the background once 60 seconds old; every event page is marked stale at once (`Deps.revalidateEventPages`, `revalidatePath("/events/[slug]", "page")`) by a publish, an admin's approval, edit, photo change or unpublish, a live edit that changed something and an organiser's suspension that took events down (`tests/server/event-page-cache.test.ts`) | about 1 minute when nothing marked it stale; the next visit after a change otherwise. Nothing about the visitor is in it: the event, Who's Going, "I'm going" and saved state all load in the browser (`components/LiveEventDetails.tsx`; `tests/EventPageCache.test.tsx`). A path that can't be an event's slug (`events_slug_check`, at most 200 characters; `isEventSlug`, `lib/server/share-metadata.ts`) is a 404 straight away, never the shell |
+| Event page HTML `/events/{slug}` (a page, not the API: its link-preview metadata, the published event as `GET /events/slug/{slug}` sends it, and its JSON-LD; see "Search engines") | Next's ISR, `revalidate = 60` (`app/events/[slug]/page.tsx`): served from Vercel's cache, rendered again in the background once 60 seconds old; every event page is marked stale at once (`Deps.revalidateEventPages`, `revalidatePath("/events/[slug]", "page")`) by a publish, an admin's approval, edit, photo change or unpublish, a live edit that changed something and an organiser's suspension that took events down (`tests/server/event-page-cache.test.ts`) | about 1 minute when nothing marked it stale; the next visit after a change otherwise. Nothing about the visitor is in it: the HTML holds the public event only, the browser loads the event again for current availability, and Who's Going, "I'm going" and saved state all load in the browser (`components/LiveEventDetails.tsx`; `tests/EventPageCache.test.tsx`, `tests/server/event-page-render.test.ts`). A path that can't be an event's slug (`events_slug_check`, at most 200 characters; `isEventSlug`, `lib/server/share-metadata.ts`) is a 404 straight away, never the shell |
 | Trending | `public, max-age=0, s-maxage=300, stale-while-revalidate=600` | 15 minutes (plus the snapshot's own age; see "Trending") |
 | Seat availability | `public, max-age=0, s-maxage=5` | 5 seconds |
 | Event image, organiser logo and cover (current `v` only) | `public, max-age=3600, s-maxage=3600`, ETag (304) | about an hour (two at most, if the CDN dropped `Age`) |
@@ -9074,6 +9179,65 @@ What that means:
   times can skip or repeat an event that moved between pages; repeats are
   de-duplicated by id in the browser (as before caching, when events ending
   between page loads shifted rows the same way).
+
+## Search engines
+
+What a crawler gets without running the page's JavaScript.
+
+- **Event pages are server-rendered with the event.** In live mode
+  `app/events/[slug]/page.tsx` reads the event with
+  `readPublicEventBySlug` (`lib/server/handlers/public-events.ts`), the same
+  function `GET /api/events/slug/{slug}` answers with, through
+  `lib/server/event-page.ts`, and hands it to `LiveEventDetails` as its
+  first state. So the HTML holds exactly what the public API sends for a
+  published event and nothing else: no query of its own, no extra fields.
+  The page stays ISR (`revalidate = 60`, plus `Deps.revalidateEventPages`;
+  "CDN windows"). The browser then loads the event again as before, and
+  that answer replaces the server's copy: availability is never older than
+  the API's own window. A 404 from that load takes the event off the page
+  (unpublished since the render); any other failure leaves the server's
+  copy up.
+- **Not published, or the read failed:** the page renders the client-side
+  shell alone, as it did before, and the browser's own load decides what
+  shows (the "Lost?" state for a 404). Its metadata is the noindex "not
+  found". Nothing of a draft, pending, rejected or taken-down event is in
+  the HTML (`tests/server/event-page-render.test.ts`).
+- **Time-dependent parts and hydration.** The page is rendered once and
+  served for a while, so "has it ended", the refund deadline and which date
+  stands for a group are read against the server's clock (`renderedAt`)
+  while the browser takes over the HTML, then against the real clock
+  straight after. That keeps hydration from mismatching on a cached page
+  (`tests/LiveEventDetails.test.tsx`).
+- **Who's Going is never in the HTML.** The public count and, for verified
+  members, the names load in the browser from their own endpoints.
+- **JSON-LD.** A schema.org `Event` (`lib/event-json-ld.ts`,
+  `components/seo/JsonLd.tsx`), live mode only (the demo's events are
+  fictional): name, description (plain text), start and end with the
+  event's UTC offset, place and postal address, images, organiser, and one
+  `Offer` per ticket type on sale. Prices are what the buyer pays
+  (`getTicketBuyerTotalCents`, `lib/fees.ts`), as the page shows them; no
+  offers once the event has ended. It is a native
+  `<script type="application/ld+json">`: a data block, which the browser
+  doesn't execute, so a script nonce doesn't apply to it. `<`, `>`, `&` and
+  U+2028/2029 are written as `\uXXXX`, so no organiser text can close the
+  element (`tests/event-json-ld.test.ts`).
+- **Organiser pages** are server-rendered the same way from
+  `readPublicOrganiserProfile` (approved organisers only), but per request,
+  not cached: nothing marks an organiser page stale when an organiser is
+  suspended, so a cached copy could outlive a takedown.
+- **`/sitemap.xml`** (`app/sitemap.ts`, `lib/sitemap.ts`,
+  `lib/server/sitemap.ts`): the public static pages, every published event
+  that hasn't ended and every approved organiser, rebuilt at most every 10
+  minutes. Empty without `NEXT_PUBLIC_SITE_URL`. If the database can't be
+  read the previous copy keeps being served; only a build falls back to the
+  static pages alone.
+- **`/robots.txt`** (`app/robots.ts`, `lib/robots.ts`): signed-in areas,
+  checkout, emailed-link pages, search results and `/api/` are disallowed.
+  The public reads and images that public pages are built from are allowed
+  back (`ROBOTS_ALLOW_API`), so a rendering crawler can load them. Pages
+  that rely on `noindex` to stay out of results (`/members/*`, an event's
+  share page) are left crawlable so the `noindex` is read
+  (`tests/seo-routes.test.ts`).
 
 ## Code map
 
@@ -9349,7 +9513,7 @@ What that means:
   `lib/server/share-metadata.ts` is live mode's server-side read for
   `generateMetadata` on `/events/[slug]` (`status = 'published'`, as
   `GET /api/events/slug/{slug}`) and `/organisers/[organiserId]`
-  (`status = 'approved'`). The page bodies still load client-side. Anything
+  (`status = 'approved'`). Anything
   not public gets one noindex "not found"; a database error gets a generic
   title, never a 500. Absolute URLs come from `NEXT_PUBLIC_SITE_URL`, never
   the Host header. `next.config.ts` sets `htmlLimitedBots: /.*/`, so every
@@ -10873,6 +11037,55 @@ node:crypto, never forge).
   look of both. `docs/wallet-setup.md` has the checks to run.
 - **Text buttons** until the official badges are added
   (`docs/wallet-setup.md`, "Official badges").
+
+## First load (home and event page)
+
+Most visitors arrive on a phone from an Instagram link, so the first HTML of
+`/` and `/events/[slug]` carries the first screen, and little competes with it.
+
+- **Home.** In live mode `app/page.tsx` reads the feed and the trending list
+  on the server (`lib/server/home-page.ts`: the same public handlers the API
+  routes call, in process, so the same redaction and nothing private) and
+  hands them to `HomeEventsProvider` as its first state. The page is static
+  with `revalidate = 60`, and `revalidateEventPages()` refreshes it with the
+  event pages. The browser still fetches once on mount (the visitor's follows,
+  anything newer); a failed fetch keeps the server's copy. A failed server
+  read renders the loading state and the browser's fetch, as before. Demo
+  mode is unchanged (sample data, no read). The page hydrates against the
+  server's clock (`renderedAt`) so "today" matches the HTML. Tests:
+  `tests/server/home-page-render.test.ts`, `tests/HomeWeekendLive.test.tsx`.
+- **Event page.** There is no `app/events/[slug]/loading.tsx`: with one,
+  React sent the page's content out of line and the first paint was the
+  loading screen. `EventPageLoading` is still what `LiveEventDetails` shows
+  when it has no server copy. The photo's whole-or-cropped choice
+  (`EventArt` `fit="auto"`) is made by a small inline script as the photo
+  loads (`data-art-early`, `app/globals.css`), with the same rule the
+  component applies after hydration, so the largest paint doesn't wait for
+  the script bundle.
+- **Photos.** A missing sized copy is made on its first request (see "Event
+  photo sizes"). While one can't be served yet (the on-demand queue is full,
+  or the copies couldn't be saved a moment ago: not made again for a minute)
+  the photo stands in with `EVENT_IMAGE_STAND_IN_CACHE` (30 s at the CDN, none
+  in the browser), so the full-size photo isn't what a sized URL answers with
+  for an hour. `sizes` caps what a phone downloads (`phoneCap` in
+  `lib/responsive-image.ts`): the 1280 copy for the home banner; the 640 copy
+  for the event page's photo and for cards on screens up to 30rem wide, the
+  1280 copy from there to the layout's next width.
+- **Analytics and error tracking** start once the page has settled
+  (`lib/page-settled.ts`: load plus an idle moment, the first press, key,
+  touch or turn of the wheel, or 10 s; not a `scroll` event, which the home
+  carousel causes by itself). Until then:
+  - errors are kept (`lib/early-errors.ts`, the first 10, with which handler
+    caught them and when) and reported when Sentry or PostHog starts, as
+    unhandled and at their own time;
+  - an error boundary's report (`lib/sentry/report.ts`) waits for Sentry's
+    start (`lib/sentry/started.ts`);
+  - the campaign (`utm_*`) the visit arrived with is read at boot and
+    registered after PostHog starts if the address has moved on, and a
+    `?ref=` is read when the page view is tracked, not when it's sent.
+    PostHog's first-touch copies (`$initial_*`) are still its own reading of
+    the address when it starts.
+  A visitor who leaves before the page settles isn't counted by PostHog.
 
 ## Usage analytics (PostHog)
 

@@ -5,21 +5,25 @@ import FollowButton from "@/components/organisers/FollowButton";
 import OrganiserCover from "@/components/organisers/OrganiserCover";
 import OrganiserLinks from "@/components/organisers/OrganiserLinks";
 import OrganiserLogo from "@/components/organisers/OrganiserLogo";
+import OrganiserName from "@/components/organisers/OrganiserName";
+import OrganiserProfileLayout, {
+  PROFILE_BIO,
+  PROFILE_FACTS,
+  PROFILE_TAGS,
+} from "@/components/organisers/OrganiserProfileLayout";
 import OwnLogoPrompt from "@/components/organisers/OwnLogoPrompt";
 import VideoFacade from "@/components/organisers/VideoFacade";
-import BackLink from "@/components/ui/BackLink";
 import CategoryTag from "@/components/ui/CategoryTag";
 import EventCard from "@/components/ui/EventCard";
 import FormattedText from "@/components/ui/FormattedText";
 import { HOME_GRID } from "@/components/ui/grids";
 import SectionHead from "@/components/ui/SectionHead";
-import Strap from "@/components/ui/Strap";
 import { organiserTagLabel, tagsForEventCategories } from "@/lib/api/organiser-tags";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { onePerGroup } from "@/lib/event-group";
 import { eventZone, formatDayWithYear } from "@/lib/format";
 import {
-  formatMemberSince,
+  formatJoined,
   organiserProfilePath,
   PROFILE_PAST_EVENT_LIMIT,
   reportOrganiserHref,
@@ -34,38 +38,42 @@ const countFormatter = new Intl.NumberFormat("en-AU");
 /** The gap above each section below the header (Round 2 §1.4): 40 / 48 / 64. */
 const SECTION_GAP = "mt-10 md:mt-12 lg:mt-16";
 
-/** A fact's number and its word: "1 event", "1,240 followers". */
-function fact(n: number, one: string, many: string) {
-  return { number: countFormatter.format(n), label: n === 1 ? one : many };
+/** "1 event", "1,240 followers". */
+function count(n: number, one: string, many: string): string {
+  return `${countFormatter.format(n)} ${n === 1 ? one : many}`;
 }
 
 /**
- * An approved organiser's public profile (docs/design/organiser-profile.md):
- * their cover across the top when they have one, with their logo over its
- * bottom-left corner; then who they are (name, a line of facts: events,
- * followers once there are 10, member since), Follow and Share, their
- * categories, bio and links; then their events: `upcoming` (soonest first)
- * as cards (one for an event with several dates; each past date keeps its own row), their featured video, `past` (most recent first) as a list of
- * up to 12, and a link to report them. The events come already in the
- * screens' shape (a live profile's adapted by LiveOrganiserProfile, or the
- * demo's sample events). `headingRef` makes the h1 focusable from script
- * (tabIndex -1), for a caller that moves focus to it.
- *
- * One column, in DOM order, below 1024px; from there the links sit in a
- * column beside the header and bio.
+ * An approved organiser's public profile (docs/design/organiser-profile.md;
+ * the header as the owner drew it, Dec 2026): their cover across the top (a
+ * brand pattern without one) with their picture over its bottom edge (their
+ * initials without one), their name and a line of facts (events, followers
+ * once there are 10, when they joined) beside it; then their categories, bio,
+ * Follow and Share, and links. Below: `upcoming` (soonest first) as cards (one
+ * for an event with several dates; each past date keeps its own row), their
+ * featured video, `past` (most recent first) as a list of up to 12, and a link
+ * to report them. The events come already in the screens' shape (a live
+ * profile's adapted by LiveOrganiserProfile, or the demo's sample events).
+ * `headingRef` makes the h1 focusable from script (tabIndex -1), for a caller
+ * that moves focus to it.
  */
 export default function OrganiserProfileView({
   profile,
   upcoming,
   past,
   headingRef,
+  now: nowMs,
 }: {
   profile: OrganiserProfileDetails;
   upcoming: readonly SheltuhEvent[];
   past: readonly SheltuhEvent[];
   headingRef?: Ref<HTMLHeadingElement>;
+  /**
+   * The time to read the events against, in ms since the epoch; absent: now. Only the live page passes it, and only
+   * while it takes over the server's HTML, whose clock this was (components/organisers/LiveOrganiserProfile.tsx).
+   */
+  now?: number;
 }) {
-  const hasCover = Boolean(profile.coverUrl);
   const hasLinks = Boolean(profile.websiteUrl) || Object.values(profile.socialLinks).some(Boolean);
   // The list's chips in list order, then the organiser's own words as they wrote them. A profile from before
   // the chips existed (a cached one) has none: its reviewed categories stand in, as the API's do.
@@ -73,148 +81,97 @@ export default function OrganiserProfileView({
     ...(profile.profileTags ?? tagsForEventCategories(profile.categories)).map((tag) => ({ key: tag, label: organiserTagLabel(tag) })),
     ...(profile.customTags ?? []).map((word, i) => ({ key: `own-${i}`, label: word })),
   ];
-  const events =
-    typeof profile.eventCount === "number" && profile.eventCount > 0 ? fact(profile.eventCount, "event", "events") : null;
-  // The API sends a count only from 10 followers (null below).
-  const followers =
-    typeof profile.followerCount === "number" ? fact(profile.followerCount, "follower", "followers") : null;
-  const now = new Date();
+  // "12 events", "1,240 followers", "Joined Mar 2026". The API sends a follower count only from 10 (null below).
+  const facts = [
+    profile.eventCount ? count(profile.eventCount, "event", "events") : null,
+    typeof profile.followerCount === "number" ? count(profile.followerCount, "follower", "followers") : null,
+    `Joined ${formatJoined(profile.memberSince)}`,
+  ].filter((text) => text !== null);
+  const now = nowMs === undefined ? new Date() : new Date(nowMs);
   const upcomingCards = onePerGroup(upcoming, now);
 
+  const { organiserId, displayName, description } = profile;
+  const initials = <OrganiserLogo name={displayName} size="profile" fallback="initials" />;
+
   return (
-    <div className="page-container flex flex-col pt-2 pb-12 md:pt-4 md:pb-16 lg:pt-6 lg:pb-24">
-      <BackLink href="/events">All events</BackLink>
-
-      {profile.coverUrl && (
-        <div className="mt-2 md:mt-4">
-          <OrganiserCover url={profile.coverUrl} smallUrl={profile.coverSmallUrl} />
-        </div>
-      )}
-
-      {/* From 1024px: header and bio in columns 1–7, the links in 9–12 beside both. The second row takes any
-          extra height the links need, so the bio stays right under the header. */}
-      <div className="group/intro lg:grid lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:gap-x-8">
-        <header className="flex flex-col lg:col-span-7">
-          {/* The logo (or, for its organiser alone, "Add logo") over the cover's bottom-left corner, cut out of
-              it by a ring of the page colour; in the flow without a cover. Empty (no logo, or one that failed),
-              it's hidden, and the strap below takes its own spacing (peer-empty). */}
-          <div
-            data-organiser-logo-slot=""
-            className={`peer w-fit empty:hidden ${
-              hasCover ? "relative z-10 -mt-12 ml-4 sm:-mt-16 md:ml-6 lg:ml-8 xl:-mt-20" : "mt-2 md:mt-4"
-            }`}
-          >
-            {profile.logoUrl ? (
-              // Decorative: the h1 names them. If it can't load, it's left out.
-              <OrganiserLogo
-                name={profile.displayName}
-                url={profile.logoUrl}
-                size="profile"
-                fallback="none"
-                className="ring-4 ring-background"
-              />
-            ) : (
-              <OwnLogoPrompt organiserId={profile.organiserId} overlap={hasCover} />
-            )}
-          </div>
-
-          <div
-            className={`mt-4 flex flex-col gap-2 md:mt-6 ${
-              hasCover ? "peer-empty:mt-6 md:peer-empty:mt-8" : "peer-empty:mt-4 md:peer-empty:mt-4"
-            }`}
-          >
-            <Strap label="Organiser" rule={false} />
-            <h1
-              ref={headingRef}
-              tabIndex={headingRef ? -1 : undefined}
-              className="display-lg break-words text-balance outline-offset-2"
-            >
-              {profile.displayName}
-            </h1>
-          </div>
-
-          {/* A line of facts, with no separators (a wrap can't strand one). Member since is always there. */}
-          <ul className="body-m mt-2 flex flex-wrap gap-x-6 gap-y-1 md:mt-3">
-            {events && (
-              <li>
-                <span className="font-semibold text-foreground tabular-nums">{events.number}</span>{" "}
-                <span className="font-medium text-muted">{events.label}</span>
+    <OrganiserProfileLayout
+      cover={<OrganiserCover organiserId={organiserId} url={profile.coverUrl} smallUrl={profile.coverSmallUrl} />}
+      picture={
+        profile.logoUrl ? (
+          // Decorative: the h1 names them. If it can't load, their initials stand in. A faint inside edge, so a
+          // picture as white as the page still has one.
+          <OrganiserLogo
+            name={displayName}
+            url={profile.logoUrl}
+            size="profile"
+            shape="square"
+            fallback="initials"
+            className="relative rounded-dot after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-ink/10 after:ring-inset after:content-['']"
+          />
+        ) : (
+          <OwnLogoPrompt organiserId={organiserId} fallback={initials} />
+        )
+      }
+      name={<OrganiserName name={displayName} headingRef={headingRef} />}
+      facts={
+        <ul className={PROFILE_FACTS}>
+          {facts.map((text, i) => (
+            // The dot ends its fact's line rather than starting the next one.
+            <li key={text}>
+              {text}
+              {i < facts.length - 1 && <span aria-hidden="true" className="ml-2">·</span>}
+            </li>
+          ))}
+        </ul>
+      }
+      tags={
+        chips.length > 0 && (
+          <ul aria-label="Categories" className={PROFILE_TAGS}>
+            {chips.map((chip) => (
+              <li key={chip.key} className="flex min-w-0">
+                <CategoryTag tone="neutral" wrap>
+                  {chip.label}
+                </CategoryTag>
               </li>
-            )}
-            {followers && (
-              <li>
-                <span className="font-semibold text-foreground tabular-nums">{followers.number}</span>{" "}
-                <span className="font-medium text-muted">{followers.label}</span>
-              </li>
-            )}
-            <li className="font-medium text-muted">Member since {formatMemberSince(profile.memberSince)}</li>
+            ))}
           </ul>
-
-          <div className="mt-6">
-            <FollowButton
-              organiserId={profile.organiserId}
-              organiserName={profile.displayName}
-              variant="signal"
-              size="md"
-              holdPlace
-              // Below sm it fills the row beside Share, but no narrower than 10rem: with large text, Share wraps
-              // under it rather than crushing its label. From sm it's at least as wide as its widest label ("Sign
-              // in to follow", about 169px) and its loading placeholder (sm:w-44), so Share never moves. Below sm
-              // its side padding is Share's 16, so "Sign in to follow" stays on one line beside Share at 320.
-              buttonClassName="min-w-0 grow basis-40 max-sm:px-4 sm:min-w-44 sm:flex-none"
-              beside={
-                <ShareButton
-                  path={organiserProfilePath(profile.organiserId)}
-                  title={profile.displayName}
-                  text={`${profile.displayName} on Sheltüh`}
-                  copyLabel="Link to this profile"
-                  copiedInLabel
-                  className="shrink-0"
-                />
-              }
-            />
-          </div>
-
-          {chips.length > 0 && (
-            <ul aria-label="Categories" className="mt-6 flex flex-wrap gap-2">
-              {chips.map((chip) => (
-                <li key={chip.key} className="flex min-w-0">
-                  <CategoryTag tone="neutral" size="md">
-                    {chip.label}
-                  </CategoryTag>
-                </li>
-              ))}
-            </ul>
-          )}
-        </header>
-
-        {profile.description && (
-          <p className="body-l mt-6 max-w-2xl break-words whitespace-pre-line md:mt-8 lg:col-span-7 lg:row-start-2">
-            <FormattedText text={profile.description} />
+        )
+      }
+      bio={
+        description && (
+          <p className={`${PROFILE_BIO} max-w-2xl break-words whitespace-pre-line`}>
+            <FormattedText text={description} />
           </p>
-        )}
-
-        {hasLinks && (
-          <section
-            aria-labelledby="organiser-links"
-            className={`mt-8 flex flex-col gap-3 md:max-w-xl lg:col-span-4 lg:col-start-9 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:max-w-none lg:self-start ${
-              // Level with the header's first line, keyed on what the logo slot actually holds (a logo that
-              // loaded, or the owner's "Add logo"; empty otherwise): with a cover, the strap under the overlapping
-              // logo (the overlap + 24) or, the slot empty, the strap alone (32); without a cover, the logo or
-              // the strap (16 either way).
-              hasCover
-                ? "lg:pt-8 lg:group-has-[[data-organiser-logo-slot]:not(:empty)]/intro:pt-22 xl:group-has-[[data-organiser-logo-slot]:not(:empty)]/intro:pt-26"
-                : "lg:pt-4"
-            }`}
-          >
+        )
+      }
+      actions={
+        <FollowButton
+          organiserId={organiserId}
+          organiserName={displayName}
+          look="profile"
+          beside={
+            <ShareButton
+              path={organiserProfilePath(organiserId)}
+              title={displayName}
+              text={`${displayName} on Sheltüh`}
+              copyLabel="Link to this profile"
+              copiedInLabel
+              className="shrink-0"
+            />
+          }
+        />
+      }
+      links={
+        hasLinks && (
+          <section aria-labelledby="organiser-links" className="flex flex-col gap-3">
             <h2 id="organiser-links" className="eyebrow text-muted">
               Links
             </h2>
             <OrganiserLinks websiteUrl={profile.websiteUrl} socialLinks={profile.socialLinks} />
           </section>
-        )}
-      </div>
-
+        )
+      }
+    >
       <section aria-labelledby="organiser-upcoming" className={SECTION_GAP}>
         <SectionHead id="organiser-upcoming" title="Upcoming events" />
         {upcomingCards.length > 0 ? (
@@ -263,7 +220,7 @@ export default function OrganiserProfileView({
           Report this organiser
         </a>
       </p>
-    </div>
+    </OrganiserProfileLayout>
   );
 }
 

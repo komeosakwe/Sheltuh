@@ -91,17 +91,17 @@ describe("CategoryTag", () => {
     expect(screen.getByText("Live music")).toHaveClass("truncate");
   });
 
-  it("md (the profile's chips): at least 32px, and wraps onto more lines at large text rather than truncating", () => {
+  it("wrap (the profile's chips): 24px on one line, and wraps onto more lines at large text rather than truncating", () => {
     render(
-      <CategoryTag tone="neutral" size="md">
+      <CategoryTag tone="neutral" wrap>
         Poetry &amp; spoken word
       </CategoryTag>,
     );
     const label = screen.getByText("Poetry & spoken word");
     const tag = label.parentElement as HTMLElement;
     expect(tag).toHaveAttribute("data-tag", "neutral");
-    expect(tag).toHaveClass("body-s", "min-h-8", "h-auto", "py-1", "px-3", "whitespace-normal", "rounded-badge");
-    expect(tag).not.toHaveClass("h-8", "whitespace-nowrap", "label-tag");
+    expect(tag).toHaveClass("label-tag", "min-h-6", "py-1", "px-2.5", "whitespace-normal", "rounded-badge");
+    expect(tag).not.toHaveClass("h-6", "whitespace-nowrap");
     expect(label).not.toHaveClass("truncate");
   });
 });
@@ -204,10 +204,8 @@ describe("GoingRow", () => {
     expect(tiles[0]).toHaveClass("bg-brand-cream", "text-signal", "border-foreground", "size-6", "rounded-md");
     expect(tiles[1]).toHaveClass("bg-signal", "text-ink", "-ml-2");
     expect(tiles[2]).toHaveClass("bg-foreground", "text-background", "-ml-2");
-    // A square under the next shows only its left 16px: its mark is centred there; the last one's in the middle.
-    expect(tiles[0]).toHaveClass("pr-2");
-    expect(tiles[1]).toHaveClass("pr-2");
-    expect(tiles[2]).not.toHaveClass("pr-2");
+    // Every mark is centred in its whole square (the owner's choice), covered or not.
+    for (const tile of tiles) expect(tile).not.toHaveClass("pr-2");
     for (const tile of tiles) {
       expect(tile).toHaveAttribute("aria-hidden", "true");
       expect(tile.querySelector("svg")).toHaveAttribute("aria-hidden", "true");

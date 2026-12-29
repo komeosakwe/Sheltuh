@@ -231,7 +231,7 @@ function Banner({ title, detail }: { title: string; detail?: string }) {
  * One full ticket, as Latte's "UI / Ticket · 1201" draws it: cream paper (radius 16 at the top, 8 at the toothed
  * foot; 16 in on phones, 24 from 448px wide) with the orange two-dot mark at its top edge, right over the event's
  * square photo; the date and time and the full address (IBM Plex Mono 14); a dotted perforation with a V-notch cut
- * into each side; the QR (no centre ü, no white border: the paper is its quiet zone); one centred Mono 12 line with
+ * into each side; the QR (no centre Ü, no white border: the paper is its quiet zone); one centred Mono 12 line with
  * the holder and ticket type and, in orange, the backup code; a dashed rule; the event's title in Bootzy, orange,
  * centred; "Find your place, find your people." on the right; and a row of 16 x 8 teeth cut out of the foot. The
  * notches and teeth are cut-outs: drawn in the colour of whatever the ticket sits on (`--ticket-cut`,
@@ -297,7 +297,7 @@ export default function FullTicket(props: FullTicketProps) {
       >
         {props.state === "waiting" && <Banner title={`Waiting for ${to || "them"} to accept`} detail={props.detail} />}
         {props.state === "sent" && <Banner title={to ? `Sent to ${to}` : "Sent"} detail={props.detail} />}
-        {/* The ü's dots: the orange two-dot mark, centred at the paper's top edge (under the banner, if there is one). */}
+        {/* The Ü's dots: the orange two-dot mark, centred at the paper's top edge (under the banner, if there is one). */}
         <BrandSvg mark={DOTS_MARK} data-ticket-mark="" className={`mx-auto h-6 w-20 shrink-0 text-signal ${banner ? "mt-2" : ""}`.trim()} />
         <div className="flex flex-col gap-4">
           {showEvent && image && (

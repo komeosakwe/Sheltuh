@@ -21,7 +21,7 @@ export default function AboutPage() {
       </ContentSection>
       <ContentSection title="Have something on?">
         <div>
-          <ButtonLink href="/partners">Become a partner</ButtonLink>
+          <ButtonLink href="/organisers/apply">Apply as an organiser</ButtonLink>
         </div>
       </ContentSection>
       <ContentSection title="Credits">

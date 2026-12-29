@@ -3,8 +3,8 @@ import type { ReactNode, Ref } from "react";
 /**
  * An account page's title block (Latte's 1120 frames, "Page title"): the h1 in Heading/H1 40/48 at
  * every width, and one line under it in Body/M text/secondary, 4px apart. `action` sits at the
- * right, level with the line's foot (wrapping under it on a phone). `tall`: the Settings head, which
- * the frames draw 100px tall at 768 and up (its empty "Actions" box), so the title sits lower.
+ * right, level with the line's foot (wrapping under it on a phone). `regularIntro`: the line at regular weight
+ * (Settings and Profile, the owner's brief of Dec 2026) rather than the Medium of muted reading text.
  * `tightOnPhone`: no gap between the words and the action below 640px (the organiser Events tab's
  * Create event sits right under its line on the 390 frame). `titleRef`: the h1 can take focus from
  * script (tabIndex -1, no ring: it isn't a control).
@@ -13,7 +13,7 @@ export default function AccountPageHead({
   title,
   intro,
   action,
-  tall = false,
+  regularIntro = false,
   tightOnPhone = false,
   titleRef,
   as: Title = "h1",
@@ -23,16 +23,14 @@ export default function AccountPageHead({
   title: string;
   intro?: ReactNode;
   action?: ReactNode;
-  tall?: boolean;
+  regularIntro?: boolean;
   tightOnPhone?: boolean;
   titleRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
     <div
       data-account-head=""
-      className={`flex flex-col sm:flex-row sm:items-end sm:justify-between ${tightOnPhone ? "gap-0 sm:gap-3" : "gap-3"} ${tall ? "md:min-h-25" : ""}`
-        .replace(/\s+/g, " ")
-        .trim()}
+      className={`flex flex-col sm:flex-row sm:items-end sm:justify-between ${tightOnPhone ? "gap-0 sm:gap-3" : "gap-3"}`}
     >
       <div className="flex min-w-0 flex-col gap-1">
         {Title === "h1" && titleRef ? (
@@ -42,7 +40,7 @@ export default function AccountPageHead({
         ) : (
           <Title className="heading-page break-words">{title}</Title>
         )}
-        {intro && <p className="body-m text-muted">{intro}</p>}
+        {intro && <p className={`body-m text-muted ${regularIntro ? "font-normal" : ""}`.trim()}>{intro}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>

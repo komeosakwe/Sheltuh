@@ -206,7 +206,10 @@ for (const vp of [
       await expect(page.locator("[data-demo-banner]")).toHaveCount(1);
       await expect(page.getByText(/fictional sample data/)).toHaveCount(0);
       // The booking points still say nothing is booked here.
-      await expect(page.locator("#tickets")).toContainText(/Checkout unavailable in this demo/i);
+      const tickets = page.locator("#tickets");
+      await expect(tickets).toContainText("Demo only. Nothing is charged or issued.");
+      await tickets.locator("[data-quantity-increase]").first().click();
+      await expect(tickets).toContainText(/Checkout unavailable in this demo/i);
       await expect(page.getByRole("region", { name: "Who's going" }).getByRole("note")).toContainText("Sample names.");
       await noSidewaysScroll(page);
       checkNoApiCalls();

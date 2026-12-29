@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AnalyticsOverview from "@/components/analytics/AnalyticsOverview";
@@ -91,7 +91,7 @@ describe("event analytics: ticket link clicks", () => {
 });
 
 describe("analytics overview: ticket link clicks", () => {
-  it("adds the organiser-wide clicks and a per-event column when there's an external event", async () => {
+  it("adds the organiser-wide clicks, and the event's own to its row, when there's an external event", async () => {
     api.getAnalyticsOverview.mockResolvedValue(
       overview({
         outboundClicks: clickStats("2026-09-16", 30, (i) => (i === 29 ? 7 : 0)),
@@ -114,15 +114,28 @@ describe("analytics overview: ticket link clicks", () => {
     const region = await screen.findByRole("region", { name: "Ticket link clicks" });
     expect(within(region).getAllByText("7").length).toBeGreaterThan(0);
     const byEvent = screen.getByRole("region", { name: "By event" });
-    expect(within(byEvent).getAllByText("Ticket link clicks").length).toBeGreaterThan(0);
+    const [market, session] = within(byEvent).getAllByRole("button");
+    fireEvent.click(market);
+    fireEvent.click(session);
+    const panel = (row: HTMLElement) => document.getElementById(row.getAttribute("aria-controls") ?? "");
+    expect(panel(session)).toHaveTextContent("Ticket link clicks 7");
+    expect(panel(market)).not.toHaveTextContent("Ticket link clicks");
+    const table = within(byEvent).getByRole("table");
+    expect(within(table).getByRole("rowheader", { name: /^Dub Session/ })).toHaveTextContent("Ticket link clicks 7");
+    expect(within(table).getByRole("rowheader", { name: /^Night Market/ })).not.toHaveTextContent("Ticket link clicks");
+    // What a click is, with the page's other definitions.
+    const howWeCount = screen.getByRole("region", { name: "How we count" });
+    fireEvent.click(within(howWeCount).getByRole("button"));
+    expect(within(howWeCount).getByText(/We count clicks, not people/)).toBeVisible();
   });
 
-  it("no external events (outboundClicks null): no section and no column", async () => {
+  it("no external events (outboundClicks null): no section, and nothing in the rows", async () => {
     api.getAnalyticsOverview.mockResolvedValue(overview({ outboundClicks: null }));
     renderWithAuth(<AnalyticsOverview />);
     const byEvent = await screen.findByRole("region", { name: "By event" });
     expect(screen.queryByRole("region", { name: "Ticket link clicks" })).toBeNull();
-    expect(within(byEvent).queryByText("Ticket link clicks")).toBeNull();
+    fireEvent.click(within(byEvent).getByRole("button"));
+    expect(byEvent).not.toHaveTextContent("Ticket link clicks");
   });
 });
 

@@ -39,7 +39,6 @@ const GROUPS: { heading: string; links: FooterLink[] }[] = [
     heading: "Our company",
     links: [
       { href: "/about", label: "About Sheltüh" },
-      { href: "/partners", label: "Become a partner" },
       // Not in Latte's frames, which have no legal row, but always reachable from every page (Privacy Act, ACL):
       // under Our company, as its links.
       { href: "/privacy", label: "Privacy Policy" },

@@ -11,7 +11,7 @@ import { centredSquare, clearSquare, squareHitsFunctionPatterns, ticketQrMatrix,
 import { decodeQrImage } from "./test-utils/qr-decode";
 
 /*
- * The ticket page's QR carries the ü in its centre; the ticket email's (the
+ * The ticket page's QR carries the Ü in its centre; the ticket email's (the
  * owner's Dec 2026 design) is the plain symbol on its own white ground. These
  * tests decode the images people actually see with a real decoder (ZXing,
  * tests/test-utils/qr-decode.ts), at every size they're shown at, and prove

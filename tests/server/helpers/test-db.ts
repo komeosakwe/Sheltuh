@@ -31,7 +31,7 @@ const RESET_SQL = `truncate private.user_report_additions, private.user_reports,
   private.profile_avatars, private.profile_photos, private.profile_moderation_log, private.member_usernames, private.member_username_changes, private.organiser_follow_tokens, private.organiser_event_announcements,
   public.organiser_follows, private.organiser_logos, private.organiser_covers, private.event_image_sizes, private.event_clip_uploads, private.event_clips,
   private.account_invites, private.organiser_invite_links, private.email_job_recipients, private.onboarding_emails,
-  private.sales_found, private.sales_mail_checks, private.sales_mailboxes, private.host_plans, private.host_plan_comps, private.host_sales, private.host_sale_email_opt_outs, private.event_reminders, private.account_deletions, private.ticket_transfer_tokens, private.ticket_transfers, private.holder_message_stop_tokens, private.holder_message_suppressions, private.holder_message_recipients, private.holder_messages, private.email_outbox, private.cron_runs, private.order_detail_exports, private.order_detail_views, private.order_email_changes, private.payment_exceptions,
+  private.sales_marks, private.sales_moves, private.sales_found, private.sales_mail_checks, private.sales_mailboxes, private.host_plans, private.host_plan_comps, private.host_sales, private.host_sale_email_opt_outs, private.event_reminders, private.account_deletions, private.ticket_transfer_tokens, private.ticket_transfers, private.holder_message_stop_tokens, private.holder_message_suppressions, private.holder_message_recipients, private.holder_messages, private.email_outbox, private.cron_runs, private.order_detail_exports, private.order_detail_views, private.order_email_changes, private.payment_exceptions,
   private.early_charge_refunds, private.refund_status_marks, private.order_transfers, private.ticket_holds, private.ticket_hold_log, private.ticket_hold_stops, private.ticket_hold_watch, private.organiser_profile_edits, public.ticket_check_ins, public.tickets, public.event_seats, public.event_seat_maps, public.orders, private.event_promo_codes, public.event_moderation_log, public.ticket_types, public.events, public.organisers,
   auth.identities, auth.users cascade;
   update private.analytics_settings set views_tracked_since = (now() at time zone 'Australia/Melbourne')::date`;
@@ -46,19 +46,21 @@ const RESET_SQL = `truncate private.user_report_additions, private.user_reports,
  * the same suite through the production driver (postgres.js) instead; each
  * test file gets its own throwaway database.
  *
- * `without` leaves migrations out (a file name, or several), for the app on a
- * database that doesn't have them yet; `applyMissing` then applies them, in order.
+ * `without` leaves migrations out (a file name, or several; they're applied in
+ * file-name order), for the app on a database that doesn't have them yet;
+ * `applyMissing` then applies them, or only the files it's given, in the order given.
  */
-export async function createTestDb({ without = [] }: { without?: string | readonly string[] } = {}): Promise<{
+export async function createTestDb({ without: leaveOut = [] }: { without?: string | readonly string[] } = {}): Promise<{
   db: Db;
   reset: () => Promise<void>;
-  applyMissing: () => Promise<void>;
+  /** All that was left out, or only these. */
+  applyMissing: (files?: readonly string[]) => Promise<void>;
   /** The throwaway database's URL when running against a real server (TEST_DATABASE_URL), for tests that need their own connections. */
   url?: string;
 }> {
   const serverUrl = process.env.TEST_DATABASE_URL;
-  const missing = typeof without === "string" ? [without] : [...without].sort();
-  return serverUrl ? createServerTestDb(serverUrl, missing) : createPgliteTestDb(missing);
+  const without = [leaveOut].flat().sort();
+  return serverUrl ? createServerTestDb(serverUrl, without) : createPgliteTestDb(without);
 }
 
 /**
@@ -92,8 +94,8 @@ async function createPgliteTestDb(without: readonly string[]) {
   return {
     db,
     reset: async () => void (await pg.exec(RESET_SQL)),
-    applyMissing: async () => {
-      for (const file of without) await pg.exec(migrationSql(file));
+    applyMissing: async (files: readonly string[] = without) => {
+      for (const file of files) await pg.exec(migrationSql(file));
       check = await arrayCheck();
     },
   };
@@ -122,10 +124,13 @@ async function createServerTestDb(serverUrl: string, without: readonly string[])
       return rows;
     },
   };
-  const applyMissing = async () => {
+  const applyMissing = async (files: readonly string[] = without) => {
     const sql = postgres(url.toString(), { max: 1, onnotice: () => {} });
-    for (const file of without) await sql.unsafe(migrationSql(file));
-    await sql.end();
+    try {
+      for (const file of files) await sql.unsafe(migrationSql(file));
+    } finally {
+      await sql.end();
+    }
     check = await arrayCheck();
   };
   return { db, reset: async () => void (await db.query(RESET_SQL)), applyMissing, url: url.toString() };

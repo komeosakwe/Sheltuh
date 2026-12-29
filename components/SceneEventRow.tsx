@@ -76,7 +76,7 @@ export default function SceneEventRow({ event, selected, onLocate, hasLocation, 
           )}
         </p>
         {/* An h3 under the list's heading; its link is the row's one link, stretched over it. */}
-        <h3 className="heading-h4 mt-2 break-words lg:heading-h3">
+        <h3 className="event-title-display mt-2 break-words lg:text-2xl lg:leading-8">
           <Link
             href={detailsHref}
             data-card-link=""

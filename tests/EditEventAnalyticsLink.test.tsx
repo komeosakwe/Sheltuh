@@ -32,7 +32,7 @@ function renderPage(status: string, extra: Record<string, unknown> = {}) {
 }
 
 describe("EditEventPageContent", () => {
-  // The event's other pages (Insights, Orders, Attendees, Check-in) and its QR code moved into the Manage event
+  // The event's other pages (Insights, Orders, Check-in) and its QR code moved into the Manage event
   // page's tabs and More menu (FINAL frame 807:11475): tests/ManageEvent.test.tsx.
   it.each([
     ["draft", "Edit event"],

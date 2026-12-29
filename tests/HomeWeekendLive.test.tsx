@@ -93,3 +93,36 @@ describe("This weekend, live", () => {
     }
   });
 });
+
+describe("the server's events (live)", () => {
+  it("are on the page from the first render, against the server's clock, and the browser's load replaces them", async () => {
+    let finish!: (events: SheltuhEvent[]) => void;
+    loadHomeEvents.mockReset().mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    render(
+      <HomeEventsProvider initial={{ feed: { events: [SAT, LATER], complete: true }, trending: [], renderedAt: Date.parse(NOW) }}>
+        <HomeEventSections />
+      </HomeEventsProvider>,
+    );
+    // No loading state: the sections are there before anything has loaded.
+    expect(screen.getByRole("region", { name: "This weekend" })).toBeInTheDocument();
+    expect(screen.getAllByText("Event sat").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Event sun")).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading events…")).not.toBeInTheDocument();
+    // The browser's own load, as before, replaces the server's copy.
+    await act(async () => finish([SAT, SUN, LATER]));
+    expect(screen.getAllByText("Event sun").length).toBeGreaterThan(0);
+  });
+
+  it("stay if the browser's own load fails: no error over a page that has events", async () => {
+    loadHomeEvents.mockReset().mockRejectedValue(new Error("offline"));
+    render(
+      <HomeEventsProvider initial={{ feed: { events: [SAT, LATER], complete: true }, trending: [], renderedAt: Date.parse(NOW) }}>
+        <HomeEventSections />
+      </HomeEventsProvider>,
+    );
+    await act(() => Promise.resolve());
+    await act(() => Promise.resolve());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Event sat").length).toBeGreaterThan(0);
+  });
+});

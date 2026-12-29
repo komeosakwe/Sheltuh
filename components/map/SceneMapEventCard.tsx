@@ -99,7 +99,7 @@ export default function SceneMapEventCard({
               </>
             )}
           </p>
-          <p className="mt-1 line-clamp-2 text-base leading-[1.375rem] font-semibold break-words text-foreground">
+          <p className="event-title-display mt-1 line-clamp-2 break-words text-foreground">
             {event.title}
           </p>
           <PlaceLines event={event} className="text-sm leading-5 text-muted" />

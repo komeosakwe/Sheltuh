@@ -9,7 +9,7 @@ import { storyCardTemplatesFor } from "@/lib/story-card";
 import { tellAFriendLinks } from "@/lib/tell-a-friend";
 
 /**
- * "Tell people you’re going" on the My ticket page (Latte's 805:9140 / 805:9073): a cream box with the story card's
+ * "Share to your story" on the My ticket page (Latte's 805:9140 / 805:9073): a cream box with the story card's
  * preview (90 × 160; 72 × 128 on phones), "Share a card to your Instagram story — friends can find the event on
  * Sheltüh.", Share to story (the share dialog, or the share screen on phones: components/share/StoryShare.tsx) and
  * More ways: the invite by WhatsApp, Messages or Email (lib/tell-a-friend.ts, the ticket email's words) and Copy link.
@@ -34,7 +34,7 @@ export default function ShareStoryBox({ event, inviteTitle, inviteDate }: { even
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <h2 id={`${id}-title`} className="text-lg leading-[1.2] font-bold tracking-tight md:text-xl">
-          Tell people you’re going
+          Share to your story
         </h2>
         <p className="body-s text-muted">Share a card to your Instagram story — friends can find the event on Sheltüh.</p>
         <div className="flex flex-wrap items-center gap-x-4">

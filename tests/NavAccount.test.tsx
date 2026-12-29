@@ -152,11 +152,11 @@ describe("phone drawer, signed in", () => {
       ["Discover", "/"],
       ["Nearby", "/map"],
       ["Community", "/community"],
+      ["For organisers", "/organisers/apply"],
       ["Latte, view profile", "/members/p-latte"],
       ["My tickets", "/tickets"],
       ["Saved", "/saved"],
       ["Messages", "/messages"],
-      ["For organisers", "/organisers/apply"],
     ]);
     expect(drawer.querySelector("[data-menu-count], [data-unread-badge]")).toBeNull();
   });
@@ -198,7 +198,8 @@ describe("phone drawer, keyboard", () => {
     const hidePopover = vi.fn();
     drawer.hidePopover = hidePopover;
     fireToggle(drawer, "open");
-    const organisers = within(drawer).getByRole("link", { name: "For organisers", hidden: true });
+    // Signed out, Sign in is the drawer's last button (For organisers is under the places).
+    const organisers = within(drawer).getByRole("link", { name: "Sign in", hidden: true });
     const logos = screen.getAllByRole("link", { name: "Sheltuh home", hidden: true });
     const barLogo = logos.find((logo) => logo.closest("[data-header-row]"));
     if (!barLogo) throw new Error("bar logo not rendered");

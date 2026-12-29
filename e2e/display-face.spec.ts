@@ -78,7 +78,7 @@ test("the home h1 is Instrument Sans Bold (the 1203 frames' render), read plainl
 const CARD_STARTS_AT = "2027-01-16T06:00:00.000Z";
 const CARD_ENDS_AT = "2027-01-16T09:00:00.000Z";
 
-test("the cards' meta line is Instrument Sans as written, never in capitals; so are their titles", async ({ page }) => {
+test("the cards' meta line is Instrument Sans as written, never in capitals; their titles are Bootzy", async ({ page }) => {
   // The page's clock starts a week before the event, so it's upcoming (with its price) whatever the real date.
   await page.clock.install({ time: Date.parse(CARD_STARTS_AT) - 7 * 24 * 3600_000 });
   // One live event for /events' feed (registered after the catch-all, so it wins).
@@ -118,10 +118,10 @@ test("the cards' meta line is Instrument Sans as written, never in capitals; so 
   for (const line of [meta, where]) {
     expect(await line.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Instrument Sans", /);
     expect(await line.evaluate((el) => getComputedStyle(el).textTransform)).toBe("none");
-    expect(await line.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("500");
+    expect(await line.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("400");
     expect(await line.evaluate((el) => getComputedStyle(el).fontVariantNumeric)).toBe("tabular-nums");
   }
-  expect(await card.locator("h3").evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Instrument Sans", /);
+  expect(await card.locator("h3").evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(BOOTZY);
   // The price is a label inside the card's one link, never its own tab stop.
   const price = card.locator("[data-price-tag]");
   await expect(price).toHaveText(/^A\$/);

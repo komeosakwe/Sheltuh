@@ -3,7 +3,7 @@ import { cardTitle, onePerGroup, stateArea } from "./event-group";
 import type { SuggestedEvents } from "./suggested-events";
 import type { EventCategory } from "./types";
 
-/** A category's listing: /events filtered to it (the search suggestions' and the home's scene cards' one URL). */
+/** A category's listing: /events filtered to it (the search suggestions' URL). */
 export function categoryHref(category: EventCategory): string {
   return `/events?category=${encodeURIComponent(category)}`;
 }

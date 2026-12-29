@@ -108,7 +108,7 @@ describe("SceneEventRow", () => {
     const row = container.querySelector("[data-scene-row]") as HTMLElement;
     expect(row.querySelector(".meta")).toHaveTextContent(/^\w{3} \d{1,2} \w{3,4} · \d{1,2}:\d{2} [ap]m/);
     // The title is an h3 (under the list's h2), its link the row's one link; 24/32 from lg.
-    expect(screen.getByRole("heading", { level: 3, name: event.title })).toHaveClass("heading-h4", "lg:heading-h3");
+    expect(screen.getByRole("heading", { level: 3, name: event.title })).toHaveClass("event-title-display", "lg:text-2xl");
     expect(row.querySelector(".meta")).toHaveClass("lg:mono-m");
     expect(row.querySelector("[data-row-price]")).toHaveClass("text-right", "whitespace-nowrap");
     // Buy tickets only from lg, 48px.

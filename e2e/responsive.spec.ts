@@ -323,12 +323,12 @@ test.describe("home first screen at 390×844", () => {
   });
 });
 
-// Round 2 §1.2: the chips scroll below 1280px (the 1024–1279 band included) and are one row of seven from 1280px.
-for (const width of [1024, 1200, 1280]) {
+// Round 2 §1.2: the chips scroll below 1280px and are one row of eight from 1280px (equal columns from 1440px), no label cut at any width.
+for (const width of [1024, 1200, 1280, 1366, 1440]) {
   test.describe(`the category chips at ${width}px`, () => {
     test.use({ viewport: { width, height: 800 } });
 
-    test(width < 1280 ? "are a sideways scroller, never wrapping onto a second row" : "are one row of seven equal columns", async ({ page }) => {
+    test(width < 1280 ? "are a sideways scroller, never wrapping onto a second row" : "are one row of eight, all on screen", async ({ page }) => {
       await mockApi(page);
       await page.goto("/");
       const row = page.getByRole("group", { name: "Browse by category" }).getByRole("list");
@@ -340,7 +340,29 @@ for (const width of [1024, 1200, 1280]) {
       }));
       expect(layout.tops).toBe(1);
       if (width < 1280) expect(layout).toMatchObject({ display: "flex", overflowX: "auto" });
-      else expect(layout).toMatchObject({ display: "grid", overflowX: "visible" });
+      else expect(layout).toMatchObject({ display: width < 1440 ? "flex" : "grid", overflowX: "visible" });
+      // Each label on one line inside its chip, the longest with its selected dots too.
+      const workshops = row.getByRole("button", { name: "Workshops" });
+      await expect(async () => {
+        if ((await workshops.getAttribute("aria-pressed")) !== "true") await workshops.click();
+        await expect(workshops).toHaveAttribute("aria-pressed", "true", { timeout: 1_000 });
+      }).toPass({ timeout: 30_000 });
+      const spilling = await row.getByRole("button").evaluateAll((chips) =>
+        chips
+          .filter((chip) => {
+            const box = chip.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(chip);
+            return Array.from(range.getClientRects()).some((rect) => rect.left < box.left || rect.right > box.right || rect.height > box.height);
+          })
+          .map((chip) => chip.textContent),
+      );
+      expect(spilling).toEqual([]);
+      if (width >= 1280) {
+        // The last chip ends where the row does: nothing is off the edge.
+        const past = await row.evaluate((ul) => (ul.lastElementChild as HTMLElement).getBoundingClientRect().right - ul.getBoundingClientRect().right);
+        expect(past).toBeLessThanOrEqual(1);
+      }
       expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
     });
   });
@@ -384,7 +406,7 @@ for (const width of [320, 375, 768]) {
       const footer = page.locator("footer");
       // No disclosures any more (redesign PR 2, the proposal's footer): everything shows.
       await expect(footer.getByRole("button", { name: "Explore" })).toHaveCount(0);
-      for (const name of ["Help & FAQs", "Request a refund", "Contact support", "All events", "Nearby", "For organisers", "About Sheltüh", "Become a partner"]) {
+      for (const name of ["Help & FAQs", "Request a refund", "Contact support", "All events", "Nearby", "For organisers", "About Sheltüh"]) {
         const link = footer.getByRole("link", { name, exact: true });
         await expect(link).toBeVisible();
         const target = await link.boundingBox();

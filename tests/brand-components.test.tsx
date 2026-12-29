@@ -31,7 +31,7 @@ describe("brand marks (components/brand/marks.ts)", () => {
   it.each([
     ["sheltuh-wordmark.svg", WORDMARK],
     ["sheltuh-wordmark-lowercase.svg", WORDMARK_LOWERCASE],
-    ["sheltuh-u.svg", U_MARK],
+    ["sheltuh-u-upper.svg", U_MARK],
     ["sheltuh-dots.svg", DOTS_MARK],
   ] as [string, BrandMark][])("match the official vector public/brand/%s", (file, mark) => {
     const svg = readFileSync(path.join(root, "public", "brand", file), "utf8");
@@ -40,6 +40,30 @@ describe("brand marks (components/brand/marks.ts)", () => {
     expect(mark.paths.map(shape)).toEqual(official);
     const [, , width, height] = mark.viewBox.split(" ").map(Number);
     expect(mark.ratio).toBeCloseTo(width / height, 2);
+  });
+
+  it("the Ü mark is the wordmark's own Ü: its file is one unbroken run of the wordmark's path, in a box tight around it", () => {
+    const read = (file: string) => readFileSync(path.join(root, "public", "brand", file), "utf8");
+    const d = (svg: string) => svg.match(/<path d="([^"]+)"/)?.[1] ?? "";
+    const wordmark = read("sheltuh-wordmark.svg");
+    const upper = read("sheltuh-u-upper.svg");
+    expect(d(upper).length).toBeGreaterThan(1000);
+    // Cut on whole subpaths: it starts at a move and ends on a close, and the wordmark has the very same text.
+    expect(d(upper)).toMatch(/^M .* Z$/);
+    expect(d(wordmark)).toContain(`${d(upper)} M `);
+    expect(WORDMARK.paths[0]).toContain(U_MARK.paths[0]);
+    // The U and its two dots (plus the export's empty move at the glyph's origin).
+    const drawn = d(upper).split(/(?=M )/).filter((subpath) => subpath.trim().split(" ").length > 4);
+    expect(drawn).toHaveLength(3);
+    // The same top and height as the wordmark (its Ü is the tallest letter), and every point inside the box.
+    const [x, y, width, height] = U_MARK.viewBox.split(" ").map(Number);
+    const [, wordmarkY, , wordmarkHeight] = WORDMARK.viewBox.split(" ").map(Number);
+    expect([y, height]).toEqual([wordmarkY, wordmarkHeight]);
+    const numbers = (d(upper).match(/-?\d*\.?\d+/g) ?? []).map(Number);
+    const xs = numbers.filter((_, i) => i % 2 === 0);
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(x - 0.001);
+    // Control points may sit a hair outside the curve they shape; the outline itself ends inside.
+    expect(Math.max(...xs)).toBeLessThan(x + width + 0.1);
   });
 });
 
@@ -63,21 +87,21 @@ describe("logo components", () => {
       <>
         <Wordmark label="Sheltüh" />
         <Wordmark lowercase label="sheltüh lowercase" />
-        <UMark label="Sheltüh ü" />
+        <UMark label="Sheltüh Ü" />
         <DotsMark label="Two dots" />
       </>,
     );
     expect(screen.getByRole("img", { name: "Sheltüh" })).toHaveAttribute("viewBox", WORDMARK.viewBox);
     expect(screen.getByRole("img", { name: "sheltüh lowercase" })).toHaveAttribute("viewBox", WORDMARK_LOWERCASE.viewBox);
-    expect(screen.getByRole("img", { name: "Sheltüh ü" })).toHaveAttribute("viewBox", U_MARK.viewBox);
+    expect(screen.getByRole("img", { name: "Sheltüh Ü" })).toHaveAttribute("viewBox", U_MARK.viewBox);
     expect(screen.getByRole("img", { name: "Two dots" })).toHaveAttribute("viewBox", DOTS_MARK.viewBox);
   });
 
   it("keep the mark's proportions: the size attributes are the viewBox's", () => {
     const { container } = render(<UMark />);
     const svg = container.querySelector("svg");
-    expect(svg).toHaveAttribute("width", "66.741");
-    expect(svg).toHaveAttribute("height", "100.391");
+    expect(svg).toHaveAttribute("width", "67.91");
+    expect(svg).toHaveAttribute("height", "98.749");
   });
 });
 
@@ -160,10 +184,9 @@ describe("Footer", () => {
       ["For organisers", "/organisers/apply"],
       ["Pricing", "/pricing"],
     ]);
-    // The frames' two, then the legal links (Privacy Act, ACL: reachable from every page), as its links.
+    // About, then the legal links (Privacy Act, ACL: reachable from every page), as its links.
     expect(links("Our company")).toEqual([
       ["About Sheltüh", "/about"],
-      ["Become a partner", "/partners"],
       ["Privacy Policy", "/privacy"],
       ["Terms of Use", "/terms"],
       ["Purchase Terms", "/purchase-terms"],

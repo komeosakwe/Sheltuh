@@ -98,13 +98,23 @@ export function HeaderAccount({ account }: { account: NavAccount }) {
   );
 }
 
+/** The phone drawer's For organisers, right under Discover, Nearby and Community, in every state. */
+export function MenuOrganisersButton({ account }: { account: NavAccount }) {
+  return (
+    <Link href={account.organisersHref} aria-current={account.organisersCurrent} className="btn btn-outline btn-lg mt-6 w-full">
+      For organisers
+    </Link>
+  );
+}
+
 /**
  * The account part of the phone drawer (navigation-search.md §5.3 and §5.16, the "Menu drawer /
  * Mobile" board), at its foot. Signed out and in the demo: Sign in (orange) and For organisers
  * (outlined), 56px buttons 16px apart. Signed in: who's signed in (the round avatar, the 20px
  * name and "View profile", a link to the profile), then rows with hairlines: My tickets, Saved,
  * Messages (no counts: the board draws none), Your events (organisers) and Admin (admins; no
- * count either, as in the header), then For organisers. Settings and signing out are on /account.
+ * count either, as in the header). Settings and signing out are on /account. For organisers is
+ * higher up, under the three places (MenuOrganisersButton; the owner moved it up from the foot, Dec 2026).
  */
 export function MenuAccount({ account }: { account: NavAccount }) {
   const {
@@ -116,19 +126,11 @@ export function MenuAccount({ account }: { account: NavAccount }) {
     ticketsCurrent,
     name,
     showEvents,
-    organisersHref,
-    organisersCurrent,
   } = account;
-
-  const organisersButton = (
-    <Link href={organisersHref} aria-current={organisersCurrent} className="btn btn-outline btn-lg w-full">
-      For organisers
-    </Link>
-  );
 
   if (!auth.configured || auth.status === "signed-out") {
     return (
-      <div className="mt-auto flex flex-col gap-4 pt-8">
+      <div className="flex flex-col gap-4 pt-8">
         <Link
           href="/login"
           aria-current={current("/login")}
@@ -137,19 +139,17 @@ export function MenuAccount({ account }: { account: NavAccount }) {
         >
           Sign in
         </Link>
-        {organisersButton}
       </div>
     );
   }
 
   if (auth.status === "loading") {
     return (
-      <div className="mt-auto flex flex-col gap-4 pt-8">
+      <div className="flex flex-col gap-4 pt-8">
         <div className="flex min-h-16 items-center gap-4">
           <span aria-hidden="true" data-avatar-placeholder="" className="size-12 shrink-0 rounded-full bg-avatar-placeholder" />
           <span className="label-nav text-muted">…</span>
         </div>
-        {organisersButton}
       </div>
     );
   }
@@ -169,7 +169,7 @@ export function MenuAccount({ account }: { account: NavAccount }) {
 
   const shownName = profile === undefined ? auth.email ?? "…" : name;
   return (
-    <div className="mt-auto flex flex-col pt-8">
+    <div className="flex flex-col pt-8">
       <Link
         href={profileHref}
         aria-label={`${shownName}, view profile`}
@@ -189,7 +189,6 @@ export function MenuAccount({ account }: { account: NavAccount }) {
         {showEvents && row("/dashboard", "Your events")}
         {auth.isAdmin && row("/admin", "Admin")}
       </ul>
-      {organisersButton}
     </div>
   );
 }

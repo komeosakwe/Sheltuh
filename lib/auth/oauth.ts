@@ -83,11 +83,12 @@ const SIGN_IN_METHOD_NAMES: readonly [string, string][] = [
 /**
  * The sign-in methods line on /account: "Email and password, Google". Only
  * the methods named above, in that order; null when none is known.
+ * `separator`: /account gives them a line of their own, "Email and password · Google".
  */
-export function signInMethodsLabel(providers: readonly string[] | undefined): string | null {
+export function signInMethodsLabel(providers: readonly string[] | undefined, separator = ", "): string | null {
   if (!providers) return null;
   const names = SIGN_IN_METHOD_NAMES.filter(([id]) => providers.includes(id)).map(([, name]) => name);
-  return names.length > 0 ? names.join(", ") : null;
+  return names.length > 0 ? names.join(separator) : null;
 }
 
 /**

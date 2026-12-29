@@ -79,15 +79,17 @@ describe("Nav — phone menu", () => {
     }
   });
 
-  it("offers the three places, then Sign in (orange) and For organisers (outlined) as 56px buttons, when signed out", () => {
+  it("offers the three places, For organisers (outlined) right under them, then Sign in (orange), as 56px buttons, when signed out", () => {
     const { menu } = renderNav(fakeAuthValue({ status: "signed-out", configured: true }));
-    expect(linkHrefs(menu)).toEqual([...PLACES, ["Sign in", "/login"], ["For organisers", "/organisers/apply"]]);
+    expect(linkHrefs(menu)).toEqual([...PLACES, ["For organisers", "/organisers/apply"], ["Sign in", "/login"]]);
     // The "Menu drawer / Mobile" board (navigation-search.md §5.3): Sign in orange, no rule above the pair.
     const signIn = within(menu).getByRole("link", { name: "Sign in", hidden: true });
     expect(signIn).toHaveClass("btn", "btn-signal", "btn-lg", "w-full");
     expect(signIn).not.toHaveClass("btn-solid");
     expect(within(menu).getByRole("link", { name: "For organisers", hidden: true })).toHaveClass("btn", "btn-outline", "btn-lg", "w-full");
-    expect(signIn.parentElement).toHaveClass("mt-auto", "gap-4");
+    // Right under For organisers, 32px down, not pushed to the drawer's foot.
+    expect(signIn.parentElement).toHaveClass("pt-8", "gap-4");
+    expect(signIn.parentElement).not.toHaveClass("mt-auto");
     expect(signIn.parentElement?.className).not.toMatch(/border-t/);
   });
 
@@ -108,10 +110,11 @@ describe("Nav — phone menu", () => {
     expect(within(menu).getByRole("link", { name: "Sign in", hidden: true })).toHaveAttribute("href", "/login");
   });
 
-  it("signed in (an admin): who's signed in, then My tickets, Saved, Messages, Your events and Admin, then For organisers", () => {
+  it("signed in (an admin): For organisers under the places, then who's signed in, My tickets, Saved, Messages, Your events and Admin", () => {
     const { menu } = renderNav(fakeAuthValue({ isAdmin: true }));
     expect(linkHrefs(menu)).toEqual([
       ...PLACES,
+      ["For organisers", "/organisers/apply"],
       // The profile isn't loaded in this test (no API): its email and the place to edit the profile.
       ["organiser@example.com, view profile", "/profile"],
       ["My tickets", "/tickets"],
@@ -119,7 +122,6 @@ describe("Nav — phone menu", () => {
       ["Messages", "/messages"],
       ["Your events", "/dashboard"],
       ["Admin", "/admin"],
-      ["For organisers", "/organisers/apply"],
     ]);
     // No Account row (the identity link replaces it) and no sign out (it's on /account).
     expect(within(menu).queryByRole("link", { name: "Account", hidden: true })).toBeNull();

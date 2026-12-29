@@ -19,7 +19,8 @@ const AFTER_YOU_START = 2;
  * The default filler (GOING_FILLER `brand`): static squares with no state, so they render on the server
  * and a card's going row needs no client JavaScript. Also the photo filler's fallback (no photo, or it failed).
  * Right after the viewer's orange "you" square (`afterYou`), they start on a square that isn't orange, so the
- * viewer's own stays the one that stands out.
+ * viewer's own stays the one that stands out. Each mark is centred in its whole square (owner's choice, Dec 2026),
+ * even where the next square covers part of it.
  */
 export default function GoingBrandTiles({
   from,
@@ -41,15 +42,13 @@ export default function GoingBrandTiles({
     <>
       {Array.from({ length: count }, (_, i) => {
         const place = from + i;
-        // A card's square under the next one shows only its left 16px: its mark is centred there.
-        const covered = size === "card" && i < count - 1 ? "pr-2" : "";
         const tile = BRAND_TILES[(start + i) % BRAND_TILES.length];
         return (
           <span
             key={place}
             aria-hidden="true"
             data-going-filler="brand"
-            className={tidyClasses(`${goingTileBox(size, place, ring)} ${covered} ${tile.fill}`)}
+            className={tidyClasses(`${goingTileBox(size, place, ring)} ${tile.fill}`)}
           >
             {tile.mark === "u" ? (
               <UMark className={size === "card" ? "h-4 w-auto" : "h-5 w-auto"} />

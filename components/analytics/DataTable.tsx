@@ -54,12 +54,15 @@ export default function DataTable({
   rows,
   totals,
   groups = {},
+  phoneList = true,
 }: {
   caption: string;
   columns: DataColumn[];
   rows: DataRow[];
   totals?: ReactNode[];
   groups?: Record<string, DataGroup>;
+  /** False: only ever the table, for a page that has its own way to show the rows where the table doesn't fit. */
+  phoneList?: boolean;
 }) {
   const { ref, overflows } = useOverflows<HTMLDivElement>();
   const rest = columns.slice(1);
@@ -82,7 +85,7 @@ export default function DataTable({
     <>
       <div
         ref={ref}
-        className="hidden overflow-x-auto sm:block"
+        className={phoneList ? "hidden overflow-x-auto sm:block" : "overflow-x-auto"}
         {...(overflows ? { tabIndex: 0, role: "region", "aria-label": caption } : {})}
       >
         <table className="w-full border-collapse text-sm">
@@ -136,20 +139,22 @@ export default function DataTable({
         </table>
       </div>
 
-      <ul className="sm:hidden" aria-label={caption}>
-        {runs.map((run, runIndex) => {
-          const group = run.group !== undefined ? groups[run.group] : undefined;
-          return (
-            <Fragment key={run.group ?? `run-${runIndex}`}>
-              {group && <PhoneRow header={group.header} cells={group.cells} columns={rest} bold />}
-              {run.rows.map((row) => (
-                <PhoneRow key={row.key} header={row.header} cells={row.cells} columns={rest} indent={Boolean(group)} />
-              ))}
-            </Fragment>
-          );
-        })}
-        {totals && <PhoneRow header="Total" cells={totals} columns={rest} total />}
-      </ul>
+      {phoneList && (
+        <ul className="sm:hidden" aria-label={caption}>
+          {runs.map((run, runIndex) => {
+            const group = run.group !== undefined ? groups[run.group] : undefined;
+            return (
+              <Fragment key={run.group ?? `run-${runIndex}`}>
+                {group && <PhoneRow header={group.header} cells={group.cells} columns={rest} bold />}
+                {run.rows.map((row) => (
+                  <PhoneRow key={row.key} header={row.header} cells={row.cells} columns={rest} indent={Boolean(group)} />
+                ))}
+              </Fragment>
+            );
+          })}
+          {totals && <PhoneRow header="Total" cells={totals} columns={rest} total />}
+        </ul>
+      )}
     </>
   );
 }

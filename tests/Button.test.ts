@@ -13,6 +13,10 @@ describe("buttonClass", () => {
     expect(buttonClass("signal", "lg", "w-full")).toBe("btn btn-signal btn-lg w-full");
   });
 
+  it("maps the quiet variant (the organiser profile's Following)", () => {
+    expect(buttonClass("quiet")).toBe("btn btn-quiet");
+  });
+
   it("defaults to a medium solid button and appends extra classes", () => {
     expect(buttonClass()).toBe("btn btn-solid");
     expect(buttonClass(undefined, undefined, "mt-8 w-full")).toBe("btn btn-solid mt-8 w-full");

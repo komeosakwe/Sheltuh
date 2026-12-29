@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TicketSelector from "@/components/TicketSelector";
+import { TICKETS_HEADING_ID } from "@/components/checkout/BuyBar";
 import { ApiError } from "@/lib/api/client";
 import { describeBookingFeeNote } from "@/lib/fees";
 import { sampleEvents } from "@/lib/sample-events";
@@ -55,10 +56,9 @@ function live(slug: string): SheltuhEvent {
 }
 
 describe("TicketSelector (live)", () => {
-  it("offers a 48px (btn-lg) Checkout, enabled once a ticket is chosen", () => {
+  it("offers a 48px (btn-lg) Checkout once a ticket is chosen", () => {
     render(<TicketSelector event={live("neon-static")} />);
-    // Nothing chosen yet: a paid event, so the (disabled) button already reads "Checkout".
-    expect(screen.getByRole("button", { name: "Checkout" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Checkout" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     const checkout = screen.getByRole("button", { name: "Checkout" });
     expect(checkout).toHaveClass("btn-lg");
@@ -67,12 +67,12 @@ describe("TicketSelector (live)", () => {
 
   it("keeps its Checkout on every screen when there is no phone buy bar around it", () => {
     render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     expect(screen.getByRole("button", { name: "Checkout" }).className).not.toMatch(/hidden/);
   });
 
-  it("Checkout is described by the total, as the bar's button is, and says Total when nothing's chosen only via its hint", () => {
+  it("Checkout is described by the total, as the bar's button is", () => {
     render(<TicketSelector event={live("neon-static")} />);
-    expect(screen.getByRole("button", { name: "Checkout" })).toHaveAccessibleDescription("Choose tickets to continue.");
     fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     expect(screen.getByRole("button", { name: "Checkout" })).toHaveAccessibleDescription("Total A$32.30");
   });
@@ -455,6 +455,31 @@ describe("TicketSelector (free tickets)", () => {
     expect(email).toHaveValue("fan@example.com");
   });
 
+  it("Use a different email once the tickets have gone (the event read again): focus goes to the tickets' heading, never nowhere", async () => {
+    createCheckoutSession.mockResolvedValue({ status: "confirmation_sent", expiresInHours: 24 });
+    const event = freeEvent();
+    const view = (e: SheltuhEvent) => (
+      <>
+        <h2 id={TICKETS_HEADING_ID} tabIndex={-1}>
+          Choose your tickets
+        </h2>
+        <TicketSelector event={e} />
+      </>
+    );
+    const { rerender } = render(view(event));
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for Free entry" }));
+    fireEvent.change(screen.getByLabelText("Email for your tickets"), { target: { value: "fan@example.com" } });
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));
+    await waitFor(async () => expect(await screen.findByRole("heading", { name: "Check your inbox" })).toHaveFocus());
+    rerender(view({ ...event, ticketTypes: event.ticketTypes.map((t) => ({ ...t, soldOut: true, remaining: 0 })) }));
+    const different = screen.getByRole("button", { name: "Use a different email" });
+    act(() => different.focus());
+    fireEvent.click(different);
+    expect(screen.queryByLabelText("Email for your tickets")).toBeNull();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Choose your tickets" })).toHaveFocus());
+  });
+
   it("shows the server's reason when a free booking is refused", async () => {
     createCheckoutSession.mockRejectedValue(new ApiError(409, "This email address already has them."));
     render(<TicketSelector event={freeEvent()} />);
@@ -586,6 +611,10 @@ describe("TicketSelector (tracking-link attribution)", () => {
 describe("TicketSelector (demo)", () => {
   it("keeps checkout disabled and explains why", () => {
     render(<TicketSelector event={findEvent("neon-static")} />);
+    // Nothing chosen: only that nothing here is real, with no button.
+    expect(screen.queryByRole("button", { name: /Checkout/ })).toBeNull();
+    expect(screen.getByText("Demo only. Nothing is charged or issued.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     const button = screen.getByRole("button", { name: "Checkout unavailable in this demo" });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("aria-disabled", "true");
@@ -866,28 +895,69 @@ describe("TicketSelector announcements (one status for the panel)", () => {
 });
 
 describe("TicketSelector before anything is chosen", () => {
-  it("a paid event says Checkout and to choose tickets, never 'Free tickets' or 'No payment step'", () => {
+  it("nothing chosen: the ticket rows and the promo code only; no summary of zeros, no fields, no Checkout, no terms", () => {
     render(<TicketSelector event={live("neon-static")} />);
-    expect(screen.getByRole("button", { name: "Checkout" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Free tickets" })).toBeNull();
-    // Not visible copy: the disabled button's accessible description says it.
-    expect(screen.getByRole("button", { name: "Checkout" })).toHaveAccessibleDescription("Choose tickets to continue.");
-    expect(screen.getByText("Choose tickets to continue.")).toHaveClass("sr-only");
-    expect(screen.queryByText(/No payment step/)).toBeNull();
-    // Once chosen, the copy follows the total.
-    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
-    expect(
-      screen.getByText("You’ll pay on the next page, via Stripe."),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Stripe's own checkout page/)).toBeNull();
-    expect(screen.queryByText("Choose tickets to continue.")).toBeNull();
+    expect(screen.getByRole("group", { name: "Quantity for General admission" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Promo code")).toBeInTheDocument();
+    expect(screen.queryByText("Order summary")).toBeNull();
+    expect(screen.queryByText("Your details")).toBeNull();
+    expect(document.body).not.toHaveTextContent("A$0");
+    expect(screen.queryByLabelText("Your name")).toBeNull();
+    expect(screen.queryByLabelText("Email for your tickets")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Checkout|Free tickets/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Purchase Terms" })).toBeNull();
+    // The rows still say the price is all-inclusive.
+    expect(screen.getByText(priceLine("A$32.30 incl. booking fee"))).toBeInTheDocument();
   });
 
-  it("an all-free event says Free tickets", () => {
+  it("0 → 1 → 0 → 1: the order comes and goes with focus left on the stepper, each change said, and what was typed kept", () => {
+    render(<TicketSelector event={live("neon-static")} />);
+    const more = screen.getByRole("button", { name: "Increase quantity for General admission" });
+    const less = screen.getByRole("button", { name: "Decrease quantity for General admission" });
+    more.focus();
+    fireEvent.click(more);
+    expect(more).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("General admission: 1. Total A$32.30 incl. booking fees.");
+    expect(screen.getByRole("heading", { name: "Order summary" })).toBeInTheDocument();
+    expect(screen.getByText("You’ll pay on the next page, via Stripe.")).toBeInTheDocument();
+    typeName("Mia Tran", "mia@example.com");
+
+    less.focus();
+    fireEvent.click(less);
+    expect(less).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("General admission: 0. No tickets chosen.");
+    expect(screen.queryByRole("heading", { name: "Order summary" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Checkout" })).toBeNull();
+
+    fireEvent.click(more);
+    expect(screen.getByLabelText("Your name")).toHaveValue("Mia Tran");
+    expect(screen.getByLabelText("Email for your tickets")).toHaveValue("mia@example.com");
+  });
+
+  it("the event read again takes the last ticket out while the buyer is in the fields: focus goes to the tickets' heading", () => {
+    const event = live("neon-static");
+    const view = (e: SheltuhEvent) => (
+      <>
+        <h2 id={TICKETS_HEADING_ID} tabIndex={-1}>
+          Choose your tickets
+        </h2>
+        <TicketSelector event={e} />
+      </>
+    );
+    const { rerender } = render(view(event));
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
+    act(() => screen.getByLabelText("Your name").focus());
+    rerender(view({ ...event, ticketTypes: event.ticketTypes.map((t, i) => (i === 0 ? { ...t, soldOut: true, remaining: 0 } : t)) }));
+    expect(screen.queryByLabelText("Your name")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Choose your tickets" })).toHaveFocus();
+  });
+
+  it("an all-free event: no summary or button until a ticket is chosen, then Free tickets", () => {
     render(<TicketSelector event={live("brunswick-zine-fair")} />);
-    const button = screen.getByRole("button", { name: "Free tickets" });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription("Choose tickets to continue.");
+    expect(screen.queryByText("Order summary")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Free tickets" })).toBeNull();
+    addTicket("Free entry");
+    expect(screen.getByRole("button", { name: "Free tickets" })).toBeEnabled();
   });
 
   it("a mixed event with only a free ticket chosen is a free booking", () => {
@@ -900,7 +970,6 @@ describe("TicketSelector before anything is chosen", () => {
       ],
     };
     render(<TicketSelector event={event} />);
-    expect(screen.getByRole("button", { name: "Checkout" })).toBeDisabled();
     addTicket("Listener");
     expect(screen.getByRole("button", { name: "Free tickets" })).toBeEnabled();
     expect(screen.getByText(/We’ll email a link to confirm your tickets/)).toBeInTheDocument();
@@ -919,6 +988,7 @@ describe("TicketSelector terms and privacy", () => {
 
   it("says what booking agrees to, under Checkout", () => {
     render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     const checkout = screen.getByRole("button", { name: "Checkout" });
     expectTermsLinks();
     expect(
@@ -945,6 +1015,7 @@ describe("TicketSelector booking fee note", () => {
 
   it("is said once, under Checkout with an (i) mark, from lib/fees.ts, and the long rule above the tickets is gone", () => {
     render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     expect(screen.getAllByText(NOTE)).toHaveLength(1);
     expect(NOTE).toBe("Prices include a booking fee of 6% of ticket face value + A$0.50 per paid ticket.");
     expect(screen.queryByText(/^Booking fee: /, { selector: "dd" })).toBeNull();
@@ -956,6 +1027,7 @@ describe("TicketSelector booking fee note", () => {
 
   it("the Booking fees (i) closes with Escape and when focus leaves it", () => {
     render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     const info = screen.getByRole("button", { name: "About the booking fee" });
     info.focus();
     fireEvent.click(info);
@@ -970,6 +1042,7 @@ describe("TicketSelector booking fee note", () => {
 
   it("the Booking fees (i) is a keyboard toggletip: it says what the fee is, under the row and in the panel's status", () => {
     render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     const info = screen.getByRole("button", { name: "About the booking fee" });
     expect(info).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText(/^Booking fee: /, { selector: "dd" })).toBeNull();
@@ -1128,7 +1201,8 @@ describe("TicketSelector: a refusal about what's left reads the event again", ()
     expect(screen.getByRole("alert")).toHaveTextContent(message);
     expect(screen.getByText("Opens after Early bird")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Decrease quantity for General admission" })).toBeNull();
-    expect(screen.getByText("Choose tickets to continue.")).toBeInTheDocument();
+    // The order's details went with its last ticket; why is still said.
+    expect(screen.queryByRole("button", { name: "Checkout" })).toBeNull();
     expect(screen.getByText("General admission: no longer on sale, so it was taken out of your order.")).toHaveAttribute("role", "status");
   });
 
@@ -1293,6 +1367,7 @@ describe("TicketSelector (buyer name)", () => {
         <TicketSelector event={live("neon-static")} />
       </FakeAuthProvider>,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     expect(screen.getByLabelText("Your name")).toHaveValue("");
   });
 

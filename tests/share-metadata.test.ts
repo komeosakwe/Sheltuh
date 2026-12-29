@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateMetadata as eventPageMetadata } from "@/app/events/[slug]/page";
 import { generateMetadata as organiserPageMetadata } from "@/app/organisers/[organiserId]/page";
 import { generateMetadata as homeMetadata } from "@/app/page";
-import { generateMetadata as partnersMetadata } from "@/app/partners/page";
 import {
   absoluteUrl,
   EVENT_NOT_FOUND_METADATA,
@@ -85,7 +84,7 @@ describe("demo event metadata", () => {
   });
 });
 
-describe("home and partners metadata", () => {
+describe("home metadata", () => {
   it("home: the site's own title and description, canonical '/', the site image", async () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://sheltuh.test");
     const metadata = await homeMetadata({ params: Promise.resolve({}), searchParams: Promise.resolve({}) }, parent);
@@ -95,16 +94,6 @@ describe("home and partners metadata", () => {
       alternates: { canonical: "https://sheltuh.test/" },
       openGraph: { url: "https://sheltuh.test/", images: [SITE_IMAGE], locale: "en_AU" },
       twitter: { card: "summary_large_image", images: [SITE_IMAGE] },
-    });
-  });
-
-  it("partners: its own title, canonical and preview", async () => {
-    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://sheltuh.test");
-    const metadata = await partnersMetadata({ params: Promise.resolve({}), searchParams: Promise.resolve({}) }, parent);
-    expect(metadata).toMatchObject({
-      title: "Become a partner — Sheltüh",
-      alternates: { canonical: "https://sheltuh.test/partners" },
-      openGraph: { title: "Become a partner — Sheltüh", images: [SITE_IMAGE] },
     });
   });
 });

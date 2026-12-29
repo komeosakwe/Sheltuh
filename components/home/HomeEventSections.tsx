@@ -58,7 +58,7 @@ const ROW_ITEM = "flex w-72 min-w-0 shrink-0 snap-start md:w-[calc((100%-1.5rem)
  * first page doesn't repeat them.
  * A section with no cards renders nothing.
  *
- * The chips and All events' dropdowns are one set of filters (lib/home-filters.ts): they narrow
+ * The chips (category, Free) and All events' dropdowns (Price, Date) are one set of filters (lib/home-filters.ts): they narrow
  * This weekend, From organisers you follow and All events (not the carousel, which is above the
  * chips); a section with nothing left is hidden, and All events says so with Reset filters.
  *
@@ -169,7 +169,6 @@ export default function HomeEventSections() {
               return (
                 <li key={event.id} className={ROW_ITEM}>
                   <EventCard
-                    titleFace="display"
                     event={event}
                     mode={mode}
                     signal={count === undefined ? undefined : { kind: "going", count }}
@@ -186,7 +185,7 @@ export default function HomeEventSections() {
           <CardRowSection id="home-following" title="From organisers you follow" link={{ href: "/following", label: "See all", srLabel: "organisers you follow" }}>
             {sections.following.map((event) => (
               <li key={event.id} className={ROW_ITEM}>
-                <EventCard titleFace="display" event={event} mode={mode} signal={signals[event.id]} now={ready.now} />
+                <EventCard event={event} mode={mode} signal={signals[event.id]} now={ready.now} />
               </li>
             ))}
           </CardRowSection>

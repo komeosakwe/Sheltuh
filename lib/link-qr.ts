@@ -3,7 +3,7 @@
  * poster code, which opens its public page. Pure, so the browser, the tests
  * and any later surface draw the same symbol.
  *
- * Plain on purpose (owner decision, 26 Nov 2026): no centre ü. The ü stays
+ * Plain on purpose (owner decision, 26 Nov 2026): no centre Ü. The Ü stays
  * the mark of a ticket (lib/ticket-qr.ts), so a poster is never mistaken for
  * one and the code keeps all of its error correction for a creased, rained-on
  * or badly lit sign.

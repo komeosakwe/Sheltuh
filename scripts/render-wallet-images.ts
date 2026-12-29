@@ -7,7 +7,7 @@
  *
  * Writes public/wallet/ (the look of the designer's 20 Nov 2026 frames: a
  * white pass, Signal Orange only in the marks):
- *   apple-icon.png, @2x, @3x       29, 58, 87 px: the secondary ü (public/brand/sheltuh-u.svg)
+ *   apple-icon.png, @2x, @3x       29, 58, 87 px: the Ü mark (public/brand/sheltuh-u-upper.svg)
  *                                  in Black on full-bleed Signal Orange (the PWA icon's look,
  *                                  docs/pwa.md), shown in notifications and on the lock screen
  *   apple-logo.png, @2x, @3x       the uppercase wordmark (public/brand/sheltuh-wordmark.svg) in
@@ -20,9 +20,10 @@
  *                                  frame's round logo), inside Google's circle crop
  *   google-hero-v2.png             1032 x 336: the wordmark in Signal Orange on Black (the same
  *                                  stand-in as Apple's strip)
- *   google-logo.png                the look before 21 Nov 2026 (the ü in Black on Signal Orange),
- *   google-hero.png                unchanged: Google classes made before then still fetch these
- *                                  two URLs, so the files stay. No new pass uses them
+ *   google-logo.png                the look before 21 Nov 2026 (the lowercase ü of
+ *   google-hero.png                public/brand/sheltuh-u.svg in Black on Signal Orange), unchanged:
+ *                                  Google classes made before then still fetch these two URLs, so
+ *                                  the files stay as they were. No new pass uses them
  * and lib/server/wallet/images.ts: the Apple images as base64, which the
  * .pkpass builder reads (so they're bundled with the route's server function,
  * with no file read at request time, as lib/server/email-wordmark.ts).
@@ -54,7 +55,10 @@ function readVector(file: string): Vector {
   return { viewBox, d };
 }
 
-const U = readVector("public/brand/sheltuh-u.svg");
+/** The Ü mark: the wordmark's own Ü, cut out of it as a file with a tight viewBox. */
+const U_MARK = readVector("public/brand/sheltuh-u-upper.svg");
+/** The lowercase ü the mark used to be: only the frozen google-logo.png still draws it. */
+const LOWERCASE_U = readVector("public/brand/sheltuh-u.svg");
 const WORDMARK = readVector("public/brand/sheltuh-wordmark.svg");
 
 interface Box {
@@ -73,11 +77,15 @@ function boxOf(subpath: string): Box {
 }
 
 /**
- * The wordmark's own Ü, alone (the frame's round Google logo; the secondary
- * ü of sheltuh-u.svg is a different letterform): the wordmark's path is one
- * subpath per letter plus the Ü's two dots, which are the only shapes that
- * sit wholly above the letters. Its Ü is the letter under them. Throws if
- * the vector ever stops reading that way, rather than draw something else.
+ * The wordmark's own Ü, alone (the frame's round Google logo and Apple's
+ * strip): the wordmark's path is one subpath per letter plus the Ü's two
+ * dots, which are the only shapes that sit wholly above the letters. Its Ü
+ * is the letter under them. Throws if the vector ever stops reading that
+ * way, rather than draw something else.
+ *
+ * The same outlines as U_MARK's file, in a slightly looser box (this one
+ * counts the curves' control points). It stays for those images, so they
+ * come out byte for byte as Google and Apple already hold them.
  */
 function wordmarkU(): Vector {
   const [, vy, , vh] = WORDMARK.viewBox;
@@ -142,10 +150,10 @@ const strip = (scale: number) =>
 async function main() {
   const out = path.join(root, "public/wallet");
   const files: Record<string, Buffer> = {
-    // Small, so the ü takes more of the square than on the PWA icon (53%) to read at 29 px.
-    "apple-icon.png": await tile(U, 29, 0.62, INK, SIGNAL),
-    "apple-icon@2x.png": await tile(U, 58, 0.62, INK, SIGNAL),
-    "apple-icon@3x.png": await tile(U, 87, 0.62, INK, SIGNAL),
+    // Small, so the Ü takes more of the square than on the PWA icon (58%) to read at 29 px.
+    "apple-icon.png": await tile(U_MARK, 29, 0.68, INK, SIGNAL),
+    "apple-icon@2x.png": await tile(U_MARK, 58, 0.68, INK, SIGNAL),
+    "apple-icon@3x.png": await tile(U_MARK, 87, 0.68, INK, SIGNAL),
     "apple-logo.png": await logo(1),
     "apple-logo@2x.png": await logo(2),
     "apple-logo@3x.png": await logo(3),
@@ -156,7 +164,7 @@ async function main() {
     "google-logo-v2.png": await tile(CAPITAL_U, 660, 18 / 32, SIGNAL, INK),
     "google-hero-v2.png": await png(svg(1032, 336, INK, placed(WORDMARK, 96, 516, 168, SIGNAL)), INK),
     // The look before 21 Nov 2026, for the Google classes that still point at these two (see the top of this file).
-    "google-logo.png": await tile(U, 660, 0.53, INK, SIGNAL),
+    "google-logo.png": await tile(LOWERCASE_U, 660, 0.53, INK, SIGNAL),
     "google-hero.png": await png(svg(1032, 336, SIGNAL, placed(WORDMARK, 96, 516, 168, INK)), SIGNAL),
   };
   for (const [name, bytes] of Object.entries(files)) writeFileSync(path.join(out, name), bytes);

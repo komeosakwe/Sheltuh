@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OrganiserProfilePage, { generateMetadata } from "@/app/organisers/[organiserId]/page";
+import LiveOrganiserProfile from "@/components/organisers/LiveOrganiserProfile";
 import { ApiError } from "@/lib/api/client";
 import type { PublicEvent } from "@/lib/api/public-events";
 import type { PublicOrganiserProfile } from "@/lib/api/types";
@@ -113,7 +116,7 @@ describe("/organisers/[organiserId] (live)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Northside Noise" })).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(getOrganiserProfile).toHaveBeenCalledWith(ORGANISER_ID);
-    expect(screen.getByText("Member since March 2026")).toBeInTheDocument();
+    expect(screen.getByText("Joined Mar 2026")).toBeInTheDocument();
     const categories = screen.getByRole("list", { name: "Categories" });
     // The list's chips (as labels, in list order), then their own words.
     expect(within(categories).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
@@ -180,7 +183,7 @@ describe("/organisers/[organiserId] (live)", () => {
     expect(screen.queryByRole("list", { name: "Categories" })).toBeNull();
   });
 
-  it("shows the cover (decorative) above the header, and no cover frame without one", async () => {
+  it("shows the cover (decorative) above the header, and a brand pattern in the same frame without one", async () => {
     getOrganiserProfile.mockResolvedValue(
       profile({
         coverUrl: `/api/organisers/${ORGANISER_ID}/cover?v=7`,
@@ -206,10 +209,14 @@ describe("/organisers/[organiserId] (live)", () => {
     getOrganiserProfile.mockResolvedValue(profile());
     const second = render(await renderTree());
     await screen.findByRole("heading", { level: 1 });
-    expect(second.container.querySelector("[data-organiser-cover]")).toBeNull();
+    // The same strip, with a brand pattern in it: never an empty gap, never a photo.
+    const strip = second.container.querySelector("[data-organiser-cover]");
+    expect(strip?.className).toBe(cover.className);
+    expect(strip?.querySelector("img")).toBeNull();
+    expect(strip?.querySelector("svg")).not.toBeNull();
   });
 
-  it("keeps the cover's frame, empty, when the image fails", async () => {
+  it("keeps the cover's frame, with a brand pattern in it, when the image fails", async () => {
     getOrganiserProfile.mockResolvedValue(profile({ coverUrl: `/api/organisers/${ORGANISER_ID}/cover?v=7` }));
     const { container } = render(await renderTree());
     await screen.findByRole("heading", { level: 1 });
@@ -221,48 +228,125 @@ describe("/organisers/[organiserId] (live)", () => {
     const frame = container.querySelector("[data-organiser-cover]");
     expect(frame).not.toBeNull();
     expect(frame?.querySelector("img")).toBeNull();
-    expect(frame).toHaveClass("aspect-7/2", "min-h-44", "bg-surface");
+    expect(frame?.querySelector("svg")).not.toBeNull();
+    expect(frame).toHaveClass("aspect-7/2", "max-h-90", "w-full");
   });
 
-  it("lays the logo over the cover's corner when there's a cover, and in the flow without one", async () => {
+  it("lays the picture over the cover's bottom edge, cut out by the page colour, with the name beside it; the same without a cover", async () => {
     const logoUrl = `/api/organisers/${ORGANISER_ID}/logo?v=42`;
-    getOrganiserProfile.mockResolvedValue(profile({ logoUrl, coverUrl: `/api/organisers/${ORGANISER_ID}/cover?v=7` }));
-    const { container } = render(await renderTree());
-    await screen.findByRole("heading", { level: 1 });
-    const slot = container.querySelector("[data-organiser-logo-slot]");
-    expect(slot).toHaveClass("-mt-12", "sm:-mt-16", "xl:-mt-20", "relative", "z-10");
-    expect(container.querySelector("[data-organiser-logo]")).toHaveClass("ring-4", "ring-background", "xl:size-40");
-    cleanup();
-
-    getOrganiserProfile.mockResolvedValue(profile({ logoUrl }));
-    const second = render(await renderTree());
-    await screen.findByRole("heading", { level: 1 });
-    expect(second.container.querySelector("[data-organiser-logo-slot]")).not.toHaveClass("-mt-12");
+    for (const coverUrl of [`/api/organisers/${ORGANISER_ID}/cover?v=7`, undefined]) {
+      getOrganiserProfile.mockResolvedValue(profile({ logoUrl, coverUrl }));
+      const { container } = render(await renderTree());
+      const heading = await screen.findByRole("heading", { level: 1 });
+      const slot = container.querySelector("[data-organiser-logo-slot]");
+      expect(slot).toHaveClass("relative", "z-10", "-mt-7", "md:-mt-12", "xl:-mt-16", "ring-2", "ring-background", "md:ring-4");
+      expect(slot).toContainElement(container.querySelector("[data-organiser-logo]"));
+      // The strap, name and facts are the picture's neighbour, in that order.
+      const identity = slot?.nextElementSibling;
+      expect(identity).toHaveAttribute("data-organiser-identity");
+      expect(identity).toContainElement(heading);
+      expect(identity).toHaveTextContent(/^OrganiserNorthside NoiseJoined Mar 2026$/);
+      cleanup();
+    }
   });
 
-  it("states its facts on one line: events (hidden at 0), followers (only when sent), member since", async () => {
+  it("sets the name in Bootzy as they typed it, smaller for a long one, sized by its longest word", async () => {
+    const cases: [name: string, scale: string, word: string][] = [
+      ["RIYAN", "1", "5"],
+      ["northside Noise", "1", "9"],
+      ["Northside Noise & Friends", "0.8", "9"],
+      ["Northside Noise & Friends Collective", "0.6", "10"],
+      ["x".repeat(120), "0.5", "120"],
+    ];
+    for (const [displayName, scale, word] of cases) {
+      getOrganiserProfile.mockResolvedValue(profile({ displayName }));
+      await renderPage();
+      const heading = await screen.findByRole("heading", { level: 1, name: displayName });
+      expect(heading).toHaveClass("host-name");
+      expect(heading.className).not.toMatch(/uppercase|font-bold|tracking/);
+      expect(heading.textContent).toBe(displayName);
+      expect(heading.style.getPropertyValue("--name-scale")).toBe(scale);
+      expect(heading.style.getPropertyValue("--name-word")).toBe(word);
+      cleanup();
+    }
+  });
+
+  it("puts the categories, bio, then Follow and Share under the name, in that order", async () => {
+    getOrganiserProfile.mockResolvedValue(profile());
+    await renderPage();
+    const inOrder = [
+      await screen.findByRole("heading", { level: 1 }),
+      screen.getByRole("list", { name: "Categories" }),
+      screen.getByText(/Loud nights in small rooms\./),
+      screen.getByRole("button", { name: "Share Northside Noise" }),
+      screen.getByRole("heading", { level: 2, name: "Links" }),
+      screen.getByRole("heading", { level: 2, name: "Upcoming events" }),
+    ];
+    for (let i = 1; i < inOrder.length; i += 1) {
+      expect(inOrder[i - 1].compareDocumentPosition(inOrder[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it("while it loads: the page's own layout in grey, every box the size of what replaces it", async () => {
+    const load = deferred<PublicOrganiserProfile>();
+    getOrganiserProfile.mockReturnValue(load.promise);
+    const { container } = render(await renderTree());
+    expect(screen.getByRole("status")).toHaveTextContent("Loading organiser");
+    expect(screen.getByRole("link", { name: "All events" })).toHaveAttribute("href", "/events");
+    expect(screen.queryByRole("heading")).toBeNull();
+    const layout = () => ({
+      slot: container.querySelector("[data-organiser-logo-slot]")?.className,
+      identity: container.querySelector("[data-organiser-identity]")?.className,
+      name: container.querySelector(".host-name")?.parentElement?.className,
+    });
+    const loading = layout();
+    expect(loading.slot).toContain("-mt-7");
+    expect(container.querySelector("[data-organiser-cover]")).toHaveClass("aspect-7/2", "max-h-90", "w-full");
+    expect(container.querySelector("[data-organiser-logo-slot] > *")).toHaveClass("size-20", "md:size-32", "xl:size-40");
+    expect(container.querySelector("[data-follow-placeholder]")).toHaveClass("min-h-11", "grow");
+
+    await act(async () => load.resolve(profile()));
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(layout()).toEqual(loading);
+  });
+
+  it("keeps the back link, and keyboard focus on it, when the profile replaces its loading layout", async () => {
+    const load = deferred<PublicOrganiserProfile>();
+    getOrganiserProfile.mockReturnValue(load.promise);
+    render(await renderTree());
+    const back = screen.getByRole("link", { name: "All events" });
+    back.focus();
+    await act(async () => load.resolve(profile()));
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "All events" })).toBe(back);
+    expect(back).toHaveFocus();
+  });
+
+  it("states its facts on one line: events (hidden at 0), followers (only when sent), when they joined", async () => {
     getOrganiserProfile.mockResolvedValue(profile({ eventCount: 1240, followerCount: 12 }));
     await renderPage();
-    const member = await screen.findByText("Member since March 2026");
+    const member = await screen.findByText("Joined Mar 2026");
     const facts = member.closest("ul");
     if (!facts) throw new Error("facts not rendered");
     expect([...facts.children].map((li) => li.textContent)).toEqual([
-      "1,240 events",
-      "12 followers",
-      "Member since March 2026",
+      "1,240 events·",
+      "12 followers·",
+      "Joined Mar 2026",
     ]);
+    // The dots between them are only drawn.
+    for (const dot of within(facts).getAllByText("·")) expect(dot).toHaveAttribute("aria-hidden", "true");
     cleanup();
 
     getOrganiserProfile.mockResolvedValue(profile({ eventCount: 1, followerCount: null }));
     await renderPage();
-    const one = (await screen.findByText("Member since March 2026")).closest("ul");
-    expect([...(one?.children ?? [])].map((li) => li.textContent)).toEqual(["1 event", "Member since March 2026"]);
+    const one = (await screen.findByText("Joined Mar 2026")).closest("ul");
+    expect([...(one?.children ?? [])].map((li) => li.textContent)).toEqual(["1 event·", "Joined Mar 2026"]);
     cleanup();
 
     getOrganiserProfile.mockResolvedValue(profile({ eventCount: 0 }));
     await renderPage();
-    const none = (await screen.findByText("Member since March 2026")).closest("ul");
-    expect([...(none?.children ?? [])].map((li) => li.textContent)).toEqual(["Member since March 2026"]);
+    const none = (await screen.findByText("Joined Mar 2026")).closest("ul");
+    expect([...(none?.children ?? [])].map((li) => li.textContent)).toEqual(["Joined Mar 2026"]);
   });
 
   it("lists the social links first (Instagram first) and the website last", async () => {
@@ -312,7 +396,7 @@ describe("/organisers/[organiserId] (live)", () => {
     );
   });
 
-  it("shows the organiser's logo (decorative) above the strap and name when they have one", async () => {
+  it("shows the organiser's logo (decorative) before the strap and name when they have one", async () => {
     getOrganiserProfile.mockResolvedValue(profile({ logoUrl: `/api/organisers/${ORGANISER_ID}/logo?v=42` }));
     const { container } = render(await renderTree());
     const heading = await screen.findByRole("heading", { level: 1, name: "Northside Noise" });
@@ -321,14 +405,14 @@ describe("/organisers/[organiserId] (live)", () => {
     expect(logo).toHaveAttribute("aria-hidden", "true");
     expect(logo.querySelector("img")).toHaveAttribute("src", `/api/organisers/${ORGANISER_ID}/logo?v=42`);
     expect(logo.querySelector("img")).toHaveAttribute("alt", "");
-    // Above the strap and name, in the header, at the profile's sizes.
+    // Before the strap and name, in the header, at the profile's sizes.
     expect(logo.closest("header")).toContainElement(heading);
     expect(logo.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(logo).toHaveClass("size-24", "sm:size-32", "xl:size-40");
+    expect(logo).toHaveClass("size-20", "md:size-32", "xl:size-40");
     expect(screen.queryByRole("img")).toBeNull();
   });
 
-  it("leaves the logo out when it fails to load, and has none without a logoUrl", async () => {
+  it("shows their initials, in the same box, when the logo fails to load or there's none", async () => {
     getOrganiserProfile.mockResolvedValue(profile({ logoUrl: `/api/organisers/${ORGANISER_ID}/logo?v=42` }));
     const { container } = render(await renderTree());
     await screen.findByRole("heading", { level: 1, name: "Northside Noise" });
@@ -338,9 +422,10 @@ describe("/organisers/[organiserId] (live)", () => {
       img.dispatchEvent(new Event("error"));
     });
     expect(container.querySelector("[data-organiser-logo]")).toBeNull();
-    expect(screen.queryByText("NN")).toBeNull(); // no initials stand-in
-    // The slot is left empty, which is what the strap's spacing and the links column's padding follow.
-    expect(container.querySelector("[data-organiser-logo-slot]")).toBeEmptyDOMElement();
+    const initials = screen.getByText("NN");
+    expect(container.querySelector("[data-organiser-logo-slot]")).toContainElement(initials);
+    expect(initials).toHaveClass("size-20", "md:size-32", "xl:size-40", "rounded-dot");
+    expect(initials).toHaveAttribute("aria-hidden", "true");
     cleanup();
 
     getOrganiserProfile.mockResolvedValue(profile());
@@ -348,6 +433,7 @@ describe("/organisers/[organiserId] (live)", () => {
     await screen.findByRole("heading", { level: 1, name: "Northside Noise" });
     expect(second.container.querySelector("[data-organiser-logo]")).toBeNull();
     expect(second.container.querySelector("header img")).toBeNull();
+    expect(screen.getByText("NN")).toHaveClass("size-20", "md:size-32", "xl:size-40");
   });
 
   it("links the website by hostname only, in a new tab, as nofollow user content", async () => {
@@ -577,6 +663,97 @@ describe("/organisers/[organiserId] (live)", () => {
   });
 });
 
+describe("/organisers/[organiserId] with the profile the server rendered", () => {
+  // "soon" runs 8:00 pm to 11:00 pm on 20 Nov 2026 in Melbourne.
+  const BEFORE_IT = Date.parse("2026-11-01T00:00:00.000Z");
+  const AFTER_IT = Date.parse("2027-02-01T00:00:00.000Z");
+  const served = () => ({ profile: profile(), renderedAt: BEFORE_IT });
+
+  it("the profile is on the page from the first render, with no loading layout", () => {
+    getOrganiserProfile.mockReturnValue(new Promise(() => {}));
+    const { container } = render(<LiveOrganiserProfile organiserId={ORGANISER_ID} initial={served()} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Northside Noise" })).toBeInTheDocument();
+    expect(container.querySelector("[aria-busy='true']")).toBeNull();
+    expect(document.title).toBe("Northside Noise — Sheltüh");
+  });
+
+  it("is in the server's HTML: the name, the bio and their events", () => {
+    getOrganiserProfile.mockReturnValue(new Promise(() => {}));
+    const html = renderToString(<LiveOrganiserProfile organiserId={ORGANISER_ID} initial={served()} />);
+    for (const text of ["Northside Noise", "Loud nights in small rooms.", "Event soon", "Event later", "Event gone", "/events/soon"]) {
+      expect(html, text).toContain(text);
+    }
+    // A server render reads nothing in the browser's name.
+    expect(getOrganiserProfile).not.toHaveBeenCalled();
+  });
+
+  it("still loads the profile in the browser, and that answer replaces the server's copy", async () => {
+    const load = deferred<PublicOrganiserProfile>();
+    getOrganiserProfile.mockReturnValue(load.promise);
+    render(<LiveOrganiserProfile organiserId={ORGANISER_ID} initial={served()} />);
+    expect(getOrganiserProfile).toHaveBeenCalledTimes(1);
+    expect(getOrganiserProfile).toHaveBeenCalledWith(ORGANISER_ID);
+
+    await act(async () => load.resolve(profile({ upcomingEvents: [publicEvent("soon"), publicEvent("just-added")] })));
+    expect(screen.getByText("Event just-added")).toBeInTheDocument();
+    expect(screen.queryByText("Event later")).toBeNull();
+  });
+
+  it("a 404 from the API takes the profile off the page: no longer approved since the server rendered it", async () => {
+    getOrganiserProfile.mockRejectedValue(new ApiError(404, "Organiser not found."));
+    render(<LiveOrganiserProfile organiserId={ORGANISER_ID} initial={served()} />);
+    expect(await screen.findByRole("heading", { level: 1, name: "This organiser isn’t available" })).toBeInTheDocument();
+    expect(screen.queryByText("Northside Noise")).toBeNull();
+    expect(screen.queryByText("Event soon")).toBeNull();
+  });
+
+  it("any other failure leaves the server's copy up, with no error in its place", async () => {
+    const load = deferred<PublicOrganiserProfile>();
+    getOrganiserProfile.mockReturnValue(load.promise);
+    render(<LiveOrganiserProfile organiserId={ORGANISER_ID} initial={served()} />);
+    await act(async () => load.reject(new ApiError(503, "The service is busy.")));
+    expect(screen.getByRole("heading", { level: 1, name: "Northside Noise" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Couldn’t load this organiser" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("takes over HTML rendered in an earlier year without a mismatch, then dates a past event by the real clock", async () => {
+    getOrganiserProfile.mockReturnValue(new Promise(() => {}));
+    // A past event from the year the server rendered in: listed without its year then, with it the year after.
+    const initial = {
+      profile: profile({ recentEvents: [publicEvent("gone", { startsAt: "2026-08-01T09:00:00.000Z", endsAt: "2026-08-01T12:00:00.000Z" })] }),
+      renderedAt: BEFORE_IT,
+    };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    container.innerHTML = renderToString(<LiveOrganiserProfile organiserId={ORGANISER_ID} initial={initial} />);
+    expect(container.textContent).toContain("Sat 1 Aug");
+    expect(container.textContent).not.toContain("1 Aug 2026");
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(AFTER_IT);
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const recoverable = vi.fn();
+    let root!: ReturnType<typeof hydrateRoot>;
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, <LiveOrganiserProfile organiserId={ORGANISER_ID} initial={initial} />, {
+          onRecoverableError: recoverable,
+        });
+      });
+      expect(recoverable).not.toHaveBeenCalled();
+      expect(consoleError.mock.calls.filter(([message]) => /hydrat|did not match|didn't match/i.test(String(message)))).toEqual([]);
+      expect(container.querySelector("h1")?.textContent).toBe("Northside Noise");
+      expect(container.textContent).toContain("1 Aug 2026");
+    } finally {
+      await act(async () => root?.unmount());
+      container.remove();
+      consoleError.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("/organisers/[organiserId] (demo)", () => {
   // Only Date is faked (so promises and testing-library's timers run as usual): 1 Oct 2026, Melbourne.
   beforeEach(() => {
@@ -593,7 +770,7 @@ describe("/organisers/[organiserId] (demo)", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "Small Hours Theatre" })).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(screen.getByText("Member since October 2026")).toBeInTheDocument();
+    expect(screen.getByText("Joined Oct 2026")).toBeInTheDocument();
     expect(screen.getByText(/Small Hours Theatre is a fictional organiser, made up for this demo\./)).toBeInTheDocument();
     const categories = screen.getByRole("list", { name: "Categories" });
     expect(within(categories).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Theatre"]);
@@ -613,9 +790,11 @@ describe("/organisers/[organiserId] (demo)", () => {
       "/events/dead-letter-office",
     );
     expect(screen.queryByRole("heading", { level: 2, name: "Past events" })).not.toBeInTheDocument();
-    // The demo has no logos, and this organiser no cover: the header is just the strap and name.
+    // The demo has no logos, and this organiser no cover: their initials, over a brand pattern.
     expect(document.querySelector("[data-organiser-logo]")).toBeNull();
-    expect(document.querySelector("[data-organiser-cover]")).toBeNull();
+    expect(document.querySelector("[data-organiser-logo-slot]")).toHaveTextContent("ST");
+    expect(document.querySelector("[data-organiser-cover] img")).toBeNull();
+    expect(document.querySelector("[data-organiser-cover] svg")).not.toBeNull();
     expect(document.querySelector("header img")).toBeNull();
     expect(getOrganiserProfile).not.toHaveBeenCalled();
   });
@@ -624,12 +803,12 @@ describe("/organisers/[organiserId] (demo)", () => {
     await renderPage("static-collective");
 
     expect(screen.getByRole("heading", { level: 1, name: "Static Collective" })).toBeInTheDocument();
-    expect(screen.getByText("Member since September 2026")).toBeInTheDocument();
+    expect(screen.getByText("Joined Sept 2026")).toBeInTheDocument();
     expect(screen.getByText("No upcoming events right now.", { exact: false })).toBeInTheDocument();
     const past = screen.getByRole("heading", { level: 2, name: "Past events" }).closest("section");
     if (!past) throw new Error("past section not rendered");
     expect(within(past).getByRole("link", { name: /Neon Static/ })).toHaveAttribute("href", "/events/neon-static");
-    const facts = screen.getByText("Member since September 2026").closest("ul");
+    const facts = screen.getByText("Joined Sept 2026").closest("ul");
     expect(facts?.firstElementChild).toHaveTextContent("1 event");
     // A sample photo as the cover (no small variant, so no srcset), and made-up own words after the list's chips.
     const cover = document.querySelector("[data-organiser-cover] img");

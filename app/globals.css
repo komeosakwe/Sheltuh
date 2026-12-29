@@ -791,6 +791,8 @@
   --radius-panel: 1rem; /* 16px: the event page's ticket panel */
   --radius-sheet: 1rem; /* 16px: sheets, and the top corners of the phone buy bar */
   --radius-dot: 0.5rem; /* 8px: organiser logos and map markers (echo the umlaut) */
+  --radius-plan: 2.75rem; /* 44px: /pricing's plan card only (the owner's pricing design, Dec 2026) */
+  --ease-plan: cubic-bezier(0.3, 0.8, 0.3, 1); /* /pricing's plan switch: the white square sliding across */
   /* The exception to flat elevation, at the owner's request (mockups, 8 Nov 2026): /map's search and
      location fields and its chips, and the home's This weekend cards, sit on a soft shadow; the map's location
      card floats over the map. An open dropdown list sits on the soft one too (Nov 2026, "Dropdown lists" below). */
@@ -1014,6 +1016,29 @@ h4 {
   font-size: 1.5rem;
   line-height: 2rem;
 }
+/* The analytics overview's metrics (components/analytics/MetricGrid.tsx): six columns, three, two or one, the most in
+   which the page's widest value fits whole with its padding, so A$0.00 gets three on a phone, A$12,345.60 two, and
+   larger text fewer. `--metric-digits` is that value's length in tabular digits, 0.6em each in Instrument Sans ("A$" is
+   a little over two). Each clamp() is its first value while that many columns fit and jumps to its last once they
+   don't. Pulled 13px left, so the first column's 12px padding and 1px line fall outside the box round it (overflow:
+   clip); 1px up for the first row's line. */
+@utility metric-grid {
+  --metric-cell: max(6.25rem, var(--metric-digits, 1) * 0.6em + 0.2em + 1rem + 1px);
+  display: grid;
+  margin-top: -1px;
+  margin-left: calc(-0.75rem - 1px);
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(
+      max(
+        clamp(16.6%, (var(--metric-cell) * 6 - 100%) * 9999, 33.3%),
+        clamp(0%, (var(--metric-cell) * 3 - 100%) * 9999, 49.9%),
+        clamp(0%, (var(--metric-cell) * 2 - 100%) * 9999, 100%)
+      ),
+      1fr
+    )
+  );
+}
 @utility figure-dash {
   font-family: var(--face-sans);
   font-weight: 600;
@@ -1033,6 +1058,17 @@ h4 {
   line-height: 1.2;
   @media (width >= 48rem) {
     font-size: 2.5rem;
+  }
+}
+/* The Overview's greeting: a step under dash-h2, as it holds the organiser's whole name. */
+@utility dash-greeting {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.0075em;
+  font-size: 1.5rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 1.75rem;
   }
 }
 @utility dash-h2 {
@@ -1062,12 +1098,40 @@ h4 {
   font-size: 1.25rem;
   line-height: 1.2;
 }
+/* The Overview's three figures (OverviewStats): Bold 20 (24 from 768px), or smaller, all three alike, where the longest
+   (`--figure-digits` characters, at most 0.62em each) wouldn't fit its card. The card is the size container. */
+@utility dash-figure {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.0075em;
+  font-size: min(1.25rem, calc(100cqi / (var(--figure-digits, 1) * 0.62)));
+  line-height: 1.5rem;
+  white-space: nowrap;
+  @media (width >= 48rem) {
+    font-size: min(1.5rem, calc(100cqi / (var(--figure-digits, 1) * 0.62)));
+  }
+}
 @utility dash-body-m {
   font-family: var(--face-sans);
   font-weight: 400;
   letter-spacing: -0.0075em;
   font-size: 1rem;
   line-height: 1.3;
+}
+/* The organiser's places on a phone (OrganiserTabs): Regular 14 at the brand's tightest body tracking (-4%), so all six
+   fit a 375px screen; the current one Bold, tracked in a little more and given back what's left of its extra width as a
+   negative margin, so the row stays put (within a pixel) as the place changes. */
+@utility dash-tab {
+  font-family: var(--face-sans);
+  font-weight: 400;
+  letter-spacing: -0.04em;
+  font-size: 0.875rem;
+  line-height: 1.3;
+  &[aria-current] {
+    font-weight: 700;
+    letter-spacing: -0.05em;
+    margin-inline: -0.04em;
+  }
 }
 @utility dash-body-s {
   font-family: var(--face-sans);
@@ -1228,6 +1292,25 @@ h4 {
   overflow-wrap: anywhere;
 }
 
+/* An organiser's name on their profile (docs/design/organiser-profile.md §2.2; the owner's drawing, Dec 2026): Bootzy as
+   they typed it, 40px on phones and 56px from 768px. OrganiserName sets --name-scale (smaller for long names) and
+   --name-word (its longest word's length), and the box it sits in is an inline-size container, so the longest word fits
+   beside the picture (0.64em a letter, as ticket-title). Never under 20px: past that, an unbroken word wraps. */
+@utility host-name {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  text-transform: none;
+  line-height: 1.05;
+  --name-size: 2.5rem;
+  font-size: max(1.25rem, min(calc(var(--name-size) * var(--name-scale, 1)), calc(100cqi / (var(--name-word, 6) * 0.64))));
+  overflow-wrap: anywhere;
+  @media (width >= 48rem) {
+    --name-size: 3.5rem;
+  }
+}
+
 /* The ticket's bottom edge (Latte's "UI / Ticket · 1201"): 16 x 8 notches every 32px, centred, cut out of the paper in
    the colour of what it sits on (--ticket-cut, FullTicket). */
 @utility ticket-teeth {
@@ -1356,11 +1439,10 @@ h4 {
     font-size: 2rem;
   }
 }
-/* The home page's event names in the brand's display face (owner, 19 Dec 2026: "the names of the events on the main
-   page in Bootzy"): Bootzy Regular, as entered (never upper-cased by CSS: Round 2 §1.7), a touch larger than the
-   card styles they replace, since Bootzy sets small; the banner keeps Figma's sizes (20/24/32px, 953:7388).
-   Only the home's cards (EventCard titleFace="display") and its featured banner; every other page keeps Instrument
-   Sans. Long names wrap (break-words) and clamp at two lines where the Instrument Sans ones did. */
+/* Event names on cards in the brand's display face (owner: the home page on 19 Dec 2026, every card on 27 Dec 2026):
+   Bootzy Regular, as entered (never upper-cased by CSS: Round 2 §1.7), a touch larger than the card styles they
+   replace, since Bootzy sets small; the banner keeps Figma's sizes (20/24/32px, 953:7388). EventCard, the map's card
+   and list, and the home's featured banner (banner-title-display). Long names wrap (break-words) and clamp at two lines. */
 @utility event-title-display {
   font-family: var(--face-display);
   font-weight: var(--display-weight);
@@ -1374,11 +1456,11 @@ h4 {
     line-height: 1.625rem;
   }
 }
-/* An event card's date and place (owner, 25 Dec 2026: thin grey 12 was hard to read): medium, 13 on a narrow
-   card and 14 from a 16rem one, by the card's own width (EventCard's @container). */
+/* An event card's date and place: regular under the bold title (owner, 27 Dec 2026), and black, not grey (owner,
+   25 Dec 2026), 13 on a narrow card and 14 from a 16rem one, by the card's own width (EventCard's @container). */
 @utility card-meta {
   font-family: var(--face-sans);
-  font-weight: 500;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   font-size: 0.8125rem;
   line-height: 1.125rem;
@@ -1920,6 +2002,12 @@ textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {
   outline-offset: 3px;
 }
 
+/* After a tap or click (components/a11y/PointerFocus.tsx) nothing but a field draws it: Safari would ring
+   whatever an opening menu or dialog focuses. The next key press brings it back. */
+[data-pointer-input] :focus-visible:not(input, textarea, select, [contenteditable]) {
+  outline: none;
+}
+
 /* Dropdown lists (owner request, Nov 2026: "lists across the website should be rounded like the
    image"): an open select's list is a rounded card on a soft shadow (the --shadow-soft exception),
    8px inside, 40px rows in sentence-case Instrument Sans, cream under the pointer or the keyboard,
@@ -2226,6 +2314,13 @@ textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {
     border-color: var(--signal);
     color: var(--signal-foreground);
   }
+  /* On, with more behind it: the organiser profile's "Following" (the owner's drawing, Dec 2026). A light grey fill
+     and no outline until it's pointed at; its label is the foreground colour (at least 12:1 in both themes). */
+  .btn-quiet {
+    background: var(--surface-border);
+    border-color: var(--surface-border);
+    color: var(--foreground);
+  }
   .btn-danger {
     background: transparent;
     border-color: var(--danger);
@@ -2239,6 +2334,9 @@ textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {
     .btn-outline:hover:not(:disabled, [aria-disabled="true"]) {
       background: var(--foreground);
       color: var(--background);
+    }
+    .btn-quiet:hover:not(:disabled, [aria-disabled="true"]) {
+      border-color: var(--foreground);
     }
     /* 6.18:1 orange on black, on white pages and inside ink alike. */
     /* The orange edge stays, so the button keeps its outline on a black header too. */
@@ -2408,6 +2506,112 @@ textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {
 @media screen {
   [data-theme="dark"] [data-surface="ink"][data-ink-lift] {
     --background: var(--hover);
+  }
+}
+
+/* /pricing, "One plan at a time" (the owner's choice from the pricing drafts, Dec 2026; components/pricing). The page
+   keeps the draft's own scale: Instrument Sans Bold throughout at -1%, and sizes that follow the page's width (cqw:
+   `pricing-page` is the container, so 1cqw is 1% of the page). Corners are squircles where the browser draws them
+   (`corner-shape`), and plain round corners elsewhere. Bootzy comes from `font-display`, as written (never capitals
+   here), with these utilities setting only its size. */
+@utility squircle {
+  corner-shape: squircle;
+}
+@utility pricing-page {
+  container-type: inline-size;
+  font-family: var(--face-sans);
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+}
+@utility pricing-column {
+  padding-top: clamp(2.25rem, 6cqw, 5rem);
+}
+@utility pricing-title {
+  font-size: clamp(3.25rem, 7cqw, 6rem);
+  line-height: 1;
+}
+@utility pricing-lede {
+  font-size: 1.125rem;
+  line-height: 1.45;
+}
+/* The page's three buttons (Start hosting, and each plan's email): the site's buttons, in the page's Bold on the 16px radius. */
+@utility pricing-action {
+  border-radius: var(--radius-card);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+@utility pricing-card {
+  min-height: 32.5rem;
+  border-radius: var(--radius-plan);
+  padding: clamp(1.25rem, 2.6cqw, 2rem);
+}
+/* The switch's white square: the track's radius less its 4px padding, so the two corners stay concentric. */
+@utility pricing-switch-thumb {
+  border-radius: calc(var(--radius-card) - 0.25rem);
+}
+@utility pricing-switch-label {
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+@utility pricing-figure {
+  font-size: clamp(3.5rem, 6.4cqw, 5.25rem);
+  line-height: 1.05;
+  letter-spacing: -0.06em;
+}
+@utility pricing-list {
+  font-size: 1.0625rem;
+  line-height: 1.35;
+}
+@utility pricing-compare {
+  margin-top: clamp(4.5rem, 8cqw, 6.5rem);
+}
+@utility pricing-subtitle {
+  font-size: clamp(1.75rem, 3.2cqw, 2.5rem);
+  line-height: 1.1;
+}
+/* The comparison's sizes; its line height is the page's 1.5 throughout. */
+@utility pricing-col-head {
+  font-size: clamp(0.8125rem, 1.3cqw, 1.0625rem);
+}
+@utility pricing-col-status {
+  font-size: 0.75rem;
+}
+@utility pricing-cell {
+  font-size: clamp(0.875rem, 1.2cqw, 1rem);
+}
+@utility pricing-note {
+  font-size: 0.8125rem;
+}
+/* The plan card's two panels share one grid cell, so the card is as tall as the taller one and never jumps. The one
+   that isn't showing is `inert`: faded out, hidden, and 24px to its own side (Pro left, Enterprise right). They cross
+   only when motion is welcome; otherwise the swap is instant. */
+[data-plan-panel] {
+  grid-area: 1 / 1;
+}
+[data-plan-panel][inert] {
+  opacity: 0;
+  visibility: hidden;
+}
+[data-plan-panel="pro"][inert] {
+  translate: -1.5rem 0;
+}
+[data-plan-panel="enterprise"][inert] {
+  translate: 1.5rem 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-plan-panel] {
+    transition:
+      opacity 0.4s,
+      translate 0.5s,
+      visibility 0s;
+  }
+  [data-plan-panel][inert] {
+    transition:
+      opacity 0.4s,
+      translate 0.5s,
+      visibility 0s 0.5s;
   }
 }
 
@@ -2593,4 +2797,20 @@ textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {
     background: none !important;
     overflow: visible !important;
   }
+}
+
+/*
+ * An event page's main photo, decided before the page's script runs (components/EventArt.tsx EARLY_FIT_SCRIPT): a
+ * photo to be shown whole is contained on black, centred, over its blurred backdrop, exactly as EventArt draws it
+ * once it has taken over (it then removes the mark). Unlayered, so it wins over the utilities on the same elements.
+ */
+[data-art-early="contain"] {
+  background-color: var(--ink) !important;
+}
+[data-art-early="contain"] > img {
+  object-fit: contain;
+  object-position: 50% 50% !important;
+}
+[data-art-early="contain"] > [data-art-backdrop] {
+  display: block;
 }

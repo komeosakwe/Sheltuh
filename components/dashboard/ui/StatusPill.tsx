@@ -11,14 +11,18 @@ export type StatusPillTone = DashTone | "white" | "black";
  * word carries the state, never the colour alone. It stays on one line unless its row is narrower than it
  * (very large text on a phone): then it wraps inside its row rather than running out of it. `srText` replaces what's read where the
  * visible words are a symbol ("↑ 15%" is read "Up 15% on the week before").
+ *
+ * `size="sm"` (the event cards): 20px tall, px 6, Regular, so it sits quietly beside a title.
  */
 export default function StatusPill({
   tone = "grey",
+  size = "md",
   srText,
   className = "",
   children,
 }: {
   tone?: StatusPillTone;
+  size?: "md" | "sm";
   srText?: string;
   className?: string;
   children: ReactNode;
@@ -31,7 +35,7 @@ export default function StatusPill({
     <span
       data-status-pill={tone}
       data-tag={tag}
-      className={`dash-tag inline-flex min-h-6 max-w-full shrink-0 items-center rounded-badge px-2 py-[3px] break-words ${fill} ${className}`
+      className={`dash-tag inline-flex max-w-full shrink-0 items-center rounded-badge break-words ${size === "sm" ? "min-h-5 px-1.5 py-0.5 font-normal" : "min-h-6 px-2 py-[3px]"} ${fill} ${className}`
         .replace(/\s+/g, " ")
         .trim()}
     >

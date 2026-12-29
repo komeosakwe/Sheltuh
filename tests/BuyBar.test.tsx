@@ -108,11 +108,15 @@ describe("the buy bar before anything is chosen", () => {
     expect(link.className).not.toMatch(/gradient|shadow/);
   });
 
-  it("keeps the panel's Checkout at every width, phones included (owner request)", () => {
+  it("has no Checkout, fields or summary of zeros beside it; the panel's Checkout comes with a ticket, at every width", () => {
     render(<EventDetailsView event={live("neon-static")} demo={false} />);
+    expect(screen.queryByRole("button", { name: "Checkout" })).toBeNull();
+    expect(screen.queryByText("Order summary")).toBeNull();
+    expect(screen.queryByLabelText("Your name")).toBeNull();
+    fireEvent.click(more("General admission"));
     const checkout = screen.getByRole("button", { name: "Checkout" });
     expect(checkout).not.toHaveClass("max-lg:hidden");
-    expect(checkout).toBeDisabled();
+    expect(checkout).toBeEnabled();
   });
 });
 
@@ -265,6 +269,7 @@ describe("pressing the bar with the name missing", () => {
 
   it("Enter in the name field closes the keyboard on a phone (blurs it), so the bar can return", () => {
     render(<EventDetailsView event={live("neon-static")} demo={false} />);
+    fireEvent.click(more("General admission"));
     const field = screen.getByLabelText("Your name");
     field.focus();
     expect(field).toHaveFocus();
@@ -457,7 +462,114 @@ describe("other events keep their own bar", () => {
   it("the demo has no checkout, so the bar stays a link and the panel's button says why it's unavailable", () => {
     render(<EventDetailsView event={{ ...live("neon-static"), organiserId: undefined }} demo />);
     expect(within(bar()).getByRole("link", { name: "Buy tickets" })).toHaveAttribute("href", "#tickets");
+    fireEvent.click(more("General admission"));
     expect(screen.getByRole("button", { name: "Checkout unavailable in this demo" })).toBeDisabled();
+  });
+});
+
+describe("while the section's own Checkout is on screen", () => {
+  /** Stands in for the browser's observer: `show(ratio)` says how much of what's watched is on screen. */
+  function stubObserver() {
+    const watching = new Map<Element, (ratio: number) => void>();
+    const thresholds = new Map<Element, IntersectionObserverInit["threshold"]>();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        private readonly mine = new Set<Element>();
+        constructor(
+          private readonly callback: IntersectionObserverCallback,
+          private readonly init?: IntersectionObserverInit,
+        ) {}
+        observe(element: Element) {
+          this.mine.add(element);
+          thresholds.set(element, this.init?.threshold);
+          watching.set(element, (intersectionRatio) =>
+            this.callback([{ target: element, intersectionRatio } as IntersectionObserverEntry], this as unknown as IntersectionObserver),
+          );
+        }
+        unobserve() {}
+        disconnect() {
+          for (const element of this.mine) watching.delete(element);
+        }
+      },
+    );
+    return {
+      threshold: (element: Element) => thresholds.get(element),
+      watches: (element: Element) => watching.has(element),
+      show: (element: Element, ratio: number) => act(() => watching.get(element)?.(ratio)),
+    };
+  }
+  const checkout = () => screen.getByRole("button", { name: "Checkout" });
+  /** The Order summary's Total row. */
+  const total = () => screen.getByText("Total", { selector: "dt" }).parentElement as HTMLElement;
+
+  it("the bar gives way to it and its Total, in place, and comes back once either's gone", () => {
+    const observer = stubObserver();
+    render(<EventDetailsView event={live("neon-static")} demo={false} />);
+    fireEvent.click(more("General admission"));
+    expect(observer.watches(checkout())).toBe(true);
+    expect(observer.threshold(checkout())).toBe(0.5);
+    expect(observer.threshold(total())).toBe(0.9);
+    observer.show(total(), 1);
+    // Off screen, or only its edge showing: the bar is the way to check out.
+    observer.show(checkout(), 0);
+    expect(bar()).not.toHaveClass("invisible");
+    observer.show(checkout(), 0.2);
+    expect(bar()).not.toHaveClass("invisible");
+    // Hidden, never removed, so nothing on the page moves.
+    observer.show(checkout(), 1);
+    expect(bar()).toHaveClass("invisible");
+    expect(bar()).toBeInTheDocument();
+    observer.show(checkout(), 0);
+    expect(bar()).not.toHaveClass("invisible");
+  });
+
+  it("stays, with the total, while Checkout is on screen without its Total (a short screen, large text)", () => {
+    const observer = stubObserver();
+    render(<EventDetailsView event={live("neon-static")} demo={false} />);
+    fireEvent.click(more("General admission"));
+    observer.show(checkout(), 1);
+    expect(bar()).not.toHaveClass("invisible");
+    expect(bar()).toHaveTextContent("Total · incl. booking fee");
+    // Half a figure can't be read.
+    observer.show(total(), 0.5);
+    expect(bar()).not.toHaveClass("invisible");
+    observer.show(total(), 1);
+    expect(bar()).toHaveClass("invisible");
+    observer.show(total(), 0);
+    expect(bar()).not.toHaveClass("invisible");
+  });
+
+  it("with the last ticket taken out it's back at once, as Choose tickets, and gives way again to the next Checkout", () => {
+    const observer = stubObserver();
+    render(<EventDetailsView event={live("neon-static")} demo={false} />);
+    fireEvent.click(more("General admission"));
+    observer.show(total(), 1);
+    observer.show(checkout(), 1);
+    expect(bar()).toHaveClass("invisible");
+    fireEvent.click(less("General admission"));
+    expect(bar()).not.toHaveClass("invisible");
+    expect(within(bar()).getByRole("link", { name: "Choose tickets" })).toBeInTheDocument();
+    fireEvent.click(more("General admission"));
+    expect(bar()).not.toHaveClass("invisible");
+    observer.show(total(), 1);
+    observer.show(checkout(), 1);
+    expect(bar()).toHaveClass("invisible");
+  });
+
+  it("never hides while focus is in it; it does once focus has moved on", () => {
+    const observer = stubObserver();
+    render(<EventDetailsView event={live("neon-static")} demo={false} />);
+    fireEvent.click(more("General admission"));
+    const buy = within(bar()).getByRole("button", { name: "Buy tickets" });
+    act(() => buy.focus());
+    observer.show(total(), 1);
+    observer.show(checkout(), 1);
+    expect(bar()).not.toHaveClass("invisible");
+    expect(buy).toHaveFocus();
+    act(() => checkout().focus());
+    expect(bar()).toHaveClass("invisible");
+    expect(checkout()).toHaveFocus();
   });
 });
 
@@ -487,6 +599,7 @@ describe("the on-screen keyboard", () => {
   it("hides the bar (in place) while a text field has focus and the keyboard has shrunk the viewport, then brings it back", () => {
     const viewport = stubViewport(window.innerHeight);
     render(<EventDetailsView event={live("neon-static")} demo={false} />);
+    fireEvent.click(more("General admission"));
     expect(bar()).not.toHaveClass("invisible");
     const field = screen.getByLabelText("Your name");
     act(() => field.focus());
@@ -501,6 +614,7 @@ describe("the on-screen keyboard", () => {
   it("never mistakes a pinch zoom for a keyboard", () => {
     const viewport = stubViewport(window.innerHeight, 2);
     render(<EventDetailsView event={live("neon-static")} demo={false} />);
+    fireEvent.click(more("General admission"));
     act(() => screen.getByLabelText("Your name").focus());
     viewport.resize(window.innerHeight / 2);
     expect(bar()).not.toHaveClass("invisible");
@@ -706,6 +820,7 @@ describe("focus is never left under the bar (WCAG 2.4.11)", () => {
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
     render(<EventDetailsView event={live("neon-static")} demo={false} />);
+    fireEvent.click(more("General admission"));
     const field = screen.getByLabelText("Your name");
     vi.spyOn(bar(), "getBoundingClientRect").mockReturnValue(barBox as DOMRect);
     vi.spyOn(field, "getBoundingClientRect").mockReturnValue(fieldBox as DOMRect);

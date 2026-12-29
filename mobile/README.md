@@ -120,7 +120,7 @@ store app is a signal-orange Ü on black; "Sheltüh Dev" is a black Ü on cream 
 never taken for the store app. `__tests__/app-icon.test.ts` checks both profiles, and that the store icon is
 1024×1024 with no alpha channel (the App Store refuses one).
 
-They're generated, never hand-edited: `node scripts/make-icons.mjs` redraws them all from `../public/brand/sheltuh-u.svg`; commit the PNGs. Brand rules
+They're generated, never hand-edited: `node scripts/make-icons.mjs` redraws them all from `../public/brand/sheltuh-u-upper.svg` (the wordmark's own Ü); commit the PNGs. Brand rules
 (`docs/design/brand-guidelines.md`): only the supplied artwork, never a retyped Ü or wordmark; black, white, cream
 and signal orange only; never stretched, rotated or recoloured otherwise; and at least the width of the two dots
 of clear space around the mark. Expo Go shows its own icon and splash: these appear only in EAS builds.
