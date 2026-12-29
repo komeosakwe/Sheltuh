@@ -11,7 +11,7 @@ Browser ── Supabase Auth (sign-up, sign-in, sessions)
    │  fetch /api/*  + Authorization: Bearer <Supabase access token>
    ▼
 Next.js route handlers (app/api/** → lib/server/handlers/*)
-   │  verify token with Supabase Auth · authorise · validate
+   │  verify token with Supabase Auth (a few reads: locally) · authorise · validate
    ├──▶ Postgres (Supabase), via DATABASE_URL
    ├──▶ Google Places API (New) (the organiser's venue search; key in a header)
    └──▶ Stripe (Connect accounts, embedded Checkout Sessions)
@@ -77,7 +77,13 @@ iframe served by Stripe), with the publishable key
   event is a 404, not a 403, so its existence isn't leaked.
 - **Admin is `app_metadata.role = "admin"` on the Supabase user.** Only a
   secret key can set it (`scripts/promote-admin.ts`). The API re-reads it
-  from Supabase Auth on every request.
+  from Supabase Auth on every request (a token that says admin is always
+  checked with Supabase Auth, even on the routes that check tokens locally:
+  see "Local token checks").
+- **Tokens are checked with Supabase Auth, except on a few reads.** Every
+  route asks Supabase Auth (`getUser`) whose token it is, unless it has
+  opted in to the local check (`deps.verifyAccessTokenLocally`): see
+  "Local token checks".
 - **Two-step sign-in for admins (optional, `ADMIN_REQUIRE_MFA=1`).** With
   the switch on, an account with the admin role is treated as an admin only
   on a session that has also entered a code from its authenticator app
@@ -8030,6 +8036,73 @@ unchanged.
   complete is never closed by the pay deadline: Stripe already has that
   payment.)
 
+## Local token checks
+
+Every API route checks the bearer token with Supabase Auth (`getUser`,
+`verifyAccessToken` / `checkAccessToken` in `lib/server/auth.ts`), which
+also sees sign-outs, bans and deleted accounts at once. A few read-only
+routes instead check it here, without a network call
+(`deps.verifyAccessTokenLocally`: `localTokenCheck` in `lib/server/auth.ts`
+over `lib/server/local-token.ts`).
+
+- **Opt-in, per route, greppable.** A route opts in by passing
+  `verifyAccessTokenLocally` to `requireCaller`; anything else (and every
+  new route) asks Supabase Auth. `tests/server/local-token-routes.test.ts`
+  lists every use, so a new one fails the test until it's added there on
+  purpose. The routes that do: `GET /favourites`, `/favourites/ids`,
+  `/me/following`, `/me/following/ids`, `/me/following/events`,
+  `/organisers/[id]/follow`, `/events/[id]/external-going/me`,
+  `/profiles/me`, `/profiles/me/avatar`, `/organisers/me`,
+  `/organisers/me/events`, `/organisers/me/events/[id]`,
+  `/organisers/me/events/summary` and `/organisers/me/overview`: reads of
+  the caller's own data that need only the user id.
+- **Never local:** the admin API (`requireAdmin`, with the two-step
+  check), checkout, payments, payouts, Stripe Connect and the Pro plan,
+  account deletion and the account (`/me`, usernames, profile changes),
+  ticket transfers, an organiser's buyers (Orders), and every write. Nor
+  anything needing a confirmed email (`requireVerifiedCaller`): the token
+  can't say whether the email is confirmed now. The types enforce the
+  last two: `requireVerifiedCaller` and `requireAdmin` don't take the local
+  check.
+- **What's checked.** Only tokens signed with an asymmetric key (ES256 or
+  RS256), against the project's published keys
+  (`NEXT_PUBLIC_SUPABASE_URL` + `/auth/v1/.well-known/jwks.json`, kept 10
+  minutes; a key id they don't have fetches them again at most every 30
+  seconds; a fetch is given 2 seconds). The signature, then: `iss` is that
+  URL + `/auth/v1`, `aud` includes `authenticated`, `exp` is in the future
+  (no leeway), `nbf` (if any) has passed, `sub` is a UUID and `role` is
+  `authenticated`. Any of those wrong is a 401, without asking Supabase
+  Auth. Ownership comes from `sub` as before.
+- **What a local check gives.** The user id only: `email` unset,
+  `emailVerified` and `isAdmin` false, no sign-in time. A token whose
+  `app_metadata.role` is `admin` goes to Supabase Auth instead, so the
+  admin role and `ADMIN_REQUIRE_MFA` are decided exactly as everywhere
+  else. An account promoted to admin is an ordinary member on these routes
+  until its token is refreshed.
+- **When it asks Supabase Auth instead** (the same check as every other
+  route): a shared-secret (HS256) token (a project on the legacy JWT
+  secret: nothing changes there), an algorithm or key id it doesn't know, a
+  token without a `session_id`, and **the keys can't be fetched**. That last
+  one falls back rather than failing closed: Supabase Auth's check is the
+  stricter one, so it lets nothing through that the local check would have
+  refused, while failing closed would sign people out of these pages
+  whenever the keys' endpoint has a blip. After a failed fetch the keys
+  aren't tried again for 30 seconds, so an outage doesn't add a wait to
+  every request. Keys past their 10 minutes that can't be refreshed aren't
+  used.
+- **The gap: revocation.** A local check can't see what happened after the
+  token was issued. A signed-out session, a banned account or a deleted
+  one keeps working **on these routes only** until the token expires (the
+  project's JWT expiry, an hour by default); a key Supabase has revoked
+  keeps verifying for up to 10 minutes. A deleted account's data is gone
+  with it, so those reads come back empty or 404. Account deletion, bans
+  and everything that revokes access still go through Supabase Auth, and
+  every other route refuses such a token at once.
+- **Switch.** `AUTH_LOCAL_TOKEN_CHECK=off` (server-only) sends these routes
+  to Supabase Auth too. Owner steps (whether the project uses asymmetric
+  signing keys, and how to move to them): `docs/supabase-setup.md`,
+  "Local token checks".
+
 ## Account deletion
 
 A member deletes their own account straight away at `/account/delete`, in
@@ -8040,7 +8113,9 @@ auth.users`: our foreign keys and Supabase Auth's cascade or set null the
 rest, in the same transaction. There is no Supabase Auth admin call, so
 there is no partial state and no new secret. Other devices' sessions stop
 working on their next API call (`verifyAccessToken` asks Supabase Auth,
-which no longer knows the user).
+which no longer knows the user), except the read-only routes that check
+tokens locally, where a token lasts until it expires and finds the
+account's data gone (see "Local token checks").
 
 - **Off by default.** `ACCOUNT_DELETION=1`
   (`lib/server/account-deletion-flag.ts`) turns it on. Off, or until both

@@ -479,6 +479,51 @@ then set up a new app the next time they open the admin pages. At least two
 admins should have working apps before the switch goes on, so one can always
 get to the dashboard for the other.
 
+### Local token checks (signing keys)
+
+A few read-only API routes (favourites, following, the organiser dashboard's
+lists) check the signed-in user's token on our server instead of asking
+Supabase Auth each time. That only happens when the project signs its tokens
+with an **asymmetric JWT signing key** (ECC or RSA); on the legacy shared
+JWT secret, every route asks Supabase Auth exactly as before. Design and the
+trade-off (a signed-out or deleted account keeps reading on those routes
+until its token expires, an hour by default): `docs/architecture.md`, "Local
+token checks".
+
+**Which one the project uses**: in the dashboard, Project Settings → JWT
+Keys (the wording moves from time to time; look for "JWT signing keys"). If
+the current key is the "Legacy JWT secret", it's the shared secret. Or open
+`https://<ref>.supabase.co/auth/v1/.well-known/jwks.json` in a browser: an
+empty `keys` list means the shared secret only.
+
+**To switch to an asymmetric key** (optional; nothing breaks without it):
+
+1. Project Settings → JWT Keys → migrate the legacy secret into the new
+   system if asked, then **create a standby key**: ECC (P-256) is the
+   recommended one.
+2. Wait a few minutes, then **rotate**: the standby key becomes the one new
+   tokens are signed with. Sessions already signed in keep their old tokens
+   until they refresh (within the JWT expiry); those are still checked with
+   Supabase Auth, so nobody is signed out.
+3. **Don't revoke the legacy secret** unless you're sure nothing uses the
+   legacy `anon` / `service_role` keys (revoking it turns those off). The
+   app's own keys are the `sb_publishable_…` / `sb_secret_…` kind.
+4. Check: sign in on the website and open Favourites and the organiser
+   dashboard; both load as before.
+
+**To turn the local check off** without touching Supabase: set
+`AUTH_LOCAL_TOKEN_CHECK=off` (server-only) on Vercel and redeploy. Do that
+straight away if those pages ever answer "Sign in required" to signed-in
+people (for example after moving to a Supabase custom domain, where the
+tokens' issuer would no longer be `NEXT_PUBLIC_SUPABASE_URL` + `/auth/v1`;
+the server logs "A token signed with this project's key named another
+issuer" once when that happens).
+
+**Banning or deleting an account**: every other route refuses it at once.
+These read-only routes keep answering its current token (with its own data
+only) until the token expires; if that hour matters in a particular case, set
+`AUTH_LOCAL_TOKEN_CHECK=off` until it has passed.
+
 ### Optional: sample data for a dev project
 
 ```bash
