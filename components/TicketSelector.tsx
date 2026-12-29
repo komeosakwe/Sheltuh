@@ -102,9 +102,12 @@ function orderTotalCents(ticketTypes: TicketType[], quantities: Quantities): num
 export default function TicketSelector({
   event,
   onTicketsReleased,
+  now,
 }: {
   event: SheltuhEvent;
   onTicketsReleased?: () => Promise<boolean>;
+  /** The time "ended" is read against (ms since the epoch); absent: now. See EventDetailsView's `now`. */
+  now?: number;
 }) {
   // Without a promo code: only the code's box, the Tickets lines and the discount line are about these prices.
   const fullPriceTypes = useMemo(() => event.ticketTypes.filter((ticket) => !ticket.seated), [event.ticketTypes]);
@@ -284,7 +287,7 @@ export default function TicketSelector({
   // checkout, the waitlist instead (brand-direction-one.md §6.11). While the
   // event hasn't ended; after that the waitlist is closed.
   const soldOut = isSoldOut(event);
-  const ended = Date.parse(event.endsAt ?? event.startsAt) <= new Date().getTime();
+  const ended = Date.parse(event.endsAt ?? event.startsAt) <= (now ?? new Date().getTime());
 
   // Free tickets: at most MAX_FREE_TICKETS_PER_ORDER in total per booking,
   // across every free type, whether or not paid tickets are in it too (the

@@ -11,7 +11,11 @@ const posthog = {
   get_distinct_id: vi.fn(() => "anon-id"),
   _isIdentified: vi.fn(() => true),
   startExceptionAutocapture: vi.fn(),
+  captureException: vi.fn(),
 };
+// PostHog's builder of an error report's properties (not enumerable: beforeEach clears the mocks above by value).
+const buildProperties = vi.fn((value: unknown, metadata?: { handled?: boolean }) => ({ built: value, handled: metadata?.handled }));
+Object.defineProperty(posthog, "exceptions", { value: { buildProperties }, enumerable: false });
 vi.mock("posthog-js", () => ({ default: posthog }));
 // The error-catching extension registers itself on window as it loads; tests/analyticsRealPostHog.test.ts loads the real one.
 vi.mock("posthog-js/dist/exception-autocapture", () => ({ default: {} }));
@@ -107,6 +111,70 @@ describe("analytics is off", () => {
 });
 
 describe("analytics is on", () => {
+  it("waits for its start (the page settling) before PostHog is downloaded, then sends what was tracked meanwhile", async () => {
+    const a = await load();
+    // The error handler is called directly: an error event dispatched on the window would be reported as the test's own.
+    let onError: (event: { error: unknown }) => void = () => {};
+    const listen = vi.spyOn(window, "addEventListener").mockImplementation((name: string, handler: unknown) => {
+      if (name === "error") onError = handler as typeof onError;
+    });
+    (await import("@/lib/early-errors")).watchEarlyErrors();
+    listen.mockRestore();
+    let start!: () => void;
+    a.initAnalytics(new Promise<void>((resolve) => (start = resolve)));
+    a.trackPageview("/");
+    a.track("map_near_me_used", {});
+    const failure = new Error("hydration failed");
+    const before = Date.now();
+    onError({ error: failure });
+    await settle();
+    expect(posthog.init).not.toHaveBeenCalled();
+    expect(posthog.capture).not.toHaveBeenCalled();
+    start();
+    await settle();
+    expect(posthog.init).toHaveBeenCalledTimes(1);
+    expect(posthog.capture.mock.calls.map(([name]) => name)).toEqual(["$exception", "$pageview", "map_near_me_used"]);
+    // The error from before it was up is handed over, once: as unhandled, at the time it happened (not as
+    // something the page caught and reported now, which is what captureException would say).
+    expect(posthog.captureException).not.toHaveBeenCalled();
+    const [, properties, options] = posthog.capture.mock.calls[0] as [string, unknown, { timestamp: Date }];
+    expect(properties).toEqual({ built: failure, handled: false });
+    expect(options.timestamp.getTime()).toBeGreaterThanOrEqual(before);
+    expect(options.timestamp.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("keeps the campaign and the organiser's ref the visit arrived with, though the address moves on before PostHog starts", async () => {
+    window.history.replaceState(null, "", "/events/night-market?utm_source=instagram&utm_medium=bio&utm_campaign=launch&ref=k7m2pq9x&fbclid=abc");
+    const a = await load();
+    let start!: () => void;
+    a.initAnalytics(new Promise<void>((resolve) => (start = resolve)));
+    a.trackPageview("/events/night-market");
+    // The visitor taps through before the page has settled: the address no longer says where they came from.
+    window.history.pushState(null, "", "/events");
+    a.trackPageview("/events");
+    start();
+    await settle();
+    expect(posthog.register.mock.calls).toEqual([[{ utm_source: "instagram", utm_medium: "bio", utm_campaign: "launch" }]]);
+    expect(posthog.register_for_session.mock.calls).toEqual([[{ tracking_ref: "k7m2pq9x" }]]);
+    expect(posthog.capture.mock.calls.map(([name, properties]) => [name, (properties as { $pathname: string }).$pathname])).toEqual([
+      ["$pageview", "/events/night-market"],
+      ["$pageview", "/events"],
+    ]);
+  });
+
+  it("registers no campaign of its own when the address still has one as PostHog starts (PostHog reads it), or never had", async () => {
+    window.history.replaceState(null, "", "/?utm_source=instagram");
+    let a = await load();
+    a.initAnalytics();
+    await settle();
+    expect(posthog.register).not.toHaveBeenCalled();
+    window.history.replaceState(null, "", "/");
+    a = await load();
+    a.initAnalytics();
+    await settle();
+    expect(posthog.register).not.toHaveBeenCalled();
+  });
+
   it("starts PostHog once, through the first-party proxy, with nothing automatic and no recording", async () => {
     const a = await load();
     a.initAnalytics();
