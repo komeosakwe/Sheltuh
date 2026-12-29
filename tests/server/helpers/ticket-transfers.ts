@@ -38,11 +38,15 @@ export async function transferWorld(api: TestApi): Promise<TransferWorld> {
   return { admin, organiser, eventId: event.eventId };
 }
 
-/** A paid card order of `quantity` GA tickets (checkout, then the signed webhook), and the paying browser's token. */
-export async function paidOrder(api: TestApi, eventId: string, email = BUYER, quantity = 2, buyerName?: string) {
+/**
+ * A paid card order of `quantity` GA tickets (checkout, then the signed webhook), and the paying browser's token.
+ * `ip`: the buyer's client IP (TestApi's default when left out).
+ */
+export async function paidOrder(api: TestApi, eventId: string, email = BUYER, quantity = 2, buyerName?: string, ip?: string) {
   const res = await api.call(createCheckout, {
     params: { eventId },
     body: { lineItems: [{ ticketTypeId: "ga", quantity }], buyerEmail: email, ...(buyerName ? { buyerName } : {}) },
+    headers: ip ? { "x-forwarded-for": ip } : undefined,
   });
   expect(res.status).toBe(201);
   const orderId = res.body.orderId as string;
@@ -100,9 +104,14 @@ export function send(
   });
 }
 
-/** Sends ticket `ticket` of the order as the paying browser: the new transfer's id. */
-export async function offer(api: TestApi, order: { orderId: string; access: string }, overrides: Record<string, unknown> = {}) {
-  const res = await send(api, order.orderId, { ...OFFER, ...overrides }, { access: order.access });
+/** Sends ticket `ticket` of the order as the paying browser (from `ip`, if given): the new transfer's id. */
+export async function offer(
+  api: TestApi,
+  order: { orderId: string; access: string },
+  overrides: Record<string, unknown> = {},
+  ip?: string,
+) {
+  const res = await send(api, order.orderId, { ...OFFER, ...overrides }, { access: order.access, ip });
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   return res.body.transferId as string;
 }
@@ -117,8 +126,13 @@ export async function mintToken(api: TestApi, transferId: string): Promise<strin
   return token;
 }
 
-export function accept(api: TestApi, token: string, account: { token: string }, holderName = "Sam Lee") {
-  return api.call(acceptTicketOffer, { token: account.token, body: { token, holderName } });
+/** Accepts an offer as `account` (from `ip`, if given). */
+export function accept(api: TestApi, token: string, account: { token: string }, holderName = "Sam Lee", ip?: string) {
+  return api.call(acceptTicketOffer, {
+    token: account.token,
+    body: { token, holderName },
+    headers: ip ? { "x-forwarded-for": ip } : undefined,
+  });
 }
 
 export function checkIn(api: TestApi, world: TransferWorld, code: string, requestId: string = crypto.randomUUID()) {

@@ -156,6 +156,8 @@ export class AppServer {
       if (value === undefined) continue;
       for (const v of Array.isArray(value) ? value : [value]) headers.append(name, v);
     }
+    // As Next's own server does (and Vercel, from the connection): the client's address when no proxy set one.
+    if (!headers.has("x-forwarded-for") && req.socket.remoteAddress) headers.set("x-forwarded-for", req.socket.remoteAddress);
     const body = method === "GET" || (method === "DELETE" && chunks.length === 0) ? undefined : Buffer.concat(chunks);
     const request = new Request(url, { method, headers, body });
 

@@ -51,12 +51,17 @@ async function bigEvent(): Promise<EventRecord> {
   return event;
 }
 
-const hold = (event: EventRecord, seatIds: string[], extra: Record<string, unknown> = {}, token?: string) =>
-  api.call(createCheckout, {
+/** Each hold a buyer of its own, on its own address, so it's the seats and the event's limits that decide, not one client's. */
+let buyers = 0;
+const hold = (event: EventRecord, seatIds: string[], extra: Record<string, unknown> = {}, token?: string) => {
+  buyers += 1;
+  return api.call(createCheckout, {
     token,
     params: { eventId: event.eventId },
     body: { seats: { mapVersion: event.seating!.version, seatIds }, ...extra },
+    headers: { "x-forwarded-for": `198.18.${(buyers >> 8) & 255}.${buyers & 255}` },
   });
+};
 
 async function completed(orderId: string) {
   return stripeWebhookRequest({

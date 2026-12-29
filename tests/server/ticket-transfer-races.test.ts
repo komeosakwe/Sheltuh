@@ -55,11 +55,27 @@ afterEach(() => {
 });
 
 let buyers = 0;
+/** Simulated clients: each buyer and each recipient account on its own address, so no one client's limits are reached. */
+let clients = 0;
+const newClientIp = () => {
+  clients += 1;
+  return `198.18.${(clients >> 8) & 255}.${clients & 255}`;
+};
+const buyerIps = new Map<number, string>();
+/** Buyer `n`'s address. */
+const buyerIp = (n: number) => buyerIps.get(n) ?? (buyerIps.set(n, newClientIp()), buyerIps.get(n)!);
+const accountIps = new WeakMap<object, string>();
+/** Accepts as `account`, from that account's own address. */
+function acceptAs(token: string, account: { token: string }) {
+  if (!accountIps.has(account)) accountIps.set(account, newClientIp());
+  return accept(api, token, account, "Sam Lee", accountIps.get(account));
+}
+
 /** A fresh paid order with its ticket 1 offered (each buyer and recipient address distinct, so no daily cap is hit). */
 async function openOffer(quantity = 1) {
   buyers += 1;
-  const order = await paidOrder(api, world.eventId, `buyer${buyers}@example.com`, quantity);
-  const transferId = await offer(api, order, { email: `friend${buyers}@example.com` });
+  const order = await paidOrder(api, world.eventId, `buyer${buyers}@example.com`, quantity, undefined, buyerIp(buyers));
+  const transferId = await offer(api, order, { email: `friend${buyers}@example.com` }, buyerIp(buyers));
   return { order, transferId, token: await mintToken(api, transferId) };
 }
 
@@ -75,7 +91,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ticket transfer races (real Pos
     for (let i = 0; i < 5; i++) {
       const { transferId, token } = await openOffer();
       const [a, b] = [await member(api), await member(api)];
-      const results = await Promise.all([accept(api, token, a), accept(api, token, b)]);
+      const results = await Promise.all([acceptAs(token, a), acceptAs(token, b)]);
       expect(results.map((r) => r.status).sort()).toEqual([200, 404]);
       const row = await transferRow(api, transferId);
       const winner = results[0].status === 200 ? a : b;
@@ -92,7 +108,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ticket transfer races (real Pos
     for (let i = 0; i < 5; i++) {
       const { transferId, token } = await openOffer();
       const sam = await member(api);
-      const results = await Promise.all([accept(api, token, sam), accept(api, token, sam)]);
+      const results = await Promise.all([acceptAs(token, sam), acceptAs(token, sam)]);
       expect(results.map((r) => [r.status, r.body.transferId])).toEqual([
         [200, transferId],
         [200, transferId],
@@ -105,7 +121,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ticket transfer races (real Pos
     for (let i = 0; i < 5; i++) {
       const { order, transferId, token } = await openOffer();
       const [accepted, cancelled] = await Promise.all([
-        accept(api, token, await member(api)),
+        acceptAs(token, await member(api)),
         api.call(cancelTicketTransfer, {
           params: { sessionId: order.orderId, transferId },
           body: {},
@@ -121,7 +137,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ticket transfer races (real Pos
 
       const second = await openOffer();
       const [took, declined] = await Promise.all([
-        accept(api, second.token, await member(api)),
+        acceptAs(second.token, await member(api)),
         api.call(declineTicketOffer, { body: { token: second.token } }),
       ]);
       expect([took.status, declined.status].sort()).toEqual([200, 404]);
@@ -133,7 +149,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ticket transfer races (real Pos
     for (let i = 0; i < 8; i++) {
       const { order, transferId, token } = await openOffer();
       const [code] = await codesOf(api, order.orderId);
-      const [accepted, scan] = await Promise.all([accept(api, token, await member(api)), checkIn(api, world, code)]);
+      const [accepted, scan] = await Promise.all([acceptAs(token, await member(api)), checkIn(api, world, code)]);
       const row = await transferRow(api, transferId);
       if (accepted.status === 200) {
         expect(scan.body.outcome).toBe("transferred");
@@ -152,7 +168,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ticket transfer races (real Pos
         order.orderId,
       ]);
       const sam = await member(api);
-      const [accepted, refunded] = await Promise.all([accept(api, token, sam), api.send(stripeWebhook, refundWebhook(order.orderId, total))]);
+      const [accepted, refunded] = await Promise.all([acceptAs(token, sam), api.send(stripeWebhook, refundWebhook(order.orderId, total))]);
       expect(refunded.status).toBe(200);
       expect([200, 409]).toContain(accepted.status);
       const [orderRow] = await api.db.query<{ status: string }>(`select status::text as status from public.orders where id = $1`, [
@@ -174,11 +190,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ticket transfer races (real Pos
       buyers += 1;
       const email = `buyer${buyers}@example.com`;
       const buyer = await member(api, { email });
-      const order = await paidOrder(api, world.eventId, email, 1);
-      const transferId = await offer(api, order, { email: `friend${buyers}@example.com` });
+      const order = await paidOrder(api, world.eventId, email, 1, undefined, buyerIp(buyers));
+      const transferId = await offer(api, order, { email: `friend${buyers}@example.com` }, buyerIp(buyers));
       const token = await mintToken(api, transferId);
       const [accepted, going] = await Promise.all([
-        accept(api, token, await member(api)),
+        acceptAs(token, await member(api)),
         api.call(putMyGoing, { token: buyer.token, params: { eventId: world.eventId }, method: "PUT" }),
       ]);
       expect(accepted.status).toBe(200);
@@ -197,10 +213,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ticket transfer races (real Pos
       // Already holding the cap less one received tickets for the event.
       for (let held = 0; held < TICKET_TRANSFER_LIMITS.maxHeldPerAccountPerEvent - 1; held++) {
         const { token } = await openOffer();
-        expect((await accept(api, token, sam)).status).toBe(200);
+        expect((await acceptAs(token, sam)).status).toBe(200);
       }
       const [a, b] = [await openOffer(), await openOffer()];
-      const results = await Promise.all([accept(api, a.token, sam), accept(api, b.token, sam)]);
+      const results = await Promise.all([acceptAs(a.token, sam), acceptAs(b.token, sam)]);
       expect(results.map((r) => [r.status, r.body.code ?? null]).sort()).toEqual([
         [200, null],
         [409, "received_cap"],
@@ -217,10 +233,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ticket transfer races (real Pos
   it("two sends of one ticket at once: one 201, one 409 transfer_pending", async () => {
     for (let i = 0; i < 5; i++) {
       buyers += 1;
-      const order = await paidOrder(api, world.eventId, `buyer${buyers}@example.com`, 1);
+      const order = await paidOrder(api, world.eventId, `buyer${buyers}@example.com`, 1, undefined, buyerIp(buyers));
       const results = await Promise.all([
-        send(api, order.orderId, { ...OFFER, email: `x${buyers}@example.com` }, { access: order.access }),
-        send(api, order.orderId, { ...OFFER, email: `y${buyers}@example.com` }, { access: order.access }),
+        send(api, order.orderId, { ...OFFER, email: `x${buyers}@example.com` }, { access: order.access, ip: buyerIp(buyers) }),
+        send(api, order.orderId, { ...OFFER, email: `y${buyers}@example.com` }, { access: order.access, ip: buyerIp(buyers) }),
       ]);
       expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
       expect(results.find((r) => r.status === 409)?.body.code).toBe("transfer_pending");
@@ -233,7 +249,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("ticket transfer races (real Pos
       // Due to expire within a few milliseconds of now.
       await backdate(api, transferId, `${72 * 3600 - 0.005 * i} seconds`);
       const [accepted] = await Promise.all([
-        accept(api, token, await member(api)),
+        acceptAs(token, await member(api)),
         api.db.query(`select private.expire_ticket_transfers(200, '2 hours')`),
       ]);
       const row = await transferRow(api, transferId);
