@@ -84,15 +84,18 @@ export default function PromoCodeRow({
   const sending = useRef(false);
   const rowRef = useRef<HTMLLIElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const pendingFocus = useRef<"more" | "cancel" | null>(null);
+  /**
+   * Where focus goes once a change is on screen. It's state, set with the change, so only the render that
+   * shows it acts on it: a flag in a ref could be used up by an earlier render's effect still waiting to run
+   * (Delete pressed just as "Copied" went, on a slow device), and focus would miss Cancel.
+   */
+  const [focusTo, setFocusTo] = useState<{ target: "more" | "cancel" } | null>(null);
 
   useEffect(() => {
-    const target = pendingFocus.current;
-    if (!target) return;
-    pendingFocus.current = null;
-    if (target === "cancel") cancelRef.current?.focus();
+    if (!focusTo) return;
+    if (focusTo.target === "cancel") cancelRef.current?.focus();
     else rowRef.current?.querySelector<HTMLElement>("[data-dash-menu] > button")?.focus();
-  });
+  }, [focusTo]);
 
   useEffect(() => {
     if (!copied) return;
@@ -118,7 +121,7 @@ export default function PromoCodeRow({
       const next = await updatePromoCode(eventId, code.promoCodeId, { active: turnOn }, getToken);
       const { said, shown } = toggledText(next, turnOn);
       // The switch goes with its focus when the code turns out to have ended: the menu beside it takes over.
-      if (!hasSwitch(next) && rowRef.current?.contains(document.activeElement)) pendingFocus.current = "more";
+      if (!hasSwitch(next) && rowRef.current?.contains(document.activeElement)) setFocusTo({ target: "more" });
       onChanged(next);
       setNote(shown);
       announce(said);
@@ -150,7 +153,7 @@ export default function PromoCodeRow({
       return;
     }
     onOpen("delete");
-    pendingFocus.current = "cancel";
+    setFocusTo({ target: "cancel" });
   }
 
   async function confirmDelete() {
@@ -164,7 +167,7 @@ export default function PromoCodeRow({
     } catch (err) {
       if (isUsedRefusal(err)) {
         onOpen(null);
-        pendingFocus.current = "more";
+        setFocusTo({ target: "more" });
         fail(usedText(code));
       } else fail(promoErrorText(err, "Couldn’t delete it. Try again."));
     } finally {
@@ -176,7 +179,7 @@ export default function PromoCodeRow({
   function close() {
     clearMessages();
     onOpen(null);
-    pendingFocus.current = "more";
+    setFocusTo({ target: "more" });
   }
 
   return (

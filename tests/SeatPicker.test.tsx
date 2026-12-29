@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api/client";
 import { SAMPLE_SEAT_MAPS } from "@/lib/sample-seat-maps";
 import { sampleEvents } from "@/lib/sample-events";
 import { encodeAvailability } from "@/lib/seating/availability";
-import type { SeatMapTemplate } from "@/lib/seating/template";
+import { flattenSeats, type SeatMapTemplate } from "@/lib/seating/template";
 import type { SheltuhEvent } from "@/lib/types";
 import { typeName } from "./test-utils/buyerName";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
@@ -582,6 +582,40 @@ describe("seat page: availability polling (§5.2)", () => {
     expect(regions[0]).toBeEmptyDOMElement();
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(regions[0]).toHaveTextContent("Availability couldn’t be updated. Seats may already be taken.");
+  });
+
+  it("removing a seat just as a poll shows still moves focus to the next remove button", async () => {
+    getSeatAvailability.mockResolvedValue(availability(sample.unavailable));
+    const { container } = renderPicker({ event: live, mode: "live", poll: {} });
+    showList();
+    fireEvent.click(within(row("North, Row A")).getByRole("checkbox", { name: /^Seat 1, / }));
+    fireEvent.click(within(row("North, Row A")).getByRole("checkbox", { name: /^Seat 2, / }));
+    // Another seat (not one of these) is taken meanwhile, so the poll changes the page.
+    const listed = [...container.querySelectorAll<HTMLElement>("[data-seat-id]")].map((el) => el.dataset.seatId);
+    const taken = flattenSeats(sample.template).find((seat) => !seat.id.startsWith("N-A") && listed.includes(seat.id));
+    getSeatAvailability.mockResolvedValue(availability([...sample.unavailable, taken?.position ?? -1]));
+    // Resume as soon as the poll's answer is in the DOM: a microtask after React's commit,
+    // before its passive effects (a later scheduler task) have run. A press landing in that
+    // gap (a busy machine, a slow phone) is the next click.
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const polled = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(container, { childList: true, subtree: true, attributes: true, characterData: true });
+      });
+      vi.advanceTimersByTime(10_000);
+      await polled;
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    expect(getSeatAvailability).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Remove North, Row A, Seat 1" }));
+    // Not waitFor: its timeout is a faked setTimeout here. The click's effects have run by now.
+    expect(screen.getByRole("button", { name: "Remove North, Row A, Seat 2" })).toHaveFocus();
   });
 });
 

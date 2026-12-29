@@ -220,7 +220,10 @@ describe("Who's Going — demo", () => {
     const shown = Math.min(18, sampleData.count);
     expect(names(region)).toHaveLength(shown);
     expect(liveRegion(region)).toHaveTextContent(`${shown - 6} more names shown.`);
-    expect(document.activeElement).toHaveTextContent(sampleData.attendees[6].displayName);
+    // The first new name itself, not just something containing its text (the page does too).
+    const firstNew = within(within(region).getByRole("list", { name: "People going" })).getAllByRole("listitem")[6];
+    expect(firstNew).toHaveTextContent(sampleData.attendees[6].displayName);
+    expect(firstNew).toHaveFocus();
 
     for (const fn of Object.values(api)) expect(fn).not.toHaveBeenCalled();
   });
@@ -611,7 +614,7 @@ describe("Who's Going — signed in", () => {
       const you = names(region)[0];
       expect(you).toContain("You");
       expect(you).toContain("Shown as Mia T.");
-      expect(document.activeElement).toHaveTextContent("Shown as Mia T.");
+      expect(within(within(region).getByRole("list", { name: "People going" })).getAllByRole("listitem")[0]).toHaveFocus();
       expect(within(region).getByText("4").closest("p")).toHaveTextContent("4 going");
       expect(within(region).queryByRole("form")).toBeNull();
       expect(within(region).getByRole("button", { name: "Stop showing me" })).toBeInTheDocument();
@@ -832,13 +835,52 @@ describe("Who's Going — signed in", () => {
     await waitFor(() => expect(names(region)).toHaveLength(18));
     expect(api.listGoingAttendees).toHaveBeenLastCalledWith(LIVE_EVENT.id, expect.any(Function), "c2");
     expect(liveRegion(region)).toHaveTextContent("12 more names shown.");
-    expect(document.activeElement).toHaveTextContent("Person G.");
+    const firstNew = within(within(region).getByRole("list", { name: "People going" })).getAllByRole("listitem")[6];
+    expect(firstNew).toHaveTextContent("Person G.");
+    await waitFor(() => expect(firstNew).toHaveFocus());
 
     // 2 loaded but unshown remain, and there's no further cursor: reveal them, end of list.
     fireEvent.click(within(region).getByRole("button", { name: "Show more" }));
     expect(names(region)).toHaveLength(20);
     expect(liveRegion(region)).toHaveTextContent("2 more names shown. That's everyone.");
     expect(within(region).queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(api.listGoingAttendees).toHaveBeenCalledTimes(2);
+  });
+
+  it("focuses the first new name when Show more is pressed again before the last page's effects have run", async () => {
+    member({ count: 40, attendees: people(6), nextCursor: "c2" });
+    const { container } = renderEvent(LIVE_EVENT);
+    const region = await panel();
+    openList(region);
+    let answer: (page: Paginated<GoingAttendee>) => void = () => {};
+    api.listGoingAttendees.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    fireEvent.click(within(region).getByRole("button", { name: "Show more" }));
+    // Resume as soon as the fetched names are in the DOM: a microtask after React's
+    // commit, before its passive effects (a later scheduler task) have run. A second
+    // press landing in that gap (a busy machine, a slow phone) is the next click.
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const shown = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (names(region).length < 18) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(container, { childList: true, subtree: true });
+      });
+      answer({ items: people(20, "More") });
+      await shown;
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    // 8 loaded but unshown remain, and no further cursor: revealed without a fetch.
+    fireEvent.click(within(region).getByRole("button", { name: "Show more" }));
+    expect(names(region)).toHaveLength(26);
+    const list = within(region).getByRole("list", { name: "People going" });
+    const firstNew = within(list).getAllByRole("listitem")[18];
+    expect(firstNew).toHaveTextContent("More M.");
+    await waitFor(() => expect(firstNew).toHaveFocus());
     expect(api.listGoingAttendees).toHaveBeenCalledTimes(2);
   });
 

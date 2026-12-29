@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { NotApprovedOrganiser } from "@/components/analytics/AnalyticsGate";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { EmptyState, Notice } from "@/components/ui/Section";
@@ -87,7 +87,12 @@ export default function DoorConsole({
   const stopButtonRef = useRef<HTMLButtonElement>(null);
   const stateHeadingRef = useRef<HTMLHeadingElement>(null);
   const recentHeadingRef = useRef<HTMLHeadingElement>(null);
-  const pendingFocus = useRef<FocusTarget>(null);
+  /**
+   * Where focus goes once a change is on screen. It's state, set with the change, so only the render that
+   * shows it acts on it: a flag in a ref could be used up by an earlier render's effect still waiting to run
+   * (Start camera tapped just as the counts came in, on a busy phone), on a button about to be replaced.
+   */
+  const [focusTo, setFocusTo] = useState<{ target: NonNullable<FocusTarget> } | null>(null);
 
   useEffect(() => () => sound.close(), [sound]);
 
@@ -145,6 +150,21 @@ export default function DoorConsole({
     covered: scan.display.kind !== "none",
   });
 
+  // Moves focus only where §5.A13 says: Start ↔ Stop, error headings, the Recent scans heading after an undo.
+  const focusOn = useEffectEvent((target: NonNullable<FocusTarget>) => {
+    const element =
+      target === "stop"
+        ? stopButtonRef.current
+        : target === "start"
+          ? startButtonRef.current
+          : target === "state-heading"
+            ? stateHeadingRef.current
+            : undoTarget === null
+              ? recentHeadingRef.current
+              : null;
+    element?.focus();
+  });
+
   // A camera problem is announced politely (focus alone only reads its heading, and "No camera found" has no
   // button to land on). If the control that had focus went with the old state (Stop camera when the scanner
   // fails while live), focus goes to the problem's heading rather than the page.
@@ -162,8 +182,9 @@ export default function DoorConsole({
     if (!problem && !restarting.current && !restarted) return;
     announcePolite(problem ?? (restarted ? CAMERA_ON : "The camera stopped. Starting it again…"));
     const active = document.activeElement;
-    if (pendingFocus.current || (active !== null && active !== document.body)) return;
-    pendingFocus.current = problem ? "state-heading" : restarted ? "stop" : "start";
+    if (active !== null && active !== document.body) return;
+    // This render shows the new state's controls: focus moves now.
+    focusOn(problem ? "state-heading" : restarted ? "stop" : "start");
   }, [announcePolite, camera.state]);
 
   // "Checking…" (shown once a request takes over 250ms) is said politely; the result follows assertively.
@@ -184,24 +205,9 @@ export default function DoorConsole({
     announcePolite(`Few tickets are checked in. ${FEW_SCANNED_MEANS}`);
   }, [announcePolite, fewScanned]);
 
-  // Moves focus only where §5.A13 says: Start ↔ Stop, error headings, the Recent scans heading after an undo.
   useEffect(() => {
-    const target = pendingFocus.current;
-    if (!target) return;
-    const element =
-      target === "stop"
-        ? stopButtonRef.current
-        : target === "start"
-          ? startButtonRef.current
-          : target === "state-heading"
-            ? stateHeadingRef.current
-            : undoTarget === null
-              ? recentHeadingRef.current
-              : null;
-    if (!element) return;
-    pendingFocus.current = null;
-    element.focus();
-  });
+    if (focusTo) focusOn(focusTo.target);
+  }, [focusTo]);
 
   // Coming back online: say so, and catch the counts up.
   useEffect(() => {
@@ -218,22 +224,22 @@ export default function DoorConsole({
     const door = doorRef.current;
     if (door) window.scrollTo({ top: door.getBoundingClientRect().top + window.scrollY, behavior: "instant" });
     // Start camera is replaced by the busy "Starting…" button: keep focus on it, not the page.
-    pendingFocus.current = "start";
+    setFocusTo({ target: "start" });
     const next = await camera.start();
     if (next === "live") {
-      pendingFocus.current = "stop";
+      setFocusTo({ target: "stop" });
       announcePolite(CAMERA_ON);
     } else if (next === "paused") {
-      pendingFocus.current = "start";
+      setFocusTo({ target: "start" });
     } else {
       // Every other outcome is a problem with a focusable heading (announced by the effect above).
-      pendingFocus.current = "state-heading";
+      setFocusTo({ target: "state-heading" });
     }
   }
 
   function stopCamera() {
     camera.stop();
-    pendingFocus.current = "start";
+    setFocusTo({ target: "start" });
     announcePolite("Camera off.");
   }
 
@@ -252,7 +258,7 @@ export default function DoorConsole({
       } else {
         announcePolite("That check-in was already undone.");
       }
-      pendingFocus.current = "recent-heading";
+      setFocusTo({ target: "recent-heading" });
       // Undone from an Already-checked-in panel: that refusal no longer holds, so the panel goes (if it's
       // still the one showing). Scanning the ticket again now admits it.
       const fromPanel = undoPanelId.current;

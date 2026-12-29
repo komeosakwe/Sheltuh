@@ -469,6 +469,37 @@ describe("PromoCodesPanel: a code that's there", () => {
     await waitFor(() => expect(screen.getByLabelText("Code")).toHaveFocus());
   });
 
+  it("still focuses Cancel when Delete is pressed before the row's effects have run", { timeout: 10_000 }, async () => {
+    await open([code()]);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+    try {
+      choose("EARLY20", "Copy code");
+      expect(await rowOf("EARLY20").findByText("Copied")).toBeInTheDocument();
+      fireEvent.click(more("EARLY20"));
+      // Resume as soon as "Copied" has gone (its timer re-renders the row): a microtask
+      // after React's commit, before its passive effects (a later scheduler task) have
+      // run. A press landing in that gap (a busy machine, a slow phone) is this one.
+      const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      scope.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        await new Promise<void>((resolve) => {
+          const observer = new MutationObserver(() => {
+            if (rowOf("EARLY20").queryByText("Copied")) return;
+            observer.disconnect();
+            resolve();
+          });
+          observer.observe(document.body, { childList: true, subtree: true });
+        });
+      } finally {
+        scope.IS_REACT_ACT_ENVIRONMENT = true;
+      }
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+      await waitFor(() => expect(button("Cancel")).toHaveFocus());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("a used code can't be deleted: said at once, or when the server says so", async () => {
     const words = "This code has been used at checkout, so it can’t be deleted.";
     await open([code({ orders: 2, uses: 2 })]);

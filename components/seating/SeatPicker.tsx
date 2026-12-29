@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useMemo,
   useRef,
@@ -237,7 +238,12 @@ export default function SeatPicker({
   const emailRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const removeRefs = useRef(new Map<string, HTMLButtonElement>());
-  const pendingFocus = useRef<
+  /**
+   * Where focus goes once a change is on screen. It's state, set with the change, so only the render that
+   * shows it acts on it: a flag in a ref could be used up by an earlier render's effect still waiting to run
+   * (a seat removed just as a poll's answer showed, on a slow device), and focus would be left on the page.
+   */
+  const [focusTo, setFocusTo] = useState<
     { kind: "remove"; index: number } | { kind: "list" } | { kind: "name" } | { kind: "email" } | { kind: "support" } | { kind: "sheet" } | null
   >(null);
 
@@ -400,11 +406,8 @@ export default function SeatPicker({
     };
   }, [mode, releasePending]);
 
-  // Focus moves that wait for the render they depend on.
-  useEffect(() => {
-    const target = pendingFocus.current;
-    if (!target) return;
-    pendingFocus.current = null;
+  // Focus moves that wait for the render they depend on (read from that render).
+  const moveFocus = useEffectEvent((target: NonNullable<typeof focusTo>) => {
     if (target.kind === "list") listHeaderRef.current?.focus();
     else if (target.kind === "name") nameRef.current?.focus();
     else if (target.kind === "email") emailRef.current?.focus();
@@ -416,6 +419,9 @@ export default function SeatPicker({
       (next ?? (isDesktop ? summaryHeadingRef.current : sheetHeadingRef.current))?.focus();
     }
   });
+  useEffect(() => {
+    if (focusTo) moveFocus(focusTo);
+  }, [focusTo]);
 
   /** The total after a change, Support Sheltüh included while there's still a paid ticket. */
   function totalAfter(seatsAfter: FlatSeat[], ga = gaLines): { total: number; includes: string } {
@@ -562,7 +568,7 @@ export default function SeatPicker({
 
   function selectTab(next: SeatTab, focusPanel = false) {
     writeTab(next);
-    if (focusPanel && next === "list") pendingFocus.current = { kind: "list" };
+    if (focusPanel && next === "list") setFocusTo({ kind: "list" });
   }
 
   function onTabKey(event: KeyboardEvent<HTMLButtonElement>) {
@@ -578,7 +584,7 @@ export default function SeatPicker({
 
   function onSummaryRemove(seat: FlatSeat) {
     const index = selectedSeats.findIndex((s) => s.id === seat.id);
-    pendingFocus.current = { kind: "remove", index };
+    setFocusTo({ kind: "remove", index });
     removeSeat(seat);
   }
 
@@ -587,7 +593,7 @@ export default function SeatPicker({
       setSheetOpen(false);
     } else {
       setSheetOpen(true);
-      pendingFocus.current = { kind: "sheet" };
+      setFocusTo({ kind: "sheet" });
     }
   }
 
@@ -613,14 +619,14 @@ export default function SeatPicker({
     if (nameProblem) {
       setNameError(nameProblem);
       if (!sheetOpen) setSheetOpen(true);
-      pendingFocus.current = { kind: "name" };
+      setFocusTo({ kind: "name" });
       return;
     }
     const emailProblem = needsEmail ? buyerEmailError(buyerEmail) : null;
     if (emailProblem) {
       setEmailError(emailProblem);
       if (!sheetOpen) setSheetOpen(true);
-      pendingFocus.current = { kind: "email" };
+      setFocusTo({ kind: "email" });
       return;
     }
     const sentRevision = emailRevision.current;
@@ -630,7 +636,7 @@ export default function SeatPicker({
     if (offerSupport && supportErrorOf(support)) {
       setRevealSupportError(true);
       if (!sheetOpen) setSheetOpen(true);
-      pendingFocus.current = { kind: "support" };
+      setFocusTo({ kind: "support" });
       return;
     }
     // Other chosen but left empty is no support: shown as nothing chosen, and nothing sent.
@@ -650,7 +656,7 @@ export default function SeatPicker({
       setBusy(false);
       setCheckoutError((prev) => ({ text: EMAIL_CHANGED_AT_CHECKOUT, n: (prev?.n ?? 0) + 1 }));
       setSheetOpen(true);
-      pendingFocus.current = { kind: "email" };
+      setFocusTo({ kind: "email" });
       return;
     }
     const lineItems = gaLines.map((line) => ({ ticketTypeId: line.ticket.id, quantity: line.quantity }));
@@ -720,7 +726,7 @@ export default function SeatPicker({
       } else if (err instanceof ApiError && err.fieldErrors?.buyerName) {
         setNameError(err.fieldErrors.buyerName);
         setSheetOpen(true);
-        pendingFocus.current = { kind: "name" };
+        setFocusTo({ kind: "name" });
         return;
       } else if (err instanceof ApiError && err.fieldErrors?.buyerEmail) {
         // About the address as it was sent: dropped if the field holds another since (they're checking it again).
@@ -729,7 +735,7 @@ export default function SeatPicker({
         setEmailSuggestion(emailSuggestionOf(err));
         // Open now, whatever it was when Checkout was pressed (it may have been closed since).
         setSheetOpen(true);
-        pendingFocus.current = { kind: "email" };
+        setFocusTo({ kind: "email" });
         return;
       } else if (err instanceof ApiError && err.fieldErrors?.supportCents && offerSupport) {
         // Said by the chips (in the sheet, on phones). While they aren't offered, it's said below with the rest.
@@ -755,7 +761,7 @@ export default function SeatPicker({
     setEmailError(null);
     setEmailSuggestion(null);
     announce("Signed out. Enter the email for your tickets.");
-    pendingFocus.current = { kind: "email" };
+    setFocusTo({ kind: "email" });
   }
 
   // ---------------------------------------------------------------------------
