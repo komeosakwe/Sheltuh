@@ -112,8 +112,9 @@ describe("TransferQueue", () => {
     expect(stat("Owed to organisers")).toHaveTextContent(
       /^Owed to organisersA\$1,234\.50Last run .*: 3 sent, 1 retrying, 1 failed \(5 picked up\)$/,
     );
-    expect(stat("Failed")).toHaveTextContent(/^Failed1Retry or cancel them below$/);
-    expect(stat("Held")).toHaveTextContent(/^Held2Release or cancel them below$/);
+    // Failed and Held are counted on their filters only, not in tiles above them too.
+    expect(screen.queryByText("Failed", { selector: "dt" })).toBeNull();
+    expect(screen.queryByText("Held", { selector: "dt" })).toBeNull();
     expect(adminListTransfers).toHaveBeenCalledWith(expect.any(Function), { status: "open" });
 
     const filters = screen.getByRole("group", { name: "Show transfers" });
