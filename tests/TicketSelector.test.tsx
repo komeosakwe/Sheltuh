@@ -103,9 +103,9 @@ describe("TicketSelector (live)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Enter the email address to send your tickets to.");
     expect(email).toHaveAttribute("aria-invalid", "true");
-    // The hint (a guest's: nothing about an account), the error and the details notice describe the field.
+    // The error and the details notice describe the field (a guest has no hint: nothing about an account).
     expect(email).toHaveAccessibleDescription(
-      "Tickets are sent here. Enter the email address to send your tickets to. Your name and email are shared with the organiser of this event.",
+      "Enter the email address to send your tickets to. Your name and email are shared with the organiser of this event.",
     );
     expect(createCheckoutSession).not.toHaveBeenCalled();
   });
@@ -179,7 +179,7 @@ describe("TicketSelector (live, signed in)", () => {
     const email = screen.getByLabelText("Email for your tickets");
     expect(email).toHaveValue("mia@example.com");
     expect(email).toHaveAccessibleDescription(
-      "Tickets are sent here. Use your account email to join Who’s Going. Your name and email are shared with the organiser of this event.",
+      "Use your account email to join Who’s Going. Your name and email are shared with the organiser of this event.",
     );
     typeName();
     fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));
@@ -589,7 +589,9 @@ describe("TicketSelector (the ticket email's checks)", () => {
     render(<TicketSelector event={live("neon-static")} />);
     fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     expect(document.body.textContent).not.toMatch(/Stripe will ask/);
-    expect(screen.getByText("You’ll pay on the next page, via Stripe.")).toBeInTheDocument();
+    // Nor explains the next page (headed "Pay for your tickets"): minimalism audit, fan #14.
+    expect(screen.queryByText(/via Stripe/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Checkout" })).toBeInTheDocument();
   });
 });
 
@@ -918,7 +920,7 @@ describe("TicketSelector before anything is chosen", () => {
     expect(more).toHaveFocus();
     expect(screen.getByRole("status")).toHaveTextContent("General admission: 1. Total A$32.30 incl. booking fees.");
     expect(screen.getByRole("heading", { name: "Order summary" })).toBeInTheDocument();
-    expect(screen.getByText("You’ll pay on the next page, via Stripe.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Checkout" })).toBeInTheDocument();
     typeName("Mia Tran", "mia@example.com");
 
     less.focus();

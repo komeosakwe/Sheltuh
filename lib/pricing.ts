@@ -134,7 +134,7 @@ export function formatFeedPrice(event: SheltuhEvent): string {
 export interface FeedPriceParts {
   /** The all-inclusive headline, e.g. "Free", "A$55" or "From A$32.30"; or, for an external event, "Tickets on {provider}" when it isn't free, or "From A$89" when the organiser gave a price. */
   amount: string;
-  /** What the amount includes, e.g. "incl. booking fee" or "No booking fee"; where a free external event's tickets are; empty for a paid external event without a price (nothing to qualify). A priced external event's note is where its tickets are. */
+  /** What the amount includes, e.g. "incl. booking fee" (empty for a free-only event: nothing to qualify); where a free external event's tickets are; empty for a paid external event without a price (nothing to qualify). A priced external event's note is where its tickets are. */
   note: string;
 }
 
@@ -160,7 +160,8 @@ export function formatFeedPriceParts(event: SheltuhEvent): FeedPriceParts | null
   if (minTotalCents === 0) {
     // Every tier on sale, group tickets included: "Free" never hides a paid one.
     const hasPaid = pricedTicketTypes(event).some((ticket) => ticket.priceCents > 0);
-    return { amount: "Free", note: hasPaid ? "Paid tickets incl. booking fee" : "No booking fee" };
+    // Free-only: just "Free" (minimalism audit, fan #9): there's no fee to mention.
+    return { amount: "Free", note: hasPaid ? "Paid tickets incl. booking fee" : "" };
   }
   const prefix = tiers.length > 1 ? "From " : "";
   return { amount: `${prefix}${formatAud(minTotalCents)}${groupSuffix(event)}`, note: "incl. booking fee" };

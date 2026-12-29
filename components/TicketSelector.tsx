@@ -427,6 +427,9 @@ export default function TicketSelector({
   const needsEmail = canCheckout && hasAnyTickets;
   // No payment step, but an emailed confirmation link.
   const freeOrder = hasAnyTickets && orderTotal.totalCents === 0;
+  // Every ticket type is free: no Order summary of zeros and no fee to explain, and the bar says just "Free"
+  // (minimalism audit, fan #9). An event that also sells paid tickets keeps them, a free order by promo code too.
+  const freeOnly = !fullPriceTypes.some((t) => t.priceCents > 0);
 
   // The order's details go when its last ticket does. The buyer's own − keeps focus, but the event read again can
   // take the tickets out while they're typing: focus then goes to the tickets' heading, never nowhere.
@@ -669,24 +672,28 @@ export default function TicketSelector({
   // ("choose"); while it can't be bought at all (sold out, the demo) nothing is registered and it stays
   // the plain link to the tickets.
   const barTotalCents = orderTotal.totalCents;
+  // A free-only event's bar says "Free" and nothing else (there's no total or fee to explain).
+  const barFree = freeOnly && freeOrder;
   const barLabel = freeOrder ? "Free tickets" : "Buy tickets";
   const barBusyLabel = freeOrder ? "Booking…" : "Opening…";
   // What the total includes, from the summary's own figures: a booking fee only where there is one (an organiser who
   // absorbs it, or a free order, has none), and Support Sheltüh where it's added.
-  const barNote =
-    orderTotal.buyerFeeCents > 0
+  const barNote = barFree
+    ? ""
+    : orderTotal.buyerFeeCents > 0
       ? supportCents > 0
         ? "incl. booking fee + Support Sheltüh"
         : "incl. booking fee"
       : supportCents > 0
         ? "incl. Support Sheltüh"
         : "No booking fee";
-  const barAmount = formatAudExact(barTotalCents);
+  const barAmount = barFree ? "Free" : formatAudExact(barTotalCents);
   const barActive = canCheckout && !soldOut;
   useEffect(() => {
     if (!setBuyBar) return;
     if (!barActive) {
-      setBuyBar(null);
+      // Sold out: the waitlist form tells the bar about itself (components/waitlist/WaitlistBlock.tsx).
+      if (!soldOut) setBuyBar(null);
     } else if (sentTo !== null) {
       setBuyBar({ kind: "status", amount: "Check your inbox", note: "Press Confirm in the email", label: "View" });
     } else if (!hasAnyTickets) {
@@ -703,10 +710,11 @@ export default function TicketSelector({
         ticketCount,
         onReview: pressReview,
         panelCheckout: checkoutButtonRef,
-        panelTotal: totalRowRef,
+        // A free-only event has no Total in the panel: its Checkout alone is what the bar gives way to.
+        panelTotal: freeOnly ? null : totalRowRef,
       });
     }
-  }, [setBuyBar, barActive, sentTo, hasAnyTickets, barAmount, barNote, barLabel, barBusyLabel, loading, pressBuyBar, pressChoose, ticketCount, pressReview]);
+  }, [setBuyBar, barActive, sentTo, hasAnyTickets, barAmount, barNote, barLabel, barBusyLabel, loading, pressBuyBar, pressChoose, ticketCount, pressReview, freeOnly, soldOut]);
   useEffect(() => () => setBuyBar?.(null), [setBuyBar]);
 
   // A refusal (or a field's error) is said where the buyer is looking: on a phone Checkout is the bar's, so the
@@ -994,7 +1002,7 @@ export default function TicketSelector({
             orderFocused.current = false;
           }}
         >
-          {hasAnyTickets && (
+          {hasAnyTickets && !freeOnly && (
             <>
               <h3 className="text-lg leading-6 font-semibold">Order summary</h3>
               <dl className="mt-3 flex flex-col gap-2 text-base">
@@ -1080,7 +1088,7 @@ export default function TicketSelector({
           )}
 
           {canCheckout && sentTo !== null ? (
-            <div className={`flex flex-col gap-2 ${hasAnyTickets ? "mt-5 border-t border-surface-border pt-5" : ""}`}>
+            <div className={`flex flex-col gap-2 ${hasAnyTickets && !freeOnly ? "mt-5 border-t border-surface-border pt-5" : ""}`}>
               <h4 ref={sentHeadingRef} tabIndex={-1} className="font-heading text-xl text-foreground outline-offset-2">
                 Check your inbox
               </h4>
@@ -1104,7 +1112,7 @@ export default function TicketSelector({
             </div>
           ) : canCheckout ? (
             <>
-              <div className="mt-5 border-t border-surface-border pt-5">
+              <div className={freeOnly ? undefined : "mt-5 border-t border-surface-border pt-5"}>
                 <h3 className="text-lg leading-6 font-semibold">Your details</h3>
                 <div className="mt-3">
                   <BuyerNameField
@@ -1152,7 +1160,7 @@ export default function TicketSelector({
                 onClick={handleCheckout}
                 busy={loading}
                 // The total is part of what the button does (the bar's button says it too): "Total A$25.94".
-                aria-describedby={`${totalLabelId} ${totalId}`}
+                aria-describedby={freeOnly ? undefined : `${totalLabelId} ${totalId}`}
                 className="mt-5 w-full gap-3"
               >
                 {!loading && <LockIcon className="size-6 shrink-0" />}
@@ -1177,11 +1185,8 @@ export default function TicketSelector({
                 </Link>
                 .
               </p>
-              <p className="mt-2 text-xs text-muted">
-                {freeOrder
-                  ? "We’ll email a link to confirm your tickets."
-                  : "You’ll pay on the next page, via Stripe."}
-              </p>
+              {/* A paid order's next page is headed "Pay for your tickets", so it isn't explained here (minimalism audit, fan #14). */}
+              {freeOrder && <p className="mt-2 text-xs text-muted">We&rsquo;ll email a link to confirm your tickets.</p>}
             </>
           ) : (
             <>

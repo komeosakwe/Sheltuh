@@ -335,13 +335,15 @@ describe("Who's Going — signed in", () => {
     member({ count: 5, attendees: people(5) });
     renderEvent(LIVE_EVENT);
     const region = await panel();
+    // Nothing to report until the names are showing (minimalism audit, fan #17).
+    expect(within(region).queryByRole("link", { name: "Report a name" })).toBeNull();
     openList(region);
 
     expect(names(region)).toHaveLength(5);
     expect(within(region).getByRole("link", { name: "Get a ticket" })).toHaveAttribute("href", "#tickets");
     expect(region).toHaveTextContent("Tickets count when they’re booked with mia@example.com.");
     expect(within(region).queryByRole("button", { name: "Add yourself" })).toBeNull();
-    const report = within(region).getByRole("link", { name: "Report a name (by email)" });
+    const report = within(region).getByRole("link", { name: "Report a name" });
     expect(report.getAttribute("href")).toMatch(/^mailto:support@sheltuh\.com\.au\?subject=/);
     expect(api.getMyGoingStatus).toHaveBeenCalledWith(LIVE_EVENT.id, expect.any(Function));
   });

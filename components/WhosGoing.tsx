@@ -443,6 +443,14 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
                 </Button>
               </div>
             )}
+            {/* With the names it's about, only once they're open (minimalism audit, fan #17): it opens an email. */}
+            {signedIn && d.attendees && d.attendees.length > 0 && (
+              <p className="mt-2 text-xs text-muted">
+                <a href={reportHref(event.title, event.slug)} className={tallInlineLinkClass}>
+                  Report a name
+                </a>
+              </p>
+            )}
           </div>
         )}
 
@@ -498,13 +506,6 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
     const errorNotice = mutationError && (
       <ActionErrorNotice message={mutationError} returnTo={`/events/${event.slug}#whos-going`} />
     );
-    const report = d.attendees && d.attendees.length > 0 && (
-      <p className="text-xs text-muted">
-        <a href={reportHref(event.title, event.slug)} className={tallInlineLinkClass}>
-          Report a name (by email)
-        </a>
-      </p>
-    );
 
     // Checked before `me.going`: a suspended member isn't shown, so they
     // don't get "You" or "Stop showing me".
@@ -514,7 +515,6 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
           <p className="text-sm">
             <SuspendedNotice />
           </p>
-          {report}
         </>
       );
     }
@@ -534,7 +534,6 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
               Your messages
             </Link>
           </p>
-          {report}
         </>
       );
     }
@@ -560,7 +559,6 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
             {busy === "join" ? "Adding you…" : "Show me as going"}
           </Button>
           <ConsentCopy className="text-xs leading-4 text-muted" />
-          {report}
         </>
       );
     }
@@ -584,7 +582,6 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
               Add yourself
             </Button>
           )}
-          {report}
         </>
       );
     }
@@ -608,7 +605,6 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
             </Link>
           </p>
         )}
-        {report}
       </>
     );
   }
