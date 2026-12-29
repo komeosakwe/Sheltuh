@@ -115,4 +115,12 @@ describe("/events query params (demo)", () => {
     expect(feed?.key).toBe("theatre|paid");
     expect(feed?.props).toMatchObject({ initialCategory: "theatre", initialPricing: "paid" });
   });
+
+  it("has the sample feed in its first render (the server's HTML), with no loading state", async () => {
+    const page = await EventsPage({ params: Promise.resolve({}), searchParams: Promise.resolve({}) });
+    render(page);
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(countLine(`Showing ${upcoming.length} of ${upcoming.length} events`)).toBeInTheDocument();
+    expect(document.querySelectorAll("[data-event-card]")).toHaveLength(upcoming.length);
+  });
 });

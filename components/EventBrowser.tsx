@@ -30,7 +30,16 @@ interface EventBrowserProps {
    * count here isn't a live region: it's mounted with its text already in it.
    */
   onSummaryChange?: (summary: string) => void;
+  /**
+   * When the events were read, in ms since the epoch, for a feed the page's server rendered (/events): the
+   * clock the order and the cards are drawn against, so the browser's first render matches the HTML.
+   * Default: when this mounts.
+   */
+  now?: number;
 }
+
+/** The cards whose photos load eagerly: the grid's first row on a phone (two columns), as the home's. */
+const FIRST_ROW_ON_PHONES = 2;
 
 function matchesQuery(event: SheltuhEvent, query: string) {
   const needle = query.trim().toLowerCase();
@@ -48,12 +57,15 @@ export default function EventBrowser({
   initialCategory = "all",
   initialPricing = "all",
   onSummaryChange,
+  now,
 }: EventBrowserProps) {
   const [category, setCategory] = useState<EventCategory | "all">(initialCategory);
   const [pricing, setPricing] = useState<PricingFilter>(initialPricing);
   const [onOrAfter, setOnOrAfter] = useState("");
   // When the page opened: events that had ended by then are the feed's "recently ended" tail.
-  const [nowMs] = useState(() => Date.now());
+  const [nowMs] = useState(() => now ?? Date.now());
+  // The cards' clock only for a server-rendered feed; otherwise each card reads its own, as before.
+  const cardsNow = useMemo(() => (now === undefined ? undefined : new Date(now)), [now]);
 
   const filteredEvents = useMemo(() => {
     return events
@@ -111,7 +123,7 @@ export default function EventBrowser({
       ) : near ? (
         <NearbyResults events={filteredEvents} origin={near} />
       ) : (
-        <EventResults events={filteredEvents} heading="Events" />
+        <EventResults events={filteredEvents} heading="Events" now={cardsNow} priorityCount={FIRST_ROW_ON_PHONES} />
       )}
     </div>
   );

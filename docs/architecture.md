@@ -8277,7 +8277,7 @@ the same URL that someone ran that search moments ago.
 
 | Response | Header | Stale for at most |
 |---|---|---|
-| Feed `GET /events` (home, /events, map; not a search with `q`, which is `private, no-store`) | `public, max-age=0, s-maxage=60, stale-while-revalidate=120` | about 3 minutes (its items' `goingCount` too) |
+| Feed `GET /events` (home, /events, map; not a search with `q`, which is `private, no-store`) | `public, max-age=0, s-maxage=60, stale-while-revalidate=120` | about 3 minutes (its items' `goingCount` too). The `/events` page's own HTML holds its first page from a server-side copy kept as long (see "First load") |
 | Organiser profile `GET /organisers/{id}/profile` | the same | about 3 minutes |
 | Event `GET /events/slug/{slug}` (event and seat pages) | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (the seat page's reload after a map change adds `?seatMapVersion={v}`, a new cache key, so it never gets a copy from before the change) |
 | Event page HTML `/events/{slug}` (a page, not the API: its link-preview metadata, the published event as `GET /events/slug/{slug}` sends it, and its JSON-LD; see "Search engines") | Next's ISR, `revalidate = 60` (`app/events/[slug]/page.tsx`): served from Vercel's cache, rendered again in the background once 60 seconds old; every event page is marked stale at once (`Deps.revalidateEventPages`, `revalidatePath("/events/[slug]", "page")`) by a publish, an admin's approval, edit, photo change or unpublish, a live edit that changed something and an organiser's suspension that took events down (`tests/server/event-page-cache.test.ts`) | about 1 minute when nothing marked it stale; the next visit after a change otherwise. Nothing about the visitor is in it: the HTML holds the public event only, the browser loads the event again for current availability, and Who's Going, "I'm going" and saved state all load in the browser (`components/LiveEventDetails.tsx`; `tests/EventPageCache.test.tsx`, `tests/server/event-page-render.test.ts`). A path that can't be an event's slug (`events_slug_check`, at most 200 characters; `isEventSlug`, `lib/server/share-metadata.ts`) is a 404 straight away, never the shell |
@@ -10057,10 +10057,11 @@ node:crypto, never forge).
 - **Text buttons** until the official badges are added
   (`docs/wallet-setup.md`, "Official badges").
 
-## First load (home and event page)
+## First load (home, /events and event page)
 
 Most visitors arrive on a phone from an Instagram link, so the first HTML of
-`/` and `/events/[slug]` carries the first screen, and little competes with it.
+`/`, `/events` and `/events/[slug]` carries the first screen, and little
+competes with it.
 
 - **Home.** In live mode `app/page.tsx` reads the feed and the trending list
   on the server (`lib/server/home-page.ts`: the same public handlers the API
@@ -10073,6 +10074,25 @@ Most visitors arrive on a phone from an Instagram link, so the first HTML of
   mode is unchanged (sample data, no read). The page hydrates against the
   server's clock (`renderedAt`) so "today" matches the HTML. Tests:
   `tests/server/home-page-render.test.ts`, `tests/HomeWeekendLive.test.tsx`.
+- **`/events`.** In live mode `app/events/page.tsx` reads the feed's first
+  page for the URL's starting filters on the server (`lib/server/events-page.ts`:
+  the `GET /api/events` handler in process, with the query the browser's feed
+  sends, built by the shared `lib/event-feed.ts`) and hands it to
+  `LiveEventFeed`, which shows it with no loading state and makes no request
+  of its own until a filter changes or "Load more" is pressed (it continues
+  from the server's cursor). The page is rendered per request (its filters
+  are in the URL), so the read is cached per filter pair with
+  `unstable_cache` for 60 seconds, as the CDN shares the feed; a copy older
+  than the feed's whole CDN window (3 minutes) is never shown, and
+  `revalidateEventPages()` drops the copies at once (tag `events-feed`). The
+  cards are drawn against the read's clock (`readAt`) so hydration matches.
+  A failed read renders the loading state and the browser's fetch, as
+  before. Demo mode passes the sample feed the same way. This took the
+  list's push on "After dark" below it (CLS 0.28 on a phone, measured locally) to about 0. Tests:
+  `tests/server/events-page-render.test.ts`, `tests/LiveEventFeed.test.tsx`,
+  `tests/EventsPageParamsLive.test.tsx`.
+- **Footer links** don't prefetch (`prefetch={false}`): the footer is on
+  every page and its links are seldom followed.
 - **Event page.** There is no `app/events/[slug]/loading.tsx`: with one,
   React sent the page's content out of line and the first paint was the
   loading screen. `EventPageLoading` is still what `LiveEventDetails` shows

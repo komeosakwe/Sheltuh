@@ -289,3 +289,51 @@ describe("LiveEventFeed — one card for the dates of the same event", () => {
     await waitFor(() => expect(document.activeElement).toHaveAttribute("href", "/events/x"));
   });
 });
+
+describe("LiveEventFeed — the first page from the page's server render (/events)", () => {
+  const initialPage = (items: PublicEvent[], nextCursor?: string) =>
+    ({ mode: "live", items, nextCursor, readAt: Date.parse("2026-11-20T00:00:00.000Z") }) as const;
+
+  it("shows the server's copy at once, with no loading state and no request of its own", async () => {
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} initialPage={initialPage([makeEvent("a"), makeEvent("b")])} />);
+    // In the first render: nothing to wait for.
+    expect(screen.getByText("Event a")).toBeInTheDocument();
+    expect(screen.getByText("Event b")).toBeInTheDocument();
+    expect(screen.getByText("Showing 2 events", { selector: "p:not([role='status'])" })).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(document.querySelectorAll("[data-event-card]")).toHaveLength(2);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(listPublicEvents).not.toHaveBeenCalled();
+  });
+
+  it("draws its cards against the clock it was read with, so the browser's first render matches the HTML", () => {
+    // Ended after the read, before this render: still upcoming on the server's copy.
+    const event = makeEvent("a", { startsAt: "2026-11-19T20:00:00.000Z", endsAt: "2026-11-20T01:00:00.000Z" });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} initialPage={initialPage([event])} />);
+    expect(document.querySelector("[data-event-card]")).not.toHaveAttribute("data-card-state", "ended");
+  });
+
+  it("'Load more' continues from the server's cursor", async () => {
+    listPublicEvents.mockResolvedValueOnce({ items: [makeEvent("c")], nextCursor: undefined });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} initialPage={initialPage([makeEvent("a")], "cursor-1")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(screen.getByText("Event c")).toBeInTheDocument());
+    expect(screen.getByText("Event a")).toBeInTheDocument();
+    expect(listPublicEvents).toHaveBeenCalledTimes(1);
+    expect(listPublicEvents.mock.calls[0][0]).toMatchObject({ cursor: "cursor-1", upcoming: true, recent: true });
+  });
+
+  it("a filter change loads from the API, and so does going back to the starting filters", async () => {
+    listPublicEvents
+      .mockResolvedValueOnce({ items: [makeEvent("dated")], nextCursor: undefined })
+      .mockResolvedValueOnce({ items: [makeEvent("again")], nextCursor: undefined });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} initialPage={initialPage([makeEvent("a")])} />);
+    fireEvent.change(screen.getByLabelText("On or after"), { target: { value: "2026-01-01" } });
+    await waitFor(() => expect(screen.getByText("Event dated")).toBeInTheDocument());
+    expect(listPublicEvents.mock.calls[0][0]).toMatchObject({ onOrAfter: "2026-01-01" });
+    fireEvent.change(screen.getByLabelText("On or after"), { target: { value: "" } });
+    await waitFor(() => expect(screen.getByText("Event again")).toBeInTheDocument());
+    expect(listPublicEvents).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Event a")).not.toBeInTheDocument();
+  });
+});

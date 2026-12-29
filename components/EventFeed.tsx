@@ -7,6 +7,7 @@ import { useLoadingProgress } from "@/components/ui/ProgressLoader";
 import LiveEventFeed from "@/components/LiveEventFeed";
 import { isApiConfigured } from "@/lib/api/client";
 import { getEventCategories, getFeedEvents, getUpcomingEvents } from "@/lib/data";
+import type { DemoFeedInitial, EventFeedInitial } from "@/lib/event-feed";
 import type { CategoryFilter, PricingFilter } from "@/lib/event-filter-params";
 import type { Locality } from "@/lib/location";
 import type { SheltuhEvent } from "@/lib/types";
@@ -23,18 +24,32 @@ interface FeedProps {
   /** Starting filters (from /events?category=&pricing=). They only seed the filter state. */
   initialCategory?: CategoryFilter;
   initialPricing?: PricingFilter;
+  /**
+   * The first screen's events as the page's server render read them (/events: app/events/page.tsx), so
+   * they're in the HTML and paint without a loading state. Used only when it's for this mode.
+   */
+  initial?: EventFeedInitial;
 }
 
 /** The demo/sample-data feed — a small fixed list, so no pagination applies here. */
-function DemoEventFeed({ query, near, initialCategory, initialPricing }: FeedProps) {
+function DemoEventFeed({
+  query,
+  near,
+  initialCategory,
+  initialPricing,
+  initial,
+}: Omit<FeedProps, "initial"> & { initial?: DemoFeedInitial }) {
   const categories = getEventCategories();
-  const [events, setEvents] = useState<SheltuhEvent[] | null>(null);
+  // The server's copy is the whole sample feed already: nothing left to load.
+  const [events, setEvents] = useState<SheltuhEvent[] | null>(initial?.events ?? null);
   const [summary, setSummary] = useState("");
   const progress = useLoadingProgress(events === null);
 
   const nearMode = near !== undefined;
+  const fromServer = initial !== undefined;
 
   useEffect(() => {
+    if (fromServer) return;
     let cancelled = false;
     // Same rule as the live feed (upcoming=1&recent=1): events that haven't ended, then those that ended in the last 2 weeks.
     // Near a suburb (ordered by distance) only the upcoming ones, as live.
@@ -44,7 +59,7 @@ function DemoEventFeed({ query, near, initialCategory, initialPricing }: FeedPro
     return () => {
       cancelled = true;
     };
-  }, [nearMode]);
+  }, [nearMode, fromServer]);
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
@@ -64,17 +79,26 @@ function DemoEventFeed({ query, near, initialCategory, initialPricing }: FeedPro
           initialCategory={initialCategory}
           initialPricing={initialPricing}
           onSummaryChange={setSummary}
+          now={initial?.readAt}
         />
       )}
     </div>
   );
 }
 
-export default function EventFeed({ query, near, initialCategory, initialPricing }: FeedProps = {}) {
+export default function EventFeed({ query, near, initialCategory, initialPricing, initial }: FeedProps = {}) {
   const categories = getEventCategories();
 
   if (!isApiConfigured) {
-    return <DemoEventFeed query={query} near={near} initialCategory={initialCategory} initialPricing={initialPricing} />;
+    return (
+      <DemoEventFeed
+        query={query}
+        near={near}
+        initialCategory={initialCategory}
+        initialPricing={initialPricing}
+        initial={initial?.mode === "demo" ? initial : undefined}
+      />
+    );
   }
 
   return (
@@ -84,6 +108,7 @@ export default function EventFeed({ query, near, initialCategory, initialPricing
       near={near}
       initialCategory={initialCategory}
       initialPricing={initialPricing}
+      initialPage={initial?.mode === "live" ? initial : undefined}
     />
   );
 }
