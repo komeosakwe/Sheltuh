@@ -236,7 +236,8 @@ export interface ListPublicEventsParams {
   cursor?: string;
 }
 
-export function listPublicEvents(params: ListPublicEventsParams = {}) {
+/** The query string GET /api/events is asked with for `params`: the browser's client and the /events page's server read (lib/server/events-page.ts) build it the same way. */
+export function publicEventsQuery(params: ListPublicEventsParams = {}): URLSearchParams {
   const qs = new URLSearchParams();
   if (params.category) qs.set("category", params.category);
   if (params.onOrAfter) qs.set("onOrAfter", params.onOrAfter);
@@ -246,6 +247,11 @@ export function listPublicEvents(params: ListPublicEventsParams = {}) {
   if (params.recent) qs.set("recent", "1");
   if (params.limit !== undefined) qs.set("limit", String(params.limit));
   if (params.cursor) qs.set("cursor", params.cursor);
+  return qs;
+}
+
+export function listPublicEvents(params: ListPublicEventsParams = {}) {
+  const qs = publicEventsQuery(params);
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return apiFetch<Paginated<PublicEvent>>(`/events${suffix}`);
 }

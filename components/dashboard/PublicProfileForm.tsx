@@ -7,7 +7,11 @@ import FeaturedVideoField, {
   featuredVideoInitial,
   featuredVideoUrlError,
 } from "@/components/organisers/FeaturedVideoField";
-import FormattingToolbar, { formattingHint, useTextFormatting } from "@/components/dashboard/FormattingToolbar";
+import FormattingToolbar, {
+  FORMATTING_MARKERS_HINT,
+  formattingShortcutsHint,
+  useTextFormatting,
+} from "@/components/dashboard/FormattingToolbar";
 import SocialHandleFields from "@/components/organisers/SocialHandleFields";
 import { DashButton } from "@/components/dashboard/ui/DashButton";
 import { dashInputClass } from "@/components/dashboard/ui/DashField";
@@ -56,6 +60,8 @@ function handlesOf(record: OrganiserRecord): SocialHandleValues {
 }
 
 const countFormatter = new Intl.NumberFormat("en-AU");
+/** The bio's count shows once this share of the limit (or less) is left: 200 of 2,000. */
+const BIO_COUNT_FROM_SHARE_LEFT = 0.1;
 /** How long the status line stays empty before a repeated message, so it's announced again. */
 const REANNOUNCE_DELAY_MS = 100;
 
@@ -236,6 +242,8 @@ export default function PublicProfileForm({ organiser, onSaved, section = "all" 
   }
 
   const remaining = MAX_BIO_LENGTH - description.length;
+  // The count shows (and is read with the field) only near the limit, or over it.
+  const nearLimit = remaining <= MAX_BIO_LENGTH * BIO_COUNT_FROM_SHARE_LEFT;
   const descriptionError = errors.description;
   const websiteError = errors.websiteUrl;
 
@@ -267,7 +275,7 @@ export default function PublicProfileForm({ organiser, onSaved, section = "all" 
             aria-invalid={descriptionError ? true : undefined}
             aria-describedby={[
               `${fieldId("description")}-hint`,
-              `${fieldId("description")}-count`,
+              nearLimit && `${fieldId("description")}-count`,
               descriptionError && `${fieldId("description")}-error`,
             ]
               .filter(Boolean)
@@ -282,16 +290,19 @@ export default function PublicProfileForm({ organiser, onSaved, section = "all" 
           )}
           {dash && <FormattingToolbar controls={fieldId("description")} formatting={descriptionFormatting} />}
           <p id={`${fieldId("description")}-hint`} className="text-xs text-muted">
-            {formattingHint(descriptionFormatting.apple)}
+            <span className="sr-only">{formattingShortcutsHint(descriptionFormatting.apple)} </span>
+            {FORMATTING_MARKERS_HINT}
           </p>
-          <p
-            id={`${fieldId("description")}-count`}
-            className={`text-xs tabular-nums ${remaining < 0 ? "text-danger" : "text-muted"}`}
-          >
-            {remaining >= 0
-              ? `${characters(remaining)} left`
-              : `${characters(-remaining)} too many`}
-          </p>
+          {nearLimit && (
+            <p
+              id={`${fieldId("description")}-count`}
+              className={`text-xs tabular-nums ${remaining < 0 ? "text-danger" : "text-muted"}`}
+            >
+              {remaining >= 0
+                ? `${characters(remaining)} left`
+                : `${characters(-remaining)} too many`}
+            </p>
+          )}
           {/* What the formatting looks like, once there is some: closed until asked for, so it never pushes the form down. */}
           {hasFormatting(description) && (
             <>

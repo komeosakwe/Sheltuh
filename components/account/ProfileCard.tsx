@@ -174,9 +174,13 @@ function ProfileSection({
         </>
       ) : (
         <>
-          <div ref={notice?.kind === "missing" ? noticeRef : undefined} tabIndex={-1} className="outline-offset-2">
-            <p className="text-sm">No profile yet.</p>
-          </div>
+          {/* Only for a profile that has just gone (focus lands here): otherwise the form says it (minimalism audit,
+              account #7). */}
+          {notice?.kind === "missing" && (
+            <div ref={noticeRef} tabIndex={-1} className="outline-offset-2">
+              <p className="text-sm">No profile yet.</p>
+            </div>
+          )}
           <CreateProfileForm
             getToken={getToken}
             returnTo={returnTo}

@@ -55,7 +55,7 @@ describe("OrganiserTagsField", () => {
     expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(ORGANISER_TAGS.map((t) => t.label));
     for (const button of within(group).getAllByRole("button")) expect(button).toHaveAttribute("aria-pressed", "false");
     const fieldset = screen.getByRole("group", { name: "Categories" });
-    expect(fieldset).toHaveAccessibleDescription(/Up to 5, shown on your profile under your name\..*0 of 5 chosen/);
+    expect(fieldset).toHaveAccessibleDescription("Choose up to 5. 0 of 5 chosen");
     expect(screen.queryByText(/We’ve started you with your event categories/)).toBeNull();
   });
 
@@ -224,12 +224,13 @@ describe("OrganiserTagsField", () => {
     const list = screen.getByRole("group", { name: "From the list" });
     const own = screen.getByRole("group", { name: "In your own words (optional)" });
     expect(list).not.toHaveAttribute("aria-describedby");
-    expect(own).toHaveAttribute("aria-describedby", "tags-own-hint");
+    // The character rules aren't a standing hint: each word's error states the one it breaks.
+    expect(own).not.toHaveAttribute("aria-describedby");
     save();
     await waitFor(() => expect(list).toHaveAttribute("aria-describedby", "tags-list-error"));
     expect(list).toHaveAccessibleDescription("Choose from the list.");
-    expect(own).toHaveAttribute("aria-describedby", "tags-own-hint tags-own-error");
-    expect(own).toHaveAccessibleDescription(/Check your own words\.$/);
+    expect(own).toHaveAttribute("aria-describedby", "tags-own-error");
+    expect(own).toHaveAccessibleDescription("Check your own words.");
   });
 
   it("over 5 (typing into a row added earlier): says so as it happens, under the own words, and again on Save", async () => {
@@ -241,13 +242,13 @@ describe("OrganiserTagsField", () => {
     const tooMany = document.getElementById("tags-too-many");
     expect(tooMany).toHaveAttribute("aria-live", "polite");
     expect(tooMany).toBeEmptyDOMElement();
-    expect(own).toHaveAttribute("aria-describedby", "tags-own-hint");
+    expect(own).not.toHaveAttribute("aria-describedby");
 
     fireEvent.change(screen.getByLabelText("Own word 2"), { target: { value: "Queer joy" } });
     expect(screen.getByText("6 of 5 chosen")).toBeInTheDocument();
     expect(tooMany).toHaveTextContent(TAG_SET_ERRORS.tooMany);
-    expect(own).toHaveAttribute("aria-describedby", "tags-own-hint tags-too-many");
-    expect(own).toHaveAccessibleDescription(new RegExp(`${TAG_SET_ERRORS.tooMany}$`));
+    expect(own).toHaveAttribute("aria-describedby", "tags-too-many");
+    expect(own).toHaveAccessibleDescription(TAG_SET_ERRORS.tooMany);
 
     save();
     expect(await screen.findByRole("alert")).toHaveTextContent(TAG_SET_ERRORS.tooMany);
@@ -258,7 +259,7 @@ describe("OrganiserTagsField", () => {
     fireEvent.click(chip("Dance"));
     expect(tooMany).toBeEmptyDOMElement();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(own).toHaveAttribute("aria-describedby", "tags-own-hint");
+    expect(own).not.toHaveAttribute("aria-describedby");
   });
 
   it("lets everything wrap at large text: chips grow taller, Remove goes under its input, and nothing is wider than the fieldset", () => {

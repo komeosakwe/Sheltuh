@@ -5,11 +5,8 @@ export const metadata: Metadata = { title: "Request a refund — Sheltüh" };
 
 export default function RefundsPage() {
   return (
-    <ContentPage
-      eyebrow="Fan support"
-      title="Request a refund"
-      intro="How refunds work, and how to ask for one."
-    >
+    // No intro: it only said what the title and "How to ask" say (minimalism audit, refunds #1).
+    <ContentPage eyebrow="Fan support" title="Request a refund">
       <ContentSection title="How to ask">
         <p>
           Email <a href="mailto:support@sheltuh.com.au">support@sheltuh.com.au</a> with the event

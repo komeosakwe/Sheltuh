@@ -140,7 +140,7 @@ function ProfileEditor({ organiser }: { organiser: OrganiserRecord }) {
             readOnly
             hint={
               <>
-                To change your name, contact{" "}
+                To change your name, contact email or event categories, email{" "}
                 <a href={`mailto:${SUPPORT_EMAIL}`} className={LINK_CLASS}>
                   {SUPPORT_EMAIL}
                 </a>
@@ -186,7 +186,7 @@ function ProfileEditor({ organiser }: { organiser: OrganiserRecord }) {
         </h2>
         <div className="flex flex-col items-start gap-4">
           <p className="dash-body-s text-muted">
-            Changes go live straight away. To change your name, contact email or event categories, contact us.
+            Changes go live straight away.
           </p>
           <DashButtonLink href={profileHref} variant="outline" className="pointer-coarse:min-h-11">
             View public profile

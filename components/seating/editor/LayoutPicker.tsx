@@ -116,16 +116,12 @@ export default function LayoutPicker({
   }
 
   const errorId = `${uid}-error`;
-  const hintId = `${uid}-hint`;
   return (
     <section id={id} aria-labelledby={`${uid}-title`} className="border-b border-foreground px-4 py-4">
       <h2 id={`${uid}-title`} className="font-heading text-lg">
         Start from a layout
       </h2>
-      <p className="mt-1 text-sm text-muted">
-        Pick one to fill the map in one go, then change anything with the tools.
-        {replacing ? " It replaces the seats on the map now (you can undo)." : ""}
-      </p>
+      {replacing && <p className="mt-1 text-sm text-muted">It replaces the seats on the map now (you can undo).</p>}
       {tiers.length === 0 ? (
         <div className="mt-3">
           <Notice>Add a ticket type to the event first: seats are sold as its tickets.</Notice>
@@ -148,12 +144,9 @@ export default function LayoutPicker({
                   if (n !== null) setLastValid(n);
                 }}
                 aria-invalid={error && parse(seatsText) === null ? true : undefined}
-                aria-describedby={error ? `${hintId} ${errorId}` : hintId}
+                aria-describedby={error ? errorId : undefined}
                 className={fieldClass}
               />
-              <p id={hintId} className="text-xs text-muted">
-                Each layout keeps to its own size: the cards show the seats you&rsquo;ll get.
-              </p>
             </Field>
             <Field label="Price tier for these seats" htmlFor={`${uid}-tier`}>
               <select
@@ -197,8 +190,8 @@ export default function LayoutPicker({
                       <span id={nameId} className="text-sm font-semibold break-words">
                         {layout.name}
                       </span>
+                      {/* The seats this layout makes (each keeps to its own size), whatever was asked for. */}
                       <span id={detailId} className="flex flex-col gap-1">
-                        <span className="text-sm text-muted">{layout.description}</span>
                         {count && (
                           <span className="meta text-foreground">
                             {plural(count.seats, "seat", "seats")}

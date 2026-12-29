@@ -126,7 +126,9 @@ describe("/invite: before anything is pressed", () => {
     viewInvite.mockResolvedValue(ORGANISER_VIEW);
     renderFlow();
     const heading = await screen.findByRole("heading", { level: 1, name: "Set up Neon Collective on Sheltüh" });
-    expect(heading).toHaveAccessibleDescription(/as Neon Collective\. For m\*\*\*@example\.com, valid until/);
+    // Only what the title and the Email row don't say (minimalism audit, fan #45).
+    expect(heading).toHaveAccessibleDescription(/^Valid until \w{3} \d{1,2} \w{3}(?: \d{4})?\.$/);
+    expect(screen.getByText("m***@example.com")).toBeInTheDocument();
     expect(viewInvite).toHaveBeenCalledWith(TOKEN);
     expect(window.location.hash).toBe("");
     expect(window.location.pathname).toBe("/invite");

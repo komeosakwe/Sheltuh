@@ -52,16 +52,14 @@ export default async function SearchPage({
       : `Events near ${place.name}`
     : query
       ? `“${query}”`
-      : "Find an event";
+      : "Search";
 
   return (
     <Page>
       {/* Usage analytics: whether there were words and a place, never which (nothing unless analytics is on). */}
       {(query || near) && <SearchPerformedTracker key={`${query}\n${near}`} hasQuery={Boolean(query)} hasLocation={Boolean(near)} />}
-      <PageHeader
-        eyebrow="Search"
-        title={title}
-      />
+      {/* No "Search" eyebrow over the title and the box (minimalism audit, fan #39). */}
+      <PageHeader title={title} />
       <div className="rise mb-12 max-w-2xl [--d:120ms]">
         <SearchBar
           defaultValue={query}

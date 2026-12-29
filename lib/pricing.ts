@@ -16,6 +16,15 @@ export function getTicketBuyerTotalCents(ticket: TicketType): number {
  * out, all of them (their prices are still advertised, in muted, on the event
  * page: docs/design/brand-direction-one.md §6.8).
  */
+/**
+ * Whether any of the event's tiers is paid, on sale or not (sold out, not open yet, seated): the one test for
+ * "free-only", shared by the price note and the ticket selector's Order summary, so neither drops the booking fee's
+ * mention while a paid tier exists at all (ACL: all-inclusive prices).
+ */
+export function hasPaidTicketType(event: Pick<SheltuhEvent, "ticketTypes">): boolean {
+  return event.ticketTypes.some((ticket) => ticket.priceCents > 0);
+}
+
 export function pricedTicketTypes(event: SheltuhEvent): TicketType[] {
   const onSale = event.ticketTypes.filter((ticket) => !ticket.soldOut && !ticket.opensAfter);
   return onSale.length > 0 ? onSale : event.ticketTypes;
@@ -134,7 +143,7 @@ export function formatFeedPrice(event: SheltuhEvent): string {
 export interface FeedPriceParts {
   /** The all-inclusive headline, e.g. "Free", "A$55" or "From A$32.30"; or, for an external event, "Tickets on {provider}" when it isn't free, or "From A$89" when the organiser gave a price. */
   amount: string;
-  /** What the amount includes, e.g. "incl. booking fee" or "No booking fee"; where a free external event's tickets are; empty for a paid external event without a price (nothing to qualify). A priced external event's note is where its tickets are. */
+  /** What the amount includes, e.g. "incl. booking fee" (empty for a free-only event: nothing to qualify); where a free external event's tickets are; empty for a paid external event without a price (nothing to qualify). A priced external event's note is where its tickets are. */
   note: string;
 }
 
@@ -158,9 +167,9 @@ export function formatFeedPriceParts(event: SheltuhEvent): FeedPriceParts | null
   if (minTotalCents === null) return null;
   const tiers = fromPriceTicketTypes(event);
   if (minTotalCents === 0) {
-    // Every tier on sale, group tickets included: "Free" never hides a paid one.
-    const hasPaid = pricedTicketTypes(event).some((ticket) => ticket.priceCents > 0);
-    return { amount: "Free", note: hasPaid ? "Paid tickets incl. booking fee" : "No booking fee" };
+    // Free-only (no paid tier at all, on sale or not): just "Free" (minimalism audit, fan #9), as there's no fee to
+    // mention. Any paid tier keeps the fee's mention, as TicketSelector keeps its Order summary.
+    return { amount: "Free", note: hasPaidTicketType(event) ? "Paid tickets incl. booking fee" : "" };
   }
   const prefix = tiers.length > 1 ? "From " : "";
   return { amount: `${prefix}${formatAud(minTotalCents)}${groupSuffix(event)}`, note: "incl. booking fee" };

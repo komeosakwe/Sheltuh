@@ -230,7 +230,7 @@ test.describe("on a 390 phone", () => {
     await expect(dialog).toHaveAccessibleDescription("Ticket sent to a***@example.com.");
     await expect(dialog.getByRole("heading", { name: "Share that you’re going." })).toBeFocused();
     // Everything's on the screen without scrolling, at touch size.
-    for (const name of ["Share to story", "Save image", "Copy event link", "View your ticket", "Close"]) {
+    for (const name of ["Share to story", "Save image", "Copy event link", "Close"]) {
       const button = dialog.getByRole("button", { name });
       await expect(button).toBeInViewport({ ratio: 1 });
       expect((await button.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -250,7 +250,7 @@ test.describe("on a 390 phone", () => {
     await expect(dialog).not.toContainText("7C1F2E0A");
     expect(await dialog.innerHTML()).not.toContain(ORDER_ID);
 
-    await dialog.getByRole("button", { name: "View your ticket" }).tap();
+    await dialog.getByRole("button", { name: "Close" }).tap();
     await expect(dialog).toHaveCount(0);
     await expect(tickets(page)).toBeFocused();
     await expect(page.getByRole("img", { name: `QR code for ticket ${CODE}` })).toBeInViewport();
@@ -310,7 +310,7 @@ test.describe("on a 390 phone", () => {
     await stripeReturns(page);
     await expect(prompt(page)).toBeVisible({ timeout: 30_000 });
     await expect(prompt(page)).toHaveAccessibleDescription("Tickets sent to a***@example.com.");
-    await expect(prompt(page).getByRole("button", { name: "View your tickets" })).toBeVisible();
+    await expect(prompt(page).getByRole("button", { name: "Close" })).toBeVisible();
   });
 
   test("no prompt for a ticket opened from its email, a refunded order, or an event no longer listed", async ({ page }) => {
@@ -387,7 +387,7 @@ test.describe("small and enlarged", () => {
       await expect(prompt(page)).toBeVisible({ timeout: 30_000 });
       await page.evaluate((size) => (document.documentElement.style.fontSize = size), scale);
       expect(await prompt(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-      for (const name of ["Share to story", "Save image", "Copy event link", "View your ticket"]) {
+      for (const name of ["Share to story", "Save image", "Copy event link", "Close"]) {
         const button = prompt(page).getByRole("button", { name });
         await button.scrollIntoViewIfNeeded();
         // All of it, but for the fraction of a pixel a scroll position is rounded by.
@@ -416,12 +416,12 @@ test("1280 desktop, by keyboard: Download image, Copy event link, the phone's QR
   // Nothing to share from here, so no card is drawn ahead of being asked for.
   expect(seen.cards).toEqual([]);
   const stops: string[] = [];
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < 3; i += 1) {
     await page.keyboard.press("Tab");
     stops.push(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? ""));
   }
   // From the heading: on through the controls, and round to the ✕ above it.
-  expect(stops).toEqual(["Download image", "Copy event link", "View your ticket", "Close"]);
+  expect(stops).toEqual(["Download image", "Copy event link", "Close"]);
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
   await expect(tickets(page)).toBeFocused();

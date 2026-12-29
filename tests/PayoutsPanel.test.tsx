@@ -72,6 +72,14 @@ const DELAY_COPY =
   "We send your share about 2 days after your event ends. Stripe then pays your bank, usually in 1–3 business days.";
 
 describe("PayoutsPanel earnings", () => {
+  it("links down to the statements once History is long", async () => {
+    getMyPayouts.mockResolvedValue(
+      payouts({ statementYears: [2026], items: [1, 2, 3, 4].map((n) => item({ eventId: `evt-${n}`, title: `Night ${n}` })) }),
+    );
+    renderPanel();
+    expect(await screen.findByRole("link", { name: "Statements" })).toHaveAttribute("href", "#payout-statements");
+  });
+
   it("names the bank Stripe pays (FINAL 807:11867's \"CommBank •••• 2210\"), this year's three rows, each event's gross and refunds", async () => {
     getPayoutAccount.mockResolvedValue({ account: { bankName: "CommBank", last4: "2210" } });
     getMyPayouts.mockResolvedValue(
@@ -113,7 +121,9 @@ describe("PayoutsPanel earnings", () => {
     downloadPayoutStatement.mockResolvedValue(csv);
     getMyPayouts.mockResolvedValue(payouts({ statementYears: [2026, 2025] }));
     renderPanel();
-    expect(await screen.findByRole("link", { name: "Statements" })).toHaveAttribute("href", "#payout-statements");
+    // A short History: the statements are right under it, so there's no jump link to them.
+    await screen.findByRole("button", { name: "Download statements for 2026 (CSV)" });
+    expect(screen.queryByRole("link", { name: "Statements" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Download statements for 2026 (CSV)" }));
     await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(csv, "sheltuh-payouts-2026.csv"));
     expect(downloadPayoutStatement).toHaveBeenCalledWith(2026, expect.any(Function));

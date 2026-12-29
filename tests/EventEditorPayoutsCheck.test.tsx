@@ -148,11 +148,13 @@ describe("Payouts set up elsewhere while the editor is open", () => {
       showTab();
       expect(getMyOrganiser).toHaveBeenCalledTimes(3);
     });
-    const done = panel.getByRole("button", { name: "Done" });
-    done.focus();
+    // The panel's own buttons act, so it has no Back to event (or Done): the ✕ closes it.
+    expect(panel.queryByRole("button", { name: /^(Back to event|Done)$/ })).toBeNull();
+    const close = panel.getByRole("button", { name: "Close" });
+    close.focus();
     answer(organiser(true));
     await panel.findByRole("button", { name: "Publish…" });
-    expect(done).toHaveFocus();
+    expect(close).toHaveFocus();
   });
 
   it("opening the Publish panel checks too, and shows what it knows meanwhile", async () => {

@@ -34,8 +34,7 @@ export default function PromoLimitFields({
         <PromoField
           ref={limitRef}
           id={`${id}-limit`}
-          label="Limit (optional)"
-          hint="How many orders can use it."
+          label="Order limit (optional)"
           error={errors.maxUses}
           type="text"
           inputMode="numeric"
@@ -50,7 +49,6 @@ export default function PromoLimitFields({
           ref={lastDayRef}
           id={`${id}-last-day`}
           label="Last day (optional)"
-          hint="Works until the end of this day, in the event’s time zone."
           error={errors.endsOn}
           type="date"
           min={todayIn(timeZone)}

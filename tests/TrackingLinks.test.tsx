@@ -6,7 +6,9 @@ import { ApiError } from "@/lib/api/client";
 import { link } from "./test-utils/analyticsFixtures";
 
 const api = { listTrackingLinks: vi.fn(), createTrackingLink: vi.fn(), deleteTrackingLink: vi.fn() };
-vi.mock("@/lib/api/analytics", () => ({
+vi.mock("@/lib/api/analytics", async (importOriginal) => ({
+  // The real isQrLink (which link the QR code counts under); the requests are mocked.
+  ...(await importOriginal<typeof import("@/lib/api/analytics")>()),
   listTrackingLinks: (...a: unknown[]) => api.listTrackingLinks(...a),
   createTrackingLink: (...a: unknown[]) => api.createTrackingLink(...a),
   deleteTrackingLink: (...a: unknown[]) => api.deleteTrackingLink(...a),
@@ -183,10 +185,47 @@ describe("TrackingLinks", () => {
     const group = screen.getByRole("group", { name: "Delete “Bio”?" });
     expect(within(group).getByRole("button", { name: "Cancel" })).toHaveFocus();
     expect(group).toHaveTextContent("The link will still open your event");
+    expect(group).not.toHaveTextContent("QR code");
     fireEvent.click(within(group).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("group")).toBeNull();
     expect(screen.getAllByRole("button", { name: "Delete Bio" })).toContain(document.activeElement);
     expect(api.deleteTrackingLink).not.toHaveBeenCalled();
+  });
+
+  it("deleting the QR code's link says the code stops counting (the QR page no longer does)", async () => {
+    api.listTrackingLinks.mockResolvedValue({ items: [link("l1", "QR code")] });
+    renderLinks();
+    fireEvent.click(await within(await screen.findByRole("table")).findByRole("button", { name: "Delete QR code" }));
+    const group = screen.getByRole("group", { name: "Delete “QR code”?" });
+    expect(group).toHaveTextContent("Your event’s QR code counts its visits under this link: it stops counting");
+  });
+
+  it("still focuses Cancel when Delete is pressed before the list's effects have run", async () => {
+    let answer: (list: { items: ReturnType<typeof link>[] }) => void = () => {};
+    api.listTrackingLinks.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { container } = renderLinks();
+    // Resume as soon as Delete is in the DOM: a microtask after React's commit,
+    // before its passive effects (a later scheduler task) have run. Busy machines
+    // (CI) hit this between the list showing and the click.
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const shown = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (screen.queryAllByRole("button", { name: "Delete Bio" }).length === 0) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(container, { childList: true, subtree: true });
+      });
+      answer({ items: [link("l1", "Bio")] });
+      await shown;
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    fireEvent.click(within(table()).getByRole("button", { name: "Delete Bio" }));
+    const group = screen.getByRole("group", { name: "Delete “Bio”?" });
+    await waitFor(() => expect(within(group).getByRole("button", { name: "Cancel" })).toHaveFocus());
   });
 
   it("deleting moves focus to the next row's Copy (else the Label field) and announces it", async () => {

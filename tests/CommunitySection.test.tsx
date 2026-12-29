@@ -9,7 +9,7 @@ import { sampleEvents } from "@/lib/sample-events";
 import { FakeAuthProvider, fakeAuthValue } from "./test-utils/fakeAuth";
 
 /**
- * Find your people (the proposal, redesign PR 3): the head (eyebrow, h2, lede, Explore
+ * Find your people (the proposal, redesign PR 3): the head (h2, Explore
  * communities → /community), then the compact orange "See who's going." band with the owner's
  * illustrative portraits and, when the page has one, a real example. No category cards: the
  * chips above pick a category. Demo mode here (no API configured); live mode is
@@ -51,7 +51,7 @@ const settle = () => act(() => new Promise((r) => setTimeout(r, 0)));
 const band = (container: HTMLElement) => container.querySelector<HTMLElement>("[data-community-band]") as HTMLElement;
 
 describe("CommunitySection: the head and the band", () => {
-  it("is a jump target named 'Find your people.', with the proposal's eyebrow, lede and Explore communities to /community", () => {
+  it("is a jump target named 'Find your people.', the title alone (no eyebrow or lede) and Explore communities to /community", () => {
     const { container } = render(
       <FakeAuthProvider value={fakeAuthValue({ status: "signed-out" })}>
         <CommunitySection />
@@ -60,11 +60,12 @@ describe("CommunitySection: the head and the band", () => {
     const section = container.querySelector("#find-your-people");
     expect(section).toHaveAttribute("tabindex", "-1");
     expect(screen.getByRole("region", { name: "Find your people." })).toBe(section);
-    expect(screen.getByText("Community")).toHaveClass("eyebrow", "text-muted");
+    // Minimalism audit, fan #35: no second introduction above the band's own.
+    expect(section?.querySelector(".eyebrow")).toBeNull();
+    expect(screen.queryByText("The people and creative scenes behind the events.")).toBeNull();
     const h2 = screen.getByRole("heading", { level: 2 });
     expect(h2.textContent).toBe("Find your people.");
     expect(h2.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-    expect(screen.getByText("The people and creative scenes behind the events.")).toHaveClass("text-muted");
     const explore = screen.getByRole("link", { name: "Explore communities" });
     expect(explore).toHaveAttribute("href", "/community");
     expect(explore).toHaveClass("btn-solid");

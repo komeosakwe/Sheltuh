@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { AuthApiError, type AuthChangeEvent, type Session } from "@supabase/supabase-js";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider, OtherSessionsSignOutError, useAuth, type AuthContextValue } from "@/lib/auth/AuthContext";
@@ -29,7 +29,7 @@ const client = {
     admin: { signOut: adminSignOut },
   },
 };
-vi.mock("@/lib/supabase/config", () => ({ isSupabaseConfigured: true }));
+vi.mock("@/lib/supabase/config", () => ({ isSupabaseConfigured: true, SUPABASE_URL: "https://test.supabase.co" }));
 vi.mock("@/lib/supabase/browser", () => ({ getSupabaseBrowserClient: () => client }));
 
 // The latest context value, recorded after each render.
@@ -46,7 +46,7 @@ function current(): AuthContextValue {
   return captured.value;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   signInWithOAuth.mockReset().mockResolvedValue({ data: { provider: "google", url: "https://x", flowId: null }, error: null });
   exchangeCodeForSession.mockReset();
   verifyOtp.mockReset();
@@ -54,11 +54,15 @@ beforeEach(() => {
   signOut.mockReset().mockResolvedValue({ error: null });
   adminSignOut.mockReset().mockResolvedValue({ data: null, error: null });
   stored = null;
+  // A session may be stored (supabase-js's key for that URL), so the provider loads the client and subscribes.
+  localStorage.clear();
+  localStorage.setItem("sb-test-auth-token", "{}");
   render(
     <AuthProvider>
       <Probe />
     </AuthProvider>,
   );
+  await waitFor(() => expect(listener).toBeDefined());
 });
 afterEach(() => {
   cleanup();

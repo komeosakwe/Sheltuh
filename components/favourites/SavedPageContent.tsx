@@ -238,11 +238,15 @@ function SavedList({
   const pendingFocus = useRef<string | null>(null);
   const gridRef = useRef<HTMLUListElement>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
+  const upcomingTitleRef = useRef<HTMLHeadingElement>(null);
   const upcoming = events.filter((event) => !hasEnded(event, now));
   const past = events.filter((event) => hasEnded(event, now) && !removed.has(event.id));
   // Stays once shown, so removing the last row leaves focus somewhere (its heading).
   const [hadPast, setHadPast] = useState(false);
   if (!hadPast && past.length > 0) setHadPast(true);
+  // Which filters there are: decided once, when the whole list is in, and kept (the walk starts again after an
+  // unsave), so a filter never appears and then goes from under the person using it.
+  const [filterKeys, setFilterKeys] = useState<SavedFilter[] | null>(null);
 
   // After "Show more", focus goes to the first card that appeared, once it's rendered.
   useEffect(() => {
@@ -265,8 +269,16 @@ function SavedList({
     { key: "week", label: "This week", count: whole ? upcoming.filter((event) => isThisWeek(event, now)).length : null },
     { key: "free", label: "Free", count: whole ? upcoming.filter(isFree).length : null },
   ];
+  // Filters only where there's a list to narrow: more than a page coming up, counted once the whole list is in. And no
+  // filter with nothing in it (minimalism audit, /saved #1).
+  if (filterKeys === null && whole && upcoming.length > SAVED_STEP) {
+    setFilterKeys(filters.filter((option) => option.key === "all" || option.count !== 0).map((option) => option.key));
+  }
+  const showFilters = filterKeys !== null;
+  const shownFilters = filters.filter((option) => filterKeys?.includes(option.key));
+  const active: SavedFilter = showFilters ? filter : "all";
   const filtered =
-    filter === "week" ? upcoming.filter((event) => isThisWeek(event, now)) : filter === "free" ? upcoming.filter(isFree) : upcoming;
+    active === "week" ? upcoming.filter((event) => isThisWeek(event, now)) : active === "free" ? upcoming.filter(isFree) : upcoming;
   const visible = filtered.slice(0, shown);
   const hidden = filtered.length - visible.length;
   const nowDate = new Date(now);
@@ -282,37 +294,39 @@ function SavedList({
 
   return (
     <>
-      <div ref={filtersRef} role="group" aria-label="Filter saved events" className="flex flex-wrap gap-2">
-        {filters.map((option) => (
-          <button
-            key={option.key}
-            type="button"
-            aria-pressed={filter === option.key}
-            onClick={() => {
-              setFilter(option.key);
-              setShown(SAVED_STEP);
-            }}
-            className={`label-tag relative inline-flex h-9 items-center rounded-control border-control border-foreground px-4 after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out ${
-              filter === option.key ? "bg-foreground text-background" : "bg-background text-foreground hover:bg-hover"
-            }`}
-          >
-            {option.label}
-            {option.count !== null && (
-              <>
-                <span aria-hidden="true">&nbsp;·</span>
-                <span className="sr-only">,</span> {option.count}
-              </>
-            )}
-          </button>
-        ))}
-      </div>
+      {showFilters && (
+        <div ref={filtersRef} role="group" aria-label="Filter saved events" className="flex flex-wrap gap-2">
+          {shownFilters.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              aria-pressed={filter === option.key}
+              onClick={() => {
+                setFilter(option.key);
+                setShown(SAVED_STEP);
+              }}
+              className={`label-tag relative inline-flex h-9 items-center rounded-control border-control border-foreground px-4 after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out ${
+                filter === option.key ? "bg-foreground text-background" : "bg-background text-foreground hover:bg-hover"
+              }`}
+            >
+              {option.label}
+              {option.count !== null && (
+                <>
+                  <span aria-hidden="true">&nbsp;·</span>
+                  <span className="sr-only">,</span> {option.count}
+                </>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
       {count >= NEAR_CAP && (
         <p className="body-s text-muted">
           {count} of {MAX_FAVOURITES} saved
         </p>
       )}
       <section aria-labelledby="saved-upcoming" className="flex flex-col gap-6">
-        <h2 id="saved-upcoming" className="sr-only">
+        <h2 ref={upcomingTitleRef} id="saved-upcoming" tabIndex={-1} className="sr-only">
           Coming up
         </h2>
         {visible.length > 0 ? (
@@ -325,7 +339,7 @@ function SavedList({
           </ul>
         ) : !whole ? null : (
           <p className="body-s text-muted">
-            {filter === "all" ? "Nothing coming up." : filter === "week" ? "Nothing on this week." : "No free events saved."}
+            {active === "all" ? "Nothing coming up." : active === "week" ? "Nothing on this week." : "No free events saved."}
           </p>
         )}
         {hidden > 0 && (
@@ -345,8 +359,9 @@ function SavedList({
               type="button"
               onClick={() => {
                 // The button goes as the loading starts: focus moves to the filter in use (a
-                // control that stays), and the status line says what's happening and when it's done.
-                filtersRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+                // control that stays), or with no filters, to the list's heading; the status line says
+                // what's happening and when it's done.
+                (filtersRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? upcomingTitleRef.current)?.focus();
                 setRetried(true);
                 rest.retry();
               }}

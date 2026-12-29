@@ -65,10 +65,13 @@ const client = {
 // The demo (no Supabase env) when false: no client at all.
 let configured = true;
 vi.mock("@/lib/supabase/config", () => ({
+  SUPABASE_URL: "https://test.supabase.co",
   get isSupabaseConfigured() {
     return configured;
   },
 }));
+/** Where supabase-js stores the session for that URL: something stored there loads the client at once. */
+const STORAGE_KEY = "sb-test-auth-token";
 vi.mock("@/lib/supabase/browser", () => ({ getSupabaseBrowserClient: () => (configured ? client : undefined) }));
 
 function session(userId: string, lastSignInAt = "2026-10-25T09:00:00Z"): Session {
@@ -111,8 +114,10 @@ function supabaseSays(next: Session | null) {
   act(() => listener?.(next ? "SIGNED_IN" : "SIGNED_OUT", next));
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
+  // A session may be stored, so the provider loads the client (lib/supabase/lazy-browser.ts) and subscribes.
+  localStorage.setItem(STORAGE_KEY, "{}");
   stored = null;
   configured = true;
   signOut.mockClear();
@@ -126,6 +131,7 @@ beforeEach(() => {
       <Probe />
     </AuthProvider>,
   );
+  await waitFor(() => expect(listener).toBeDefined());
 });
 afterEach(() => {
   cleanup();

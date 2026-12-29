@@ -76,24 +76,31 @@ export function organiserPageTitle(displayName: string): string {
   return `${displayName} — Sheltüh`;
 }
 
+/** One social-handle field as the forms show it. `hint` only where the prefix doesn't already say what to type. */
+export interface SocialHandleFieldSpec {
+  field: string;
+  label: string;
+  prefix: string;
+  hint?: string;
+}
+
 /**
  * The social-handle fields an organiser types into, in display order. The
  * server validates them (lib/server/organiser-input.ts) and strips a leading
- * '@'; the client only shapes the request. The hints spell out the server's
- * limits so they're known before a save is refused.
+ * '@'; the client only shapes the request. Instagram, TikTok and X have no
+ * hint: their "@" prefix shows a username goes there, and the server's error
+ * states the limits if one is refused. The others' hints say what to paste.
  */
 export const SOCIAL_HANDLE_FIELDS = [
   {
     field: "instagramHandle",
     label: "Instagram username",
     prefix: "@",
-    hint: "Without the @. Letters, numbers, . and _, up to 30.",
   },
   {
     field: "tiktokHandle",
     label: "TikTok username",
     prefix: "@",
-    hint: "Without the @. Letters, numbers, . and _, up to 30.",
   },
   {
     field: "spotifyPath",
@@ -123,7 +130,6 @@ export const SOCIAL_HANDLE_FIELDS = [
     field: "xHandle",
     label: "X username",
     prefix: "@",
-    hint: "Without the @. Letters, numbers and _, up to 15.",
   },
   {
     field: "linkedinPath",
@@ -131,7 +137,7 @@ export const SOCIAL_HANDLE_FIELDS = [
     prefix: "linkedin.com/",
     hint: "Paste your LinkedIn profile or company page link.",
   },
-] as const;
+] as const satisfies readonly SocialHandleFieldSpec[];
 
 export type SocialHandleField = (typeof SOCIAL_HANDLE_FIELDS)[number]["field"];
 export type SocialHandleValues = Record<SocialHandleField, string>;

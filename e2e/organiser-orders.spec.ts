@@ -176,7 +176,7 @@ test.describe("Orders at 1280×900", () => {
     await noSidewaysScroll(page);
 
     // Search: one request, 300 ms after the last keystroke.
-    const search = page.getByLabel("Search orders");
+    const search = page.getByLabel("Search by name, email or reference");
     const count = page.getByRole("main").getByRole("status");
     await search.pressSequentially("buyer", { delay: 30 });
     await expect(count).toHaveText("1 order matches “buyer”.");
@@ -220,6 +220,6 @@ test.describe("Orders on a 375px phone", () => {
     );
     await noSidewaysScroll(page);
     expect((await page.getByRole("button", { name: "Export CSV" }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
-    expect((await page.getByLabel("Search orders").boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect((await page.getByLabel("Search by name, email or reference").boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
 });

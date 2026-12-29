@@ -118,7 +118,8 @@ export function PreviewButton({ event, missing, label = "Preview", className }: 
 export function PreviewSheet({ event, missing, open, onClose }: PreviewProps & { open: boolean; onClose: () => void }) {
   return (
     <SeatDialog open={open} title="Preview" onClose={onClose}>
-      <p className="meta text-muted">Not clickable. Closing this brings you back to your form.</p>
+      {/* The picture is hidden from screen readers: this says what it is. */}
+      <p className="sr-only">A picture of your event page, not clickable. Closing this brings you back to your form.</p>
       <div aria-hidden="true" className="overflow-hidden rounded-card border border-foreground bg-surface">
         <PreviewFrame
           event={event}

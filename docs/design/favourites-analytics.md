@@ -260,7 +260,7 @@ Layout `flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-6`.
   - Error: "Choose an end date on or after the start date." in `text-sm text-danger` under To, with `aria-invalid`,
     and focus moves to To.
 - **Compare:** `label.flex.min-h-11.items-center.gap-3.text-sm` wrapping a checkbox and "Compare with the previous
-  period". Disabled for All time, with `text-xs text-muted` "There's no earlier period to compare with All time."
+  period". Not shown for All time (there's no earlier period to compare with).
 - **URL:** state is mirrored to `?range=7d|30d|90d|12m|all|custom&from=&to=&compare=1` via `router.replace` (no
   scroll). Invalid params fall back to the defaults.
 - **On change:** the results region gets `aria-busy="true"` and stale numbers drop to `opacity-60` (layout kept). The

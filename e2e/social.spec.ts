@@ -118,7 +118,7 @@ test.describe("sold out: Join waitlist at 390×844", () => {
     await bar.getByRole("link", { name: "Join waitlist" }).click();
     await expect(page.locator("#tickets")).toBeFocused();
     const tickets = page.locator("#tickets");
-    await expect(tickets.getByRole("heading", { name: "Sold out. Join the waitlist." })).toBeVisible();
+    await expect(tickets.getByRole("heading", { name: "Join the waitlist" })).toBeVisible();
     await expect(tickets.getByRole("button", { name: /Checkout/ })).toHaveCount(0);
     await shot(page, "event-sold-out-390");
     await tickets.getByLabel("Email").fill("guest@example.com");
