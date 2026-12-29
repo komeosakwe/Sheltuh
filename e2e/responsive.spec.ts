@@ -427,7 +427,9 @@ for (const width of [320, 375, 768]) {
         });
         expect(style, name).toEqual({ fontSize: "14px", lineHeight: "18.2px", overflowing: false, inside: true });
       }
-      await expect(footer.getByRole("link", { name: "Email support@sheltuh.com.au" })).toBeVisible();
+      // One way to email support: the worded link, no envelope icon too (minimalism audit, fan #48).
+      await expect(footer.getByRole("link", { name: "Contact support", exact: true })).toBeVisible();
+      await expect(footer.getByRole("link", { name: "Email support@sheltuh.com.au" })).toHaveCount(0);
       // No legal row in the 1201 footer: the legal pages sit under Our company.
       await expect(footer.getByRole("navigation", { name: "Legal" })).toHaveCount(0);
       for (const name of ["Privacy Policy", "Terms of Use", "Purchase Terms"]) {

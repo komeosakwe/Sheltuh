@@ -122,6 +122,8 @@ export default function Footer() {
               </nav>
             ))}
           </div>
+          {/* Its socials only: no envelope beside them, as Fan support's "Contact support" is the same email (minimalism
+              audit, fan #48). */}
           <nav aria-label="Contact Sheltüh" className="flex flex-col gap-4 lg:shrink-0">
             <p className={`${FOOTER_LABEL_CLASS} whitespace-nowrap`}>Contact Sheltüh</p>
             <ul className="flex gap-2">
@@ -138,11 +140,6 @@ export default function Footer() {
                   </a>
                 </li>
               ))}
-              <li>
-                <a href={`mailto:${SUPPORT_EMAIL}`} aria-label={`Email ${SUPPORT_EMAIL}`} className={contactClass}>
-                  <FooterContactIcon kind="email" />
-                </a>
-              </li>
             </ul>
           </nav>
         </div>

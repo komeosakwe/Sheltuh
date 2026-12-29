@@ -191,12 +191,12 @@ describe("Footer", () => {
       ["Terms of Use", "/terms"],
       ["Purchase Terms", "/purchase-terms"],
     ]);
-    // Latte's 1120 set and order: LinkedIn, Instagram (Sheltüh's own, owner 13 Nov 2026), then email, each named for
-    // screen readers, the socials opening a new tab. No TikTok: Latte's frames don't have it.
+    // Latte's 1120 set and order: LinkedIn, Instagram (Sheltüh's own, owner 13 Nov 2026), each named for screen
+    // readers, opening a new tab. No envelope: "Contact support" above is the same email (minimalism audit, fan #48).
+    // No TikTok: Latte's frames don't have it.
     expect(links("Contact Sheltüh")).toEqual([
       ["Sheltuh on LinkedIn (opens in a new tab)", "https://www.linkedin.com/company/sheltuh/"],
       ["Sheltuh on Instagram (opens in a new tab)", "https://www.instagram.com/findsheltuh/"],
-      [`Email ${SUPPORT_EMAIL}`, `mailto:${SUPPORT_EMAIL}`],
     ]);
     expect(screen.queryByRole("link", { name: /TikTok/ })).toBeNull();
     for (const social of within(screen.getByRole("navigation", { name: "Contact Sheltüh" })).getAllByRole("link").slice(0, 2)) {
