@@ -148,9 +148,13 @@ test.describe("Nearby's filters at 390×844 in the fallback font", () => {
   test("every filter is still in view", async ({ page }) => {
     await page.route(/\.woff2?(?:$|\?)/, (route) => route.abort());
     await openNearby(page);
-    expect(await page.getByRole("button", { name: /^Filters/ }).evaluate(() => document.fonts.check('500 16px "Instrument Sans"'))).toBe(
-      false,
-    );
+    // The web font never arrived: its Latin face failed and no face of it loaded. Not document.fonts.check(), which
+    // Chromium answers true for a failed face when a font of that name is installed on the machine (a dev box with
+    // Instrument Sans installed), though the page still draws in the fallback.
+    const instrumentFaces = () =>
+      page.evaluate(() => [...document.fonts].filter((face) => face.family === "Instrument Sans").map((face) => face.status));
+    await expect.poll(instrumentFaces).toContain("error");
+    expect(await instrumentFaces()).not.toContain("loaded");
     await openFilters(page);
     await expectFiltersInView(page);
   });
