@@ -44,6 +44,14 @@ function fav(id: string, title: string, when: "past" | "future"): FavouriteEvent
   };
 }
 
+/** Paid events far off (not this week, not free): enough of them put the list past a page, so it has filters. */
+function paidLater(count: number): FavouriteEvent[] {
+  return Array.from({ length: count }, (_, i) => ({
+    ...fav(`later-${i}`, `Paid Later ${i}`, "future"),
+    ticketTypes: [{ id: "t", name: "GA", priceCents: 2000, feePolicy: "buyer-pays" as const, quantityAvailable: 10 }],
+  }));
+}
+
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
   api.removeFavourite.mockResolvedValue({ eventId: "x", favourited: false });
@@ -117,15 +125,17 @@ describe("/saved — live", () => {
     const past = screen.getByRole("region", { name: "Past events" });
     expect(within(past).getByRole("link", { name: "Past P" })).toHaveAttribute("href", "/events/p");
     expect(within(past).getByText(/· Ended$/)).toBeInTheDocument();
-    // The filters count the cards coming up: both (the ended one is listed below), none this week
-    // (2099), both free.
-    const filters = screen.getByRole("group", { name: "Filter saved events" });
-    expect(within(filters).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "All\u00a0·, 2",
-      "This week\u00a0·, 0",
-      "Free\u00a0·, 2",
-    ]);
-    expect(within(filters).getByRole("button", { name: "All, 2" })).toHaveAttribute("aria-pressed", "true");
+    // Two coming up: nothing to narrow, so no filters (minimalism audit, /saved #1).
+    expect(screen.queryByRole("group", { name: "Filter saved events" })).toBeNull();
+  });
+
+  it("filters only past a page of events coming up, each counting them, and none with nothing in it", async () => {
+    live([...Array.from({ length: 7 }, (_, i) => fav(`f${i}`, `Future ${i}`, "future")), fav("p", "Past P", "past")]);
+    renderSaved();
+    // Seven coming up (the ended one is listed below), all free, none this week (2099): no "This week · 0".
+    const filters = await screen.findByRole("group", { name: "Filter saved events" });
+    expect(within(filters).getAllByRole("button").map((b) => b.textContent)).toEqual(["All\u00a0·, 7", "Free\u00a0·, 7"]);
+    expect(within(filters).getByRole("button", { name: "All, 7" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("shows six cards at a time, then 'Show 6 more' (focus to the first new card)", async () => {
@@ -161,7 +171,7 @@ describe("/saved — live", () => {
       externalPriceFromCents: 2000,
       ticketTypes: [],
     };
-    live([outside, outsidePaid]);
+    live([outside, outsidePaid, ...paidLater(5)]);
     renderSaved();
     const filters = await screen.findByRole("group", { name: "Filter saved events" });
     fireEvent.click(within(filters).getByRole("button", { name: "Free, 1" }));
@@ -216,7 +226,7 @@ describe("/saved — live", () => {
     const soon = { ...fav("s", "Soon Paid", "future"), startsAt: new Date(Date.now() + 2 * 86_400_000).toISOString() };
     soon.endsAt = soon.startsAt;
     soon.ticketTypes = [{ id: "t", name: "GA", priceCents: 2000, feePolicy: "buyer-pays", quantityAvailable: 10 }];
-    live([soon, fav("f", "Later Free", "future")]);
+    live([soon, fav("f", "Later Free", "future"), ...paidLater(5)]);
     renderSaved();
     const filters = await screen.findByRole("group", { name: "Filter saved events" });
     const upcoming = screen.getByRole("region", { name: "Coming up" });
@@ -309,17 +319,20 @@ describe("/saved — live", () => {
     expect(await within(filters).findByRole("button", { name: "Free, 1" })).toHaveAttribute("aria-pressed", "true");
     const upcoming = screen.getByRole("region", { name: "Coming up" });
     expect(within(upcoming).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Free From Long Ago"]);
-    expect(within(filters).getByRole("button", { name: "This week, 0" })).toBeInTheDocument();
+    // Once counted, a filter with nothing in it goes (minimalism audit, /saved #1).
+    expect(within(filters).queryByRole("button", { name: /^This week/ })).toBeNull();
     expect(screen.queryByRole("progressbar", { name: "Loading the rest of your saved events" })).toBeNull();
     expect(api.listFavourites).toHaveBeenCalledTimes(2);
   });
 
   it("says when the rest of the list couldn't load, and Try again carries on from there", async () => {
-    live([fav("a", "Future A", "future")], "cursor-2");
+    // Seven saved (so the list has filters): one on the first page, six after it.
+    const rest = ["b", "c", "d", "e", "f", "g"].map((id) => fav(id, `Future ${id.toUpperCase()}`, "future"));
+    live([fav("a", "Future A", "future"), ...rest], "cursor-2");
     api.listFavourites
       .mockResolvedValueOnce({ items: [fav("a", "Future A", "future")], nextCursor: "cursor-2" })
       .mockRejectedValueOnce(new ApiError(0, "offline"))
-      .mockResolvedValueOnce({ items: [fav("b", "Future B", "future")] });
+      .mockResolvedValueOnce({ items: rest });
     renderSaved();
     expect(await screen.findByText("Couldn’t load all your saved events.")).toHaveAttribute("role", "alert");
     const filters = screen.getByRole("group", { name: "Filter saved events" });
@@ -331,7 +344,7 @@ describe("/saved — live", () => {
     expect(await screen.findByRole("heading", { level: 3, name: "Future B" })).toBeInTheDocument();
     expect(api.listFavourites).toHaveBeenLastCalledWith(expect.any(Function), { cursor: "cursor-2", limit: 50 });
     expect(screen.queryByText("Couldn’t load all your saved events.")).toBeNull();
-    expect(within(filters).getByRole("button", { name: "Free, 2" })).toBeInTheDocument();
+    expect(within(filters).getByRole("button", { name: "Free, 7" })).toBeInTheDocument();
   });
 });
 
@@ -393,10 +406,9 @@ describe("/saved — live, when the list changes while the rest of it loads", ()
     await waitFor(() => expect(api.removeFavourite).toHaveBeenCalled());
     await act(async () => {});
     releaseHeld();
-    const filters = screen.getByRole("group", { name: "Filter saved events" });
-    // All in: B to E, and A still in place (unsaving leaves the card until the next load).
-    expect(await within(filters).findByRole("button", { name: "Free, 5" })).toBeInTheDocument();
-    expect(within(filters).getByRole("button", { name: "All, 5" })).toBeInTheDocument();
+    // All in: B to E, and A still in place (unsaving leaves the card until the next load). Five coming up: no filters.
+    expect(await screen.findByRole("heading", { level: 3, name: "Future E" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Filter saved events" })).toBeNull();
     const upcoming = screen.getByRole("region", { name: "Coming up" });
     expect(within(upcoming).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
       "Future A",
@@ -418,10 +430,9 @@ describe("/saved — demo", () => {
     localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify({ ids: [b.id, "unknown-id", a.id] }));
     renderSaved(demo());
     expect(await screen.findByText("Saved on this device only.")).toBeInTheDocument();
-    // All counts the cards coming up: the known events that haven't ended (the unknown id has no card).
-    const upcoming = [a, b].filter((event) => new Date(event.endsAt ?? event.startsAt).getTime() >= Date.now()).length;
-    expect(await screen.findByRole("button", { name: `All, ${upcoming}` })).toBeInTheDocument();
-    expect(screen.getAllByText(a.title).length).toBeGreaterThan(0);
+    // The known events only (the unknown id has no card); too few to need filters.
+    expect((await screen.findAllByText(a.title)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("group", { name: "Filter saved events" })).toBeNull();
     expect(screen.getAllByText(b.title).length).toBeGreaterThan(0);
     for (const fn of Object.values(api)) expect(fn).not.toHaveBeenCalled();
   });

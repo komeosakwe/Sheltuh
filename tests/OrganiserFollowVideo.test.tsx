@@ -456,6 +456,8 @@ describe("/following", () => {
     followOrganiser.mockResolvedValue({ following: true, notifyNewEvents: true });
     withAuth(<FollowingList />);
     expect(await screen.findByRole("link", { name: "Northside Noise" })).toHaveAttribute("href", "/organisers/o1");
+    // No "Following since …" on each row: nothing depends on it (minimalism audit, following #2).
+    expect(screen.queryByText(/Following since/)).toBeNull();
     const boxes = screen.getAllByRole("checkbox", { name: "Email me when they announce a new event" });
     expect(boxes.map((b) => (b as HTMLInputElement).checked)).toEqual([true, false]);
     fireEvent.click(boxes[1]);
