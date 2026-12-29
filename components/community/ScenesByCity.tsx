@@ -38,6 +38,11 @@ export default function ScenesByCity({ className = "" }: { className?: string })
     ? cityScenes(events, (event) => resolveEventCoordinates(event, (query) => module?.findLocality(query) ?? null))
     : null;
   const counted = result !== null && result.allPlaced && state.status === "ready" && state.feed.complete;
+  // Once every event is counted, a city with none upcoming is left out: a row with nothing behind it (minimalism
+  // audit, fan #31). Until then (or if no city has any), every city shows.
+  const shown = COMMUNITY_CITIES.map((city, i) => ({ city, scene: result?.scenes[i] })).filter(
+    ({ scene }, _, all) => !counted || (scene?.events.length ?? 0) > 0 || all.every((row) => (row.scene?.events.length ?? 0) === 0),
+  );
 
   return (
     <section id="scenes-by-city" aria-labelledby="community-scenes" tabIndex={-1} className={`focus:outline-none ${className}`.trim()}>
@@ -47,8 +52,7 @@ export default function ScenesByCity({ className = "" }: { className?: string })
           <Image src={SCENES_PHOTO.src} alt="" fill sizes="(min-width: 1440px) 760px, (min-width: 1024px) 58vw, 100vw" className="object-cover" />
         </div>
         <ul className="lg:col-span-5">
-          {COMMUNITY_CITIES.map((city, i) => {
-            const scene = result?.scenes[i];
+          {shown.map(({ city, scene }) => {
             const lead = scene?.events[0];
             const parts = [
               ...(scene?.categories ?? []),
