@@ -1,0 +1,13 @@
+# Gitleaks configuration (.github/workflows/gitleaks.yml): the default rules, plus the
+# placeholder values the repository documents on purpose. A false positive in history can
+# also be silenced by its fingerprint in .gitleaksignore (gitleaks prints it with --verbose).
+title = "Sheltuh"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documented placeholders, never real values"
+paths = [
+  '''(?:^|/)\.env\.example$''',
+]

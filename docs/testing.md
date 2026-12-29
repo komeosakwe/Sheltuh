@@ -58,6 +58,23 @@ whose advisory is no longer reported shows as a notice; remove it.
 list. Dependabot (`.github/dependabot.yml`) opens the weekly update pull
 requests.
 
+### Secret scanning and code scanning
+
+Two workflows run beside `ci.yml`, neither required for a merge:
+
+- `.github/workflows/gitleaks.yml` runs the open-source Gitleaks CLI
+  (pinned by `GITLEAKS_VERSION`, checked against the release's checksums)
+  over the commits each push adds (a new branch: what it adds over the
+  default branch), over a pull request from a fork, and over the whole
+  history every Monday. Findings are redacted in the log. Its rules are
+  Gitleaks' defaults plus `.gitleaks.toml`, which only allowlists
+  `.env.example`. A false positive is silenced by adding the fingerprint
+  Gitleaks prints to a `.gitleaksignore` file.
+- `.github/workflows/codeql.yml` runs CodeQL's default JavaScript and
+  TypeScript queries on pushes to `main`, pull requests into it and every
+  Tuesday; results appear under the repository's Security tab. Use either
+  this workflow or GitHub's CodeQL "default setup", not both.
+
 ## (b) The journey harness
 
 ### Running it
