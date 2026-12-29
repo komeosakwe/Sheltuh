@@ -39,9 +39,11 @@ describe("Start from a layout (seat-map editor, §5.13)", () => {
     const region = picker();
     expect(region).not.toBeNull();
     expect(layoutsButton()).toHaveAttribute("aria-expanded", "true");
-    // Each card names the layout, describes it and says how many seats it makes.
+    // Each card names the layout (its drawing is decorative) and says how many seats it makes: no blurb.
     const small = within(region as HTMLElement).getByRole("button", { name: "Small room" });
-    expect(small).toHaveAccessibleDescription(/A few short rows.*96 seats · 2 wheelchair spaces/);
+    expect(small).toHaveAccessibleDescription("96 seats · 2 wheelchair spaces");
+    expect(screen.queryByText(/Pick one to fill the map in one go/)).toBeNull();
+    expect(screen.getByLabelText("About how many seats")).not.toHaveAttribute("aria-describedby");
     expect(small.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 
     // Defaults to the first tier; choose Concession and about 40 seats.
