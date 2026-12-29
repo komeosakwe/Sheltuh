@@ -89,12 +89,19 @@ function state(overrides: Partial<HolderMessagesState> = {}): HolderMessagesStat
 const SUBJECT = "Doors now open at 7pm";
 const BODY = "Doors now open at 7pm instead of 8pm. See you there.";
 
+/** As the Manage event page has it: in a panel whose title names it (the panel focuses that title). */
 function renderPanel(event: EventRecord = EVENT) {
-  render(<MessageHoldersPanel event={event} getToken={getToken} />);
+  render(
+    <>
+      <h2 id="panel-message-title">Message ticket holders</h2>
+      <MessageHoldersPanel event={event} getToken={getToken} titleId="panel-message-title" />
+    </>,
+  );
 }
 
-async function ready() {
-  return screen.findByRole("heading", { name: "Message ticket holders" });
+/** The panel's own content (nothing when it's hidden). */
+function panelContent() {
+  return document.querySelector("[data-message-holders]");
 }
 
 function compose(subject = SUBJECT, body = BODY) {
@@ -122,7 +129,6 @@ describe("MessageHoldersPanel: what shows", () => {
   it("says how many ticket holders and what is left, and shows the form", async () => {
     getHolderMessages.mockResolvedValue(state());
     renderPanel();
-    await ready();
     expect(await screen.findByText("12 ticket holders · 2 left today · 5 left in total")).toBeInTheDocument();
     expect(getHolderMessages).toHaveBeenCalledWith(EVENT_ID, getToken);
     expect(screen.getByLabelText("Subject")).toBeInTheDocument();
@@ -183,10 +189,19 @@ describe("MessageHoldersPanel: what shows", () => {
     expect(items[0].querySelector("time")).toHaveAttribute("datetime", "2026-10-20T01:00:00.000Z");
   });
 
-  it("says there are none yet when nothing was sent", async () => {
+  it("has no sent messages section until one is sent", async () => {
     getHolderMessages.mockResolvedValue(state());
     renderPanel();
-    expect(await screen.findByText("None yet.")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Subject")).toBeInTheDocument();
+    expect(screen.queryByText("Sent messages")).not.toBeInTheDocument();
+    expect(screen.queryByText("None yet.")).not.toBeInTheDocument();
+  });
+
+  it("has no heading of its own: the panel's title names it", async () => {
+    getHolderMessages.mockResolvedValue(state());
+    renderPanel();
+    await screen.findByLabelText("Subject");
+    expect(screen.getAllByRole("heading", { name: "Message ticket holders" })).toHaveLength(1);
   });
 
   it.each([
@@ -207,7 +222,7 @@ describe("MessageHoldersPanel: what shows", () => {
 
   it("is hidden when the tickets are sold elsewhere (no request is made)", () => {
     renderPanel({ ...EVENT, ticketingMode: "external" });
-    expect(screen.queryByRole("heading", { name: "Message ticket holders" })).not.toBeInTheDocument();
+    expect(panelContent()).toBeNull();
     expect(getHolderMessages).not.toHaveBeenCalled();
   });
 
@@ -215,13 +230,13 @@ describe("MessageHoldersPanel: what shows", () => {
     getHolderMessages.mockResolvedValue(state({ canSend: false, blockedReason: "external" }));
     renderPanel();
     await waitFor(() => expect(getHolderMessages).toHaveBeenCalled());
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "Message ticket holders" })).not.toBeInTheDocument());
+    await waitFor(() => expect(panelContent()).toBeNull());
   });
 
   it("is hidden in demo mode (no request is made)", () => {
     configured.value = false;
     renderPanel();
-    expect(screen.queryByRole("heading", { name: "Message ticket holders" })).not.toBeInTheDocument();
+    expect(panelContent()).toBeNull();
     expect(getHolderMessages).not.toHaveBeenCalled();
   });
 

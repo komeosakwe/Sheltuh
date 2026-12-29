@@ -225,7 +225,7 @@ describe("PromoCodesPanel: a new code", () => {
     // Only paid tickets are offered.
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     fireEvent.click(screen.getByRole("checkbox", { name: /General admission/ }));
-    type("Limit (optional)", "50");
+    type("Order limit (optional)", "50");
     const lastDay = inDays(10).slice(0, 10);
     type("Last day (optional)", lastDay);
     fireEvent.click(button("Create code"));
@@ -245,7 +245,7 @@ describe("PromoCodesPanel: a new code", () => {
     type("Code", "a!");
     type("Percent off each ticket", "120");
     fireEvent.click(screen.getByRole("radio", { name: "Choose tickets" }));
-    type("Limit (optional)", "0");
+    type("Order limit (optional)", "0");
     type("Last day (optional)", "2020-01-01");
     fireEvent.click(button("Create code"));
     await waitFor(() => expect(screen.getByLabelText("Code")).toHaveFocus());
@@ -253,7 +253,7 @@ describe("PromoCodesPanel: a new code", () => {
     expect(screen.getByLabelText("Code")).toHaveAccessibleDescription(/^Use 3 to 20 letters and numbers\./);
     expect(screen.getByLabelText("Percent off each ticket")).toHaveAccessibleDescription(/^Enter a whole number from 1 to 100\./);
     expect(screen.getByRole("group", { name: "Tickets" })).toHaveAccessibleDescription("Choose at least one ticket.");
-    expect(screen.getByLabelText("Limit (optional)")).toHaveAccessibleDescription(/^Enter a whole number from 1 to 100,000/);
+    expect(screen.getByLabelText("Order limit (optional)")).toHaveAccessibleDescription(/^Enter a whole number from 1 to 100,000/);
     expect(screen.getByLabelText("Last day (optional)")).toHaveAccessibleDescription(/^Choose today or later\./);
     expect(api.createPromoCode).not.toHaveBeenCalled();
     type("Code", "EARLY20");
@@ -297,11 +297,11 @@ describe("PromoCodesPanel: a new code", () => {
   it("says what each kind of discount can do: only 100% makes a ticket free", async () => {
     await open([], { ticketTypes: [paid("g", "Group of 4", 8000, { admits: 4 })] });
     expect(screen.getByLabelText("Percent off each ticket")).toHaveAccessibleDescription(
-      "A paid ticket never goes below A$1.00. Only 100% off makes it free, up to 4 per booking. A group ticket can’t be made free.",
+      "Minimum A$1.00, or 100% off for free (up to 4 per booking). A group ticket can’t be made free.",
     );
     fireEvent.click(screen.getByRole("radio", { name: "Dollar amount" }));
     expect(screen.getByLabelText("Dollars off each ticket")).toHaveAccessibleDescription(
-      "A paid ticket never goes below A$1.00. Only a 100% code makes tickets free.",
+      "Minimum A$1.00. Only 100% off makes tickets free.",
     );
   });
 
@@ -403,8 +403,8 @@ describe("PromoCodesPanel: a code that's there", () => {
   it("Edit sends only what changed; an emptied limit clears it", async () => {
     await open([code({ maxUses: 50, endsOn: "2026-01-02", status: "ended" })]);
     choose("EARLY20", "Edit");
-    await waitFor(() => expect(screen.getByLabelText("Limit (optional)")).toHaveFocus());
-    type("Limit (optional)", "");
+    await waitFor(() => expect(screen.getByLabelText("Order limit (optional)")).toHaveFocus());
+    type("Order limit (optional)", "");
     api.updatePromoCode.mockResolvedValue(code({ endsOn: "2026-01-02", status: "ended" }));
     fireEvent.click(button("Save"));
     // Saved: the form closes and the focus goes back to what opened it.
@@ -417,10 +417,10 @@ describe("PromoCodesPanel: a code that's there", () => {
   it("Edit with nothing changed sends nothing; a bad limit is said at its field", async () => {
     await open([code({ maxUses: 50 })]);
     choose("EARLY20", "Edit");
-    type("Limit (optional)", "1.5");
+    type("Order limit (optional)", "1.5");
     fireEvent.click(button("Save"));
-    expect(screen.getByLabelText("Limit (optional)")).toHaveAccessibleDescription(/^Enter a whole number/);
-    type("Limit (optional)", "50");
+    expect(screen.getByLabelText("Order limit (optional)")).toHaveAccessibleDescription(/^Enter a whole number/);
+    type("Order limit (optional)", "50");
     fireEvent.click(button("Save"));
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     expect(api.updatePromoCode).not.toHaveBeenCalled();

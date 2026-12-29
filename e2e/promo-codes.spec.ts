@@ -261,7 +261,7 @@ for (const size of [
       await expect(panel.getByText("No promo codes yet.")).toBeVisible();
       await panel.getByLabel("Code", { exact: true }).fill("early20");
       await panel.getByLabel("Percent off each ticket").fill("20");
-      await panel.getByLabel("Limit (optional)").fill("50");
+      await panel.getByLabel("Order limit (optional)").fill("50");
       await page.keyboard.press("Enter");
 
       await expect(panel.getByRole("heading", { name: "EARLY20" })).toBeVisible();
