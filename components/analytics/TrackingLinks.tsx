@@ -7,6 +7,7 @@ import { Notice, Panel } from "@/components/ui/Section";
 import { compareSales, formatCount } from "@/lib/analytics-format";
 import { formatAudExact } from "@/lib/format";
 import { createTrackingLink, deleteTrackingLink, listTrackingLinks } from "@/lib/api/analytics";
+import { isQrLink } from "@/lib/qr-tracking-link";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import { MAX_TRACKING_LINKS_PER_EVENT, type TrackingLink } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/AuthContext";
@@ -320,6 +321,12 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
                 The link will still open your event, but nothing more will be counted under it. What it&rsquo;s
                 counted so far stays in your analytics, without its label.
               </p>
+              {isQrLink(confirming) && (
+                <p className="mt-1 max-w-xl text-sm">
+                  Your event&rsquo;s QR code counts its visits under this link: it stops counting, and you&rsquo;ll get a
+                  different code next time.
+                </p>
+              )}
               {deleteError && (
                 <div className="mt-3">
                   <Notice tone="danger" role="alert">

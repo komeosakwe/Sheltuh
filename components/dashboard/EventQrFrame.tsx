@@ -7,6 +7,8 @@ import BackLink, { backLinkClass } from "@/components/ui/BackLink";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { EmptyState, Notice } from "@/components/ui/Section";
 import Strap from "@/components/ui/Strap";
+
+const QR_STRAP = "QR code";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { EVENTS_HREF, eventQrHref, eventQrSignHref, manageEventHref } from "@/lib/organiser-nav";
 import { withNext } from "@/lib/safe-next-path";
@@ -102,7 +104,8 @@ export default function EventQrFrame({
     <>
       {back}
       <header className="mb-8 flex flex-col gap-3">
-        <Strap label="QR code" rule={false} />
+        {/* Over the printable sign's title; not over "QR code" itself, which it would only repeat. */}
+        {title !== QR_STRAP && <Strap label={QR_STRAP} rule={false} />}
         <h1 ref={heading} tabIndex={-1} className="display-md break-words outline-offset-2 focus:outline-none!">
           {title}
         </h1>

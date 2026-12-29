@@ -183,10 +183,19 @@ describe("TrackingLinks", () => {
     const group = screen.getByRole("group", { name: "Delete “Bio”?" });
     expect(within(group).getByRole("button", { name: "Cancel" })).toHaveFocus();
     expect(group).toHaveTextContent("The link will still open your event");
+    expect(group).not.toHaveTextContent("QR code");
     fireEvent.click(within(group).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("group")).toBeNull();
     expect(screen.getAllByRole("button", { name: "Delete Bio" })).toContain(document.activeElement);
     expect(api.deleteTrackingLink).not.toHaveBeenCalled();
+  });
+
+  it("deleting the QR code's link says the code stops counting (the QR page no longer does)", async () => {
+    api.listTrackingLinks.mockResolvedValue({ items: [link("l1", "QR code")] });
+    renderLinks();
+    fireEvent.click(await within(await screen.findByRole("table")).findByRole("button", { name: "Delete QR code" }));
+    const group = screen.getByRole("group", { name: "Delete “QR code”?" });
+    expect(group).toHaveTextContent("Your event’s QR code counts its visits under this link: it stops counting");
   });
 
   it("deleting moves focus to the next row's Copy (else the Label field) and announces it", async () => {
