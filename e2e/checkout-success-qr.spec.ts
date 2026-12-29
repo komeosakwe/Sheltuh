@@ -298,7 +298,7 @@ test("a checked-in ticket says when, and keeps its QR", async ({ page }) => {
   const mono = (el: Element) => getComputedStyle(el).fontFamily;
   expect(await first.getByText("7KQM-2HXD", { exact: true }).evaluate(mono)).toMatch(/^"IBM Plex Mono", /);
   expect(await first.getByText(/Enjoy the night$/).evaluate(mono)).toMatch(/^"Instrument Sans", /);
-  expect(await page.getByText("Order #7C1F2E0A Confirmed", { exact: true }).evaluate(mono)).toMatch(/^"IBM Plex Mono", /);
+  expect(await page.getByText("Confirmed", { exact: true }).evaluate(mono)).toMatch(/^"IBM Plex Mono", /);
 });
 
 test("a code that isn't a real one shows as text only, with no QR", async ({ page }) => {

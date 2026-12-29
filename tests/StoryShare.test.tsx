@@ -153,7 +153,8 @@ describe("the desktop dialog (805:11132)", () => {
   it("Share to your story: the words, the picker, Download image for the chosen template, Copy event link and the phone's QR", () => {
     render(<StoryShareDialog open onClose={vi.fn()} event={WITH_PHOTO} />);
     const dialog = screen.getByRole("dialog", { name: "Share to your story" });
-    expect(dialog).toHaveTextContent("Instagram stories are posted from your phone. Download the card here, or scan to open it on your phone.");
+    // No paragraph repeating what Download image and the QR card say (minimalism audit, fan #42).
+    expect(dialog).not.toHaveTextContent("Instagram stories are posted from your phone.");
     const download = within(dialog).getByRole("link", { name: "Download image" });
     expect(download).toHaveAttribute("href", "/events/here-now/story-card?format=story&template=photo");
     expect(download).toHaveAttribute("download", "sheltuh-here-now-story.jpg");

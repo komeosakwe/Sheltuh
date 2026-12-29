@@ -150,8 +150,8 @@ describe("CheckoutConfirmation", () => {
     getOrderBySession.mockResolvedValue(ORDER);
     render(<CheckoutConfirmation />);
     expect(await screen.findByText("Tickets sent to m***@example.com.")).toBeInTheDocument();
-    // The order line in mono, as the frame writes it ("Order #A90133C9 Confirmed"); the reference is Ticket details' Order row.
-    expect(screen.getByText("Order #7C1F2E0A Confirmed")).toHaveClass("font-mono");
+    // The order line in mono: just "Confirmed" (minimalism audit, fan #23); the reference is Ticket details' Order row.
+    expect(screen.getByText("Confirmed")).toHaveClass("font-mono");
     expect(detailsValue("Order")).toHaveTextContent(/^#7C1F2E0A$/);
     expect(screen.getByText("ABC123")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/mia@/);
@@ -1230,13 +1230,13 @@ describe("CheckoutConfirmation: the buyer's email (the paying browser's one chan
 
     sessionParam = "cs_test_2";
     rerender(<CheckoutConfirmation />);
-    expect(await screen.findByText("Order #B0B0B0B0 Confirmed")).toBeInTheDocument();
+    expect(await screen.findByText("Confirmed")).toBeInTheDocument();
     // The first order's form (and what was typed in it) didn't come along.
     expect(screen.queryByLabelText("New email for your tickets")).toBeNull();
     await act(async () =>
       answer({ result: "changed", order: { ...PAYING, email: "mia@gmail.com", emailChange: { allowed: false, reason: "email_already_changed" } } }),
     );
-    expect(screen.getByText("Order #B0B0B0B0 Confirmed")).toBeInTheDocument();
+    expect(screen.getByText("Confirmed")).toBeInTheDocument();
     expect(screen.getByText((_c, el) => el?.tagName === "P" && el.textContent === "Tickets sent to second@example.com.")).toBeInTheDocument();
     expect(screen.queryByText(/mia@gmail\.com/)).toBeNull();
   });
@@ -1256,7 +1256,7 @@ describe("CheckoutConfirmation: the buyer's email (the paying browser's one chan
     // The second order isn't settled yet: its stored hold is kept.
     expect(sessionStorage.getItem("sheltuh:pending-checkout")).toContain("cs_test_2");
     await act(async () => second({ ...ORDER, reference: "#B0B0B0B0", eventTitle: "Second Show", tickets: [{ ticketCode: "XYZ789", ticketTypeName: "General admission", checkedInAt: null }] }));
-    expect(screen.getByText("Order #B0B0B0B0 Confirmed")).toBeInTheDocument();
+    expect(screen.getByText("Confirmed")).toBeInTheDocument();
     expect(sessionStorage.getItem("sheltuh:pending-checkout")).toBeNull();
   });
 
@@ -1274,7 +1274,7 @@ describe("CheckoutConfirmation: the buyer's email (the paying browser's one chan
 
     sessionParam = "cs_test_2";
     rerender(<CheckoutConfirmation />);
-    expect(await screen.findByText("Order #B0B0B0B0 Confirmed")).toBeInTheDocument();
+    expect(await screen.findByText("Confirmed")).toBeInTheDocument();
     // Back to the first order, which has been refunded meanwhile.
     getOrderBySession.mockImplementation(async (id: string) =>
       id === "cs_test_2" ? SECOND : { ...ORDER, status: "refunded", refundReason: "refunded", tickets: [] },

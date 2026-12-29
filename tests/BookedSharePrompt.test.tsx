@@ -200,7 +200,7 @@ describe("You’re in.", () => {
   it("the keyboard doesn't wait", async () => {
     rememberSharePrompt({ orderId: ORD });
     render(<CheckoutConfirmation />);
-    fireEvent.click(within(await prompt()).getByRole("button", { name: "View your ticket" }), { detail: 0 });
+    fireEvent.click(within(await prompt()).getByRole("button", { name: "Close" }), { detail: 0 });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -259,7 +259,7 @@ describe("the prompt after buying", () => {
     const dialog = await prompt();
     expect(dialog).toHaveAccessibleDescription("Ticket sent to a***@example.com.");
     expect(within(dialog).getByRole("heading", SHARE)).toHaveFocus();
-    fireEvent.click(within(dialog).getByRole("button", { name: "View your ticket" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("region", { name: "Your tickets" })).toHaveFocus();
 
