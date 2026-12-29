@@ -16,6 +16,15 @@ export function getTicketBuyerTotalCents(ticket: TicketType): number {
  * out, all of them (their prices are still advertised, in muted, on the event
  * page: docs/design/brand-direction-one.md §6.8).
  */
+/**
+ * Whether any of the event's tiers is paid, on sale or not (sold out, not open yet, seated): the one test for
+ * "free-only", shared by the price note and the ticket selector's Order summary, so neither drops the booking fee's
+ * mention while a paid tier exists at all (ACL: all-inclusive prices).
+ */
+export function hasPaidTicketType(event: Pick<SheltuhEvent, "ticketTypes">): boolean {
+  return event.ticketTypes.some((ticket) => ticket.priceCents > 0);
+}
+
 export function pricedTicketTypes(event: SheltuhEvent): TicketType[] {
   const onSale = event.ticketTypes.filter((ticket) => !ticket.soldOut && !ticket.opensAfter);
   return onSale.length > 0 ? onSale : event.ticketTypes;
@@ -158,10 +167,9 @@ export function formatFeedPriceParts(event: SheltuhEvent): FeedPriceParts | null
   if (minTotalCents === null) return null;
   const tiers = fromPriceTicketTypes(event);
   if (minTotalCents === 0) {
-    // Every tier on sale, group tickets included: "Free" never hides a paid one.
-    const hasPaid = pricedTicketTypes(event).some((ticket) => ticket.priceCents > 0);
-    // Free-only: just "Free" (minimalism audit, fan #9): there's no fee to mention.
-    return { amount: "Free", note: hasPaid ? "Paid tickets incl. booking fee" : "" };
+    // Free-only (no paid tier at all, on sale or not): just "Free" (minimalism audit, fan #9), as there's no fee to
+    // mention. Any paid tier keeps the fee's mention, as TicketSelector keeps its Order summary.
+    return { amount: "Free", note: hasPaidTicketType(event) ? "Paid tickets incl. booking fee" : "" };
   }
   const prefix = tiers.length > 1 ? "From " : "";
   return { amount: `${prefix}${formatAud(minTotalCents)}${groupSuffix(event)}`, note: "incl. booking fee" };

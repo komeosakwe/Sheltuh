@@ -24,7 +24,7 @@ import { buyerEmailError, emailSuggestionOf } from "@/lib/buyer-email";
 import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
 import { calculateOrderSummary, describeBookingFee, describeBookingFeeNote, sumOrderSummaries } from "@/lib/fees";
 import { formatAud, formatAudExact } from "@/lib/format";
-import { formatTicketHeadline, getTicketBuyerTotalCents, isSoldOut } from "@/lib/pricing";
+import { formatTicketHeadline, getTicketBuyerTotalCents, hasPaidTicketType, isSoldOut } from "@/lib/pricing";
 import { clampFreeTickets, promoDiscountCents, withPromoPrices } from "@/lib/promo-basket";
 import { peekPendingCheckout, releasePendingCheckout, rememberHeldCheckout, rememberPendingCheckout } from "@/lib/seating/pending-checkout";
 import { rememberSharePrompt } from "@/lib/share-prompt";
@@ -428,8 +428,9 @@ export default function TicketSelector({
   // No payment step, but an emailed confirmation link.
   const freeOrder = hasAnyTickets && orderTotal.totalCents === 0;
   // Every ticket type is free: no Order summary of zeros and no fee to explain, and the bar says just "Free"
-  // (minimalism audit, fan #9). An event that also sells paid tickets keeps them, a free order by promo code too.
-  const freeOnly = !fullPriceTypes.some((t) => t.priceCents > 0);
+  // (minimalism audit, fan #9). An event with any paid tier (on sale or not: lib/pricing.ts hasPaidTicketType, as the
+  // price note) keeps them, a free order by promo code too.
+  const freeOnly = !hasPaidTicketType(event);
 
   // The order's details go when its last ticket does. The buyer's own − keeps focus, but the event read again can
   // take the tickets out while they're typing: focus then goes to the tickets' heading, never nowhere.

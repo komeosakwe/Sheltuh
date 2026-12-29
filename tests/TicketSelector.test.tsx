@@ -975,6 +975,21 @@ describe("TicketSelector before anything is chosen", () => {
     expect(screen.getByRole("button", { name: "Free tickets" })).toBeEnabled();
     expect(screen.getByText(/We’ll email a link to confirm your tickets/)).toBeInTheDocument();
   });
+
+  it("a free tier on sale above a paid one not open yet keeps the Order summary (any paid tier at all, as the price note)", () => {
+    const base = live("neon-static");
+    const [ga] = base.ticketTypes;
+    const event: SheltuhEvent = {
+      ...base,
+      ticketTypes: [
+        { id: "free", name: "Listener", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 10 },
+        { ...ga, opensAfterPrevious: true, opensAfter: { ticketTypeId: "free", name: "Listener" } },
+      ],
+    };
+    render(<TicketSelector event={event} />);
+    addTicket("Listener");
+    expect(screen.getByRole("heading", { name: "Order summary" })).toBeInTheDocument();
+  });
 });
 
 describe("TicketSelector terms and privacy", () => {
