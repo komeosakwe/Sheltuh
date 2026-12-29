@@ -189,6 +189,34 @@ describe("TrackingLinks", () => {
     expect(api.deleteTrackingLink).not.toHaveBeenCalled();
   });
 
+  it("still focuses Cancel when Delete is pressed before the list's effects have run", async () => {
+    let answer: (list: { items: ReturnType<typeof link>[] }) => void = () => {};
+    api.listTrackingLinks.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { container } = renderLinks();
+    // Resume as soon as Delete is in the DOM: a microtask after React's commit,
+    // before its passive effects (a later scheduler task) have run. Busy machines
+    // (CI) hit this between the list showing and the click.
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const shown = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (screen.queryAllByRole("button", { name: "Delete Bio" }).length === 0) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(container, { childList: true, subtree: true });
+      });
+      answer({ items: [link("l1", "Bio")] });
+      await shown;
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    fireEvent.click(within(table()).getByRole("button", { name: "Delete Bio" }));
+    const group = screen.getByRole("group", { name: "Delete “Bio”?" });
+    await waitFor(() => expect(within(group).getByRole("button", { name: "Cancel" })).toHaveFocus());
+  });
+
   it("deleting moves focus to the next row's Copy (else the Label field) and announces it", async () => {
     api.listTrackingLinks.mockResolvedValue({ items: [link("l1", "One"), link("l2", "Two")] });
     api.deleteTrackingLink.mockResolvedValue(undefined);
