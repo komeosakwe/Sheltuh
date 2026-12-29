@@ -30,10 +30,21 @@ iframe served by Stripe), with the publishable key
   out: RLS is on for every table, with no policies, and the anon and
   authenticated roles have no grants. All access goes through
   `lib/server/`, which enforces authorisation in one place and is covered
-  by tests. If a future feature needs direct client access (e.g. realtime
-  "Who's Going"), add narrow RLS policies for just that. New functions in
-  `private` also revoke `execute` explicitly (Postgres grants it to PUBLIC
-  by default); `tests/server/schema-grants.test.ts` checks all of this.
+  by tests. Direct client access for a future feature (e.g. realtime
+  "Who's Going") would be an architecture change: an approved plan, narrow
+  RLS policies for just that, and a deliberate change to the schema-wide
+  checks below. New functions in `public` and `private` also revoke
+  `execute` from PUBLIC, anon and authenticated explicitly (Postgres grants
+  it to PUBLIC by default, and Supabase grants anon and authenticated
+  everything new in `public`). `tests/server/schema-grants.test.ts` checks
+  all of this against a test database that starts from Supabase's default
+  grants (`supabase/test/supabase-stubs.sql`), schema-wide for `public` and
+  `private`: RLS on every table, no policies, no client grants on tables,
+  columns, sequences or functions, no default privileges for the client
+  roles beyond Supabase's own, no client use of the `private` schema, no
+  security definer functions, every function's `search_path` pinned, and no
+  materialized views or views that don't run as their caller
+  (`security_invoker`).
   The browser does reach Supabase directly in two places, neither of them
   the database: Supabase Auth (sign-up, sign-in, sessions; the diagram
   above), including signing in with Google or Apple, where the browser is
@@ -48,6 +59,13 @@ iframe served by Stripe), with the publishable key
   in the private `event-clips` bucket, which has no `storage.objects`
   policies). The API then checks the object and writes the copy that's
   served itself (see "Event clips").
+- **Supabase Security Advisor.** Its `rls_enabled_no_policy` (INFO)
+  findings on `public` and `private` tables are expected, by design: the
+  app doesn't use the Data API, and RLS with no policies plus revoked
+  privileges means the Data API sees nothing. Don't add permissive policies
+  to clear them. Any other advisor finding on these schemas (RLS disabled,
+  a policy, a security definer view or function, a mutable function
+  `search_path`) is real: investigate it.
 - **Third-party APIs that need a secret key are called from the server.**
   The browser calls our own route and the server calls the provider with a
   server-only key: Stripe, and Google Places API (New) for the organiser's

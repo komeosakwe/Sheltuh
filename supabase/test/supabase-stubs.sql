@@ -15,19 +15,27 @@ begin
 exception when duplicate_object or unique_violation then null;
 end
 $$;
+do $$
+begin
+  create role service_role nologin;
+exception when duplicate_object or unique_violation then null;
+end
+$$;
 create schema if not exists auth;
 create table if not exists auth.users (id uuid primary key, email text);
 -- Supabase keeps app_metadata here; role 'admin' is what makes an admin
 -- (scripts/promote-admin.ts). Read by private.ticket_check_ins_guard.
 alter table auth.users add column if not exists raw_app_meta_data jsonb;
 
--- Supabase grants anon/authenticated access to every new table in `public` by
--- default; the migrations must revoke it (docs/architecture.md: "no client
--- grants"). Mirror that here so tests/server/schema-grants.test.ts can catch a
--- table that forgets to.
-alter default privileges in schema public grant all on tables to anon, authenticated;
--- Sequences too (identity columns' sequences included).
-alter default privileges in schema public grant all on sequences to anon, authenticated;
+-- Supabase grants anon, authenticated and service_role usage of `public` and
+-- access to every new table, sequence (identity columns' included) and
+-- function in it by default; the migrations must revoke the client roles'
+-- (docs/architecture.md: "no client grants"). Mirror that here so
+-- tests/server/schema-grants.test.ts can catch an object that forgets to.
+grant usage on schema public to anon, authenticated, service_role;
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 -- Set by Supabase Auth once the user confirms their email (read by
 -- private.notify_followers).
 alter table auth.users add column if not exists email_confirmed_at timestamptz;

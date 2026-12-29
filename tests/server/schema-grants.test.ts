@@ -218,13 +218,15 @@ describe("Data API lock-out", () => {
     expect(grants).toEqual([]);
   });
 
-  it("no function in `private` is executable by anon, authenticated or PUBLIC", async () => {
-    // New functions are executable by PUBLIC by default, so each migration
-    // that adds one must revoke it (the schema's usage is revoked too, but
-    // this keeps a mistaken grant on the schema from exposing them).
+  it("no function in `public` or `private` is executable by anon, authenticated or PUBLIC", async () => {
+    // New functions are executable by PUBLIC by default, and Supabase also
+    // grants anon and authenticated those in `public` (mirrored in
+    // supabase-stubs.sql), so each migration that adds one must revoke them
+    // all. `private`'s usage is revoked too, but this keeps a mistaken grant
+    // on the schema from exposing its functions.
     const executable = await db.query(
       `select p.oid::regprocedure::text as fn from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        where n.nspname = 'private'
+        where n.nspname in ('public', 'private')
           and (has_function_privilege('anon', p.oid, 'execute')
             or has_function_privilege('authenticated', p.oid, 'execute')
             or exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
@@ -1105,5 +1107,107 @@ describe("Data API lock-out", () => {
         order by 1`,
     );
     expect(unpinned.map((r) => r.fn)).toEqual([]);
+  });
+});
+
+/**
+ * Schema-wide guarantees, independent of any one migration: the Data API sees
+ * nothing in `public` or `private`, now or after any future migration.
+ */
+describe("Data API lock-out: schema-wide guarantees", () => {
+  it("the test database starts from Supabase's default grants in `public`, so the checks above catch a missing revoke", async () => {
+    const defaults = await db.query<{ objtype: string; grantee: string }>(
+      `select distinct d.defaclobjtype::text as objtype, a.grantee::regrole::text as grantee
+         from pg_default_acl d, aclexplode(d.defaclacl) a
+        where d.defaclnamespace = 'public'::regnamespace and a.grantee in ('anon'::regrole, 'authenticated'::regrole)
+        order by 1, 2`,
+    );
+    // Functions (f), sequences (S) and tables (r).
+    expect(defaults).toEqual([
+      { objtype: "S", grantee: "anon" },
+      { objtype: "S", grantee: "authenticated" },
+      { objtype: "f", grantee: "anon" },
+      { objtype: "f", grantee: "authenticated" },
+      { objtype: "r", grantee: "anon" },
+      { objtype: "r", grantee: "authenticated" },
+    ]);
+  });
+
+  it("no default privileges grant anything to anon, authenticated or PUBLIC beyond Supabase's own in `public`", async () => {
+    // Supabase's (mirrored in supabase-stubs.sql) are the only ones: a
+    // migration must never add default privileges for the client roles, in
+    // any schema or globally.
+    const defaults = await db.query<{ schema: string | null; objtype: string; grantee: string }>(
+      `select distinct d.defaclnamespace::regnamespace::text as schema, d.defaclobjtype::text as objtype,
+              case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end as grantee
+         from pg_default_acl d, aclexplode(d.defaclacl) a
+        where a.grantee = 0 or a.grantee in ('anon'::regrole, 'authenticated'::regrole)
+        order by 1, 2, 3`,
+    );
+    const outsideSupabase = defaults.filter(
+      (d) => !(d.schema === "public" && ["r", "S", "f"].includes(d.objtype) && d.grantee !== "PUBLIC"),
+    );
+    expect(outsideSupabase).toEqual([]);
+  });
+
+  it("anon, authenticated and PUBLIC have no privileges on schema `private`", async () => {
+    const granted = await db.query(
+      `select case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end as grantee, a.privilege_type
+         from pg_namespace n, aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
+        where n.nspname = 'private' and (a.grantee = 0 or a.grantee in ('anon'::regrole, 'authenticated'::regrole))
+        order by 1, 2`,
+    );
+    expect(granted).toEqual([]);
+    const [usage] = await db.query<{ anon: boolean; authenticated: boolean }>(
+      `select has_schema_privilege('anon', 'private', 'usage') as anon,
+              has_schema_privilege('authenticated', 'private', 'usage') as authenticated`,
+    );
+    expect(usage).toEqual({ anon: false, authenticated: false });
+  });
+
+  it("every table in `public` and `private` has row-level security on", async () => {
+    const open = await db.query(
+      `select n.nspname || '.' || c.relname as table_name from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname in ('public', 'private') and c.relkind in ('r', 'p') and not c.relrowsecurity order by 1`,
+    );
+    expect(open).toEqual([]);
+  });
+
+  it("no table in `public` or `private` has a row-level security policy", async () => {
+    // RLS with no policies lets the Data API see nothing; any policy would
+    // open a way in (the browser never talks to the database).
+    const policies = await db.query(
+      `select n.nspname || '.' || c.relname as table_name, p.polname from pg_policy p
+         join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname in ('public', 'private') order by 1, 2`,
+    );
+    expect(policies).toEqual([]);
+  });
+
+  it("no function in `public` or `private` is security definer", async () => {
+    const definers = await db.query(
+      `select p.oid::regprocedure::text as fn from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('public', 'private') and p.prosecdef
+          and not exists (select 1 from pg_depend d
+                           where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+        order by 1`,
+    );
+    expect(definers).toEqual([]);
+  });
+
+  it("there are no materialized views in `public` or `private`, and any view runs as its caller (security_invoker)", async () => {
+    // A materialized view can't have RLS, and a view without security_invoker
+    // reads its tables as its owner, past their RLS.
+    const exposed = await db.query(
+      `select n.nspname || '.' || c.relname as view_name, c.relkind::text as kind
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname in ('public', 'private')
+          and (c.relkind = 'm'
+            or (c.relkind = 'v' and not coalesce(
+                  (select lower(split_part(o, '=', 2)) in ('true', 'on', '1', 'yes')
+                     from unnest(c.reloptions) o where split_part(o, '=', 1) = 'security_invoker'), false)))
+        order by 1`,
+    );
+    expect(exposed).toEqual([]);
   });
 });

@@ -1999,7 +1999,9 @@ remove it at any time.
    ```
 
    Then Project Settings → **Data API** → *Exposed schemas*: only `public`
-   (and Supabase's `graphql_public`), never `net`, `vault` or `cron`. If any
+   (and Supabase's `graphql_public`), never `private`, `net`, `vault` or
+   `cron`. `private` holds the app's own tables and functions and must never
+   be listed (the API reaches it directly, not through the Data API). If any
    check fails, stop and close it before step 3 (check the Supabase docs for
    pg_net's grants at setup; for example `revoke usage on schema net from
    anon, authenticated;` and `revoke all on all tables in schema net from
