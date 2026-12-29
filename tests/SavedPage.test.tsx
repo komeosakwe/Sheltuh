@@ -129,6 +129,22 @@ describe("/saved — live", () => {
     expect(screen.queryByRole("group", { name: "Filter saved events" })).toBeNull();
   });
 
+  it("no filters that come and go: more than a page saved but few coming up never shows them, loading or loaded", async () => {
+    // Nine saved (more than a page), but only four coming up: the rest have ended.
+    const first = [...["a", "b", "c"].map((id) => fav(id, `Future ${id}`, "future")), ...["p", "q", "r", "s", "t"].map((id) => fav(id, `Past ${id}`, "past"))];
+    let resolveSecond: (page: { items: FavouriteEvent[] }) => void = () => undefined;
+    api.listFavouriteIds.mockResolvedValue({ eventIds: [...first.map((e) => e.eventId), "d"] });
+    api.listFavourites
+      .mockResolvedValueOnce({ items: first, nextCursor: "cursor-2" })
+      .mockReturnValueOnce(new Promise((resolve) => (resolveSecond = resolve)));
+    renderSaved();
+    expect(await screen.findByRole("progressbar", { name: "Loading the rest of your saved events" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Filter saved events" })).toBeNull();
+    resolveSecond({ items: [fav("d", "Future d", "future")] });
+    expect(await screen.findByRole("heading", { level: 3, name: "Future d" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Filter saved events" })).toBeNull();
+  });
+
   it("filters only past a page of events coming up, each counting them, and none with nothing in it", async () => {
     live([...Array.from({ length: 7 }, (_, i) => fav(`f${i}`, `Future ${i}`, "future")), fav("p", "Past P", "past")]);
     renderSaved();
@@ -216,10 +232,13 @@ describe("/saved — live", () => {
     const retry = screen.getByRole("button", { name: "Try again" });
     retry.focus();
     fireEvent.click(retry);
-    // The button goes; focus moves to the filter in use rather than dropping to the page.
-    expect(screen.getByRole("button", { name: /^All/ })).toHaveFocus();
+    // The button goes; with no filters yet (they wait for the whole list), focus moves to the list's heading rather
+    // than dropping to the page.
+    expect(screen.getByRole("heading", { level: 2, name: "Coming up" })).toHaveFocus();
     expect(await screen.findByText("All 11 saved events loaded.")).toHaveAttribute("role", "status");
     expect(screen.queryByText("Couldn’t load all your saved events.")).toBeNull();
+    // All in: eleven coming up, so the filters come.
+    expect(screen.getByRole("button", { name: "All, 11" })).toBeInTheDocument();
   });
 
   it("filters by free and by this week", async () => {
@@ -306,17 +325,16 @@ describe("/saved — live", () => {
       .mockResolvedValueOnce({ items: first, nextCursor: "cursor-2" })
       .mockReturnValueOnce(new Promise((resolve) => (resolveSecond = resolve)));
     renderSaved();
-    const filters = await screen.findByRole("group", { name: "Filter saved events" });
-    // Until the whole list is in, This week and Free show no number, and Free says nothing definite.
-    expect(within(filters).getByRole("button", { name: "Free" })).toBeInTheDocument();
-    expect(within(filters).getByRole("button", { name: "All, 60" })).toBeInTheDocument();
-    fireEvent.click(within(filters).getByRole("button", { name: "Free" }));
-    expect(screen.queryByText("No free events saved.")).toBeNull();
-    expect(screen.getByRole("progressbar", { name: "Loading the rest of your saved events" })).toBeInTheDocument();
+    // Until the whole list is in, no filters: their counts (and which have nothing in them) aren't known yet.
+    expect(await screen.findByRole("progressbar", { name: "Loading the rest of your saved events" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Filter saved events" })).toBeNull();
     expect(api.listFavourites).toHaveBeenLastCalledWith(expect.any(Function), { cursor: "cursor-2", limit: 50 });
 
     resolveSecond({ items: second });
-    expect(await within(filters).findByRole("button", { name: "Free, 1" })).toHaveAttribute("aria-pressed", "true");
+    const filters = await screen.findByRole("group", { name: "Filter saved events" });
+    expect(within(filters).getByRole("button", { name: "All, 60" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(filters).getByRole("button", { name: "Free, 1" }));
+    expect(within(filters).getByRole("button", { name: "Free, 1" })).toHaveAttribute("aria-pressed", "true");
     const upcoming = screen.getByRole("region", { name: "Coming up" });
     expect(within(upcoming).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Free From Long Ago"]);
     // Once counted, a filter with nothing in it goes (minimalism audit, /saved #1).
@@ -335,15 +353,13 @@ describe("/saved — live", () => {
       .mockResolvedValueOnce({ items: rest });
     renderSaved();
     expect(await screen.findByText("Couldn’t load all your saved events.")).toHaveAttribute("role", "alert");
-    const filters = screen.getByRole("group", { name: "Filter saved events" });
-    fireEvent.click(within(filters).getByRole("button", { name: "Free" }));
-    // Nothing definite while part of the list is missing.
-    expect(screen.queryByText("No free events saved.")).toBeNull();
-    fireEvent.click(within(filters).getByRole("button", { name: /^All/ }));
+    // Nothing definite while part of the list is missing: no filters yet.
+    expect(screen.queryByRole("group", { name: "Filter saved events" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { level: 3, name: "Future B" })).toBeInTheDocument();
     expect(api.listFavourites).toHaveBeenLastCalledWith(expect.any(Function), { cursor: "cursor-2", limit: 50 });
     expect(screen.queryByText("Couldn’t load all your saved events.")).toBeNull();
+    const filters = screen.getByRole("group", { name: "Filter saved events" });
     expect(within(filters).getByRole("button", { name: "Free, 7" })).toBeInTheDocument();
   });
 });

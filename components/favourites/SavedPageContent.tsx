@@ -244,6 +244,9 @@ function SavedList({
   // Stays once shown, so removing the last row leaves focus somewhere (its heading).
   const [hadPast, setHadPast] = useState(false);
   if (!hadPast && past.length > 0) setHadPast(true);
+  // Which filters there are: decided once, when the whole list is in, and kept (the walk starts again after an
+  // unsave), so a filter never appears and then goes from under the person using it.
+  const [filterKeys, setFilterKeys] = useState<SavedFilter[] | null>(null);
 
   // After "Show more", focus goes to the first card that appeared, once it's rendered.
   useEffect(() => {
@@ -266,10 +269,13 @@ function SavedList({
     { key: "week", label: "This week", count: whole ? upcoming.filter((event) => isThisWeek(event, now)).length : null },
     { key: "free", label: "Free", count: whole ? upcoming.filter(isFree).length : null },
   ];
-  // Filters only where there's a list to narrow: more than a page coming up. And no filter with nothing in it, but
-  // the one in use (minimalism audit, /saved #1).
-  const showFilters = (filters[0].count ?? 0) > SAVED_STEP;
-  const shownFilters = filters.filter((option) => option.key === "all" || option.key === filter || option.count !== 0);
+  // Filters only where there's a list to narrow: more than a page coming up, counted once the whole list is in. And no
+  // filter with nothing in it (minimalism audit, /saved #1).
+  if (filterKeys === null && whole && upcoming.length > SAVED_STEP) {
+    setFilterKeys(filters.filter((option) => option.key === "all" || option.count !== 0).map((option) => option.key));
+  }
+  const showFilters = filterKeys !== null;
+  const shownFilters = filters.filter((option) => filterKeys?.includes(option.key));
   const active: SavedFilter = showFilters ? filter : "all";
   const filtered =
     active === "week" ? upcoming.filter((event) => isThisWeek(event, now)) : active === "free" ? upcoming.filter(isFree) : upcoming;
