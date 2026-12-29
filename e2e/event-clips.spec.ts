@@ -372,7 +372,7 @@ test.describe("the editor's clip upload", () => {
     await expect(panel.getByText("Ready to upload when you save.")).toBeVisible();
     await panel.getByLabel("Describe the clip (required)").fill("A crowd sings along.");
     await panel.getByRole("checkbox", { name: /I own this clip/ }).check();
-    await panel.getByRole("button", { name: "Done" }).click();
+    await panel.getByRole("button", { name: "Back to event" }).click();
     // Saved from More ⋯ (the Manage page's Save changes).
     await page.getByRole("button", { name: "More ⋯" }).click();
     await page.getByRole("menuitem", { name: "Save changes" }).click();
@@ -394,7 +394,7 @@ test.describe("the editor's clip upload", () => {
 
     // A new description alone: no upload, and the rights aren't sent again.
     await panel.getByLabel("Describe the clip (required)").fill("A crowd sings along, then confetti.");
-    await panel.getByRole("button", { name: "Done" }).click();
+    await panel.getByRole("button", { name: "Back to event" }).click();
     await page.getByRole("button", { name: "More ⋯" }).click();
     await page.getByRole("menuitem", { name: "Save changes" }).click();
     await expect.poll(() => attachBodies.length).toBe(2);

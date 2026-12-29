@@ -115,10 +115,10 @@ async function openPanel(page: Page, opener: string | RegExp, title: string) {
   return panel;
 }
 
-/** Closes a Manage panel with its Done (what was typed stays, to be saved). */
+/** Closes a Manage panel with its Back to event (what was typed stays, to be saved). */
 async function closePanel(page: Page, title: string) {
   const panel = page.getByRole("dialog", { name: title, exact: true });
-  await panel.getByRole("button", { name: "Done" }).click();
+  await panel.getByRole("button", { name: "Back to event" }).click();
   await expect(panel).toBeHidden();
 }
 
@@ -1233,7 +1233,7 @@ for (const vp of [
       await page.getByRole("button", { name: "Show more" }).click();
       const fields = page.getByRole("group", { name: "Before you go (optional)" });
       await expect(fields).toHaveAccessibleDescription(
-        "What people should know before they arrive. Up to 5 short rows. No links.",
+        "Up to 5 rows. No links.",
       );
       const row = (n: number) => fields.getByRole("group", { name: `Row ${n}` });
       const label = (n: number) => row(n).getByLabel("Label");
