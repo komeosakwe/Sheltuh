@@ -91,7 +91,7 @@ function merge(existing: MessageRecord[], incoming: MessageRecord[], where: "bef
 }
 
 function waitingNote(name: string) {
-  return `Waiting for ${name} to reply. You can send more once they do.`;
+  return `You can send more once ${name} replies.`;
 }
 
 /**
@@ -765,9 +765,9 @@ export default function Thread({ conversationId, getToken }: { conversationId: s
         return (
           <div className="flex flex-col items-start gap-4">
             <div className="w-full">
-              <EmptyState title={`You blocked ${v.name}`} headingLevel={1} titleRef={headingRef}>
-                {BLOCK_EFFECT} You won&rsquo;t appear on each other&rsquo;s Who&rsquo;s Going lists.
-              </EmptyState>
+              {/* What blocking does was said in the confirm box a tap ago, and /messages/blocked says it too
+                  (minimalism audit, messages #5). */}
+              <EmptyState title={`You blocked ${v.name}`} headingLevel={1} titleRef={headingRef} />
             </div>
             {actionError && <ActionErrorNotice message={actionError} returnTo={returnTo} />}
             <div className="flex flex-wrap gap-2">

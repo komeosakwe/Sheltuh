@@ -26,7 +26,8 @@ type Problem = { kind: "message"; message: string } | { kind: "session" };
  * - `reply`: an ordinary message.
  * - `accept`: replying to a request, which accepts it.
  * - `waiting`: the member's own request is waiting for a reply, so they
- *   can't send more. Disabled (and dimmed), with `waitingNote` saying why.
+ *   can't send more: just `waitingNote` saying so, with no box or Send that
+ *   can't be used (minimalism audit, messages #6).
  *
  * One row that grows with the text (capped, so it never fills a phone
  * screen), and a short visible label with the person's name for screen
@@ -57,6 +58,8 @@ export default function Composer({
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const problemRef = useRef<HTMLDivElement>(null);
+  // The waiting note, which takes the focus a refused send would give the problem (the box has gone with it).
+  const waitingRef = useRef<HTMLParagraphElement>(null);
   // Applied once the render that shows the error (or clears the box) has committed.
   const pendingFocus = useRef<"input" | "problem" | null>(null);
   const waiting = mode === "waiting";
@@ -67,7 +70,7 @@ export default function Composer({
     const target = pendingFocus.current;
     if (!target) return;
     // Consumed only once its element exists: an earlier render's effects can run first.
-    const element = target === "problem" ? problemRef.current : inputRef.current;
+    const element = target === "problem" ? (problemRef.current ?? waitingRef.current) : inputRef.current;
     if (!element) return;
     pendingFocus.current = null;
     if (!(element instanceof HTMLTextAreaElement && element.disabled)) element.focus();
@@ -129,13 +132,16 @@ export default function Composer({
       </>
     );
 
+  if (waiting) {
+    return (
+      <p ref={waitingRef} id="composer-waiting" tabIndex={-1} className="text-sm leading-5 outline-offset-2">
+        {waitingNote}
+      </p>
+    );
+  }
+
   return (
     <form noValidate aria-busy={busy} onSubmit={handleSubmit} className="flex flex-col gap-2">
-      {waiting && waitingNote && (
-        <p id="composer-waiting" className="text-sm leading-5">
-          {waitingNote}
-        </p>
-      )}
       {problem?.kind === "message" && (
         <div ref={problemRef} tabIndex={-1} className="outline-offset-2">
           <ActionErrorNotice message={problem.message} returnTo={returnTo} announce={false} />
@@ -162,8 +168,6 @@ export default function Composer({
         }}
         error={fieldError?.text}
         errorAnnounced={fieldError?.announced}
-        describedBy={waiting && waitingNote ? "composer-waiting" : undefined}
-        disabled={waiting}
         rows={1}
         autoGrow
         filled
@@ -174,7 +178,7 @@ export default function Composer({
         trailing={
           // busy, not disabled: focus stays on the button through the send. Orange, as Latte's
           // Messages frames draw Send (Label/Tag), and 44px at every width: the field beside it is 44px from 640px.
-          <Button type="submit" variant="signal" size="sm" busy={busy} disabled={waiting} className="label-tag min-h-11 shrink-0 px-5">
+          <Button type="submit" variant="signal" size="sm" busy={busy} className="label-tag min-h-11 shrink-0 px-5">
             {busy ? "Sending…" : "Send"}
           </Button>
         }
