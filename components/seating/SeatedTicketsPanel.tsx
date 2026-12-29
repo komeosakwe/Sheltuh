@@ -28,9 +28,12 @@ import { patternIdsFor, SeatPatternDefs, SeatSwatch } from "./SeatGlyph";
 export default function SeatedTicketsPanel({
   event,
   demo,
+  now,
 }: {
   event: SheltuhEvent;
   demo: boolean;
+  /** The time "ended" is read against (ms since the epoch); absent: now. See EventDetailsView's `now`. */
+  now?: number;
 }) {
   const patterns = patternIdsFor(`panel-${event.id}`);
   const seated = event.ticketTypes
@@ -43,7 +46,7 @@ export default function SeatedTicketsPanel({
   const treatments = tierTreatments(seated);
   const soldOut = isSoldOut(event);
   const ended =
-    Date.parse(event.endsAt ?? event.startsAt) <= new Date().getTime();
+    Date.parse(event.endsAt ?? event.startsAt) <= (now ?? new Date().getTime());
   const price = formatFeedPriceParts(event);
   const buyerPaysAFee = event.ticketTypes.some(
     (t) => t.priceCents > 0 && t.feePolicy === "buyer-pays",

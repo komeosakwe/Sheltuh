@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import * as SentryBrowser from "@sentry/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { browserIntegrations, startBrowserSentry } from "@/lib/sentry/client";
+import { browserIntegrations, reportEarlyErrors, startBrowserSentry } from "@/lib/sentry/client";
 import { sentryOptions } from "@/lib/sentry/options";
 
 /**
@@ -87,5 +87,40 @@ describe("the browser's Sentry pipeline", () => {
       expect.stringContaining('img[alt="[masked]"]'),
     ]);
     expect(sent.join("\n")).not.toMatch(/Mia|Rose/);
+  });
+});
+
+describe("errors from before the SDK started (reportEarlyErrors)", () => {
+  it("go as unhandled, by the handler that caught them and at the time they happened; one with no error object as a message", async () => {
+    const options = sentryOptions({ dsn: "https://public@o1.ingest.sentry.io/2", environment: "test" })!;
+    const withTransport = { ...options, transport: fakeTransport };
+    startBrowserSentry(withTransport);
+    const at = Date.parse("2026-12-28T01:02:03.000Z");
+    reportEarlyErrors([
+      { source: "onerror", value: new Error("Hydration failed"), at },
+      { source: "onunhandledrejection", value: new Error("Load failed"), at: at + 1000 },
+      { source: "onerror", message: "Out of memory", at: at + 2000 },
+    ]);
+    // One the page reports itself afterwards is as it always was: handled, now.
+    SentryBrowser.captureException(new Error("Caught by the page"));
+    await SentryBrowser.flush(2_000);
+
+    type Sent = { timestamp: number; message?: string; level?: string; exception?: { values: { value: string; mechanism?: { type: string; handled: boolean } }[] } };
+    const events = sentItems().filter((item) => item.type === "event").map((item) => item.payload as unknown as Sent);
+    const by = (value: string) => events.find((event) => event.exception?.values[0]?.value === value)!;
+    expect(events).toHaveLength(4);
+    expect([by("Hydration failed").timestamp, by("Hydration failed").exception!.values[0].mechanism]).toEqual([
+      at / 1000,
+      expect.objectContaining({ type: "auto.browser.global_handlers.onerror", handled: false }),
+    ]);
+    expect([by("Load failed").timestamp, by("Load failed").exception!.values[0].mechanism]).toEqual([
+      at / 1000 + 1,
+      expect.objectContaining({ type: "auto.browser.global_handlers.onunhandledrejection", handled: false }),
+    ]);
+    const message = events.find((event) => event.message === "Out of memory")!;
+    expect([message.timestamp, message.level]).toEqual([at / 1000 + 2, "error"]);
+    const caught = by("Caught by the page");
+    expect(caught.exception!.values[0].mechanism?.handled).not.toBe(false);
+    expect(caught.timestamp).toBeGreaterThan(at / 1000 + 2);
   });
 });

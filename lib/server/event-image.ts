@@ -3,6 +3,7 @@ import { EVENT_PHOTO_WIDTHS, type EventPhotoWidth } from "../event-photo-sizes";
 import { inEncodeSlot, loaderFormat, MAX_AVATAR_INPUT_PIXELS } from "./avatar";
 import { HttpError } from "./http";
 import { MAX_EVENT_IMAGE_BYTES, type ImageType } from "./image-upload";
+import { slotLimiter } from "./slots";
 
 /**
  * Event photos (docs/architecture.md, "event_images"). Like member photos and
@@ -210,4 +211,69 @@ export function encodeEventImageUpload(input: Uint8Array): Promise<EncodedEventI
     }
     return { ...original, sizes };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Sizes made on demand (docs/architecture.md, "Event photo sizes")
+// ---------------------------------------------------------------------------
+
+/**
+ * Sized copies made at once per server instance for photos that have none
+ * yet (GET /api/events/{id}/image?w=, the first time a copy is asked for),
+ * and how many more may wait. Slots of their own, apart from the uploads'
+ * (AVATAR_ENCODE_CONCURRENCY): a page of photos without copies can't make an
+ * organiser's upload wait or fail. Past the queue nothing fails either: the
+ * photo itself is served, as before copies were made on demand.
+ */
+export const EVENT_IMAGE_ON_DEMAND_CONCURRENCY = { running: 2, waiting: 6 } as const;
+
+const inOnDemandSlot = slotLimiter(EVENT_IMAGE_ON_DEMAND_CONCURRENCY, "Busy.");
+
+/** A PNG's signature, then its chunks: length (4, big-endian), type (4), data, CRC (4). */
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/** An APNG: an `acTL` chunk before the first `IDAT` (sharp reports one page for it). */
+function isAnimatedPng(bytes: Uint8Array): boolean {
+  if (!PNG_SIGNATURE.every((byte, i) => bytes[i] === byte)) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = PNG_SIGNATURE.length; at + 8 <= bytes.length; ) {
+    const type = String.fromCharCode(bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]);
+    if (type === "acTL") return true;
+    if (type === "IDAT" || type === "IEND") return false;
+    at += 12 + view.getUint32(at);
+  }
+  return false;
+}
+
+/**
+ * Whether a stored photo is animated (an animated WebP, by sharp's page
+ * count, or an APNG): only a photo stored before uploads were re-encoded can
+ * be. It's left without copies, as the owner's backfill leaves it
+ * (scripts/event-image-sizes-backfill.ts): a copy is the first frame only.
+ */
+export async function isAnimatedEventImage(stored: Uint8Array): Promise<boolean> {
+  if (isAnimatedPng(stored)) return true;
+  const pages = await sharp(stored)
+    .metadata()
+    .then((m) => m.pages ?? 1, () => 1);
+  return pages > 1;
+}
+
+/**
+ * The sized copies of a stored photo that has none yet, for the read that
+ * asked for one (handlers/event-images.ts): encodeSizes, exactly what an
+ * upload's copies are made with (the same loader check, pixel limit, timeout
+ * and output), in a slot of EVENT_IMAGE_ON_DEMAND_CONCURRENCY. Null when
+ * there's nothing to serve but the photo itself: it's animated, or doesn't
+ * decode, or (`busy`) every slot and the queue are taken right now.
+ */
+export async function encodeEventImageSizesOnDemand(stored: Uint8Array): Promise<{ sizes: EventImageSize[] } | { sizes: null; busy: boolean }> {
+  try {
+    return await inOnDemandSlot(async () => {
+      if (await isAnimatedEventImage(stored)) return { sizes: null, busy: false };
+      return { sizes: await encodeSizes(stored) };
+    });
+  } catch (err) {
+    return { sizes: null, busy: err instanceof HttpError && err.statusCode === 503 };
+  }
 }

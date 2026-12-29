@@ -76,7 +76,7 @@ describe("TicketQr", () => {
     }
   });
 
-  it("draws the brand's ü in black in the centre 5 × 5 modules, inside the same image (not an overlay)", () => {
+  it("draws the brand's Ü in black in the centre 5 × 5 modules, inside the same image (not an overlay)", () => {
     const container = renderQr(CODE);
     const outer = container.querySelector("svg");
     const mark = outer?.querySelector('svg[data-qr="mark"]');
@@ -160,7 +160,7 @@ describe("TicketQr", () => {
     expect(198 / 33).toBe(6);
   });
 
-  it("mark={false} (the 1201 ticket): the plain symbol, no centre ü, no quiet zone, 150px on the page and 225 / 250 full screen", () => {
+  it("mark={false} (the 1201 ticket): the plain symbol, no centre Ü, no quiet zone, 150px on the page and 225 / 250 full screen", () => {
     const { container, rerender } = render(<TicketQr code={CODE} size="page" mark={false} />);
     const svg = container.querySelector("svg") as SVGSVGElement;
     expect(container.querySelector('[data-qr="mark"]')).toBeNull();

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import EventArt from "@/components/EventArt";
 import type { EventPoster } from "@/lib/types";
@@ -349,5 +350,74 @@ describe("EventArt fit=contain", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("[data-art-backdrop]")).toBeNull();
     expect(container.querySelector("svg")).not.toBeNull();
+  });
+});
+
+describe("EventArt fit=auto on a server-rendered page's main photo: decided before the page's script runs", () => {
+  /** The server's HTML in a document, its inline script not yet run; `run` runs it as the browser would. */
+  function serverHtml(element: React.ReactElement, image: { width: number; height: number; complete: boolean }, box: { width: number; height: number }) {
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(element);
+    document.body.appendChild(container);
+    const boxEl = container.querySelector("div") as HTMLElement;
+    const img = container.querySelector("img") as HTMLImageElement;
+    const script = container.querySelector("script");
+    Object.defineProperty(img, "naturalWidth", { value: image.width, configurable: true });
+    Object.defineProperty(img, "naturalHeight", { value: image.height, configurable: true });
+    Object.defineProperty(img, "complete", { value: image.complete, configurable: true });
+    Object.defineProperty(img, "currentSrc", { value: "http://localhost/api/events/x/image?v=1&w=640", configurable: true });
+    boxEl.getBoundingClientRect = () => ({ width: box.width, height: box.height }) as DOMRect;
+    const run = () => new Function("document", script?.textContent ?? "")({ currentScript: script });
+    return { container, boxEl, img, script, run };
+  }
+  const hero = <EventArt poster={poster} title="Neon Static" imageUrl="/events/x.jpg" fit="auto" priority />;
+
+  it("a photo much narrower than a phone's strip is marked whole as soon as it has loaded, its backdrop the copy already downloaded", () => {
+    const { boxEl, img, script, run, container } = serverHtml(hero, { width: 1500, height: 1000, complete: false }, { width: 380, height: 180 });
+    expect(script).not.toBeNull();
+    expect(script?.previousElementSibling).toBe(img);
+    const backdrop = boxEl.querySelector<HTMLElement>("[data-art-backdrop]");
+    expect(backdrop).toHaveClass("hidden");
+    run();
+    // Not loaded yet: nothing is decided.
+    expect(boxEl).not.toHaveAttribute("data-art-early");
+    fireEvent.load(img);
+    expect(boxEl).toHaveAttribute("data-art-early", "contain");
+    expect(backdrop?.style.backgroundImage).toContain("w=640");
+    container.remove();
+  });
+
+  it("a portrait poster in a landscape box is marked whole; a photo that fills its box isn't marked", () => {
+    const portrait = serverHtml(hero, { width: 800, height: 1200, complete: true }, { width: 600, height: 400 });
+    portrait.run();
+    expect(portrait.boxEl).toHaveAttribute("data-art-early", "contain");
+    portrait.container.remove();
+    const fills = serverHtml(hero, { width: 1500, height: 1000, complete: true }, { width: 600, height: 400 });
+    fills.run();
+    expect(fills.boxEl).not.toHaveAttribute("data-art-early");
+    expect(fills.boxEl.querySelector<HTMLElement>("[data-art-backdrop]")?.style.backgroundImage).toBe("");
+    fills.container.remove();
+  });
+
+  it("only that photo carries the script: not a card's, a lazy photo's, or anything rendered in the browser", () => {
+    expect(renderToString(<EventArt poster={poster} title="t" imageUrl="/events/x.jpg" fit="poster" priority />)).not.toContain("<script");
+    expect(renderToString(<EventArt poster={poster} title="t" imageUrl="/events/x.jpg" fit="auto" />)).not.toContain("<script");
+    expect(renderToString(<EventArt poster={poster} title="t" fit="auto" priority />)).not.toContain("<script");
+    const { container } = render(hero);
+    expect(container.querySelector("script")).toBeNull();
+  });
+
+  it("once React has decided, the mark is gone and the photo is drawn the same way by React itself", () => {
+    const { container } = render(hero);
+    const box = container.firstElementChild as HTMLElement;
+    const img = container.querySelector("img") as HTMLImageElement;
+    box.setAttribute("data-art-early", "contain");
+    Object.defineProperty(img, "naturalWidth", { value: 1500, configurable: true });
+    Object.defineProperty(img, "naturalHeight", { value: 1000, configurable: true });
+    box.getBoundingClientRect = () => ({ width: 380, height: 180 }) as DOMRect;
+    fireEvent.load(img);
+    expect(box).not.toHaveAttribute("data-art-early");
+    expect(img).toHaveClass("object-contain");
+    expect(container.querySelector("[data-art-backdrop]")).not.toHaveClass("hidden");
   });
 });

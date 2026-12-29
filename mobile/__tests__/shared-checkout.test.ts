@@ -64,7 +64,7 @@ const GOLDEN_7KQM_2HXD = [
 ];
 
 describe("the ticket QR on the phone", () => {
-  it("is the web's symbol, module for module, with the centre cleared for the ü (rows and columns 9 to 15)", () => {
+  it("is the web's symbol, module for module, with the centre cleared for the Ü (rows and columns 9 to 15)", () => {
     const symbol = ticketQrSymbol("7KQM-2HXD");
     expect(symbol).not.toBeNull();
     if (!symbol) return;

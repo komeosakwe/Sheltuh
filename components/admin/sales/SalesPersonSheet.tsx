@@ -8,9 +8,12 @@ import { deleteSalesLog, getSalesRecord } from "@/lib/api/sales";
 import { useAuth } from "@/lib/auth/AuthContext";
 import {
   addDays,
+  canScheduleEmail,
   columnLabel,
   columnOf,
+  EMAIL_STEP,
   eventCycle,
+  isScheduledEmail,
   personTitle,
   placeOf,
   stepFor,
@@ -29,8 +32,9 @@ import { useTyped, type OnTyped, type TypedPart } from "./SalesDiscard";
 import SalesEmailWriter, { type EmailDraft } from "./SalesEmailWriter";
 import SalesField, { fieldProps } from "./SalesField";
 import SalesHistory from "./SalesHistory";
+import SalesSchedule from "./SalesSchedule";
 import { DayChoices, EventTag, StepWords } from "./sales-parts";
-import { addMonths, closedText, contactName, eventText, GONE, isGone, linkHref, phoneHref, salesErrorText, shortName } from "./sales-text";
+import { addMonths, closedText, contactName, datedText, eventText, GONE, isGone, linkHref, phoneHref, salesErrorText, shortName } from "./sales-text";
 import { useUnsaved, type OnUnsaved } from "./useUnsaved";
 
 const FAILED = "Couldn’t save that. Try again.";
@@ -147,8 +151,8 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
   };
 
   /** One change that can finish a step. Something else half-typed here keeps the record open. */
-  const finish: Finish = (after, text = "Saved.", part) => {
-    if (part && isOpen.current) onTyped(part, false);
+  const finish: Finish = (after, text = "Saved.", parts = []) => {
+    if (isOpen.current) for (const part of [parts].flat()) onTyped(part, false);
     onSaid(text);
     onStep(person, after, text);
   };
@@ -255,8 +259,8 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
   );
 }
 
-/** `part`: what was typed that this has saved. */
-type Finish = (after: SalesCard, text?: string, part?: TypedPart) => void;
+/** `parts`: what was typed that this has saved. */
+type Finish = (after: SalesCard, text?: string, parts?: TypedPart | readonly TypedPart[]) => void;
 
 /** What to do next: the same words as Today, with the email or a reminder in place (§7.2). */
 function NextBox({
@@ -275,7 +279,7 @@ function NextBox({
   // "You said to ask again now" isn't so until that day: the reason they're closed says when.
   const step = stepFor(person, today);
   const task = step && (person.stage !== "closed" || step.from <= today) ? step : null;
-  const [mode, setMode] = useState<"writing" | "reminder" | null>(() => (ready && person.email && (task?.action === "write" || task?.action === "reply") ? "writing" : null));
+  const [mode, setMode] = useState<"writing" | "reminder" | "schedule" | null>(() => (ready && person.email && (task?.action === "write" || task?.action === "reply") ? "writing" : null));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const unsaved = useUnsaved(person, onUnsaved);
@@ -298,14 +302,18 @@ function NextBox({
   }, [opensWriting]);
 
   /** Saves, then says so or shows why not: here, or on the page with `what` ("the reminder wasn’t saved") once this has closed. True when it was saved. */
-  async function run(action: () => Promise<SalesCard>, what: string, { done = true, part }: { done?: boolean; part?: TypedPart } = {}): Promise<boolean> {
+  async function run(
+    action: () => Promise<SalesCard>,
+    what: string,
+    { done = true, part, text = "Saved." }: { done?: boolean; part?: TypedPart | readonly TypedPart[]; text?: string } = {},
+  ): Promise<boolean> {
     if (busy) return false;
     setBusy(true);
     setError(null);
     try {
       const after = await action();
       if (done) {
-        finish(after, "Saved.", part);
+        finish(after, text, part);
         swap(null);
       }
       return true;
@@ -320,8 +328,15 @@ function NextBox({
 
   const write = person.email ? () => swap("writing") : null;
   const button = task && stepButton(person, task, today, { write, onAddEmail, change });
+  const scheduled = isScheduledEmail(person);
   const reminderDue = person.nextDate !== null && person.nextDate <= today;
-  const clear = () => change({ nextDate: null, nextStep: "" }, "the reminder is still there");
+  const clear = () =>
+    scheduled
+      ? run(() => save(person, { nextDate: null, nextStep: "" }), "the email is still scheduled", { text: "Email unscheduled." })
+      : change({ nextDate: null, nextStep: "" }, "the reminder is still there");
+  /** The email to write on `day` instead of now: they come up in Today then. What was typed in it is kept only while the page is open. */
+  const schedule = (day: string) =>
+    run(() => save(person, { nextDate: day, nextStep: EMAIL_STEP }), "the email wasn’t scheduled", { part: ["reminder", "email"], text: `Email scheduled for ${datedText(day, today)}.` });
 
   return (
     <section aria-labelledby="sales-next" className="flex min-w-0 flex-col gap-4 rounded-card border border-foreground p-4">
@@ -341,12 +356,14 @@ function NextBox({
       {mode === "writing" && person.email ? (
         <SalesEmailWriter
           person={person}
+          today={today}
           busy={busy}
           kept={draftOf(person.id)}
           onDraft={(draft) => onDraft(person.id, draft)}
           onTyped={onTyped}
           onSource={(emailSource) => run(() => save(person, { emailSource }), "where you found their email wasn’t saved", { done: false })}
           onSent={() => run(() => log(person, "email", ""), "“I’ve sent it” wasn’t saved", { part: "email" })}
+          onSchedule={canScheduleEmail(person) ? schedule : undefined}
         />
       ) : (
         button && (
@@ -370,13 +387,23 @@ function NextBox({
           </div>
         )
       )}
-      {reminderDue && mode === null && (
+      {reminderDue && !scheduled && mode === null && (
         <button type="button" aria-label="Done with the reminder" aria-disabled={busy || undefined} className={adminButtonClass("outline")} onClick={clear}>
           Done
         </button>
       )}
 
-      {mode === "reminder" ? (
+      {mode === "schedule" ? (
+        <SalesSchedule
+          today={today}
+          day={person.nextDate}
+          busy={busy}
+          hint="Nothing is sent. On that day they’ll be in Today with an email ready."
+          onTyped={onTyped}
+          onSave={(day) => void schedule(day)}
+          onCancel={() => swap(null)}
+        />
+      ) : mode === "reminder" ? (
         <ReminderForm
           person={person}
           today={today}
@@ -398,7 +425,16 @@ function NextBox({
             </button>
           )}
           {person.stage !== "closed" &&
-            (person.nextDate !== null ? (
+            (scheduled ? (
+              <>
+                <button type="button" aria-label="Change day for the email" className={adminTextButtonClass} onClick={() => setMode("schedule")}>
+                  Change day
+                </button>
+                <button type="button" aria-disabled={busy || undefined} className={`${adminTextButtonClass} aria-disabled:opacity-50`} onClick={clear}>
+                  Unschedule
+                </button>
+              </>
+            ) : person.nextDate !== null ? (
               <>
                 <button type="button" aria-label="Change reminder" className={adminTextButtonClass} onClick={() => setMode("reminder")}>
                   Change

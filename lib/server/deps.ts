@@ -353,6 +353,8 @@ export function getDeps(): Deps {
     revalidateEventPages() {
       try {
         revalidatePath(EVENT_PAGE_ROUTE, "page");
+        // The home page's HTML holds the same events (app/page.tsx).
+        revalidatePath("/", "page");
       } catch (err) {
         // The change itself is saved; the pages catch up within EVENT_PAGE_REVALIDATE_SECONDS.
         console.error("Event pages not revalidated:", redactForLog(err instanceof Error ? err.message : "unknown error"));

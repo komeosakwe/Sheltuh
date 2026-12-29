@@ -16,7 +16,7 @@ interface Props {
 }
 
 /**
- * The black bar every screen starts with (the web's header is an ink section in both themes): the ü mark, the
+ * The black bar every screen starts with (the web's header is an ink section in both themes): the Ü mark, the
  * screen's title, and at most a way back and one action, each at least 48pt. No orange here: a screen's one
  * orange action is in its content.
  */

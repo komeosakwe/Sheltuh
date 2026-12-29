@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { GOOGLE_G_PATHS, GOOGLE_G_VIEW_BOX } from "~/brand/google-g-paths";
-import { U_MARK_PATH, U_MARK_VIEW_BOX } from "~/brand/u-mark-path";
+import { U_MARK_HEIGHT, U_MARK_PATH, U_MARK_VIEW_BOX, U_MARK_WIDTH } from "~/brand/u-mark-path";
 import { INSTRUMENT_SANS_OFL } from "~/legal/instrument-sans-ofl";
 import { fonts } from "~/theme/tokens";
 
@@ -41,9 +41,12 @@ describe("brand files copied from the web", () => {
     expect(GOOGLE_G_PATHS.map((path) => path.fill)).toEqual(["#4285F4", "#34A853", "#FBBC05", "#EA4335"]);
   });
 
-  it("draws the ü mark from public/brand/sheltuh-u.svg", () => {
-    const svg = readFileSync(web("public/brand/sheltuh-u.svg"), "utf8");
+  it("draws the Ü mark from public/brand/sheltuh-u-upper.svg, which is the wordmark's own Ü", () => {
+    const svg = readFileSync(web("public/brand/sheltuh-u-upper.svg"), "utf8");
     expect(svg).toContain(`viewBox="${U_MARK_VIEW_BOX}"`);
-    expect(svg).toContain(` d="${U_MARK_PATH}"`);
+    expect(svg).toContain(`<path d="${U_MARK_PATH}"/>`);
+    expect(U_MARK_VIEW_BOX.split(" ").slice(2).map(Number)).toEqual([U_MARK_WIDTH, U_MARK_HEIGHT]);
+    // Cut from the wordmark, never redrawn: the wordmark's file holds the same path text.
+    expect(readFileSync(web("public/brand/sheltuh-wordmark.svg"), "utf8")).toContain(`${U_MARK_PATH} M `);
   });
 });

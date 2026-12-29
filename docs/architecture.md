@@ -5362,12 +5362,24 @@ uploaded, and every surface asks for the copy its box needs
   handler, query and access rule as the photo (public once published;
   before that the owner or an admin with a token, `private, no-store`, 404
   to anyone else, a matching ETag included). A copy is served only when its
-  `source_updated_at` equals the photo's `updated_at`; otherwise the photo
-  as stored stands in, with its own type, ETag and hour
-  (`EVENT_IMAGE_CACHE`), so a sized URL always works, before the backfill
-  and after a photo was replaced by something that makes no copies (the
-  previous app, `scripts/backfill-event-image-metadata.ts`), and the copy
-  takes over within the hour once it exists. A copy at the current `v`:
+  `source_updated_at` equals the photo's `updated_at`. **Made on demand**:
+  a photo with no current copy at the width asked for (one stored before
+  copies were made, or replaced by something that makes none: the previous
+  app, `scripts/backfill-event-image-metadata.ts`) has all four made on
+  that first request, from the stored bytes the read already holds, with
+  the upload's own encoder (`encodeSizes`: the same loader check, pixel
+  limit, timeout and output), after the access check, and stored with
+  `storeEventImageSizes` (`makeEventImageSizeOnDemand`,
+  `lib/server/event-image-sizes.ts`); the answer is the copy. So no page
+  depends on the backfill, and a phone never downloads the full-size photo.
+  The cost is one decode and four small encodes of CPU on the first request
+  for a photo, never again. Bounded: only the four fixed widths; slots of
+  their own (`EVENT_IMAGE_ON_DEMAND_CONCURRENCY`, apart from the uploads');
+  requests for the same photo share one encode; a photo that can't have
+  copies (animated, or it doesn't decode) is remembered for an hour per
+  instance. Where no copy can be made (those photos, or the on-demand queue
+  full right now) the photo as stored stands in, with its own type, ETag
+  and hour (`EVENT_IMAGE_CACHE`), so a sized URL always works. A copy at the current `v`:
   `public, max-age=86400, s-maxage=3600` (`EVENT_IMAGE_SIZED_CACHE`), ETag
   `"<version>-w<width>"`, 304 on a match (an owner's or admin's 304 on an
   unpublished event's copy stays `private, no-store`). Any other `v` is a 307
@@ -5415,8 +5427,9 @@ uploaded, and every surface asks for the copy its box needs
   upload cost a little storage, have no per-request charge, and keep the
   photo's own access rule and CDN hour. Revisit (with Supabase Storage and
   its image transformations, or a CDN) if storage grows past the plan.
-- **Backfill.** Photos stored before this have no copies (and are served as
-  stored at every size) until the owner runs
+- **Backfill.** Optional since copies are made on demand: it only saves each
+  old photo's first visitor the wait. Photos stored before this have no
+  copies until one is asked for, or the owner runs
   `scripts/backfill-event-image-sizes.ts` (runbook: `docs/supabase-setup.md`,
   "Event photo sizes"). Dry run by default; `--apply` writes each photo's
   copies with `storeEventImageSizes`, one statement per photo, skipping a
@@ -6504,7 +6517,11 @@ filters) and Numbers. Every admin sees the same people.
   (`lib/server/handlers/sales.ts`), which `requireAdmin` guards.
 - **What's next** is worked out, not stored (`stepFor`): a date someone set or
   a reply first, then a follow-up on day 4 and day 11, then stop. A day's
-  target counts people first contacted that day in Melbourne, once each.
+  target counts people first contacted that day in Melbourne, once each. An
+  email scheduled for a day is that date with the words "Send email"
+  (`EMAIL_STEP`): on the day it's the step to write it, never before, and
+  sending it clears the date as any contact does. The server refuses one for
+  someone closed, marked do not contact or without an email.
 - **It sends no email.** "Open in Gmail" opens Gmail's own window with the
   text filled in, in whichever account is signed in there; a follow-up or an
   answer is copied, and Gmail opens on the emails with that person. The admin
@@ -8263,7 +8280,7 @@ the same URL that someone ran that search moments ago.
 | Feed `GET /events` (home, /events, map; not a search with `q`, which is `private, no-store`) | `public, max-age=0, s-maxage=60, stale-while-revalidate=120` | about 3 minutes (its items' `goingCount` too) |
 | Organiser profile `GET /organisers/{id}/profile` | the same | about 3 minutes |
 | Event `GET /events/slug/{slug}` (event and seat pages) | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (the seat page's reload after a map change adds `?seatMapVersion={v}`, a new cache key, so it never gets a copy from before the change) |
-| Event page HTML `/events/{slug}` (a page, not the API: its link-preview metadata and the client-side shell) | Next's ISR, `revalidate = 60` (`app/events/[slug]/page.tsx`): served from Vercel's cache, rendered again in the background once 60 seconds old; every event page is marked stale at once (`Deps.revalidateEventPages`, `revalidatePath("/events/[slug]", "page")`) by a publish, an admin's approval, edit, photo change or unpublish, a live edit that changed something and an organiser's suspension that took events down (`tests/server/event-page-cache.test.ts`) | about 1 minute when nothing marked it stale; the next visit after a change otherwise. Nothing about the visitor is in it: the event, Who's Going, "I'm going" and saved state all load in the browser (`components/LiveEventDetails.tsx`; `tests/EventPageCache.test.tsx`). A path that can't be an event's slug (`events_slug_check`, at most 200 characters; `isEventSlug`, `lib/server/share-metadata.ts`) is a 404 straight away, never the shell |
+| Event page HTML `/events/{slug}` (a page, not the API: its link-preview metadata, the published event as `GET /events/slug/{slug}` sends it, and its JSON-LD; see "Search engines") | Next's ISR, `revalidate = 60` (`app/events/[slug]/page.tsx`): served from Vercel's cache, rendered again in the background once 60 seconds old; every event page is marked stale at once (`Deps.revalidateEventPages`, `revalidatePath("/events/[slug]", "page")`) by a publish, an admin's approval, edit, photo change or unpublish, a live edit that changed something and an organiser's suspension that took events down (`tests/server/event-page-cache.test.ts`) | about 1 minute when nothing marked it stale; the next visit after a change otherwise. Nothing about the visitor is in it: the HTML holds the public event only, the browser loads the event again for current availability, and Who's Going, "I'm going" and saved state all load in the browser (`components/LiveEventDetails.tsx`; `tests/EventPageCache.test.tsx`, `tests/server/event-page-render.test.ts`). A path that can't be an event's slug (`events_slug_check`, at most 200 characters; `isEventSlug`, `lib/server/share-metadata.ts`) is a 404 straight away, never the shell |
 | Trending | `public, max-age=0, s-maxage=300, stale-while-revalidate=600` | 15 minutes (plus the snapshot's own age; see "Trending") |
 | Seat availability | `public, max-age=0, s-maxage=5` | 5 seconds |
 | Event image, organiser logo and cover (current `v` only) | `public, max-age=3600, s-maxage=3600`, ETag (304) | about an hour (two at most, if the CDN dropped `Age`) |
@@ -8301,6 +8318,65 @@ What that means:
   times can skip or repeat an event that moved between pages; repeats are
   de-duplicated by id in the browser (as before caching, when events ending
   between page loads shifted rows the same way).
+
+## Search engines
+
+What a crawler gets without running the page's JavaScript.
+
+- **Event pages are server-rendered with the event.** In live mode
+  `app/events/[slug]/page.tsx` reads the event with
+  `readPublicEventBySlug` (`lib/server/handlers/public-events.ts`), the same
+  function `GET /api/events/slug/{slug}` answers with, through
+  `lib/server/event-page.ts`, and hands it to `LiveEventDetails` as its
+  first state. So the HTML holds exactly what the public API sends for a
+  published event and nothing else: no query of its own, no extra fields.
+  The page stays ISR (`revalidate = 60`, plus `Deps.revalidateEventPages`;
+  "CDN windows"). The browser then loads the event again as before, and
+  that answer replaces the server's copy: availability is never older than
+  the API's own window. A 404 from that load takes the event off the page
+  (unpublished since the render); any other failure leaves the server's
+  copy up.
+- **Not published, or the read failed:** the page renders the client-side
+  shell alone, as it did before, and the browser's own load decides what
+  shows (the "Lost?" state for a 404). Its metadata is the noindex "not
+  found". Nothing of a draft, pending, rejected or taken-down event is in
+  the HTML (`tests/server/event-page-render.test.ts`).
+- **Time-dependent parts and hydration.** The page is rendered once and
+  served for a while, so "has it ended", the refund deadline and which date
+  stands for a group are read against the server's clock (`renderedAt`)
+  while the browser takes over the HTML, then against the real clock
+  straight after. That keeps hydration from mismatching on a cached page
+  (`tests/LiveEventDetails.test.tsx`).
+- **Who's Going is never in the HTML.** The public count and, for verified
+  members, the names load in the browser from their own endpoints.
+- **JSON-LD.** A schema.org `Event` (`lib/event-json-ld.ts`,
+  `components/seo/JsonLd.tsx`), live mode only (the demo's events are
+  fictional): name, description (plain text), start and end with the
+  event's UTC offset, place and postal address, images, organiser, and one
+  `Offer` per ticket type on sale. Prices are what the buyer pays
+  (`getTicketBuyerTotalCents`, `lib/fees.ts`), as the page shows them; no
+  offers once the event has ended. It is a native
+  `<script type="application/ld+json">`: a data block, which the browser
+  doesn't execute, so a script nonce doesn't apply to it. `<`, `>`, `&` and
+  U+2028/2029 are written as `\uXXXX`, so no organiser text can close the
+  element (`tests/event-json-ld.test.ts`).
+- **Organiser pages** are server-rendered the same way from
+  `readPublicOrganiserProfile` (approved organisers only), but per request,
+  not cached: nothing marks an organiser page stale when an organiser is
+  suspended, so a cached copy could outlive a takedown.
+- **`/sitemap.xml`** (`app/sitemap.ts`, `lib/sitemap.ts`,
+  `lib/server/sitemap.ts`): the public static pages, every published event
+  that hasn't ended and every approved organiser, rebuilt at most every 10
+  minutes. Empty without `NEXT_PUBLIC_SITE_URL`. If the database can't be
+  read the previous copy keeps being served; only a build falls back to the
+  static pages alone.
+- **`/robots.txt`** (`app/robots.ts`, `lib/robots.ts`): signed-in areas,
+  checkout, emailed-link pages, search results and `/api/` are disallowed.
+  The public reads and images that public pages are built from are allowed
+  back (`ROBOTS_ALLOW_API`), so a rendering crawler can load them. Pages
+  that rely on `noindex` to stay out of results (`/members/*`, an event's
+  share page) are left crawlable so the `noindex` is read
+  (`tests/seo-routes.test.ts`).
 
 ## Code map
 
@@ -8548,7 +8624,7 @@ What that means:
   `lib/server/share-metadata.ts` is live mode's server-side read for
   `generateMetadata` on `/events/[slug]` (`status = 'published'`, as
   `GET /api/events/slug/{slug}`) and `/organisers/[organiserId]`
-  (`status = 'approved'`). The page bodies still load client-side. Anything
+  (`status = 'approved'`). Anything
   not public gets one noindex "not found"; a database error gets a generic
   title, never a 500. Absolute URLs come from `NEXT_PUBLIC_SITE_URL`, never
   the Host header. `next.config.ts` sets `htmlLimitedBots: /.*/`, so every
@@ -9980,6 +10056,55 @@ node:crypto, never forge).
   look of both. `docs/wallet-setup.md` has the checks to run.
 - **Text buttons** until the official badges are added
   (`docs/wallet-setup.md`, "Official badges").
+
+## First load (home and event page)
+
+Most visitors arrive on a phone from an Instagram link, so the first HTML of
+`/` and `/events/[slug]` carries the first screen, and little competes with it.
+
+- **Home.** In live mode `app/page.tsx` reads the feed and the trending list
+  on the server (`lib/server/home-page.ts`: the same public handlers the API
+  routes call, in process, so the same redaction and nothing private) and
+  hands them to `HomeEventsProvider` as its first state. The page is static
+  with `revalidate = 60`, and `revalidateEventPages()` refreshes it with the
+  event pages. The browser still fetches once on mount (the visitor's follows,
+  anything newer); a failed fetch keeps the server's copy. A failed server
+  read renders the loading state and the browser's fetch, as before. Demo
+  mode is unchanged (sample data, no read). The page hydrates against the
+  server's clock (`renderedAt`) so "today" matches the HTML. Tests:
+  `tests/server/home-page-render.test.ts`, `tests/HomeWeekendLive.test.tsx`.
+- **Event page.** There is no `app/events/[slug]/loading.tsx`: with one,
+  React sent the page's content out of line and the first paint was the
+  loading screen. `EventPageLoading` is still what `LiveEventDetails` shows
+  when it has no server copy. The photo's whole-or-cropped choice
+  (`EventArt` `fit="auto"`) is made by a small inline script as the photo
+  loads (`data-art-early`, `app/globals.css`), with the same rule the
+  component applies after hydration, so the largest paint doesn't wait for
+  the script bundle.
+- **Photos.** A missing sized copy is made on its first request (see "Event
+  photo sizes"). While one can't be served yet (the on-demand queue is full,
+  or the copies couldn't be saved a moment ago: not made again for a minute)
+  the photo stands in with `EVENT_IMAGE_STAND_IN_CACHE` (30 s at the CDN, none
+  in the browser), so the full-size photo isn't what a sized URL answers with
+  for an hour. `sizes` caps what a phone downloads (`phoneCap` in
+  `lib/responsive-image.ts`): the 1280 copy for the home banner; the 640 copy
+  for the event page's photo and for cards on screens up to 30rem wide, the
+  1280 copy from there to the layout's next width.
+- **Analytics and error tracking** start once the page has settled
+  (`lib/page-settled.ts`: load plus an idle moment, the first press, key,
+  touch or turn of the wheel, or 10 s; not a `scroll` event, which the home
+  carousel causes by itself). Until then:
+  - errors are kept (`lib/early-errors.ts`, the first 10, with which handler
+    caught them and when) and reported when Sentry or PostHog starts, as
+    unhandled and at their own time;
+  - an error boundary's report (`lib/sentry/report.ts`) waits for Sentry's
+    start (`lib/sentry/started.ts`);
+  - the campaign (`utm_*`) the visit arrived with is read at boot and
+    registered after PostHog starts if the address has moved on, and a
+    `?ref=` is read when the page view is tracked, not when it's sent.
+    PostHog's first-touch copies (`$initial_*`) are still its own reading of
+    the address when it starts.
+  A visitor who leaves before the page settles isn't counted by PostHog.
 
 ## Usage analytics (PostHog)
 

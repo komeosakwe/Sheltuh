@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LiveEventDetails from "@/components/LiveEventDetails";
 import { ApiError } from "@/lib/api/client";
@@ -194,6 +196,105 @@ describe("LiveEventDetails", () => {
     await act(async () => fireEvent.click(retry));
     const heading = screen.getByRole("heading", { level: 1, name: "Neon Static" });
     await waitFor(() => expect(heading).toHaveFocus());
+  });
+});
+
+describe("LiveEventDetails with the event the server rendered", () => {
+  /** A date of its own, well clear of the test run's clock: 8:00 pm to 11:30 pm on 6 Mar 2099 in Melbourne. */
+  const served = (): PublicEvent => ({
+    ...publicEvent("neon-static"),
+    startsAt: "2099-03-06T09:00:00.000Z",
+    endsAt: "2099-03-06T12:30:00.000Z",
+  });
+  const BEFORE_IT = Date.parse("2099-03-01T00:00:00.000Z");
+  const AFTER_IT = Date.parse("2099-03-07T00:00:00.000Z");
+
+  it("the event is on the page from the first render, with no loading state", () => {
+    getPublicEventBySlug.mockReturnValue(new Promise(() => {}));
+    render(<LiveEventDetails slug="neon-static" initial={{ event: served(), renderedAt: BEFORE_IT }} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Neon Static" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading event…")).toBeNull();
+    expect(document.title).toBe("Neon Static — Sheltüh");
+  });
+
+  it("is in the server's HTML: the title, when, where, the host and the ticket prices", () => {
+    getPublicEventBySlug.mockReturnValue(new Promise(() => {}));
+    const html = renderToString(<LiveEventDetails slug="neon-static" initial={{ event: served(), renderedAt: BEFORE_IT }} />);
+    for (const text of ["Neon Static", "Fri 6 Mar", "8:00 pm", served().venueName, served().organiserName, "A$32.30"]) {
+      expect(html, text).toContain(text);
+    }
+    expect(html).not.toContain("Loading event");
+    // A server render reads nothing in the browser's name.
+    expect(getPublicEventBySlug).not.toHaveBeenCalled();
+  });
+
+  it("still loads the event in the browser, and that answer replaces the server's copy", async () => {
+    const load = deferred<PublicEvent>();
+    getPublicEventBySlug.mockReturnValue(load.promise);
+    render(<LiveEventDetails slug="neon-static" initial={{ event: served(), renderedAt: BEFORE_IT }} />);
+    expect(getPublicEventBySlug).toHaveBeenCalledTimes(1);
+    expect(getPublicEventBySlug).toHaveBeenCalledWith("neon-static");
+    expect(screen.queryByText("Sold out")).toBeNull();
+
+    // Sold out since the page was rendered: the API's answer is what the page then says.
+    const fresh = served();
+    await act(async () =>
+      load.resolve({ ...fresh, soldOut: true, ticketTypes: fresh.ticketTypes.map((ticket) => ({ ...ticket, soldOut: true, remaining: 0 })) }),
+    );
+    expect(screen.getAllByText("Sold out").length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading", { level: 1, name: "Neon Static" })).toBeInTheDocument();
+  });
+
+  it("a 404 from the API takes the event off the page: it was unpublished since the server rendered it", async () => {
+    getPublicEventBySlug.mockRejectedValue(new ApiError(404, "Event not found."));
+    render(<LiveEventDetails slug="neon-static" initial={{ event: served(), renderedAt: BEFORE_IT }} />);
+    await waitFor(() => expect(document.title).toBe("Event not found — Sheltüh"));
+    expect(screen.queryByRole("heading", { level: 1, name: "Neon Static" })).toBeNull();
+    expect(screen.queryByText(served().venueName)).toBeNull();
+  });
+
+  it("any other failure leaves the server's copy up, with no error in its place", async () => {
+    const load = deferred<PublicEvent>();
+    getPublicEventBySlug.mockReturnValue(load.promise);
+    render(<LiveEventDetails slug="neon-static" initial={{ event: served(), renderedAt: BEFORE_IT }} />);
+    await act(async () => load.reject(new ApiError(503, "The service is busy.")));
+    expect(screen.getByRole("heading", { level: 1, name: "Neon Static" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Couldn’t load this event" })).toBeNull();
+    expect(screen.queryByText("The service is busy.")).toBeNull();
+    expect(document.title).toBe("Neon Static — Sheltüh");
+  });
+
+  it("takes over HTML rendered before the event ended without a mismatch, then says it has ended", async () => {
+    getPublicEventBySlug.mockReturnValue(new Promise(() => {}));
+    const initial = { event: served(), renderedAt: BEFORE_IT };
+    // The server's render, cached; then a visit after the event is over.
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    container.innerHTML = renderToString(<LiveEventDetails slug="neon-static" initial={initial} />);
+    expect(container.textContent).not.toContain("This event has ended.");
+    expect(container.querySelector("[data-buy-bar]")).not.toBeNull();
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(AFTER_IT);
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const recoverable = vi.fn();
+    let root!: ReturnType<typeof hydrateRoot>;
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, <LiveEventDetails slug="neon-static" initial={initial} />, { onRecoverableError: recoverable });
+      });
+      // Nothing was thrown away and rendered again: the browser's first render agreed with the server's.
+      expect(recoverable).not.toHaveBeenCalled();
+      expect(consoleError.mock.calls.filter(([message]) => /hydrat|did not match|didn't match/i.test(String(message)))).toEqual([]);
+      // Straight after, the real clock: nothing is for sale any more.
+      expect(container.textContent).toContain("This event has ended.");
+      expect(container.querySelector("[data-buy-bar]")).toBeNull();
+    } finally {
+      await act(async () => root?.unmount());
+      container.remove();
+      consoleError.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -3,7 +3,7 @@ import { encodeBitmapPng } from "./png";
 
 /**
  * The ticket email's QR as a PNG: the plain symbol (ticketQrMatrix: level H,
- * version 2, nothing cleared, no ü) on its own white ground, as part of the
+ * version 2, nothing cleared, no Ü) on its own white ground, as part of the
  * image (never an overlay a mail client could drop). That white is what keeps
  * the code scannable in dark mode: mail clients recolour cells, never images.
  * Every pixel is pure black or pure white (a 1-bit PNG, lib/server/png.ts), so

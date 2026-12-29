@@ -2798,3 +2798,19 @@ textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {
     overflow: visible !important;
   }
 }
+
+/*
+ * An event page's main photo, decided before the page's script runs (components/EventArt.tsx EARLY_FIT_SCRIPT): a
+ * photo to be shown whole is contained on black, centred, over its blurred backdrop, exactly as EventArt draws it
+ * once it has taken over (it then removes the mark). Unlayered, so it wins over the utilities on the same elements.
+ */
+[data-art-early="contain"] {
+  background-color: var(--ink) !important;
+}
+[data-art-early="contain"] > img {
+  object-fit: contain;
+  object-position: 50% 50% !important;
+}
+[data-art-early="contain"] > [data-art-backdrop] {
+  display: block;
+}
