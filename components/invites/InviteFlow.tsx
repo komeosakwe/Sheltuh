@@ -47,12 +47,13 @@ function inviteTitle(kind: "organiser" | "member", organiserName?: string): stri
   return kind === "organiser" ? `Set up ${organiserName ?? "your organiser"} on Sheltüh` : "Join Sheltüh";
 }
 
-function inviteIntro(view: InviteView): string {
-  const what =
-    view.kind === "organiser"
-      ? `You’re invited to list events as ${view.organiserName ?? "an organiser"}.`
-      : "You’re invited to join Sheltüh.";
-  return `${what} For ${view.maskedEmail}, valid until ${formatDayWithYear(view.expiresAt)}.`;
+/**
+ * The invite's intro under its title, which already names the organiser (or Sheltüh): only what the title doesn't
+ * say (minimalism audit, fan #45). `emailShown`: the screen has its own Email row, so the address isn't repeated.
+ */
+function inviteIntro(view: InviteView, emailShown = false): string {
+  const until = formatDayWithYear(view.expiresAt);
+  return emailShown ? `Valid until ${until}.` : `For ${view.maskedEmail}, valid until ${until}.`;
 }
 
 /**
@@ -362,7 +363,8 @@ export default function InviteFlow() {
     return {
       id: "create",
       title: inviteTitle(viewed.kind, viewed.organiserName),
-      intro: inviteIntro(viewed),
+      // InviteCreateAccount shows the address in its Email row.
+      intro: inviteIntro(viewed, true),
       body: (
         <div className="flex flex-col gap-8">
           {/* Hidden once Create account is pressed: the new account is signing in. */}
