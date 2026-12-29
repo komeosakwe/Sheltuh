@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { createLocalTokenVerifier, JWKS_RETRY_MS, JWKS_TTL_MS } from "@/lib/server/local-token";
+import {
+  createLocalTokenVerifier,
+  JWKS_MAX_BYTES,
+  JWKS_RETRY_MS,
+  JWKS_TTL_MS,
+  MAX_KEYS,
+  MAX_TOKEN_LIFETIME_SECONDS,
+} from "@/lib/server/local-token";
 
 // The local check of a Supabase access token (lib/server/local-token.ts), against keys made here: a fake JWKS
 // endpoint and a fake clock, nothing on the network.
@@ -41,7 +48,7 @@ function claims(extra: Record<string, unknown> = {}): Record<string, unknown> {
     aud: "authenticated",
     sub: USER,
     exp: nowSeconds + 3600,
-    iat: nowSeconds - 10,
+    iat: nowSeconds,
     role: "authenticated",
     aal: "aal1",
     session_id: "11111111-1111-4111-8111-111111111111",
@@ -62,12 +69,28 @@ async function sign(key: TestKey, payload: Record<string, unknown>, header: Reco
 /** A verifier over a fake JWKS endpoint serving `keys` (change `serve` to make it fail), on a clock a test moves. */
 function setUp(keys: TestKey[]) {
   const clock = { now: T0 };
-  const state: { serve: "ok" | "down" | "500"; keys: TestKey[] } = { serve: "ok", keys };
-  const fetchJwks = vi.fn(async (input: RequestInfo | URL) => {
+  const state: { serve: "ok" | "down" | "500" | "empty" | "huge" | "huge-streamed" | "not-json"; keys: TestKey[] } = { serve: "ok", keys };
+  const fetchJwks = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     expect(String(input)).toBe(JWKS_URL);
+    // Never follows a redirect, never cached by Next.
+    expect(init).toMatchObject({ redirect: "error", cache: "no-store" });
     if (state.serve === "down") throw new TypeError("fetch failed");
     if (state.serve === "500") return new Response("nope", { status: 500 });
-    return Response.json({ keys: state.keys.map((k) => k.jwk) });
+    if (state.serve === "empty") return Response.json({ keys: [] });
+    if (state.serve === "not-json") return new Response("<html>", { status: 200 });
+    const body = JSON.stringify({ keys: state.keys.map((k) => k.jwk), padding: "x".repeat(state.serve === "ok" ? 0 : JWKS_MAX_BYTES) });
+    if (state.serve === "huge-streamed") {
+      // No Content-Length: the cap applies as it's read.
+      const bytes = new TextEncoder().encode(body);
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (let i = 0; i < bytes.length; i += 4096) controller.enqueue(bytes.slice(i, i + 4096));
+          controller.close();
+        },
+      });
+      return new Response(stream, { status: 200 });
+    }
+    return new Response(body, { status: 200, headers: { "content-length": String(Buffer.byteLength(body)) } });
   });
   const verify = createLocalTokenVerifier({
     supabaseUrl: `${PROJECT}/`,
@@ -136,15 +159,10 @@ describe("createLocalTokenVerifier", () => {
     expect(await verify(await sign(rs, claims(), { kid: "key-es" }))).toEqual({ kind: "invalid" });
   });
 
-  it("refuses the wrong issuer or audience, and a missing or odd `sub` or role", async () => {
+  it("refuses the wrong audience, a missing or odd `sub` or role, and a non-number `exp` or `nbf`", async () => {
     const es = await makeKey("ES256", "key-es");
     const { verify } = setUp([es]);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      for (const extra of [
-        { iss: "https://other.supabase.test/auth/v1" },
-        { iss: PROJECT },
-        { iss: undefined },
+    for (const extra of [
         { aud: "anon" },
         { aud: undefined },
         { aud: ["other"] },
@@ -154,15 +172,40 @@ describe("createLocalTokenVerifier", () => {
         { role: "anon" },
         { role: "service_role" },
         { nbf: nowSeconds + 60 },
+        { nbf: "0" },
+        { nbf: null },
+        { exp: String(nowSeconds + 3600) },
+        { exp: null },
       ]) {
         expect([extra, await verify(await sign(es, claims(extra)))]).toEqual([extra, { kind: "invalid" }]);
+    }
+    expect(await verify(await sign(es, claims({ nbf: nowSeconds })))).toEqual(valid);
+  });
+
+  it("another issuer, though signed with our key: Supabase Auth decides, and it's said once without the token", async () => {
+    const es = await makeKey("ES256", "key-es");
+    const { verify } = setUp([es]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const extra of [{ iss: "https://other.supabase.test/auth/v1" }, { iss: PROJECT }, { iss: undefined }]) {
+        expect([extra, await verify(await sign(es, claims(extra)))]).toEqual([extra, { kind: "unverifiable" }]);
       }
-      // The issuer mismatch is said once, without the token.
       expect(warn).toHaveBeenCalledTimes(1);
       expect(String(warn.mock.calls[0])).not.toContain(USER);
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it("a token living longer than MAX_TOKEN_LIFETIME_SECONDS, or without `iat`: Supabase Auth decides", async () => {
+    const es = await makeKey("ES256", "key-es");
+    const { verify } = setUp([es]);
+    const iat = nowSeconds - 100;
+    expect(await verify(await sign(es, claims({ iat, exp: iat + MAX_TOKEN_LIFETIME_SECONDS })))).toEqual(valid);
+    expect(await verify(await sign(es, claims({ iat, exp: iat + MAX_TOKEN_LIFETIME_SECONDS + 1 })))).toEqual({ kind: "unverifiable" });
+    expect(await verify(await sign(es, claims({ exp: nowSeconds + 7 * 86400 })))).toEqual({ kind: "unverifiable" });
+    expect(await verify(await sign(es, claims({ iat: undefined })))).toEqual({ kind: "unverifiable" });
+    expect(await verify(await sign(es, claims({ iat: String(nowSeconds) })))).toEqual({ kind: "unverifiable" });
   });
 
   it("refuses what isn't a JWS: wrong shape, bad JSON, too long", async () => {
@@ -192,7 +235,7 @@ describe("createLocalTokenVerifier", () => {
   it("fetches the keys once, keeps them for JWKS_TTL_MS, then fetches them again", async () => {
     const es = await makeKey("ES256", "key-es");
     const { verify, fetchJwks, clock } = setUp([es]);
-    const token = await sign(es, claims({ exp: nowSeconds + 7200 }));
+    const token = await sign(es, claims());
     await Promise.all([verify(token), verify(token), verify(token)]);
     expect(await verify(token)).toEqual(valid);
     expect(fetchJwks).toHaveBeenCalledTimes(1);
@@ -220,11 +263,12 @@ describe("createLocalTokenVerifier", () => {
     expect(fetchJwks).toHaveBeenCalledTimes(3);
   });
 
-  it("keys unreachable (network error, 500, timeout): Supabase Auth decides, and they're tried again after JWKS_RETRY_MS", async () => {
+  it("keys unreachable or unusable (network error, 500, too long, not JSON, none usable): Supabase Auth decides, tried again after JWKS_RETRY_MS", async () => {
     const es = await makeKey("ES256", "key-es");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const serves = ["down", "500", "huge", "huge-streamed", "not-json", "empty"] as const;
     try {
-      for (const serve of ["down", "500"] as const) {
+      for (const serve of serves) {
         const { verify, fetchJwks, clock, state } = setUp([es]);
         state.serve = serve;
         const token = await sign(es, claims());
@@ -236,7 +280,8 @@ describe("createLocalTokenVerifier", () => {
         expect(await verify(token)).toEqual(valid);
         expect(fetchJwks).toHaveBeenCalledTimes(2);
       }
-      expect(warn).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledTimes(serves.length);
+      for (const call of warn.mock.calls) expect(String(call)).not.toContain("padding");
     } finally {
       warn.mockRestore();
     }
@@ -265,7 +310,7 @@ describe("createLocalTokenVerifier", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const { verify, clock, state } = setUp([es]);
-      const token = await sign(es, claims({ exp: nowSeconds + 7200 }));
+      const token = await sign(es, claims());
       expect(await verify(token)).toEqual(valid);
       state.serve = "down";
       clock.now = T0 + JWKS_TTL_MS;
@@ -283,5 +328,54 @@ describe("createLocalTokenVerifier", () => {
     const { verify: verify2, state: state2 } = setUp([es]);
     state2.keys = [{ ...es, jwk: { ...es.jwk, x: "AAAA" } }];
     expect(await verify2(await sign(es, claims()))).toEqual({ kind: "unverifiable" });
+  });
+
+  it("an answer with no usable keys (or a failed fetch) doesn't replace keys that work", async () => {
+    const es = await makeKey("ES256", "key-es");
+    const next = await makeKey("ES256", "key-next");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const serve of ["empty", "down", "huge"] as const) {
+        const { verify, clock, state, fetchJwks } = setUp([es]);
+        expect(await verify(await sign(es, claims()))).toEqual(valid);
+        // An unknown key id makes it fetch again; that answer is unusable.
+        state.serve = serve;
+        clock.now = T0 + JWKS_RETRY_MS;
+        expect(await verify(await sign(next, claims()))).toEqual({ kind: "unverifiable" });
+        expect(fetchJwks).toHaveBeenCalledTimes(2);
+        // The keys from before still verify, until their JWKS_TTL_MS is up.
+        expect(await verify(await sign(es, claims()))).toEqual(valid);
+        clock.now = T0 + JWKS_TTL_MS;
+        expect(await verify(await sign(es, claims({ iat: nowSeconds + 600, exp: nowSeconds + 3600 })))).toEqual({ kind: "unverifiable" });
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it(`looks at the first MAX_KEYS (${MAX_KEYS}) published keys only`, async () => {
+    const keys = await Promise.all(Array.from({ length: MAX_KEYS + 5 }, (_, i) => makeKey("ES256", `key-${i}`)));
+    const { verify } = setUp(keys);
+    expect(await verify(await sign(keys[MAX_KEYS - 1], claims()))).toEqual(valid);
+    expect(await verify(await sign(keys[MAX_KEYS + 2], claims()))).toEqual({ kind: "unverifiable" });
+  });
+
+  it("fetches keys only over https, or plain http to this machine", async () => {
+    const es = await makeKey("ES256", "key-es");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const plain = vi.fn(async () => Response.json({ keys: [es.jwk] }));
+      const verify = createLocalTokenVerifier({ supabaseUrl: "http://project.supabase.test", fetch: plain as unknown as typeof fetch, now: () => T0 });
+      expect(await verify(await sign(es, claims({ iss: "http://project.supabase.test/auth/v1" })))).toEqual({ kind: "unverifiable" });
+      expect(plain).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      const local = vi.fn(async () => Response.json({ keys: [es.jwk] }));
+      const verifyLocal = createLocalTokenVerifier({ supabaseUrl: "http://127.0.0.1:54321", fetch: local as unknown as typeof fetch, now: () => T0 });
+      expect(await verifyLocal(await sign(es, claims({ iss: "http://127.0.0.1:54321/auth/v1" })))).toEqual(valid);
+      expect(local).toHaveBeenCalledWith("http://127.0.0.1:54321/auth/v1/.well-known/jwks.json", expect.anything());
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

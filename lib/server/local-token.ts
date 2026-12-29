@@ -15,13 +15,15 @@
  *
  * Three answers:
  * - `valid`: signature and claims check out; the claims are the issuer's.
- * - `invalid`: the token is malformed, expired, for another issuer or
- *   audience, has no subject, or its signature doesn't match its key: 401,
- *   as Supabase Auth would answer.
+ * - `invalid`: the token is malformed, expired, for another audience, has
+ *   no subject, or its signature doesn't match its key: 401, as Supabase
+ *   Auth would answer.
  * - `unverifiable`: this can't decide (a shared-secret token, an algorithm
- *   or key id it doesn't know, the keys couldn't be fetched): the caller asks
- *   Supabase Auth instead, so a failure here is never more permissive than
- *   today's check, and never signs anyone out either.
+ *   or key id it doesn't know, the keys couldn't be fetched, a token that
+ *   lives longer than MAX_TOKEN_LIFETIME_SECONDS, one naming another issuer
+ *   though signed with our key): the caller asks Supabase Auth instead, so a
+ *   failure here is never more permissive than today's check, and never
+ *   signs anyone out either.
  */
 
 /** The claims a `valid` token is known to carry. */
@@ -42,10 +44,18 @@ export const JWKS_TTL_MS = 10 * 60 * 1000;
 export const JWKS_RETRY_MS = 30 * 1000;
 /** A fetch of the keys that takes longer is a failure. */
 export const JWKS_TIMEOUT_MS = 2000;
+/** The most of the keys' answer that's read; a longer one is a failure. A real one is well under 2 KB. */
+export const JWKS_MAX_BYTES = 64 * 1024;
+/** At most this many published keys are looked at (Supabase publishes a handful: current, standby, previous). */
+export const MAX_KEYS = 20;
+/**
+ * The longest-lived token (`exp` - `iat`) checked here; a longer one goes to Supabase Auth. Bounds how long a
+ * signed-out, banned or deleted account's token can still be accepted here, whatever the project's JWT expiry.
+ */
+export const MAX_TOKEN_LIFETIME_SECONDS = 3600;
 
 /** Far beyond a real access token (a few KB). */
 const MAX_TOKEN_LENGTH = 16 * 1024;
-const MAX_KEYS = 20;
 const BASE64URL = /^[A-Za-z0-9_-]*$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Supabase Auth's audience for a signed-in user's token. */
@@ -82,10 +92,14 @@ function algOfJwk(jwk: Record<string, unknown>): Alg | undefined {
   return undefined;
 }
 
-/** What `claims` say, given the signature checked out: invalid unless every claim we rely on is as Supabase Auth issues it. */
+/**
+ * What `claims` say, given the signature checked out: invalid unless every claim we rely on is as Supabase Auth
+ * issues it. Another issuer is left to Supabase Auth (localTokenCheck): signed with our key, it's a configuration
+ * question (NEXT_PUBLIC_SUPABASE_URL against the issuer Auth uses), not a forgery.
+ */
 function checkClaims(payload: Record<string, unknown>, issuer: string, nowSeconds: number): LocalTokenResult {
-  const { iss, aud, exp, nbf, sub, role } = payload;
-  if (iss !== issuer) return { kind: "invalid" };
+  const { iss, aud, exp, iat, nbf, sub, role } = payload;
+  if (iss !== issuer) return { kind: "unverifiable" };
   const audiences = Array.isArray(aud) ? aud : [aud];
   if (!audiences.includes(AUDIENCE)) return { kind: "invalid" };
   // Expired at `exp` itself, as Supabase Auth's own check. No leeway.
@@ -93,12 +107,70 @@ function checkClaims(payload: Record<string, unknown>, issuer: string, nowSecond
   if (nbf !== undefined && (typeof nbf !== "number" || nbf > nowSeconds)) return { kind: "invalid" };
   if (typeof sub !== "string" || !UUID.test(sub)) return { kind: "invalid" };
   if (role !== "authenticated") return { kind: "invalid" };
+  // A token that lives longer than we accept here (or doesn't say when it was issued): Supabase Auth decides.
+  if (typeof iat !== "number" || !Number.isFinite(iat) || exp - iat > MAX_TOKEN_LIFETIME_SECONDS) return { kind: "unverifiable" };
   // Every session token Supabase Auth issues names its session; one that doesn't is left to Auth to judge.
   if (typeof payload.session_id !== "string" || payload.session_id === "") return { kind: "unverifiable" };
   const appMetadata = payload.app_metadata;
   const adminRole =
     !!appMetadata && typeof appMetadata === "object" && (appMetadata as { role?: unknown }).role === "admin";
   return { kind: "valid", claims: { sub: sub.toLowerCase(), adminRole } };
+}
+
+/** A failure of the keys' fetch, said by its message (no part of the answer). */
+class KeysFetchError extends Error {}
+
+/** https, or http to this machine only (a local Supabase in development). */
+function isAllowedKeysUrl(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === "https:" || (protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(hostname));
+  } catch {
+    return false;
+  }
+}
+
+/** The response body as text, refusing one longer than `maxBytes` (by its Content-Length, or as it's read). */
+async function boundedText(res: Response, maxBytes: number): Promise<string> {
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new KeysFetchError("answer too long");
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new KeysFetchError("answer too long");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** The ES256 / RS256 signing keys of a JWKS answer, by key id (the first MAX_KEYS entries only). */
+async function usableKeys(body: unknown, subtle: SubtleCrypto): Promise<Map<string, SigningKey>> {
+  const list = body && typeof body === "object" ? (body as { keys?: unknown }).keys : undefined;
+  const found = new Map<string, SigningKey>();
+  if (!Array.isArray(list)) return found;
+  for (const jwk of list.slice(0, MAX_KEYS)) {
+    if (!jwk || typeof jwk !== "object") continue;
+    const record = jwk as Record<string, unknown>;
+    const alg = algOfJwk(record);
+    if (!alg || typeof record.kid !== "string" || !record.kid) continue;
+    try {
+      const { kty, crv, x, y, n, e } = record as Record<string, string>;
+      const jwkPublic: JsonWebKey = alg === "ES256" ? { kty, crv, x, y } : { kty, n, e };
+      const key = await subtle.importKey("jwk", jwkPublic, ALGORITHMS[alg].import, false, ["verify"]);
+      found.set(record.kid, { alg, key });
+    } catch {
+      // A key that won't import is skipped: tokens signed with it go to Supabase Auth.
+    }
+  }
+  return found;
 }
 
 /**
@@ -120,6 +192,9 @@ export function createLocalTokenVerifier(options: {
   const doFetch = options.fetch ?? ((input, init) => fetch(input, init));
   const now = options.now ?? Date.now;
   const subtle = globalThis.crypto?.subtle;
+  // Keys are only ever fetched over https (plain http only from this machine, for a local Supabase).
+  const keysUrlAllowed = isAllowedKeysUrl(jwksUrl);
+  if (!keysUrlAllowed) console.warn("NEXT_PUBLIC_SUPABASE_URL isn't https: tokens are checked with Supabase Auth only.");
 
   let keys: Map<string, SigningKey> | undefined;
   let fetchedAt = Number.NEGATIVE_INFINITY;
@@ -127,35 +202,23 @@ export function createLocalTokenVerifier(options: {
   let inFlight: Promise<void> | undefined;
   let issuerWarned = false;
 
+  /**
+   * Fetches the keys. A failure (network, status, redirect, an answer over JWKS_MAX_BYTES, not JSON, or no key we
+   * can use) keeps the keys we had, with their age, so they're used until JWKS_TTL_MS and never after.
+   */
   async function load(): Promise<void> {
     lastAttemptAt = now();
-    let body: unknown;
+    let next: Map<string, SigningKey>;
     try {
-      const res = await doFetch(jwksUrl, { signal: AbortSignal.timeout(JWKS_TIMEOUT_MS), cache: "no-store" });
-      if (!res.ok) throw new Error(`status ${res.status}`);
-      body = await res.json();
+      const res = await doFetch(jwksUrl, { signal: AbortSignal.timeout(JWKS_TIMEOUT_MS), cache: "no-store", redirect: "error" });
+      if (!res.ok) throw new KeysFetchError(`status ${res.status}`);
+      next = await usableKeys(JSON.parse(await boundedText(res, JWKS_MAX_BYTES)) as unknown, subtle);
+      if (next.size === 0) throw new KeysFetchError("no usable keys");
     } catch (err) {
-      // Logged without the URL's answer: only that it failed. The requests meanwhile ask Supabase Auth.
-      console.warn("Supabase signing keys couldn't be fetched; checking tokens with Supabase Auth:", err instanceof Error ? err.name : "error");
+      // Only what kind of failure, never the answer. The requests meanwhile ask Supabase Auth.
+      const what = err instanceof KeysFetchError ? err.message : err instanceof Error ? err.name : "error";
+      console.warn("Supabase signing keys couldn't be fetched; checking tokens with Supabase Auth:", what);
       return;
-    }
-    const list = body && typeof body === "object" ? (body as { keys?: unknown }).keys : undefined;
-    const next = new Map<string, SigningKey>();
-    if (Array.isArray(list)) {
-      for (const jwk of list.slice(0, MAX_KEYS)) {
-        if (!jwk || typeof jwk !== "object") continue;
-        const record = jwk as Record<string, unknown>;
-        const alg = algOfJwk(record);
-        if (!alg || typeof record.kid !== "string" || !record.kid) continue;
-        try {
-          const { kty, crv, x, y, n, e } = record as Record<string, string>;
-          const jwkPublic: JsonWebKey = alg === "ES256" ? { kty, crv, x, y } : { kty, n, e };
-          const key = await subtle.importKey("jwk", jwkPublic, ALGORITHMS[alg].import, false, ["verify"]);
-          next.set(record.kid, { alg, key });
-        } catch {
-          // A key that won't import is skipped: tokens signed with it go to Supabase Auth.
-        }
-      }
     }
     keys = next;
     fetchedAt = now();
@@ -193,7 +256,9 @@ export function createLocalTokenVerifier(options: {
     if (typeof payload.exp !== "number" || payload.exp <= Math.floor(now() / 1000)) return { kind: "invalid" };
 
     // A shared-secret (HS256) token, or an algorithm we don't check here: Supabase Auth decides, as before.
-    if (!isAlg(header.alg) || typeof header.kid !== "string" || !header.kid || !subtle) return { kind: "unverifiable" };
+    if (!isAlg(header.alg) || typeof header.kid !== "string" || !header.kid || !subtle || !keysUrlAllowed) {
+      return { kind: "unverifiable" };
+    }
 
     const signingKey = await keyFor(header.kid);
     if (!signingKey) return { kind: "unverifiable" };
@@ -215,7 +280,7 @@ export function createLocalTokenVerifier(options: {
     if (!verified) return { kind: "invalid" };
 
     const result = checkClaims(payload, issuer, Math.floor(now() / 1000));
-    if (result.kind === "invalid" && payload.iss !== issuer && !issuerWarned) {
+    if (payload.iss !== issuer && !issuerWarned) {
       // Signed with this project's key but naming another issuer: most likely NEXT_PUBLIC_SUPABASE_URL isn't the
       // URL Supabase Auth issues tokens as (a custom domain). Said once, without the token.
       issuerWarned = true;
