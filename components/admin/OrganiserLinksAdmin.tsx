@@ -438,19 +438,20 @@ function LinkItem({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
-  const pendingFocus = useRef<string | null>(null);
+  /**
+   * Where focus goes once a change is on screen. It's state, set with the change, so only the render that
+   * shows it acts on it: a flag in a ref could be used up by an earlier render's effect still waiting to run
+   * (Keep link pressed as another change to the list rendered, on a slow device), on the button about to go.
+   */
+  const [focusTo, setFocusTo] = useState<{ id: string } | null>(null);
   const id = headingId(link);
   const owner = itemOwner(link.linkId);
   const ids = { cancel: `${id}-cancel`, keep: `${id}-keep`, question: `${id}-question` };
   const made = formatDayTime(link.createdAt);
 
   useEffect(() => {
-    if (!pendingFocus.current) return;
-    const element = document.getElementById(pendingFocus.current);
-    if (!element) return;
-    pendingFocus.current = null;
-    element.focus();
-  });
+    if (focusTo) document.getElementById(focusTo.id)?.focus();
+  }, [focusTo]);
 
   function clearErrors() {
     setError(null);
@@ -462,12 +463,12 @@ function LinkItem({
 
   function openConfirm() {
     clearErrors();
-    pendingFocus.current = ids.keep;
+    setFocusTo({ id: ids.keep });
     setConfirming(true);
   }
 
   function closeConfirm() {
-    pendingFocus.current = ids.cancel;
+    setFocusTo({ id: ids.cancel });
     setConfirming(false);
   }
 
@@ -484,7 +485,7 @@ function LinkItem({
     try {
       const cancelled = await adminCancelOrganiserLink(link.linkId, getToken);
       // The item stays (now cancelled): focus its heading, as the button has gone.
-      pendingFocus.current = id;
+      setFocusTo({ id });
       setConfirming(false);
       onChanged(cancelled, `Cancelled the link made ${made}. It has stopped working.`);
     } catch (err) {
@@ -536,7 +537,7 @@ function LinkItem({
             then="cancel the link"
             withForm={reauthOwner === owner}
             onSignedIn={() => {
-              pendingFocus.current = ids.cancel;
+              setFocusTo({ id: ids.cancel });
               setExpired(false);
               onClaimReauth(null);
             }}
