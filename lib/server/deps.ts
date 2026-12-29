@@ -4,12 +4,20 @@ import { after } from "next/server";
 import Stripe from "stripe";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { parseAdminNotifyEmails } from "./admin-review-email";
-import { tokenChecks, type VerifyAccessToken } from "./auth";
+import {
+  localTokenCheck,
+  localTokenCheckEnabled,
+  networkOnly,
+  tokenChecks,
+  type LocalVerifyAccessToken,
+  type VerifyAccessToken,
+} from "./auth";
 import { createAuthAdmin, type AuthAdmin } from "./auth-admin";
 import { createClipStorage, type ClipStorage } from "./clip-storage";
 import { createPostgresDb, type Db } from "./db";
 import { createSmtpSender, type SendEmail } from "./email";
 import { isPlainEmailAddress, redactForLog } from "./email-address";
+import { createLocalTokenVerifier } from "./local-token";
 import { createMailDomainLookup, type MailDomainAnswer } from "./mail-domain";
 import { createPlaces, type Places } from "./places";
 import { createSalesClaude, type SalesClaude } from "./sales-claude";
@@ -34,6 +42,14 @@ export interface Deps {
   verifyAccessToken: VerifyAccessToken;
   /** As verifyAccessToken, but throws AuthUnavailableError when the token couldn't be checked. */
   checkAccessToken: VerifyAccessToken;
+  /**
+   * The token checked here, without asking Supabase Auth (./auth.ts
+   * localTokenCheck, ./local-token.ts): the user id only. Opt-in, per route,
+   * and only for reads of the caller's own data; everything else uses
+   * verifyAccessToken (docs/architecture.md, "Local token checks").
+   * AUTH_LOCAL_TOKEN_CHECK=off makes it verifyAccessToken.
+   */
+  verifyAccessTokenLocally: LocalVerifyAccessToken;
   stripe(): Stripe;
   stripeWebhookSecret(): string;
   /**
@@ -239,11 +255,11 @@ export function getDeps(): Deps {
   if (cached) return cached;
 
   const db = createPostgresDb(requireEnv("DATABASE_URL"));
-  const supabase = createClient(
-    requireEnv("NEXT_PUBLIC_SUPABASE_URL"),
-    requireEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"),
-    { auth: { persistSession: false, autoRefreshToken: false } },
-  );
+  const supabaseUrl = requireEnv("NEXT_PUBLIC_SUPABASE_URL");
+  const supabase = createClient(supabaseUrl, requireEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"), {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const checks = tokenChecks(supabase.auth);
   let stripe: Stripe | undefined;
   // null: looked, and it isn't configured.
   let clipStorage: ClipStorage | null | undefined;
@@ -261,7 +277,10 @@ export function getDeps(): Deps {
 
   cached = {
     db,
-    ...tokenChecks(supabase.auth),
+    ...checks,
+    verifyAccessTokenLocally: localTokenCheckEnabled()
+      ? localTokenCheck(createLocalTokenVerifier({ supabaseUrl }), checks.verifyAccessToken)
+      : networkOnly(checks.verifyAccessToken),
     stripe() {
       stripe ??= new Stripe(requireEnv("STRIPE_SECRET_KEY"));
       return stripe;

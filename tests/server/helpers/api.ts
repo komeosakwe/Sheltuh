@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { expect, vi } from "vitest";
-import { AuthUnavailableError, type Caller } from "@/lib/server/auth";
+import { AuthUnavailableError, localTokenCheck, type Caller, type VerifyAccessToken } from "@/lib/server/auth";
+import type { LocalTokenResult } from "@/lib/server/local-token";
 import { AuthAdminError, type AuthAdmin } from "@/lib/server/auth-admin";
 import { ClipStorageError, type ClipStorage } from "@/lib/server/clip-storage";
 import type { Db } from "@/lib/server/db";
@@ -726,6 +727,20 @@ export class TestApi {
   eventPageRevalidations = 0;
   /** Supabase Auth can't be reached: no token can be checked. */
   authDown = false;
+  /**
+   * How tokens were checked: `network` counts each ask of (fake) Supabase
+   * Auth (verifyAccessToken, checkAccessToken, and verifyAccessTokenLocally's
+   * fallback), `local` each check verifyAccessTokenLocally settled itself.
+   */
+  readonly tokenChecks = { network: 0, local: 0 };
+  /**
+   * What the local check makes of a token: `verify` (as with an asymmetric
+   * signing key: a known token is valid, its admin role from the token) or
+   * `unverifiable` (as with a shared-secret HS256 project, or the keys
+   * unreachable: everything goes to Supabase Auth). Like production, a valid
+   * token stays valid locally after its account is deleted.
+   */
+  localTokens: "verify" | "unverifiable" = "verify";
   private readonly callers = new Map<string, Caller>();
   /**
    * The account lookup behind verifyAccessToken, bound once: a test that
@@ -746,14 +761,31 @@ export class TestApi {
     return found.length > 0 ? caller : null;
   }
 
+  /** The fake local check (lib/server/local-token.ts's answers, for the test tokens). */
+  private async localResult(token: string): Promise<LocalTokenResult> {
+    if (this.localTokens === "unverifiable") return { kind: "unverifiable" };
+    const caller = this.callers.get(token);
+    if (!caller) return { kind: "invalid" };
+    const adminRole = caller.isAdmin || caller.mfaRequired === true;
+    // An admin's token goes on to Supabase Auth (counted there).
+    if (!adminRole) this.tokenChecks.local += 1;
+    return { kind: "valid", claims: { sub: caller.userId, adminRole } };
+  }
+
   get deps(): Deps {
+    const verifyAccessToken: VerifyAccessToken = async (token) => {
+      this.tokenChecks.network += 1;
+      return this.authDown ? null : this.callerOf(token);
+    };
     return {
       db: this.db,
-      verifyAccessToken: async (token) => (this.authDown ? null : this.callerOf(token)),
+      verifyAccessToken,
       checkAccessToken: async (token) => {
+        this.tokenChecks.network += 1;
         if (this.authDown) throw new AuthUnavailableError();
         return this.callerOf(token);
       },
+      verifyAccessTokenLocally: localTokenCheck((token) => this.localResult(token), verifyAccessToken),
       stripe: () => this.stripe as unknown as Stripe,
       stripeWebhookSecret: () => WEBHOOK_SECRET,
       rateLimitSecret: () => this.rateLimitSecret,

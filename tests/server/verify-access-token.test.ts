@@ -22,6 +22,7 @@ function accepts(user: Record<string, unknown> = {}) {
 }
 
 let verify: (token: string) => Promise<unknown>;
+let verifyLocally: (token: string) => Promise<unknown>;
 let clientCalls: unknown[][] = [];
 
 beforeAll(async () => {
@@ -30,6 +31,7 @@ beforeAll(async () => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
   const { getDeps } = await import("@/lib/server/deps");
   verify = getDeps().verifyAccessToken;
+  verifyLocally = getDeps().verifyAccessTokenLocally;
   // Recorded once here: getDeps creates (and caches) the client on its first call, and mock call lists don't outlive this hook.
   clientCalls = createClient.mock.calls.map((args) => [...args]);
 });
@@ -86,5 +88,25 @@ describe("getDeps().verifyAccessToken", () => {
     expect(await verify(token({ sub: USER, amr: [{ method: "password", timestamp: now() }] }))).toBeNull();
     getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
     expect(await verify(token({ sub: USER, amr: [{ method: "password", timestamp: now() }] }))).toBeNull();
+  });
+});
+
+describe("getDeps().verifyAccessTokenLocally", () => {
+  it("a shared-secret (HS256) token: asks Supabase Auth exactly as verifyAccessToken, and fetches no keys", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      const hs = `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: USER, exp: now() + 3600 })}.c2lnbmF0dXJl`;
+      accepts({ app_metadata: { role: "admin" } });
+      expect(await verifyLocally(hs)).toMatchObject({ userId: USER, emailVerified: true, isAdmin: true });
+      expect(getUser).toHaveBeenCalledWith(hs);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("an expired token is refused without asking anyone", async () => {
+    expect(await verifyLocally(token({ sub: USER, exp: now() - 1 }))).toBeNull();
+    expect(getUser).not.toHaveBeenCalled();
   });
 });
