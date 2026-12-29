@@ -827,7 +827,7 @@ export default function SeatPicker({
         </h2>
         {selectedSeats.length === 0 ? (
           <p className="text-sm text-muted">
-            {everySeatTaken ? takenWords : `No seats chosen yet. Choose up to ${MAX_SEATS_PER_ORDER} seats.`}
+            {everySeatTaken ? takenWords : `Choose up to ${MAX_SEATS_PER_ORDER} seats.`}
           </p>
         ) : (
           <ul className="flex flex-col">
@@ -888,26 +888,32 @@ export default function SeatPicker({
           />
         )}
 
-        <dl className="flex flex-col gap-2 border-t border-foreground pt-3 text-sm">
-          <div className="flex justify-between gap-4">
-            <dt className="text-muted">Ticket face value</dt>
-            <dd className="tabular-nums">{formatAud(totals.subtotalCents)}</dd>
-          </div>
-          <div className="flex justify-between gap-4">
-            <dt className="text-muted">Booking fees</dt>
-            <dd className="tabular-nums">{formatAud(totals.buyerFeeCents)}</dd>
-          </div>
-          <SupportSummaryLine cents={supportCents} />
-          {/* The total is the largest number on the page. */}
-          <div className="mt-1 flex items-baseline justify-between gap-4 border-t border-foreground pt-3">
-            <dt className="text-lg leading-6 font-bold">Total</dt>
-            <dd className="text-xl leading-7 font-bold tabular-nums">{formatAud(totals.totalCents)}</dd>
-          </div>
-        </dl>
-        <p className="meta -mt-2 text-muted">
-          {plural(selectedSeats.length, "seat", "seats")}
-          {gaCount > 0 && ` + ${gaCount} general admission`}
-        </p>
+        {/* Nothing chosen: no zeros (face value, fees, total, "0 seats"); the line above says what to do (minimalism
+            audit, fan #40). They come with the first seat or ticket. */}
+        {hasAnything && (
+          <>
+            <dl className="flex flex-col gap-2 border-t border-foreground pt-3 text-sm">
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted">Ticket face value</dt>
+                <dd className="tabular-nums">{formatAud(totals.subtotalCents)}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted">Booking fees</dt>
+                <dd className="tabular-nums">{formatAud(totals.buyerFeeCents)}</dd>
+              </div>
+              <SupportSummaryLine cents={supportCents} />
+              {/* The total is the largest number on the page. */}
+              <div className="mt-1 flex items-baseline justify-between gap-4 border-t border-foreground pt-3">
+                <dt className="text-lg leading-6 font-bold">Total</dt>
+                <dd className="text-xl leading-7 font-bold tabular-nums">{formatAud(totals.totalCents)}</dd>
+              </div>
+            </dl>
+            <p className="meta -mt-2 text-muted">
+              {plural(selectedSeats.length, "seat", "seats")}
+              {gaCount > 0 && ` + ${gaCount} general admission`}
+            </p>
+          </>
+        )}
 
         {canCheckout && hasAnything && sentTo === null && (
           <BuyerNameField
