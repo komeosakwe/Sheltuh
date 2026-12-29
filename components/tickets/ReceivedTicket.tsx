@@ -218,7 +218,8 @@ function ReceivedTicketView({ ticket }: { ticket: ReceivedTicketRecord }) {
 
           <TicketDetailsCard
             rows={[
-              ...(held ? [{ label: "Ticket", value: `${ticketNameWithGroup(held.ticketTypeName, held.group)} · 1 of 1` }] : []),
+              // No "· 1 of 1": a count of one (minimalism audit, received #3).
+              ...(held ? [{ label: "Ticket", value: ticketNameWithGroup(held.ticketTypeName, held.group) }] : []),
               // The transfer's own reference (never the order's: that's the buyer's).
               { label: "Reference", value: <span className="font-mono">{ticket.reference}</span> },
             ]}
@@ -229,7 +230,9 @@ function ReceivedTicketView({ ticket }: { ticket: ReceivedTicketRecord }) {
                 </Link>
               )
             }
-            note={`${sender} paid for this ticket, so the order and receipt stay with ${sender}.`}
+            // Only once the help line below gives the event's policy: until then it says "Refunds go through {sender}, who
+            // bought it", the same fact (minimalism audit, received #2).
+            note={refunds ? `${sender} paid for this ticket, so the order and receipt stay with ${sender}.` : undefined}
           />
 
           <p className="body-s text-muted">
