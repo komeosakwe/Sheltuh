@@ -305,7 +305,7 @@ function ReportBody({
               <Attendance attendance={data.attendance} event={data.event} doorLink={!admin} />
             </div>
             <div className="empty:hidden col-lg:col-span-5">
-              <Waitlist count={data.waitlistCount} endsAt={data.event.endsAt} />
+              <Waitlist count={data.waitlistCount} />
             </div>
           </div>
         </div>
@@ -385,12 +385,7 @@ function ReportBody({
 
       <div className="flex flex-col gap-12 sm:gap-16 col-lg:grid col-lg:grid-cols-12 col-lg:gap-14">
         <div className="col-lg:col-span-7">
-          <TicketTypeTable
-            types={data.byTicketType}
-            totals={data.totals}
-            ticketsSold={data.totals.ticketsSold}
-            wholeLife={range.preset === "all"}
-          />
+          <TicketTypeTable types={data.byTicketType} wholeLife={range.preset === "all"} />
         </div>
         <div className="col-lg:col-span-5">
           <TrafficSources sources={data.bySource} counted={counted} />

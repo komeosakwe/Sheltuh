@@ -7,11 +7,16 @@ import { backLinkClass } from "./shared";
 import DataTable from "./DataTable";
 import { doorScans, type DoorScans } from "@/lib/door-scans";
 
+/** How long before the start the door's section shows when nothing has been scanned yet: from the event's day. */
+const SHOWN_BEFORE_START_MS = 24 * 60 * 60_000;
+
 /**
  * Door check-ins against tickets sold, all-time (docs/architecture.md,
  * "Organiser analytics" → What the report says about the door). Unscanned
  * tickets are never called no-shows. `attendance` is null until a ticket
- * sells, and absent from older responses (then nothing shows).
+ * sells, and absent from older responses (then nothing shows). Until the
+ * event's day, with nothing scanned, there's nothing to say: it doesn't show
+ * (the door check-in link is on the Manage event page).
  */
 export default function Attendance({
   attendance,
@@ -27,6 +32,7 @@ export default function Attendance({
   if (attendance === undefined) return null;
   const sold = attendance?.ticketsSold ?? 0;
   const checkedIn = attendance?.checkedIn ?? 0;
+  if (checkedIn === 0 && (now === null || now < Date.parse(event.startsAt) - SHOWN_BEFORE_START_MS)) return null;
   const percent = sold > 0 ? Math.round((checkedIn / sold) * 100) : null;
   const scans = doorScans({ checkedIn, ticketsSold: sold }, event.endsAt, now);
   const types = attendance?.byTicketType ?? [];

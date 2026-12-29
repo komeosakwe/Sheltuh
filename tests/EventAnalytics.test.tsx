@@ -110,7 +110,8 @@ describe("EventAnalytics — report", () => {
     expect(screen.getByText("Fri 23 Oct · The Shed · Published")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View event page" })).toHaveAttribute("href", "/events/night-market");
     expect(screen.getByLabelText("Date range")).toHaveValue("all");
-    expect(screen.getByRole("checkbox", { name: "Compare with the previous period" })).toBeDisabled();
+    // All time has no earlier period: no compare box.
+    expect(screen.queryByRole("checkbox", { name: "Compare with the previous period" })).toBeNull();
   });
 
   it("charts are labelled images with the numbers as a table, null views as 'No data'", async () => {
@@ -184,9 +185,21 @@ describe("EventAnalytics — report", () => {
     const free = within(table).getByRole("rowheader", { name: "Free list" }).closest("tr");
     expect(free).toHaveTextContent("FreeNo booking fee");
     expect(free).toHaveTextContent("18 of 18 · Sold out");
+    // The totals are at the top of the page: no Total row repeating them.
+    expect(within(table).queryByRole("rowheader", { name: "Total" })).toBeNull();
   });
 
-  it("traffic sources: the API's buckets with shares, social grouped, and no sales by source", async () => {
+  it("traffic sources with no views at all: says so, with no table of zeros", async () => {
+    api.getEventAnalytics.mockResolvedValue(
+      eventReport({ bySource: [{ source: "direct", views: 0 }, { source: "instagram", views: 0 }] }),
+    );
+    renderEvent();
+    const panel = await screen.findByRole("region", { name: "Traffic sources" });
+    expect(within(panel).getByText("No page views in this period.")).toBeInTheDocument();
+    expect(within(panel).queryByRole("table")).toBeNull();
+  });
+
+  it("traffic sources: the API's buckets with views, with shares, social grouped, and no sales by source", async () => {
     api.getEventAnalytics.mockResolvedValue(eventReport());
     renderEvent();
     const panel = await screen.findByRole("region", { name: "Traffic sources" });
@@ -195,8 +208,10 @@ describe("EventAnalytics — report", () => {
     expect(social).toHaveTextContent("80467%");
     const tiktok = within(table).getByRole("rowheader", { name: "TikTok" }).closest("tr");
     expect(tiktok).toHaveTextContent("<1%");
-    const x = within(table).getByRole("rowheader", { name: "X (Twitter)" }).closest("tr");
-    expect(x).toHaveTextContent("00%");
+    // Sources with no views aren't listed.
+    for (const name of ["X (Twitter)", "Eventbrite", "Other websites"]) {
+      expect(within(table).queryByRole("rowheader", { name })).toBeNull();
+    }
     expect(within(table).queryByRole("columnheader", { name: "Orders" })).toBeNull();
     expect(within(panel).getByText("Sales can’t be split by source, only by tracking link.")).toBeInTheDocument();
   });

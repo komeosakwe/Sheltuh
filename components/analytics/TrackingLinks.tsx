@@ -194,8 +194,7 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
   return (
     <Panel title="Tracking links" titleId="links">
       <p className="mb-6 max-w-xl text-sm leading-relaxed">
-        One link per place you share this event. We count the views and sales through each, best seller first. Sales
-        count when someone buys in the same visit. Nothing identifies who clicks.
+        Make a link for each place you share this event.
       </p>
 
       {state.status === "loading" && <LoadingState text="Loading links…" />}
