@@ -182,6 +182,36 @@ describe("starting and stopping", () => {
     expect(screen.getByRole("button", { name: "Stop camera" })).toHaveFocus();
   });
 
+  it("keeps focus on Starting… when Start camera is pressed before the counts' effects have run", async () => {
+    const counts = deferred<ReturnType<typeof summary>>();
+    api.getCheckInSummary.mockReturnValue(counts.promise);
+    getUserMedia.mockReturnValue(new Promise(() => {}));
+    await renderPage();
+    const start = screen.getByRole("button", { name: "Start camera" });
+    act(() => start.focus());
+    // Resume as soon as the counts are in the DOM: a microtask after React's commit,
+    // before its passive effects (a later scheduler task) have run. A tap landing in
+    // that gap (a busy phone at the door) is the next click.
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const shown = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      });
+      counts.resolve(summary());
+      await shown;
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    fireEvent.click(start);
+    await advance();
+    expect(within(slot()).getByRole("button", { name: "Starting…" })).toHaveFocus();
+  });
+
   it("Stop camera: stops the stream and wake lock, says so, and focuses Start camera", async () => {
     await renderPage();
     await startCamera();
