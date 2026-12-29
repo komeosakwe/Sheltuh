@@ -204,10 +204,8 @@ describe("GoingRow", () => {
     expect(tiles[0]).toHaveClass("bg-brand-cream", "text-signal", "border-foreground", "size-6", "rounded-md");
     expect(tiles[1]).toHaveClass("bg-signal", "text-ink", "-ml-2");
     expect(tiles[2]).toHaveClass("bg-foreground", "text-background", "-ml-2");
-    // A square under the next shows only its left 16px: its mark is centred there; the last one's in the middle.
-    expect(tiles[0]).toHaveClass("pr-2");
-    expect(tiles[1]).toHaveClass("pr-2");
-    expect(tiles[2]).not.toHaveClass("pr-2");
+    // Every mark is centred in its whole square (the owner's choice), covered or not.
+    for (const tile of tiles) expect(tile).not.toHaveClass("pr-2");
     for (const tile of tiles) {
       expect(tile).toHaveAttribute("aria-hidden", "true");
       expect(tile.querySelector("svg")).toHaveAttribute("aria-hidden", "true");

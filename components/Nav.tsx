@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from
 import {
   HeaderAccount,
   MenuAccount,
+  MenuOrganisersButton,
   headerNavClass,
 } from "@/components/AuthNavLinks";
 import UMark from "@/components/brand/UMark";
@@ -329,6 +330,7 @@ export default function Nav() {
               </li>
             ))}
           </ul>
+          <MenuOrganisersButton account={account} />
           <MenuAccount account={account} />
         </nav>
       </div>
