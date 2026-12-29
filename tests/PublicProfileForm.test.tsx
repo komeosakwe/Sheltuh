@@ -90,7 +90,9 @@ describe("PublicProfileForm", () => {
     expect(screen.getByLabelText("Facebook page")).toHaveValue("");
     expect(screen.getByLabelText("X username")).toHaveValue("");
     expect(describedBy(screen.getByLabelText("X username"))).toContain("Without the @");
-    expect(describedBy(screen.getByLabelText("Bio (required)"))).toContain("1,973 characters left");
+    // The count shows only near the limit (200 left or fewer).
+    expect(describedBy(screen.getByLabelText("Bio (required)"))).not.toContain("characters left");
+    expect(screen.queryByText(/characters left/)).toBeNull();
   });
 
   it("flags an empty bio and a website without https://, focusing the first, without saving", async () => {
@@ -303,8 +305,11 @@ describe("PublicProfileForm — bold, italic and underline in the bio", () => {
     fireEvent.click(within(group).getByRole("button", { name: "Bold" }));
     expect(bio).toHaveValue("Loud nights in **small** rooms.");
     expect(screen.getByText("Bold on")).toBeInTheDocument();
-    // Markers count towards the 2,000 characters, as the database counts them.
-    expect(describedBy(bio)).toContain("1,969 characters left");
+    // Markers count towards the 2,000 characters, as the database counts them (the count shows from 200 left).
+    expect(describedBy(bio)).not.toContain("characters left");
+    fireEvent.change(bio, { target: { value: `${"a".repeat(1795)} **b**` } });
+    expect(describedBy(bio)).toContain("199 characters left");
+    fireEvent.change(bio, { target: { value: "Loud nights in **small** rooms." } });
 
     // The preview is closed until asked for, so it never pushes the rest of the form down.
     const show = screen.getByRole("button", { name: "Show preview" });
@@ -420,7 +425,7 @@ describe("PublicProfilePanel", () => {
     const name = within(profile).getByLabelText("Name");
     expect(name).toHaveValue("Northside Noise");
     expect(name).toHaveAttribute("readonly");
-    expect(name).toHaveAccessibleDescription("To change your name, contact support@sheltuh.com.au.");
+    expect(name).toHaveAccessibleDescription("To change your name, contact email or event categories, email support@sheltuh.com.au.");
     expect(within(profile).getByLabelText("About")).toHaveValue("Loud nights in small rooms.");
     expect(within(profile).getByRole("button", { name: "Save changes" })).toBeInTheDocument();
     // Nothing behind them yet: no Handle field, no Notifications card, no Invite someone.
@@ -489,7 +494,7 @@ describe("PublicProfilePanel", () => {
     expect(cover.closest("form")).toBeNull();
     expect(logo.closest("form")).toBeNull();
     expect(categories.closest("form")).not.toBe(website.closest("form"));
-    expect(screen.getByText(/To change your name, contact email or event categories, contact us\./)).toBeInTheDocument();
+    expect(screen.getByText("Changes go live straight away.")).toBeInTheDocument();
   });
 
   it("has no logo field before approval, or where accounts aren't configured (the demo)", () => {

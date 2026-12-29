@@ -30,7 +30,7 @@ describe("ready-made seat layouts (lib/seating/layouts.ts)", () => {
       "Curved rows",
       "Small room",
     ]);
-    expect(SEAT_LAYOUTS.some((l) => /table|cabaret/i.test(`${l.name} ${l.description}`))).toBe(false);
+    expect(SEAT_LAYOUTS.some((l) => /table|cabaret/i.test(l.name))).toBe(false);
     expect(() => getSeatLayout("cabaret" as SeatLayoutId)).toThrow();
   });
 

@@ -95,8 +95,10 @@ describe("EventQrCode", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("QR code");
     expect(screen.getByText("Night Market")).toBeInTheDocument();
     expect(screen.getByText("sheltuh.com.au/events/night-market")).toBeInTheDocument();
-    expect(screen.getByText(/They’re page views, not scans\./)).toBeInTheDocument();
-    expect(screen.getByText(/If you delete it, this code stops counting/)).toBeInTheDocument();
+    expect(screen.getByText(/See visits in/)).toHaveTextContent("See visits in Analytics.");
+    // No small "QR code" over the "QR code" heading.
+    expect(screen.getAllByText("QR code")).toHaveLength(1);
+    expect(screen.getByText("PNG for screens, SVG for print.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Printable sign" })).toHaveAttribute("href", "/dashboard/events/evt-1/qr/sign");
     expect(screen.getByRole("link", { name: "Analytics" })).toHaveAttribute("href", "/dashboard/events/evt-1/analytics");
     expect(screen.getByRole("link", { name: "Manage event" })).toHaveAttribute("href", "/dashboard/evt-1");
@@ -163,7 +165,7 @@ describe("EventQrCode", () => {
     expect(await screen.findByRole("img", { name: "QR code for sheltuh.com.au/events/night-market" })).toBeInTheDocument();
     expect(screen.getByText(/This code opens your event page directly, so its visits aren’t counted separately\./)).toBeInTheDocument();
     expect(screen.getByText(/You have 20 tracking links, the most for one event/)).toBeInTheDocument();
-    expect(screen.queryByText(/page views, not scans/)).toBeNull();
+    expect(screen.queryByText(/See visits in/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Download SVG" }));
     expect(await (saveBlob.mock.calls[0][0] as Blob).text()).toBe(linkQrSvg(linkQrMatrix("https://sheltuh.com.au/events/night-market")!));
   });

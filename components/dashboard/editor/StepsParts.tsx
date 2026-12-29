@@ -165,25 +165,22 @@ export function buyerPrice(priceCents: number, feePolicy: SheltuhEvent["ticketTy
   return formatAud(calculateOrderSummary(priceCents, 1, feePolicy).totalCents);
 }
 
-/** The Preview column's top: "Preview" and Hide / Show (one button, so focus stays on it), and its caption. */
+/** The Preview column's top: "Preview" and Hide / Show (one button, so focus stays on it). */
 export function PreviewColumnHead({ shown, onToggle, controls }: { shown: boolean; onToggle: () => void; controls: string }) {
   return (
-    <>
-      <div className="flex items-center justify-between gap-3 text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground">
-        <p>Preview</p>
-        <button
-          type="button"
-          aria-expanded={shown}
-          aria-controls={controls}
-          aria-label={shown ? "Hide preview" : "Show preview"}
-          onClick={onToggle}
-          className={TEXT_LINK}
-        >
-          {shown ? "Hide" : "Show"}
-        </button>
-      </div>
-      {shown && <p className={FORM_HINT}>How buyers see it on a phone.</p>}
-    </>
+    <div className="flex items-center justify-between gap-3 text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground">
+      <p>Preview</p>
+      <button
+        type="button"
+        aria-expanded={shown}
+        aria-controls={controls}
+        aria-label={shown ? "Hide preview" : "Show preview"}
+        onClick={onToggle}
+        className={TEXT_LINK}
+      >
+        {shown ? "Hide" : "Show"}
+      </button>
+    </div>
   );
 }
 

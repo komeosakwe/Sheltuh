@@ -658,7 +658,7 @@ function ReviewActions({
       </div>
       {!rejecting && (
         <p className="text-sm leading-[1.3] tracking-[-0.0075em] text-muted">
-          Approving emails them “You’re approved” (organiser email A2).
+          Approving emails them.
         </p>
       )}
     </div>

@@ -7,11 +7,30 @@ import { backLinkClass } from "./shared";
 import DataTable from "./DataTable";
 import { doorScans, type DoorScans } from "@/lib/door-scans";
 
+/** How long before the start the door's section shows when nothing has been scanned yet: from the event's day. */
+const SHOWN_BEFORE_START_MS = 24 * 60 * 60_000;
+
+/**
+ * Whether the door's section has anything to say: not for an older response (no `attendance`), and not before the
+ * event's day while nothing has been scanned (no clock yet counts as before).
+ */
+export function attendanceShown(
+  attendance: EventAttendance | null | undefined,
+  event: Pick<AnalyticsEventSummary, "startsAt">,
+  now: number | null,
+): boolean {
+  if (attendance === undefined) return false;
+  if ((attendance?.checkedIn ?? 0) > 0) return true;
+  return now !== null && now >= Date.parse(event.startsAt) - SHOWN_BEFORE_START_MS;
+}
+
 /**
  * Door check-ins against tickets sold, all-time (docs/architecture.md,
  * "Organiser analytics" → What the report says about the door). Unscanned
  * tickets are never called no-shows. `attendance` is null until a ticket
- * sells, and absent from older responses (then nothing shows).
+ * sells, and absent from older responses (then nothing shows). Until the
+ * event's day, with nothing scanned, there's nothing to say: it doesn't show
+ * (the door check-in link is on the Manage event page).
  */
 export default function Attendance({
   attendance,
@@ -24,7 +43,7 @@ export default function Attendance({
   doorLink?: boolean;
 }) {
   const now = useMinuteNow();
-  if (attendance === undefined) return null;
+  if (!attendanceShown(attendance, event, now)) return null;
   const sold = attendance?.ticketsSold ?? 0;
   const checkedIn = attendance?.checkedIn ?? 0;
   const percent = sold > 0 ? Math.round((checkedIn / sold) * 100) : null;

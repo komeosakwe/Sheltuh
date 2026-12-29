@@ -561,7 +561,7 @@ describe("EventEditor — bold, italic and underline in the description", () => 
     renderEditor({ description: "Doors at seven. Bring ID." });
     const description = screen.getByLabelText("Short description") as HTMLTextAreaElement;
     expect(description).toHaveAccessibleDescription(
-      "Shown under the title. 2–3 sentences. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style.",
+      "2–3 sentences. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style.",
     );
     expect(screen.getByRole("group", { name: "Format text" })).toBeInTheDocument();
 

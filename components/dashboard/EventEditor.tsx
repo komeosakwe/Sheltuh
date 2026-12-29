@@ -2367,7 +2367,7 @@ export default function EventEditor(props: Props) {
   }
 
   const settingsPanel = (
-    <EditorPanel name="settings" open={panel === "settings"} onClose={closePanel("settings")} title="Settings" note={null}>
+    <EditorPanel name="settings" open={panel === "settings"} onClose={closePanel("settings")} title="Settings">
       <dl className="flex flex-col gap-4 text-foreground">
         <div className="flex flex-col gap-2">
           <dt className={BODY_S_STRONG}>Age</dt>
@@ -2407,7 +2407,6 @@ export default function EventEditor(props: Props) {
         open={panel === "promo-codes"}
         onClose={closePanel("promo-codes")}
         title="Promo codes"
-        note={null}
         doneVariant="outline"
       >
         <PromoCodesPanel event={current} open={panel === "promo-codes"} getToken={getToken} />
@@ -2576,8 +2575,6 @@ export default function EventEditor(props: Props) {
           open={panel === "live-tickets"}
           onClose={closePanel("live-tickets")}
           title="Tickets"
-          subtitle="Release more, or change the order they go on sale."
-          note={null}
         >
           <ReleaseTicketsPanel event={current} getToken={getToken} onChanged={() => void catchUpAfterTicketChange()} />
           <TicketLockPanel event={current} getToken={getToken} onChanged={() => void catchUpAfterTicketChange()} />
@@ -2588,7 +2585,6 @@ export default function EventEditor(props: Props) {
           open={panel === "live-details"}
           onClose={closePanel("live-details")}
           title="Date and venue"
-          note={null}
         >
           <dl className="flex flex-col gap-4 text-foreground">
             <div className="flex flex-col gap-2">
@@ -2614,9 +2610,8 @@ export default function EventEditor(props: Props) {
           open={panel === "message"}
           onClose={closePanel("message")}
           title="Message ticket holders"
-          note={null}
         >
-          <MessageHoldersPanel event={current} getToken={getToken} />
+          <MessageHoldersPanel event={current} getToken={getToken} titleId="panel-message-title" />
         </EditorPanel>
       </>
     );
@@ -2743,11 +2738,12 @@ export default function EventEditor(props: Props) {
         </p>
       </div>
     );
+    // Messaging ticket holders is the Manage page's (its More ⋯ opens it in a panel): the API answers only the event's
+    // own organiser, so an admin's editor has none, and an event just published here has no holders yet.
     const livePanels = published && current && (
       <>
         <ReleaseTicketsPanel event={current} getToken={getToken} />
         <TicketLockPanel event={current} getToken={getToken} />
-        <MessageHoldersPanel event={current} getToken={getToken} />
       </>
     );
     if (manage && current) {
@@ -3377,7 +3373,7 @@ export default function EventEditor(props: Props) {
           className={`${FORM_INPUT} field-sizing-content min-h-24 resize-none`}
         />
         <p id="description-hint" className={FORM_HINT}>
-          Shown under the title. 2–3 sentences.{" "}
+          2–3 sentences.{" "}
           <span className="sr-only">{formattingHint(descriptionFormatting.apple)}</span>
         </p>
         {fieldError("description")}
@@ -4317,7 +4313,6 @@ export default function EventEditor(props: Props) {
                 open={panel === "venue"}
                 onClose={closePanel("venue")}
                 title="Venue"
-                subtitle="Publishing needs a confirmed pin."
               >
                 <div
                   id={VENUE_LOCATION_ID}
@@ -4354,7 +4349,7 @@ export default function EventEditor(props: Props) {
                 onClose={closePanel("publish")}
                 title={removed ? "Resubmit for review" : "Publish"}
                 subtitle={stepIntro[3].intro}
-                note={null}
+                done={false}
               >
                 {reauthInPublishPanel && reauthNotice}
                 {/* The page's status line is behind this modal panel (inert): signing in again here is said here. */}
@@ -4547,7 +4542,7 @@ export default function EventEditor(props: Props) {
   }
 
   const ticketTypesStepCard = ticketingMode === "sheltuh" && (
-    <EditorCard title="Ticket types" helper="Buyers pick from these. You can add more later.">
+    <EditorCard title="Ticket types">
       {payoutsNeeded && <PayoutsNeededNotice />}
       {errors.ticketTypes && (
         <p id="ticketTypes-error" className="text-sm leading-[1.3] text-foreground">
@@ -4606,6 +4601,7 @@ export default function EventEditor(props: Props) {
                     sold: (savedRecord ?? initial)?.ticketsSold?.[ticket.id] ?? 0,
                   }}
                   feeChoice={feesDiffer}
+                  rowHeading
                   onChange={(patch) => updateTicket(index, patch)}
                   onRemove={() => removeTicket(index)}
                 />
@@ -4776,7 +4772,6 @@ export default function EventEditor(props: Props) {
                 <EditorCard
                   title="Venue"
                   titleId="venue-heading"
-                  helper="Publishing needs a confirmed pin."
                   id={VENUE_LOCATION_ID}
                   tabIndex={-1}
                   role="group"

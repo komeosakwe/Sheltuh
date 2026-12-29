@@ -153,7 +153,7 @@ for (const vp of [
       // The live event's Manage page keeps it in More ⋯, which opens it as a side panel.
       await page.getByRole("button", { name: "More ⋯" }).click({ timeout: 30_000 });
       await page.getByRole("menuitem", { name: "Message ticket holders" }).click();
-      const panel = page.getByRole("region", { name: "Message ticket holders" });
+      const panel = page.getByRole("dialog", { name: "Message ticket holders", exact: true });
       await expect(panel).toBeVisible({ timeout: 30_000 });
       await expect(panel).toContainText("12 ticket holders · 2 left today · 5 left in total");
       await expect(panel.getByRole("listitem")).toContainText("Parking changes tonight");
