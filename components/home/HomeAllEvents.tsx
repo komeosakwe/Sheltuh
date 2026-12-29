@@ -142,9 +142,11 @@ export default function HomeAllEvents({
   const where = preferredState ? [] : ["Across Australia"];
   const note = [...(complete ? [`${matches.length} upcoming`] : []), ...where].join(" · ") || undefined;
   // The way to the rest, at the bottom, under any match: the head has none. With no match, the empty state has its
-  // own when the home didn't load every event (with every event loaded, there'd be nothing more there either).
+  // own, so /events is always a click away: with these filters while the home hasn't loaded every event (the full
+  // list may have a match), otherwise every event (with these filters there'd be nothing there either).
   const more = matches.length > 0;
   const seeAll = seeAllEventsLink(filters);
+  const emptySeeAll = complete ? seeAllEventsLink(NO_HOME_FILTERS) : seeAll;
 
   /** Clears every filter and moves focus to the section's heading (the button it was on may go). */
   function reset() {
@@ -205,11 +207,9 @@ export default function HomeAllEvents({
             action={
               <div className="flex flex-wrap gap-4">
                 <Button onClick={reset}>Reset filters</Button>
-                {!complete && (
-                  <ButtonLink href={seeAll.href} variant="outline">
-                    {seeAll.label}
-                  </ButtonLink>
-                )}
+                <ButtonLink href={emptySeeAll.href} variant="outline">
+                  {emptySeeAll.label}
+                </ButtonLink>
               </div>
             }
           >

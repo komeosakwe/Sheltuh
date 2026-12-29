@@ -243,12 +243,17 @@ describe("HomeAllEvents", () => {
     expect(screen.queryByRole("button", { name: "Reset filters" })).toBeNull();
   });
 
-  it("with no match: the empty state and Reset filters (focus to the heading after), and no bottom link", async () => {
+  it("with no match: the empty state with Reset filters (focus to the heading after) and See all events, and no bottom link", async () => {
     render(<Harness />);
     pick("Pop-ups");
     expect(screen.getByText("No events match your filters")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "All events" })).toBeNull();
-    expect(screen.getByRole("region", { name: "All events" }).querySelector("[data-all-events-more]")).toBeNull();
+    const section = screen.getByRole("region", { name: "All events" });
+    expect(section.querySelector("[data-all-events-more]")).toBeNull();
+    // Every event loaded and none match these filters: the way to /events is to every event, not these filters.
+    const seeAll = within(section).getByRole("link", { name: "See all events" });
+    expect(seeAll).toHaveAttribute("href", "/events");
+    expect(within(section).getAllByRole("link", { name: /^See all/ })).toHaveLength(1);
     await announced();
     expect(status()).toHaveTextContent(/^0 events match$/);
     const resets = screen.getAllByRole("button", { name: "Reset filters" });
