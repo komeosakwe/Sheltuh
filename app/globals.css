@@ -791,6 +791,8 @@
   --radius-panel: 1rem; /* 16px: the event page's ticket panel */
   --radius-sheet: 1rem; /* 16px: sheets, and the top corners of the phone buy bar */
   --radius-dot: 0.5rem; /* 8px: organiser logos and map markers (echo the umlaut) */
+  --radius-plan: 2.75rem; /* 44px: /pricing's plan card only (the owner's pricing design, Dec 2026) */
+  --ease-plan: cubic-bezier(0.3, 0.8, 0.3, 1); /* /pricing's plan switch: the white square sliding across */
   /* The exception to flat elevation, at the owner's request (mockups, 8 Nov 2026): /map's search and
      location fields and its chips, and the home's This weekend cards, sit on a soft shadow; the map's location
      card floats over the map. An open dropdown list sits on the soft one too (Nov 2026, "Dropdown lists" below). */
@@ -2504,6 +2506,112 @@ textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {
 @media screen {
   [data-theme="dark"] [data-surface="ink"][data-ink-lift] {
     --background: var(--hover);
+  }
+}
+
+/* /pricing, "One plan at a time" (the owner's choice from the pricing drafts, Dec 2026; components/pricing). The page
+   keeps the draft's own scale: Instrument Sans Bold throughout at -1%, and sizes that follow the page's width (cqw:
+   `pricing-page` is the container, so 1cqw is 1% of the page). Corners are squircles where the browser draws them
+   (`corner-shape`), and plain round corners elsewhere. Bootzy comes from `font-display`, as written (never capitals
+   here), with these utilities setting only its size. */
+@utility squircle {
+  corner-shape: squircle;
+}
+@utility pricing-page {
+  container-type: inline-size;
+  font-family: var(--face-sans);
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+}
+@utility pricing-column {
+  padding-top: clamp(2.25rem, 6cqw, 5rem);
+}
+@utility pricing-title {
+  font-size: clamp(3.25rem, 7cqw, 6rem);
+  line-height: 1;
+}
+@utility pricing-lede {
+  font-size: 1.125rem;
+  line-height: 1.45;
+}
+/* The page's three buttons (Start hosting, and each plan's email): the site's buttons, in the page's Bold on the 16px radius. */
+@utility pricing-action {
+  border-radius: var(--radius-card);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+@utility pricing-card {
+  min-height: 32.5rem;
+  border-radius: var(--radius-plan);
+  padding: clamp(1.25rem, 2.6cqw, 2rem);
+}
+/* The switch's white square: the track's radius less its 4px padding, so the two corners stay concentric. */
+@utility pricing-switch-thumb {
+  border-radius: calc(var(--radius-card) - 0.25rem);
+}
+@utility pricing-switch-label {
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+@utility pricing-figure {
+  font-size: clamp(3.5rem, 6.4cqw, 5.25rem);
+  line-height: 1.05;
+  letter-spacing: -0.06em;
+}
+@utility pricing-list {
+  font-size: 1.0625rem;
+  line-height: 1.35;
+}
+@utility pricing-compare {
+  margin-top: clamp(4.5rem, 8cqw, 6.5rem);
+}
+@utility pricing-subtitle {
+  font-size: clamp(1.75rem, 3.2cqw, 2.5rem);
+  line-height: 1.1;
+}
+/* The comparison's sizes; its line height is the page's 1.5 throughout. */
+@utility pricing-col-head {
+  font-size: clamp(0.8125rem, 1.3cqw, 1.0625rem);
+}
+@utility pricing-col-status {
+  font-size: 0.75rem;
+}
+@utility pricing-cell {
+  font-size: clamp(0.875rem, 1.2cqw, 1rem);
+}
+@utility pricing-note {
+  font-size: 0.8125rem;
+}
+/* The plan card's two panels share one grid cell, so the card is as tall as the taller one and never jumps. The one
+   that isn't showing is `inert`: faded out, hidden, and 24px to its own side (Pro left, Enterprise right). They cross
+   only when motion is welcome; otherwise the swap is instant. */
+[data-plan-panel] {
+  grid-area: 1 / 1;
+}
+[data-plan-panel][inert] {
+  opacity: 0;
+  visibility: hidden;
+}
+[data-plan-panel="pro"][inert] {
+  translate: -1.5rem 0;
+}
+[data-plan-panel="enterprise"][inert] {
+  translate: 1.5rem 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-plan-panel] {
+    transition:
+      opacity 0.4s,
+      translate 0.5s,
+      visibility 0s;
+  }
+  [data-plan-panel][inert] {
+    transition:
+      opacity 0.4s,
+      translate 0.5s,
+      visibility 0s 0.5s;
   }
 }
 
