@@ -11,7 +11,7 @@ import { MAX_HELD_TICKETS_PER_EVENT, TICKET_TRANSFER_RULES } from "@/lib/ticket-
 import { ticketTransfersEnabled } from "@/lib/ticket-transfers-flag";
 import { requireAdmin, requireVerifiedCaller } from "../auth";
 import { orderKey } from "../client-key";
-import { type KeyedLimit, rateLimitSecret, takeClientLimit, takeKeyedLimit } from "../client-limits";
+import { type KeyedLimit, rateLimitSecretOf, takeKeyedLimit, takeRequiredClientLimit } from "../client-limits";
 import type { Deps } from "../deps";
 import { isPlainEmailAddress, maskEmail } from "../email-address";
 import { refuseUndeliverableEmail } from "../email-domain";
@@ -103,9 +103,13 @@ function busy(limit: { window: RateWindow }): HttpError {
   return tooManyRequests(BUSY, windowSeconds(limit.window), undefined, { code: "rate_limited" });
 }
 
-/** One hit on the request's client's counter for `limit` (429 over it). */
+/**
+ * One hit on the request's client's counter for `limit` (429 over it); 503
+ * `client_limits_unavailable` when it can't be applied (no secret or no
+ * client IP: ../client-limits.ts requiredClientKey), never failing open.
+ */
 async function takeClient(req: Request, deps: Deps, secret: string | undefined, limit: KeyedLimit, what: string) {
-  if (!(await takeClientLimit(req, deps, secret, limit, what))) throw busy(limit);
+  if (!(await takeRequiredClientLimit(req, deps, secret, limit, what))) throw busy(limit);
 }
 
 function refusal(status: number, code: TicketTransferErrorCode | TicketOfferErrorCode, message: string, fieldErrors?: Record<string, string>) {
@@ -278,7 +282,7 @@ async function requireOrderControl(
 export const sendTicket: Handler<{ sessionId: string }> = async (req, { sessionId }, deps) => {
   if (!ORDER_ID_PATTERN.test(sessionId)) throw new HttpError(404, ORDER_NOT_FOUND);
   if (!ticketTransfersEnabled()) throw new HttpError(404, "Not found.");
-  const secret = rateLimitSecret(deps, "the ticket transfer rate limits were skipped");
+  const secret = rateLimitSecretOf(deps);
   await takeClient(req, deps, secret, TICKET_TRANSFER_LIMITS.sendsPerClient, "A ticket send");
   const input = parseSendInput(await readJson(req, MAX_BODY_BYTES), true);
   const { control, facts } = await requireOrderControl(req, deps, sessionId, "send this ticket");
@@ -326,7 +330,7 @@ export const cancelTicketTransfer: Handler<{ sessionId: string; transferId: stri
 ) => {
   if (!ORDER_ID_PATTERN.test(sessionId)) throw new HttpError(404, ORDER_NOT_FOUND);
   requireUuid(transferId, OFFER_NOT_FOUND);
-  const secret = rateLimitSecret(deps, "the ticket transfer rate limits were skipped");
+  const secret = rateLimitSecretOf(deps);
   await takeClient(req, deps, secret, TICKET_TRANSFER_LIMITS.cancelsPerClient, "A ticket offer cancel");
   // With sending off, only an offer still waiting can be taken back (so no one is stranded); anything else is
   // a 404 before the order is looked at.
@@ -458,7 +462,7 @@ const OFFER_SELECT = `
  * link's history isn't revealed.
  */
 export const viewTicketOffer: Handler = async (req, _params, deps) => {
-  const secret = rateLimitSecret(deps, "the ticket transfer rate limits were skipped");
+  const secret = rateLimitSecretOf(deps);
   await takeClient(req, deps, secret, TICKET_TRANSFER_LIMITS.viewsPerClient, "A ticket offer view");
   const token = requireToken(await readJson(req, MAX_BODY_BYTES));
   const [row] = await deps.db.query<
@@ -510,7 +514,7 @@ export const viewTicketOffer: Handler = async (req, _params, deps) => {
  */
 export const acceptTicketOffer: Handler = async (req, _params, deps) => {
   const caller = await requireVerifiedCaller(req, deps.verifyAccessToken);
-  const secret = rateLimitSecret(deps, "the ticket transfer rate limits were skipped");
+  const secret = rateLimitSecretOf(deps);
   await takeClient(req, deps, secret, TICKET_TRANSFER_LIMITS.acceptsPerClient, "A ticket offer accept");
   const body = await readJson(req, MAX_BODY_BYTES);
   const token = requireToken(body);
@@ -573,7 +577,7 @@ export const acceptTicketOffer: Handler = async (req, _params, deps) => {
  * uniform 404. The sender's "declined" email is sent by the outbox.
  */
 export const declineTicketOffer: Handler = async (req, _params, deps) => {
-  const secret = rateLimitSecret(deps, "the ticket transfer rate limits were skipped");
+  const secret = rateLimitSecretOf(deps);
   await takeClient(req, deps, secret, TICKET_TRANSFER_LIMITS.declinesPerClient, "A ticket offer decline");
   const token = requireToken(await readJson(req, MAX_BODY_BYTES));
   const [row] = await deps.db.query<{ result: string; transfer_id: string | null }>(
@@ -662,7 +666,7 @@ export const sendHeldTicket: Handler<{ transferId: string }> = async (req, { tra
     throw refusal(409, "resend_not_allowed", "A ticket you were sent can't be sent on.");
   }
   if (!ticketTransfersEnabled()) throw new HttpError(404, "Not found.");
-  const secret = rateLimitSecret(deps, "the ticket transfer rate limits were skipped");
+  const secret = rateLimitSecretOf(deps);
   await takeClient(req, deps, secret, TICKET_TRANSFER_LIMITS.sendsPerClient, "A ticket send");
   const input = parseSendInput(await readJson(req, MAX_BODY_BYTES), false);
   await refuseUndeliverableEmail(req, deps, input.email, "email");

@@ -158,6 +158,15 @@ async function readCapped(req: Request, limit: number): Promise<string> {
 }
 
 /**
+ * The request's body as text, exactly as sent (UTF-8, as Request.text()), for
+ * a body that must be read whole before it's parsed (a signed webhook): 413
+ * as soon as it passes `maxBytes`, whatever Content-Length says.
+ */
+export function readText(req: Request, maxBytes: number): Promise<string> {
+  return readCapped(req, maxBytes);
+}
+
+/**
  * The request's JSON object, or {} if the body is missing, not JSON or not an
  * object. 413 if it's over `maxBytes` (default MAX_JSON_BODY_BYTES).
  */

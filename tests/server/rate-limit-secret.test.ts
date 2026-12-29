@@ -1,8 +1,20 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clientKey } from "@/lib/server/client-key";
-import { forgetRateLimitSecretReport, rateLimitSecret, rateLimitSecretOf } from "@/lib/server/client-limits";
+import {
+  CLIENT_LIMITS_UNAVAILABLE,
+  forgetRateLimitSecretReport,
+  type KeyedLimit,
+  overRequiredClientLimits,
+  RATE_LIMIT_SECRET_NOTICE,
+  rateLimitSecret,
+  rateLimitSecretOf,
+  requiredClientKey,
+  takeClientLimit,
+  takeRequiredClientLimit,
+} from "@/lib/server/client-limits";
 import type { Deps } from "@/lib/server/deps";
 import { getHealth, HEALTH_RATE_LIMIT } from "@/lib/server/handlers/health";
+import { HttpError } from "@/lib/server/http";
 import { runHandler } from "@/lib/server/route";
 import { SITE_URL, TestApi, WEBHOOK_SECRET } from "./helpers/api";
 import { createTestDb } from "./helpers/test-db";
@@ -10,7 +22,8 @@ import { createTestDb } from "./helpers/test-db";
 /**
  * The secret the anonymous rate limits' keys are salted with
  * (lib/server/client-limits.ts rateLimitSecretOf): RATE_LIMIT_SECRET when
- * set, else STRIPE_WEBHOOK_SECRET; with neither, requests are let through and
+ * set, else STRIPE_WEBHOOK_SECRET; with neither, requests are let through
+ * (refused by the routes that need their limits: requiredClientKey) and
  * error tracking is told once per process.
  */
 const monitoring = vi.hoisted(() => ({ reportOpsNotice: vi.fn(async () => {}) }));
@@ -97,7 +110,7 @@ describe("which secret the keys are salted with", () => {
 });
 
 describe("neither secret set", () => {
-  it("lets every request through, counts nothing, logs each skip and reports once per process", async () => {
+  it("lets a limit that fails open through, counts nothing, logs each skip and reports once per process", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const deps = withoutSecrets();
     for (let i = 0; i < HEALTH_RATE_LIMIT.hits + 5; i++) expect((await health(deps)).status).toBe(200);
@@ -112,7 +125,7 @@ describe("neither secret set", () => {
     expect(monitoring.reportOpsNotice).toHaveBeenCalledTimes(1);
     expect(monitoring.reportOpsNotice).toHaveBeenCalledWith(
       "rate-limit-secret-missing",
-      "Rate limits are off: RATE_LIMIT_SECRET isn't set",
+      RATE_LIMIT_SECRET_NOTICE,
       deps.defer,
     );
   });
@@ -131,5 +144,73 @@ describe("neither secret set", () => {
     const deps = { ...withoutSecrets(), stripeWebhookSecret: () => "" };
     expect(rateLimitSecretOf(deps)).toBeUndefined();
     expect(monitoring.reportOpsNotice).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("limits that fail closed (requiredClientKey)", () => {
+  const LIMIT: KeyedLimit = { bucket: "test_required", hits: 2, window: "1 minute" };
+  const req = (headers: Record<string, string> = { "x-forwarded-for": IP }) => new Request(`${SITE_URL}/api/test`, { headers });
+
+  /** The 503 a refusal throws, as its parts. */
+  function refusal(run: () => unknown) {
+    try {
+      run();
+    } catch (err) {
+      if (!(err instanceof HttpError)) throw err;
+      return { status: err.statusCode, message: err.message, details: err.details, headers: err.headers };
+    }
+    throw new Error("expected a refusal");
+  }
+  const REFUSED = {
+    status: 503,
+    message: CLIENT_LIMITS_UNAVAILABLE,
+    details: { code: "client_limits_unavailable" },
+    headers: { "retry-after": "60" },
+  };
+
+  it("with the secret and a client IP: the same key, and the same counter, as a limit that fails open", async () => {
+    expect(requiredClientKey(req(), WEBHOOK_SECRET, "A test")).toBe(clientKey(IP, WEBHOOK_SECRET));
+    expect(await takeRequiredClientLimit(req(), api.deps, WEBHOOK_SECRET, LIMIT, "A test")).toBe(true);
+    expect(await takeClientLimit(req(), api.deps, WEBHOOK_SECRET, LIMIT, "A test")).toBe(true);
+    expect(await takeRequiredClientLimit(req(), api.deps, WEBHOOK_SECRET, LIMIT, "A test")).toBe(false);
+    // One counter between them (a refused hit is counted too, as take_client_rate_limit always does).
+    expect(await counters()).toEqual([{ client_key: clientKey(IP, WEBHOOK_SECRET), bucket: LIMIT.bucket, hits: 3 }]);
+  });
+
+  it("without the secret: refused (503), logged without request details, reported once", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const deps = withoutSecrets();
+    expect(refusal(() => requiredClientKey(req(), rateLimitSecretOf(deps), "A test request"))).toEqual(REFUSED);
+    await expect(overRequiredClientLimits(req(), deps, [LIMIT], "A test request")).rejects.toMatchObject({
+      statusCode: 503,
+      message: CLIENT_LIMITS_UNAVAILABLE,
+    });
+    await expect(takeRequiredClientLimit(req(), deps, undefined, LIMIT, "A test request")).rejects.toBeInstanceOf(HttpError);
+    expect(await counters()).toEqual([]);
+    expect(error).toHaveBeenCalledWith("RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET): a test request was refused.");
+    expect(JSON.stringify(error.mock.calls)).not.toContain(IP);
+    expect(monitoring.reportOpsNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it("without a usable client IP: refused (503), logged without request details", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const headers of [{}, { "x-forwarded-for": "" }, { "x-forwarded-for": "unknown" }] as Record<string, string>[]) {
+      expect(refusal(() => requiredClientKey(req(headers), WEBHOOK_SECRET, "A test request"))).toEqual(REFUSED);
+    }
+    await expect(overRequiredClientLimits(req({}), api.deps, [LIMIT], "A test request")).rejects.toMatchObject({ statusCode: 503 });
+    expect(await counters()).toEqual([]);
+    expect(warn).toHaveBeenCalledWith("A test request without a client IP header: refused, as its per-client limit can't be applied.");
+    expect(monitoring.reportOpsNotice).not.toHaveBeenCalled();
+  });
+
+  it("overRequiredClientLimits: the first limit used up, else null; a hit on each up to the one refused", async () => {
+    const other: KeyedLimit = { bucket: "test_required:day", hits: 3, window: "1 day" };
+    expect(await overRequiredClientLimits(req(), api.deps, [LIMIT, other], "A test")).toBeNull();
+    expect(await overRequiredClientLimits(req(), api.deps, [LIMIT, other], "A test")).toBeNull();
+    expect(await overRequiredClientLimits(req(), api.deps, [LIMIT, other], "A test")).toEqual(LIMIT);
+    expect((await counters()).map((c) => [c.bucket, c.hits]).sort()).toEqual([
+      [LIMIT.bucket, 3],
+      [other.bucket, 2],
+    ]);
   });
 });

@@ -1,7 +1,7 @@
 import { clientIp, clientKey } from "./client-key";
 import type { Db } from "./db";
 import type { Deps } from "./deps";
-import type { RateWindow } from "./http";
+import { HttpError, retryAfterHeader, type RateWindow } from "./http";
 import { reportOpsNotice } from "./monitoring";
 
 /**
@@ -45,6 +45,10 @@ export async function giveBackOneHit(db: Db, key: string, limit: Pick<KeyedLimit
 /** How a log line names the missing secret (it is followed by the limits skipped). */
 export const RATE_LIMIT_SECRET_MISSING = "RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET)";
 
+/** The title error tracking is told when no secret is configured (fixed: never anything about a request). */
+export const RATE_LIMIT_SECRET_NOTICE =
+  "RATE_LIMIT_SECRET isn't set: paid checkout, the payment page, ticket transfers and guest waitlist joins are refused";
+
 /** Whether this process has already told error tracking that no secret is configured. */
 let missingSecretReported = false;
 
@@ -58,8 +62,9 @@ export function forgetRateLimitSecretReport(): void {
  * RATE_LIMIT_SECRET when it's set, else STRIPE_WEBHOOK_SECRET (what the keys
  * were salted with before RATE_LIMIT_SECRET existed, so a deployment that
  * hasn't set the new variable keeps its counters). Undefined when neither is
- * set: the caller then fails open, so the site keeps answering, and error
- * tracking is told once per process (reportOpsNotice, a fixed title only).
+ * set: the caller then fails open, so the site keeps answering, or, for a
+ * route that needs its limits, refuses (refuseWithoutClientKey); either way
+ * error tracking is told once per process (reportOpsNotice, a fixed title only).
  * Silent otherwise: rateLimitSecret logs.
  *
  * Not the order access token's secret (./order-access.ts), which stays on
@@ -76,7 +81,7 @@ export function rateLimitSecretOf(deps: Pick<Deps, "rateLimitSecret" | "stripeWe
   }
   if (!missingSecretReported) {
     missingSecretReported = true;
-    void reportOpsNotice("rate-limit-secret-missing", "Rate limits are off: RATE_LIMIT_SECRET isn't set", deps.defer);
+    void reportOpsNotice("rate-limit-secret-missing", RATE_LIMIT_SECRET_NOTICE, deps.defer);
   }
   return undefined;
 }
@@ -111,6 +116,77 @@ export async function takeClientLimit(
     return true;
   }
   return takeKeyedLimit(deps.db, clientKey(ip, secret), limit);
+}
+
+/** The message of the 503 a route that needs its per-client limits sends when they can't be applied. */
+export const CLIENT_LIMITS_UNAVAILABLE = "This isn't available right now. Please try again in a few minutes.";
+
+/** Why a request has no client key: no usable client IP header, or no secret to salt it with. */
+export type ClientKeyMissing = "ip" | "secret";
+
+/**
+ * Refuses a request to a route that needs its per-client limits (paid
+ * checkout, the payment page, ticket transfers, guest waitlist joins) when
+ * they can't be applied: 503 `client_limits_unavailable`, never anything
+ * about the request. Logged as `what` without any request detail. The
+ * hosting always sets a client IP, so in practice only a missing secret
+ * (error tracking is told once, rateLimitSecretOf) refuses.
+ */
+export function refuseWithoutClientKey(missing: ClientKeyMissing, what: string): never {
+  if (missing === "secret") {
+    console.error(`${RATE_LIMIT_SECRET_MISSING}: ${what.charAt(0).toLowerCase()}${what.slice(1)} was refused.`);
+  } else {
+    console.warn(`${what} without a client IP header: refused, as its per-client limit can't be applied.`);
+  }
+  throw new HttpError(
+    503,
+    CLIENT_LIMITS_UNAVAILABLE,
+    undefined,
+    { code: "client_limits_unavailable" },
+    retryAfterHeader(60),
+  );
+}
+
+/**
+ * The request's client key for a route that needs its per-client limits:
+ * refuseWithoutClientKey (503) without `secret` or a usable client IP.
+ */
+export function requiredClientKey(req: Request, secret: string | undefined, what: string): string {
+  if (!secret) refuseWithoutClientKey("secret", what);
+  const ip = clientIp(req);
+  if (!ip) refuseWithoutClientKey("ip", what);
+  return clientKey(ip, secret);
+}
+
+/**
+ * takeClientLimit for a route that needs its per-client limits: false when
+ * it's over, and a 503 (requiredClientKey) instead of failing open.
+ */
+export async function takeRequiredClientLimit(
+  req: Request,
+  deps: Deps,
+  secret: string | undefined,
+  limit: KeyedLimit,
+  what: string,
+): Promise<boolean> {
+  return takeKeyedLimit(deps.db, requiredClientKey(req, secret, what), limit);
+}
+
+/**
+ * overClientLimits for a route that needs its per-client limits: a 503
+ * (requiredClientKey) instead of failing open.
+ */
+export async function overRequiredClientLimits(
+  req: Request,
+  deps: Deps,
+  limits: readonly KeyedLimit[],
+  what: string,
+): Promise<KeyedLimit | null> {
+  const key = requiredClientKey(req, rateLimitSecretOf(deps), what);
+  for (const limit of limits) {
+    if (!(await takeKeyedLimit(deps.db, key, limit))) return limit;
+  }
+  return null;
 }
 
 /**

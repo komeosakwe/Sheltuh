@@ -285,7 +285,7 @@ export async function createSeatedCheckout(
     key,
     fingerprint,
     client,
-    clientLabels: { subject: "Seat hold", limit: "hold" },
+    clientLabel: "A seated checkout",
     limits: {
       clientEvent: SEAT_HOLD_LIMITS.perClient.event,
       clientAll: SEAT_HOLD_LIMITS.perClient.allEvents,

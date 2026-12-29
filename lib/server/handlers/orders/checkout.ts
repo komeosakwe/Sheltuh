@@ -301,7 +301,7 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
     key,
     fingerprint,
     client,
-    clientLabels: { subject: "Checkout", limit: "checkout" },
+    clientLabel: "A paid checkout",
     limits: {
       clientEvent: CHECKOUT_LIMITS.perClient.event,
       clientAll: CHECKOUT_LIMITS.perClient.allEvents,

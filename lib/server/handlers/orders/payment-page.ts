@@ -4,7 +4,7 @@ import { type Db } from "../../db";
 import { CHECKOUT_PAY_MINUTES } from "@/lib/api/types";
 import { isPaymentIntentId, stripeErrorLabel } from "../../checkout-attempts";
 import { orderKey } from "../../client-key";
-import { rateLimitSecret, takeClientLimit, takeKeyedLimit } from "../../client-limits";
+import { rateLimitSecretOf, takeKeyedLimit, takeRequiredClientLimit } from "../../client-limits";
 import { HttpError, okPrivate, tooManyRequests, windowSeconds } from "../../http";
 import { promoCodeOf } from "../../promo-codes";
 import { ORDER_ID_PATTERN } from "../../order-reference";
@@ -115,7 +115,9 @@ function paymentLines(lineItems: OrderLineItem[], seats: (TicketSeat & { ticketT
  * (`pi_…`, the app's: isPaymentIntentId); each step below says where they
  * differ:
  * - malformed id: 404, no query. Then one hit on the client's allowance
- *   (CHECKOUT_RATE_LIMITS.paymentPerClient; 429 over it). Unknown, or a
+ *   (CHECKOUT_RATE_LIMITS.paymentPerClient; 429 over it; 503
+ *   `client_limits_unavailable` when it can't be applied: no secret or no
+ *   client IP, ../../client-limits.ts requiredClientKey). Unknown, or a
  *   guest's free booking (not a card checkout): 404.
  * - `paid`, `refunded`, `oversold_refund_required`: `done`. `failed`:
  *   `closed` (reason `time_up` once its pay deadline has passed, else
@@ -163,8 +165,9 @@ function paymentLines(lineItems: OrderLineItem[], seats: (TicketSeat & { ticketT
  */
 export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { sessionId }, deps) => {
   if (!ORDER_ID_PATTERN.test(sessionId)) throw new HttpError(404, ORDER_NOT_FOUND);
-  const secret = rateLimitSecret(deps, "the payment page's rate limits were skipped");
-  if (!(await takeClientLimit(req, deps, secret, CHECKOUT_RATE_LIMITS.paymentPerClient, "Payment page read"))) {
+  // Refused (503) when the per-client limit can't be applied (no secret or no client IP): it hands out a client secret.
+  const secret = rateLimitSecretOf(deps);
+  if (!(await takeRequiredClientLimit(req, deps, secret, CHECKOUT_RATE_LIMITS.paymentPerClient, "A payment page read"))) {
     throw tooManyRequests(PAYMENT_BUSY, windowSeconds(CHECKOUT_RATE_LIMITS.paymentPerClient.window));
   }
   // Taken just before `server_now` is read (by this process's clock): the answer's serverTime is moved on

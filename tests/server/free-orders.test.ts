@@ -752,7 +752,10 @@ describe("retention (purge_operational_data)", () => {
       ticket_holds_deleted: 0,
       ticket_hold_log_deleted: 0,
     });
-    expect(await api.db.query(`select bucket from private.client_rate_limits`)).toEqual([{ bucket: "seat_holds:recent" }]);
+    // The bookings' own counters (this client's, from just now) are kept too.
+    expect(await api.db.query(`select bucket from private.client_rate_limits where client_key = $1`, ["a".repeat(64)])).toEqual([
+      { bucket: "seat_holds:recent" },
+    ]);
     expect((await orders()).map((o) => [o.buyer_email, o.status]).sort()).toEqual([
       ["paid@example.com", "paid"],
       ["recent@example.com", "pending"],

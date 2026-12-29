@@ -3951,6 +3951,9 @@ export interface CheckoutSeatsInput {
  * - `payment_provider_unavailable` (503): Stripe didn't answer; retry with the same key. Also GET
  *   /orders/by-session/{id}/payment and POST …/cancel (nothing was changed): ask again in a moment.
  * - `auth_unavailable` (503, free only): the sign-in sent couldn't be checked; retry with the same key.
+ * - `client_limits_unavailable` (503, paid only): the server can't apply its per-connection limits right now, so
+ *   it starts no paid checkout (nothing was created). Also GET /orders/by-session/{id}/payment, the ticket
+ *   transfer routes and a guest's waitlist join. Try again later.
  * - `promo_code_invalid` (409, with `fieldErrors.promoCode`): the promo code can't be used for this basket
  *   (CheckoutPromoInput). Nothing was created: take the code off, show the new total and start a new checkout.
  * - `promo_code_free_tickets_alone` (400, with `fieldErrors.promoCode`): the code makes some of the tickets free,
@@ -3973,6 +3976,7 @@ export type CheckoutErrorCode =
   | "ticket_locked"
   | "payment_provider_unavailable"
   | "auth_unavailable"
+  | "client_limits_unavailable"
   | "promo_code_invalid"
   | "promo_code_busy"
   | "promo_code_free_tickets_alone";

@@ -998,10 +998,11 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       new attempt (as a buyer who moves from wifi to mobile does), so set it
       at a quiet time and redeploy. The order links in emails are not
       affected: their tokens stay on `STRIPE_WEBHOOK_SECRET`
-      (`lib/server/order-access.ts`). With neither variable set the limits
-      let every request through (the site stays up) and Sentry gets one
-      "Rate limits are off: RATE_LIMIT_SECRET isn't set" issue per server
-      instance.
+      (`lib/server/order-access.ts`). With neither variable set, paid
+      checkout, the payment page, ticket transfers and guest waitlist joins
+      are refused (503) while the other limits let requests through, and
+      Sentry gets one "RATE_LIMIT_SECRET isn't set: paid checkout, …"
+      issue per server instance.
 - [ ] **`OPS_ALERT_EMAIL`** (optional) in Vercel (Production): where ops
       alerts go (e.g. `support@sheltuh.com.au`). Without it, alerts are only
       logged; check `GET /api/admin/payment-exceptions` instead. Before go-live,

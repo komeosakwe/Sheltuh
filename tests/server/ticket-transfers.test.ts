@@ -17,14 +17,17 @@ import {
   getReceivedTicket,
   OFFER_UNAVAILABLE,
   sendHeldTicket,
+  sendTicket,
   TICKET_TRANSFER_LIMITS,
   viewTicketOffer,
 } from "@/lib/server/handlers/ticket-transfers";
+import { CLIENT_LIMITS_UNAVAILABLE } from "@/lib/server/client-limits";
 import { orderReference } from "@/lib/server/order-reference";
+import { runHandler } from "@/lib/server/route";
 import { hashTransferToken, transferReference, TRANSFER_TOKEN_PATTERN } from "@/lib/server/ticket-transfers";
 import { TICKET_CODE_PATTERN } from "@/lib/ticket-code";
 import { generateTicketCode } from "@/lib/server/ticket-issuance";
-import { CRON_SECRET, sessionAmount, SITE_URL, stripeWebhookRequest, TestApi } from "./helpers/api";
+import { CRON_SECRET, NO_CLIENT_IP, sessionAmount, SITE_URL, stripeWebhookRequest, TestApi } from "./helpers/api";
 import { seatedEvent } from "./helpers/seating";
 import { signUpAdmin } from "./helpers/fixtures";
 import { member } from "./helpers/members";
@@ -410,6 +413,56 @@ describe("sending", () => {
   });
 
   describe("limits", () => {
+    it("refused (503 client_limits_unavailable) when the per-client limit can't be applied: no client IP, or no secret", async () => {
+      const order = await paidOrder(api, world.eventId);
+      const transferId = await offer(api, order);
+      const token = await mintToken(api, transferId);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const unavailable = { code: "client_limits_unavailable", error: CLIENT_LIMITS_UNAVAILABLE };
+
+      // No client IP: a send, an offer view and a cancel are all refused before anything else.
+      const sent = await api.call(sendTicket, {
+        params: { sessionId: order.orderId },
+        body: { ...OFFER, ticket: 2 },
+        headers: { [ORDER_ACCESS_HEADER]: order.access, ...NO_CLIENT_IP },
+      });
+      expect([sent.status, sent.body]).toEqual([503, unavailable]);
+      expect(sent.headers.get("retry-after")).toBe("60");
+      const viewed = await api.call(viewTicketOffer, { body: { token }, headers: NO_CLIENT_IP });
+      expect([viewed.status, viewed.body]).toEqual([503, unavailable]);
+      const cancelled = await api.call(cancelTicketTransfer, {
+        params: { sessionId: order.orderId, transferId },
+        body: {},
+        headers: { [ORDER_ACCESS_HEADER]: order.access, ...NO_CLIENT_IP },
+      });
+      expect([cancelled.status, cancelled.body]).toEqual([503, unavailable]);
+      expect(warn).toHaveBeenCalledWith("A ticket send without a client IP header: refused, as its per-client limit can't be applied.");
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(order.orderId);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(token);
+
+      // No secret: refused too, however the client is known.
+      const deps = {
+        ...api.deps,
+        stripeWebhookSecret: () => {
+          throw new Error("Missing required environment variable: STRIPE_WEBHOOK_SECRET");
+        },
+      };
+      const req = new Request(`${SITE_URL}/api/test`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.7" },
+        body: JSON.stringify({ token }),
+      });
+      const noSecret = await runHandler(viewTicketOffer, req, {}, deps);
+      expect([noSecret.status, await noSecret.json()]).toEqual([503, unavailable]);
+      expect(error).toHaveBeenCalledWith("RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET): a ticket offer view was refused.");
+
+      // Nothing changed: the one offer is still waiting, and with a client IP the same requests work.
+      expect((await transferRow(api, transferId)).status).toBe("pending");
+      expect((await api.db.query(`select 1 from private.ticket_transfers`)).length).toBe(1);
+      expect((await viewOffer(token)).status).toBe(200);
+    });
+
     it("per client: 429 rate_limited with Retry-After, before anything else", async () => {
       const order = await paidOrder(api, world.eventId);
       for (let i = 0; i < TICKET_TRANSFER_LIMITS.sendsPerClient.hits; i++) {

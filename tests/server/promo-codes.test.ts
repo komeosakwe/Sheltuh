@@ -1345,7 +1345,10 @@ describe("many buyers at once", () => {
 
   it("one use left, 12 card checkouts: one order", async () => {
     await made({ code: "LAST", percentOff: 20, maxUses: 1 });
-    const results = await Promise.all(Array.from({ length: 12 }, () => checkout(basket("LAST"), { key: uuid() })));
+    // Twelve buyers, each from their own address.
+    const results = await Promise.all(
+      Array.from({ length: 12 }, (_, i) => checkout(basket("LAST"), { key: uuid(), ip: `198.51.100.${i + 1}` })),
+    );
     expect(statuses(results)).toEqual([201, ...Array(11).fill(409)]);
     for (const res of results.filter((r) => r.status === 409)) expectInvalid(res);
     expect(await orders()).toHaveLength(1);

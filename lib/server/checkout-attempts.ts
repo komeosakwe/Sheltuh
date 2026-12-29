@@ -6,7 +6,7 @@ import { calculateBookingFeeCents } from "@/lib/fees";
 import { formatSeatLine } from "@/lib/seating/format";
 import { SUPPORT_LABEL } from "@/lib/support";
 import { clientIp, clientKey } from "./client-key";
-import { giveBackOneHit, RATE_LIMIT_SECRET_MISSING, rateLimitSecretOf } from "./client-limits";
+import { type ClientKeyMissing, giveBackOneHit, rateLimitSecretOf, refuseWithoutClientKey } from "./client-limits";
 import type { Db } from "./db";
 import type { Deps } from "./deps";
 import { sendOpsAlertsSoon } from "./email-outbox";
@@ -439,30 +439,21 @@ export async function settledAttemptResponse(
 /** The request's client key (null when there's none) and, if none, why. */
 export interface RequestClient {
   key: string | null;
-  missing?: "ip" | "secret";
+  missing?: ClientKeyMissing;
 }
 
 /**
  * The client's key for per-client limits and for binding an attempt to its
- * client, or null (fail open) when the request has no usable client IP
- * (always set on Vercel) or the secret the key is salted with isn't
- * configured. Silent: runPaidCheckout logs the fail-open once a paid
- * checkout actually uses it.
+ * client, or null when the request has no usable client IP (always set on
+ * Vercel) or the secret the key is salted with isn't configured. Silent:
+ * runPaidCheckout refuses (503, logged) a new paid order without one; a free
+ * checkout goes on without it.
  */
 export function requestClientKey(req: Request, deps: Deps): RequestClient {
   const ip = clientIp(req);
   if (!ip) return { key: null, missing: "ip" };
   const secret = rateLimitSecretOf(deps);
   return secret ? { key: clientKey(ip, secret) } : { key: null, missing: "secret" };
-}
-
-/** Logs a per-client limit skipped for want of a client key, without any request detail. */
-function logClientKeyMissing(client: RequestClient, labels: { subject: string; limit: string }) {
-  if (client.missing === "ip") {
-    console.warn(`${labels.subject} without a client IP header: the per-client ${labels.limit} limit was skipped.`);
-  } else if (client.missing === "secret") {
-    console.error(`${RATE_LIMIT_SECRET_MISSING}: the per-client ${labels.limit} limit was skipped.`);
-  }
 }
 
 /** One paid checkout, general admission or seated, as orders.ts hands it over. */
@@ -472,8 +463,8 @@ export interface PaidCheckout {
   key: string;
   fingerprint: string;
   client: RequestClient;
-  /** How the fail-open log line names this checkout and its limit. */
-  clientLabels: { subject: string; limit: string };
+  /** How the log line of a checkout refused without a client key names it (refuseWithoutClientKey). */
+  clientLabel: string;
   /**
    * Per-client limits passed to begin_checkout_attempt (seated: SEAT_HOLD_LIMITS.perClient), the
    * event's alert-only circuit breaker (general admission only; null: none), and the per-client
@@ -870,7 +861,8 @@ async function failAttempt(db: Db, checkout: PaidCheckout, lease: string, releas
  */
 export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promise<Response> {
   const { db } = deps;
-  logClientKeyMissing(checkout.client, checkout.clientLabels);
+  // Its per-client limits can't be applied: refused (503) before anything is written.
+  if (!checkout.client.key) refuseWithoutClientKey(checkout.client.missing ?? "ip", checkout.clientLabel);
   const lease = crypto.randomUUID();
   const [begun] = await db.query<BeginRow>(
     `select result, attempt_order_id, reused, attempt_session_url, attempt_hold_expires_at, retry_after_seconds,

@@ -5,7 +5,7 @@ import { clientIp, clientKey, normaliseIp } from "@/lib/server/client-key";
 import { cancelPendingOrder, createCheckout, SEAT_HOLD_LIMITS } from "@/lib/server/handlers/orders";
 import type { EventRecord } from "@/lib/server/types";
 import { runHandler } from "@/lib/server/route";
-import { embeddedSession, SITE_URL, TestApi, WEBHOOK_SECRET } from "./helpers/api";
+import { embeddedSession, NO_CLIENT_IP, SITE_URL, TestApi, WEBHOOK_SECRET } from "./helpers/api";
 import { approvedOrganiser, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
@@ -90,7 +90,7 @@ const hold = (seatIds: string[], options: { ip?: string; headers?: Record<string
   return api.call(createCheckout, {
     params: { eventId: on.eventId },
     body: { seats: { mapVersion: on.seating!.version, seatIds } },
-    headers: options.headers ?? (options.ip ? { "x-forwarded-for": options.ip } : {}),
+    headers: options.headers ?? (options.ip ? { "x-forwarded-for": options.ip } : NO_CLIENT_IP),
   });
 };
 
@@ -198,7 +198,7 @@ describe("per-client hold attempts", () => {
 
   it("never stores the IP address: only the salted key", async () => {
     await hold(["A1"], { ip: IP });
-    await hold(["A2"], { headers: { "x-real-ip": OTHER_IP } });
+    await hold(["A2"], { headers: { ...NO_CLIENT_IP, "x-real-ip": OTHER_IP } });
     const rows = await api.db.query(`select * from private.client_rate_limits`);
     const stored = JSON.stringify(rows);
     for (const ip of [IP, OTHER_IP]) {
@@ -218,14 +218,16 @@ describe("per-client hold attempts", () => {
     expect(rows.map((r) => r.hits)).toEqual([2, 2]);
   });
 
-  it("fails open without a client IP header: logged (without request details), nothing counted", async () => {
+  it("refused without a client IP header (503, logged without request details): nothing held or counted", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect((await hold(["A1"])).status).toBe(201);
+    const res = await hold(["A1"]);
+    expect([res.status, res.body.code]).toEqual([503, "client_limits_unavailable"]);
     expect(await counters()).toEqual([]);
-    expect(warn).toHaveBeenCalledWith("Seat hold without a client IP header: the per-client hold limit was skipped.");
+    expect(await api.db.query(`select 1 from public.orders`)).toEqual([]);
+    expect(warn).toHaveBeenCalledWith("A seated checkout without a client IP header: refused, as its per-client limit can't be applied.");
   });
 
-  it("fails open, logged, when the secret it's salted with isn't configured", async () => {
+  it("refused (503, logged) when the secret it's salted with isn't configured: nothing held or counted", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const deps = {
       ...api.deps,
@@ -239,9 +241,11 @@ describe("per-client hold attempts", () => {
       body: JSON.stringify({ seats: { mapVersion: event.seating!.version, seatIds: ["A1"] } }),
     });
     const res = await runHandler(createCheckout, req, { eventId: event.eventId }, deps);
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe("client_limits_unavailable");
     expect(await counters()).toEqual([]);
-    expect(error).toHaveBeenCalledWith("RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET): the per-client hold limit was skipped.");
+    expect(await api.db.query(`select 1 from public.orders`)).toEqual([]);
+    expect(error).toHaveBeenCalledWith("RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET): a seated checkout was refused.");
     expect(JSON.stringify(error.mock.calls)).not.toContain(IP);
   });
 

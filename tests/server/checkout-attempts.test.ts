@@ -15,7 +15,16 @@ import {
   stripeWebhook,
 } from "@/lib/server/handlers/orders";
 import type { EventRecord } from "@/lib/server/types";
-import { embeddedSession, expectSessionPaymentOptions, OPS_ALERT_EMAIL, sessionAmount, stripeWebhookRequest, TestApi, WEBHOOK_SECRET } from "./helpers/api";
+import {
+  embeddedSession,
+  expectSessionPaymentOptions,
+  NO_CLIENT_IP,
+  OPS_ALERT_EMAIL,
+  sessionAmount,
+  stripeWebhookRequest,
+  TestApi,
+  WEBHOOK_SECRET,
+} from "./helpers/api";
 import { approvedOrganiser, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { seatedEvent, seatStates } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
@@ -114,7 +123,7 @@ beforeEach(async () => {
   event = await publishedEvent(api, organiser, admin, { ticketTypes: TICKETS });
   await enablePayouts(api, organiser.organiserId);
   stripe = fakeStripeSessions();
-  // Requests without a client IP log that the per-client limit was skipped.
+  // Requests without a client IP log that they were refused.
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -127,7 +136,8 @@ const BASKET = { lineItems: [{ ticketTypeId: "ga", quantity: 2 }], buyerEmail: "
 
 function checkout(
   body: Record<string, unknown> = BASKET,
-  options: { key?: string | null; ip?: string; on?: EventRecord } = {},
+  /** `ip`: the client IP header (call()'s default when left out; null for none). */
+  options: { key?: string | null; ip?: string | null; on?: EventRecord } = {},
 ) {
   const key = options.key === undefined ? KEY : options.key;
   return api.call(createCheckout, {
@@ -135,9 +145,14 @@ function checkout(
     body,
     headers: {
       ...(key !== null ? { "idempotency-key": key } : {}),
-      ...(options.ip ? { "x-forwarded-for": options.ip } : {}),
+      ...(options.ip === null ? NO_CLIENT_IP : options.ip ? { "x-forwarded-for": options.ip } : {}),
     },
   });
+}
+
+/** Binds every checkout attempt to no client, as one made by a request without a client key was. */
+async function unbindAttempts() {
+  await api.db.query(`update private.checkout_attempts set client_key = null`);
 }
 
 async function orders(eventId = event.eventId) {
@@ -251,12 +266,13 @@ describe("the same Idempotency-Key and basket", () => {
     expect([mine.status, mine.body]).toEqual([200, first.body]);
   });
 
-  it("no client IP binds to no client IP: such a replay works, without the order access token; one with an IP is another client", async () => {
+  it("an attempt bound to no client (made without a client key) is replayed without a client IP, without the order access token; one with an IP is another client", async () => {
     const first = await checkout();
     expect(first.status).toBe(201);
     // The new attempt's answer carries it, as always.
     expect(first.body.orderAccess).toBe(orderAccessToken(first.body.orderId as string, WEBHOOK_SECRET));
-    const replay = await checkout();
+    await unbindAttempts();
+    const replay = await checkout(BASKET, { ip: null });
     expect(replay.status).toBe(200);
     // Bound to no client, the replay could reach anyone else without one who has the key: the order, never its token.
     const { orderAccess, ...rest } = first.body;
@@ -265,16 +281,16 @@ describe("the same Idempotency-Key and basket", () => {
     expect((await checkout(BASKET, { ip: IP })).body.code).toBe("checkout_other_client");
   });
 
-  it("under the row lock (begin_checkout_attempt, when the first look missed), a replay without a client IP has no token either", async () => {
+  it("a request without a client IP that misses the first look is refused before the row lock: no second order or session", async () => {
     const first = await checkout();
+    await unbindAttempts();
     const query = api.db.query.bind(api.db);
     vi.spyOn(api.db, "query").mockImplementation(((sql: string, params?: unknown[]) =>
       sql.includes("checkout_attempt_state(a, $2, $3)") ? Promise.resolve([]) : query(sql, params)) as typeof api.db.query);
-    const replay = await checkout();
-    expect(replay.status).toBe(200);
-    expect(replay.headers.get("idempotent-replayed")).toBe("true");
-    expect(replay.body.orderId).toBe(first.body.orderId);
-    expect(replay.body).not.toHaveProperty("orderAccess");
+    const late = await checkout(BASKET, { ip: null });
+    expect([late.status, late.body.code]).toEqual([503, "client_limits_unavailable"]);
+    expect(JSON.stringify(late.body)).not.toContain(first.body.orderId as string);
+    expect((await orders()).map((o) => o.id)).toEqual([first.body.orderId]);
     expect(createCalls()).toHaveLength(1);
   });
 
@@ -454,11 +470,13 @@ describe("after the checkout ended", () => {
     expect([res.status, res.body.code]).toEqual([409, "checkout_completed"]);
     expect(createCalls()).toHaveLength(1);
     // Under the row lock (a request that passed the first look just before the payment landed).
+    const [attempt] = await api.db.query<{ fingerprint: string; client_key: string }>(
+      `select fingerprint, client_key from private.checkout_attempts`,
+    );
     const [begun] = await api.db.query<{ result: string }>(
       `select result from private.begin_checkout_attempt($1, $2::uuid, 'ga', $3, $4, gen_random_uuid(), '90 seconds',
-         '10 minutes', null, 20, 60, 600, '10 minutes', 10, '1 minute')`,
-      [event.eventId, KEY, (await api.db.query<{ fingerprint: string }>(`select fingerprint from private.checkout_attempts`))[0].fingerprint,
-        `ord_${"0".repeat(32)}`],
+         '10 minutes', $5, 20, 60, 600, '10 minutes', 10, '1 minute')`,
+      [event.eventId, KEY, attempt.fingerprint, `ord_${"0".repeat(32)}`, attempt.client_key],
     );
     expect(begun.result).toBe("completed");
     expect((await attempts())[0]).toMatchObject({ status: "completed", lease_token: null });
@@ -496,8 +514,13 @@ describe("Stripe failures and retries", () => {
 
     const retry = await checkout();
     expect(retry.status).toBe(201);
-    // A reused order is a replay: bound to no client (no client IP), so whoever retries it gets no order access token.
-    expect(retry.body).toEqual({ url: payPage(kept.id), orderId: kept.id, ticketsHeld: true });
+    // A reused order is a replay, bound to this client: its retry gets the order access token.
+    expect(retry.body).toEqual({
+      url: payPage(kept.id),
+      orderId: kept.id,
+      ticketsHeld: true,
+      orderAccess: orderAccessToken(kept.id, WEBHOOK_SECRET),
+    });
     expect(stripe.made()).toBe(1); // Stripe made one session in all
     expect(await orders()).toEqual([{ id: kept.id, status: "pending", stripe_checkout_session_id: "cs_test_1" }]);
     // The same order, so the same idempotency key and the very same parameters.
@@ -519,15 +542,25 @@ describe("Stripe failures and retries", () => {
     expect(mine.status).toBe(201);
     expect(mine.body.orderAccess).toBe(orderAccessToken(mine.body.orderId as string, WEBHOOK_SECRET));
 
-    // Without one (another key, no client IP): the first try and its retry could come from anyone; no token.
+    // Another client retrying it gets nothing about it.
     const OTHER_KEY = crypto.randomUUID();
     stripe.failNext("lost");
-    expect((await checkout(BASKET, { key: OTHER_KEY })).status).toBe(503);
-    const anyone = await checkout(BASKET, { key: OTHER_KEY });
-    expect(anyone.status).toBe(201);
-    expect(anyone.body.orderId).not.toBe(mine.body.orderId);
-    expect(anyone.body).not.toHaveProperty("orderAccess");
-    expect(JSON.stringify(anyone.body)).not.toContain(orderAccessToken(anyone.body.orderId as string, WEBHOOK_SECRET));
+    expect((await checkout(BASKET, { key: OTHER_KEY, ip: IP })).status).toBe(503);
+    const other = await checkout(BASKET, { key: OTHER_KEY, ip: OTHER_IP });
+    expect([other.status, other.body.code]).toEqual([409, "checkout_other_client"]);
+    expect(other.body).not.toHaveProperty("orderAccess");
+
+    // So is a request without a client IP.
+    const anyone = await checkout(BASKET, { key: OTHER_KEY, ip: null });
+    expect([anyone.status, anyone.body.code]).toEqual([409, "checkout_other_client"]);
+
+    // A kept order bound to no client (made before checkouts needed a client key): its retry without a client IP
+    // is refused, as it would reuse the order with no per-client limit. The order stays for a retry with one.
+    await unbindAttempts();
+    const refused = await checkout(BASKET, { key: OTHER_KEY, ip: null });
+    expect([refused.status, refused.body.code]).toEqual([503, "client_limits_unavailable"]);
+    expect(createCalls()).toHaveLength(3);
+    expect((await orders()).filter((o) => o.status === "pending")).toHaveLength(2);
   });
 
   it("Stripe unreachable (nothing made): the retry makes the session for the same order", async () => {
@@ -799,16 +832,23 @@ describe("general admission paid checkout limits", () => {
     expect(await drainEmailOutbox(api.deps, { kind: "ops_alert" })).toMatchObject({ claimed: 0 });
   });
 
-  it("fails open without a client IP (logged without request details): only the event's alert counter counts", async () => {
+  it("refuses without a client IP (503, logged without request details): nothing is written, Stripe isn't called", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect((await checkout()).status).toBe(201);
-    expect(warn).toHaveBeenCalledWith("Checkout without a client IP header: the per-client checkout limit was skipped.");
+    const res = await checkout(BASKET, { ip: null });
+    expect(res.status).toBe(503);
+    expect(res.body).toStrictEqual({
+      code: "client_limits_unavailable",
+      error: "This isn't available right now. Please try again in a few minutes.",
+    });
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(warn).toHaveBeenCalledWith("A paid checkout without a client IP header: refused, as its per-client limit can't be applied.");
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(KEY);
     expect(await api.db.query(`select * from private.client_rate_limits`)).toEqual([]);
-    const [row] = await api.db.query<{ hits: number }>(
-      `select hits from private.event_rate_limits where event_id = $1 and bucket = 'checkouts'`,
-      [event.eventId],
-    );
-    expect(row.hits).toBe(1);
+    expect(await api.db.query(`select * from private.event_rate_limits`)).toEqual([]);
+    expect(await attempts()).toEqual([]);
+    expect(await orders()).toEqual([]);
+    expect(createCalls()).toHaveLength(0);
   });
 
   it("refusals decided before the order (sold out, bad input) take nothing", async () => {
@@ -827,17 +867,18 @@ describe("seated checkout", () => {
   });
 
   const seats = (seatIds: string[]) => ({ seats: { mapVersion: seated.seating!.version, seatIds } });
-  const seatedCheckout = (body = seats(["A1", "A2"]), options: { key?: string; ip?: string } = {}) =>
+  const seatedCheckout = (body = seats(["A1", "A2"]), options: { key?: string; ip?: string | null } = {}) =>
     checkout(body, { on: seated, key: options.key, ip: options.ip });
 
-  it("a replay without a client IP has no order access token: from the first look, and from the look after the seat check", async () => {
+  it("a replay of an attempt bound to no client has no order access token: from the first look, and from the look after the seat check", async () => {
     const first = await seatedCheckout();
     expect(first.status).toBe(201);
     expect(first.body.orderAccess).toBe(orderAccessToken(first.body.orderId as string, WEBHOOK_SECRET));
     const withoutToken = { ...first.body };
     delete withoutToken.orderAccess;
+    await unbindAttempts();
 
-    const replay = await seatedCheckout();
+    const replay = await seatedCheckout(seats(["A1", "A2"]), { ip: null });
     expect([replay.status, replay.body]).toEqual([200, withoutToken]);
 
     // The first look misses (as for a request that read just before the first one committed): its own seats look
@@ -851,7 +892,7 @@ describe("seated checkout", () => {
       }
       return query(sql, params);
     }) as typeof api.db.query);
-    const late = await seatedCheckout();
+    const late = await seatedCheckout(seats(["A1", "A2"]), { ip: null });
     expect(missed).toBe(true);
     expect([late.status, late.body]).toEqual([200, withoutToken]);
     expect(createCalls()).toHaveLength(1);

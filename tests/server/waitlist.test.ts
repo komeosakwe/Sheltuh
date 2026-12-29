@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import postgres from "postgres";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clientKey } from "@/lib/server/client-key";
+import { CLIENT_LIMITS_UNAVAILABLE } from "@/lib/server/client-limits";
+import { runHandler } from "@/lib/server/route";
 import { adminApproveEvent, adminUnpublishEvent } from "@/lib/server/handlers/admin";
 import { adminGetEvent, adminUpdateEvent } from "@/lib/server/handlers/admin-authoring";
 import { getEventAnalytics } from "@/lib/server/handlers/analytics";
@@ -24,7 +26,7 @@ import {
   WAITLIST_NOT_SOLD_OUT,
 } from "@/lib/server/handlers/waitlist";
 import type { AdminEventRecord, EventRecord } from "@/lib/server/types";
-import { CRON_SECRET, SITE_URL, stripeWebhookRequest, TestApi, WEBHOOK_SECRET } from "./helpers/api";
+import { CRON_SECRET, NO_CLIENT_IP, SITE_URL, stripeWebhookRequest, TestApi, WEBHOOK_SECRET } from "./helpers/api";
 import {
   approvedOrganiser,
   draftEvent,
@@ -376,6 +378,40 @@ describe("joining", () => {
     expect((await from("198.51.100.20", { email: "other@example.com" })).status).toBe(202);
     expect((await from("203.0.113.7", {}, (await api.signUp()).token)).status).toBe(201);
     expect(WAITLIST_LIMITS.perClient[0].hits * 2).toBeLessThanOrEqual(WAITLIST_LIMITS.platformHourly.hits);
+  });
+
+  it("refuses a guest join (503 client_limits_unavailable) when the visitor's limits can't be applied; members are unaffected", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const unavailable = { code: "client_limits_unavailable", error: CLIENT_LIMITS_UNAVAILABLE };
+    // No client IP.
+    const noIp = await api.call(joinWaitlist, { params: { eventId: event.eventId }, body: { email: "fan@example.com" }, headers: NO_CLIENT_IP });
+    expect([noIp.status, noIp.body]).toEqual([503, unavailable]);
+    expect(warn).toHaveBeenCalledWith("A guest waitlist join without a client IP header: refused, as its per-client limit can't be applied.");
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("fan@example.com");
+    // No secret.
+    const deps = {
+      ...api.deps,
+      stripeWebhookSecret: () => {
+        throw new Error("Missing required environment variable: STRIPE_WEBHOOK_SECRET");
+      },
+    };
+    const req = new Request(`${SITE_URL}/api/test`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.7" },
+      body: JSON.stringify({ email: "fan@example.com" }),
+    });
+    const noSecret = await runHandler(joinWaitlist, req, { eventId: event.eventId }, deps);
+    expect([noSecret.status, await noSecret.json()]).toEqual([503, unavailable]);
+    expect(error).toHaveBeenCalledWith("RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET): a guest waitlist join was refused.");
+    await api.runDeferred();
+    expect(await entries()).toEqual([]);
+    expect(api.sendEmail).not.toHaveBeenCalled();
+    expect(await api.db.query(`select 1 from private.client_rate_limits`)).toEqual([]);
+    // A member joining with their own verified email sends nothing: no per-visitor limit, so no client IP needed.
+    const member = await api.signUp();
+    const joined = await api.call(joinWaitlist, { token: member.token, params: { eventId: event.eventId }, body: {}, headers: NO_CLIENT_IP });
+    expect(joined.status).toBe(201);
   });
 
   it("refuses with 503 for everyone once the platform's hourly or daily cap is used up, recording nothing", async () => {

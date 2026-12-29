@@ -19,6 +19,14 @@ export const CRON_SECRET = "cron-test-secret";
 export const SITE_URL = "https://sheltuh.test";
 /** The publishable key a TestApi is configured with (the same mode as the fake secret key below). */
 export const PUBLISHABLE_KEY = "pk_test_not_a_real_key";
+/**
+ * The client IP every call() sends unless its own headers say otherwise, as the
+ * hosting always sets one (lib/server/client-key.ts clientIp). A test sends
+ * `"x-forwarded-for": ""` (NO_CLIENT_IP) for a request without one.
+ */
+export const DEFAULT_CLIENT_IP = "192.0.2.200";
+/** call() headers for a request without a client IP header. */
+export const NO_CLIENT_IP = { "x-forwarded-for": "" } as const;
 
 /** What Stripe returns for an embedded session (ui_mode embedded_page): an id and a client secret, no URL. */
 export function embeddedSession(id: string, extra: Record<string, unknown> = {}) {
@@ -844,7 +852,7 @@ export class TestApi {
       body?: unknown;
       query?: Record<string, string>;
       method?: string;
-      /** Extra request headers, e.g. `x-forwarded-for` (none by default: no client IP). */
+      /** Extra request headers, e.g. `x-forwarded-for` (DEFAULT_CLIENT_IP by default; NO_CLIENT_IP for none). */
       headers?: Record<string, string>;
     } = {},
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests assert on arbitrary response JSON
@@ -855,6 +863,7 @@ export class TestApi {
       method: options.method ?? (options.body === undefined ? "GET" : "POST"),
       headers: {
         "content-type": "application/json",
+        "x-forwarded-for": DEFAULT_CLIENT_IP,
         ...options.headers,
         ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
       },

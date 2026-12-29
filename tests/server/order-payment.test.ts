@@ -13,10 +13,11 @@ import {
   SEAT_HOLD_LIMITS,
   stripeWebhook,
 } from "@/lib/server/handlers/orders";
+import { CLIENT_LIMITS_UNAVAILABLE } from "@/lib/server/client-limits";
 import { runHandler } from "@/lib/server/route";
 import { adminSuspendOrganiser } from "@/lib/server/handlers/admin";
 import type { EventRecord } from "@/lib/server/types";
-import { embeddedSession, sessionAmount, SITE_URL, stripeWebhookRequest, TestApi, WEBHOOK_SECRET } from "./helpers/api";
+import { embeddedSession, NO_CLIENT_IP, sessionAmount, SITE_URL, stripeWebhookRequest, TestApi, WEBHOOK_SECRET } from "./helpers/api";
 import { approvedOrganiser, disablePayouts, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { seatedEvent, seatStates, tierCounts } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
@@ -70,7 +71,7 @@ async function paidEvent(overrides: Record<string, unknown> = {}) {
 const checkout = (eventId: string, body: Record<string, unknown>, ip?: string) =>
   api.call(createCheckout, { params: { eventId }, body, headers: ip ? { "x-forwarded-for": ip } : {} });
 const payment = (orderId: string, ip: string | null = IP) =>
-  api.call(getOrderPayment, { params: { sessionId: orderId }, headers: ip ? { "x-forwarded-for": ip } : {} });
+  api.call(getOrderPayment, { params: { sessionId: orderId }, headers: ip ? { "x-forwarded-for": ip } : NO_CLIENT_IP });
 const lastParams = () => api.stripe.checkout.sessions.create.mock.lastCall![0];
 
 async function completed(orderId: string, sessionId: string, paymentIntent = "pi_test_1") {
@@ -122,6 +123,11 @@ async function dbSnapshot() {
 
 /** The rate-limit counters the checkout and payment routes keep (keys are HMACs: never an IP or an order id). */
 /** The checkout and payment page counters (not the buyer email's DNS lookups: lib/server/email-domain.ts). */
+/** Forgets the counters a test's setup checkouts took (every request has a client IP), so only what's under test is counted. */
+async function forgetSetupCounters() {
+  await api.db.query(`delete from private.client_rate_limits`);
+}
+
 async function limitCounters() {
   return api.db.query<{ client_key: string; bucket: string; hits: number }>(
     `select client_key, bucket, hits from private.client_rate_limits where bucket <> $1 order by bucket, client_key`,
@@ -615,6 +621,7 @@ describe("GET /orders/by-session/{id}/payment", () => {
     const { event, map } = await seatedEvent(api, organiser, admin);
     const seated = (await checkout(event.eventId, { seats: { mapVersion: map.version, seatIds: ["A1"] } })).body.orderId as string;
     const ga = (await gaOrder()).orderId;
+    await forgetSetupCounters();
     const logs = [
       vi.spyOn(console, "log").mockImplementation(() => {}),
       vi.spyOn(console, "info").mockImplementation(() => {}),
@@ -669,6 +676,7 @@ describe("rate limits", () => {
       const event = await paidEvent();
       const first = (await checkout(event.eventId, { lineItems: [{ ticketTypeId: "ga", quantity: 1 }] })).body.orderId as string;
       const second = (await checkout(event.eventId, { lineItems: [{ ticketTypeId: "ga", quantity: 1 }] })).body.orderId as string;
+      await forgetSetupCounters();
       return { event, first, second };
     }
 
@@ -769,17 +777,24 @@ describe("rate limits", () => {
       expect(orderKey(first, WEBHOOK_SECRET)).toMatch(/^[0-9a-f]{64}$/);
     });
 
-    it("without a client IP header: the per-client limit is skipped (logged without request details), the per-order one still applies", async () => {
+    it("without a client IP header: refused (503, logged without request details) before the lookup or Stripe", async () => {
       const { first } = await twoOrders();
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      for (let i = 0; i < 20; i++) expect((await payment(first, null)).body.status).toBe("open");
-      expect((await payment(first, null)).status).toBe(429);
-      expect(warn).toHaveBeenCalledWith("Payment page read without a client IP header: the per-client limit was skipped.");
+      const res = await payment(first, null);
+      expect(res.status).toBe(503);
+      expect(res.body).toStrictEqual({ code: "client_limits_unavailable", error: CLIENT_LIMITS_UNAVAILABLE });
+      expect(res.headers.get("retry-after")).toBe("60");
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(JSON.stringify(res.body)).not.toContain("client_secret");
+      expect(warn).toHaveBeenCalledWith("A payment page read without a client IP header: refused, as its per-client limit can't be applied.");
       expect(JSON.stringify(warn.mock.calls)).not.toContain(first);
-      expect((await limitCounters()).map((c) => c.bucket)).toEqual(["order_payment:order"]);
+      expect(await limitCounters()).toEqual([]);
+      expect(api.stripe.checkout.sessions.retrieve).not.toHaveBeenCalled();
+      // With one, the same order reads as before.
+      expect((await payment(first)).body.status).toBe("open");
     });
 
-    it("fails open, logged, when the secret the keys are salted with isn't configured", async () => {
+    it("refused (503, logged) when the secret the keys are salted with isn't configured", async () => {
       const { first } = await twoOrders();
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       const deps = {
@@ -788,12 +803,13 @@ describe("rate limits", () => {
           throw new Error("Missing required environment variable: STRIPE_WEBHOOK_SECRET");
         },
       };
-      for (let i = 0; i < 35; i++) {
-        const req = new Request(`${SITE_URL}/api/test`, { headers: { "x-forwarded-for": IP } });
-        expect((await runHandler(getOrderPayment, req, { sessionId: first }, deps)).status).toBe(200);
-      }
+      const req = new Request(`${SITE_URL}/api/test`, { headers: { "x-forwarded-for": IP } });
+      const res = await runHandler(getOrderPayment, req, { sessionId: first }, deps);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toStrictEqual({ code: "client_limits_unavailable", error: CLIENT_LIMITS_UNAVAILABLE });
       expect(await limitCounters()).toEqual([]);
-      expect(error).toHaveBeenCalledWith("RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET): the payment page's rate limits were skipped.");
+      expect(api.stripe.checkout.sessions.retrieve).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledWith("RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET): a payment page read was refused.");
       expect(JSON.stringify(error.mock.calls)).not.toContain(IP);
       expect(JSON.stringify(error.mock.calls)).not.toContain(first);
     });
@@ -850,17 +866,34 @@ describe("rate limits", () => {
       expect((await limitCounters()).map((c) => c.bucket).filter((b) => b === "paid_checkouts")).toEqual([]);
     });
 
-    it("fails open without a client IP header, logged without request details", async () => {
+    it("refused without a client IP header (503, logged without request details): no order, no Stripe call", async () => {
       const event = await paidEvent({ ticketTypes: ROOMY });
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      for (let i = 0; i < 11; i++) {
-        expect((await checkout(event.eventId, { lineItems: [{ ticketTypeId: "ga", quantity: 1 }] })).status).toBe(201);
-      }
+      const res = await api.call(createCheckout, {
+        params: { eventId: event.eventId },
+        body: { lineItems: [{ ticketTypeId: "ga", quantity: 1 }] },
+        headers: NO_CLIENT_IP,
+      });
+      expect(res.status).toBe(503);
+      expect(res.body).toStrictEqual({ code: "client_limits_unavailable", error: CLIENT_LIMITS_UNAVAILABLE });
       expect(await limitCounters()).toEqual([]);
-      expect(warn).toHaveBeenCalledWith("Checkout without a client IP header: the per-client checkout limit was skipped.");
+      expect(await api.db.query(`select 1 from public.orders`)).toEqual([]);
+      expect(api.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith("A paid checkout without a client IP header: refused, as its per-client limit can't be applied.");
     });
 
-    it("fails open, logged, when the secret the keys are salted with isn't configured", async () => {
+    it("a free checkout without a client IP header still goes ahead (its per-client limits fail open, logged)", async () => {
+      const event = await publishedEvent(api, organiser, admin, { ticketTypes: FREE_TICKETS });
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const res = await api.call(createCheckout, {
+        params: { eventId: event.eventId },
+        body: { lineItems: [{ ticketTypeId: "rsvp", quantity: 1 }], buyerEmail: "guest@example.com" },
+        headers: NO_CLIENT_IP,
+      });
+      expect(res.status).toBe(202);
+    });
+
+    it("refused (503, logged) when the secret the keys are salted with isn't configured: no order, no Stripe call", async () => {
       const event = await paidEvent({ ticketTypes: ROOMY });
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       const deps = {
@@ -874,9 +907,13 @@ describe("rate limits", () => {
         headers: { "content-type": "application/json", "x-forwarded-for": IP },
         body: JSON.stringify({ lineItems: [{ ticketTypeId: "ga", quantity: 1 }] }),
       });
-      expect((await runHandler(createCheckout, req, { eventId: event.eventId }, deps)).status).toBe(201);
+      const res = await runHandler(createCheckout, req, { eventId: event.eventId }, deps);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toStrictEqual({ code: "client_limits_unavailable", error: CLIENT_LIMITS_UNAVAILABLE });
       expect(await limitCounters()).toEqual([]);
-      expect(error).toHaveBeenCalledWith("RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET): the per-client checkout limit was skipped.");
+      expect(await api.db.query(`select 1 from public.orders`)).toEqual([]);
+      expect(api.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledWith("RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET): a paid checkout was refused.");
     });
   });
 });

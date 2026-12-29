@@ -1,7 +1,7 @@
 import type Stripe from "stripe";
 import type { Deps } from "../../deps";
 import { sendWaitlistEmailsSoon } from "../../email-outbox";
-import { HttpError, ok } from "../../http";
+import { HttpError, ok, readText } from "../../http";
 import { raiseOpsNotice } from "../../ops-notice";
 import { handleSubscriptionEvent, isSubscriptionEvent } from "../../pro-billing";
 import type { Handler } from "../../route";
@@ -93,6 +93,13 @@ function verifiedEvent(deps: Deps, rawBody: string, signature: string): (Stripe.
 }
 
 /**
+ * The largest webhook body read (bytes): far above any Stripe event (a few
+ * KB, the largest tens of KB). Anything bigger is a 413 before its signature
+ * is checked.
+ */
+export const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
+
+/**
  * POST /api/stripe/webhook — Stripe calls this directly; the signature is
  * the only trust boundary. Payment confirmation is the only point an order
  * becomes paid and inventory is taken, so an abandoned checkout never holds
@@ -109,7 +116,7 @@ function verifiedEvent(deps: Deps, rawBody: string, signature: string): (Stripe.
 export const stripeWebhook: Handler = async (req, _params, deps) => {
   const signature = req.headers.get("stripe-signature");
   if (!signature) throw new HttpError(400, "Missing Stripe-Signature header.");
-  const rawBody = await req.text();
+  const rawBody = await readText(req, MAX_WEBHOOK_BODY_BYTES);
 
   const event = verifiedEvent(deps, rawBody, signature);
   if (!event) throw new HttpError(400, "Invalid webhook signature.");

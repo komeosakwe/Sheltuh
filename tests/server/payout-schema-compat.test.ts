@@ -55,10 +55,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Each checkout a buyer of its own (their own address), so no one buyer's limits are reached. */
+let buyers = 0;
+
 async function checkout(): Promise<string> {
   const res = await api.call(createCheckout, {
     params: { eventId: event.eventId },
     body: { lineItems: [{ ticketTypeId: "ga", quantity: 1 }] },
+    headers: { "x-forwarded-for": `198.51.100.${(++buyers % 250) + 1}` },
   });
   expect(res.status).toBe(201);
   return res.body.orderId as string;

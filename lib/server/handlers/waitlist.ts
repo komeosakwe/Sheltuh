@@ -6,7 +6,7 @@ import type {
   WaitlistStatus,
 } from "@/lib/api/types";
 import { requireCaller, type Caller } from "../auth";
-import { overClientLimits } from "../client-limits";
+import { overRequiredClientLimits } from "../client-limits";
 import type { Deps } from "../deps";
 import { maskEmail, redactForLog } from "../email-address";
 import { HttpError, noContentPrivate, okPrivate, PRIVATE_NO_STORE, readJson, tooManyRequests, windowSeconds } from "../http";
@@ -108,8 +108,10 @@ const callerParams = (caller: Caller) => [caller.userId, caller.emailVerified &&
  * confirmation link by email, the same 202 whatever the address's history
  * (already on the list, or over its hourly cap: then no email is sent). The
  * link is emailed after the response (Deps.defer), so the 202 doesn't wait on
- * SMTP; one that can't be sent is dropped and logged. 400 email; 503 the
- * platform's caps (the same for every address).
+ * SMTP; one that can't be sent is dropped and logged. 400 email; 429 over
+ * the visitor's own limits; 503 the platform's caps (the same for every
+ * address), or `client_limits_unavailable` when the visitor's limits can't be
+ * applied (no secret or no client IP: ../client-limits.ts requiredClientKey).
  */
 export const joinWaitlist: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   if (!isUuid(eventId)) throw new HttpError(404, EVENT_NOT_FOUND);
@@ -137,7 +139,7 @@ export const joinWaitlist: Handler<{ eventId: string }> = async (req, { eventId 
   }
 
   // The same answer whatever the address, so it says nothing about one.
-  const over = await overClientLimits(req, deps, WAITLIST_LIMITS.perClient, "A guest waitlist join");
+  const over = await overRequiredClientLimits(req, deps, WAITLIST_LIMITS.perClient, "A guest waitlist join");
   if (over) {
     throw tooManyRequests(CLIENT_LIMIT, windowSeconds(over.window), undefined, { code: "client_rate_limited" });
   }

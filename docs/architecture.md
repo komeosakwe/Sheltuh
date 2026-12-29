@@ -540,9 +540,10 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      names). The page reads this on load, on Back-Forward and at expiry, and
      the return page once, so 30 a minute covers several buyers on one
      address; the per-order 20 caps Stripe retrieves for one order from any
-     number of addresses. The per-client limit fails open (logged, no
-     request detail) without a client IP; both fail open without
-     `STRIPE_WEBHOOK_SECRET`. A 429 is `{error}`, `private, no-store`,
+     number of addresses. Without a client IP or the secret the keys are
+     salted with, the read is refused: 503 `client_limits_unavailable`
+     (logged, no request detail; `requiredClientKey`,
+     `lib/server/client-limits.ts`). A 429 is `{error}`, `private, no-store`,
      `Retry-After: 60`.
    - Before the pay deadline it writes nothing but those counters; it never
      logs anything about the order or the secret. An
@@ -590,6 +591,8 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      Australia. Afterpay, Klarna, Zip and PayPal stay off (no buy-now-pay-later
      without repricing; the owner's planning notes, private).
 3. `POST /api/stripe/webhook`:
+   - The body is read with a 1 MB cap (`MAX_WEBHOOK_BODY_BYTES`, `readText`
+     in `lib/server/http.ts`): 413 above it, before the signature is checked.
    - The signature is verified.
    - `checkout.session.completed` (when the session is paid) or
      `async_payment_succeeded` → `fulfil_order`, but only when the session
@@ -1866,10 +1869,11 @@ Session, so a double click or a retry after a lost response made two of each
   A key leaked from one buyer's page is therefore useless elsewhere. A
   buyer whose address changes mid-attempt (wifi to mobile) gets the 409,
   and the client starts a new attempt. With no usable IP header (never on
-  Vercel) or no `STRIPE_WEBHOOK_SECRET`, the client key is null and null
-  matches only null: the binding then fails open for those requests (they
-  can replay each other's attempts, as before this change), logged as for
-  the limits.
+  Vercel) or no `STRIPE_WEBHOOK_SECRET`, the client key is null: a paid
+  checkout is then refused before any attempt is made (503
+  `client_limits_unavailable`, `runPaidCheckout`), and a free one goes on
+  with null, which matches only null (such requests can replay each
+  other's attempts), logged as for the limits.
 - **Concurrency.** Two requests with one new key both insert; the second's
   `on conflict` waits for the first to commit and then sees its live lease
   (409). The lease is 90 seconds, above the route's `maxDuration` (60), so
@@ -1943,10 +1947,10 @@ Session, so a double click or a retry after a lost response made two of each
   buyers out of an on-sale). Crossing it refuses nobody; it queues an
   `ops_alert` about the event (title and id only), at most one per event per
   window and 10 a day platform-wide, emailed to `OPS_ALERT_EMAIL` straight
-  after the response, and logs a warning with the event id. Per client
-  fails open, with a log line and no request detail, when there's no IP
-  header or `STRIPE_WEBHOOK_SECRET` isn't set; the circuit breaker still
-  counts.
+  after the response, and logs a warning with the event id. With no IP
+  header or no `STRIPE_WEBHOOK_SECRET`, a paid checkout (general admission
+  or seated) is refused, 503 `client_limits_unavailable`, with a log line
+  and no request detail, before anything is written.
   Seated checkouts keep their own limits (`SEAT_HOLD_LIMITS`: per client in
   `begin_checkout_attempt`, per event in `hold_seats`): nothing is counted
   twice.
@@ -7478,8 +7482,9 @@ address across all senders (bucket `ticket_transfer_to:` and 40 hex of
 platform-wide (the shared Workspace SMTP quota); views 60, accepts 30,
 declines 30 and cancels 30 an hour per client; accepts 10 an hour per account;
 admin cancels 30 an hour; 5 offers per ticket (any outcome), 20 pending per
-signed-in sender, 10 received tickets per account per event. The per-client
-limits fail open, logged, without a client IP or `STRIPE_WEBHOOK_SECRET`.
+signed-in sender, 10 received tickets per account per event. Without a client
+IP or `STRIPE_WEBHOOK_SECRET` the per-client limits can't be applied, so the
+request is refused (503 `client_limits_unavailable`, logged).
 
 **Locks**: event (share), order (share), ticket (update), transfer (update),
 then outbox and rate-limit rows, in every step; the rate-limit hits last,
@@ -7918,11 +7923,15 @@ unchanged.
   secret). Wherever this document says a limit fails open "without
   `STRIPE_WEBHOOK_SECRET`", read "with neither of the two set". Rotating
   the secret in use only restarts the counters (and the client binding of
-  checkout attempts in progress: "Checkout idempotency"). It fails open,
-  with a log line that carries no request detail, when there's no usable IP
-  header (never on Vercel) or neither secret is set; the second is also
-  reported to error tracking once per server instance (`reportOpsNotice`,
-  "Rate limits are off: RATE_LIMIT_SECRET isn't set").
+  checkout attempts in progress: "Checkout idempotency"). When there's no
+  usable IP header (never on Vercel) or neither secret is set, with a log
+  line that carries no request detail, most per-client limits fail open,
+  but the routes that hand out payment or ticket access fail closed with
+  503 `client_limits_unavailable` (`requiredClientKey`): paid checkout
+  (general admission and seated), the payment page, every ticket transfer
+  route and a guest's waitlist join. Free bookings, search and the rest
+  stay open. A missing secret is also reported to error tracking once per
+  server instance (`reportOpsNotice`, `RATE_LIMIT_SECRET_NOTICE`).
 - **Back from the payment page.** A paid checkout's 201 (seated `{url,
   holdExpiresAt, orderId}`, general admission `{url, orderId}`, both
   `private, no-store`; `url` is `/checkout/pay?order={orderId}`) carries the
@@ -8005,8 +8014,8 @@ unchanged.
   address (venue or campus wifi, a phone network's shared IPv4 address) get
   20 hold attempts per event between them per 10 minutes. Small Melbourne
   on-sales shouldn't come near it; raise `SEAT_HOLD_LIMITS.perClient` if
-  one does. It fails open without an IP header (logged), which only happens
-  off Vercel; if the app is ever hosted behind a proxy that appends to
+  one does. Without an IP header (only ever off Vercel) the checkout is
+  refused (503 `client_limits_unavailable`, logged); if the app is ever hosted behind a proxy that appends to
   `x-forwarded-for`, `clientIp` must change, since the first hop would then
   be the client's to choose.
 - **Free seated bookings are capped at 4 seats** by the per-order free-ticket
@@ -8229,7 +8238,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /events/slug/{slug}` | public (published only); a list item's shape plus, for an approved organiser, the Host card's `organiserWebsiteUrl`, `organiserSocialLinks` and `organiserBio` (see "Organiser profiles"). 200: `public, max-age=0, s-maxage=15, stale-while-revalidate=45` ("CDN windows"). Query parameters are ignored (the seat page's `?seatMapVersion=` only makes a new cache key). Every public event (list, slug, favourites, organiser profile, trending) carries `soldOut`, and per ticket type `soldOut` and `remaining` (only when 10 or fewer are left): see "Waitlist" |
 | `GET /events/{slug}/calendar.ics` (a page route, not under `/api`: `app/events/[slug]/calendar.ics/route.ts`) | public (published only; demo mode: the sample events). The event as an iCalendar file (`lib/calendar.ts` `buildIcs`, its URL from `NEXT_PUBLIC_SITE_URL`), `text/calendar; charset=utf-8`, `Content-Disposition: inline`, `public, max-age=300, s-maxage=300`. 404 (JSON, `private, no-store`) otherwise. No personal data |
 | `GET /events/{slug}/story-card?format=story\|square` (a page route, not under `/api`: `app/events/[slug]/story-card/route.ts`) | public (published and not ended; demo mode: the sample events at the demo clock). The "I’m going." story card as `image/jpeg`, 1080 × 1920 or 1080 × 1080. 200: `public, max-age=0, s-maxage={N}` (N at most an hour and never past the next tag change), ETag and 304. 400 for any other query; 404 (one body) for anything not published or ended; 429 (20 draws per 10 minutes per client), 503 (render slots), all `private, no-store`. No token read, no personal data. See "Story card" |
-| `POST /events/{eventId}/waitlist` `{email?}` · `DELETE /events/{eventId}/waitlist` | POST: public (a member's token is read, optionally). 201/200 `{status: "joined", maskedEmail, alreadyJoined}` for a member's own verified email; 202 `{status: "confirmation_sent", expiresInHours}` for anyone else, whatever the address's history; 400 email; 404 not published; 409 external, ended or not sold out; 503 busy (the platform caps; the link is emailed after the response, so a failed send isn't reported). DELETE: signed in, leaves (204, idempotent) |
+| `POST /events/{eventId}/waitlist` `{email?}` · `DELETE /events/{eventId}/waitlist` | POST: public (a member's token is read, optionally). 201/200 `{status: "joined", maskedEmail, alreadyJoined}` for a member's own verified email; 202 `{status: "confirmation_sent", expiresInHours}` for anyone else, whatever the address's history; 400 email; 404 not published; 409 external, ended or not sold out; 429 `client_rate_limited`; 503 busy (the platform caps; the link is emailed after the response, so a failed send isn't reported), or `client_limits_unavailable` for a guest when the per-client limits can't be applied. DELETE: signed in, leaves (204, idempotent) |
 | `GET /events/{eventId}/waitlist/status` | signed in: `{joined, maskedEmail?}`; 404 not published |
 | `POST /waitlist/confirm` `{token}` · `POST /waitlist/leave` `{token}` | public (the emailed token is the credential). Confirm: 200 `{status: "joined", eventTitle, eventSlug, ticketsAvailable}` (also when already on the list); 400; 404; 410 expired or used; 409 closed. Leave: 200 `{status: "left", eventTitle?}` (the title only while the event is published; idempotent); 400; 404 |
 | `POST /events/{eventId}/promo-code` `{code}` | public, `private, no-store`: 200 `{code, prices: [{ticketTypeId, priceCents}]}`, the prices before the booking fee of the ticket types the code makes cheaper; reserves nothing. 400 `fieldErrors.promoCode` without a code; 404 not on sale; 409 external or ended; 409 `code: "promo_code_invalid"`, one answer for every code that can't be used; 429 `client_rate_limited` over 60 of those per client per 10 minutes, checkouts included, or 600 lookups of any code. See "Promo codes" |
@@ -8264,7 +8273,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `POST /admin/emails/{jobId}/change-email` `{email, reason}` | admin. Moves the job's order to `email` and sends the tickets there now, any time and to any address (an account's included; the typo list skipped), logged with the admin and `reason` (3–500 characters, no email addresses). Ends the buyer's own changes. 200 `{result, job}` (`AdminOrderEmailChangeResult`: `changed`, or `unchanged` for the same address, nothing done; `job` the `AdminEmailJob` as it is now); 400 `fieldErrors.email` / `fieldErrors.reason` or `code: "email_no_mail"`; 404 unknown job; 409 `order_not_card`, `order_not_paid`, `email_change_busy`; 429 over 20 an hour (only changes made count). See "Buyer email checks" |
 | `GET /admin/emails/health` | admin. `EmailOutboxHealth`: counts per kind and in total (due, overdue after 15 minutes, `oldestOverdueSeconds`, waiting, sending, expired leases, failed, failed in 7 days), `lastCronRun` (time and counts), `cronSecretConfigured`. No addresses, orders or tokens. `private, no-store`. No UI yet |
 | `GET /admin/ticket-transfers?reference&cursor` · `POST /admin/ticket-transfers/{transferId}/cancel` `{reason}` | admin. The list: `AdminTicketTransferPage`, newest first, 20 a page; `reference` an order's or a transfer's 8-hex reference (400 otherwise); addresses masked only. The cancel: a pending offer, with a reason (3 to 500 characters, no email address: 400), 30 an hour (429); 200 `{result: "cancelled"}`, 409 `transfer_not_pending`, 404 |
-| `POST /stripe/webhook` | Stripe (signature-verified) |
+| `POST /stripe/webhook` | Stripe (signature-verified; 413 over 1 MB, before the signature check) |
 | `GET /admin/payment-exceptions?status&cursor&limit` · `POST /admin/payment-exceptions/{exceptionId}/resolve` `{note}` | admin. `AdminPaymentException` (see "Refunds made in Stripe"): status `open` (default, oldest first) or `resolved` (newest resolution first); order by short reference only, no buyer data; `urgent` for a refund that didn't complete after its order was voided. Resolve: note 1–500 characters (400), 404 unknown, 409 already resolved. No UI yet |
 | `POST /organisers/apply` · `GET /organisers/me` · `PATCH /organisers/me` | signed in. GET: `private, no-store`; the record carries `eventReviewRequired` (an admin's review switch: "Publishing events"). PATCH: a rejected application is resubmitted in full (back to pending); an approved organiser edits their profile (see "Organiser profiles"); pending is a 409 |
 | `GET /organisers/{organiserId}/profile` | public (approved organisers only; anything else, or a non-uuid id, is a 404). 200: `public, max-age=0, s-maxage=60, stale-while-revalidate=120` ("CDN windows") |

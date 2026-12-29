@@ -47,8 +47,13 @@ beforeEach(async () => {
   });
 });
 
-const checkout = (body: Record<string, unknown>, options: { token?: string; eventId?: string } = {}) =>
-  api.call(createCheckout, { token: options.token, params: { eventId: options.eventId ?? event.eventId }, body });
+const checkout = (body: Record<string, unknown>, options: { token?: string; eventId?: string; ip?: string } = {}) =>
+  api.call(createCheckout, {
+    token: options.token,
+    params: { eventId: options.eventId ?? event.eventId },
+    body,
+    headers: options.ip ? { "x-forwarded-for": options.ip } : undefined,
+  });
 
 const seats = (seatIds: string[], mapVersion = map.version) => ({ seats: { mapVersion, seatIds } });
 
@@ -220,7 +225,10 @@ describe("holding seats at checkout (paid)", () => {
         )
       )[0]?.hits ?? 0;
     const ids = (row: string, from: number, n: number) => Array.from({ length: n }, (_, i) => `${row}${from + i}`);
-    const holdIn = (seatIds: string[], mapVersion = version) => checkout({ seats: { mapVersion, seatIds } }, { eventId: big.eventId });
+    // Each attempt from a buyer of its own, so it's the event's cap that refuses, not one buyer's limit.
+    let buyers = 0;
+    const holdIn = (seatIds: string[], mapVersion = version) =>
+      checkout({ seats: { mapVersion, seatIds } }, { eventId: big.eventId, ip: `198.51.100.${++buyers}` });
     expect((await holdIn(ids("A", 1, 10))).status).toBe(201);
     expect((await holdIn(ids("A", 11, 5).concat(ids("B", 1, 5)))).status).toBe(201);
     expect(await hits()).toBe(2);

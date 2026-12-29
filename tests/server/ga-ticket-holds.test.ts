@@ -20,7 +20,7 @@ import { findEventById } from "@/lib/server/handlers/event-queries";
 import { createPromoCode } from "@/lib/server/handlers/promo-codes";
 import { getPublicEventBySlug } from "@/lib/server/handlers/public-events";
 import type { EventRecord } from "@/lib/server/types";
-import { embeddedSession, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
+import { embeddedSession, NO_CLIENT_IP, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
 import { approvedOrganiser, enablePayouts, eventInput, lapseTicketHolds, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { seatedEvent, seatStates } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
@@ -87,7 +87,7 @@ function checkout(
     token: options.token,
     params: { eventId: options.eventId ?? event.eventId },
     body: { lineItems, ...options.body },
-    headers: { ...(ip ? { "x-forwarded-for": ip } : {}), ...(options.key ? { "idempotency-key": options.key } : {}) },
+    headers: { ...(ip ? { "x-forwarded-for": ip } : NO_CLIENT_IP), ...(options.key ? { "idempotency-key": options.key } : {}) },
   });
 }
 
@@ -675,15 +675,16 @@ describe("one client's limits: past them the order is made without a hold, never
     expect(await api.db.query(`select people from private.ticket_hold_log`)).toEqual([]);
   });
 
-  it("without a client address only the order itself counts, as the checkout limits do", async () => {
+  it("without a client address the checkout is refused (503), as the checkout limits can't be applied: nothing is held", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    for (let i = 0; i < 5; i++) await pendingOrder([{ ticketTypeId: "big", quantity: 10 }], { ip: null });
-    expect(await held()).toEqual({ big: 50 });
-    expect(await api.db.query(`select count(*)::int as n from private.ticket_holds where client_key is null`)).toEqual([{ n: 5 }]);
+    const res = await checkout([{ ticketTypeId: "big", quantity: 10 }], { ip: null });
+    expect([res.status, res.body.code]).toEqual([503, "client_limits_unavailable"]);
+    expect(await held()).toEqual({});
+    expect(await api.db.query(`select 1 from private.ticket_holds`)).toEqual([]);
     expect(await api.db.query(`select 1 from private.ticket_hold_log`)).toEqual([]);
   });
 
-  it(`one order of more than ${LIMITS.eventPeople} people is made unheld, with or without a client address`, async () => {
+  it(`one order of more than ${LIMITS.eventPeople} people is made unheld, from any client`, async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const ip = "203.0.113.78";
     const lines = [
@@ -694,8 +695,8 @@ describe("one client's limits: past them the order is made without a hold, never
     const large = await pendingOrder(lines, { ip });
     expect(await holdRows(large)).toEqual([]);
     expect((await payment(large)).body).toMatchObject({ status: "open", ticketsHeld: false });
-    const keyless = await pendingOrder(lines, { ip: null });
-    expect(await holdRows(keyless)).toEqual([]);
+    const another = await pendingOrder(lines, { ip: "203.0.113.79" });
+    expect(await holdRows(another)).toEqual([]);
     expect(await held()).toEqual({});
 
     // The unheld one counts for nothing: the same address can still hold up to the limit.

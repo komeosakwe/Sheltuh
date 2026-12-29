@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Db, QueryOptions } from "@/lib/server/db";
 import { getHealth, HEALTH_DB_TIMEOUT_MS, HEALTH_RATE_LIMIT } from "@/lib/server/handlers/health";
-import { TestApi } from "./helpers/api";
+import { NO_CLIENT_IP, TestApi } from "./helpers/api";
 import { createTestDb } from "./helpers/test-db";
 
 /** GET /api/health (lib/server/handlers/health.ts): the uptime monitor's check. */
@@ -49,7 +49,7 @@ describe("GET /api/health", () => {
         return db.query(text, params);
       },
     });
-    expect((await watching.call(getHealth)).status).toBe(200);
+    expect((await watching.call(getHealth, { headers: NO_CLIENT_IP })).status).toBe(200);
     expect(queries).toEqual(["select 1 as ok"]);
     expect(warn).toHaveBeenCalledWith("A health check without a client IP header: the per-client limit was skipped.");
   });
