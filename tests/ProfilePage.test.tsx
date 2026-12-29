@@ -102,8 +102,9 @@ describe("/profile", () => {
   it("no profile yet: the create form, and no public profile to see", async () => {
     getMyProfile.mockRejectedValue(new ApiError(404, "You haven't set up a profile yet."));
     renderProfile();
-    expect(await screen.findByText("No profile yet.")).toBeInTheDocument();
-    const form = screen.getByRole("form", { name: "Create your Who's Going profile" });
+    const form = await screen.findByRole("form", { name: "Create your Who's Going profile" });
+    // The form says it: no "No profile yet." above it (minimalism audit, account #7; kept for a profile that's just gone).
+    expect(screen.queryByText("No profile yet.")).toBeNull();
     expect(within(form).getByLabelText("Display name")).toHaveValue("");
     expect(within(form).getByRole("checkbox", { name: "I’m 18 or older" })).not.toBeChecked();
     expect(within(form).getByRole("link", { name: "How we handle your information" })).toHaveAttribute(

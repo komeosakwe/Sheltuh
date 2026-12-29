@@ -69,11 +69,14 @@ const forRequest = (values: FormValues): Required<ProfilePatchInput> => ({
 const withFields = (values: FormValues, from: FormValues, fields: readonly Field[]): FormValues =>
   fields.reduce((next, field) => ({ ...next, [field]: from[field] }), values);
 
-/** What a save confirms: the new name if it changed, and where the profile now stands if any of it did. */
+/**
+ * What a save confirms: the new name if it changed, and where the profile now stands if the switch did (a bio or
+ * Instagram edit is just "Saved.": the switch's own words say who sees them; minimalism audit, account #4).
+ */
 function savedMessage(input: ProfilePatchInput, updated: ProfileRecord): string {
   const parts = ["Saved."];
   if (input.displayName !== undefined) parts.push(`Events you’ve joined now show ${endSentence(updated.displayName)}`);
-  if (input.profileVisible !== undefined || input.bio !== undefined || input.instagramHandle !== undefined) {
+  if (input.profileVisible !== undefined) {
     parts.push(
       updated.profileVisible
         ? "Other members can now open your profile from Who’s Going lists."
