@@ -53,14 +53,24 @@ const GROUPS: { heading: string; links: FooterLink[] }[] = [
 const linkClass =
   "-my-[3px] block py-[3px] font-sans text-sm leading-[1.3] font-normal tracking-[-0.0075em] underline-offset-4 hover:underline";
 
+/**
+ * No prefetching (L8): the footer is on every page, so each of its links was fetched ahead on every page view
+ * (twice where the header links the same page), for links seldom followed. A click loads the page as usual.
+ */
 function GroupLink({ link }: { link: FooterLink }) {
-  if (link.href === ORGANISERS_HREF) return <OrganisersLink className={linkClass}>{link.label}</OrganisersLink>;
+  if (link.href === ORGANISERS_HREF) {
+    return (
+      <OrganisersLink className={linkClass} prefetch={false}>
+        {link.label}
+      </OrganisersLink>
+    );
+  }
   return link.href.startsWith("mailto:") ? (
     <a href={link.href} className={linkClass}>
       {link.label}
     </a>
   ) : (
-    <Link href={link.href} className={linkClass}>
+    <Link href={link.href} className={linkClass} prefetch={false}>
       {link.label}
     </Link>
   );
