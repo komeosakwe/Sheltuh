@@ -4,6 +4,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthContextValue } from "@/lib/auth/AuthContext";
+import { AUTH_CONNECTION_FAILED } from "@/lib/auth/connection-error";
 
 /*
  * Supabase's SDK loads only when it's needed (lib/supabase/lazy-browser.ts): at
@@ -17,6 +18,11 @@ const STORAGE_KEY = "sb-lazy-auth-token";
 let listener: ((event: AuthChangeEvent, session: Session | null) => void) | undefined;
 let stored: Session | null = null;
 const getSession = vi.fn(async () => ({ data: { session: stored }, error: null }));
+const signOut = vi.fn(async (): Promise<{ error: Error | null }> => {
+  stored = null;
+  listener?.("SIGNED_OUT", null);
+  return { error: null };
+});
 const signInWithPassword = vi.fn(async () => {
   stored = session("user-a");
   listener?.("SIGNED_IN", stored);
@@ -32,17 +38,11 @@ const client = {
     },
     getSession,
     signInWithPassword,
+    signOut,
   },
 };
-/** The SDK's module handing out its client; `failNext` makes the next load fail, as a download that didn't arrive. */
-let failNext = false;
-const getSupabaseBrowserClient = vi.fn(() => {
-  if (failNext) {
-    failNext = false;
-    throw new Error("Failed to fetch dynamically imported module");
-  }
-  return configured ? client : undefined;
-});
+/** The SDK's module handing out its client. */
+const getSupabaseBrowserClient = vi.fn(() => (configured ? client : undefined));
 let configured = true;
 vi.mock("@/lib/supabase/config", () => ({
   SUPABASE_URL: "https://lazy.supabase.co",
@@ -51,6 +51,22 @@ vi.mock("@/lib/supabase/config", () => ({
   },
 }));
 vi.mock("@/lib/supabase/browser", () => ({ getSupabaseBrowserClient }));
+
+const DOWNLOAD_FAILED = "Failed to fetch dynamically imported module";
+/** Whether downloading the SDK's module (lib/supabase/browser.ts) fails from now on, as offline. */
+function sdkDownloadFails(fail: boolean) {
+  vi.doMock("@/lib/supabase/browser", () => {
+    if (fail) throw new Error(DOWNLOAD_FAILED);
+    return { getSupabaseBrowserClient };
+  });
+}
+/** Whether downloading the sign-out code (lib/auth/end-every-session.ts, fetched with the SDK) fails from now on. */
+function signOutCodeDownloadFails(fail: boolean) {
+  vi.doMock("@/lib/auth/end-every-session", async (importOriginal) => {
+    if (fail) throw new Error(DOWNLOAD_FAILED);
+    return importOriginal<typeof import("@/lib/auth/end-every-session")>();
+  });
+}
 
 function session(userId: string): Session {
   return {
@@ -90,8 +106,10 @@ beforeEach(() => {
   localStorage.clear();
   stored = null;
   configured = true;
-  failNext = false;
+  sdkDownloadFails(false);
+  signOutCodeDownloadFails(false);
   listener = undefined;
+  signOut.mockClear();
   getSupabaseBrowserClient.mockClear();
   getSession.mockClear();
   signInWithPassword.mockClear();
@@ -153,18 +171,122 @@ describe("AuthProvider: Supabase's SDK loads only when it's needed", () => {
     await waitFor(() => expect(current()).toMatchObject({ status: "signed-in", userId: "user-a" }));
   });
 
-  it("the SDK failing to download for a stored session: shown signed out, and the next account action tries again", async () => {
+  it("the SDK failing to download for a stored session: not shown signed out but as failed, and tried again when back online", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    localStorage.setItem(STORAGE_KEY, "{}");
-    failNext = true;
+    stored = session("user-a");
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    sdkDownloadFails(true);
     await mountAuth();
-    await waitFor(() => expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "session" }));
-    expect(consoleError).toHaveBeenCalledWith("Sign-in couldn't be loaded:", "Failed to fetch dynamically imported module");
+    await waitFor(() => expect(current().accountLoadFailed).toBe(true));
+    expect(current().status).toBe("loading");
+    expect(consoleError).toHaveBeenCalledWith("Your account couldn't be loaded:", AUTH_CONNECTION_FAILED);
+    sdkDownloadFails(false);
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    await waitFor(() => expect(current()).toMatchObject({ status: "signed-in", userId: "user-a", accountLoadFailed: false }));
+  });
+
+  it("Try again after a failed download: loads it; with the stored session gone meanwhile, signed out", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    localStorage.setItem(STORAGE_KEY, "{}");
+    sdkDownloadFails(true);
+    await mountAuth();
+    await waitFor(() => expect(current().accountLoadFailed).toBe(true));
+    // Still offline: Try again fails again, and says so again.
+    act(() => current().retryAccountLoad());
+    await waitFor(() => expect(current().accountLoadFailed).toBe(true));
+    localStorage.removeItem(STORAGE_KEY);
+    act(() => current().retryAccountLoad());
+    expect(current()).toMatchObject({ status: "signed-out", accountLoadFailed: false });
+    expect(getSupabaseBrowserClient).not.toHaveBeenCalled();
+  });
+
+  it("an account action whose download fails: AuthConnectionError, in words for the person; the next one tries again", async () => {
+    await mountAuth();
+    await waitFor(() => expect(current().status).toBe("signed-out"));
+    sdkDownloadFails(true);
+    const failed = current().signIn("a@example.com", "password");
+    // (A fresh page's modules, so its own AuthConnectionError class: matched by name.)
+    await expect(failed).rejects.toMatchObject({ name: "AuthConnectionError", message: "Couldn’t connect. Check your connection and try again." });
+    expect(signInWithPassword).not.toHaveBeenCalled();
+    sdkDownloadFails(false);
     await act(async () => {
       await current().signIn("a@example.com", "password");
     });
-    expect(getSupabaseBrowserClient).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(current()).toMatchObject({ status: "signed-in", userId: "user-a" }));
+  });
+
+  it("the sign-out code downloads with the SDK: if it fails, nothing is half-loaded and the next try loads both", async () => {
+    await mountAuth();
+    await waitFor(() => expect(current().status).toBe("signed-out"));
+    signOutCodeDownloadFails(true);
+    const lazy = await import("@/lib/supabase/lazy-browser");
+    await expect(lazy.loadSupabaseBrowserKit()).rejects.toMatchObject({ name: "AuthConnectionError", message: AUTH_CONNECTION_FAILED });
+    expect(lazy.loadedSupabaseBrowserClient()).toBeUndefined();
+    signOutCodeDownloadFails(false);
+    // (vitest keeps a failed mocked module: a fresh registry stands for the browser's next download.)
+    vi.resetModules();
+    const again = await import("@/lib/supabase/lazy-browser");
+    const kit = await again.loadSupabaseBrowserKit();
+    expect(kit?.client).toBe(client);
+    expect(typeof kit?.endEverySession).toBe("function");
+  });
+
+  it("a tab shown again (or back from the back/forward cache) loads a session stored meanwhile", async () => {
+    await mountAuth();
+    await waitFor(() => expect(current().status).toBe("signed-out"));
+    stored = session("user-c");
+    // Stored by another tab while this one was hidden or frozen: its storage event missed.
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    act(() => {
+      window.dispatchEvent(new Event("pageshow"));
+    });
+    await waitFor(() => expect(current()).toMatchObject({ status: "signed-in", userId: "user-c" }));
+  });
+
+  it("visibilitychange to visible loads a session stored meanwhile", async () => {
+    await mountAuth();
+    await waitFor(() => expect(current().status).toBe("signed-out"));
+    stored = session("user-d");
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(current()).toMatchObject({ status: "signed-in", userId: "user-d" }));
+  });
+
+  it("this device's sign-out when the SDK can't download: shown signed out, the download failure logged, never rejects", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    localStorage.setItem(STORAGE_KEY, "{}");
+    sdkDownloadFails(true);
+    await mountAuth();
+    await waitFor(() => expect(current().accountLoadFailed).toBe(true));
+    await act(async () => {
+      await current().signOut("local");
+    });
+    expect(current().status).toBe("signed-out");
+    expect(consoleError).toHaveBeenCalledWith("Sign-out couldn't be loaded:", AUTH_CONNECTION_FAILED);
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("this device's sign-out failing inside auth-js isn't logged as a download failure", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    stored = session("user-a");
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    await mountAuth();
+    await waitFor(() => expect(current().status).toBe("signed-in"));
+    signOut.mockRejectedValueOnce(new Error("auth-js broke"));
+    let outcome: unknown;
+    await act(async () => {
+      await current()
+        .signOut("local")
+        .catch((err: unknown) => {
+          outcome = err;
+        });
+    });
+    expect(outcome).toMatchObject({ message: "auth-js broke" });
+    expect(consoleError).not.toHaveBeenCalledWith("Sign-out couldn't be loaded:", expect.anything());
   });
 
   it("the demo (no Supabase): signed out, nothing loaded", async () => {

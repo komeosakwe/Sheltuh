@@ -8508,8 +8508,15 @@ What a crawler gets without running the page's JavaScript.
   `lib/supabase/lazy-browser.ts` loads the client at once when this
   browser's session key is in localStorage, and otherwise on the first
   account action, on the sign-in forms (`usePreloadAuth`), or when another
-  tab stores a session (the `storage` event). A signed-out visitor browsing
-  never downloads it. Tests `tests/AuthLazyClient.test.tsx`.
+  tab stores a session (the `storage` event; also checked on `pageshow` and
+  when the tab is shown again). `lib/auth/end-every-session.ts` downloads
+  with it, and Sign out's 15-second limit starts before either. A failed
+  download is `AuthConnectionError` (`lib/auth/connection-error.ts`, "Couldn’t
+  connect…"); for a stored session the person isn't shown signed out but
+  `accountLoadFailed` (`components/auth/AccountLoadFailed.tsx`, Try again;
+  retried when back online). ESLint keeps `getSupabaseBrowserClient` to
+  `lazy-browser.ts`. A signed-out visitor browsing never downloads the SDK.
+  Tests `tests/AuthLazyClient.test.tsx`, `tests/AccountLoadFailed.test.tsx`.
 - Human check (see that section): `lib/auth/turnstile.ts` (the site key,
   the script loader, the captcha-failure copy), `lib/auth/useHumanCheck.ts`,
   `components/auth/HumanCheckField.tsx`; tests `tests/HumanCheck.test.tsx`,

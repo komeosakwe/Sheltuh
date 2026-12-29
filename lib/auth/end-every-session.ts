@@ -6,12 +6,13 @@ import {
   type AuthError,
   type SupabaseClient,
 } from "@supabase/supabase-js";
-import { SIGN_OUT_EVERYWHERE_TIMEOUT_MS, SignOutEverywhereError } from "./sign-out-errors";
+import { SignOutEverywhereError } from "./sign-out-errors";
 
 /*
  * Signing out every session of an account (lib/auth/AuthContext.tsx's Sign out
  * and the end of a password reset). It needs Supabase's error checks, so it's
- * loaded with the SDK, only when it's used.
+ * downloaded with the SDK (lib/supabase/lazy-browser.ts), never with every
+ * page. The time limit is AuthContext's, started before either is loaded.
  */
 
 /**
@@ -81,7 +82,7 @@ export interface EverySessionOutcome {
  * passed, the caller told it failed), nothing more is sent or refreshed; a
  * request already sent may still have been done.
  */
-async function endEverySession(
+export async function endEverySession(
   client: SupabaseClient,
   expected: string,
   attempt: { expired: boolean },
@@ -120,20 +121,4 @@ async function endEverySession(
     if (next.data.session.user.id !== owner) return { result: "switched", owner };
     token = next.data.session.access_token;
   }
-}
-
-/**
- * endEverySession, failing with SignOutEverywhereError if it takes longer than
- * SIGN_OUT_EVERYWHERE_TIMEOUT_MS; from then on it sends nothing more.
- */
-export function endEverySessionInTime(client: SupabaseClient, expected: string): Promise<EverySessionOutcome> {
-  const attempt = { expired: false };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      attempt.expired = true;
-      reject(new SignOutEverywhereError(new Error(`No answer in ${SIGN_OUT_EVERYWHERE_TIMEOUT_MS / 1000} seconds.`)));
-    }, SIGN_OUT_EVERYWHERE_TIMEOUT_MS);
-  });
-  return Promise.race([endEverySession(client, expected, attempt), timeout]).finally(() => clearTimeout(timer));
 }

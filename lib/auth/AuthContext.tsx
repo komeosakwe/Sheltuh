@@ -7,6 +7,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import {
   loadedSupabaseBrowserClient,
   loadSupabaseBrowserClient,
+  loadSupabaseBrowserKit,
   mayHaveStoredSession,
   onSupabaseBrowserClient,
   supabaseStorageKey,
@@ -225,6 +226,17 @@ export interface AuthContextValue extends AuthState {
    * `SessionExpiredError`. lib/auth/useAccountOwner.ts binds it to a form's owner.
    */
   getAccessTokenFor: (account: AccountRef) => Promise<string>;
+  /**
+   * A session may be stored here, but Supabase's SDK (loaded only when it's
+   * needed: lib/supabase/lazy-browser.ts) couldn't be downloaded to restore it,
+   * so whether anyone is signed in isn't known: `status` stays "loading" and
+   * components/auth/AccountLoadFailed.tsx says so, with Try again. It's tried
+   * again by itself when the browser is back online, the tab is shown again or
+   * an account action loads it.
+   */
+  accountLoadFailed: boolean;
+  /** Tries the download again (the banner's Try again); with no session stored any more, this tab is signed out. */
+  retryAccountLoad: () => void;
 }
 
 // Exported (in addition to useAuth) so tests can render a component tree
@@ -253,7 +265,11 @@ function sessionToState(session: Session | null, signedOutBy: SignedOutBy = "ses
   };
 }
 
-/** The client for an account action, loading Supabase's SDK if it hasn't been yet. */
+/**
+ * The client for an account action, loading Supabase's SDK if it hasn't been
+ * yet. Rejects with AuthConnectionError (lib/auth/connection-error.ts, its
+ * words for the person) if the SDK can't be downloaded.
+ */
 async function requireClient(): Promise<SupabaseClient> {
   const client = await loadSupabaseBrowserClient();
   if (!client) throw new Error("Accounts aren't configured in this environment.");
@@ -272,18 +288,33 @@ async function clientIfSession(): Promise<SupabaseClient | undefined> {
 }
 
 /**
- * lib/auth/end-every-session.ts's endEverySessionInTime, loaded when it's
- * first used (it needs Supabase's error checks). If its code can't be
- * downloaded nothing was sent: SignOutEverywhereError.
+ * lib/auth/end-every-session.ts's endEverySession (downloaded with the SDK),
+ * with the client it used, failing with SignOutEverywhereError if it takes
+ * longer than SIGN_OUT_EVERYWHERE_TIMEOUT_MS, the download included (the clock
+ * starts first, so a download that stalls can't hold it up); from then on it
+ * sends nothing more. A download that fails sent nothing: SignOutEverywhereError.
  */
-async function endEverySessionInTime(client: SupabaseClient, expected: string): Promise<EverySessionOutcome> {
-  let ending: typeof import("./end-every-session");
-  try {
-    ending = await import("./end-every-session");
-  } catch (err) {
-    throw new SignOutEverywhereError(err);
-  }
-  return ending.endEverySessionInTime(client, expected);
+function endEverySessionInTime(expected: string): Promise<EverySessionOutcome & { client: SupabaseClient }> {
+  const attempt = { expired: false };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      attempt.expired = true;
+      reject(new SignOutEverywhereError(new Error(`No answer in ${SIGN_OUT_EVERYWHERE_TIMEOUT_MS / 1000} seconds.`)));
+    }, SIGN_OUT_EVERYWHERE_TIMEOUT_MS);
+  });
+  const run = async () => {
+    let kit: Awaited<ReturnType<typeof loadSupabaseBrowserKit>>;
+    try {
+      kit = await loadSupabaseBrowserKit();
+    } catch (err) {
+      throw new SignOutEverywhereError(err);
+    }
+    if (!kit) throw new SignOutEverywhereError(new Error("Accounts aren't configured in this environment."));
+    if (attempt.expired) throw new SignOutEverywhereError(new Error("Out of time: not sent."));
+    return { ...(await kit.endEverySession(kit.client, expected, attempt)), client: kit.client };
+  };
+  return Promise.race([run(), timeout]).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -326,6 +357,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>(
     isSupabaseConfigured ? { status: "loading", isAdmin: false } : SIGNED_OUT,
   );
+  const [accountLoadFailed, setAccountLoadFailed] = useState(false);
 
   // The session this tab last saw, and when it first saw it (this device's
   // clock): a sign-out recorded since then by its own account is that
@@ -352,6 +384,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return sessionToState(null, byUser ? "user" : "session");
   }, []);
 
+  /**
+   * Loads Supabase's SDK for a session that may be stored here (nothing if it's
+   * loaded, or none is stored). A failed download is shown (accountLoadFailed)
+   * until one works; the person's state stays "loading", not signed out.
+   */
+  const loadStoredSession = useCallback(() => {
+    if (!isSupabaseConfigured || loadedSupabaseBrowserClient() || !mayHaveStoredSession()) return;
+    loadSupabaseBrowserClient().then(
+      () => setAccountLoadFailed(false),
+      (err: unknown) => {
+        console.error("Your account couldn't be loaded:", err instanceof Error ? err.message : "unknown error");
+        setAccountLoadFailed(true);
+      },
+    );
+  }, []);
+
   // Every sign-in, sign-out and token refresh — in this tab or another —
   // arrives through this one subscription, including the initial session,
   // once Supabase's SDK has loaded (lib/supabase/lazy-browser.ts). It loads at
@@ -362,33 +410,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!isSupabaseConfigured) return;
     let subscription: { unsubscribe: () => void } | undefined;
     const stop = onSupabaseBrowserClient((client) => {
+      setAccountLoadFailed(false);
       subscription ??= client.auth.onAuthStateChange((_event, session) => {
         setState(toState(session));
       }).data.subscription;
     });
-    const signedOutIfLoading = () => setState((prev) => (prev.status === "loading" ? toState(null) : prev));
-    const load = () =>
-      loadSupabaseBrowserClient().catch((err: unknown) => {
-        // Offline, say: there's no session to show until it loads (the next account action tries again).
-        console.error("Sign-in couldn't be loaded:", err instanceof Error ? err.message : "unknown error");
-        signedOutIfLoading();
-      });
     if (!loadedSupabaseBrowserClient()) {
-      if (mayHaveStoredSession()) void load();
+      if (mayHaveStoredSession()) loadStoredSession();
       // Deferred so the effect body itself never calls setState.
-      else queueMicrotask(signedOutIfLoading);
+      else queueMicrotask(() => setState((prev) => (prev.status === "loading" ? toState(null) : prev)));
     }
     const storageKey = supabaseStorageKey();
     const onStorage = (event: StorageEvent) => {
-      if (event.key === storageKey && event.newValue !== null && !loadedSupabaseBrowserClient()) void load();
+      if (event.key === storageKey && event.newValue !== null) loadStoredSession();
+    };
+    // Back from the back/forward cache or shown again (a session stored meanwhile, its storage event missed), or
+    // back online (a download that failed).
+    const onReturn = () => {
+      if (document.visibilityState === "visible") loadStoredSession();
     };
     window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("online", onReturn);
     return () => {
       stop();
       subscription?.unsubscribe();
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("online", onReturn);
     };
-  }, [toState]);
+  }, [toState, loadStoredSession]);
+
+  const retryAccountLoad = useCallback(() => {
+    if (mayHaveStoredSession()) return loadStoredSession();
+    // The stored session has gone meanwhile (signed out in another tab): nothing to restore.
+    setAccountLoadFailed(false);
+    setState((prev) => (prev.status === "loading" ? toState(null) : prev));
+  }, [toState, loadStoredSession]);
 
   // Another tab's Sign out, heard after Supabase's sign-out had already reached this one.
   useEffect(
@@ -454,8 +514,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Every session of `account` is ended (anyone signed in before the reset
   // loses access), then this one, so they sign in fresh with the new password.
-  const finishReset = useCallback(async (client: SupabaseClient, account: string) => {
-    const { result, owner } = await endEverySessionInTime(client, account);
+  const finishReset = useCallback(async (account: string) => {
+    const { result, owner, client } = await endEverySessionInTime(account);
     // Ended either way now (or dead): this browser's goes without waiting on its answer, unless it's another
     // account's by now (left alone).
     if (result !== "switched" && !(await anotherAccountHere(client, owner))) {
@@ -468,10 +528,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Only for the account whose password was reset: with none known, nothing is sent (the person signs in to finish).
   const finishPasswordReset = useCallback(async () => {
-    const client = await requireClient();
     const account = resetAccount.current;
     if (account === null) throw new SessionAlreadyEndedError();
-    await finishReset(client, account);
+    await finishReset(account);
   }, [finishReset]);
 
   // The recovery code signs the user in; the new password is then set on
@@ -489,7 +548,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resetAccount.current = account ?? null;
       // Not known whose password it was: nothing is sent (the person signs in with the new password to finish).
       if (!account) throw new SessionAlreadyEndedError();
-      await finishReset(client, account);
+      await finishReset(account);
     },
     [finishReset],
   );
@@ -562,15 +621,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // shown, nothing is sent.
     const account = seen.current?.userId;
     if (account === undefined) throw new SessionAlreadyEndedError();
-    // Already loaded (the account was seen through it); if its code can't be downloaded, nothing was sent.
-    let client: SupabaseClient;
-    try {
-      client = await requireClient();
-    } catch (err) {
-      throw new SignOutEverywhereError(err);
-    }
     // Every session first, while this one is kept: on SignOutEverywhereError nothing below happens.
-    const { result, owner } = await endEverySessionInTime(client, account);
+    const { result, owner, client } = await endEverySessionInTime(account);
     if (result === "switched" || (await anotherAccountHere(client, owner))) {
       // Another account's session is here now: left alone, and its sign-out not announced.
       if (result !== "ended") throw new SessionAlreadyEndedError();
@@ -592,12 +644,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return globalSignOut.current;
       }
       // Without Supabase's SDK loaded and no session stored there's nothing to end here.
-      const local = clientIfSession()
-        .then((client) => client?.auth.signOut({ scope: "local" }))
-        .catch((err: unknown) => {
-          // Its code couldn't be downloaded (offline): the stored session stays, as auth-js's offline caveat above.
+      const local = clientIfSession().then(
+        (client) => client?.auth.signOut({ scope: "local" }),
+        (err: unknown) => {
+          // The SDK couldn't be downloaded (offline): the stored session stays, as auth-js's offline caveat above.
           console.error("Sign-out couldn't be loaded:", err instanceof Error ? err.message : "unknown error");
-        });
+        },
+      );
       setState(sessionToState(null));
       // auth-js's `error` isn't one to act on: see `signOut`'s doc.
       await local;
@@ -642,6 +695,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refresh,
       getAccessToken,
       getAccessTokenFor,
+      accountLoadFailed,
+      retryAccountLoad,
     }),
     [
       state,
@@ -662,6 +717,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refresh,
       getAccessToken,
       getAccessTokenFor,
+      accountLoadFailed,
+      retryAccountLoad,
     ],
   );
 

@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { AuthConnectionError } from "@/lib/auth/connection-error";
+import type { endEverySession } from "@/lib/auth/end-every-session";
 import { isSupabaseConfigured, SUPABASE_URL } from "./config";
 
 /**
@@ -9,8 +11,10 @@ import { isSupabaseConfigured, SUPABASE_URL } from "./config";
  * tab stores a session. Signed-out visitors browsing the site never download it.
  *
  * Nothing here imports the SDK itself (types only), so this module can sit in
- * every page's bundle; lib/supabase/browser.ts, which does, is imported only
- * from `loadSupabaseBrowserClient`.
+ * every page's bundle; lib/supabase/browser.ts and lib/auth/end-every-session.ts,
+ * which do, are imported only from `loadSupabaseBrowserClient`, together, so
+ * signing out everywhere never waits on a download of its own (eslint.config.mjs
+ * keeps browser.ts's getter to this module).
  */
 
 /**
@@ -44,26 +48,36 @@ export function mayHaveStoredSession(): boolean {
   }
 }
 
-let pending: Promise<SupabaseClient | undefined> | undefined;
-let loaded: SupabaseClient | undefined;
+/** The client, and the code that signs out every session of an account (it needs the SDK's error checks). */
+export interface SupabaseBrowserKit {
+  client: SupabaseClient;
+  endEverySession: typeof endEverySession;
+}
+
+let pending: Promise<SupabaseBrowserKit | undefined> | undefined;
+let loaded: SupabaseBrowserKit | undefined;
 const listeners = new Set<(client: SupabaseClient) => void>();
 
 /**
- * The browser's Supabase client (lib/supabase/browser.ts), loading the SDK the
- * first time. Undefined in the demo. Rejects if the SDK's code can't be
- * downloaded (offline); the next call tries again.
+ * The client and lib/auth/end-every-session.ts, downloading both the first
+ * time. Undefined in the demo. Rejects with AuthConnectionError if they can't
+ * be downloaded (offline); the next call tries again.
  */
-export function loadSupabaseBrowserClient(): Promise<SupabaseClient | undefined> {
+export function loadSupabaseBrowserKit(): Promise<SupabaseBrowserKit | undefined> {
   if (!isSupabaseConfigured) return Promise.resolve(undefined);
-  pending ??= import("./browser")
-    .then(({ getSupabaseBrowserClient }) => {
-      const client = getSupabaseBrowserClient();
-      if (client && !loaded) {
-        loaded = client;
+  pending ??= Promise.all([import("./browser"), import("@/lib/auth/end-every-session")])
+    .catch((err: unknown) => {
+      throw new AuthConnectionError(err);
+    })
+    .then(([browser, ending]) => {
+      const client = browser.getSupabaseBrowserClient();
+      if (!client) return undefined;
+      if (!loaded) {
+        loaded = { client, endEverySession: ending.endEverySession };
         // Before anyone awaiting this goes on, so an account action's events reach AuthProvider's subscription.
         for (const listener of listeners) listener(client);
       }
-      return client;
+      return loaded;
     })
     .catch((err: unknown) => {
       pending = undefined;
@@ -72,9 +86,14 @@ export function loadSupabaseBrowserClient(): Promise<SupabaseClient | undefined>
   return pending;
 }
 
+/** The browser's Supabase client: loadSupabaseBrowserKit's. */
+export async function loadSupabaseBrowserClient(): Promise<SupabaseClient | undefined> {
+  return (await loadSupabaseBrowserKit())?.client;
+}
+
 /** The client if the SDK has already been loaded in this tab, else undefined (nothing is loaded). Never in the demo. */
 export function loadedSupabaseBrowserClient(): SupabaseClient | undefined {
-  return isSupabaseConfigured ? loaded : undefined;
+  return isSupabaseConfigured ? loaded?.client : undefined;
 }
 
 /**
@@ -83,7 +102,7 @@ export function loadedSupabaseBrowserClient(): SupabaseClient | undefined {
  */
 export function onSupabaseBrowserClient(listener: (client: SupabaseClient) => void): () => void {
   listeners.add(listener);
-  if (loaded) listener(loaded);
+  if (loaded) listener(loaded.client);
   return () => {
     listeners.delete(listener);
   };
