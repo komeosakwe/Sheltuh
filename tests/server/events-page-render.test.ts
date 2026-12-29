@@ -6,7 +6,8 @@ import type { Db } from "@/lib/server/db";
 import type { Deps } from "@/lib/server/deps";
 import { adminUnpublishEvent } from "@/lib/server/handlers/admin";
 import { listPublicEvents } from "@/lib/server/handlers/public-events";
-import { FEED_MAX_AGE_MS, readEventsFirstPage, readLiveEventsPage } from "@/lib/server/events-page";
+import { EVENTS_FEED_TAG } from "@/lib/server/deps";
+import { FEED_CACHE_SECONDS, FEED_CACHE_VERSION, FEED_MAX_AGE_MS, readEventsFirstPage, readLiveEventsPage } from "@/lib/server/events-page";
 import { SITE_URL, TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
@@ -19,15 +20,23 @@ import { createTestDb } from "./helpers/test-db";
 
 const mode = vi.hoisted(() => ({ deps: undefined as Deps | undefined }));
 // Next's data cache needs a running server; here each call reads, or (`cachedReadAt`) answers an old copy first.
-const cache = vi.hoisted(() => ({ cachedReadAt: undefined as number | undefined }));
+const cache = vi.hoisted(() => ({
+  cachedReadAt: undefined as number | undefined,
+  config: [] as { keyParts?: string[]; options?: { revalidate?: number | false; tags?: string[] } }[],
+}));
 vi.mock("next/cache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/cache")>()),
-  unstable_cache:
-    <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
-    async (...args: A) => {
+  unstable_cache: <A extends unknown[], R>(
+    fn: (...args: A) => Promise<R>,
+    keyParts?: string[],
+    options?: { revalidate?: number | false; tags?: string[] },
+  ) => {
+    cache.config.push({ keyParts, options });
+    return async (...args: A) => {
       const read = await fn(...args);
       return cache.cachedReadAt === undefined ? read : { ...read, readAt: cache.cachedReadAt };
-    },
+    };
+  },
 }));
 vi.mock("@/lib/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/client")>()),
@@ -126,6 +135,14 @@ describe("readEventsFirstPage: the /events page's server-side read", () => {
     expect(error).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(error.mock.calls)).not.toContain("someone@example.com");
     error.mockRestore();
+  });
+
+  it("is cached for the feed's CDN minute, dropped by the event pages' tag, and keyed to this deployment", () => {
+    expect(cache.config).toEqual([
+      { keyParts: ["events-first-page", FEED_CACHE_VERSION], options: { revalidate: 60, tags: [EVENTS_FEED_TAG] } },
+    ]);
+    expect(FEED_CACHE_SECONDS).toBe(60);
+    expect(EVENTS_FEED_TAG).toBe("events-feed");
   });
 
   it("never shows a cached copy older than the feed's CDN window: it reads afresh", async () => {

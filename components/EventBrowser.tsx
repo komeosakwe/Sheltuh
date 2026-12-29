@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/ui/Section";
 import EventFilterBar, { type PricingFilter } from "@/components/EventFilterBar";
 import NearbyResults from "@/components/search/NearbyResults";
 import { isFreeEvent, isPaidEvent } from "@/lib/data";
+import { FEED_EAGER_PHOTOS } from "@/lib/event-feed";
 import { eventZone, formatEventDateKey } from "@/lib/format";
 import type { Locality } from "@/lib/location";
 import type { EventCategory, SheltuhEvent } from "@/lib/types";
@@ -33,13 +34,10 @@ interface EventBrowserProps {
   /**
    * When the events were read, in ms since the epoch, for a feed the page's server rendered (/events): the
    * clock the order and the cards are drawn against, so the browser's first render matches the HTML.
-   * Default: when this mounts.
+   * Default: when this mounts. Given, the first row's photos also load eagerly (the page's first screen).
    */
   now?: number;
 }
-
-/** The cards whose photos load eagerly: the grid's first row on a phone (two columns), as the home's. */
-const FIRST_ROW_ON_PHONES = 2;
 
 function matchesQuery(event: SheltuhEvent, query: string) {
   const needle = query.trim().toLowerCase();
@@ -123,7 +121,7 @@ export default function EventBrowser({
       ) : near ? (
         <NearbyResults events={filteredEvents} origin={near} />
       ) : (
-        <EventResults events={filteredEvents} heading="Events" now={cardsNow} priorityCount={FIRST_ROW_ON_PHONES} />
+        <EventResults events={filteredEvents} heading="Events" now={cardsNow} priorityCount={now === undefined ? 0 : FEED_EAGER_PHOTOS} />
       )}
     </div>
   );

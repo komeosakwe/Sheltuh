@@ -10080,11 +10080,14 @@ competes with it.
   sends, built by the shared `lib/event-feed.ts`) and hands it to
   `LiveEventFeed`, which shows it with no loading state and makes no request
   of its own until a filter changes or "Load more" is pressed (it continues
-  from the server's cursor). The page is rendered per request (its filters
+  from the server's cursor). A copy older than 3 minutes (Back/Forward
+  hands the page's server data back) is refreshed quietly: its cards stay
+  until the new page arrives, and stay if that fails. The page is rendered per request (its filters
   are in the URL), so the read is cached per filter pair with
   `unstable_cache` for 60 seconds, as the CDN shares the feed; a copy older
   than the feed's whole CDN window (3 minutes) is never shown, and
-  `revalidateEventPages()` drops the copies at once (tag `events-feed`). The
+  `revalidateEventPages()` drops the copies at once (tag `events-feed`; the
+  key includes the deployment, so a new deploy never reads an old build's copy). The
   cards are drawn against the read's clock (`readAt`) so hydration matches.
   A failed read renders the loading state and the browser's fetch, as
   before. Demo mode passes the sample feed the same way. This took the

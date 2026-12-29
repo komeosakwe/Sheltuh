@@ -11,6 +11,17 @@ import type { SheltuhEvent } from "@/lib/types";
 /** What makes a card its own: the event, or the group its dates share. */
 export const cardKey = ({ id, group }: Pick<SheltuhEvent, "id" | "group">) => (group ? `group:${group.id}` : id);
 
+/**
+ * The oldest server copy of the first page ever shown as current: the feed's whole CDN window
+ * (`s-maxage` 60 + `stale-while-revalidate` 120, PUBLIC_EVENTS_CACHE_CONTROL). The server reads afresh past it
+ * (lib/server/events-page.ts), and the browser refreshes a copy it's handed back older than this (Back/Forward
+ * reuses the page's server data): components/LiveEventFeed.tsx.
+ */
+export const FEED_MAX_AGE_MS = 180_000;
+
+/** The cards whose photos load eagerly on a page whose first screen is the feed (/events): its first row on a phone. */
+export const FEED_EAGER_PHOTOS = 2;
+
 // Bounds the "skip past a page with no new card that still has a cursor"
 // loop below, so a pathological run of such pages can't hang a request.
 const MAX_PAGES_WITHOUT_A_CARD = 10;

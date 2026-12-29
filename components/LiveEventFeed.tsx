@@ -10,7 +10,7 @@ import EventFilterBar, { type PricingFilter } from "@/components/EventFilterBar"
 import NearbyResults, { NEAR_MAX_EVENTS } from "@/components/search/NearbyResults";
 import { listPublicEvents, type PublicEvent } from "@/lib/api/public-events";
 import type { Locality } from "@/lib/location";
-import { feedListParams, readPagesUntilNewCard, type LiveFeedInitial } from "@/lib/event-feed";
+import { FEED_EAGER_PHOTOS, FEED_MAX_AGE_MS, feedListParams, readPagesUntilNewCard, type LiveFeedInitial } from "@/lib/event-feed";
 import { onePerGroup } from "@/lib/event-group";
 import { adaptPublicEvent } from "@/lib/live/adapt";
 import type { EventCategory, SheltuhEvent } from "@/lib/types";
@@ -44,9 +44,6 @@ type Status = "loading" | "loaded" | "error";
 const NEAR_PAGE_LIMIT = 50;
 const NEAR_MAX_PAGES = NEAR_MAX_EVENTS / NEAR_PAGE_LIMIT;
 
-/** The cards whose photos load eagerly: the grid's first row on a phone (two columns), as the home's. */
-const FIRST_ROW_ON_PHONES = 2;
-
 interface FetchResult {
   items: PublicEvent[];
   nextCursor: string | undefined;
@@ -72,7 +69,8 @@ export default function LiveEventFeed({
   const [serverCopy] = useState(() =>
     initialPage ? { events: initialPage.items.map(adaptPublicEvent), now: new Date(initialPage.readAt) } : null,
   );
-  // True while the cards on screen are the server's copy for the starting filters: the first load is skipped.
+  // True while the cards on screen are the server's copy for the starting filters: the first load is skipped
+  // (or, for an old copy, made quietly).
   const showingServerCopy = useRef(serverCopy !== null);
 
   const [category, setCategory] = useState<EventCategory | "all">(initialCategory);
@@ -205,11 +203,40 @@ export default function LiveEventFeed({
   // Refetches page one, from scratch, whenever a filter changes — never
   // appends onto results gathered under a different filter combination.
   useEffect(() => {
-    // The server's copy is already this page (the starting filters, no date): nothing to load. Twice in a row
-    // in development's Strict Mode, so it's cleared only when a load starts.
-    if (showingServerCopy.current && category === initialCategory && pricing === initialPricing && onOrAfter === "") return;
+    // The server's copy is this page (the starting filters, no date, no search, no suburb): nothing to load while
+    // it's current. Twice in a row in development's Strict Mode, so it's cleared only when a load starts.
+    const onServerCopy =
+      showingServerCopy.current &&
+      category === initialCategory &&
+      pricing === initialPricing &&
+      onOrAfter === "" &&
+      !query &&
+      !nearMode;
+    if (onServerCopy && initialPage && Date.now() - initialPage.readAt <= FEED_MAX_AGE_MS) return;
     requestIdRef.current += 1;
     let cancelled = false;
+    if (onServerCopy) {
+      // An old copy (Back or Forward reuses the page's server data): read the page again, keeping these cards on
+      // screen with no loading state, and swap when the new ones arrive. If that fails, the copy stays (it's
+      // still the page's events, as when the home's own refresh fails); "Load more" and a filter change load as ever.
+      const myRequestId = requestIdRef.current;
+      queueMicrotask(() => {
+        if (cancelled) return;
+        fetchPageWithNewCard(undefined, [], myRequestId)
+          .then((result) => {
+            if (result === "stale" || requestIdRef.current !== myRequestId) return;
+            showingServerCopy.current = false;
+            setEvents(result.items.map(adaptPublicEvent));
+            setNextCursor(result.nextCursor);
+          })
+          .catch((err: unknown) => {
+            console.error("Events not refreshed; the page's copy stays:", err instanceof Error ? err.message : "unknown error");
+          });
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
     // Deferred via queueMicrotask (rather than calling load() synchronously
     // here) so the effect body itself never calls setState directly — only
     // the microtask callback does, matching the pattern used elsewhere in
@@ -307,7 +334,7 @@ export default function LiveEventFeed({
             <NearbyResults events={events} origin={near} capped={capped} />
           ) : (
             <>
-              <EventResults events={cards} heading="Events" listRef={listRef} now={serverClock} priorityCount={FIRST_ROW_ON_PHONES} />
+              <EventResults events={cards} heading="Events" listRef={listRef} now={serverClock} priorityCount={initialPage ? FEED_EAGER_PHOTOS : 0} />
               {nextCursor && (
                 <Button
                   ref={loadMoreRef}

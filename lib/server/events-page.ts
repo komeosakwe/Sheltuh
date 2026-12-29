@@ -1,7 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { publicEventsQuery, type ListPublicEventsParams, type PublicEvent } from "@/lib/api/public-events";
 import type { Paginated } from "@/lib/api/types";
-import { feedListParams, readPagesUntilNewCard, type LiveFeedInitial } from "@/lib/event-feed";
+import { FEED_MAX_AGE_MS, feedListParams, readPagesUntilNewCard, type LiveFeedInitial } from "@/lib/event-feed";
 import type { CategoryFilter, PricingFilter } from "@/lib/event-filter-params";
 import { EVENTS_FEED_TAG, getDeps, type Deps } from "./deps";
 import { redactForLog } from "./email-address";
@@ -30,8 +30,13 @@ export type EventsReadDeps = Pick<Deps, "db" | "defer">;
 
 /** How long a cached first page is served before it's read again: the feed's CDN `s-maxage`. */
 export const FEED_CACHE_SECONDS = 60;
-/** The oldest copy ever shown: the feed's whole CDN window (`s-maxage` 60 + `stale-while-revalidate` 120). */
-export const FEED_MAX_AGE_MS = 180_000;
+export { FEED_MAX_AGE_MS };
+
+/**
+ * Part of the cache key: this deployment, so a new deploy never answers with the previous build's copy (whose
+ * shape may differ). Vercel sets VERCEL_DEPLOYMENT_ID at runtime; elsewhere the commit, or one fixed key.
+ */
+export const FEED_CACHE_VERSION = process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "local";
 
 /** Names the read (the handler takes a request); no host of ours, and no caller to read. */
 function pageRequest(path: string): Request {
@@ -62,7 +67,7 @@ export async function readEventsFirstPage(
 
 const cachedFirstPage = unstable_cache(
   (category: CategoryFilter, pricing: PricingFilter) => readEventsFirstPage(category, pricing),
-  ["events-first-page"],
+  ["events-first-page", FEED_CACHE_VERSION],
   { revalidate: FEED_CACHE_SECONDS, tags: [EVENTS_FEED_TAG] },
 );
 

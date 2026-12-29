@@ -291,8 +291,10 @@ describe("LiveEventFeed — one card for the dates of the same event", () => {
 });
 
 describe("LiveEventFeed — the first page from the page's server render (/events)", () => {
-  const initialPage = (items: PublicEvent[], nextCursor?: string) =>
-    ({ mode: "live", items, nextCursor, readAt: Date.parse("2026-11-20T00:00:00.000Z") }) as const;
+  // Read a minute ago: within the feed's CDN window (FEED_MAX_AGE_MS), so it's current.
+  const initialPage = (items: PublicEvent[], nextCursor?: string, readAt = Date.now() - 60_000) =>
+    ({ mode: "live", items, nextCursor, readAt }) as const;
+  const iso = (msFromNow: number) => new Date(Date.now() + msFromNow).toISOString();
 
   it("shows the server's copy at once, with no loading state and no request of its own", async () => {
     render(<LiveEventFeed categories={EVENT_CATEGORIES} initialPage={initialPage([makeEvent("a"), makeEvent("b")])} />);
@@ -308,7 +310,7 @@ describe("LiveEventFeed — the first page from the page's server render (/event
 
   it("draws its cards against the clock it was read with, so the browser's first render matches the HTML", () => {
     // Ended after the read, before this render: still upcoming on the server's copy.
-    const event = makeEvent("a", { startsAt: "2026-11-19T20:00:00.000Z", endsAt: "2026-11-20T01:00:00.000Z" });
+    const event = makeEvent("a", { startsAt: iso(-3 * 3_600_000), endsAt: iso(-30_000) });
     render(<LiveEventFeed categories={EVENT_CATEGORIES} initialPage={initialPage([event])} />);
     expect(document.querySelector("[data-event-card]")).not.toHaveAttribute("data-card-state", "ended");
   });
@@ -335,5 +337,56 @@ describe("LiveEventFeed — the first page from the page's server render (/event
     await waitFor(() => expect(screen.getByText("Event again")).toBeInTheDocument());
     expect(listPublicEvents).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("Event a")).not.toBeInTheDocument();
+  });
+
+  it("keeps the page's starting category when another filter changes", async () => {
+    listPublicEvents.mockResolvedValueOnce({ items: [makeEvent("free-art", { category: "art" })], nextCursor: undefined });
+    render(
+      <LiveEventFeed
+        categories={EVENT_CATEGORIES}
+        initialCategory="art"
+        initialPage={initialPage([makeEvent("art", { category: "art" })])}
+      />,
+    );
+    expect(screen.getByText("Event art")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Free" }));
+    await waitFor(() => expect(screen.getByText("Event free-art")).toBeInTheDocument());
+    expect(listPublicEvents).toHaveBeenCalledTimes(1);
+    expect(listPublicEvents.mock.calls[0][0]).toMatchObject({ category: "art", pricing: "free" });
+  });
+
+  it("an old copy (handed back on Back/Forward) is refreshed quietly: its cards stay until the new ones arrive", async () => {
+    let answer!: (value: { items: PublicEvent[]; nextCursor?: string }) => void;
+    listPublicEvents
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValueOnce({ items: [makeEvent("later")], nextCursor: undefined });
+    render(
+      <LiveEventFeed
+        categories={EVENT_CATEGORIES}
+        initialPage={initialPage([makeEvent("old")], "old-cursor", Date.now() - 10 * 60_000)}
+      />,
+    );
+    await waitFor(() => expect(listPublicEvents).toHaveBeenCalledTimes(1));
+    expect(listPublicEvents.mock.calls[0][0]).toMatchObject({ cursor: undefined, upcoming: true, recent: true });
+    // No loading state meanwhile: the old cards stay.
+    expect(screen.getByText("Event old")).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    answer({ items: [makeEvent("new")], nextCursor: "new-cursor" });
+    await waitFor(() => expect(screen.getByText("Event new")).toBeInTheDocument());
+    expect(screen.queryByText("Event old")).not.toBeInTheDocument();
+    // "Load more" continues from the fresh page, not the old one.
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(screen.getByText("Event later")).toBeInTheDocument());
+    expect(listPublicEvents.mock.calls[1][0]).toMatchObject({ cursor: "new-cursor" });
+  });
+
+  it("an old copy whose refresh fails stays on screen, and the failure is logged", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    listPublicEvents.mockRejectedValueOnce(new Error("offline"));
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} initialPage={initialPage([makeEvent("old")], undefined, 0)} />);
+    await waitFor(() => expect(error).toHaveBeenCalled());
+    expect(screen.getByText("Event old")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    error.mockRestore();
   });
 });
