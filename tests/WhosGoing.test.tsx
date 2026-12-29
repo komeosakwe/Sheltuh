@@ -220,7 +220,10 @@ describe("Who's Going — demo", () => {
     const shown = Math.min(18, sampleData.count);
     expect(names(region)).toHaveLength(shown);
     expect(liveRegion(region)).toHaveTextContent(`${shown - 6} more names shown.`);
-    expect(document.activeElement).toHaveTextContent(sampleData.attendees[6].displayName);
+    // The first new name itself, not just something containing its text (the page does too).
+    const firstNew = within(within(region).getByRole("list", { name: "People going" })).getAllByRole("listitem")[6];
+    expect(firstNew).toHaveTextContent(sampleData.attendees[6].displayName);
+    expect(firstNew).toHaveFocus();
 
     for (const fn of Object.values(api)) expect(fn).not.toHaveBeenCalled();
   });
@@ -609,7 +612,7 @@ describe("Who's Going — signed in", () => {
       const you = names(region)[0];
       expect(you).toContain("You");
       expect(you).toContain("Shown as Mia T.");
-      expect(document.activeElement).toHaveTextContent("Shown as Mia T.");
+      expect(within(within(region).getByRole("list", { name: "People going" })).getAllByRole("listitem")[0]).toHaveFocus();
       expect(within(region).getByText("4").closest("p")).toHaveTextContent("4 going");
       expect(within(region).queryByRole("form")).toBeNull();
       expect(within(region).getByRole("button", { name: "Stop showing me" })).toBeInTheDocument();
@@ -830,7 +833,9 @@ describe("Who's Going — signed in", () => {
     await waitFor(() => expect(names(region)).toHaveLength(18));
     expect(api.listGoingAttendees).toHaveBeenLastCalledWith(LIVE_EVENT.id, expect.any(Function), "c2");
     expect(liveRegion(region)).toHaveTextContent("12 more names shown.");
-    expect(document.activeElement).toHaveTextContent("Person G.");
+    const firstNew = within(within(region).getByRole("list", { name: "People going" })).getAllByRole("listitem")[6];
+    expect(firstNew).toHaveTextContent("Person G.");
+    await waitFor(() => expect(firstNew).toHaveFocus());
 
     // 2 loaded but unshown remain, and there's no further cursor: reveal them, end of list.
     fireEvent.click(within(region).getByRole("button", { name: "Show more" }));
