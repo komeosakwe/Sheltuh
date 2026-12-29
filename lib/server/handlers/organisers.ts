@@ -201,8 +201,8 @@ export const applyAsOrganiser: Handler = async (req, _params, deps) => {
 };
 
 /** GET /api/organisers/me — the caller's own record (contact email, payouts state): `private, no-store`. */
-export const getMyOrganiser: Handler = async (req, _params, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const getMyOrganiser: Handler = async (req, _params, { db, verifyAccessTokenLocally }) => {
+  const caller = await requireCaller(req, verifyAccessTokenLocally);
   const record = await findOrganiserByOwner(db, caller.userId);
   if (!record) throw new HttpError(404, "No organiser application found.");
   return okPrivate(toOwnOrganiserView(record));

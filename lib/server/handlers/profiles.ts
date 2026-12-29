@@ -22,8 +22,8 @@ export const SUSPENDED = "Your profile can't be changed right now.";
 export const CALLER_SUSPENDED = `exists (select 1 from private.social_suspensions s where s.user_id = $1)`;
 
 /** GET /api/profiles/me */
-export const getMyProfile: Handler = async (req, _params, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const getMyProfile: Handler = async (req, _params, { db, verifyAccessTokenLocally }) => {
+  const caller = await requireCaller(req, verifyAccessTokenLocally);
   const [row] = await db.query(`select ${PROFILE_COLUMNS} from public.profiles where user_id = $1`, [caller.userId]);
   if (!row) throw new HttpError(404, NO_PROFILE);
   return okPrivate(toProfile(row));
@@ -190,8 +190,8 @@ export const deleteMyAvatar: Handler = async (req, _params, { db, verifyAccessTo
 };
 
 /** GET /api/profiles/me/avatar[?size=thumb] — the caller's own photo, whatever their profile's visibility. */
-export const getMyAvatar: Handler = async (req, _params, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const getMyAvatar: Handler = async (req, _params, { db, verifyAccessTokenLocally }) => {
+  const caller = await requireCaller(req, verifyAccessTokenLocally);
   const thumb = new URL(req.url).searchParams.get("size") === "thumb";
   const [row] = await db.query<{ data: Uint8Array; version: string }>(
     `select case when $2 then a.thumb else a.image end as data,

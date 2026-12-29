@@ -17,8 +17,8 @@ import { queryWithTicketsLeft } from "../ticket-holds";
 const NOT_FOUND = "Event not found.";
 
 /** GET /api/favourites?cursor&limit — the caller's favourited published events, newest favourite first. */
-export const listFavourites: Handler = async (req, _params, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const listFavourites: Handler = async (req, _params, { db, verifyAccessTokenLocally }) => {
+  const caller = await requireCaller(req, verifyAccessTokenLocally);
   const qs = new URL(req.url).searchParams;
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
@@ -52,8 +52,8 @@ export const listFavourites: Handler = async (req, _params, { db, verifyAccessTo
 };
 
 /** GET /api/favourites/ids — ids only, for the hearts. At most MAX_FAVOURITES (the cap). */
-export const listFavouriteIds: Handler = async (req, _params, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const listFavouriteIds: Handler = async (req, _params, { db, verifyAccessTokenLocally }) => {
+  const caller = await requireCaller(req, verifyAccessTokenLocally);
   const rows = await db.query<{ event_id: string }>(
     `select f.event_id
        from public.event_favourites f

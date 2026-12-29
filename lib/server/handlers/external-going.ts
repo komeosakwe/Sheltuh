@@ -65,8 +65,8 @@ export const getExternalGoingSummary: Handler<{ eventId: string }> = async (_req
 };
 
 /** GET /api/events/[eventId]/external-going/me — whether the caller has tapped "I'm going". */
-export const getMyExternalGoing: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const getMyExternalGoing: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessTokenLocally }) => {
+  const caller = await requireCaller(req, verifyAccessTokenLocally);
   if (!isUuid(eventId)) throw new HttpError(404, NOT_FOUND);
   const row = await readState(db, eventId, caller.userId);
   if (!row) throw new HttpError(404, NOT_FOUND);

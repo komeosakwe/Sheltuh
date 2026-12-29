@@ -55,8 +55,8 @@ async function requireApprovedOrganiserId(db: Db, organiserId: string) {
 }
 
 /** GET /api/organisers/[organiserId]/follow — signed in: the caller's own follow. 404 unless the organiser is approved. */
-export const getFollow: Handler<{ organiserId: string }> = async (req, { organiserId }, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const getFollow: Handler<{ organiserId: string }> = async (req, { organiserId }, { db, verifyAccessTokenLocally }) => {
+  const caller = await requireCaller(req, verifyAccessTokenLocally);
   await requireApprovedOrganiserId(db, organiserId);
   return okPrivate(await followStatus(db, caller.userId, organiserId));
 };
@@ -132,8 +132,8 @@ export const unfollowOrganiser: Handler<{ organiserId: string }> = async (req, {
  * follows, most recently followed first, up to 50 a page. Only approved
  * organisers (a taken-down one drops out; the follow is kept).
  */
-export const listMyFollowing: Handler = async (req, _params, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const listMyFollowing: Handler = async (req, _params, { db, verifyAccessTokenLocally }) => {
+  const caller = await requireCaller(req, verifyAccessTokenLocally);
   const qs = new URL(req.url).searchParams;
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
@@ -163,8 +163,8 @@ export const listMyFollowing: Handler = async (req, _params, { db, verifyAccessT
  * (user_id, organiser_id) unique index; the sort is over at most the
  * account's follows (capped at 500 by private.follow_organiser).
  */
-export const listMyFollowingIds: Handler = async (req, _params, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const listMyFollowingIds: Handler = async (req, _params, { db, verifyAccessTokenLocally }) => {
+  const caller = await requireCaller(req, verifyAccessTokenLocally);
   const rows = await db.query<{ organiser_id: string }>(
     `select f.organiser_id
        from public.organiser_follows f
@@ -186,7 +186,7 @@ export const listMyFollowingIds: Handler = async (req, _params, { db, verifyAcce
  */
 export const listFollowingEvents: Handler = async (req, _params, deps) => {
   const { db } = deps;
-  const caller = await requireCaller(req, deps.verifyAccessToken);
+  const caller = await requireCaller(req, deps.verifyAccessTokenLocally);
   const qs = new URL(req.url).searchParams;
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));

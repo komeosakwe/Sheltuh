@@ -476,8 +476,8 @@ async function refuseSubmitWithoutPin(db: Db, organiserId: string, eventId: stri
  * GET /api/organisers/me/events — newest first; the organiser's own records (`private, no-store`). Without
  * their logs (`moderationLog: []`; `ticketingLocked` is read on its own): GET /organisers/me/events/{id} has it.
  */
-export const listMyEvents: Handler = async (req, _params, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const listMyEvents: Handler = async (req, _params, { db, verifyAccessTokenLocally }) => {
+  const caller = await requireCaller(req, verifyAccessTokenLocally);
   const organiser = await requireApprovedOrganiser(db, caller);
   const url = new URL(req.url);
   const limit = parseLimit(url.searchParams.get("limit"));
@@ -491,8 +491,8 @@ export const listMyEvents: Handler = async (req, _params, { db, verifyAccessToke
 };
 
 /** GET /api/organisers/me/events/[eventId] — for the edit form (`private, no-store`). */
-export const getMyEvent: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const getMyEvent: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessTokenLocally }) => {
+  const caller = await requireCaller(req, verifyAccessTokenLocally);
   const organiser = await requireApprovedOrganiser(db, caller);
   return okPrivate(await requireOwnEvent(db, organiser.organiserId, eventId));
 };
