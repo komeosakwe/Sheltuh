@@ -479,15 +479,16 @@ then set up a new app the next time they open the admin pages. At least two
 admins should have working apps before the switch goes on, so one can always
 get to the dashboard for the other.
 
-### Local token checks (signing keys)
+### Local token checks (optional)
 
 A few read-only API routes (favourites, following, the organiser dashboard's
-lists) check the signed-in user's token on our server instead of asking
-Supabase Auth each time. That only happens when the project signs its tokens
-with an **asymmetric JWT signing key** (ECC or RSA); on the legacy shared
-JWT secret, every route asks Supabase Auth exactly as before. Design and the
+lists) can check the signed-in user's token on our server instead of asking
+Supabase Auth each time. It's **off until you set the switch** below, and
+even then it only happens when the project signs its tokens with an
+**asymmetric JWT signing key** (ECC or RSA); on the legacy shared JWT
+secret, every route asks Supabase Auth exactly as before. Design and the
 trade-off (a signed-out or deleted account keeps reading on those routes
-until its token expires, an hour by default): `docs/architecture.md`, "Local
+until its token expires, at most an hour): `docs/architecture.md`, "Local
 token checks".
 
 **Which one the project uses**: in the dashboard, Project Settings → JWT
@@ -511,18 +512,22 @@ empty `keys` list means the shared secret only.
 4. Check: sign in on the website and open Favourites and the organiser
    dashboard; both load as before.
 
-**To turn the local check off** without touching Supabase: set
-`AUTH_LOCAL_TOKEN_CHECK=off` (server-only) on Vercel and redeploy. Do that
-straight away if those pages ever answer "Sign in required" to signed-in
-people (for example after moving to a Supabase custom domain, where the
-tokens' issuer would no longer be `NEXT_PUBLIC_SUPABASE_URL` + `/auth/v1`;
+**To turn it on** (after the switch to an asymmetric key): set
+`AUTH_LOCAL_TOKEN_CHECK=on` (server-only, never `NEXT_PUBLIC_`) on Vercel
+and redeploy. Check: Favourites and the organiser dashboard still load. If
 the server logs "A token signed with this project's key named another
-issuer" once when that happens).
+issuer" (for example after moving to a Supabase custom domain), those
+routes are quietly asking Supabase Auth again: nobody is signed out, but
+the check isn't saving anything until `NEXT_PUBLIC_SUPABASE_URL` matches.
+
+**To turn it off**: remove `AUTH_LOCAL_TOKEN_CHECK` (or set it to anything
+but `on`) and redeploy. Do that straight away if those pages ever answer
+"Sign in required" to signed-in people.
 
 **Banning or deleting an account**: every other route refuses it at once.
 These read-only routes keep answering its current token (with its own data
-only) until the token expires; if that hour matters in a particular case, set
-`AUTH_LOCAL_TOKEN_CHECK=off` until it has passed.
+only) until the token expires; if that hour matters in a particular case, turn the switch off until it has
+passed.
 
 ### Optional: sample data for a dev project
 

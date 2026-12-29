@@ -11,7 +11,7 @@ Browser ── Supabase Auth (sign-up, sign-in, sessions)
    │  fetch /api/*  + Authorization: Bearer <Supabase access token>
    ▼
 Next.js route handlers (app/api/** → lib/server/handlers/*)
-   │  verify token with Supabase Auth (a few reads: locally) · authorise · validate
+   │  verify token with Supabase Auth (a few reads: locally, if switched on) · authorise · validate
    ├──▶ Postgres (Supabase), via DATABASE_URL
    ├──▶ Google Places API (New) (the organiser's venue search; key in a header)
    └──▶ Stripe (Connect accounts, embedded Checkout Sessions)
@@ -82,8 +82,8 @@ iframe served by Stripe), with the publishable key
   see "Local token checks").
 - **Tokens are checked with Supabase Auth, except on a few reads.** Every
   route asks Supabase Auth (`getUser`) whose token it is, unless it has
-  opted in to the local check (`deps.verifyAccessTokenLocally`): see
-  "Local token checks".
+  opted in to the local check (`requireLocalCaller`) and
+  `AUTH_LOCAL_TOKEN_CHECK=on`: see "Local token checks".
 - **Two-step sign-in for admins (optional, `ADMIN_REQUIRE_MFA=1`).** With
   the switch on, an account with the admin role is treated as an admin only
   on a session that has also entered a code from its authenticator app
@@ -8041,67 +8041,81 @@ unchanged.
 Every API route checks the bearer token with Supabase Auth (`getUser`,
 `verifyAccessToken` / `checkAccessToken` in `lib/server/auth.ts`), which
 also sees sign-outs, bans and deleted accounts at once. A few read-only
-routes instead check it here, without a network call
-(`deps.verifyAccessTokenLocally`: `localTokenCheck` in `lib/server/auth.ts`
-over `lib/server/local-token.ts`).
+routes can instead check it here, without a network call
+(`requireLocalCaller(req, deps.verifyAccessTokenLocally)`:
+`localTokenCheck` in `lib/server/auth.ts` over `lib/server/local-token.ts`).
 
-- **Opt-in, per route, greppable.** A route opts in by passing
-  `verifyAccessTokenLocally` to `requireCaller`; anything else (and every
-  new route) asks Supabase Auth. `tests/server/local-token-routes.test.ts`
-  lists every use, so a new one fails the test until it's added there on
-  purpose. The routes that do: `GET /favourites`, `/favourites/ids`,
-  `/me/following`, `/me/following/ids`, `/me/following/events`,
-  `/organisers/[id]/follow`, `/events/[id]/external-going/me`,
-  `/profiles/me`, `/profiles/me/avatar`, `/organisers/me`,
+- **Off unless switched on.** Only with `AUTH_LOCAL_TOKEN_CHECK=on` (or
+  `1`, `true`, `yes`; server-only). Unset or anything else, those routes
+  ask Supabase Auth too, exactly as before.
+- **Opt-in, per route, greppable.** A route opts in by calling
+  `requireLocalCaller`; anything else (and every new route) asks Supabase
+  Auth. `tests/server/local-token-routes.test.ts` lists every declaration
+  under `lib/server` that uses it, by name (comments aside), so a new one
+  fails the test until it's added there on purpose. The routes that do:
+  `GET /favourites`, `/favourites/ids`, `/me/following`,
+  `/me/following/ids`, `/me/following/events`, `/organisers/[id]/follow`,
+  `/events/[id]/external-going/me`, `/profiles/me`, `/profiles/me/avatar`,
   `/organisers/me/events`, `/organisers/me/events/[id]`,
   `/organisers/me/events/summary` and `/organisers/me/overview`: reads of
   the caller's own data that need only the user id.
 - **Never local:** the admin API (`requireAdmin`, with the two-step
-  check), checkout, payments, payouts, Stripe Connect and the Pro plan,
+  check), checkout, payments, payouts, Stripe Connect (including
+  `GET /organisers/me`, which carries the payout state) and the Pro plan,
   account deletion and the account (`/me`, usernames, profile changes),
   ticket transfers, an organiser's buyers (Orders), and every write. Nor
   anything needing a confirmed email (`requireVerifiedCaller`): the token
-  can't say whether the email is confirmed now. The types enforce the
-  last two: `requireVerifiedCaller` and `requireAdmin` don't take the local
-  check.
+  can't say whether the email is confirmed now. The types enforce it: a
+  local check gives a `LocalCaller` (`local: true`, the user id and, from
+  Supabase Auth for an admin's token, `mfaRequired`), which is never a
+  `Caller`, even spread into a new object, so it can't reach
+  `requireCaller`, `requireVerifiedCaller`, `requireAdmin` or anything else
+  that takes a `Caller`. The one shared helper that takes either is the
+  read-only `requireApprovedOrganiser`.
 - **What's checked.** Only tokens signed with an asymmetric key (ES256 or
   RS256), against the project's published keys
-  (`NEXT_PUBLIC_SUPABASE_URL` + `/auth/v1/.well-known/jwks.json`, kept 10
-  minutes; a key id they don't have fetches them again at most every 30
-  seconds; a fetch is given 2 seconds). The signature, then: `iss` is that
-  URL + `/auth/v1`, `aud` includes `authenticated`, `exp` is in the future
-  (no leeway), `nbf` (if any) has passed, `sub` is a UUID and `role` is
-  `authenticated`. Any of those wrong is a 401, without asking Supabase
-  Auth. Ownership comes from `sub` as before.
-- **What a local check gives.** The user id only: `email` unset,
-  `emailVerified` and `isAdmin` false, no sign-in time. A token whose
-  `app_metadata.role` is `admin` goes to Supabase Auth instead, so the
-  admin role and `ADMIN_REQUIRE_MFA` are decided exactly as everywhere
-  else. An account promoted to admin is an ordinary member on these routes
-  until its token is refreshed.
+  (`NEXT_PUBLIC_SUPABASE_URL` + `/auth/v1/.well-known/jwks.json`: https
+  only, or http to this machine for a local Supabase; no redirects; at most
+  64 KB read; the first 20 keys; kept 10 minutes; a key id they don't have
+  fetches them again at most every 30 seconds; a fetch is given 2
+  seconds). The signature, then: `aud` includes `authenticated`, `exp` is a
+  number in the future (no leeway), `nbf` (if any) is a number that has
+  passed, `sub` is a UUID and `role` is `authenticated`. Any of those wrong
+  is a 401, without asking Supabase Auth. Ownership comes from `sub` as
+  before.
+- **What a local check gives.** A `LocalCaller`: the user id only. A token
+  whose `app_metadata.role` is `admin` goes to Supabase Auth instead, so
+  the admin role and `ADMIN_REQUIRE_MFA` are decided exactly as everywhere
+  else.
 - **When it asks Supabase Auth instead** (the same check as every other
   route): a shared-secret (HS256) token (a project on the legacy JWT
   secret: nothing changes there), an algorithm or key id it doesn't know, a
-  token without a `session_id`, and **the keys can't be fetched**. That last
-  one falls back rather than failing closed: Supabase Auth's check is the
-  stricter one, so it lets nothing through that the local check would have
-  refused, while failing closed would sign people out of these pages
-  whenever the keys' endpoint has a blip. After a failed fetch the keys
-  aren't tried again for 30 seconds, so an outage doesn't add a wait to
-  every request. Keys past their 10 minutes that can't be refreshed aren't
-  used.
+  token without a `session_id` or `iat`, a token that lives longer than an
+  hour (`exp` - `iat` > 3600, whatever the project's JWT expiry), a token
+  signed with our key that names another issuer than
+  `NEXT_PUBLIC_SUPABASE_URL` + `/auth/v1` (a configuration question, logged
+  once, without the token), a check that throws (logged by error name
+  only), and **the keys can't be fetched**. That last one falls back rather
+  than failing closed: Supabase Auth's check is the stricter one, so it
+  lets nothing through that the local check would have refused, while
+  failing closed would sign people out of these pages whenever the keys'
+  endpoint has a blip. A failed fetch, or one with no key we can use,
+  keeps the keys we had (until their 10 minutes are up, never after), and
+  the keys aren't tried again for 30 seconds, so an outage doesn't add a
+  wait to every request.
 - **The gap: revocation.** A local check can't see what happened after the
   token was issued. A signed-out session, a banned account or a deleted
-  one keeps working **on these routes only** until the token expires (the
-  project's JWT expiry, an hour by default); a key Supabase has revoked
+  one keeps working **on these routes only** until the token expires (at
+  most an hour: a longer-lived token goes to Supabase Auth); a key Supabase has revoked
   keeps verifying for up to 10 minutes. A deleted account's data is gone
   with it, so those reads come back empty or 404. Account deletion, bans
   and everything that revokes access still go through Supabase Auth, and
   every other route refuses such a token at once.
-- **Switch.** `AUTH_LOCAL_TOKEN_CHECK=off` (server-only) sends these routes
-  to Supabase Auth too. Owner steps (whether the project uses asymmetric
-  signing keys, and how to move to them): `docs/supabase-setup.md`,
-  "Local token checks".
+- **Switch.** Unsetting `AUTH_LOCAL_TOKEN_CHECK` (or anything but
+  `on`/`1`/`true`/`yes`) sends these routes to Supabase Auth too. Owner
+  steps (whether the project uses asymmetric signing keys, how to move to
+  them, and turning this on): `docs/supabase-setup.md`, "Local token
+  checks".
 
 ## Account deletion
 
