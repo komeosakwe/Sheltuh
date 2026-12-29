@@ -56,7 +56,10 @@ describe("GET /api/organisers/me/payout-account", () => {
     expect(api.stripe.accounts.listExternalAccounts).toHaveBeenCalledWith("acct_test_1", { object: "bank_account", limit: 10 });
     // Never stored: nothing about the bank in the organiser's row.
     const [row] = await api.db.query<Record<string, unknown>>(`select to_jsonb(o) as organiser from public.organisers o where o.id = $1`, [organiser.organiserId]);
-    expect(JSON.stringify(row)).not.toMatch(/6789|WESTPAC/);
+    // Ids and timestamps are generated, so they can contain "6789" by chance: leave them out.
+    const generated = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2}))$/i;
+    const stored = JSON.stringify(row, (_key, value: unknown) => (typeof value === "string" && generated.test(value) ? null : value));
+    expect(stored).not.toMatch(/6789|WESTPAC/);
   });
 
   it("picks AUD's default over other accounts and currencies, falls back to the first AUD one, and a null bank name stays null", async () => {
