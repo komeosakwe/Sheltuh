@@ -11,7 +11,7 @@ import {
   type OrganiserOverview,
 } from "@/lib/api/types";
 import type { AustralianTimeZone, StateCode } from "@/lib/time-zones";
-import { requireCaller } from "../auth";
+import { requireLocalCaller, type LocalCaller } from "../auth";
 import { addDays, melbourneDateOf, previousPeriod } from "../analytics-range";
 import { NO_ORDERS, viewsComplete } from "../analytics-report";
 import type { Db } from "../db";
@@ -262,11 +262,10 @@ async function eventCounts(db: Db, organiserId: string): Promise<OrganiserEventC
 }
 
 /**
- * The caller's approved organiser (401 / 403 first), then one hit of ORGANISER_SUMMARY_LIMIT. Read-only routes of
- * the caller's own events: the token is checked locally (Deps.verifyAccessTokenLocally).
+ * `caller`'s approved organiser (403 first), then one hit of ORGANISER_SUMMARY_LIMIT. For read-only routes of the
+ * caller's own events, whose token is checked locally (requireLocalCaller).
  */
-async function requireOrganiser(req: Request, deps: Deps) {
-  const caller = await requireCaller(req, deps.verifyAccessTokenLocally);
+async function requireOrganiser(deps: Deps, caller: LocalCaller) {
   const organiser = await requireApprovedOrganiser(deps.db, caller);
   const [{ allowed }] = await deps.db.query<{ allowed: boolean }>(
     `select private.take_rate_limit($1, $2, $3, $4::interval) as allowed`,
@@ -289,7 +288,7 @@ function parseFilter(raw: string | null): OrganiserEventFilter {
 
 /** GET /api/organisers/me/events/summary?filter=all|live|drafts|past&cursor&limit — the Events tab. */
 export const getMyEventsSummary: Handler = async (req, _params, deps) => {
-  const organiser = await requireOrganiser(req, deps);
+  const organiser = await requireOrganiser(deps, await requireLocalCaller(req, deps.verifyAccessTokenLocally));
   const url = new URL(req.url);
   const filter = parseFilter(url.searchParams.get("filter"));
   const limit = parseLimit(url.searchParams.get("limit"));
@@ -403,6 +402,6 @@ async function buildOverview(db: Db, organiserId: string): Promise<OrganiserOver
 
 /** GET /api/organisers/me/overview — the Overview tab. */
 export const getMyOverview: Handler = async (req, _params, deps) => {
-  const organiser = await requireOrganiser(req, deps);
+  const organiser = await requireOrganiser(deps, await requireLocalCaller(req, deps.verifyAccessTokenLocally));
   return okPrivate(await buildOverview(deps.db, organiser.organiserId));
 };

@@ -44,10 +44,11 @@ export interface Deps {
   checkAccessToken: VerifyAccessToken;
   /**
    * The token checked here, without asking Supabase Auth (./auth.ts
-   * localTokenCheck, ./local-token.ts): the user id only. Opt-in, per route,
-   * and only for reads of the caller's own data; everything else uses
-   * verifyAccessToken (docs/architecture.md, "Local token checks").
-   * AUTH_LOCAL_TOKEN_CHECK=off makes it verifyAccessToken.
+   * localTokenCheck, ./local-token.ts): the user id only (a LocalCaller,
+   * through requireLocalCaller). Opt-in, per route, and only for reads of the
+   * caller's own data; everything else uses verifyAccessToken
+   * (docs/architecture.md, "Local token checks"). Only with
+   * AUTH_LOCAL_TOKEN_CHECK=on; otherwise it asks Supabase Auth too.
    */
   verifyAccessTokenLocally: LocalVerifyAccessToken;
   stripe(): Stripe;

@@ -1,4 +1,4 @@
-import { requireCaller } from "../auth";
+import { requireCaller, requireLocalCaller } from "../auth";
 import {
   PG_CHECK_VIOLATION,
   PG_FOREIGN_KEY_VIOLATION,
@@ -477,7 +477,7 @@ async function refuseSubmitWithoutPin(db: Db, organiserId: string, eventId: stri
  * their logs (`moderationLog: []`; `ticketingLocked` is read on its own): GET /organisers/me/events/{id} has it.
  */
 export const listMyEvents: Handler = async (req, _params, { db, verifyAccessTokenLocally }) => {
-  const caller = await requireCaller(req, verifyAccessTokenLocally);
+  const caller = await requireLocalCaller(req, verifyAccessTokenLocally);
   const organiser = await requireApprovedOrganiser(db, caller);
   const url = new URL(req.url);
   const limit = parseLimit(url.searchParams.get("limit"));
@@ -492,7 +492,7 @@ export const listMyEvents: Handler = async (req, _params, { db, verifyAccessToke
 
 /** GET /api/organisers/me/events/[eventId] — for the edit form (`private, no-store`). */
 export const getMyEvent: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessTokenLocally }) => {
-  const caller = await requireCaller(req, verifyAccessTokenLocally);
+  const caller = await requireLocalCaller(req, verifyAccessTokenLocally);
   const organiser = await requireApprovedOrganiser(db, caller);
   return okPrivate(await requireOwnEvent(db, organiser.organiserId, eventId));
 };

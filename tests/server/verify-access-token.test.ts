@@ -29,6 +29,7 @@ beforeAll(async () => {
   vi.stubEnv("DATABASE_URL", "postgres://nobody@127.0.0.1:1/never");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://project.supabase.test");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
+  vi.stubEnv("AUTH_LOCAL_TOKEN_CHECK", "on");
   const { getDeps } = await import("@/lib/server/deps");
   verify = getDeps().verifyAccessToken;
   verifyLocally = getDeps().verifyAccessTokenLocally;
@@ -91,13 +92,75 @@ describe("getDeps().verifyAccessToken", () => {
   });
 });
 
+/** An ES256 key published as the project's, and tokens signed with it as Supabase Auth issues them. */
+async function projectKey() {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const jwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "project-key", alg: "ES256", use: "sig" };
+  const sign = async (extra: Record<string, unknown> = {}) => {
+    const input = `${part({ alg: "ES256", kid: "project-key", typ: "JWT" })}.${part({
+      iss: "https://project.supabase.test/auth/v1",
+      aud: "authenticated",
+      sub: USER,
+      role: "authenticated",
+      iat: now(),
+      exp: now() + 3600,
+      session_id: "11111111-1111-4111-8111-111111111111",
+      app_metadata: {},
+      ...extra,
+    })}`;
+    const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, new TextEncoder().encode(input));
+    return `${input}.${Buffer.from(signature).toString("base64url")}`;
+  };
+  return { jwk, sign };
+}
+
 describe("getDeps().verifyAccessTokenLocally", () => {
+  it("AUTH_LOCAL_TOKEN_CHECK=on, an ES256 token: verified here against the project's published keys, without getUser", async () => {
+    const { jwk, sign } = await projectKey();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ keys: [jwk] }));
+    try {
+      expect(await verifyLocally(await sign())).toEqual({ userId: USER, local: true });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(String(fetchSpy.mock.calls[0][0])).toBe("https://project.supabase.test/auth/v1/.well-known/jwks.json");
+      expect(fetchSpy.mock.calls[0][1]).toMatchObject({ redirect: "error" });
+      expect(getUser).not.toHaveBeenCalled();
+      // A bad signature: 401 without asking anyone; an admin's token: Supabase Auth decides.
+      const good = await sign();
+      expect(await verifyLocally(`${good.slice(0, good.lastIndexOf("."))}.${"A".repeat(86)}`)).toBeNull();
+      expect(getUser).not.toHaveBeenCalled();
+      const adminToken = await sign({ app_metadata: { role: "admin" } });
+      accepts({ app_metadata: { role: "admin" } });
+      expect(await verifyLocally(adminToken)).toEqual({ userId: USER, local: true });
+      expect(getUser).toHaveBeenCalledWith(adminToken);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("AUTH_LOCAL_TOKEN_CHECK unset: even an ES256 token goes to getUser, and no keys are fetched", async () => {
+    vi.resetModules();
+    vi.stubEnv("AUTH_LOCAL_TOKEN_CHECK", "");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      const { getDeps } = await import("@/lib/server/deps");
+      const { sign } = await projectKey();
+      const t = await sign();
+      accepts();
+      expect(await getDeps().verifyAccessTokenLocally(t)).toEqual({ userId: USER, local: true });
+      expect(getUser).toHaveBeenCalledWith(t);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+      vi.stubEnv("AUTH_LOCAL_TOKEN_CHECK", "on");
+    }
+  });
+
   it("a shared-secret (HS256) token: asks Supabase Auth exactly as verifyAccessToken, and fetches no keys", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     try {
       const hs = `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: USER, exp: now() + 3600 })}.c2lnbmF0dXJl`;
       accepts({ app_metadata: { role: "admin" } });
-      expect(await verifyLocally(hs)).toMatchObject({ userId: USER, emailVerified: true, isAdmin: true });
+      expect(await verifyLocally(hs)).toEqual({ userId: USER, local: true });
       expect(getUser).toHaveBeenCalledWith(hs);
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {

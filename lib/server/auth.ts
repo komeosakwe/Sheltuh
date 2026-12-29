@@ -28,24 +28,37 @@ export interface Caller {
    * closed). Only the account deletion's recency check reads it.
    */
   authenticatedAt?: number;
+  /** Never set: what tells a Caller from a LocalCaller, so a LocalCaller (even spread into a new object) is never a Caller. */
+  readonly local?: never;
+}
+
+/**
+ * Whose token it is, from a local check (`requireLocalCaller`): the user id
+ * and nothing that only Supabase Auth can say now (email, its confirmation,
+ * the admin role). `mfaRequired` is kept from Supabase Auth's answer for a
+ * token that says admin (localTokenCheck), so an admin who still has to pass
+ * two-step sign-in is told so. `local: true` keeps it out of everything that
+ * takes a Caller: requireVerifiedCaller, requireAdmin and the helpers of the
+ * routes that write.
+ */
+export interface LocalCaller {
+  readonly userId: string;
+  readonly mfaRequired?: true;
+  readonly local: true;
 }
 
 /** A caller whose email address Supabase Auth has confirmed. */
 export type VerifiedCaller = Caller & { email: string; emailVerified: true };
 
-/**
- * Checks a token with Supabase Auth (`getUser`, tokenChecks): the default for
- * every route. `local?: never` keeps a LocalVerifyAccessToken out of the
- * places that need this one (requireVerifiedCaller, requireAdmin).
- */
-export type VerifyAccessToken = ((token: string) => Promise<Caller | null>) & { readonly local?: never };
+/** Checks a token with Supabase Auth (`getUser`, tokenChecks): the default for every route. */
+export type VerifyAccessToken = (token: string) => Promise<Caller | null>;
 
 /**
  * Checks a token here, without asking Supabase Auth (localTokenCheck): only
- * for the routes that opt in, by passing `deps.verifyAccessTokenLocally` to
- * requireCaller (docs/architecture.md, "Local token checks").
+ * for the routes that opt in, with `requireLocalCaller(req,
+ * deps.verifyAccessTokenLocally)` (docs/architecture.md, "Local token checks").
  */
-export type LocalVerifyAccessToken = ((token: string) => Promise<Caller | null>) & { readonly local: true };
+export type LocalVerifyAccessToken = (token: string) => Promise<LocalCaller | null>;
 
 /** A token couldn't be checked: Supabase Auth didn't answer, or was failing. It says nothing about the token. */
 export class AuthUnavailableError extends Error {
@@ -138,51 +151,58 @@ export function tokenChecks(
   };
 }
 
+/** A LocalCaller from Supabase Auth's answer: the user id, and `mfaRequired` when Auth says so. */
+function asLocalCaller(caller: Caller | null): LocalCaller | null {
+  if (!caller) return null;
+  return caller.mfaRequired ? { userId: caller.userId, mfaRequired: true, local: true } : { userId: caller.userId, local: true };
+}
+
 /**
  * `verifyAccessTokenLocally`: a token checked here (lib/server/local-token.ts)
  * instead of by Supabase Auth, for routes that only need to know whose token
- * it is. What a valid one gives is the user id and nothing more: `email` is
- * left out, `emailVerified`, `isAdmin` and `authenticatedAt` are their
- * fail-closed values (the token can't vouch for them now), so a route that
- * needs any of them has to use `verifyAccessToken`, and the types send
- * requireVerifiedCaller and requireAdmin there.
+ * it is. A valid one gives a LocalCaller: the user id and nothing more.
  *
  * Goes to `network` (Supabase Auth, exactly as verifyAccessToken) when:
  * - the token can't be checked here (a shared-secret HS256 token, an unknown
- *   key, the keys couldn't be fetched, or the check threw): never more
- *   permissive than asking Auth, and never a sign-out because of us;
- * - the token says admin (app_metadata.role): an admin, an admin who has to
- *   pass two-step sign-in (mfaRequired) or a demoted one is told apart only
- *   by Auth, as on every other route.
- * A token this check refuses (bad signature, expired, wrong issuer or
- * audience, no user) is null: 401, without asking Auth.
+ *   key, the keys couldn't be fetched, a longer-lived token than we accept,
+ *   another issuer), or the check threw (logged, by error name only): never
+ *   more permissive than asking Auth, and never a sign-out because of us;
+ * - the token says admin (app_metadata.role): an admin who has to pass
+ *   two-step sign-in (mfaRequired) or a demoted one is told apart only by
+ *   Auth, as on every other route.
+ * A token this check refuses (bad signature, expired, wrong audience, no
+ * user) is null: 401, without asking Auth.
  */
 export function localTokenCheck(
   verifyLocally: (token: string) => Promise<LocalTokenResult>,
   network: VerifyAccessToken,
 ): LocalVerifyAccessToken {
-  const check = async (token: string): Promise<Caller | null> => {
+  return async (token) => {
     let result: LocalTokenResult;
     try {
       result = await verifyLocally(token);
-    } catch {
+    } catch (err) {
+      console.warn("Local token check failed; asking Supabase Auth:", err instanceof Error ? err.name : "error");
       result = { kind: "unverifiable" };
     }
     if (result.kind === "invalid") return null;
-    if (result.kind === "unverifiable" || result.claims.adminRole) return network(token);
-    return { userId: result.claims.sub, emailVerified: false, isAdmin: false };
+    if (result.kind === "unverifiable" || result.claims.adminRole) return asLocalCaller(await network(token));
+    return { userId: result.claims.sub, local: true };
   };
-  return Object.assign(check, { local: true as const });
 }
 
-/** A token check that is only `network`: what verifyAccessTokenLocally is with AUTH_LOCAL_TOKEN_CHECK=off. */
+/** verifyAccessTokenLocally while the local check is off: Supabase Auth every time. */
 export function networkOnly(network: VerifyAccessToken): LocalVerifyAccessToken {
-  return Object.assign((token: string) => network(token), { local: true as const });
+  return async (token) => asLocalCaller(await network(token));
 }
 
-/** Whether routes may check tokens here: on unless AUTH_LOCAL_TOKEN_CHECK is "off" (the switch back to asking Supabase Auth everywhere). */
+/**
+ * Whether routes may check tokens here: only with AUTH_LOCAL_TOKEN_CHECK set
+ * to `on` (or `1`, `true`, `yes`). Unset or anything else: every route asks
+ * Supabase Auth.
+ */
 export function localTokenCheckEnabled(env: Record<string, string | undefined> = process.env): boolean {
-  return env.AUTH_LOCAL_TOKEN_CHECK?.trim().toLowerCase() !== "off";
+  return ["on", "1", "true", "yes"].includes(env.AUTH_LOCAL_TOKEN_CHECK?.trim().toLowerCase() ?? "");
 }
 
 function bearerToken(req: Request): string | undefined {
@@ -191,12 +211,19 @@ function bearerToken(req: Request): string | undefined {
   return match?.[1];
 }
 
+/** The caller behind the request's bearer token, checked with Supabase Auth (`deps.verifyAccessToken`); 401 without a valid one. */
+export async function requireCaller(req: Request, verify: VerifyAccessToken): Promise<Caller> {
+  const token = bearerToken(req);
+  const caller = token ? await verify(token) : null;
+  if (!caller) throw new HttpError(401, "Sign in required.");
+  return caller;
+}
+
 /**
- * The caller behind the request's bearer token; 401 without a valid one.
- * `verify` is `deps.verifyAccessToken` (Supabase Auth) unless the route has
- * opted in to `deps.verifyAccessTokenLocally`.
+ * As requireCaller, with the token checked locally (`deps.verifyAccessTokenLocally`): the opt-in of a read-only
+ * route of the caller's own data. Every use is listed in tests/server/local-token-routes.test.ts.
  */
-export async function requireCaller(req: Request, verify: VerifyAccessToken | LocalVerifyAccessToken): Promise<Caller> {
+export async function requireLocalCaller(req: Request, verify: LocalVerifyAccessToken): Promise<LocalCaller> {
   const token = bearerToken(req);
   const caller = token ? await verify(token) : null;
   if (!caller) throw new HttpError(401, "Sign in required.");
