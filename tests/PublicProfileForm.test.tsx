@@ -89,7 +89,7 @@ describe("PublicProfileForm", () => {
     expect(screen.getByLabelText("TikTok username")).toHaveValue("northside_noise");
     expect(screen.getByLabelText("Facebook page")).toHaveValue("");
     expect(screen.getByLabelText("X username")).toHaveValue("");
-    expect(describedBy(screen.getByLabelText("X username"))).toContain("Without the @");
+    expect(screen.getByLabelText("X username")).not.toHaveAttribute("aria-describedby");
     expect(describedBy(screen.getByLabelText("Bio (required)"))).toContain("1,973 characters left");
   });
 
@@ -248,18 +248,19 @@ describe("PublicProfileForm", () => {
     expect(screen.getByLabelText("Bio (required)")).toBeInTheDocument();
   });
 
-  it("shows the handle limits in each hint", () => {
+  it("gives no hint where the @ prefix says what to type, and keeps the others' hints", () => {
     renderForm();
-    expect(describedBy(screen.getByLabelText("Instagram username"))).toContain("Letters, numbers, . and _, up to 30.");
-    expect(describedBy(screen.getByLabelText("TikTok username"))).toContain("Letters, numbers, . and _, up to 30.");
-    expect(describedBy(screen.getByLabelText("Facebook page"))).toContain("Letters, numbers and ., 5 to 50.");
-    expect(describedBy(screen.getByLabelText("X username"))).toContain("Letters, numbers and _, up to 15.");
+    for (const label of ["Instagram username", "TikTok username", "X username"]) {
+      expect(screen.getByLabelText(label)).not.toHaveAttribute("aria-describedby");
+    }
+    expect(screen.queryByText(/Without the @/)).not.toBeInTheDocument();
+    expect(describedBy(screen.getByLabelText("Facebook page"))).toBe("Letters, numbers and ., 5 to 50.");
   });
 
   it("shows the server's field errors on their fields and keeps what was typed", async () => {
     updateOrganiserProfile.mockRejectedValue(
       new ApiError(400, "Please fix the highlighted fields.", {
-        instagramHandle: "Enter just your Instagram username.",
+        instagramHandle: "Enter just your Instagram username: up to 30 letters, numbers, full stops or underscores.",
       }),
     );
     renderForm();
@@ -269,7 +270,10 @@ describe("PublicProfileForm", () => {
 
     await waitFor(() => expect(instagram).toHaveFocus());
     expect(instagram).toHaveAttribute("aria-invalid", "true");
-    expect(describedBy(instagram)).toContain("Enter just your Instagram username.");
+    // Without a hint, the error alone describes the field, and it states the rule.
+    expect(describedBy(instagram)).toBe(
+      "Enter just your Instagram username: up to 30 letters, numbers, full stops or underscores.",
+    );
     expect(instagram).toHaveValue("northside noise");
     expect(screen.getByRole("alert")).toHaveTextContent("Please fix the highlighted fields.");
     expect(screen.getByLabelText("Bio (required)")).not.toHaveAttribute("aria-invalid");
