@@ -14,7 +14,7 @@ export const PLAN_KEYS: readonly PlanKey[] = ["pro", "enterprise"];
 export const PLAN_NAMES: Record<PlanKey, string> = { pro: "Pro", enterprise: "Enterprise" };
 
 /** Under Pro's price (lib/plans.ts PRO_PRICE_CENTS). */
-export const PRO_NOTE = "a month, planned price, coming soon";
+export const PRO_NOTE = "a month incl. GST, planned price, coming soon";
 export const PRO_FEATURES: readonly string[] = [
   "Everything in Free",
   "Sales pace",

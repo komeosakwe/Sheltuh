@@ -69,7 +69,7 @@ describe("/pricing", () => {
     expect(chosen()).toEqual(["Pro"]);
     const pro = screen.getByRole("region", { name: "Pro" });
     expect(within(pro).getByText(formatAud(PRO_PRICE_CENTS))).toBeInTheDocument();
-    expect(within(pro).getByText("a month, planned price, coming soon")).toBeInTheDocument();
+    expect(within(pro).getByText("a month incl. GST, planned price, coming soon")).toBeInTheDocument();
     expect(within(pro).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "Everything in Free",
       "Sales pace",
