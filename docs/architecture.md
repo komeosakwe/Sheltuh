@@ -3926,13 +3926,23 @@ client in `lib/api/going.ts`).
   - GET: 401 signed out, 404 not published.
   - PUT and DELETE share a limit of 30 an hour per member (bucket
     `event_interest`, separate from `external_going`).
+- **On the website** (Dec 2026, `components/WhosGoing.tsx`). On a
+  Sheltüh-ticketed event, a signed-in member whose verified email holds no
+  ticket sees the same "I'm going" toggle as an external event's
+  (`components/ExternalGoing.tsx`, sharing its `GoingToggle`), with a "Get
+  a ticket" link beside it. Ticket holders keep Who's Going's own "Add
+  yourself". Signed out: "Sign in to say you're going" with the same link
+  `ExternalGoing` uses; unverified email: the same message to verify
+  first. The button shows only while `GET /interested/me` says `open`, so
+  an external or ended event, a failed request, or a server before the
+  migration shows no button and no error. `interestedCount` is shown from
+  three, as "N people said they're going", apart from Who's Going's count.
 - **For the app.** On a Sheltüh-ticketed event: a ticket holder uses Who's
   Going (`PUT /going/me`); anyone else uses `PUT /interested/me`. The app
   (`mobile/`) shows the two numbers separately, each only when shown (null
   or hidden below 3): `count` as the ticket holders on Who's Going,
   `interestedCount` as the people who said they're going. Never add them
-  (a person can be in both) or show a difference between them. A web UI
-  isn't built yet.
+  (a person can be in both) or show a difference between them.
 - **Deploy order.** Migration first. Until it's applied (`eventInterestReady`,
   `lib/server/schema-ready.ts`), interest reads as closed and has no count
   (`interestedCount` null; `GET` and `DELETE /interested/me`

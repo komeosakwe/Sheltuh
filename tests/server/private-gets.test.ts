@@ -23,8 +23,8 @@ import { adminListHolderMessages, getHolderMessages } from "@/lib/server/handler
 import { listFavouriteIds, listFavourites } from "@/lib/server/handlers/favourites";
 import { getFollow, listFollowingEvents, listMyFollowing, listMyFollowingIds } from "@/lib/server/handlers/follows";
 import { getMyExternalGoing } from "@/lib/server/handlers/external-going";
-import { getMyGoing, listGoingAttendees } from "@/lib/server/handlers/going";
 import { getMyInterest } from "@/lib/server/handlers/interest";
+import { getGoingSummary, getMyGoing, listGoingAttendees } from "@/lib/server/handlers/going";
 import { getHealth } from "@/lib/server/handlers/health";
 import { adminListInvites } from "@/lib/server/handlers/invites";
 import { getMe } from "@/lib/server/handlers/me";

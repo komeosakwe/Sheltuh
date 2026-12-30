@@ -91,12 +91,12 @@ export const ATTENDEE_LIST_RATE_LIMIT = { hits: 30, window: "10 minutes" } as co
  * GET /api/events/[eventId]/going — public; only counts, never who, and not
  * even those below the threshold. `interestedCount`: every ticketless "I'm
  * going" tap (handlers/interest.ts, INTERESTED_COUNT), separate from `count`
- * (a person can be in both), null below the threshold or when interest isn't
- * open (external or ended). Nothing in it depends on the caller (no token is
- * read), so a CDN shares it briefly (GOING_SUMMARY_CACHE_CONTROL), as
- * external-going's. That coarsens casual polling and spares the database;
- * it isn't a privacy control (an edge miss or a changed query string reads
- * fresh).
+ * (a person can be in both), null below the threshold, when interest isn't
+ * open (external or ended), or before its migration is applied. Nothing in it
+ * depends on the caller (no token is read), so a CDN shares it briefly
+ * (GOING_SUMMARY_CACHE_CONTROL), as external-going's. That coarsens casual
+ * polling and spares the database; it isn't a privacy control (an edge miss
+ * or a changed query string reads fresh).
  */
 export const getGoingSummary: Handler<{ eventId: string }> = async (_req, { eventId }, { db }) => {
   if (!isUuid(eventId)) throw new HttpError(404, NOT_FOUND);

@@ -2,8 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, isApiConfigured, type GetToken } from "@/lib/api/client";
-import { getGoingSummary, getMyGoingStatus, listGoingAttendees } from "@/lib/api/going";
-import type { GoingAttendee, MyGoingStatus, ProfileRecord } from "@/lib/api/types";
+import { getGoingSummary, getMyGoingStatus, getMyInterest, listGoingAttendees } from "@/lib/api/going";
+import type { GoingAttendee, MyEventInterest, MyGoingStatus, ProfileRecord } from "@/lib/api/types";
 import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
 import { fetchMyProfile } from "@/lib/auth/useProfile";
 import { GOING_COUNT_MIN } from "@/lib/event-card";
@@ -30,6 +30,11 @@ export type GoingViewer =
       namesRateLimited: boolean;
       /** The viewer's own entry from the list, if they're going. */
       self?: GoingAttendee;
+      /**
+       * Their ticketless "I'm going" (GET /interested/me). null when it couldn't be read: the button is then hidden,
+       * as it is while `open` is false (an ended event, or a server before 20261231000000_event_interest.sql).
+       */
+      interest: MyEventInterest | null;
     };
 
 export interface GoingData {
@@ -42,6 +47,11 @@ export interface GoingData {
   /** Other people going, loaded so far (the viewer's own entry is kept in `viewer.self`). null = no names for this viewer. */
   attendees: GoingAttendee[] | null;
   nextCursor?: string;
+  /**
+   * How many said "I'm going" without a ticket: a separate number from `count` (a person can be in both), never
+   * added to it. null below three, and when there's no such count (ended, or the server doesn't have it yet).
+   */
+  interestedCount?: number | null;
   viewer: GoingViewer;
 }
 
@@ -87,6 +97,11 @@ export function splitSelf(items: GoingAttendee[]) {
   return { self: items.find((a) => a.isYou), others: items.filter((a) => !a.isYou) };
 }
 
+/** The ticketless "I'm going" count when it's shown: from three (the API withholds less as null). */
+function shownInterest(count: number | null | undefined): number | null {
+  return typeof count === "number" && count >= COUNT_THRESHOLD ? count : null;
+}
+
 async function loadGoing(eventId: string, getToken: GetToken | undefined, email: string | undefined): Promise<GoingData> {
   if (!getToken) {
     const summary = await getGoingSummary(eventId);
@@ -94,16 +109,18 @@ async function loadGoing(eventId: string, getToken: GetToken | undefined, email:
       closed: summary.closed,
       count: summary.count,
       countHidden: summary.countHidden,
+      interestedCount: shownInterest(summary.interestedCount),
       attendees: null,
       viewer: { kind: "signed-out" },
     };
   }
 
-  const [summary, me, page, profile] = await Promise.allSettled([
+  const [summary, me, page, profile, interest] = await Promise.allSettled([
     getGoingSummary(eventId),
     getMyGoingStatus(eventId, getToken),
     listGoingAttendees(eventId, getToken),
     fetchMyProfile(getToken),
+    getMyInterest(eventId, getToken),
   ]);
   if (summary.status === "rejected") throw summary.reason;
   if (summary.value.closed) {
@@ -140,9 +157,20 @@ async function loadGoing(eventId: string, getToken: GetToken | undefined, email:
     closed: false,
     count: summary.value.count,
     countHidden: summary.value.countHidden,
+    interestedCount: shownInterest(summary.value.interestedCount),
     attendees,
     nextCursor,
-    viewer: { kind: "signed-in", email, me: status, profile: profile.value, namesDenied, namesRateLimited, self },
+    viewer: {
+      kind: "signed-in",
+      email,
+      me: status,
+      profile: profile.value,
+      namesDenied,
+      namesRateLimited,
+      self,
+      // Optional: any failure (a server without the route, say) just hides the button.
+      interest: interest.status === "fulfilled" ? interest.value : null,
+    },
   };
 }
 
