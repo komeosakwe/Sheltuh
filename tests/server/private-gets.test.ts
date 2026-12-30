@@ -21,6 +21,7 @@ import { adminListHolderMessages, getHolderMessages } from "@/lib/server/handler
 import { listFavouriteIds, listFavourites } from "@/lib/server/handlers/favourites";
 import { getFollow, listFollowingEvents, listMyFollowing, listMyFollowingIds } from "@/lib/server/handlers/follows";
 import { getMyExternalGoing } from "@/lib/server/handlers/external-going";
+import { getMyInterest } from "@/lib/server/handlers/interest";
 import { getGoingSummary, getMyGoing, listGoingAttendees } from "@/lib/server/handlers/going";
 import { getHealth } from "@/lib/server/handlers/health";
 import { adminListInvites } from "@/lib/server/handlers/invites";
@@ -142,6 +143,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "getMyProfile", handler: h(getMyProfile), as: asMember },
   { name: "getMyGoing", handler: h(getMyGoing), as: asMember, params: event },
   { name: "getMyExternalGoing", handler: h(getMyExternalGoing), as: asMember, params: event },
+  { name: "getMyInterest", handler: h(getMyInterest), as: asMember, params: event },
   { name: "listGoingAttendees", handler: h(listGoingAttendees), as: asMember, params: event },
   { name: "getWaitlistStatus", handler: h(getWaitlistStatus), as: asMember, params: event },
   // An organiser's own records
