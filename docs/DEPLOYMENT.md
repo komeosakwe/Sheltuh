@@ -1951,6 +1951,17 @@ about the other addresses. Until it's run everyone has one unnamed address, and
 saving another or a name answers 503 (docs/architecture.md, "Sales tracker",
 "More than one address").
 
+## Banner library
+
+Run `20270103000000_cover_library.sql` before or after the deploy: it adds
+`private.cover_library`, a nullable `private.organiser_covers.library_cover_id`
+and the banner functions, and replaces `put_organiser_cover` (same signature;
+a host's own upload now clears `library_cover_id`). Until it's run,
+`/admin/banners` says banners aren't set up, hosts see no banner choice, and
+host uploads work as before. Then upload the supplied banner artwork at
+`/admin/banners` (each needs a name and alt text); nothing ships with the
+code (docs/architecture.md, "Banner library").
+
 ## Sales tracker's Gmail link
 
 Optional (docs/architecture.md, "Sales tracker: Gmail"). Run

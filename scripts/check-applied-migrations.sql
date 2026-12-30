@@ -477,6 +477,14 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'make_sales_email_main')
       and exists (select 1 from fn where proname = 'stop_sales_address' and prosrc like '%sales_person_emails%')
       and exists (select 1 from fn where proname = 'delete_sales_person' and prosrc like '%sales_person_emails%')
-      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_address_free'))
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_address_free')),
+    ('20270103000000', 'cover_library',
+      to_regclass('private.cover_library') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.organiser_covers') and attname = 'library_cover_id')
+      and exists (select 1 from fn where proname = 'put_organiser_cover' and prosrc like '%library_cover_id%')
+      and exists (select 1 from fn where proname = 'add_library_cover')
+      and exists (select 1 from fn where proname = 'pick_library_cover')
+      and exists (select 1 from fn where proname = 'admin_set_library_cover')
+      and exists (select 1 from fn where proname = 'admin_put_organiser_cover'))
   ) as m(version, file, applied)
  order by version;
