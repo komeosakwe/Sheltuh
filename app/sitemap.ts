@@ -10,7 +10,7 @@ import { siteOrigin } from "@/lib/share-metadata";
 import { buildSitemap, type SitemapEntries } from "@/lib/sitemap";
 
 /**
- * /sitemap.xml (lib/sitemap.ts): the public pages, every published event that
+ * /sitemap.xml (lib/sitemap.ts): the public pages, the category pages, every published event that
  * hasn't ended and every approved organiser's profile.
  *
  * Cached for everyone and rebuilt in the background at most every 10 minutes

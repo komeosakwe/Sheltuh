@@ -12,6 +12,7 @@ import { getPublicEventBySlug } from "@/lib/server/handlers/public-events";
 import { getPublicOrganiserProfile } from "@/lib/server/handlers/public-organisers";
 import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
 import { readSitemapEntries } from "@/lib/server/sitemap";
+import { CATEGORY_PAGE_PATHS } from "@/lib/category-pages";
 import { SITEMAP_STATIC_PATHS } from "@/lib/sitemap";
 import { SITE_URL, TestApi } from "./helpers/api";
 import { application, approvedOrganiser, draftEvent, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
@@ -332,6 +333,7 @@ describe("the sitemap", () => {
 
     expect(await urls()).toEqual([
       ...SITEMAP_STATIC_PATHS.map((path) => `${SITE_URL}${path}`),
+      ...CATEGORY_PAGE_PATHS.map((path) => `${SITE_URL}${path}`),
       `${SITE_URL}/events/${first.slug}`,
       `${SITE_URL}/events/${second.slug}`,
       `${SITE_URL}/organisers/${organiser.organiserId}`,
@@ -373,13 +375,13 @@ describe("the sitemap", () => {
     for (const secret of ["Neon Static", "Static Collective", application.contactEmail, organiser.email]) expect(text).not.toContain(secret);
   });
 
-  it("while the site is running a database error fails the rebuild (the last good sitemap stays); a build lists the static pages", async () => {
+  it("while the site is running a database error fails the rebuild (the last good sitemap stays); a build lists the static and category pages", async () => {
     mode.deps = { ...api.deps, db: failingDb };
     await expect(sitemap()).rejects.toThrow("ECONNREFUSED");
 
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubEnv("NEXT_PHASE", "phase-production-build");
-    expect((await sitemap()).map((entry) => entry.url)).toEqual(SITEMAP_STATIC_PATHS.map((path) => `${SITE_URL}${path}`));
+    expect((await sitemap()).map((entry) => entry.url)).toEqual([...SITEMAP_STATIC_PATHS, ...CATEGORY_PAGE_PATHS].map((path) => `${SITE_URL}${path}`));
     expect(error.mock.calls[0][0]).toBe("Sitemap built without events:");
     expect(String(error.mock.calls[0][1])).not.toContain("someone@example.com");
     error.mockRestore();

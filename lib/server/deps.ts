@@ -357,6 +357,8 @@ export function getDeps(): Deps {
         revalidatePath(EVENT_PAGE_ROUTE, "page");
         // The home page's HTML holds the same events (app/page.tsx).
         revalidatePath("/", "page");
+        // And each category's page (app/whats-on/[category]/page.tsx).
+        revalidatePath("/whats-on/[category]", "page");
         // So is /events' first page (lib/server/events-page.ts): dropped at once, so the next visit reads it afresh.
         revalidateTag(EVENTS_FEED_TAG, { expire: 0 });
       } catch (err) {

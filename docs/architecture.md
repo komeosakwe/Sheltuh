@@ -1631,6 +1631,20 @@ Spaces (`third-space`, `20261231000050_event_category_third_space.sql`).
 Music and Pop Ups kept their old values, so stored events and
 `/events?category=live-music` links still work.
 
+- **Category pages**: each offered category has its own page,
+  `/whats-on/{slug}` (`app/whats-on/[category]/page.tsx`,
+  `lib/category-pages.ts`): `fashion`, `art`, `music`, `pop-ups`,
+  `third-spaces`, each mapped to its stored value. Not under `/events/`,
+  where any slug is an event's page. Its own title, description, canonical
+  and h1, and the `/events` listing for that category (the same cached
+  server read), with the category fixed (no Category field; "Reset filters"
+  keeps it) and links to the other categories. Built for those five slugs
+  only (`dynamicParams = false`): anything else, retired categories
+  included, is a 404. In the sitemap. The home's category chips are links
+  to these pages (`role="button"`, `aria-pressed`) that a plain press, Enter
+  or Space intercepts to filter the home as before; a new tab opens the
+  page. `/events?category=` still works.
+
 - **Retired**: `workshop` and `theatre` (`RETIRED_EVENT_CATEGORIES`). Never
   dropped and no event rewritten. Not offered in any picker, filter, chip or
   search suggestion; an event that has one still shows its label
@@ -8526,8 +8540,9 @@ What a crawler gets without running the page's JavaScript.
   not cached: nothing marks an organiser page stale when an organiser is
   suspended, so a cached copy could outlive a takedown.
 - **`/sitemap.xml`** (`app/sitemap.ts`, `lib/sitemap.ts`,
-  `lib/server/sitemap.ts`): the public static pages, every published event
-  that hasn't ended and every approved organiser, rebuilt at most every 10
+  `lib/server/sitemap.ts`): the public static pages, the category pages,
+  every published event that hasn't ended and every approved organiser,
+  rebuilt at most every 10
   minutes. Empty without `NEXT_PUBLIC_SITE_URL`. If the database can't be
   read the previous copy keeps being served; only a build falls back to the
   static pages alone.

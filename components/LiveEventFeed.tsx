@@ -29,6 +29,11 @@ interface Props {
   initialCategory?: EventCategory | "all";
   initialPricing?: PricingFilter;
   /**
+   * The page is one category's (/whats-on/[category]): initialCategory stays the filter, the Category field
+   * isn't shown and "Reset filters" keeps it.
+   */
+  categoryFixed?: boolean;
+  /**
    * The first page for the starting filters as the page's server render read it (/events, live:
    * lib/server/events-page.ts), so the cards are in the HTML: shown from the first paint, with no loading
    * state and no request of the browser's own until a filter changes or "Load more" is pressed.
@@ -63,6 +68,7 @@ export default function LiveEventFeed({
   near,
   initialCategory = "all",
   initialPricing = "all",
+  categoryFixed = false,
   initialPage,
 }: Props) {
   // The server's copy (adapted once, as every load is) and the clock it was read against.
@@ -95,7 +101,7 @@ export default function LiveEventFeed({
   // earlier request is discarded instead of overwriting newer results.
   const requestIdRef = useRef(0);
 
-  const hasActiveFilters = category !== "all" || pricing !== "all" || onOrAfter !== "";
+  const hasActiveFilters = (!categoryFixed && category !== "all") || pricing !== "all" || onOrAfter !== "";
   const progress = useLoadingProgress(status === "loading");
   const listRef = useRef<HTMLUListElement>(null);
   const loadMoreRef = useRef<HTMLButtonElement>(null);
@@ -109,7 +115,7 @@ export default function LiveEventFeed({
   }`;
 
   function resetFilters() {
-    setCategory("all");
+    if (!categoryFixed) setCategory("all");
     setPricing("all");
     setOnOrAfter("");
   }
@@ -288,6 +294,7 @@ export default function LiveEventFeed({
     <div className="flex flex-col gap-4 sm:gap-6">
       <EventFilterBar
         categories={categories}
+        showCategory={!categoryFixed}
         category={category}
         onCategoryChange={setCategory}
         pricing={pricing}

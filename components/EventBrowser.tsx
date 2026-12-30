@@ -26,6 +26,11 @@ interface EventBrowserProps {
   initialCategory?: EventCategory | "all";
   initialPricing?: PricingFilter;
   /**
+   * The page is one category's (/whats-on/[category]): initialCategory stays the filter, the Category field
+   * isn't shown and "Reset filters" keeps it.
+   */
+  categoryFixed?: boolean;
+  /**
    * Receives the results sentence ("Showing 5 of 8 events") whenever it
    * changes, for the host's persistent status region to announce. The visible
    * count here isn't a live region: it's mounted with its text already in it.
@@ -54,6 +59,7 @@ export default function EventBrowser({
   near,
   initialCategory = "all",
   initialPricing = "all",
+  categoryFixed = false,
   onSummaryChange,
   now,
 }: EventBrowserProps) {
@@ -84,15 +90,17 @@ export default function EventBrowser({
       });
   }, [nowMs, events, query, category, pricing, onOrAfter]);
 
-  const hasActiveFilters = category !== "all" || pricing !== "all" || onOrAfter !== "";
-  const summary = `Showing ${filteredEvents.length} of ${events.length} events`;
+  const hasActiveFilters = (!categoryFixed && category !== "all") || pricing !== "all" || onOrAfter !== "";
+  // A category's page counts that category's events only.
+  const total = categoryFixed ? events.filter((event) => event.category === category).length : events.length;
+  const summary = `Showing ${filteredEvents.length} of ${total} events`;
 
   useEffect(() => {
     onSummaryChange?.(summary);
   }, [summary, onSummaryChange]);
 
   function resetFilters() {
-    setCategory("all");
+    if (!categoryFixed) setCategory("all");
     setPricing("all");
     setOnOrAfter("");
   }
@@ -101,6 +109,7 @@ export default function EventBrowser({
     <div className="flex flex-col gap-4 sm:gap-6">
       <EventFilterBar
         categories={categories}
+        showCategory={!categoryFixed}
         category={category}
         onCategoryChange={setCategory}
         pricing={pricing}
