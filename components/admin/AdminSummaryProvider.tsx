@@ -5,6 +5,7 @@ import { adminGetSummary } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
 import type { AdminSummary } from "@/lib/api/types";
 import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
+import { isMfaRequiredBody } from "@/lib/two-step";
 import { useVisibleInterval } from "@/lib/use-visible-interval";
 
 /** How often an admin's counts are checked while the page is visible. */
@@ -17,14 +18,20 @@ export interface AdminSummaryContextValue {
   failed: boolean;
   /** The API said this account isn't an admin (403): no counts will come, and checking has stopped. */
   denied: boolean;
-  /** Checks again now: after an admin action changes a count. */
-  refresh: () => void;
+  /**
+   * The API asked for a two-step sign-in code first (403 `mfa_required`, only while ADMIN_REQUIRE_MFA is on):
+   * no counts until one is entered (AdminShell shows TwoStepGate). Checking goes on, so a code entered in
+   * another tab is noticed.
+   */
+  mfaRequired: boolean;
+  /** Checks again now: after an admin action changes a count. Resolves once that check has answered (never rejects). */
+  refresh: () => Promise<void>;
 }
 
 /** Exported for tests, which provide a fixed value (tests/test-utils/fakeAdminSummary.tsx). */
 export const AdminSummaryContext = createContext<AdminSummaryContextValue | undefined>(undefined);
 
-type Result = { key: string; summary: AdminSummary | null; failed: boolean; denied: boolean };
+type Result = { key: string; summary: AdminSummary | null; failed: boolean; denied: boolean; mfaRequired: boolean };
 
 /**
  * One admin summary poll for the whole app, shared by the admin sub-nav, the
@@ -33,7 +40,8 @@ type Result = { key: string; summary: AdminSummary | null; failed: boolean; deni
  * already there when an admin opens /admin, but only ever fetches for a
  * signed-in admin with accounts configured: never in the demo, never for
  * members. Every 60s while the page is visible, like the unread count. A
- * 403 (no longer an admin) stops it and sets `denied`; any other failure, a
+ * 403 (no longer an admin) stops it and sets `denied`, except the 403 that
+ * asks for a two-step sign-in code (`mfaRequired`); any other failure, a
  * 401 (signed out elsewhere, or a token being refreshed) included, keeps the
  * last counts, sets `failed` and tries again next time. Only the latest check
  * may set the counts: a slower, older one finishing last is ignored.
@@ -56,30 +64,31 @@ export function AdminSummaryProvider({ children }: { children: ReactNode }) {
     try {
       const summary = await adminGetSummary(getToken);
       if (request !== latest.current) return;
-      setResult({ key, summary, failed: false, denied: false });
+      setResult({ key, summary, failed: false, denied: false, mfaRequired: false });
     } catch (err) {
       if (request !== latest.current) return;
-      const deniedNow = err instanceof ApiError && err.status === 403;
+      const mfaRequired = err instanceof ApiError && isMfaRequiredBody(err.status, err.body);
+      const deniedNow = err instanceof ApiError && err.status === 403 && !mfaRequired;
       setResult((prev) => ({
         key,
-        summary: deniedNow ? null : prev?.key === key ? prev.summary : null,
-        failed: !deniedNow,
+        summary: deniedNow || mfaRequired ? null : prev?.key === key ? prev.summary : null,
+        failed: !deniedNow && !mfaRequired,
         denied: deniedNow,
+        mfaRequired,
       }));
     }
   }, [isAdmin, getToken, key]);
 
   useVisibleInterval(load, ADMIN_SUMMARY_POLL_MS, { enabled: isAdmin && !denied, immediate: true });
 
-  const refresh = useCallback(() => {
-    void load();
-  }, [load]);
+  const refresh = useCallback(() => load(), [load]);
 
   const value = useMemo<AdminSummaryContextValue>(
     () => ({
       summary: isAdmin ? (current?.summary ?? null) : null,
       failed: isAdmin ? (current?.failed ?? false) : false,
       denied: isAdmin ? denied : false,
+      mfaRequired: isAdmin ? (current?.mfaRequired ?? false) : false,
       refresh,
     }),
     [isAdmin, current, denied, refresh],

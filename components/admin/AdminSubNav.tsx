@@ -27,6 +27,8 @@ export const ADMIN_SUB_NAV: SubNavLink[] = [
   { href: "/admin/sales", label: "Sales" },
 ];
 
+/** An admin's own two-step sign-in: reached from the Overview's "Two-step sign-in", in no section. */
+export const TWO_STEP_HREF = "/admin/two-step";
 /** Creating an event for an organiser: Events' "New event" button and the Overview's "Create an event" lead here. */
 export const NEW_EVENT_HREF = "/admin/events/new";
 /** Messages to ticket holders: a page of its own, reached from Emails, so Emails is its section. */

@@ -406,7 +406,8 @@ describe("PromoCodesPanel: a code that's there", () => {
     toggle("EARLY20").focus();
     fireEvent.click(toggle("EARLY20"));
     await waitFor(() => expect(screen.queryByRole("switch")).toBeNull());
-    expect(more("EARLY20")).toHaveFocus();
+    // Focus moves in an effect after the row re-renders.
+    await waitFor(() => expect(more("EARLY20")).toHaveFocus());
     expect(said()).toContain("EARLY20 is on, but its last day is over.");
   });
 

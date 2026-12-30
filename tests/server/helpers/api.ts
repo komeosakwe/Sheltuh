@@ -670,6 +670,8 @@ export class TestApi {
   stripeKeyMode: "test" | "live" | undefined = "test";
   /** STRIPE_CONNECT_WEBHOOK_SECRET; undefined (the default) to simulate it unset. */
   stripeConnectWebhookSecret: string | undefined;
+  /** RATE_LIMIT_SECRET; undefined (the default) to simulate it unset: the limits' keys are then salted with the webhook secret. */
+  rateLimitSecret: string | undefined;
   /** Whether test payments count here (false simulates Vercel's Production). */
   testPaymentsAllowed = true;
   /** DELAYED_PAYOUTS as Deps reports it: false (today's destination charges) unless a test turns it on. */
@@ -754,6 +756,7 @@ export class TestApi {
       },
       stripe: () => this.stripe as unknown as Stripe,
       stripeWebhookSecret: () => WEBHOOK_SECRET,
+      rateLimitSecret: () => this.rateLimitSecret,
       stripeConnectWebhookSecret: () => this.stripeConnectWebhookSecret,
       stripePublishableKey: () => this.stripePublishableKey,
       stripeKeyMode: () => this.stripeKeyMode,

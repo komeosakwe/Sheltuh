@@ -37,6 +37,14 @@ export interface Deps {
   checkAccessToken: VerifyAccessToken;
   stripe(): Stripe;
   stripeWebhookSecret(): string;
+  /**
+   * RATE_LIMIT_SECRET (optional, server-only): what the anonymous rate
+   * limits' client and order keys are salted with (./client-limits.ts
+   * rateLimitSecretOf), on its own so it can be rotated without touching the
+   * webhook. Undefined when unset: the keys are then salted with
+   * STRIPE_WEBHOOK_SECRET, as before this variable existed.
+   */
+  rateLimitSecret(): string | undefined;
   /** The signing secret of the endpoint for connected accounts' events (hosts' payout status); undefined when there isn't one. */
   stripeConnectWebhookSecret(): string | undefined;
   /**
@@ -271,6 +279,7 @@ export function getDeps(): Deps {
       return stripe;
     },
     stripeWebhookSecret: () => requireEnv("STRIPE_WEBHOOK_SECRET"),
+    rateLimitSecret: () => process.env.RATE_LIMIT_SECRET?.trim() || undefined,
     stripeConnectWebhookSecret: () => process.env.STRIPE_CONNECT_WEBHOOK_SECRET?.trim() || undefined,
     // A literal process.env.NEXT_PUBLIC_… reference: Next inlines it at build time, so the server checks the
     // same value the browser's bundle was built with.

@@ -200,7 +200,24 @@ describe.skipIf(!journeyEnabled)("payments and the door (journey harness)", () =
       title: "Journey Six",
       ticketTypes: [{ id: "ga", name: "General admission", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 2 }],
     });
-    // Five buyers each start a checkout while two tickets are left (nothing is held before payment).
+    // A checkout holds its tickets, so the third buyer is refused up front while the first two are paying.
+    const held = [1, 2].map((n) => `held${n}@journey.test`);
+    for (const [i, buyer] of held.entries()) {
+      const res = await checkout(j, event.eventId, { buyerEmail: buyer, key: crypto.randomUUID(), ip: `203.0.113.${40 + i}` });
+      expect(res.status).toBe(201);
+    }
+    const refused = await checkout(j, event.eventId, { buyerEmail: "late@journey.test", key: crypto.randomUUID(), ip: "203.0.113.49" });
+    expect([refused.status, refused.body.code]).toEqual([409, "tickets_held"]);
+
+    // An admin releases the holds and stops new ones (docs/architecture.md, "General admission holds"): from
+    // here the tickets go to whoever pays first. The two orders above stay pending and are never paid.
+    const released = await j.request("POST", `/api/admin/events/${event.eventId}/release-holds`, {
+      token: admin.token,
+      body: { reason: "Journey six", release: true, stopMinutes: 60 },
+    });
+    expect([released.status, released.body]).toMatchObject([200, { orders: 2, people: 2 }]);
+
+    // Five buyers each start a checkout while two tickets are left and nothing is held.
     const buyers = [1, 2, 3, 4, 5].map((n) => `race${n}@journey.test`);
     const orders: string[] = [];
     for (const [i, buyer] of buyers.entries()) {
@@ -215,7 +232,7 @@ describe.skipIf(!journeyEnabled)("payments and the door (journey harness)", () =
     await j.idle();
 
     expect(await sold(event.eventId)).toBe(2);
-    expect(await orderStatuses(event.eventId)).toEqual(["paid", "paid", "refunded", "refunded", "refunded"]);
+    expect(await orderStatuses(event.eventId)).toEqual(["paid", "paid", "pending", "pending", "refunded", "refunded", "refunded"]);
     expect(await j.sql`select 1 from public.tickets t join public.orders o on o.id = t.order_id where o.event_id = ${event.eventId}`).toHaveLength(2);
     // The three who lost are refunded in full by Sheltüh, fee and transfer included, once each.
     const losers = (await j.sql<{ id: string }[]>`select id from public.orders where event_id = ${event.eventId} and status = 'refunded'`).map((r) => r.id);
@@ -227,16 +244,22 @@ describe.skipIf(!journeyEnabled)("payments and the door (journey harness)", () =
     for (const id of losers) {
       expect((await j.request("GET", `/api/orders/by-session/${id}`)).body).toMatchObject({ status: "refunded", refundReason: "oversold", tickets: [] });
     }
-    // Ticket emails only for the two who got tickets.
-    expect(buyers.reduce((n, b) => n + j.smtp.to(b).length, 0)).toBe(2);
+    // One email each: tickets for the two who got them, and the other three are told theirs weren't reserved.
+    const notReserved = async (status: string) => {
+      const rows = await j.sql<{ buyer_email: string }[]>`
+        select buyer_email from public.orders where event_id = ${event.eventId} and status = ${status}::public.order_status and buyer_email like 'race%'`;
+      return rows.map((r) => j.smtp.to(r.buyer_email).map((m) => /weren.t reserved/.test(parseMail(m.raw).subject)));
+    };
+    expect(await notReserved("paid")).toEqual([[false], [false]]);
+    expect(await notReserved("refunded")).toEqual([[true], [true], [true]]);
 
     // Stripe redelivers all five at once: nothing changes, nothing is refunded twice.
     await Promise.all(payments.map((p) => j.webhook(p.event)));
     await j.idle();
     expect(await sold(event.eventId)).toBe(2);
-    expect(await orderStatuses(event.eventId)).toEqual(["paid", "paid", "refunded", "refunded", "refunded"]);
+    expect(await orderStatuses(event.eventId)).toEqual(["paid", "paid", "pending", "pending", "refunded", "refunded", "refunded"]);
     expect(j.stripe.refunds.filter((r) => losers.includes(r.metadata.orderId))).toHaveLength(3);
-    expect(buyers.reduce((n, b) => n + j.smtp.to(b).length, 0)).toBe(2);
+    expect(buyers.reduce((n, b) => n + j.smtp.to(b).length, 0)).toBe(5);
   });
 
   it("7. a double click and a retry with the same Idempotency-Key: one order, one Stripe session", async () => {

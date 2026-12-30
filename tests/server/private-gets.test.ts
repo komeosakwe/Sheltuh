@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { adminGetTicketHolds, adminListEvents, adminListOrganisers, adminSummary } from "@/lib/server/handlers/admin";
 import { adminListEmailTemplates } from "@/lib/server/handlers/admin-email-templates";
 import { adminGetEvent } from "@/lib/server/handlers/admin-authoring";
@@ -103,7 +103,14 @@ beforeAll(async () => {
   salesPersonId = sales.body.people[0].id;
 }, 120_000);
 
-type Case = { name: string; handler: Handler<Record<string, string>>; as: () => string; params?: () => Record<string, string> };
+type Case = {
+  name: string;
+  handler: Handler<Record<string, string>>;
+  as: () => string;
+  params?: () => Record<string, string>;
+  /** Environment the route needs to answer at all (a feature switch). */
+  env?: Record<string, string>;
+};
 
 const asAdmin = () => admin.token;
 const asOrganiser = () => organiser.token;
@@ -153,7 +160,8 @@ const PRIVATE_GETS: Case[] = [
   { name: "listMyFollowingIds", handler: h(listMyFollowingIds), as: asMember },
   { name: "getFollow", handler: h(getFollow), as: asMember, params: () => ({ organiserId: organiser.organiserId }) },
   { name: "getMe", handler: h(getMe), as: asMember },
-  { name: "getAccountDeletion", handler: h(getAccountDeletion), as: asMember },
+  // Behind its switch (lib/server/account-deletion-flag.ts); account-deletion.test.ts covers what it answers.
+  { name: "getAccountDeletion", handler: h(getAccountDeletion), as: asMember, env: { ACCOUNT_DELETION: "1" } },
   { name: "getMyPrivacy", handler: h(getMyPrivacy), as: asMember },
   { name: "getMySocialCounts", handler: h(getMySocialCounts), as: asMember },
   { name: "listMyFollowers", handler: h(listMyFollowers), as: asMember },
@@ -253,13 +261,23 @@ const COVERED_ELSEWHERE: Record<string, string> = {
 };
 
 describe("authenticated GETs are private", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   for (const c of PRIVATE_GETS) {
     it(c.name, async () => {
+      for (const [name, value] of Object.entries(c.env ?? {})) vi.stubEnv(name, value);
       // The raw response: some are CSV, not JSON.
       const req = new Request(`${SITE_URL}/api/test`, { headers: { authorization: `Bearer ${c.as()}` } });
       const res = await runHandler(c.handler, req, c.params?.() ?? {}, api.deps);
       expect([c.name, res.status]).toEqual([c.name, 200]);
       expect(res.headers.get("cache-control") ?? "").toMatch(/(^|,\s*)private(\s*,|$)/);
+      // Nobody signed in (no token, or one that isn't anyone's) is never answered.
+      for (const headers of [undefined, { authorization: "Bearer not-a-token" }]) {
+        const refused = await runHandler(c.handler, new Request(`${SITE_URL}/api/test`, { headers }), c.params?.() ?? {}, api.deps);
+        expect([c.name, refused.status]).toEqual([c.name, 401]);
+      }
     });
   }
 });

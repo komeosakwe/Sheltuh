@@ -9,6 +9,7 @@ import { decodeCursor, parseLimit, toPage } from "../pagination";
 import { sendOpsAlertsSoon } from "../email-outbox";
 import { lookupOrderTransfer, runOrderTransfers, TRANSFER_DELAY, TRANSFER_DELAY_HOURS } from "../order-transfers";
 import { orderReference } from "../order-reference";
+import { watchRetentionJobs } from "../retention-jobs";
 import { stripeErrorLabel } from "../checkout-attempts";
 import { ADMIN_TRANSFER_SELECT, toAdminTransfer } from "../records";
 import type { Handler } from "../route";
@@ -37,7 +38,9 @@ const TRANSFER_ID = /^[1-9][0-9]{0,17}$/;
  * GET /api/cron/payouts — Vercel Cron, hourly at half past (vercel.json),
  * inside a Sentry Crons check-in (CRON_MONITORS.payouts). Sends every
  * organiser share that is due (runOrderTransfers) and records the run for
- * GET /api/admin/transfers. Returns counts only. Safe to call more often and
+ * GET /api/admin/transfers; then checks the database's data retention jobs
+ * (watchRetentionJobs: an ops notice when one is missing or overdue, nothing
+ * without pg_cron). Returns counts only. Safe to call more often and
  * from two schedulers at once: rows are leased with `skip locked`, and an
  * order has one transfer row, ever.
  */
@@ -52,6 +55,9 @@ export const runPayoutsCron: Handler = async (req, _params, deps) => {
          sent = excluded.sent, retrying = excluded.retrying, failed = excluded.failed`,
       [summary.claimed, summary.sent, summary.retrying, summary.failed],
     );
+    // The run's own work is done and recorded. Last, and never able to fail or hold up the run: a look at the
+    // database's data retention jobs (../retention-jobs.ts), which nothing else watches.
+    await watchRetentionJobs(deps);
     return okPrivate(summary);
   });
 };

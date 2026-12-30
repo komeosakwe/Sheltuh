@@ -8,7 +8,7 @@ delivered one.
 | Layer | What's real | What's faked | Command |
 | --- | --- | --- | --- |
 | **(a) API tests on a real database** (`tests/server`) | Handlers, SQL, every migration, Postgres (PGlite by default, or a real server through postgres.js) | Stripe (`vi.fn`), email (`vi.fn`), auth (a token map), HTTP (handlers called directly) | `npm test` / `TEST_DATABASE_URL=… npx vitest run tests/server` |
-| **(b) Journey harness** (`journey/`) | Real HTTP; the real `app/api/**/route.ts` modules, `route()` and `getDeps()` wiring; postgres.js on a real Postgres; supabase-js token checks; nodemailer over SMTP; the Stripe SDK's HTTP client; webhook signatures | Supabase Auth (a local `/auth/v1/user` stub), the SMTP server (a local sink), the Stripe API (a local fake) | `npm run test:journey` (opt-in, below) |
+| **(b) Journey harness** (`journey/`) | Real HTTP; the real `app/api/**/route.ts` modules, `route()` and `getDeps()` wiring; postgres.js on a real Postgres; supabase-js token checks; nodemailer over SMTP; the Stripe SDK's HTTP client; webhook signatures | Supabase Auth (a local `/auth/v1/user` stub), the SMTP server (a local sink), the Stripe API (a local fake) | `npm run test:journey` (opt-in locally, below; CI runs it) |
 | **(c) Mocked browser e2e** (`e2e/`) | Next dev server, React pages, Chromium (desktop and a 375px touch phone) | Every `/api/*` call (`page.route()`), Supabase (a placeholder URL) | `npm run test:e2e` |
 | **(d) External integration checks** | Stripe test mode, Supabase Auth, real mailboxes | Nothing. The owner runs these by hand. | Checklist below |
 | **(e) Real-phone checks** | Real devices, cameras, networks | Nothing. Manual. | Checklist below |
@@ -16,11 +16,54 @@ delivered one.
 Other unit and component tests (`tests/*.test.ts(x)`, jsdom) sit beside (a)
 and run with `npm test`.
 
+## What CI runs
+
+`.github/workflows/ci.yml` runs on every push to any branch. A newer push
+to a branch replaces that branch's run, except on `main`, where every
+push's run finishes. Each job has a time limit, and none uses a secret.
+
+| Job | What it runs | Layer |
+| --- | --- | --- |
+| Lint, types, unit + API tests, build | `npx next typegen`, `npx tsc --noEmit`, `npm run lint`, `npm test` (API tests on PGlite), `npm run build` | (a) |
+| API tests on Postgres 16 (production driver) | `npx vitest run tests/server` against a Postgres 16 service container | (a) |
+| Journeys over HTTP on Postgres 16 | `npm run test:journey` against a Postgres 16 service container | (b) |
+| Browser tests | `npm run test:e2e` (Chromium) | (c) |
+| Native app (types, lint, tests, export) | In `mobile/`: Expo's version check, `tsc`, ESLint, Jest, an export for both platforms and the bundle scan (`mobile/README.md`) | – |
+| Dependency advisories (production dependencies) | `node scripts/check-npm-audit.mjs` for the web app and for `mobile/` | below |
+
+Layers (d) and (e) are never run by CI. Which jobs a pull request must
+pass before it merges is a GitHub branch protection setting, not part of
+the workflow file.
+
+### Dependency advisories
+
+`scripts/check-npm-audit.mjs` runs `npm audit --omit=dev` (production
+dependencies only, read from the lockfile) and fails on a high or critical
+advisory that isn't in `scripts/npm-audit-ignore.json`. Moderate and lower
+advisories are counted in the output and never fail it.
+
+```bash
+node scripts/check-npm-audit.mjs          # the web app
+node scripts/check-npm-audit.mjs mobile   # the native app
+```
+
+When it fails on a new advisory, update the dependency. If no fixed release
+exists and the affected code isn't used, add an entry to the list instead,
+with the advisory's GHSA `id`, the `project` (`web` or `mobile`), the
+`package`, the `reason` it doesn't apply, the date it was `reviewed` and a
+`reviewBy` date at most a few months out. After `reviewBy` the check fails
+again until someone looks at the entry and updates or removes it. An entry
+whose advisory is no longer reported shows as a notice; remove it.
+`tests/npm-audit-check.test.ts` covers how a report is sorted against the
+list. Dependabot (`.github/dependabot.yml`) opens the weekly update pull
+requests.
+
 ## (b) The journey harness
 
 ### Running it
 
-It skips (and exits 0) unless both opt-ins are set:
+CI runs it on every push (above). Locally it skips (and exits 0) unless
+both opt-ins are set:
 
 ```bash
 # Linux / macOS / Git Bash
@@ -110,7 +153,7 @@ journeys run at the HTTP level against the real route modules. Pages,
 | 3 | Two ticket holders: Who's Going, messages, report, block (`social-access`) | `going`, `messages`, `message-safety` (with inserted orders) | Eligibility from real paid orders (checkout and webhook) and tokens checked per request. Then: report → admin queue, block → refused both ways. |
 | 4 | Another organiser's event, dashboard, analytics, CSV and door → 404; a member → 403; no or expired token → 401 (`social-access`) | `check-ins`, `events`, `analytics` (per handler) | One sweep across the real routes. An expired session comes from the auth stub. The other organiser's own door shows the ticket as an indistinguishable `invalid`, and nothing is checked in by the refusals. |
 | 5 | A lost scan response, then the retry; the same scan twice at once (`payments-door`) | `check-ins` "retries" | The connection really drops after the server answered. The concurrent duplicate goes over separate connections. One admission is shown in the summary. |
-| 6 | Sold-out race: 5 payments for 2 tickets delivered at once, then redelivered at once (`payments-door`) | `orders` (sequential), `seating-races` (seated, real Postgres) | General admission over concurrent HTTP and a postgres.js pool. Three refunds are sent to Stripe with `reverse_transfer`, `refund_application_fee` and per-order idempotency keys. Exactly two ticket emails go out, and nothing more on redelivery. |
+| 6 | Sold-out race: with the event's holds released and stopped by an admin, 5 payments for 2 tickets delivered at once, then redelivered at once (`payments-door`) | `orders` (sequential), `seating-races` (seated, real Postgres), `ga-ticket-holds` | First, a checkout's hold over HTTP: with both tickets held, a third buyer gets 409 `tickets_held`, and the admin's release goes through the real route. Then general admission over concurrent HTTP and a postgres.js pool. Three refunds are sent to Stripe with `reverse_transfer`, `refund_application_fee` and per-order idempotency keys. The two buyers with tickets get a ticket email and the other three are told theirs weren't reserved, one email each, and nothing more on redelivery. |
 | 7 | Checkout double click (5 identical requests at once), a retry, a reused key, the key from another connection, after payment (`payments-door`) | `checkout-attempts` (incl. real-Postgres concurrency) | One session created at the Stripe API (replays counted separately). The `Idempotency-Key` header is read off real requests, and `idempotent-replayed` is set on the reply. The same key from another `x-forwarded-for` gets 409 `checkout_other_client` with neither the order id nor the URL. |
 
 **Not journeyed yet:** email retries (sink refuses → `GET /api/cron/email-outbox` delivers),
@@ -183,7 +226,7 @@ Supabase project before go-live, never against live keys.
 | Checkout surge alert (alert-only, nobody refused), replay from another client | ✓ (`checkout-attempts`) | ✓ (another client) | – | – | – |
 | Who's Going, messages, block, report | ✓ | ✓ (two accounts) | ✓ (profile UI) | – | ☐ |
 | Unauthorised access (404/403/401) | ✓ | ✓ | – | ☐ real Supabase tokens | – |
-| Sold-out race | ✓ | ✓ (concurrent webhooks) | – | – | – |
+| Sold-out race | ✓ | ✓ (holds released, concurrent webhooks) | – | – | – |
 | Checkout idempotency, double click | ✓ | ✓ | – | ☐ double click | ☐ Back from the payment page |
 | Seated checkout, holds, Back | ✓ | – | ✓ | ☐ | ☐ |
 | Email retries, outbox health | ✓ | – (not journeyed yet) | – | ☐ pg_cron run | – |

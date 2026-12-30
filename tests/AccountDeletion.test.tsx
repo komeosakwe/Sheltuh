@@ -70,6 +70,8 @@ const HOST_MODE: AccountDeletionState = {
   host: { name: "Northside Noise", requestedAt: null },
 };
 const ADMIN_MODE: AccountDeletionState = { ...DELETE_MODE, mode: "admin" };
+const SUPPORT_MODE: AccountDeletionState = { ...DELETE_MODE, mode: "support" };
+const SUPPORT_LINE = "We need to close this account for you. Email support@sheltuh.com.au from the address on your account.";
 
 function renderPage(auth: AuthContextValue = fakeAuthValue(MIA), selfServe = true) {
   const result = render(
@@ -385,6 +387,17 @@ describe("/account/delete in delete mode (State D)", () => {
     expect(within(notice).getByRole("link")).toHaveAttribute("href", expect.stringMatching(/^mailto:/));
   });
 
+  it("409 needs_support: loads again into support mode, focus on its heading, the one neutral line and no button", async () => {
+    const group = await openConfirm();
+    getAccountDeletion.mockResolvedValue(SUPPORT_MODE);
+    deleteAccount.mockRejectedValueOnce(new ApiError(409, SUPPORT_LINE, undefined, { code: "needs_support" }));
+    fireEvent.click(within(group).getByRole("button", { name: "Yes, delete my account" }));
+    const heading = await screen.findByRole("heading", { name: "Contact support" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(heading.closest("section")).toHaveTextContent(SUPPORT_LINE);
+    expect(screen.queryByRole("button", { name: /delete/i })).toBeNull();
+  });
+
   it("409 admin_account: loads again into admin mode, focus on its heading, no button", async () => {
     const group = await openConfirm();
     getAccountDeletion.mockResolvedValue(ADMIN_MODE);
@@ -532,6 +545,21 @@ describe("/account/delete in admin mode (State H)", () => {
     expect(within(section).getByRole("link", { name: "support@sheltuh.com.au" })).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
     expect(listItems("What’s deleted straight away")).toEqual([...DELETED_WITH_ACCOUNT]);
     expect(screen.queryAllByRole("button")).toHaveLength(0);
+  });
+});
+describe("/account/delete in support mode", () => {
+  it("says our support team closes it, in one neutral line with their address, and never why; no button", async () => {
+    getAccountDeletion.mockResolvedValue(SUPPORT_MODE);
+    const { container } = renderPage();
+    const section = (await screen.findByRole("heading", { name: "Contact support" })).closest("section");
+    if (!section) throw new Error("no section");
+    expect(section.querySelector("p")?.textContent).toBe(SUPPORT_LINE);
+    expect(within(section).getByRole("link", { name: "support@sheltuh.com.au" })).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(deleteAccount).not.toHaveBeenCalled();
+    // Nothing on the page hints at a reason.
+    expect(container.textContent).not.toMatch(/suspen|blocked|declin|admin/i);
+    expect(section.textContent).not.toMatch(/report|because|host/i);
   });
 });
 

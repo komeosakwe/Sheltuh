@@ -21,8 +21,18 @@ export interface DoorContinuation {
   platform?: string;
 }
 
+/**
+ * The API's 403 for an admin whose session hasn't entered a two-step sign-in code (the web's lib/two-step.ts,
+ * only while the site asks admins for one). The app has no code entry: those doors are checked in on the website.
+ */
+export function isTwoStepRequired(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403 && error.body?.code === "mfa_required";
+}
+
 export interface DoorEventsLoad {
   events: DoorEvent[];
+  /** Sheltüh-run events were left out because the site asked for a two-step sign-in code (isTwoStepRequired). */
+  sheltuhRunNeedWebsite?: boolean;
   /** Not everything was read: "Load more" reads on from here. Null when nothing that could be open was left. */
   more: DoorContinuation | null;
   /**
@@ -104,9 +114,16 @@ export async function loadDoorEvents(
         },
       )
     : Promise.resolve(empty);
+  let sheltuhRunNeedWebsite = false;
   const platform: Promise<ListRead<DoorEvent>> = readPlatform
     ? readPages((cursor) => adminListDoorEvents(api, { cursor, limit: PAGE_SIZE, signal }), (item) => item.startsAt, now, from?.platform).then(
         (read) => ({ ...read, items: read.items.map(fromAdminEvent).filter(present) }),
+        (error: unknown): ListRead<DoorEvent> => {
+          // The admin's own events still load; the screen says where the Sheltüh-run ones are.
+          if (!isTwoStepRequired(error)) throw error;
+          sheltuhRunNeedWebsite = true;
+          return empty;
+        },
       )
     : Promise.resolve(empty);
 
@@ -116,5 +133,6 @@ export async function loadDoorEvents(
     events: mergeDoorEvents(ownRead.items, platformRead.items),
     more,
     freshUntil: earliest(ownRead.freshUntil, platformRead.freshUntil),
+    ...(sheltuhRunNeedWebsite ? { sheltuhRunNeedWebsite } : {}),
   };
 }

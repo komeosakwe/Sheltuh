@@ -1,14 +1,23 @@
 # Deployment checklist
 
-One page to work through before and on launch day. The detailed steps live in
+The checklist the site went live with, and the one each later release adds
+its own items to. The detailed steps live in
 [`supabase-setup.md`](supabase-setup.md); this is the order to do them in and
-what to check. Nothing here has run against real Supabase, Stripe or Vercel
-yet: treat the first pass as **test mode**, and only then go live.
+what to check. The site is live on Supabase, Stripe and Vercel, so for
+anything new here, treat the first pass as **test mode** (a practice project
+or a Preview deployment), and only then do it on live.
 
-Cancelling an event and refunding everyone, and backing up and restoring:
+Applying a migration, rolling back a deploy, cancelling an event and
+refunding everyone, and backing up and restoring:
 [`runbooks.md`](runbooks.md).
 
 ## Status (as of the last push to the branch)
+
+These notes were written while the first launch was being prepared, and are
+kept as a record of it. The site has gone live since: for what's deployed
+now, read `git log` on `main` and the project's deployments in Vercel, and
+check the database's migrations as
+[`runbooks.md`](runbooks.md#database-changes) describes.
 
 - Built and reviewed: phone home redesign, photos, Who's Going, messaging
   (backend and screens), moderation queue, security hardening. Code, security
@@ -32,11 +41,12 @@ Cancelling an event and refunding everyone, and backing up and restoring:
   protection on seat holds (Turnstile or a Vercel WAF rule), keep seating
   off for real on-sales by not approving seated events (an organiser's
   publish of a seated event always goes to the review queue). The per-visitor
-  hold limit needs `STRIPE_WEBHOOK_SECRET` set (it fails open without it).
+  hold limit needs `RATE_LIMIT_SECRET` or `STRIPE_WEBHOOK_SECRET` set (it fails open without both).
 - **Owner's report, not verified here:** the owner ran migrations 20261001
   to 20261004 in the Supabase SQL editor and saw "Success" for each, the
   first five were already present, and a retention cron is scheduled (job
-  id 1). Nothing in this repo proves which migrations production has: check
+  id 1; `20261231000100_retention_jobs.sql` now schedules all three by
+  name). Nothing in this repo proves which migrations production has: check
   before deploying (the "Migrations" item in the Go-live checklist).
 - **Not done, needs you:** legal sign-off, photo licences (see
   `public/events/README.md`), Supabase/Stripe/Vercel setup below.
@@ -56,7 +66,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 - [ ] **Migrations, in order, up to the newest.**
       **First check what the project has**; don't assume (see Status).
       - If migrations were applied with the Supabase CLI
-        (`npx supabase db push`), it recorded them:
+        (`supabase db push`), it recorded them:
         `select version from supabase_migrations.schema_migrations order by version;`
         Compare that list with the files in `supabase/migrations/`.
       - If any were run in the SQL editor (which records nothing, and is how
@@ -79,8 +89,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
         checkout until it's applied.
       - `20261231000000_event_interest.sql`: the ticketless "I'm going" is
         closed until it's applied.
-      - `20261231000200_account_deletion.sql` and
-        `20261231000300_account_deletion_requests.sql`: deleting an account
+      - `20270101000000_account_deletion.sql` and
+        `20270101000300_account_deletion_requests.sql`: deleting an account
         answers 503 without them, whatever `ACCOUNT_DELETION` is (below).
       - `20261231000400_member_social.sql`: the privacy switches, following
         members and their activity are closed until it's applied.
@@ -92,8 +102,10 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       first, run the check above (it says which are already in), then merge.
 
       Then run every file that's missing, in filename order, one SQL Editor
-      query per file (or `npx supabase db push`), up to and including the
-      newest, currently `20261231000500_profile_extras_event_reports.sql`. Never
+      query per file (or the CLI: [`runbooks.md`](runbooks.md#database-changes)),
+      up to and including the newest: the last file in `supabase/migrations/`
+      by name (`ls supabase/migrations | tail -1`; the list below stops
+      earlier and isn't kept up to date). Never
       skip one or change the order: later files rely on earlier ones
       (`20261023000100_review_hardening.sql` stops with a list of event ids
       if a stored ticket link breaks a newer rule; fix those and re-run it).
@@ -719,7 +731,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           docs/architecture.md "Interested (going without a ticket)").
           **Apply it before deploying the app**; an app deployed first
           shows interest as closed.
-      72. `20261231000200_account_deletion.sql` (members deleting their own
+      72. `20270101000000_account_deletion.sql` (members deleting their own
           account, docs/architecture.md "Account deletion": table
           `private.account_deletions` (the deletion log, 35 days); functions
           `private.account_needs_support`, `private.delete_account`,
@@ -790,7 +802,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           account, then Supabase Auth's admin API deletes it) needs a new
           plan. It also needs the UPDATE privilege on `auth.users`, as files
           59 and 62 do (the same check, already done).
-      73. `20261231000300_account_deletion_requests.sql` (a host's request
+      73. `20270101000300_account_deletion_requests.sql` (a host's request
           for support to delete their account, docs/architecture.md
           "Account deletion", "Host requests": table
           `private.account_deletion_requests` with its guard trigger
@@ -961,11 +973,13 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       all is also unverified: the check above covers every file.
 - [ ] **`CRON_SECRET`** in Vercel (Production): a long random string
       (`openssl rand -hex 32`). Without it `/api/cron/email-outbox`,
-      `/api/cron/payouts` and `/api/cron/checkout-expiry` refuse every call:
+      `/api/cron/payouts`, `/api/cron/checkout-expiry` and
+      `/api/cron/sales-mail` refuse every call:
       failed ticket emails are never retried, Trending stays empty (the email
       run refreshes it), with `DELAYED_PAYOUTS=1` organisers are never paid,
-      and abandoned checkouts' seats stay held until their hold lapses (20
-      minutes) instead of being released at the 15-minute pay deadline.
+      abandoned checkouts' seats stay held until their hold lapses (20
+      minutes) instead of being released at the 15-minute pay deadline, and
+      the sales tracker's linked Gmail is never read.
 - [ ] **Checkout pay deadline** (`20261123000000_checkout_pay_deadline.sql`,
       docs/architecture.md "Checkout pay deadline"). A card checkout can be
       paid for 15 minutes from when it starts; then the payment page closes
@@ -1103,35 +1117,24 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       `gave_up=` warning (a session Stripe says doesn't exist: usually the
       wrong Stripe key or mode on the deploy).
 - [ ] **Cron schedules.** See [`schedules.md`](schedules.md) for every
-      timed job (Vercel and Supabase), its time in Melbourne, and how to run
-      it more often. `vercel.json` runs `/api/cron/checkout-expiry` every 2
-      minutes (Vercel Pro only: see "Checkout pay deadline" above), and the
-      other two once a day, the Hobby plan's old limit:
-      `/api/cron/email-outbox` at 21:00 UTC (8:00 am AEDT,
-      7:00 am AEST, so the day-before reminders arrive in the morning), which
-      also refreshes Trending after its drain, and `/api/cron/payouts` at
-      21:30 UTC (8:30 am AEDT, 7:30 am AEST), which sends the organisers'
-      shares that are due. (`/api/cron/trending` is no longer scheduled: the
-      payouts job took its slot; it still works when called.) Moving to
-      **Vercel Pro** changes nothing else by itself: edit `vercel.json`
-      (`*/5 * * * *` for `/api/cron/email-outbox`, which refreshes Trending
-      every run, or add `/api/cron/trending` at `*/15 * * * *` as a third
-      cron) and redeploy. On Hobby, Supabase Cron can run the trending
-      refresh directly or call the outbox route through `pg_net`
-      (`schedules.md`, option 2).
-      - **On Hobby:** set up the 5-minute email retry runner in Supabase
-        (Supabase Cron + `pg_net`, `CRON_SECRET` and the route's URL in
-        Supabase Vault: `supabase-setup.md` §3, "The 5-minute runner on
-        Hobby", which replaces the shorter sketch in `schedules.md`). Without
-        it, a ticket email whose first send failed waits up to about 24 hours
-        for its retry. Keep the daily Vercel run as a backstop; two runs at
-        once never send an email twice.
-      - **On Pro:** edit `vercel.json` as above (full file in
-        `supabase-setup.md` §3, "Switching to Vercel Pro"), commit, redeploy,
-        confirm in Vercel → Settings → Cron Jobs, then
-        `select cron.unschedule('email-outbox-retry');` (and
-        `refresh-trending`) in Supabase and delete the two Vault secrets.
-      - **Either way, check** `GET /api/admin/emails/health` as an admin:
+      timed job (Vercel and Supabase), its time in Melbourne, and what each
+      does. `vercel.json` schedules four routes: `/api/cron/email-outbox`
+      every 5 minutes (it sends the queued emails, retries failed ones and
+      refreshes Trending after its drain), `/api/cron/payouts` hourly at
+      half past (the organisers' shares that are due),
+      `/api/cron/checkout-expiry` every 2 minutes (see "Checkout pay
+      deadline" above) and `/api/cron/sales-mail` every 10 minutes (the
+      sales tracker's Gmail link; it does nothing until that's set up).
+      (`/api/cron/trending` isn't scheduled: it still works when called.)
+      These schedules **need Vercel Pro**: Hobby refuses a deploy with a cron
+      more often than daily. After a deploy that changes `vercel.json`,
+      confirm Vercel → Settings → Cron Jobs lists all four.
+      - **If the Supabase 5-minute runner was ever scheduled** (the Hobby
+        arrangement: Supabase Cron + `pg_net`, `supabase-setup.md` §3), it
+        isn't needed now: `select cron.unschedule('email-outbox-retry');`
+        (and `refresh-trending`) in Supabase and delete the two Vault
+        secrets. Two runs at once never send an email twice.
+      - **Check** `GET /api/admin/emails/health` as an admin:
         `lastCronRun.finishedAt` no more than about 10 minutes old and
         `totals.overdue` 0.
 - [ ] **Stripe webhook `charge.refunded`** on the endpoint, in test **and**
@@ -1210,6 +1213,22 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       Unsetting it later
       stops new app checkouts only; app orders already paying keep working
       until their pay deadline.
+- [ ] **`RATE_LIMIT_SECRET`** (optional) in Vercel (Production): a long
+      random string (`openssl rand -hex 32`), server-only. The anonymous rate
+      limits store a keyed hash of the visitor's IP address (or of an order
+      id), and this is the key's salt (`lib/server/client-limits.ts`
+      `rateLimitSecretOf`). Unset, the salt is `STRIPE_WEBHOOK_SECRET`, as
+      before the variable existed, so nothing changes until it is set; set,
+      the limits no longer depend on the webhook's secret and can be rotated
+      on their own. Setting or changing it restarts every visitor's counters,
+      and a card checkout in progress at that moment gets a 409 and starts a
+      new attempt (as a buyer who moves from wifi to mobile does), so set it
+      at a quiet time and redeploy. The order links in emails are not
+      affected: their tokens stay on `STRIPE_WEBHOOK_SECRET`
+      (`lib/server/order-access.ts`). With neither variable set the limits
+      let every request through (the site stays up) and Sentry gets one
+      "Rate limits are off: RATE_LIMIT_SECRET isn't set" issue per server
+      instance.
 - [ ] **`OPS_ALERT_EMAIL`** (optional) in Vercel (Production): where ops
       alerts go (e.g. `support@sheltuh.com.au`). Without it, alerts are only
       logged; check `GET /api/admin/payment-exceptions` instead. Before go-live,
@@ -1496,10 +1515,15 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
              subjects, from `supabase/templates/` (`supabase-setup.md`,
              "Auth settings"). Then sign up and reset a password on the
              test project and check all three emails arrive.
-4. [ ] Schedule the daily cleanup in **Supabase Cron**:
-       `select private.purge_social_data();` (deletes attendance 30 days after
-       an event, old messages and reports per the retention rules). Steps are
-       in `supabase-setup.md`. It does nothing until scheduled.
+4. [ ] Schedule the daily cleanups in **Supabase Cron**: enable Cron
+       (Integrations → Cron), then run
+       `supabase/migrations/20261231000100_retention_jobs.sql`, which
+       schedules all three purges (attendance 30 days after an event, old
+       messages and reports per the retention rules, analytics and
+       operational data). `select private.retention_jobs_scheduled();` then
+       answers `true`. Nothing is deleted until they are scheduled; the
+       hourly payouts cron emails `OPS_ALERT_EMAIL` when one is missing or
+       hasn't run (`docs/schedules.md`, "Supabase Cron").
 5. [ ] Promote yourself to admin: `npm run promote-admin -- you@sheltuh.com.au`.
 6. [ ] Database connection: copy the **Transaction pooler** URL (port
        **6543**, not the direct connection on 5432) and add
@@ -1625,11 +1649,19 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        `NEXT_PUBLIC_POSTHOG_HOST`): see "Usage and marketing analytics" below.
        Optional: `NEXT_PUBLIC_DISABLE_SERVICE_WORKER=1` turns the offline
        service worker off (needs a fresh build; see `docs/pwa.md`).
+       Optional: `CSP_ENFORCE=off` sends the signed-in pages' Content
+       Security Policy as Report-Only (nothing blocked) instead of enforcing
+       it; leave it unset otherwise. See "Content Security Policy" below.
        Optional: `DELAYED_PAYOUTS=1` (server-only, never `NEXT_PUBLIC_`):
        pay organisers 2 days after their event instead of with each ticket.
        **Leave it unset** until the migration is applied, it has been tried in
        Stripe test mode on a Preview deployment, and the platform's Stripe
        payouts are set to manual (Stripe step 7). Unset = today's behaviour.
+
+       Optional: `ADMIN_REQUIRE_MFA=1` (server-only): admins also enter a
+       code from an authenticator app. **Leave it unset** until every admin
+       has set up their app at `/admin/two-step`
+       (`docs/supabase-setup.md`, "Two-step sign-in for admins").
 
        Optional: `TICKET_HOLDS_OFF=1` (server-only): new checkouts hold no
        general admission tickets, on any event (docs/architecture.md, "General
@@ -1642,6 +1674,9 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        DNS problem on the host, then redeploy.
        Optional: `OPS_ALERT_EMAIL` (server-only), one address for ops alerts
        about payment exceptions and checkout surges (unset = logged only).
+       Optional: `RATE_LIMIT_SECRET` (server-only, never `NEXT_PUBLIC_`), a
+       long random string the anonymous rate limits' keys are salted with
+       (unset = `STRIPE_WEBHOOK_SECRET`, as before; see the checklist above).
        Optional: `ADMIN_NOTIFY_EMAILS` (server-only, never `NEXT_PUBLIC_`),
        a comma-separated list of the addresses that get the "event /
        organiser to review" emails (and "a host asked to delete their
@@ -1761,9 +1796,10 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        its own instance with its own connections to the pooler.
 4. [ ] Pro plan once you sell tickets (Hobby is non-commercial), and now
        required anyway: `vercel.json` schedules `/api/cron/checkout-expiry`
-       every 2 minutes, the email queue every 5 minutes and payouts hourly,
+       every 2 minutes, the email queue every 5 minutes, the sales
+       tracker's mail every 10 minutes and payouts hourly,
        which Hobby refuses to deploy (docs/schedules.md). After the deploy,
-       check Settings → Cron Jobs lists all three; if the Supabase
+       check Settings → Cron Jobs lists all four; if the Supabase
        `email-outbox-retry` runner was ever scheduled (Hobby), unschedule it
        (`select cron.unschedule('email-outbox-retry');`).
 5. [ ] Domain: attach `sheltuh.com.au` (see the owner's private notes for the
@@ -1785,7 +1821,7 @@ an API route's 500 or 502 (`lib/server/route.ts`: never a 4xx, never a 503,
 the API's designed "switched off / busy" answer), with the method, path and
 status only; uncaught browser errors; each cron run as a Sentry Crons
 check-in (`email-outbox` every 5 minutes, `payouts` hourly,
-`checkout-expiry` every 2 minutes; a missed, failed or overlong run becomes
+`checkout-expiry` every 2 minutes, `sales-mail` every 10 minutes; a missed, failed or overlong run becomes
 an issue after two in a row and resolves after one good run); "Email queue
 overdue" when a run leaves jobs overdue (docs/schedules.md). **Errors only:
 no performance tracing**, on the server or in the browser. Tracing is off in
@@ -1835,9 +1871,10 @@ when the organisation is created) before the DSN is set in Production.
        value is baked in at build time). Without `SENTRY_AUTH_TOKEN` errors are still reported,
        but browser stack traces point at minified code.
 4. [ ] Check it: after the deploy, Issues should stay empty under normal
-       use; Crons should show `email-outbox`, `payouts` and
-       `checkout-expiry` with green check-ins within 5 minutes (the free plan
-       may include fewer cron monitors than three: if Sentry refuses one,
+       use; Crons should show `email-outbox`, `payouts`, `checkout-expiry`
+       and `sales-mail` with green check-ins within the hour (`payouts` runs
+       once an hour, the others within 10 minutes; the free plan
+       may include fewer cron monitors than four: if Sentry refuses one,
        keep `email-outbox` and `checkout-expiry`). To see a test error, open
        the browser console on the site and run
        `setTimeout(() => { throw new Error("Sentry test") })`; then resolve
@@ -1974,6 +2011,56 @@ Notes: `organiser_event_published` counts only an organiser's own publish; an
 event an admin approves after review is not counted. `order_completed` counts
 the visit that checked out (the same tab), not later opens of the ticket page
 from an email.
+
+## Content Security Policy
+
+The signed-in pages (`/admin`, `/dashboard` and `/messages` with everything
+beneath them, `/account` and `/profile`) send a Content Security Policy with
+a fresh nonce on every request, **enforced** (`proxy.ts`, `lib/csp.ts`;
+`docs/architecture.md`, "Content Security Policy"). The payment page
+(`/checkout/pay`) sends the same policy as Report-Only. Every response also
+carries `X-Content-Type-Options: nosniff`, `Referrer-Policy` and
+`Permissions-Policy` (`lib/security-headers.ts`).
+
+The policy names the hosts the pages talk to. Three come from environment
+variables, the same values the pages themselves use:
+
+| Variable | What the policy allows from it |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Its origin: sign-in calls and an event clip's upload (`connect-src`), a clip's playback (`media-src`). |
+| `NEXT_PUBLIC_SENTRY_DSN` | Its origin (without the key): browser error reports (`connect-src`). |
+| `NEXT_PUBLIC_SITE_URL` | Its origin: the images and fonts in the admin's email preview (`img-src`, `font-src`). |
+
+So a change to any of them (a custom Supabase domain, a Sentry project in
+another region) is picked up by the policy with the same redeploy. A new
+third-party host (a script, an embed, an image host) has to be added in
+`lib/csp.ts`, or the signed-in pages will refuse it.
+
+- [ ] **After each deploy that changes the policy**, check the header and a
+      page:
+
+      ```sh
+      curl -sI "$SITE/dashboard" | grep -iE '^(content-security-policy|x-content-type-options|referrer-policy|permissions-policy)'
+      ```
+
+      Expect a `content-security-policy` line starting `default-src 'self'`
+      with a `'nonce-…'` in `script-src` (a different one on every request),
+      and no `content-security-policy-report-only` line. If the only one is
+      `frame-ancestors 'none'`, the policy isn't reaching the page: report
+      it. Then open `/dashboard`, `/admin` and `/profile` signed in, with the
+      browser's console open: no line that names the Content Security Policy
+      ("Refused to …", or "… violates the following Content Security Policy
+      directive"), and the page works (the event editor's preview, the map in
+      the venue step, the door scanner's camera).
+- [ ] **To switch enforcement off without a code change:** in Vercel →
+      Project → Settings → Environment Variables, add `CSP_ENFORCE` = `off`
+      (Production), then redeploy. The same policy then goes out as
+      `Content-Security-Policy-Report-Only`: the browser's console logs what
+      it would have refused and nothing is blocked. Remove the variable (and
+      redeploy) to enforce again. Only `off` does this.
+- Vercel's toolbar on preview deployments is injected without the page's
+  nonce, so it doesn't load on the signed-in pages there. Use
+  `CSP_ENFORCE=off` in the Preview environment if it's needed.
 
 ## Smoke test on the deployed site (test mode)
 
@@ -2288,3 +2375,83 @@ link stays off, and the sales pipeline's migration above can't be run.
 To switch it off, press Disconnect for every mailbox first, then remove the
 settings: without them the site can't take back Google's permission, and
 someone has to remove it at myaccount.google.com/connections.
+
+## Account deletion
+
+Optional, and off until you turn it on (docs/architecture.md, "Account
+deletion"). While `ACCOUNT_DELETION` is unset, `/account/delete` tells
+people to email support, as before, and the deletion routes answer 503.
+
+1. Run `20270101000000_account_deletion.sql` (as one query, off-peak: its
+   six plain `create index` statements hold a SHARE lock on orders, ticket
+   transfers, order transfers, check-ins and the moderation log while they
+   build; every lock is waited for at most 5 seconds, and a timeout changes
+   nothing: run it again). Additive: a log table, five functions, six
+   indexes. Reversible: drop them (deletions already made stay made).
+   Then, as a second query once the first has committed, run
+   `20270101000100_account_deletion_email.sql` (it locks the email outbox
+   for a moment; never in the same transaction as the first, which could
+   deadlock with a payment). Additive: one outbox column, the
+   `account_deleted` kind and an index. Until both are in, the routes
+   answer 503 as if the switch were off.
+2. Run `20270101000200_retention_jobs_account_deletions.sql`: it schedules
+   the log's purge with the other data retention jobs (docs/schedules.md,
+   `purge-account-deletions`), and the hourly check then watches it. Needs
+   the first file above (it made the function the job runs).
+3. Check, in the SQL editor, that the API's database role may delete from
+   `auth.users` and that nothing Supabase added blocks it. The second query
+   follows the cascades, as `tests/server/account-deletion.test.ts` does:
+
+   ```sql
+   select has_table_privilege('postgres', 'auth.users', 'DELETE');
+   -- expect true (use the role in DATABASE_URL if it isn't postgres)
+   with recursive fks as (
+     select c.conrelid, c.confrelid, c.conname, c.confdeltype::text as action from pg_constraint c where c.contype = 'f'
+   ),
+   reach(tbl) as (
+     select 'auth.users'::regclass::oid
+     union
+     select f.conrelid from fks f join reach r on f.confrelid = r.tbl where f.action = 'c'
+   )
+   select f.conrelid::regclass::text as child, f.confrelid::regclass::text as parent, f.conname, f.action
+     from fks f join reach r on f.confrelid = r.tbl
+    where f.action not in ('c', 'n', 'd')
+    order by 1, 3;
+   -- expect exactly one row: organisers, auth.users, organisers_owner_user_id_fkey, r
+   ```
+
+   `false`, or any other row: leave the switch off (a deletion that reached
+   such a row would roll back and answer 409, changing nothing).
+4. Check the sign-in time the 10-minute rule reads. On the test project,
+   sign in by each path that's on (password, the sign-up code, a password
+   reset, Google, Apple), and decode the access token's payload locally
+   (it's a credential: never an online decoder). `amr` must be a list of
+   `{method, timestamp}` with the sign-in's method and time, and must keep
+   that time after the token refreshes (wait past its expiry and look
+   again).
+5. Required before the switch goes on, because the 10-minute rule is only
+   as strong as these (Supabase → Authentication). Check each one, and
+   leave the switch off if any can't be set:
+   - **Secure password change: on** (Sign In / Providers → Email). A
+     password can't be changed from a session older than 24 hours without
+     the current one.
+   - **Secure email change: on** (same page). An email change must be
+     confirmed from the old address as well as the new one, so a borrowed
+     session can't move the account to another inbox and sign in there.
+   - **Phone (SMS) provider: off** (Sign In / Providers → Phone). With it
+     on, a phone number could be added to a session and used as a new
+     sign-in.
+   - **Multi-factor: off**, as now (a second factor's time is ignored by
+     the rule, and nothing else here handles one).
+6. The privacy policy and help page say what a deletion removes and keeps
+   once the switch is on (`/privacy#account-deletion`, `/help`): both read
+   the switch when they're built, so they change with the redeploy below.
+   Read them on the Preview deployment first.
+7. Set `ACCOUNT_DELETION=1` in Vercel (Production) and redeploy. Try it on a
+   Preview deployment against the test project first: delete a throwaway
+   member, and check a host and an admin are refused. Then check the user
+   is really gone in Supabase → Authentication → Users (search the
+   throwaway address: no row), that "Your Sheltüh account is deleted"
+   arrived at that address, and that
+   `select count(*) from private.email_outbox where account_deleted_email is not null;`
+   is 0 a few minutes later.

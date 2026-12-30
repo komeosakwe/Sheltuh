@@ -9,21 +9,24 @@ on:
 permissions:
   contents: read
 
+# A newer push to a branch replaces that branch's run; on main every push's run finishes.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Each job's limit is about twice its usual time on main, so a stuck run stops well before GitHub's six hours.
 jobs:
   checks:
     name: Lint, types, unit + API tests, build
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - run: npx next typegen
@@ -36,6 +39,7 @@ jobs:
   api-postgres:
     name: API tests on Postgres 16 (production driver)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16
@@ -50,23 +54,68 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - run: npx vitest run tests/server
         env:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
 
-  e2e:
-    name: Browser tests
+  # The journey harness (journey/, docs/testing.md layer b): the real route modules over HTTP on this Postgres, with
+  # Supabase Auth, SMTP and the Stripe API as local stand-ins it starts itself. No secrets, nothing external.
+  journey:
+    name: Journeys over HTTP on Postgres 16
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:journey
+        env:
+          JOURNEY: "1"
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+
+  # Production dependencies of both packages against npm's advisory database: fails on a high or critical advisory
+  # that isn't on the reviewed list (scripts/npm-audit-ignore.json). Reads the lockfiles only, so no install.
+  dependency-audit:
+    name: Dependency advisories (production dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: node scripts/check-npm-audit.mjs
+      - run: node scripts/check-npm-audit.mjs mobile
+
+  e2e:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
@@ -77,6 +126,7 @@ jobs:
   mobile:
     name: Native app (types, lint, tests, export)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: mobile
@@ -91,7 +141,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci

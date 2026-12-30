@@ -25,6 +25,14 @@ export const HOST_REPLY_DAYS = 30;
 /** Why a host's account isn't simply deleted: said wherever a host asks for it. */
 export const SALES_RECORDS_KEPT = "Some records of sales must be kept by law.";
 
+/**
+ * Said, in these words and no others, when our support team has to close an
+ * account that isn't a host's or an admin's (AccountDeletionState.mode
+ * "support", and DELETE /api/me's 409 `needs_support`). It never says why.
+ */
+export const SUPPORT_CLOSES_ACCOUNT =
+  "We need to close this account for you. Email support@sheltuh.com.au from the address on your account.";
+
 /** What DELETE /api/me must be sent as `confirm`: `{"confirm": "DELETE"}`. */
 export const DELETE_ACCOUNT_CONFIRM = "DELETE";
 

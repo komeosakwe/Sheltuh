@@ -1,4 +1,5 @@
--- Account deletion (docs/architecture.md, "Account deletion"): a member
+-- Account deletion, 1 of 2 (docs/architecture.md, "Account deletion"; 2 of 2
+-- is 20270101000100_account_deletion_email.sql, the outbox's part): a member
 -- deletes their own account in one call (DELETE /api/me), which runs
 -- private.delete_account in one statement, so one transaction. It ends with
 -- `delete from auth.users`; the foreign keys (ours and Supabase Auth's) do
@@ -10,7 +11,9 @@
 --     ACCOUNT_DELETION_LOG_DAYS): the owner erases the people in it from
 --     PostHog, and re-applies the deletions after a backup restore
 --     (docs/supabase-setup.md, "Account deletion"). RLS on, no grants.
---   * private.purge_account_deletions(): deletes log rows older than 35 days.
+--   * private.purge_account_deletions(): deletes log rows older than 35 days,
+--     and the outbox's `account_deleted` jobs (the second file) older than 7
+--     days, sent or not, with the address any of them still holds.
 --     Idempotent. Scheduled daily with Supabase Cron like the other purges
 --     (docs/supabase-setup.md), not by this migration.
 --   * private.withdraw_buyer_details(p_email): support's withdrawal runbook
@@ -28,8 +31,19 @@
 --     in public or private refers to the organiser or the account by a
 --     foreign key that doesn't cascade or set null. Those keys are read from
 --     the catalog, so a table added later is covered with nothing to change
---     here. Also the preview's and the host request's rule, so all three
---     always agree. Reads only.
+--     here. Also the preview's rule (GET /api/me/account-deletion), so the
+--     two always agree. Reads only.
+--   * private.account_closed_by_support(p_user_id): whether our support team
+--     closes the account instead, for one of two reasons. A record about the
+--     account that its deletion would remove or loosen and that the team
+--     still relies on: a suspension, a block of it by another member, an
+--     open report about it, or a message request of its own that was
+--     declined. Or the account's id in a column that records which member
+--     of our team did something (the columns are listed in the function;
+--     tests/server/account-deletion.test.ts fails for a new set-null column
+--     on auth.users that is in neither its list nor the member's-own list).
+--     Also the preview's rule. Reads only. The API answers it in the same
+--     neutral words whichever it was.
 --   * private.delete_account(p_user_id): the deletion, in this order:
 --       1. lock_timeout 5 seconds, for this transaction only, so a lock that
 --          isn't coming is a 55P03 the API answers 503 `try_again`.
@@ -52,7 +66,8 @@
 --          invite and link references are set null. Events and orders are
 --          the only foreign keys into organisers that don't cascade or set
 --          null, and this check has already excluded both (an order always
---          has an event of its organiser).
+--          has an event of its organiser). Then
+--          private.account_closed_by_support: 'support', nothing written.
 --       5. Only for a confirmed email (Supabase Auth's email_confirmed_at),
 --          so an unconfirmed address never withdraws someone else's
 --          details: withdraw_buyer_details(email), and the waitlist rows of
@@ -69,8 +84,11 @@
 --          amounts; tickets stay valid; offers they sent stay acceptable;
 --          reports, audit actor columns and invites keep their rows; the
 --          username is held 30 days by member_usernames_hold).
---       9. 'deleted', and the email if it was confirmed (for a confirmation
---          email only; never stored).
+--       9. 'deleted', and the email if it was confirmed. For a confirmed
+--          email, the note that confirms the deletion is queued in the
+--          outbox (kind `account_deleted`, the second file), in this
+--          transaction: the only place the address is held afterwards, and
+--          only until the note is sent (7 days at most).
 --     Steps 5 to 8, and the organiser's own delete, are one exception block:
 --     a row somewhere that must be kept (an ON DELETE RESTRICT or NO ACTION
 --     foreign key: 23503, or 23001 from PostgreSQL 18) rolls all of them back
@@ -104,6 +122,11 @@
 --         hand") no longer holds; event_curation.updated_by still needs no
 --         index (one row per event at most, and only admins write it, who
 --         can't delete themselves).
+--       - order_transfers_last_admin_idx (last_admin_id) and
+--         ticket_transfers_cancel_admin_idx (cancel_admin_id), both where not
+--         null (so close to empty): private.account_closed_by_support reads
+--         both columns on every preview and deletion, and each table has a
+--         row per paid order or per transfer.
 --
 -- Access model as everywhere else: the new table has RLS on, no policies
 -- and no grants to anon or authenticated; every function pins its
@@ -113,8 +136,8 @@
 -- Additive: no existing table, column, function or grant changes; the
 -- previous app calls none of it. Apply it before deploying the app (its
 -- DELETE /api/me and the preview call these functions).
--- Reversible, not destructive: drop the four functions, the purge, the
--- table (the log: account ids and times only) and the four indexes.
+-- Reversible, not destructive: drop the five functions, the table (the log:
+-- account ids and times only) and the six indexes.
 -- Deletions already made can't be undone by reverting it.
 
 -- The site is live: every lock this file needs is waited for at most 5
@@ -140,13 +163,20 @@ create index account_deletions_deleted_at_idx on private.account_deletions (dele
 alter table private.account_deletions enable row level security;
 revoke all on private.account_deletions from public, anon, authenticated;
 
-create function private.purge_account_deletions(out account_deletions_deleted integer)
+create function private.purge_account_deletions(
+  out account_deletions_deleted integer,
+  out account_deleted_emails_deleted integer
+)
 language plpgsql
 set search_path = ''
 as $$
 begin
   delete from private.account_deletions d where d.deleted_at < now() - interval '35 days';
   get diagnostics account_deletions_deleted = row_count;
+
+  -- The notes that confirm a deletion, sent or not: the only rows that hold a deleted account's address.
+  delete from private.email_outbox j where j.kind = 'account_deleted' and j.created_at < now() - interval '7 days';
+  get diagnostics account_deleted_emails_deleted = row_count;
 end;
 $$;
 
@@ -230,6 +260,52 @@ begin
 end;
 $$;
 
+-- Whether our support team closes the account instead (the header says when). The same answer, and the same words to
+-- the member, whichever line it was.
+-- plpgsql, so its tables are looked up when it runs: this file doesn't depend on which optional migrations came before.
+create function private.account_closed_by_support(p_user_id uuid) returns boolean
+language plpgsql
+stable
+set search_path = ''
+as $$
+begin
+  return
+    -- Records about the account that deleting it would remove or loosen.
+    exists (select 1 from private.social_suspensions s where s.user_id = p_user_id)
+    or exists (select 1 from public.user_blocks b where b.blocked_id = p_user_id)
+    or exists (select 1 from private.user_reports r where r.reported_user_id = p_user_id and r.status = 'open')
+    or exists (select 1 from public.conversations c
+                where (c.user_low = p_user_id or c.user_high = p_user_id)
+                  and c.initiator_id = p_user_id and c.status = 'declined')
+    -- The account's id where a member of our team is recorded as having acted.
+    or exists (select 1 from public.organisers o where o.reviewed_by = p_user_id)
+    or exists (select 1 from public.event_moderation_log l where l.actor_id = p_user_id)
+    or exists (select 1 from private.organiser_profile_edits e
+                where e.actor_id = p_user_id
+                  and not exists (select 1 from public.organisers o
+                                   where o.id = e.organiser_id and o.owner_user_id = p_user_id))
+    or exists (select 1 from private.profile_moderation_log l where l.admin_id = p_user_id)
+    or exists (select 1 from private.user_reports r where r.resolved_by = p_user_id)
+    or exists (select 1 from private.event_curation c where c.updated_by = p_user_id)
+    or exists (select 1 from private.account_invites i
+                where p_user_id in (i.invited_by, i.last_sent_by, i.revoked_by))
+    or exists (select 1 from private.organiser_invite_links k where p_user_id in (k.created_by, k.cancelled_by))
+    or exists (select 1 from private.payment_exceptions x where x.resolved_by = p_user_id)
+    or exists (select 1 from private.order_transfers t where t.last_admin_id = p_user_id)
+    or exists (select 1 from private.order_detail_exports x where x.actor_id = p_user_id)
+    or exists (select 1 from private.order_email_changes c where c.admin_id = p_user_id)
+    or exists (select 1 from private.ticket_transfers t where t.cancel_admin_id = p_user_id)
+    or exists (select 1 from private.holder_messages m where m.cancelled_by = p_user_id)
+    or exists (select 1 from private.host_plan_comps c where p_user_id in (c.granted_by, c.ended_by))
+    or exists (select 1 from private.sales_people p where p_user_id in (p.created_by, p.owner_id))
+    or exists (select 1 from private.sales_log l where l.created_by = p_user_id)
+    or exists (select 1 from private.sales_mailboxes m where m.connected_by = p_user_id)
+    -- 20261229000500_sales_pipeline.sql: who moved a lead on, and who marked one "do not contact".
+    or exists (select 1 from private.sales_moves v where v.moved_by = p_user_id)
+    or exists (select 1 from private.sales_marks k where k.marked_by = p_user_id);
+end;
+$$;
+
 create function private.delete_account(p_user_id uuid, out result text, out email text)
 language plpgsql
 set search_path = ''
@@ -270,6 +346,10 @@ begin
     result := 'host';
     return;
   end if;
+  if private.account_closed_by_support(p_user_id) then
+    result := 'support';
+    return;
+  end if;
 
   -- All of it or none: a row that must be kept undoes this block whole, and support deletes the account instead.
   begin
@@ -299,9 +379,12 @@ begin
       return;
   end;
 
-  -- 9.
+  -- 9. The note that confirms it, to a confirmed address only. Outside the block above: nothing here is a kept row.
   result := 'deleted';
-  email := case when v_confirmed then v_email end;
+  email := case when v_confirmed and btrim(v_email) <> '' then v_email end;
+  if email is not null then
+    insert into private.email_outbox (kind, account_deleted_email) values ('account_deleted', email);
+  end if;
 end;
 $$;
 
@@ -318,6 +401,11 @@ create index ticket_check_ins_actor_idx on public.ticket_check_ins (actor_user_i
 
 create index event_moderation_log_actor_idx on public.event_moderation_log (actor_id) where actor_id is not null;
 
+create index order_transfers_last_admin_idx on private.order_transfers (last_admin_id) where last_admin_id is not null;
+
+create index ticket_transfers_cancel_admin_idx on private.ticket_transfers (cancel_admin_id)
+  where cancel_admin_id is not null;
+
 -- ---------------------------------------------------------------------------
 -- Grants
 -- ---------------------------------------------------------------------------
@@ -325,6 +413,7 @@ create index event_moderation_log_actor_idx on public.event_moderation_log (acto
 revoke all on function private.purge_account_deletions() from public, anon, authenticated;
 revoke all on function private.withdraw_buyer_details(text) from public, anon, authenticated;
 revoke all on function private.account_needs_support(uuid) from public, anon, authenticated;
+revoke all on function private.account_closed_by_support(uuid) from public, anon, authenticated;
 revoke all on function private.delete_account(uuid) from public, anon, authenticated;
 
 reset lock_timeout;

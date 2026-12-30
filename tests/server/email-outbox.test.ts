@@ -730,6 +730,7 @@ describe("admin health", () => {
         "transfer_ticket",
         "account_deletion_request",
         "host_sale",
+        "account_deleted",
       ].map(
         (kind) => ({ kind, ...zeros }),
       ),

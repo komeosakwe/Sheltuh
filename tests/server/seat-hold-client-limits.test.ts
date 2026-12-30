@@ -241,7 +241,7 @@ describe("per-client hold attempts", () => {
     const res = await runHandler(createCheckout, req, { eventId: event.eventId }, deps);
     expect(res.status).toBe(201);
     expect(await counters()).toEqual([]);
-    expect(error).toHaveBeenCalledWith("STRIPE_WEBHOOK_SECRET isn't set: the per-client hold limit was skipped.");
+    expect(error).toHaveBeenCalledWith("RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET): the per-client hold limit was skipped.");
     expect(JSON.stringify(error.mock.calls)).not.toContain(IP);
   });
 

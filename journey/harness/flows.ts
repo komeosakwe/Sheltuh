@@ -1,6 +1,6 @@
 import { request as httpRequest } from "node:http";
 import { expect } from "vitest";
-import { application, eventInput } from "../../tests/server/helpers/fixtures";
+import { application, eventInput, suburbPin } from "../../tests/server/helpers/fixtures";
 import type { Journey, JourneyResponse, User } from "./index";
 
 /**
@@ -11,6 +11,17 @@ import type { Journey, JourneyResponse, User } from "./index";
 
 export type Organiser = User & { organiserId: string; stripeAccountId: string };
 
+/**
+ * Stores a profile picture for the organiser directly (placeholder bytes, as
+ * tests/server/helpers/fixtures.ts giveOrganiserLogo does): submitting an
+ * event needs one, and the upload itself is covered at the API level.
+ */
+async function giveLogo(j: Journey, organiserId: string) {
+  await j.sql`insert into private.organiser_logos (organiser_id, image, thumb)
+              values (${organiserId}, decode('00', 'hex'), decode('00', 'hex'))
+              on conflict (organiser_id) do nothing`;
+}
+
 /** Applies, is approved by an admin, and finishes Stripe Connect onboarding (on the fake Stripe). */
 export async function organiserWithPayouts(j: Journey, admin: User, overrides: Record<string, unknown> = {}): Promise<Organiser> {
   const user = await j.signUp();
@@ -18,6 +29,7 @@ export async function organiserWithPayouts(j: Journey, admin: User, overrides: R
   expect(applied.status).toBe(201);
   const organiserId = applied.body.organiserId as string;
   expect((await j.request("POST", `/api/admin/organisers/${organiserId}/approve`, { token: admin.token })).status).toBe(200);
+  await giveLogo(j, organiserId);
 
   const onboard = await j.request("POST", "/api/organisers/me/connect/onboard", { token: user.token });
   expect(onboard.status).toBe(200);
@@ -37,15 +49,24 @@ export async function approvedOrganiser(j: Journey, admin: User): Promise<User &
   expect(applied.status).toBe(201);
   const organiserId = applied.body.organiserId as string;
   expect((await j.request("POST", `/api/admin/organisers/${organiserId}/approve`, { token: admin.token })).status).toBe(200);
+  await giveLogo(j, organiserId);
   return { ...user, organiserId };
 }
 
 /** Drafted, submitted and approved: published. */
 export async function publishedEvent(j: Journey, organiser: User, admin: User, overrides: Record<string, unknown> = {}) {
-  const draft = await j.request("POST", "/api/events", { token: organiser.token, body: eventInput(overrides) });
-  expect(draft.status).toBe(201);
+  // Submitting needs a confirmed venue location: the organiser's own pin at the suburb's centre, as draftEvent
+  // in tests/server/helpers/fixtures.ts sets it.
+  const body: Record<string, unknown> = eventInput(overrides);
+  if (!("location" in overrides)) {
+    const location = suburbPin(body.suburb, body.state ?? "VIC");
+    if (location) body.location = location;
+  }
+  const draft = await j.request("POST", "/api/events", { token: organiser.token, body });
+  expect(draft.status, JSON.stringify(draft.body)).toBe(201);
   const eventId = draft.body.eventId as string;
-  expect((await j.request("POST", `/api/events/${eventId}/submit`, { token: organiser.token })).status).toBe(200);
+  const submitted = await j.request("POST", `/api/events/${eventId}/submit`, { token: organiser.token });
+  expect(submitted.status, JSON.stringify(submitted.body)).toBe(200);
   const approved = await j.request("POST", `/api/admin/events/${eventId}/approve`, { token: admin.token });
   expect(approved.status).toBe(200);
   expect(approved.body.status).toBe("published");
