@@ -22,6 +22,7 @@ import { useIsDesktop } from "@/components/ui/useIsDesktop";
 import { DotsLoader } from "@/components/brand/DotsMark";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import { rememberCheckoutStarted, track } from "@/lib/analytics";
+import { googleTagCheckoutStarted } from "@/lib/google-tag";
 import { createCheckoutSession } from "@/lib/api/orders";
 import { createSeatedCheckout, getSeatAvailability, seatErrorDetails } from "@/lib/api/seating";
 import { MAX_FREE_TICKETS_PER_ORDER, SEAT_HOLD } from "@/lib/api/types";
@@ -700,6 +701,7 @@ export default function SeatPicker({
         // Coming Back from the payment page resets it and releases the hold (releasePending).
         if (result.orderId) rememberPendingCheckout(result.orderId, event.slug);
         rememberCheckoutStarted(result);
+        googleTagCheckoutStarted(result, event, selectedIds.length + lineItems.reduce((total, line) => total + line.quantity, 0), freeBooking);
         rememberSharePrompt(result);
         window.location.assign(result.url);
         return;
