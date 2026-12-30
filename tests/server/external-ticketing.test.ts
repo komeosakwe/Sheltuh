@@ -652,7 +652,7 @@ describe("refusals for external events", () => {
       member.userId,
     ]);
     const summary = await api.call(getGoingSummary, { params: { eventId: event.eventId } });
-    expect(summary.body).toEqual({ count: 0, closed: true, countHidden: false });
+    expect(summary.body).toEqual({ count: 0, closed: true, countHidden: false, interestedCount: null });
     const put = await api.call(putMyGoing, { token: member.token, params: { eventId: event.eventId }, method: "PUT" });
     expect(put.status).toBe(404);
     const me = await api.call(getMyGoing, { token: member.token, params: { eventId: event.eventId } });

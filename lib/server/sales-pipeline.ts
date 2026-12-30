@@ -57,7 +57,7 @@ export function withSalesPipeline<P extends Record<string, string>>(handler: Han
         throw new HttpError(503, "Their event can’t be saved until the database is updated.");
       }
       if (await salesEmailsMissing(deps.db, err)) {
-        console.warn("Sales tracker: migration 20261230000300_sales_named_emails.sql isn't applied; other emails and their names can't be saved until it is.");
+        console.warn("Sales tracker: migration 20261231000060_sales_named_emails.sql isn't applied; other emails and their names can't be saved until it is.");
         throw new HttpError(503, "Other emails and their names can’t be saved until the database is updated.");
       }
       throw err;

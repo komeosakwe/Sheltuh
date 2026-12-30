@@ -161,7 +161,7 @@ export function salesAddresses(person: Pick<SalesCard, "email" | "emailLabel" | 
 }
 
 export interface SalesCard extends SalesPerson {
-  /** Their other addresses, in order. None until 20261230000300_sales_named_emails.sql is applied. */
+  /** Their other addresses, in order. None until 20261231000060_sales_named_emails.sql is applied. */
   emails: SalesAddress[];
   activity: SalesActivity;
   account: SalesAccount | null;

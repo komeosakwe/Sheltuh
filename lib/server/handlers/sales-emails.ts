@@ -20,7 +20,7 @@ import { DO_NOT_CONTACT, EMAIL_TAKEN } from "./sales";
  * `private, no-store`; addresses are never logged. One address is one
  * person's, main or not, however it's written (409); one that asked us to stop
  * can't be given to anyone who may be contacted (409). 503 until
- * 20261230000300_sales_named_emails.sql is applied.
+ * 20261231000060_sales_named_emails.sql is applied.
  */
 const EMAIL_GONE = "That email isn’t theirs any more.";
 const MOST = `Someone can have up to ${MAX_SALES_EMAILS} other emails.`;

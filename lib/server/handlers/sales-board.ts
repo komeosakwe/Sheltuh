@@ -38,7 +38,7 @@ export const NOT_FOUND = "That person isn’t in sales any more.";
 const EVENT_COLUMNS = `to_char(event_on, 'YYYY-MM-DD') as "eventOn", event_name as "eventName", event_link as "eventLink"`;
 const NO_EVENT_COLUMNS = `null::text as "eventOn", '' as "eventName", '' as "eventLink"`;
 
-/** The main address's name and their other addresses (20261230000300_sales_named_emails.sql); and none, without it. */
+/** The main address's name and their other addresses (20261231000060_sales_named_emails.sql); and none, without it. */
 const NAMED_COLUMNS = `email_label as "emailLabel", coalesce((select jsonb_agg(jsonb_build_object('id', e.id, 'email', e.email, 'label', e.label, 'emailSource', e.email_source)
     order by e.position, e.created_at, e.id) from private.sales_person_emails e where e.person_id = sales_people.id), '[]'::jsonb) as "otherEmails"`;
 const NO_NAMED_COLUMNS = `'' as "emailLabel", '[]'::jsonb as "otherEmails"`;

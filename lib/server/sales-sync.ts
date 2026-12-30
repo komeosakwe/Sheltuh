@@ -69,7 +69,7 @@ const mayBeRead = (others: boolean) => `p.stage <> 'won' and not p.do_not_contac
 
 /**
  * SQL: every address of each person (`p`), sorted, without any at our own
- * domain ($2): their main one and, once 20261230000300_sales_named_emails.sql
+ * domain ($2): their main one and, once 20261231000060_sales_named_emails.sql
  * is applied, their others. An email from or to any of them is theirs.
  */
 const addressesOf = (others: boolean) => `array(select a from (select p.email as a where p.email <> ''

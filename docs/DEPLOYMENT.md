@@ -1931,7 +1931,7 @@ answers 503.
 
 ## Sales tracker: more than one email
 
-Run `20261230000300_sales_named_emails.sql` after
+Run `20261231000060_sales_named_emails.sql` after
 `20261230000200_sales_event_cycle.sql` (it stops, changing nothing, without
 `20261229000500_sales_pipeline.sql`), before or after the deploy: it adds
 `private.sales_people.email_label` and `private.sales_person_emails`, and

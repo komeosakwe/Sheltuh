@@ -39,7 +39,7 @@ export async function salesMailStatus(deps: Pick<Deps, "salesMail" | "salesClaud
 }
 
 async function readStatus(deps: Pick<Deps, "salesClaude"> & { db: Db }): Promise<SalesMailStatus> {
-  // Nor anyone at someone's other address (20261230000300_sales_named_emails.sql).
+  // Nor anyone at someone's other address (20261231000060_sales_named_emails.sql).
   const others = (await salesEmailsReady(deps.db))
     ? "and not exists (select 1 from private.sales_person_emails e where private.email_key(e.email) = private.email_key(f.email))"
     : "";

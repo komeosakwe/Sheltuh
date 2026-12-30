@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EventDetailsView from "@/components/EventDetailsView";
 import { ApiError } from "@/lib/api/client";
-import type { GoingAttendee, MyGoingStatus, Paginated, ProfileRecord } from "@/lib/api/types";
+import type { GoingAttendee, MyEventInterest, MyGoingStatus, Paginated, ProfileRecord } from "@/lib/api/types";
 import { SessionExpiredError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import { HOW_IT_WORKS_STEPS } from "@/components/whos-going/HowItWorks";
 import { getSampleGoing } from "@/lib/sample-going";
@@ -24,6 +24,9 @@ const api = {
   listGoingAttendees: vi.fn(),
   setGoing: vi.fn(),
   unsetGoing: vi.fn(),
+  getMyInterest: vi.fn(),
+  setInterested: vi.fn(),
+  unsetInterested: vi.fn(),
   getMyProfile: vi.fn(),
   saveMyProfile: vi.fn(),
   deleteMyProfile: vi.fn(),
@@ -35,6 +38,9 @@ vi.mock("@/lib/api/going", () => ({
   listGoingAttendees: (...args: unknown[]) => api.listGoingAttendees(...args),
   setGoing: (...args: unknown[]) => api.setGoing(...args),
   unsetGoing: (...args: unknown[]) => api.unsetGoing(...args),
+  getMyInterest: (...args: unknown[]) => api.getMyInterest(...args),
+  setInterested: (...args: unknown[]) => api.setInterested(...args),
+  unsetInterested: (...args: unknown[]) => api.unsetInterested(...args),
 }));
 vi.mock("@/lib/api/profiles", () => ({
   getMyProfile: (...args: unknown[]) => api.getMyProfile(...args),
@@ -97,14 +103,20 @@ function member({
   nextCursor,
   me = status(),
   profile = null,
+  interest = { interested: false, open: false },
+  interestedCount,
 }: {
   count?: number;
   attendees?: GoingAttendee[];
   nextCursor?: string;
   me?: MyGoingStatus;
   profile?: ProfileRecord | null;
+  /** The ticketless "I'm going" (GET /interested/me). Closed by default: as on a server before its migration. */
+  interest?: MyEventInterest;
+  interestedCount?: number | null;
 } = {}) {
-  api.getGoingSummary.mockResolvedValue(summary(count));
+  api.getGoingSummary.mockResolvedValue({ ...summary(count), ...(interestedCount !== undefined ? { interestedCount } : {}) });
+  api.getMyInterest.mockResolvedValue(interest);
   api.getMyGoingStatus.mockResolvedValue(me);
   api.listGoingAttendees.mockResolvedValue({ items: attendees, nextCursor } satisfies Paginated<GoingAttendee>);
   if (profile) api.getMyProfile.mockResolvedValue(profile);
@@ -907,5 +919,166 @@ describe("Who's Going — signed in", () => {
     expect(await within(region).findByText("Couldn’t load more names.")).toBeInTheDocument();
     expect(within(region).getByRole("button", { name: "Show more" })).toBeEnabled();
     expect(names(region)).toHaveLength(6);
+  });
+});
+
+// The ticketless "I'm going" (docs/architecture.md, "Interested (going without a ticket)"): the external event's
+// toggle, for a signed-in member whose email holds no ticket. Count only: never a name on the list.
+describe("Who's Going — I'm going without a ticket", () => {
+  const OPEN = { interested: false, open: true };
+  const imGoing = (region: HTMLElement) => within(region).queryByRole("button", { name: "I’m going" });
+
+  it("shows ExternalGoing's I'm going toggle with a short Get a ticket link, and no Add yourself", async () => {
+    member({ count: 5, interest: OPEN });
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(imGoing(region)).toBeInTheDocument();
+    expect(region).toHaveTextContent("Get a ticket to add your name.");
+    expect(within(region).getByRole("link", { name: "Get a ticket" })).toHaveAttribute("href", "#tickets");
+    expect(region).toHaveTextContent("Tickets count when they’re booked with mia@example.com.");
+    expect(within(region).queryByRole("button", { name: "Add yourself" })).toBeNull();
+    expect(api.getMyInterest).toHaveBeenCalledWith(LIVE_EVENT.id, expect.any(Function));
+  });
+
+  it("toggles on and off, announcing each, and moves a shown count with it", async () => {
+    member({ count: 5, interest: OPEN, interestedCount: 4 });
+    api.setInterested.mockResolvedValue({ interested: true, open: true });
+    api.unsetInterested.mockResolvedValue({ interested: false, open: true });
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(region).toHaveTextContent("4 said they’re going");
+
+    fireEvent.click(imGoing(region) as HTMLElement);
+    const going = await within(region).findByRole("button", { name: "Going ✓" });
+    expect(api.setInterested).toHaveBeenCalledWith(LIVE_EVENT.id, expect.any(Function));
+    expect(liveRegion(region)).toHaveTextContent("You're going.");
+    expect(region).toHaveTextContent("5 said they’re going");
+    // Who's Going's own count and list are untouched: the tap is never a name.
+    expect(within(region).getByText("5").closest("p")).toHaveTextContent("5 going");
+    expect(api.setGoing).not.toHaveBeenCalled();
+
+    fireEvent.click(going);
+    await within(region).findByRole("button", { name: "I’m going" });
+    expect(api.unsetInterested).toHaveBeenCalledWith(LIVE_EVENT.id, expect.any(Function));
+    expect(liveRegion(region)).toHaveTextContent("Removed.");
+    expect(region).toHaveTextContent("4 said they’re going");
+  });
+
+  it("shows a tap already made as Going ✓", async () => {
+    member({ interest: { interested: true, open: true } });
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(within(region).getByRole("button", { name: "Going ✓" })).toBeInTheDocument();
+  });
+
+  it("shows no count below three (null), and none for a count the API withholds", async () => {
+    member({ interest: OPEN, interestedCount: null });
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(region).not.toHaveTextContent(/said they/);
+  });
+
+  it("hides a shown count that an undo takes under three", async () => {
+    member({ interest: { interested: true, open: true }, interestedCount: 3 });
+    api.unsetInterested.mockResolvedValue({ interested: false, open: true });
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(region).toHaveTextContent("3 said they’re going");
+    fireEvent.click(within(region).getByRole("button", { name: "Going ✓" }));
+    await within(region).findByRole("button", { name: "I’m going" });
+    expect(region).not.toHaveTextContent(/said they/);
+  });
+
+  it("isn't offered while the server says it's closed (ended, or before its migration): as before", async () => {
+    member({ interest: { interested: false, open: false } });
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(imGoing(region)).toBeNull();
+    expect(region).toHaveTextContent("Get a ticket to add yourself.");
+  });
+
+  it("isn't offered, and nothing errors, when its state can't be read", async () => {
+    member({ count: 5 });
+    api.getMyInterest.mockReset().mockRejectedValue(new ApiError(404, "Not found."));
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(imGoing(region)).toBeNull();
+    expect(within(region).queryByRole("alert")).toBeNull();
+    expect(region).toHaveTextContent("Get a ticket to add yourself.");
+  });
+
+  it("goes away quietly when the server answers 503 (not available yet)", async () => {
+    member({ interest: OPEN });
+    api.setInterested.mockRejectedValue(
+      new ApiError(503, "This isn't available yet. Try again later.", undefined, { code: "event_interest_unavailable" }),
+    );
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    fireEvent.click(imGoing(region) as HTMLElement);
+    await waitFor(() => expect(imGoing(region)).toBeNull());
+    expect(within(region).queryByRole("alert")).toBeNull();
+    expect(region).toHaveTextContent("Get a ticket to add yourself.");
+  });
+
+  it("an unverified email: the button is there, and a tap says why it can't (403), as on an external event", async () => {
+    member({ count: 4, profile: PROFILE, interest: OPEN });
+    api.listGoingAttendees.mockReset().mockRejectedValue(new ApiError(403, "Verify your email address first."));
+    api.setInterested.mockRejectedValue(new ApiError(403, "Verify your email address first."));
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(region).toHaveTextContent("Verify your email to see who’s going.");
+    fireEvent.click(imGoing(region) as HTMLElement);
+    expect(await within(region).findByRole("alert")).toHaveTextContent("Verify your email address first.");
+    expect(imGoing(region)).toBeInTheDocument();
+  });
+
+  it("without a profile: the toggle, and the note that names need one", async () => {
+    member({ count: 4, interest: OPEN });
+    api.listGoingAttendees.mockReset().mockRejectedValue(new ApiError(403, "Create a profile to see who's going."));
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(imGoing(region)).toBeInTheDocument();
+    expect(within(region).getByRole("link", { name: "Set up your profile" })).toBeInTheDocument();
+  });
+
+  it("a ticket holder keeps Add yourself / Show me as going / Stop showing me, never the ticketless toggle", async () => {
+    member({ interest: OPEN, me: status({ eligible: true }) });
+    renderEvent(LIVE_EVENT);
+    let region = await panel();
+    expect(within(region).getByRole("button", { name: "Add yourself" })).toBeInTheDocument();
+    expect(imGoing(region)).toBeNull();
+    cleanup();
+
+    member({ interest: OPEN, profile: PROFILE, me: status({ eligible: true, hasProfile: true }) });
+    renderEvent(LIVE_EVENT);
+    region = await panel();
+    expect(within(region).getByRole("button", { name: "Show me as going" })).toBeInTheDocument();
+    expect(imGoing(region)).toBeNull();
+    cleanup();
+
+    member({ interest: OPEN, profile: PROFILE, me: status({ eligible: true, hasProfile: true, going: true }) });
+    renderEvent(LIVE_EVENT);
+    region = await panel();
+    expect(within(region).getByRole("button", { name: "Stop showing me" })).toBeInTheDocument();
+    expect(imGoing(region)).toBeNull();
+  });
+
+  it("signed out: I'm going is a sign-in link back to this panel, as on an external event", async () => {
+    api.getGoingSummary.mockResolvedValue(summary(3));
+    renderEvent(LIVE_EVENT, signedOut());
+    const region = await panel();
+    expect(within(region).getByRole("link", { name: "I’m going" })).toHaveAttribute(
+      "href",
+      `/login?next=${encodeURIComponent(`/events/${LIVE_EVENT.slug}#whos-going`)}`,
+    );
+    expect(api.getMyInterest).not.toHaveBeenCalled();
+  });
+
+  it("the demo is unchanged: no toggle and no API call", async () => {
+    renderEvent(DEMO_EVENT);
+    const region = await panel();
+    expect(within(region).getByRole("button", { name: "Add yourself" })).toBeDisabled();
+    expect(imGoing(region)).toBeNull();
+    expect(api.getMyInterest).not.toHaveBeenCalled();
   });
 });

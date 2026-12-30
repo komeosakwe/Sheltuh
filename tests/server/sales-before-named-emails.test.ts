@@ -10,7 +10,7 @@ import { TestApi } from "./helpers/api";
 import { signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-/** The sales pages on a database without 20261230000300_sales_named_emails.sql yet: everyone has one address with no name, and only saving either says why it can't be. */
+/** The sales pages on a database without 20261231000060_sales_named_emails.sql yet: everyone has one address with no name, and only saving either says why it can't be. */
 
 let api: TestApi;
 let applyMissing: () => Promise<void>;
@@ -18,7 +18,7 @@ let admin: { token: string };
 
 beforeAll(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  const testDb = await createTestDb({ without: "20261230000300_sales_named_emails.sql" });
+  const testDb = await createTestDb({ without: "20261231000060_sales_named_emails.sql" });
   applyMissing = testDb.applyMissing;
   api = new TestApi(testDb.db);
   admin = await signUpAdmin(api);
@@ -60,7 +60,7 @@ it("reads, adds and changes people with one unnamed address, says why other addr
   expect(refusals.map(({ status, body }) => [status, body.error])).toEqual(
     Array(3).fill([503, "Other emails and their names can’t be saved until the database is updated."]),
   );
-  expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("20261230000300_sales_named_emails.sql"));
+  expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("20261231000060_sales_named_emails.sql"));
   expect(await api.db.query(`select notes from private.sales_people`)).toEqual([{ notes: "Rooftop" }]);
 
   await applyMissing();

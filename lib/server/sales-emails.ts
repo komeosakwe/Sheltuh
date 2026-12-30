@@ -3,7 +3,7 @@ import { PG_UNDEFINED_COLUMN, PG_UNDEFINED_FUNCTION, PG_UNDEFINED_TABLE, pgError
 /**
  * Someone's other addresses, each with a name (docs/architecture.md, "Sales
  * tracker", "More than one address"), come with
- * 20261230000300_sales_named_emails.sql. The code can be live first: until
+ * 20261231000060_sales_named_emails.sql. The code can be live first: until
  * it's applied nobody has any, the main address has no name, and only saving
  * either answers 503.
  */

@@ -251,7 +251,7 @@ export const adminAddSalesPeople: Handler = withSalesPipeline(async (req, _param
     const allowed = rows.filter((row) => !row.email || !stopped.has(row.email));
     if (rows.length === 1 && allowed.length === 0) throw new HttpError(409, STOPPED, { email: STOPPED });
     try {
-      // Only named when it's given: the column comes with 20261230000300_sales_named_emails.sql.
+      // Only named when it's given: the column comes with 20261231000060_sales_named_emails.sql.
       const named = allowed.some((row) => row.emailLabel);
       // Someone at an address that's another person's other one is skipped too (private.sales_people_address_free).
       const added = await db.query<{ id: string }>(

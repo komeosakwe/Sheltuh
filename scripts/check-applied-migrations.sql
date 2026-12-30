@@ -462,7 +462,13 @@ select version, file, coalesce(applied, false) as applied
     ('20261230000200', 'sales_event_cycle',
       exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_on')
       and exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_link')),
-    ('20261230000300', 'sales_named_emails',
+    ('20261231000000', 'event_interest',
+      to_regclass('private.event_interest') is not null
+      and exists (select 1 from fn where proname = 'set_event_interest')
+      and exists (select 1 from fn where proname = 'unset_event_interest')
+      and exists (select 1 from fn where proname = 'event_interest_state')
+      and exists (select 1 from fn where proname = 'purge_social_data' and prosrc like '%private.event_interest%')),
+    ('20261231000060', 'sales_named_emails',
       to_regclass('private.sales_person_emails') is not null
       and exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'email_label')
       and exists (select 1 from fn where proname = 'add_sales_email')
