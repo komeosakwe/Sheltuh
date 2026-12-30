@@ -209,9 +209,16 @@ export default function EventArt({
   motion = false,
   fit = "cover",
   sizes,
+  alt = "",
 }: {
   poster: EventPoster;
   title: string;
+  /**
+   * The photo's alt text: the event's title where the photo is the event's own (its page, its card, its banner
+   * slide), for search engines' image results. The box stays `aria-hidden` (the title is real text beside it), so
+   * a screen reader still never hears it twice. Empty (the default): decorative.
+   */
+  alt?: string;
   /** When set (and loading), the photo replaces the generated artwork. */
   imageUrl?: string;
   /**
@@ -379,7 +386,7 @@ export default function EventArt({
           src={photo.src}
           srcSet={photo.srcSet}
           sizes={photo.sizes}
-          alt=""
+          alt={alt}
           loading={priority === true ? "eager" : "lazy"}
           fetchPriority={priority ? "high" : undefined}
           decoding="async"

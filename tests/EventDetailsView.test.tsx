@@ -151,6 +151,13 @@ describe("EventDetailsView once the event has ended (mobile-redesign.md ยง6.5, ย
 });
 
 describe("EventDetailsView photo", () => {
+  it("the main photo's alt is the event's title, out of the accessibility tree (the h1 says it)", () => {
+    const { container } = render(<EventDetailsView event={{ ...findEvent("neon-static"), imageUrl: "/poster.jpg" }} demo />);
+    const img = container.querySelector("img");
+    expect(img).toHaveAttribute("alt", "Neon Static");
+    expect(img?.closest("[aria-hidden='true']")).not.toBeNull();
+  });
+
   it("keeps an organiser's portrait poster whole on the event page (fit auto), never cropped to a strip", () => {
     const { container } = render(<EventDetailsView event={{ ...findEvent("neon-static"), imageUrl: "/poster.jpg" }} demo />);
     const img = container.querySelector("img");

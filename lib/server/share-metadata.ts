@@ -55,9 +55,14 @@ export async function findPublicEventShare(db: Db, slug: string): Promise<EventS
     time_zone: string;
     state: StateCode;
     image_version: string | null;
+    title_shared: boolean;
   }>(
     `select e.id, e.slug, e.title, e.description, e.venue_name, e.suburb, e.starts_at, e.time_zone, e.state,
-            floor(extract(epoch from i.updated_at))::bigint::text as image_version
+            floor(extract(epoch from i.updated_at))::bigint::text as image_version,
+            exists (
+              select 1 from public.events o
+               where o.status = 'published' and o.id <> e.id and lower(btrim(o.title)) = lower(btrim(e.title))
+            ) as title_shared
        from public.events e
        left join public.event_images i on i.event_id = e.id
       where e.slug = $1 and e.status = 'published'`,
@@ -79,6 +84,8 @@ export async function findPublicEventShare(db: Db, slug: string): Promise<EventS
     // Only reviewed images get here: an event's image can only change while
     // it's a draft or rejected.
     ...(row.image_version !== null ? { imageUrl: `/api/events/${row.id}/image?v=${row.image_version}` } : {}),
+    // Another published event has the same title: the page title names this one's place and date (eventPageTitle).
+    ...(row.title_shared ? { titleShared: true } : {}),
   };
 }
 

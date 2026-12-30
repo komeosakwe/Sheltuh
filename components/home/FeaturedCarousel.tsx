@@ -374,6 +374,7 @@ function EventSlide({ event, now, priority }: { event: SheltuhEvent; now: Date; 
           imageFocus={event.imageFocus}
           imgClassName={event.bannerFit === "whole" ? WHOLE_PHOTO_POSITION : event.imageFocus ? undefined : FOCUS_DEFAULTS}
           title={event.title}
+          alt={event.title}
           fit={event.bannerFit === "whole" ? "contain" : "poster"}
           priority={priority}
           sizes={event.bannerFit === "whole" ? BANNER_PHOTO_SIZES : BANNER_COVER_PHOTO_SIZES}

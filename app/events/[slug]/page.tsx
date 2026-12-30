@@ -4,7 +4,7 @@ import EventDetailsView from "@/components/EventDetailsView";
 import LiveEventDetails from "@/components/LiveEventDetails";
 import JsonLd from "@/components/seo/JsonLd";
 import { isApiConfigured } from "@/lib/api/client";
-import { getEventBySlug } from "@/lib/data";
+import { getEventBySlug, getEvents } from "@/lib/data";
 import { eventJsonLd } from "@/lib/event-json-ld";
 import { adaptPublicEvent } from "@/lib/live/adapt";
 import { readLiveEventPage } from "@/lib/server/event-page";
@@ -44,13 +44,17 @@ export function generateStaticParams(): { slug: string }[] {
  * noindex "not found", and a database error generic metadata, never a 500.
  * Demo: the sample event's, the same way. The preview image is the segment's
  * own opengraph-image / twitter-image (the event's card), which Next only
- * uses when this metadata sets no `images`, so it sets none.
+ * uses when this metadata sets no `images`, so it sets none. An event whose
+ * title another published event shares gets a title naming its place and date.
  */
 export async function generateMetadata({ params }: EventDetailsPageProps): Promise<Metadata> {
   const { slug } = await params;
   if (isApiConfigured) return liveEventMetadata(slug);
   const event = await getEventBySlug(slug);
-  return event ? eventMetadata(event, siteOrigin()) : EVENT_NOT_FOUND_METADATA;
+  if (!event) return EVENT_NOT_FOUND_METADATA;
+  const title = event.title.trim().toLocaleLowerCase("en-AU");
+  const titleShared = (await getEvents()).some((other) => other.id !== event.id && other.title.trim().toLocaleLowerCase("en-AU") === title);
+  return eventMetadata({ ...event, titleShared }, siteOrigin());
 }
 
 export default async function EventDetailsPage({ params }: EventDetailsPageProps) {
@@ -66,10 +70,16 @@ export default async function EventDetailsPage({ params }: EventDetailsPageProps
     // Keyed, so going from one date of an event to another loads that page afresh.
     const read = await readLiveEventPage(slug);
     if (read.status !== "found") return <LiveEventDetails key={slug} slug={slug} />;
+    // The tab's title as the metadata has it (the same read, React `cache`), which the page keeps once it has loaded.
+    const { title } = await liveEventMetadata(slug);
     return (
       <>
         <JsonLd data={eventJsonLd(adaptPublicEvent(read.value), { origin: siteOrigin(), now: read.readAt })} />
-        <LiveEventDetails key={slug} slug={slug} initial={{ event: read.value, renderedAt: read.readAt }} />
+        <LiveEventDetails
+          key={slug}
+          slug={slug}
+          initial={{ event: read.value, renderedAt: read.readAt, ...(typeof title === "string" ? { pageTitle: title } : {}) }}
+        />
       </>
     );
   }

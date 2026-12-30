@@ -19,8 +19,13 @@ type State =
   | { status: "loaded"; event: SheltuhEvent };
 
 /** The tab's title for each state; while loading, the route's own ("Sheltüh") stays. */
-function documentTitle(state: State): string | null {
-  if (state.status === "loaded") return `${state.event.title} — Sheltüh`;
+function documentTitle(state: State, initial: InitialEvent | undefined): string | null {
+  if (state.status === "loaded") {
+    // The server's own title (its metadata's: an event sharing its title with another names its place and date),
+    // while the event's title is the one it was made for.
+    if (initial?.pageTitle && state.event.title === initial.event.title) return initial.pageTitle;
+    return `${state.event.title} — Sheltüh`;
+  }
   if (state.status === "not-found") return "Event not found — Sheltüh";
   if (state.status === "error") return "Couldn’t load event — Sheltüh";
   return null;
@@ -33,6 +38,8 @@ function documentTitle(state: State): string | null {
 export interface InitialEvent {
   event: PublicEvent;
   renderedAt: number;
+  /** The page's title as its metadata has it (lib/share-metadata.ts eventPageTitle). */
+  pageTitle?: string;
 }
 
 const neverChanges = () => () => {};
@@ -122,7 +129,7 @@ export default function LiveEventDetails({ slug, initial }: { slug: string; init
     }
   }, [slug]);
 
-  const title = documentTitle(state);
+  const title = documentTitle(state, initial);
   useEffect(() => {
     if (!title) return;
     document.title = title;

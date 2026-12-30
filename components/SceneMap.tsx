@@ -709,13 +709,7 @@ function SceneMapView({
 
   return (
     <div className="flex flex-col gap-6 lg:gap-8">
-      {/* The proposal's headline: the brand's Ü shown through BrandU, read as "Sheltüh near you." No "Nearby" eyebrow:
-          it said the same (minimalism audit, fan #38). */}
-      <header className="flex flex-col">
-        <h1 className="display-l break-words lg:display-xl">
-          <BrandU spoken="Sheltuh near you.">SHELTÜH NEAR YOÜ.</BrandU>
-        </h1>
-      </header>
+      <NearbyHeader />
 
       <div className="mt-2">
         <SceneMapFilterBar
@@ -1131,6 +1125,21 @@ function SceneMapLive({ categories }: { categories: { value: EventCategory; labe
  * (client-only, Leaflet; Mapbox Streets tiles with a token, else Esri's: lib/map-tiles.ts) map,
  * backed by the same demo/live event data as the rest of the app.
  */
+/**
+ * The page's headline: the brand's Ü shown through BrandU, read as "Sheltuh near you." No "Nearby" eyebrow: it said
+ * the same (minimalism audit, fan #38). Also the page's loading fallback (app/map/page.tsx), so the server's HTML has
+ * the h1 before the map loads.
+ */
+export function NearbyHeader() {
+  return (
+    <header className="flex flex-col">
+      <h1 className="display-l break-words lg:display-xl">
+        <BrandU spoken="Sheltuh near you.">SHELTÜH NEAR YOÜ.</BrandU>
+      </h1>
+    </header>
+  );
+}
+
 export default function SceneMap() {
   const categories = getEventCategories();
 

@@ -11,7 +11,7 @@ import "./globals.css";
  */
 export default function GlobalError({ error, retry }: { error: unknown; retry: () => void }) {
   return (
-    <html lang="en" className={`${bootzy.variable} ${instrument.variable} ${plexMono.variable} h-full`}>
+    <html lang="en-AU" className={`${bootzy.variable} ${instrument.variable} ${plexMono.variable} h-full`}>
       <body className="min-h-full bg-background text-foreground antialiased">
         <title>Something went wrong — Sheltüh</title>
         <main>

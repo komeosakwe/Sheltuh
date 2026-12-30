@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import EventFeed from "@/components/EventFeed";
 import GuideCard from "@/components/home/GuideCard";
 import { Page, PageHeader } from "@/components/ui/Section";
@@ -7,8 +7,12 @@ import { getFeedEvents } from "@/lib/data";
 import type { EventFeedInitial } from "@/lib/event-feed";
 import { parseEventFilterParams, type EventFilterParams } from "@/lib/event-filter-params";
 import { readLiveEventsPage } from "@/lib/server/events-page";
+import { staticPageMetadata } from "@/lib/share-metadata";
 
-export const metadata: Metadata = { title: "What’s on — Sheltüh" };
+/** Its own title and description, with a canonical URL (no query string) and link preview (lib/share-metadata.ts). */
+export function generateMetadata(_props: PageProps<"/events">, parent: ResolvingMetadata): Promise<Metadata> {
+  return staticPageMetadata({ title: "What’s on — Sheltüh", description: "What’s on across Australia: curated creative events. The price you see is what you pay.", path: "/events" }, parent);
+}
 
 /**
  * The first screen's cards for the page's HTML, so they paint without waiting for the script and a second

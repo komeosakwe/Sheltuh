@@ -1,7 +1,11 @@
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
+import { staticPageMetadata } from "@/lib/share-metadata";
 
-export const metadata: Metadata = { title: "Request a refund — Sheltüh" };
+/** Its own title and description, with a canonical URL (no query string) and link preview (lib/share-metadata.ts). */
+export function generateMetadata(_props: PageProps<"/refunds">, parent: ResolvingMetadata): Promise<Metadata> {
+  return staticPageMetadata({ title: "Request a refund — Sheltüh", description: "How to ask for a refund on a Sheltüh ticket, each event’s refund policy, and your rights.", path: "/refunds" }, parent);
+}
 
 export default function RefundsPage() {
   return (

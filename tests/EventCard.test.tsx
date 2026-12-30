@@ -488,6 +488,14 @@ describe("EventCard media: organiser artwork", () => {
     expect(container.querySelector("[data-art-backdrop]")).not.toBeNull();
   });
 
+  it("the photo's alt is the event's title, in the hidden media box, so the card's one link keeps its name", () => {
+    const { container } = render(<EventCard event={{ ...event, imageUrl: "/photo.jpg" }} mode="live" />);
+    const img = container.querySelector("[data-card-media] img");
+    expect(img).toHaveAttribute("alt", event.title);
+    expect(img?.closest("[aria-hidden='true']")).not.toBeNull();
+    expect(screen.queryByRole("img", { name: event.title })).toBeNull();
+  });
+
   it("grid: a landscape photo still fills the box", () => {
     const { container } = render(<EventCard event={{ ...event, imageUrl: "/photo.jpg" }} mode="live" />);
     const img = container.querySelector("img");

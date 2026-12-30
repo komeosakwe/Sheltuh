@@ -217,6 +217,28 @@ describe("LiveEventDetails with the event the server rendered", () => {
     expect(document.title).toBe("Neon Static — Sheltüh");
   });
 
+  it("keeps the server's page title (one naming its place and date) while the event's title is the same", async () => {
+    const pageTitle = "Neon Static, Collingwood · Sat 6 Mar — Sheltüh";
+    const load = deferred<PublicEvent>();
+    getPublicEventBySlug.mockReturnValue(load.promise);
+    render(<LiveEventDetails slug="neon-static" initial={{ event: served(), renderedAt: BEFORE_IT, pageTitle }} />);
+    expect(document.title).toBe(pageTitle);
+    // The browser's own load, still the same title: the server's page title stays.
+    await act(async () => load.resolve(served()));
+    expect(document.title).toBe(pageTitle);
+  });
+
+  it("an event renamed since the server rendered it: its new title, not the server's page title", async () => {
+    getPublicEventBySlug.mockResolvedValue({ ...served(), title: "Neon Static II" });
+    render(
+      <LiveEventDetails
+        slug="neon-static"
+        initial={{ event: served(), renderedAt: BEFORE_IT, pageTitle: "Neon Static, Collingwood · Sat 6 Mar — Sheltüh" }}
+      />,
+    );
+    await waitFor(() => expect(document.title).toBe("Neon Static II — Sheltüh"));
+  });
+
   it("is in the server's HTML: the title, when, where, the host and the ticket prices", () => {
     getPublicEventBySlug.mockReturnValue(new Promise(() => {}));
     const html = renderToString(<LiveEventDetails slug="neon-static" initial={{ event: served(), renderedAt: BEFORE_IT }} />);

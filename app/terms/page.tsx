@@ -1,8 +1,12 @@
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import Link from "next/link";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
+import { staticPageMetadata } from "@/lib/share-metadata";
 
-export const metadata: Metadata = { title: "Terms of Use — Sheltüh" };
+/** Its own title and description, with a canonical URL (no query string) and link preview (lib/share-metadata.ts). */
+export function generateMetadata(_props: PageProps<"/terms">, parent: ResolvingMetadata): Promise<Metadata> {
+  return staticPageMetadata({ title: "Terms of Use — Sheltüh", description: "Sheltüh’s Terms of Use: the basic rules for using Sheltüh.", path: "/terms" }, parent);
+}
 
 export default function TermsPage() {
   return (

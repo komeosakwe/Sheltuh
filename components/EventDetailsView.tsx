@@ -389,6 +389,7 @@ export default function EventDetailsView({
               imageUrl={event.imageUrl}
               imageFocus={event.imageFocus}
               title={event.title}
+              alt={event.title}
               priority
               fit="auto"
               // Not in the editor's preview, whose photo is the organiser's draft or upload (used as it is).

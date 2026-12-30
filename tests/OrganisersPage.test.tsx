@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import OrganiserApplyPage, { metadata } from "@/app/organisers/apply/page";
+import OrganiserApplyPage, { generateMetadata } from "@/app/organisers/apply/page";
 import type { AuthContextValue } from "@/lib/auth/AuthContext";
 import { FakeAuthProvider, fakeAuthValue } from "./test-utils/fakeAuth";
 
@@ -40,8 +40,12 @@ const text = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim()
 const parts = (el: Element) => Array.from(el.children).map(text).filter(Boolean).join(" ");
 
 describe("/organisers/apply (For organisers)", () => {
-  it("is titled For organisers, with the mock's h1 and lede", () => {
+  it("is titled For organisers, with the mock's h1 and lede", async () => {
     renderPage();
+    const metadata = await generateMetadata(
+      { params: Promise.resolve({}), searchParams: Promise.resolve({}) },
+      Promise.resolve({}) as Parameters<typeof generateMetadata>[1],
+    );
     expect(metadata.title).toBe("For organisers — Sheltüh");
     const h1 = screen.getByRole("heading", { level: 1 });
     expect(h1).toHaveAccessibleName("Your event. Your community.");
