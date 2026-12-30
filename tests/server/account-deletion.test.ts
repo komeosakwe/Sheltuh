@@ -599,6 +599,8 @@ describe("closed by support", () => {
   ];
   /** Set null too, but the member's own doing (or about them): a deletion goes ahead and the row stays, without the account. */
   const MEMBER_COLUMNS = [
+    // The member's own request to support (20270101000300_account_deletion_requests.sql): completed by the deletion.
+    "private.account_deletion_requests.user_id",
     "private.account_invites.accepted_by",
     "private.holder_messages.sender_id",
     "private.member_usernames.user_id",

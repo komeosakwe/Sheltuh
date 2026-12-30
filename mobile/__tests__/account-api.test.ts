@@ -44,6 +44,8 @@ describe("the account deletion API", () => {
       mode: "host",
       host: { name: "Night Owls", requestedAt: null },
     });
+    // Support mode (our support team closes the account; the API never says why).
+    expect(parseAccountDeletionState({ ...STATE, mode: "support" })).toEqual({ ...STATE, mode: "support" });
     for (const bad of [null, [], { ...STATE, mode: "owner" }, { ...STATE, recentSignIn: "yes" }, { ...STATE, upcoming: { bought: -1, received: 0 } }, { ...STATE, upcoming: null }]) {
       expect(parseAccountDeletionState(bad)).toBeNull();
     }
@@ -87,6 +89,7 @@ describe("the account deletion API", () => {
     [403, {}, "failed"],
     [409, { code: "host_account" }, "host"],
     [409, { code: "admin_account" }, "admin"],
+    [409, { code: "needs_support" }, "support"],
     [409, { code: "delete_instead" }, "delete-instead"],
     [409, {}, "failed"],
     [429, {}, "rate-limited"],

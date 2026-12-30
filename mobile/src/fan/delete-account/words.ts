@@ -1,6 +1,14 @@
 import type { AccountDeletionError } from "~/api/account";
 import type { OAuthProvider } from "~/auth/social-sign-in";
-import { formatLongDate, formatLongDateAfterDays, HOST_REPLY_DAYS, RECENT_SIGN_IN_MINUTES, SALES_RECORDS_KEPT, SUPPORT_EMAIL } from "~/shared";
+import {
+  formatLongDate,
+  formatLongDateAfterDays,
+  HOST_REPLY_DAYS,
+  RECENT_SIGN_IN_MINUTES,
+  SALES_RECORDS_KEPT,
+  SUPPORT_CLOSES_ACCOUNT,
+  SUPPORT_EMAIL,
+} from "~/shared";
 
 /**
  * The delete screen's words and choices (docs/design/account-deletion.md §5.6, §7), apart from the lists, which
@@ -174,6 +182,10 @@ export function requestedLines(requestedAt: string, hostPage = true): { title: s
     body: `We’ll reply by ${formatLongDateAfterDays(requestedAt, HOST_REPLY_DAYS)}. ${meanwhile}`,
   };
 }
+
+/** Support mode (private.account_closed_by_support): one neutral line, the web's own, never why. */
+export const SUPPORT_HEADING = "Contact support";
+export const SUPPORT_BODY = SUPPORT_CLOSES_ACCOUNT;
 
 export const ADMIN_HEADING = "Admin account";
 export const ADMIN_BODY = `Admin accounts can’t be deleted here. Email ${SUPPORT_EMAIL} and we’ll remove your admin access, then delete the account.`;
