@@ -9,7 +9,7 @@ import { createTestDb } from "./helpers/test-db";
 
 /**
  * The data retention jobs (docs/schedules.md, "Supabase Cron"):
- * supabase/migrations/20261231000000_retention_jobs.sql schedules the daily
+ * supabase/migrations/20261231000100_retention_jobs.sql schedules the daily
  * purges with pg_cron, and the payouts cron checks they are there and
  * running (lib/server/retention-jobs.ts). Neither does anything on a
  * database without pg_cron, which is every test database: the second half
@@ -17,7 +17,7 @@ import { createTestDb } from "./helpers/test-db";
  * cron.schedule(name, schedule, command) upsert the real one has.
  */
 // The second adds the account deletion log's purge to the first's list, and schedules it the same way.
-const MIGRATIONS = ["20261231000000_retention_jobs.sql", "20270101000200_retention_jobs_account_deletions.sql"];
+const MIGRATIONS = ["20261231000100_retention_jobs.sql", "20270101000200_retention_jobs_account_deletions.sql"];
 const MIGRATION_SQL = MIGRATIONS.map((file) => readFileSync(path.resolve(import.meta.dirname, "../../supabase/migrations", file), "utf8")).join("\n");
 
 const cronHeaders = { authorization: `Bearer ${CRON_SECRET}` };

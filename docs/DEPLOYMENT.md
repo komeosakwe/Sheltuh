@@ -45,7 +45,7 @@ check the database's migrations as
 - **Owner's report, not verified here:** the owner ran migrations 20261001
   to 20261004 in the Supabase SQL editor and saw "Success" for each, the
   first five were already present, and a retention cron is scheduled (job
-  id 1; `20261231000000_retention_jobs.sql` now schedules all three by
+  id 1; `20261231000100_retention_jobs.sql` now schedules all three by
   name). Nothing in this repo proves which migrations production has: check
   before deploying (the "Migrations" item in the Go-live checklist).
 - **Not done, needs you:** legal sign-off, photo licences (see
@@ -1290,7 +1290,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
              test project and check all three emails arrive.
 4. [ ] Schedule the daily cleanups in **Supabase Cron**: enable Cron
        (Integrations → Cron), then run
-       `supabase/migrations/20261231000000_retention_jobs.sql`, which
+       `supabase/migrations/20261231000100_retention_jobs.sql`, which
        schedules all three purges (attendance 30 days after an event, old
        messages and reports per the retention rules, analytics and
        operational data). `select private.retention_jobs_scheduled();` then

@@ -715,7 +715,7 @@ runs it until it's scheduled:
 
 1. Integrations → **Cron** → enable it (this installs the `pg_cron`
    extension).
-2. Run `supabase/migrations/20261231000000_retention_jobs.sql` in the SQL
+2. Run `supabase/migrations/20261231000100_retention_jobs.sql` in the SQL
    editor. It schedules this job and the two below (analytics, operational
    data) under the names and schedules shown here, and is safe to run again;
    `select private.retention_jobs_scheduled();` then answers `true`. If Cron
@@ -745,7 +745,7 @@ counted, per-event view rate-limit counters once idle for a day, and the
 door check-in log and tickets' check-in times 25 months after their event
 ends, by `private.purge_analytics()`. Nothing about visitors is stored in the first
 place (no cookie, IP address or user id), so this only bounds how long the
-aggregate numbers are kept. `20261231000000_retention_jobs.sql` schedules it
+aggregate numbers are kept. `20261231000100_retention_jobs.sql` schedules it
 alongside the job above, as:
 
 ```sql
@@ -1402,7 +1402,7 @@ payment was recorded and refund status marks (after 35 days), checkout
 attempts (after 2 days) and resolved payment exceptions (2 years after
 resolution; open ones are never deleted), by
 `private.purge_operational_data()`, scheduled by
-`20261231000000_retention_jobs.sql` as:
+`20261231000100_retention_jobs.sql` as:
 
 ```sql
 select cron.schedule('purge-operational-data', '37 3 * * *', $$select private.purge_operational_data()$$);

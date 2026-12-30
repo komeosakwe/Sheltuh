@@ -463,7 +463,7 @@ select version, file, coalesce(applied, false) as applied
       exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_on')
       and exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_link')),
     -- Applied, not "scheduled": whether the jobs are in pg_cron is `select private.retention_jobs_scheduled();`.
-    ('20261231000000', 'retention_jobs',
+    ('20261231000100', 'retention_jobs',
       to_regclass('private.retention_job_watch') is not null
       and exists (select 1 from fn where proname = 'retention_jobs')
       and exists (select 1 from fn where proname = 'retention_jobs_scheduled')),

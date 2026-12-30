@@ -5,7 +5,7 @@ import { raiseOpsNotice } from "./ops-notice";
 /**
  * The database's data retention jobs (docs/schedules.md, "Supabase Cron"):
  * the daily purges that delete what is past its retention period, scheduled
- * with pg_cron by supabase/migrations/20261231000000_retention_jobs.sql (and
+ * with pg_cron by supabase/migrations/20261231000100_retention_jobs.sql (and
  * 20270101000200_retention_jobs_account_deletions.sql, which adds the fourth).
  * They run inside the database, where nothing else would notice one that is
  * gone or failing, so the hourly payouts cron (handlers/payouts.ts) looks at
@@ -212,7 +212,7 @@ export async function watchRetentionJobs(deps: Deps, jobs: readonly RetentionJob
     lead: "A scheduled clean-up in the database is missing or hasn't finished lately, so some data may be kept longer than it should be.",
     facts: report.problems.map(({ name, problem }) => `${name}: ${describeProblem(jobs.find((job) => job.name === name), problem)}`),
     todo: [
-      "Supabase, SQL editor: run supabase/migrations/20261231000000_retention_jobs.sql again (it is safe to repeat). Then: select private.retention_jobs_scheduled(); should answer true.",
+      "Supabase, SQL editor: run supabase/migrations/20261231000100_retention_jobs.sql again (it is safe to repeat). Then: select private.retention_jobs_scheduled(); should answer true.",
       "For a job that is scheduled but not finishing: select jobid, status, return_message, start_time from cron.job_run_details order by start_time desc limit 20;",
       "docs/schedules.md, \"Supabase Cron\", has the jobs and what each deletes.",
     ],
