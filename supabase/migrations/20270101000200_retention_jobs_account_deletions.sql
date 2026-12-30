@@ -1,7 +1,7 @@
 -- The account deletion log's purge joins the data retention jobs
 -- (docs/schedules.md, "Supabase Cron").
 --
--- 20261231000000_retention_jobs.sql schedules the daily purges from one list,
+-- 20261231000100_retention_jobs.sql schedules the daily purges from one list,
 -- private.retention_jobs(), and the app's hourly check
 -- (lib/server/retention-jobs.ts RETENTION_JOBS) reports a job that is gone or
 -- failing. 20270101000000_account_deletion.sql then added a fourth purge,
@@ -27,7 +27,7 @@
 -- `search_path = ''` and stays revoked from PUBLIC, anon and authenticated.
 --
 -- Reversible, not destructive: `select cron.unschedule('purge-account-deletions');`
--- and run 20261231000000_retention_jobs.sql again for the three-job list. No
+-- and run 20261231000100_retention_jobs.sql again for the three-job list. No
 -- data is changed by this file.
 
 create or replace function private.retention_jobs()

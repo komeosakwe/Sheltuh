@@ -104,7 +104,7 @@ These run inside the database. Check what's scheduled with
 
 #### Data retention jobs (scheduled by a migration)
 
-`supabase/migrations/20261231000000_retention_jobs.sql` schedules the daily
+`supabase/migrations/20261231000100_retention_jobs.sql` schedules the daily
 purges (`20270101000200_retention_jobs_account_deletions.sql` adds the fourth,
 the account deletion log's, the same way), by name, with `cron.schedule(name, schedule, command)`, which
 creates the job or updates the one of that name (its id and run history are
