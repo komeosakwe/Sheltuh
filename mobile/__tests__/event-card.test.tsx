@@ -25,7 +25,7 @@ describe("the feed's event card", () => {
   it("shows the buyer's all-inclusive price: A$23 buyer-pays is A$24.88 (6% + A$0.50)", async () => {
     const { card } = await renderCard();
     expect(screen.getByText("A$24.88")).toBeTruthy();
-    expect(card.props.accessibilityLabel).toBe("Event 1, Sat 14 Nov · 5pm, Coburg North, VIC · Interconnect Studio, A$24.88, Live music");
+    expect(card.props.accessibilityLabel).toBe("Event 1, Sat 14 Nov · 5pm, Coburg North, VIC · Interconnect Studio, A$24.88, Music");
   });
 
   it("says From when the tickets on sale differ in price", async () => {
@@ -47,7 +47,7 @@ describe("the feed's event card", () => {
     const { card } = await renderCard({ soldOut: true, ticketTypes: [ticket({ soldOut: true })] });
     expect(screen.queryByText(/A\$/)).toBeNull();
     expect(screen.getByText("Sold out", { includeHiddenElements: true })).toBeTruthy();
-    expect(card.props.accessibilityLabel).toMatch(/, Sold out, Live music$/);
+    expect(card.props.accessibilityLabel).toMatch(/, Sold out, Music$/);
   });
 
   it("shows an external event's host price as they gave it (no booking fee), and none without one", async () => {
@@ -66,7 +66,7 @@ describe("the feed's event card", () => {
     const { card } = await renderCard({}, new Date("2026-11-15T00:00:00.000Z"));
     expect(screen.getByText("Ended", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.queryByText(/A\$/)).toBeNull();
-    expect(card.props.accessibilityLabel).toMatch(/, Ended, Live music$/);
+    expect(card.props.accessibilityLabel).toMatch(/, Ended, Music$/);
   });
 
   it("tags reserved seating", async () => {

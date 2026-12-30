@@ -248,7 +248,7 @@ import { EVENTS_HREF, eventQrHref } from "@/lib/organiser-nav";
 import { sellsPaidTicketsOnSheltuh, type TicketingMode } from "@/lib/ticketing";
 import { placeName, placeQuery, sameStreetLine } from "@/lib/place";
 import { localToUtcIso, PLATFORM_TIME_ZONE, zoneShortLabel } from "@/lib/time-zones";
-import { EVENT_CATEGORIES, type Coordinates, type FeePolicy } from "@/lib/types";
+import { DEFAULT_EVENT_CATEGORY, eventCategoryLabel, type Coordinates, type FeePolicy } from "@/lib/types";
 import { CARD_TITLE, FORM_HINT, FORM_INPUT, FORM_LABEL, TEXT_LINK } from "@/components/dashboard/editor/form-styles";
 
 /** A card's title when it's a child's legend (seating, refunds, where tickets are sold): the same as EditorCard's h3. */
@@ -635,7 +635,7 @@ export default function EventEditor(props: Props) {
   const [beforeYouGoRows, setBeforeYouGoRows] = useState<BeforeYouGoRow[]>(() => initialBeforeYouGoRows(initial?.beforeYouGo));
   const [beforeYouGoErrors, setBeforeYouGoErrors] = useState<BeforeYouGoRowErrors>([]);
   const beforeYouGo = beforeYouGoItems(beforeYouGoRows);
-  const [category, setCategory] = useState(initial?.category ?? EVENT_CATEGORIES[0].value);
+  const [category, setCategory] = useState(initial?.category ?? DEFAULT_EVENT_CATEGORY);
   const [venueName, setVenueName] = useState(initial?.venueName ?? "");
   const [venueAddress, setVenueAddress] = useState(initial?.venueAddress ?? "");
   // The venue's suburb, and from it the event's state and time zone (owner plan S8), sent together.
@@ -4388,7 +4388,7 @@ export default function EventEditor(props: Props) {
   const stepsWhen = compactWhen(startIso, endIso, eventTimeZone);
   const stepsSuburb = venue.place ? venue.place.name : venue.suburb.trim();
   const stepsSaved = current ? `Saved ${formatTimeAgo(current.updatedAt)}` : "Not saved yet";
-  const categoryLabel = EVENT_CATEGORIES.find((c) => c.value === category)?.label ?? category;
+  const categoryLabel = eventCategoryLabel(category);
   const namedTickets = ticketTypes.filter((ticket) => ticket.name.trim());
   const lowestPrice = namedTickets.length > 0 ? Math.min(...namedTickets.map((ticket) => ticket.priceCents)) : null;
   const firstPaid = ticketTypes.find((ticket) => ticket.priceCents > 0 && ticket.name.trim());

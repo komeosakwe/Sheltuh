@@ -4,7 +4,7 @@ import { cardText, cardVersion } from "./share-card";
 import { daysUntilStart, soonLabel, type SoonFields, type SoonLabel } from "./soon";
 import { ticketStubDate, ticketStubTime } from "./ticket-times";
 import { localToUtcIso, wallClockParts } from "./time-zones";
-import { EVENT_CATEGORIES, type SheltuhEvent } from "./types";
+import { eventCategoryLabel, type SheltuhEvent } from "./types";
 
 /**
  * The "I’m going." story card (docs/design/story-card.md): the pure rules, browser-safe, so the
@@ -239,7 +239,7 @@ export function storyCardText(event: StoryCardEventFields): StoryCardText {
   const venue = cardSafe(event.venueName);
   const title = cardSafe(event.title) || venue || STORY_CARD_FALLBACK_TITLE;
   const suburb = cardSafe(bareSuburb(event.suburb, event.state));
-  const category = event.category ? EVENT_CATEGORIES.find((entry) => entry.value === event.category)?.label : undefined;
+  const category = event.category ? eventCategoryLabel(event.category) : undefined;
   return {
     title: cardText(title, STORY_CARD_TITLE_MAX),
     kicker: category ? fitToStoryCardFont(category.toUpperCase()) : "",

@@ -7,20 +7,19 @@ import type { HomeFilters } from "@/lib/home-filters";
 import type { EventCategory } from "@/lib/types";
 import CategoryIcon, { type CategoryIconName } from "./CategoryIcon";
 
-/** The chips between "All events" and "Free": each category, in its own words (plural, as drawn). */
+/** The chips between "All events" and "Free": each offered category (lib/types.ts EVENT_CATEGORIES), in its own words. */
 export const HOME_CATEGORIES: { label: string; category: EventCategory; icon: CategoryIconName }[] = [
-  { label: "Live music", category: "live-music", icon: "music" },
-  { label: "Art", category: "art", icon: "art" },
-  { label: "Workshops", category: "workshop", icon: "workshop" },
-  { label: "Pop-ups", category: "pop-up", icon: "pop-up" },
-  { label: "Theatre", category: "theatre", icon: "theatre" },
   { label: "Fashion", category: "fashion", icon: "fashion" },
+  { label: "Art", category: "art", icon: "art" },
+  { label: "Music", category: "live-music", icon: "music" },
+  { label: "Pop Ups", category: "pop-up", icon: "pop-up" },
+  { label: "Third Spaces", category: "third-space", icon: "third-space" },
 ];
 
 /**
  * A category chip, the 1203 frames' "Category chip" (L): 64px tall, the 1.5px foreground stroke (border/strong),
  * radius 8, 24px sides, the 24px icon 8px from its label in Instrument Sans Medium 18, on the page colour, cream on
- * hover (surface/card-hover: #1A1A1A in Dark), so it turns white on black in Dark. From 1280px all eight are on
+ * hover (surface/card-hover: #1A1A1A in Dark), so it turns white on black in Dark. From 1280px all seven are on
  * one line, each as wide as its label with 12px sides; from 1440px they share the row equally and the column sets
  * their sides. The longest label fits at this size with the selected dots too.
  *
@@ -60,7 +59,7 @@ function CategoryChip({
  * the two always agree), and they narrow every event listing below them: This weekend, From organisers you follow and All events. Toggle
  * buttons (`aria-pressed`), so the choice is announced, not shown by colour alone. A category chip pressed again goes
  * back to all categories; "All events" clears the category and Free. Below 1280px the row scrolls sideways inside
- * its own container (bleeding to the page's edges, so the page never does), and from 1280px the eight chips are one
+ * its own container (bleeding to the page's edges, so the page never does), and from 1280px the seven chips are one
  * row, 12px apart (equal columns from 1440px). A labelled group with no heading: the chips say what they are.
  */
 export default function CategoryRow({
@@ -80,7 +79,7 @@ export default function CategoryRow({
   return (
     <div role="group" aria-label="Browse by category" className={className}>
       <ScrollHint className="-mx-4 md:-mx-8 xl:mx-0" fadeClassName="xl:hidden">
-        <ul className="no-scrollbar flex gap-4 overflow-x-auto overscroll-x-contain px-4 py-1 md:px-8 xl:gap-3 xl:overflow-visible xl:px-0 min-[90rem]:grid min-[90rem]:grid-cols-8">
+        <ul className="no-scrollbar flex gap-4 overflow-x-auto overscroll-x-contain px-4 py-1 md:px-8 xl:gap-3 xl:overflow-visible xl:px-0 min-[90rem]:grid min-[90rem]:grid-cols-7">
           <li className="flex shrink-0 xl:min-w-0 xl:flex-auto">
             <CategoryChip
               pressed={all}

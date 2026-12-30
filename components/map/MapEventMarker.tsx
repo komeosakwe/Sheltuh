@@ -2,7 +2,7 @@
 
 import EventArt from "@/components/EventArt";
 import { eventZone, formatEventDateShort } from "@/lib/format";
-import { EVENT_CATEGORIES, type SheltuhEvent } from "@/lib/types";
+import { eventCategoryLabel, type SheltuhEvent } from "@/lib/types";
 
 interface MapEventMarkerProps {
   event: SheltuhEvent;
@@ -20,7 +20,7 @@ interface MapEventMarkerProps {
  * it, so nothing shifts.
  */
 export default function MapEventMarker({ event, selected, onSelect }: MapEventMarkerProps) {
-  const categoryLabel = EVENT_CATEGORIES.find((c) => c.value === event.category)?.label ?? event.category;
+  const categoryLabel = eventCategoryLabel(event.category);
 
   return (
     <button

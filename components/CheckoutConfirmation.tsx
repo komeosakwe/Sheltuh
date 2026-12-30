@@ -20,6 +20,7 @@ import Toast, { useToast } from "@/components/ui/Toast";
 import { useMinuteNow } from "@/components/ui/useMinuteNow";
 import { orderCompletedProperties, trackOrderCompleted } from "@/lib/analytics";
 import { ApiError } from "@/lib/api/client";
+import { reportGooglePurchase } from "@/lib/google-tag";
 import type { GetToken } from "@/lib/api/client";
 import { getOrderBySession, getOrderPayment } from "@/lib/api/orders";
 import { cancelTicketTransfer, sendTicket } from "@/lib/api/ticket-transfers";
@@ -192,6 +193,8 @@ export default function CheckoutConfirmation() {
   const paidOrder = state.status === "ready" ? state.order : null;
   useEffect(() => {
     if (paidOrder && sessionId) trackOrderCompleted(sessionId, orderCompletedProperties(paidOrder));
+    // Google Ads / Analytics (lib/google-tag.ts): `purchase` once, for the tab that paid, never for a free order.
+    if (paidOrder && sessionId) reportGooglePurchase(sessionId, paidOrder);
   }, [paidOrder, sessionId]);
   // The event's public details (image, street address, map links) for a listed event's tickets: optional extras.
   const { event: ticketEvent, settled: ticketEventSettled } = useTicketEventStatus(paidOrder && paidOrder.eventListed !== false ? paidOrder.eventSlug : null);

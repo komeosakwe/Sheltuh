@@ -12,16 +12,60 @@ export type EventCategory =
   | "workshop"
   | "pop-up"
   | "theatre"
-  | "fashion";
+  | "fashion"
+  | "third-space";
 
+/**
+ * The categories offered (owner's list, Dec 2026), in the order they're shown:
+ * every picker, filter and chip. Music and Pop Ups keep their old values
+ * (`live-music`, `pop-up`), so existing events and `?category=` links still
+ * work. `third-space` needs migration 20261231000050_event_category_third_space.sql.
+ * Retired values (RETIRED_EVENT_CATEGORIES) aren't here.
+ */
 export const EVENT_CATEGORIES: { value: EventCategory; label: string }[] = [
-  { value: "live-music", label: "Live music" },
-  { value: "art", label: "Art" },
-  { value: "workshop", label: "Workshop" },
-  { value: "pop-up", label: "Pop-up" },
-  { value: "theatre", label: "Theatre" },
   { value: "fashion", label: "Fashion" },
+  { value: "art", label: "Art" },
+  { value: "live-music", label: "Music" },
+  { value: "pop-up", label: "Pop Ups" },
+  { value: "third-space", label: "Third Spaces" },
 ];
+
+/**
+ * Categories no longer offered for new or edited events, nor in filters.
+ * Still valid values (the enum keeps them, and no event is rewritten): an
+ * event that has one shows its label, and its editor keeps it as a choice
+ * until the organiser picks another (eventCategoryChoices).
+ */
+export const RETIRED_EVENT_CATEGORIES: { value: EventCategory; label: string }[] = [
+  { value: "workshop", label: "Workshop" },
+  { value: "theatre", label: "Theatre" },
+];
+
+/** Every value of public.event_category, offered or retired. */
+export const ALL_EVENT_CATEGORIES: { value: EventCategory; label: string }[] = [...EVENT_CATEGORIES, ...RETIRED_EVENT_CATEGORIES];
+
+/** The category picked for a new event before the organiser chooses. */
+export const DEFAULT_EVENT_CATEGORY: EventCategory = "live-music";
+
+/** Whether `value` is one of the offered categories (not a retired one). */
+export function isOfferedEventCategory(value: unknown): value is EventCategory {
+  return EVENT_CATEGORIES.some((c) => c.value === value);
+}
+
+/** A category's label, retired ones included ("Workshop"); a value that isn't one as it is. */
+export function eventCategoryLabel(value: string): string {
+  return ALL_EVENT_CATEGORIES.find((c) => c.value === value)?.label ?? value;
+}
+
+/**
+ * The choices an editor shows: the offered categories, plus `current` at the
+ * end when it's a retired one, so an old event keeps its category until the
+ * organiser picks another (and saving it unchanged never fails).
+ */
+export function eventCategoryChoices(current?: string): { value: EventCategory; label: string }[] {
+  const retired = RETIRED_EVENT_CATEGORIES.find((c) => c.value === current);
+  return retired ? [...EVENT_CATEGORIES, retired] : EVENT_CATEGORIES;
+}
 
 /**
  * Who absorbs the booking fee for a paid ticket. Free tickets never carry a fee,

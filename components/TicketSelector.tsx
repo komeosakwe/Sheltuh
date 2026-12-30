@@ -17,6 +17,7 @@ import WaitlistBlock from "@/components/waitlist/WaitlistBlock";
 import { checkoutErrorCode } from "@/lib/api/checkout-attempt";
 import { ApiError, isApiConfigured } from "@/lib/api/client";
 import { rememberCheckoutStarted, track } from "@/lib/analytics";
+import { googleTagCheckoutStarted } from "@/lib/google-tag";
 import { createCheckoutSession } from "@/lib/api/orders";
 import { MAX_FREE_TICKETS_PER_ORDER, SEAT_HOLD, type PromoCodeLookup } from "@/lib/api/types";
 import { buyerNameError } from "@/lib/buyer-details";
@@ -564,6 +565,7 @@ export default function TicketSelector({
         if (result.orderId && result.ticketsHeld) rememberHeldCheckout(result.orderId, event.slug);
         else if (promoCode && result.orderId) rememberPendingCheckout(result.orderId, event.slug);
         rememberCheckoutStarted(result);
+        googleTagCheckoutStarted(result, event, lineItems.reduce((total, line) => total + line.quantity, 0), freeOrder);
         rememberSharePrompt(result);
         window.location.href = result.url;
         // Deliberately no setLoading(false) here — the page is navigating

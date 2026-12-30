@@ -233,7 +233,7 @@ test.describe("the featured carousel at 1280px", () => {
     const slide = carousel.locator("[data-slide][data-current]");
     await expect(slide).toHaveAttribute("aria-label", /^1 of \d$/);
     await expect(carousel).not.toContainText(/Featured/i);
-    await expect(slide.locator("[data-slide-category]")).toHaveText(/^(Live music|Art|Workshop|Pop-up|Theatre)$/);
+    await expect(slide.locator("[data-slide-category]")).toHaveText(/^(Music|Art|Workshop|Pop Ups|Theatre|Fashion|Third Spaces)$/);
     const facts = slide.locator("[data-slide-facts]");
     await expect(facts).toHaveText(/^(\w{3} \d{1,2} \w{3}|Now on · until .+) · .+$/);
     await expect(facts).not.toHaveText(/A\$|\d(?:am|pm)\b/);

@@ -36,7 +36,7 @@ function fillRequiredFields() {
   fireEvent.change(screen.getByLabelText("Organiser name"), { target: { value: "My New Org" } });
   fireEvent.change(screen.getByLabelText("Contact email"), { target: { value: "contact@example.com" } });
   fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "We run events." } });
-  fireEvent.click(screen.getByLabelText("Live music"));
+  fireEvent.click(screen.getByLabelText("Music"));
 }
 
 describe("ApplicationForm — session-expiry recovery preserves the form (organiser applications)", () => {
@@ -121,7 +121,7 @@ describe("ApplicationForm — validation errors are announced and focused", () =
     // Categories: the group is described by the error; each box is invalid.
     const group = screen.getByRole("group", { name: "Event categories" });
     expect(group).toHaveAccessibleDescription("Choose at least one category.");
-    expect(screen.getByLabelText("Live music")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Music")).toHaveAttribute("aria-invalid", "true");
     expect(applyAsOrganiser).not.toHaveBeenCalled();
   });
 
@@ -141,8 +141,8 @@ describe("ApplicationForm — validation errors are announced and focused", () =
     fireEvent.change(email, { target: { value: "contact@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Submit application" }));
     // The first category box: the group's error is read as focus enters it.
-    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Live music" })).toHaveFocus());
-    expect(screen.getAllByRole("checkbox")[0]).toBe(screen.getByRole("checkbox", { name: "Live music" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Fashion" })).toHaveFocus());
+    expect(screen.getAllByRole("checkbox")[0]).toBe(screen.getByRole("checkbox", { name: "Fashion" }));
   });
 
   it("focuses the first field the server refused, with the server's message as the alert", async () => {

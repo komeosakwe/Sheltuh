@@ -109,11 +109,11 @@ describe("/events query params (demo)", () => {
   it("keys the feed on its filters, so changing the params starts a fresh feed", async () => {
     const page = await EventsPage({
       params: Promise.resolve({}),
-      searchParams: Promise.resolve({ category: ["theatre", "art"], pricing: "paid" }),
+      searchParams: Promise.resolve({ category: ["third-space", "art"], pricing: "paid" }),
     });
     const feed = findFeed(page);
-    expect(feed?.key).toBe("theatre|paid");
-    expect(feed?.props).toMatchObject({ initialCategory: "theatre", initialPricing: "paid" });
+    expect(feed?.key).toBe("third-space|paid");
+    expect(feed?.props).toMatchObject({ initialCategory: "third-space", initialPricing: "paid" });
   });
 
   it("has the sample feed in its first render (the server's HTML), with no loading state", async () => {

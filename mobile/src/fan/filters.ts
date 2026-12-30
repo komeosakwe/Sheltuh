@@ -2,7 +2,7 @@ import type { EventListParams } from "~/api/events";
 import {
   ALL_ZONES,
   dateKeyPlusDays,
-  EVENT_CATEGORIES,
+  eventCategoryLabel,
   formatAud,
   formatEventDateKey,
   formatEventDateShort,
@@ -206,7 +206,7 @@ export function priceRangeTitle(price: PriceFilter): string {
 
 export function categoryName(category: EventCategory | null): string | null {
   if (!category) return null;
-  return EVENT_CATEGORIES.find((entry) => entry.value === category)?.label ?? category;
+  return eventCategoryLabel(category);
 }
 
 /** The feed's heading: "For you", or "For you tonight", "For you this weekend", "For you on Sat 14 Nov". */

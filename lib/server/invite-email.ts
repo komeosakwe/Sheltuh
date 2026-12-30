@@ -61,7 +61,7 @@ export function buildInviteEmail(input: InviteEmailInput): EmailMessage {
   const headline = organiser ? "You’re invited to Sheltüh as an organiser." : inviter ? `${inviter} invited you to join Sheltüh.` : "You’re invited to join Sheltüh.";
   const what = organiser
     ? `The Sheltüh team is ready to set up ${organiserName || "your account"} as an organiser. Create your account (or sign in) with this email address to take it over and start listing events.`
-    : "Sheltüh is where Melbourne finds its people — gigs, art, workshops and pop-ups, with tickets in one place.";
+    : "Sheltüh is where Melbourne finds its people — fashion, art, music, pop-ups and third spaces, with tickets in one place.";
   // Why, and that ignoring it sets nothing up (the invite is only ever sent once, on an admin's action).
   const why = `The link works for ${daysValid} days. You’re getting this because you asked us to set this up for you.`;
   const ignore = "Didn’t ask for this? Ignore this email: nothing is set up unless you open the link and accept.";

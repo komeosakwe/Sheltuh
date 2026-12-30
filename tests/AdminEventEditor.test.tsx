@@ -275,7 +275,7 @@ describe("EventEditor (admin) — a new event", () => {
     fireEvent.change(within(group).getByLabelText("Name"), { target: { value: "Laneway Nights" } });
     fireEvent.change(within(group).getByLabelText("Contact email"), { target: { value: "bad" } });
     fireEvent.change(within(group).getByLabelText("Description"), { target: { value: "Laneway gigs." } });
-    fireEvent.click(within(group).getByLabelText("Live music"));
+    fireEvent.click(within(group).getByLabelText("Music"));
     fireEvent.click(within(group).getByRole("button", { name: "Create organiser" }));
     await waitFor(() => expect(within(group).getByText("Enter a valid email address.")).toBeInTheDocument());
 

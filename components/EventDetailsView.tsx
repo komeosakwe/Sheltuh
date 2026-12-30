@@ -57,7 +57,7 @@ import { soonFields, type SoonFields } from "@/lib/soon";
 import { DEFAULT_REFUND_POLICY, REFUND_ACL_STATEMENT, refundTermsLine } from "@/lib/refund-policy";
 import { organiserProfileHref } from "@/lib/sample-organisers";
 import { siteOrigin } from "@/lib/share-metadata";
-import { EVENT_CATEGORIES, type SheltuhEvent } from "@/lib/types";
+import { eventCategoryLabel, type SheltuhEvent } from "@/lib/types";
 
 /**
  * The event editor's live preview (components/dashboard/editor/PreviewFrame.tsx): the page as a draft
@@ -255,7 +255,7 @@ export default function EventDetailsView({
   // 390 mock).
   const buyBarClass = `${preview ? "static" : "sticky"} bottom-0 z-20 -mx-(--page-margin) flex min-h-16 items-center justify-between gap-3 border-t border-foreground bg-background px-(--page-margin) pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] lg:hidden`;
   const categoryLabel =
-    EVENT_CATEGORIES.find((category) => category.value === event.category)?.label ?? event.category;
+    eventCategoryLabel(event.category);
   const ageTag = ageTagLabel(event.ageRestriction);
 
   const goodToKnow = [

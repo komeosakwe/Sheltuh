@@ -94,7 +94,7 @@ function fillOrganiser(form: HTMLElement) {
   fillEmail(form, "mia@example.com");
   fireEvent.change(within(form).getByLabelText("Organiser name"), { target: { value: "Neon Collective" } });
   fireEvent.change(within(form).getByLabelText("Description"), { target: { value: "Loud nights." } });
-  fireEvent.click(within(form).getByLabelText("Live music"));
+  fireEvent.click(within(form).getByLabelText("Music"));
   fireEvent.click(within(form).getByLabelText("They asked to be invited (required)"));
 }
 

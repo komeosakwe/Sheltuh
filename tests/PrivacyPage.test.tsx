@@ -203,7 +203,7 @@ describe("/privacy — Usage analytics", () => {
     expect(section).toHaveTextContent("links with a private code or token in them are never recorded");
     // The region is the owner's to set before go-live (app/privacy/page.tsx comment, docs/DEPLOYMENT.md).
     expect(section).toHaveTextContent("The data is kept by PostHog in the European Union.");
-    expect(section).toHaveTextContent("We don’t use this for advertising, we don’t sell it, and it isn’t shared with ad networks.");
+    expect(section).toHaveTextContent("We don’t use what PostHog and Vercel collect for advertising, we don’t sell it, and it isn’t shared with ad networks.");
     expect(section).toHaveTextContent("Pages for Sheltüh’s own administrators aren’t measured.");
     expect(section).toHaveTextContent("utm_source=instagram");
     expect(section).toHaveTextContent("turn on Do Not Track or Global Privacy Control in your browser");
@@ -279,5 +279,31 @@ describe("/privacy — changing your name or leaving Who's Going", () => {
     );
     expect(within(text).getByRole("link", { name: "profile page" })).toHaveAttribute("href", "/profile");
     expect(within(text).getByRole("link", { name: "account page" })).toHaveAttribute("href", "/account");
+  });
+});
+
+describe("/privacy — Google Analytics and Google Ads", () => {
+  it("is linkable as #google and says where the tags load, what's sent and how to opt out", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Google Analytics and Google Ads" }).closest("section");
+    if (!section) throw new Error("Google section not rendered");
+    expect(section).toHaveAttribute("id", "google");
+    expect(section).toHaveTextContent("Google Tag Manager, Google Analytics and Google Ads");
+    expect(section).toHaveTextContent("Google sets cookies in your browser");
+    expect(section).toHaveTextContent("We never send Google your name, email address or phone number");
+    expect(section).toHaveTextContent("don’t load on account, ticket, checkout, messages or admin pages");
+    expect(within(section).getByRole("link", { name: "Google Analytics opt-out browser add-on" })).toHaveAttribute(
+      "href",
+      "https://tools.google.com/dlpage/gaoptout",
+    );
+    expect(within(section).getByRole("link", { name: "myadcenter.google.com" })).toHaveAttribute("href", "https://myadcenter.google.com");
+  });
+
+  it("keeps the usage analytics section true: only PostHog and Vercel are cookieless and kept from ad networks", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Usage analytics" }).closest("section");
+    if (!section) throw new Error("Usage analytics section not rendered");
+    expect(section).toHaveTextContent("We don’t use what PostHog and Vercel collect for advertising");
+    expect(section).not.toHaveTextContent("We don’t use this for advertising");
   });
 });

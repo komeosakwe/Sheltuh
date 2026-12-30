@@ -4,6 +4,7 @@ import AccountLoadFailed from "@/components/auth/AccountLoadFailed";
 import PointerFocus from "@/components/a11y/PointerFocus";
 import AnalyticsIdentity from "@/components/analytics/AnalyticsIdentity";
 import AnalyticsPageviews from "@/components/analytics/AnalyticsPageviews";
+import GoogleTagManager from "@/components/analytics/GoogleTagManager";
 import VercelAnalytics from "@/components/analytics/VercelAnalytics";
 import { AdminSummaryProvider } from "@/components/admin/AdminSummaryProvider";
 import { ClipViewerProvider } from "@/components/events/ClipViewer";
@@ -22,6 +23,7 @@ import { APP_THEME_COLOR } from "@/lib/pwa/theme";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import SkipLink from "@/components/SkipLink";
 import { isVercelAnalyticsEnabled } from "@/lib/vercel-analytics";
+import { configuredGoogleTagId } from "@/lib/google-tag";
 import { bootzy, instrument, plexMono } from "./fonts";
 import "./globals.css";
 
@@ -45,8 +47,8 @@ export const metadata: Metadata = {
   metadataBase: siteOrigin(),
   title: "Sheltüh — Creative events across Australia",
   description: isApiConfigured
-    ? "Sheltüh is a curated guide to live music, art, workshops and pop-ups across Australia — find what's on and get tickets."
-    : "Sheltüh is a curated guide to live music, art, workshops and pop-ups across Australia. Local prototype with sample data — no real tickets are sold yet.",
+    ? "Sheltüh is a curated guide to fashion, art, music, pop-ups and third spaces across Australia — find what's on and get tickets."
+    : "Sheltüh is a curated guide to fashion, art, music, pop-ups and third spaces across Australia. Local prototype with sample data — no real tickets are sold yet.",
   applicationName: "Sheltüh",
   // Home-screen app on iOS (the manifest is app/manifest.ts). "black": a black status bar with
   // white text, running into the black header (both themes); see docs/pwa.md.
@@ -69,6 +71,7 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
+  const googleTagId = configuredGoogleTagId();
   return (
     // data-scroll-behavior: Next 16 turns the CSS smooth scroll off during route
     // changes, so page navigations still jump to the top instantly.
@@ -124,6 +127,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             { VERCEL: process.env.VERCEL, NEXT_PUBLIC_VERCEL_ANALYTICS: process.env.NEXT_PUBLIC_VERCEL_ANALYTICS },
             isApiConfigured,
           ) && <VercelAnalytics />}
+        {/* Google Tag Manager: only with NEXT_PUBLIC_GTM_ID on a production build, public pages only (lib/google-tag.ts). */}
+        {googleTagId && <GoogleTagManager containerId={googleTagId} />}
         <ServiceWorkerRegistration />
         <ThemeSync />
       </body>

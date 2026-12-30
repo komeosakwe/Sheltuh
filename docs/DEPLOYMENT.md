@@ -1639,6 +1639,7 @@ Environment variables (Vercel; `.env.example` has placeholders):
 | `NEXT_PUBLIC_POSTHOG_KEY` | PostHog project API key, `phc_…` | Unset = PostHog off. A different shape (a `phx_…` personal key) fails the build. **Production only** (previews share the production Supabase project). Redeploy: baked in at build time. |
 | `NEXT_PUBLIC_POSTHOG_HOST` | `https://eu.i.posthog.com` (default: the EU cloud, which the Privacy Policy names) or `https://us.i.posthog.com` | The region you created the project in; a project in the US needs the policy changed too (`app/privacy/page.tsx`). The site sends to its own `/ingest`, which is proxied here. |
 | `NEXT_PUBLIC_VERCEL_ANALYTICS` | `0` to turn Vercel Web Analytics and Speed Insights off | Otherwise they run on Vercel builds only. |
+| `NEXT_PUBLIC_GTM_ID` | Google Tag Manager container id, `GTM-…` | Unset (or another shape) = Google Tag Manager off. **Production only**; never loads on previews. Public pages only, plus the order page right after paying. Redeploy: baked in at build time. Container setup: `architecture.md`, "Google Tag Manager". |
 
 Owner steps:
 
@@ -1928,6 +1929,16 @@ Run `20261230000200_sales_event_cycle.sql` after `20261229000500_sales_pipeline.
 before or after the deploy: it adds three columns to `private.sales_people`.
 Until it's run the sales pages work with nobody's event shown, and saving one
 answers 503.
+
+## Event categories: Third Spaces
+
+Run `20261231000050_event_category_third_space.sql` **before** deploying the
+code that offers Fashion, Art, Music, Pop Ups and Third Spaces: it adds
+`third-space` to `public.event_category` (additive; no data changes). If the
+code goes first, choosing Third Spaces answers a 400 ("That category isn't
+available yet") and filtering by it finds nothing; everything else works.
+Workshop and theatre are no longer offered but stay in the enum: their
+events keep them (docs/architecture.md, "Event categories").
 
 ## Sales tracker: more than one email
 

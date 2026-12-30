@@ -71,8 +71,8 @@ const ANNOUNCE_DELAY_MS = 100;
  * The category is the chips' above, which set the same filters (`filters` lives in the parent).
  * It shows whole rows of cards (8 from 1280px, 6 from 768px, 4 below), with no paging (Round 2: no
  * "Show more events"): "See all events →" leads to the full list (/events, with the Category and
- * Free filters it shares: seeAllEventsLink), once, at the bottom, where Show more was ("See all live music
- * events" with a category on): never also in the head (minimalism audit, fan #36). It's there under any
+ * Free filters it shares: seeAllEventsLink), once, at the bottom, where Show more was ("See all in
+ * Music" with a category on): never also in the head (minimalism audit, fan #36). It's there under any
  * match; the empty state has its own where it's useful. The note gives the count only when it's the whole number (`complete`: the API returns
  * no total), and says "Across Australia" only when no state is saved (`preferredState`: the list is
  * then that state's first, so it isn't simply Australia-wide). A filter change is announced ("5

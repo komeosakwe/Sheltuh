@@ -50,7 +50,7 @@ describe("cityScenes (/community's Scenes by city)", () => {
     const melbourne = scenes[0];
     expect(melbourne.city.name).toBe("Melbourne");
     expect(melbourne.events.map((e) => e.id)).toEqual(["gig", "gig2", "late-art"]);
-    expect(melbourne.categories).toEqual(["Live music", "Art"]);
+    expect(melbourne.categories).toEqual(["Music", "Art"]);
     expect(scenes[1].events.map((e) => e.id)).toEqual(["sydney"]);
     // Geelong is outside Melbourne's 25 km, and an event that can't be placed counts nowhere.
     for (const scene of scenes) expect(scene.events.map((e) => e.id)).not.toContain("geelong");

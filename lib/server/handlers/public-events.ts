@@ -104,7 +104,9 @@ export const listPublicEvents: Handler = async (req, _params, deps) => {
       throw new HttpError(400, `category must be one of: ${EVENT_CATEGORIES.join(", ")}`);
     }
     params.push(category);
-    where.push(`e.category = $${params.length}::public.event_category`);
+    // Compared as text, so a value the database's enum doesn't have yet (a
+    // category whose migration hasn't run) matches nothing instead of failing the cast.
+    where.push(`e.category::text = $${params.length}`);
   }
 
   const pricing = qs.get("pricing");

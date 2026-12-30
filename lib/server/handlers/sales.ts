@@ -18,7 +18,7 @@ import {
   type SalesPerson,
   type SalesPersonInput,
 } from "@/lib/sales";
-import { EVENT_CATEGORIES } from "@/lib/types";
+import { ALL_EVENT_CATEGORIES } from "@/lib/types";
 import { requireAdmin } from "../auth";
 import { PG_CHECK_VIOLATION, PG_UNIQUE_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
 import { isPlainEmailAddress } from "../email-address";
@@ -53,7 +53,7 @@ const CHOICES = {
   step: [SALES_STEPS, "Choose a stage."],
   closeReason: [SALES_CLOSE_REASONS, "Choose a reason."],
   source: [SALES_SOURCES, "Choose how you found them."],
-  eventType: [["", ...EVENT_CATEGORIES.map(({ value }) => value)], "Choose a type of event."],
+  eventType: [["", ...ALL_EVENT_CATEGORIES.map(({ value }) => value)], "Choose a type of event."],
 } as const satisfies Partial<Record<keyof SalesPersonInput, readonly [readonly string[], string]>>;
 const DAY_FIELDS = ["nextDate", "askAgainOn", "deadline", "eventOn"] as const;
 /** Whole numbers from 0 to this, or null. Money is in cents. */

@@ -184,7 +184,7 @@ describe("/organisers/join signed in", () => {
     expect(within(form).getByText(/mia@example\.com/)).toBeInTheDocument();
 
     fireEvent.change(within(form).getByLabelText("Organiser name"), { target: { value: "  Neon Collective " } });
-    fireEvent.click(within(form).getByLabelText("Live music"));
+    fireEvent.click(within(form).getByLabelText("Music"));
     fireEvent.click(within(form).getByRole("button", { name: "Join as an organiser" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "You’re in" })).toBeInTheDocument();
@@ -214,7 +214,7 @@ describe("/organisers/join signed in", () => {
     renderFlow(SIGNED_IN);
     const form = await screen.findByRole("form", { name: "Join as an organiser" });
     fireEvent.change(within(form).getByLabelText("Organiser name"), { target: { value: "Neon Collective" } });
-    fireEvent.click(within(form).getByLabelText("Live music"));
+    fireEvent.click(within(form).getByLabelText("Music"));
     fireEvent.click(within(form).getByRole("button", { name: "Join as an organiser" }));
 
     const heading = await screen.findByRole("heading", { level: 1, name: "Add your profile picture" });
