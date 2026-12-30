@@ -13,6 +13,7 @@ import {
   getTicketBuyerTotalCents,
   isSoldOut,
   NO_TICKETS_LABEL,
+  hasPaidTicketType,
   pricedTicketTypes,
   SOLD_OUT_LABEL,
   startingPrice,
@@ -126,10 +127,10 @@ describe("formatFeedPriceParts (the event page's buy bar)", () => {
     });
   });
 
-  it("free event: 'Free', with no booking fee", () => {
+  it("free event: just 'Free', with no note about a fee (minimalism audit, fan #9)", () => {
     expect(formatFeedPriceParts(findEvent("brunswick-zine-fair"))).toEqual({
       amount: "Free",
-      note: "No booking fee",
+      note: "",
     });
   });
 
@@ -289,10 +290,13 @@ describe("sold-out tiers (waitlist; brand-direction-one.md §6.5, §6.8)", () =>
     expect(formatFeedPrice(event)).toBe("A$32.30 incl. booking fee");
     expect(formatFeedPriceParts(event)).toEqual({ amount: "A$32.30", note: "incl. booking fee" });
 
-    // A free tier above a waiting paid one: free, and says nothing of the paid ticket.
+    // A free tier above a waiting paid one: free, and the waiting paid tier keeps the fee's mention (hasPaidTicketType:
+    // any paid tier at all, as TicketSelector keeps its Order summary).
     const freeFirst: SheltuhEvent = { ...base, ticketTypes: [{ ...ga, priceCents: 0 }, waiting] };
     expect(formatFeedPrice(freeFirst)).toBe("Free");
-    expect(formatFeedPriceParts(freeFirst)).toEqual({ amount: "Free", note: "No booking fee" });
+    expect(formatFeedPriceParts(freeFirst)).toEqual({ amount: "Free", note: "Paid tickets incl. booking fee" });
+    expect(hasPaidTicketType(freeFirst)).toBe(true);
+    expect(hasPaidTicketType({ ticketTypes: [{ ...ga, priceCents: 0 }] })).toBe(false);
 
     // Once it opens (the server drops opensAfter) it counts again.
     const open: SheltuhEvent = { ...base, ticketTypes: [{ ...ga, soldOut: true, remaining: 0 }, { ...waiting, opensAfter: undefined }] };

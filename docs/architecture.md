@@ -9137,7 +9137,7 @@ the same URL that someone ran that search moments ago.
 
 | Response | Header | Stale for at most |
 |---|---|---|
-| Feed `GET /events` (home, /events, map; not a search with `q`, which is `private, no-store`) | `public, max-age=0, s-maxage=60, stale-while-revalidate=120` | about 3 minutes (its items' `goingCount` too) |
+| Feed `GET /events` (home, /events, map; not a search with `q`, which is `private, no-store`) | `public, max-age=0, s-maxage=60, stale-while-revalidate=120` | about 3 minutes (its items' `goingCount` too). The `/events` page's own HTML holds its first page from a server-side copy kept as long (see "First load") |
 | Organiser profile `GET /organisers/{id}/profile` | the same | about 3 minutes |
 | Event `GET /events/slug/{slug}` (event and seat pages) | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (the seat page's reload after a map change adds `?seatMapVersion={v}`, a new cache key, so it never gets a copy from before the change) |
 | Going counts `GET /events/{id}/going` (`count`, `interestedCount`) and `…/external-going` | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (also behind the live Who's Going names list) |
@@ -9390,7 +9390,22 @@ What a crawler gets without running the page's JavaScript.
   `components/dashboard/JoinedWelcome.tsx` (on the Overview); tests
   `tests/server/organiser-links.test.ts`, `tests/OrganiserLinksAdmin.test.tsx`,
   `tests/OrganiserJoinFlow.test.tsx`, `e2e/organiser-links.spec.ts`.
-- `lib/auth/AuthContext.tsx`: Supabase Auth in the browser.
+- `lib/auth/AuthContext.tsx`: Supabase Auth in the browser. Supabase's SDK
+  isn't in every page's JavaScript (only `lib/supabase/browser.ts`,
+  `lib/auth/end-every-session.ts` and `lib/auth/oauth-exchange-error.ts`
+  import it in the browser, and nothing every page loads imports them):
+  `lib/supabase/lazy-browser.ts` loads the client at once when this
+  browser's session key is in localStorage, and otherwise on the first
+  account action, on the sign-in forms (`usePreloadAuth`), or when another
+  tab stores a session (the `storage` event; also checked on `pageshow` and
+  when the tab is shown again). `lib/auth/end-every-session.ts` downloads
+  with it, and Sign out's 15-second limit starts before either. A failed
+  download is `AuthConnectionError` (`lib/auth/connection-error.ts`, "Couldn’t
+  connect…"); for a stored session the person isn't shown signed out but
+  `accountLoadFailed` (`components/auth/AccountLoadFailed.tsx`, Try again;
+  retried when back online). ESLint keeps `getSupabaseBrowserClient` to
+  `lazy-browser.ts`. A signed-out visitor browsing never downloads the SDK.
+  Tests `tests/AuthLazyClient.test.tsx`, `tests/AccountLoadFailed.test.tsx`.
 - Human check (see that section): `lib/auth/turnstile.ts` (the site key,
   the script loader, the captcha-failure copy), `lib/auth/useHumanCheck.ts`,
   `components/auth/HumanCheckField.tsx`; tests `tests/HumanCheck.test.tsx`,
@@ -11038,10 +11053,11 @@ node:crypto, never forge).
 - **Text buttons** until the official badges are added
   (`docs/wallet-setup.md`, "Official badges").
 
-## First load (home and event page)
+## First load (home, /events and event page)
 
 Most visitors arrive on a phone from an Instagram link, so the first HTML of
-`/` and `/events/[slug]` carries the first screen, and little competes with it.
+`/`, `/events` and `/events/[slug]` carries the first screen, and little
+competes with it.
 
 - **Home.** In live mode `app/page.tsx` reads the feed and the trending list
   on the server (`lib/server/home-page.ts`: the same public handlers the API
@@ -11054,6 +11070,28 @@ Most visitors arrive on a phone from an Instagram link, so the first HTML of
   mode is unchanged (sample data, no read). The page hydrates against the
   server's clock (`renderedAt`) so "today" matches the HTML. Tests:
   `tests/server/home-page-render.test.ts`, `tests/HomeWeekendLive.test.tsx`.
+- **`/events`.** In live mode `app/events/page.tsx` reads the feed's first
+  page for the URL's starting filters on the server (`lib/server/events-page.ts`:
+  the `GET /api/events` handler in process, with the query the browser's feed
+  sends, built by the shared `lib/event-feed.ts`) and hands it to
+  `LiveEventFeed`, which shows it with no loading state and makes no request
+  of its own until a filter changes or "Load more" is pressed (it continues
+  from the server's cursor). A copy older than 3 minutes (Back/Forward
+  hands the page's server data back) is refreshed quietly: its cards stay
+  until the new page arrives, and stay if that fails. The page is rendered per request (its filters
+  are in the URL), so the read is cached per filter pair with
+  `unstable_cache` for 60 seconds, as the CDN shares the feed; a copy older
+  than the feed's whole CDN window (3 minutes) is never shown, and
+  `revalidateEventPages()` drops the copies at once (tag `events-feed`; the
+  key includes the deployment, so a new deploy never reads an old build's copy). The
+  cards are drawn against the read's clock (`readAt`) so hydration matches.
+  A failed read renders the loading state and the browser's fetch, as
+  before. Demo mode passes the sample feed the same way. This took the
+  list's push on "After dark" below it (CLS 0.28 on a phone, measured locally) to about 0. Tests:
+  `tests/server/events-page-render.test.ts`, `tests/LiveEventFeed.test.tsx`,
+  `tests/EventsPageParamsLive.test.tsx`.
+- **Footer links** don't prefetch (`prefetch={false}`): the footer is on
+  every page and its links are seldom followed.
 - **Event page.** There is no `app/events/[slug]/loading.tsx`: with one,
   React sent the page's content out of line and the first paint was the
   loading screen. `EventPageLoading` is still what `LiveEventDetails` shows

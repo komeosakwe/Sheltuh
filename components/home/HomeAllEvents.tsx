@@ -71,9 +71,9 @@ const ANNOUNCE_DELAY_MS = 100;
  * The category is the chips' above, which set the same filters (`filters` lives in the parent).
  * It shows whole rows of cards (8 from 1280px, 6 from 768px, 4 below), with no paging (Round 2: no
  * "Show more events"): "See all events →" leads to the full list (/events, with the Category and
- * Free filters it shares: seeAllEventsLink), in the head and, when more match than are shown or the
- * home didn't load every event, at the bottom too, where Show more was ("See all live music events"
- * with a category on). The note gives the count only when it's the whole number (`complete`: the API returns
+ * Free filters it shares: seeAllEventsLink), once, at the bottom, where Show more was ("See all live music
+ * events" with a category on): never also in the head (minimalism audit, fan #36). It's there under any
+ * match; the empty state has its own where it's useful. The note gives the count only when it's the whole number (`complete`: the API returns
  * no total), and says "Across Australia" only when no state is saved (`preferredState`: the list is
  * then that state's first, so it isn't simply Australia-wide). A filter change is announced ("5
  * events match"); with no match, the empty state.
@@ -141,10 +141,12 @@ export default function HomeAllEvents({
   const filtered = hasHomeFilters(filters);
   const where = preferredState ? [] : ["Across Australia"];
   const note = [...(complete ? [`${matches.length} upcoming`] : []), ...where].join(" · ") || undefined;
-  // The way to the rest, at the bottom: more match than are shown, or the home didn't load every
-  // event (the empty state has its own).
-  const more = matches.length > visible.length || (!complete && matches.length > 0);
+  // The way to the rest, at the bottom, under any match: the head has none. With no match, the empty state has its
+  // own, so /events is always a click away: with these filters while the home hasn't loaded every event (the full
+  // list may have a match), otherwise every event (with these filters there'd be nothing there either).
+  const more = matches.length > 0;
   const seeAll = seeAllEventsLink(filters);
+  const emptySeeAll = complete ? seeAllEventsLink(NO_HOME_FILTERS) : seeAll;
 
   /** Clears every filter and moves focus to the section's heading (the button it was on may go). */
   function reset() {
@@ -154,7 +156,7 @@ export default function HomeAllEvents({
 
   return (
     <section id={id} aria-labelledby={titleId} data-home-section="" className={className}>
-      <HomeSectionHead id={titleId} title="All events" note={note} link={{ href: seeAll.href, label: "See all events" }} />
+      <HomeSectionHead id={titleId} title="All events" note={note} />
       {/* One sideways row on phones (a filter sheet is Batch 2), wrapping from 640px. */}
       <form
         aria-label="Filter events"
@@ -205,11 +207,9 @@ export default function HomeAllEvents({
             action={
               <div className="flex flex-wrap gap-4">
                 <Button onClick={reset}>Reset filters</Button>
-                {!complete && (
-                  <ButtonLink href={seeAll.href} variant="outline">
-                    {seeAll.label}
-                  </ButtonLink>
-                )}
+                <ButtonLink href={emptySeeAll.href} variant="outline">
+                  {emptySeeAll.label}
+                </ButtonLink>
               </div>
             }
           >

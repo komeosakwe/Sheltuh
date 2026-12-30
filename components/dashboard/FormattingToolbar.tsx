@@ -32,9 +32,17 @@ function shortcutText(kind: FormatKind, apple: boolean): string {
   return apple ? `⌘${LETTERS[kind]}` : `Ctrl+${LETTERS[kind]}`;
 }
 
+/** How to format with the toolbar, with the platform's shortcuts (the buttons say the rest, so Settings reads it out only). */
+export function formattingShortcutsHint(apple: boolean): string {
+  return `Select words, then choose Bold, Italic or Underline (${apple ? "⌘B" : "Ctrl+B"}, I, U).`;
+}
+
+/** What typed stars and underscores do: shown, since it changes the text itself. */
+export const FORMATTING_MARKERS_HINT = "Stars and underscores in the text set the style.";
+
 /** The field's hint: how to format, with the platform's shortcuts. Never says "Description" or "Bio" (tests find the fields by those). */
 export function formattingHint(apple: boolean): string {
-  return `Select words, then choose Bold, Italic or Underline (${apple ? "⌘B" : "Ctrl+B"}, I, U). Stars and underscores in the text set the style.`;
+  return `${formattingShortcutsHint(apple)} ${FORMATTING_MARKERS_HINT}`;
 }
 
 /**

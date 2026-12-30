@@ -111,6 +111,11 @@ describe("Inbox", () => {
     // The page has its h1; an empty state's title stays a paragraph by default.
     expect(screen.queryByRole("heading", { name: "No messages yet" })).toBeNull();
     expect(screen.queryByText(/added yourself to its Who’s Going list/)).toBeNull();
+    // Minimalism audit, messages #4: the page's intro says who messages you, so only the link onward, and the
+    // marker that hides the empty "Pick a conversation" panel beside it.
+    expect(screen.queryByText(/When someone going to the same event messages you/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Discover events" })).toHaveAttribute("href", "/");
+    expect(screen.getByText("No messages yet").closest("[data-inbox-empty]")).not.toBeNull();
   });
 
   it("a load error is shown with Try again; a 403 says why", async () => {

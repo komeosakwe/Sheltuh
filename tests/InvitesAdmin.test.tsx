@@ -395,6 +395,37 @@ describe("InviteQueue", () => {
     expect(await screen.findByText("No invites waiting")).toBeInTheDocument();
   });
 
+  it("Cancel still returns focus to Revoke… when pressed before another invite's resend has finished rendering", async () => {
+    adminListInvites.mockResolvedValue({ items: [invite("a"), invite("b")] });
+    let answer: (result: { invite: AdminInviteRecord; emailSent: boolean }) => void = () => {};
+    adminResendInvite.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    renderPage();
+    fireEvent.click(within(await screen.findByRole("article", { name: "a@example.com" })).getByRole("button", { name: "Resend" }));
+    // Meanwhile b's question is open.
+    fireEvent.click(within(articleOf("b@example.com")).getByRole("button", { name: "Revoke…" }));
+    // Resume as soon as the resend is in the DOM (the list re-renders every invite): a
+    // microtask after React's commit, before its passive effects (a later scheduler task)
+    // have run. A press landing in that gap (a busy machine) is the next click.
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const shown = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!/\(2 emails\)/.test(articleOf("a@example.com").textContent ?? "")) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      });
+      answer({ invite: invite("a", { sendCount: 2 }), emailSent: true });
+      await shown;
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    fireEvent.click(within(articleOf("b@example.com")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(within(articleOf("b@example.com")).getByRole("button", { name: "Revoke…" })).toHaveFocus());
+  });
+
   it("accepted and revoked invites have no actions", async () => {
     fakeUrl.set("status=accepted");
     adminListInvites.mockResolvedValue({ items: [invite("a", { status: "accepted", acceptedAt: "2026-10-22T00:00:00.000Z" })] });

@@ -23,18 +23,24 @@ export default function EventResults({
   heading,
   label = "Events",
   listRef,
+  now,
+  priorityCount = 0,
 }: {
   events: SheltuhEvent[];
   heading?: string;
   /** The list's name; `null` for none, where a visible heading right above already names it (/search near a suburb). */
   label?: string | null;
   listRef?: Ref<HTMLUListElement>;
+  /** The clock the cards are drawn against (Ended, Sold out): a server-rendered feed's, so hydration matches. Default: now. */
+  now?: Date;
+  /** How many of the first cards load their photo eagerly (the first row of a server-rendered feed); the rest are lazy. */
+  priorityCount?: number;
 }) {
   const list = (
     <ul ref={listRef} aria-label={label ?? undefined} className={RESULTS_GRID}>
-      {events.map((event) => (
+      {events.map((event, i) => (
         <li key={event.id} className="flex min-w-0">
-          <EventCard event={event} />
+          <EventCard event={event} now={now} priority={i < priorityCount} />
         </li>
       ))}
     </ul>

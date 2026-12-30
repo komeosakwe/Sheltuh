@@ -225,7 +225,9 @@ export default function OrganiserJoinFlow() {
       return {
         id: "picture",
         title: "Add your profile picture",
-        intro: `${joined.displayName} is an approved organiser. Add your logo, or a photo of you: buyers see it on your profile and event pages, and you need one to use your dashboard.`,
+        // Where it shows and that it's needed are the field's own notes, so they're not said here too (minimalism audit,
+        // join #1); the approval news stays.
+        intro: `${joined.displayName} is an approved organiser. Add your logo, or a photo of you.`,
         body: <PictureStep organiser={freshApproved} onContinue={() => router.push(JOINED_PATH)} />,
       };
     }
@@ -297,10 +299,8 @@ export default function OrganiserJoinFlow() {
         title: INVITED_TITLE,
         intro: `You’re approved straight away. This link works once, until ${until}.`,
         body: (
+          // No "Sign in or create an account to continue.": the buttons say it (minimalism audit, join #2).
           <div className="flex flex-col gap-4">
-            <p className="text-sm text-foreground">
-              Sign in or create an account to continue.
-            </p>
             <div className="flex flex-col gap-3 sm:flex-row">
               <ButtonLink variant="solid" size="lg" href={SIGN_UP_HREF} className="w-full sm:w-auto">
                 Create account

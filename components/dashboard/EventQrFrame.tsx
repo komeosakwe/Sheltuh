@@ -12,6 +12,9 @@ import { EVENTS_HREF, eventQrHref, eventQrSignHref, manageEventHref } from "@/li
 import { withNext } from "@/lib/safe-next-path";
 import type { EventQrState } from "./useEventQr";
 
+/** The small label over the sign's title (not over "QR code" itself, which it would only repeat). */
+const QR_STRAP = "QR code";
+
 /**
  * The ways back, above the header: to the Events tab and the event (the QR page), or to the QR page (the
  * sign). "Manage event", as the Events card calls the event's page ("Manage →"); not for an event that
@@ -102,7 +105,8 @@ export default function EventQrFrame({
     <>
       {back}
       <header className="mb-8 flex flex-col gap-3">
-        <Strap label="QR code" rule={false} />
+        {/* Over the printable sign's title; not over "QR code" itself, which it would only repeat. */}
+        {title !== QR_STRAP && <Strap label={QR_STRAP} rule={false} />}
         <h1 ref={heading} tabIndex={-1} className="display-md break-words outline-offset-2 focus:outline-none!">
           {title}
         </h1>

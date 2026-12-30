@@ -10,7 +10,7 @@ export default function AdminInvitesPage() {
     <AdminPage
       crumbs={[{ href: "/admin", label: "Admin" }]}
       title="Invites"
-      intro={`Email invites work for ${INVITE_LINK_DAYS} days, with no reminders. Organiser links approve the organiser straight away.`}
+      intro={`Email invites work for ${INVITE_LINK_DAYS} days, with no reminders.`}
     >
       <InvitesAdmin />
     </AdminPage>

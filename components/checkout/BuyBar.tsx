@@ -35,12 +35,17 @@ export type BuyBarState =
       ticketCount: number;
       /** Focus the first field still to fill in (name, email, an Other amount), else the section's Checkout. */
       onReview: () => void;
-      /** The section's own Checkout and the summary's Total: the phone bar gives way to them while both are on screen. */
+      /**
+       * The section's own Checkout and the summary's Total: the phone bar gives way to them while both are on screen.
+       * No Total (null) for a free-only event, which has no summary: then Checkout alone.
+       */
       panelCheckout: RefObject<HTMLButtonElement | null>;
-      panelTotal: RefObject<HTMLElement | null>;
+      panelTotal: RefObject<HTMLElement | null> | null;
     }
   | { kind: "status"; amount: string; note: string; label: string }
-  | { kind: "choose"; onPress: () => void };
+  | { kind: "choose"; onPress: () => void }
+  /** Sold out: the section's waitlist form, whose own Join waitlist the phone bar gives way to while it's on screen. */
+  | { kind: "waitlist"; panelJoin: RefObject<HTMLButtonElement | null> };
 
 const StateContext = createContext<BuyBarState | null>(null);
 const SetStateContext = createContext<((state: BuyBarState | null) => void) | null>(null);
@@ -98,10 +103,16 @@ export function GaBuyBar({
 }) {
   const state = useContext(StateContext);
   const keyboardOpen = useSoftKeyboardOpen();
-  const checkoutShown = useOnScreen(state?.kind === "checkout" ? state.panelCheckout : null, CHECKOUT_SHOWN);
-  const totalShown = useOnScreen(state?.kind === "checkout" ? state.panelTotal : null, TOTAL_SHOWN);
+  // The section's own action, and the figure it needs in view with it: Checkout and the Total (Checkout alone where
+  // there's no Total), or, sold out, the waitlist's Join waitlist.
+  const checkoutShown = useOnScreen(
+    state?.kind === "checkout" ? state.panelCheckout : state?.kind === "waitlist" ? state.panelJoin : null,
+    CHECKOUT_SHOWN,
+  );
+  const totalTarget = state?.kind === "checkout" ? state.panelTotal : null;
+  const totalShown = useOnScreen(totalTarget, TOTAL_SHOWN);
   const [focusInBar, setFocusInBar] = useState(false);
-  const hidden = keyboardOpen || (checkoutShown && totalShown && !focusInBar);
+  const hidden = keyboardOpen || (checkoutShown && (totalTarget === null || totalShown) && !focusInBar);
   const barRef = useRef<HTMLDivElement>(null);
   const id = useId();
   const amountId = `${id}-amount`;
@@ -113,16 +124,16 @@ export function GaBuyBar({
   const dateHeight = useRef(0);
   // Before a selection: the event's starting price ("From A$32.30", "incl. booking fee"). Once tickets are chosen: the
   // order's total, said to be one ("A$64.60", "Total · incl. booking fee" or "Total · no booking fee"; the same figure
-  // as the Order summary's).
+  // as the Order summary's). A free-only event's is just "Free", with no note (it has no summary).
   const shown =
     state?.kind === "checkout"
-      ? { amount: state.amount, note: `Total · ${lowerFirst(state.note)}` }
+      ? { amount: state.amount, note: state.note ? `Total · ${lowerFirst(state.note)}` : "" }
       : state?.kind === "status"
         ? state
         : { amount: startingPrice(price.amount), note: price.note };
   // The action's description, in reading order: "Total A$37.60, incl. booking fee"; "From A$32.30, incl. booking fee".
   const description =
-    state?.kind === "checkout"
+    state?.kind === "checkout" && state.note
       ? `Total ${state.amount}, ${lowerFirst(state.note)}`
       : shown.note
         ? `${shown.amount}, ${shown.note}`
@@ -417,7 +428,8 @@ export function GaBuyPanel({ price, label, releases }: { price: FeedPriceParts; 
       {state?.kind === "checkout" ? (
         <>
           <PanelPrice
-            amount={`Total ${state.amount} · ${state.ticketCount} ${state.ticketCount === 1 ? "ticket" : "tickets"}`}
+            // A free-only event's is "Free · 2 tickets" (no total or note to give).
+            amount={`${state.note ? `Total ${state.amount}` : state.amount} · ${state.ticketCount} ${state.ticketCount === 1 ? "ticket" : "tickets"}`}
             note={state.note}
           />
           <Button variant="outline" size="lg" onClick={state.onReview} className="w-full">

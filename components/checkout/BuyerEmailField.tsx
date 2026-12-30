@@ -6,11 +6,9 @@ import { DETAILS_NOTICE } from "@/lib/buyer-details";
 import { suggestEmail } from "@/lib/email-typos";
 import { dismissKeyboardOnEnter } from "@/lib/use-soft-keyboard";
 
-/** The field's hint for a guest: where the tickets go. */
-export const BUYER_EMAIL_GUEST_HINT = "Tickets are sent here.";
-
-/** The field's hint when signed in (the account's address filled in): where the tickets go, and why that address matters. */
-export const BUYER_EMAIL_HINT = "Tickets are sent here. Use your account email to join Who’s Going.";
+/** The field's hint when signed in (the account's address filled in): why that address matters. A guest gets none:
+ * the label already says where the tickets go (minimalism audit, fan #13). */
+export const BUYER_EMAIL_HINT = "Use your account email to join Who’s Going.";
 
 /** How long typing has to pause before the "Did you mean …?" is worked out. */
 export const EMAIL_HINT_DELAY_MS = 500;
@@ -72,7 +70,7 @@ export default function BuyerEmailField({
   inputRef: RefObject<HTMLInputElement | null>;
   look?: "panel" | "plain";
   label?: string;
-  /** Under the field; by default BUYER_EMAIL_HINT signed in, BUYER_EMAIL_GUEST_HINT otherwise. Null: none. */
+  /** Under the field; by default BUYER_EMAIL_HINT signed in, none otherwise. Null: none. */
   hint?: string | null;
   onSignOut?: () => void;
   detailsNotice?: boolean;
@@ -85,7 +83,7 @@ export default function BuyerEmailField({
   const hinted = settled !== null && settled === value ? suggestEmail(typed) : null;
   const offer = suggestion ?? hinted;
   const shown = offer && offer.toLowerCase() !== typed.toLowerCase() ? offer : null;
-  const hintText = hint === undefined ? (onSignOut ? BUYER_EMAIL_HINT : BUYER_EMAIL_GUEST_HINT) : hint;
+  const hintText = hint === undefined ? (onSignOut ? BUYER_EMAIL_HINT : null) : hint;
 
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;

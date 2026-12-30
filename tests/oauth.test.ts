@@ -10,13 +10,14 @@ import {
   signInMethodsLabel,
   oauthCallbackUrl,
   oauthErrorKind,
-  oauthExchangeErrorKind,
   oauthQueryParams,
   oauthReturnPath,
   parseAuthProviders,
   parseOAuthCallback,
   type OAuthErrorKind,
 } from "@/lib/auth/oauth";
+import { AuthConnectionError } from "@/lib/auth/connection-error";
+import { oauthExchangeErrorKind } from "@/lib/auth/oauth-exchange-error";
 
 const ORIGIN = "https://app.sheltuh.com.au";
 
@@ -192,6 +193,8 @@ describe("oauthExchangeErrorKind", () => {
   it("calls a fetch failure or 5xx a connection problem", () => {
     expect(oauthExchangeErrorKind(new AuthRetryableFetchError("Failed to fetch", 0))).toBe("network");
     expect(oauthExchangeErrorKind(new AuthRetryableFetchError("Bad Gateway", 502))).toBe("network");
+    // Sign-in's code (Supabase's SDK) didn't download.
+    expect(oauthExchangeErrorKind(new AuthConnectionError(new Error("Failed to fetch dynamically imported module")))).toBe("network");
   });
 
   it("is 'unknown' for anything else", () => {

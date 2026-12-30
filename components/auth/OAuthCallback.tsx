@@ -11,11 +11,11 @@ import {
   EMAIL_SIGN_IN_ID,
   OAUTH_DEFAULT_NEXT,
   OAUTH_ERROR_COPY,
-  oauthExchangeErrorKind,
   parseOAuthCallback,
   SUPPORT_EMAIL,
   type OAuthErrorKind,
 } from "@/lib/auth/oauth";
+import { oauthExchangeErrorKind } from "@/lib/auth/oauth-exchange-error";
 import { withNext } from "@/lib/safe-next-path";
 
 type State =

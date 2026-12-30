@@ -149,6 +149,9 @@ describe("member profile settings (/profile)", () => {
     fireEvent.change(screen.getByLabelText("Instagram username (optional)"), { target: { value: " " } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(updateMyProfile).toHaveBeenCalledWith({ bio: null, instagramHandle: null }, expect.any(Function)));
+    // A bio or Instagram edit is just "Saved.": the switch's own words say who sees them (minimalism audit, account #4).
+    expect(await screen.findByText(/^Saved\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/Other members can now open your profile|Your profile is hidden/)).toBeNull();
   });
 
   it("when the profile changes under the form (its recheck, another tab), untouched fields follow it and Save sends only what was edited", async () => {

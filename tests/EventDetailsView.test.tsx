@@ -61,12 +61,13 @@ describe("EventDetailsView buy bar (phones and tablets)", () => {
     }
   });
 
-  it("shows 'Free' with no booking fee for a free event", () => {
+  it("shows just 'Free' for a free event (no fee to explain: minimalism audit, fan #9)", () => {
     const { container } = render(<EventDetailsView event={findEvent("brunswick-zine-fair")} demo />);
     const bar = buyBar(container);
     if (!bar) throw new Error("buy bar not rendered");
-    expect(within(bar).getByText("Free")).toBeInTheDocument();
-    expect(within(bar).getByText("No booking fee")).toBeInTheDocument();
+    expect(bar.querySelector("[data-bar-amount]")).toHaveTextContent(/^Free$/);
+    expect(bar.querySelector("[data-bar-note]")).toBeNull();
+    expect(bar).not.toHaveTextContent(/booking fee/i);
   });
 
   it("isn't rendered when the event has no ticket types", () => {

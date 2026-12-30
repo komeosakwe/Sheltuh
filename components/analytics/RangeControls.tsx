@@ -139,24 +139,18 @@ export default function RangeControls({
         </>
       )}
 
-      <div className="flex flex-col">
+      {/* All time has no earlier period to compare with: no box then. */}
+      {!allTime && (
         <label className="flex min-h-11 items-center gap-3 text-sm">
           <input
             type="checkbox"
             className="size-5 shrink-0"
-            checked={value.compare && !allTime}
-            disabled={allTime}
-            aria-describedby={allTime ? `${id}-compare-note` : undefined}
+            checked={value.compare}
             onChange={(e) => onChange({ ...value, compare: e.target.checked })}
           />
           Compare with the previous period
         </label>
-        {allTime && (
-          <p id={`${id}-compare-note`} className="text-xs text-muted">
-            There&rsquo;s no earlier period to compare with All time.
-          </p>
-        )}
-      </div>
+      )}
     </form>
   );
 }

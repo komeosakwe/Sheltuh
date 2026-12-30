@@ -169,10 +169,10 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(within(all).getByText(`${UPCOMING} upcoming · Across Australia`)).toBeInTheDocument();
     // This weekend's events go last, so the first page is everything else, soonest first.
     expect(titlesIn("All events")).toEqual([NEXT, ...COMING].map((e) => e.title));
-    // Round 2 B2: no Show more; See all events in the head and, as more match than are shown, at the bottom.
+    // Round 2 B2: no Show more; See all events at the bottom, once (none in the head: minimalism audit, fan #36).
     expect(within(all).queryByRole("button", { name: /Show more/ })).toBeNull();
     const seeAll = within(all).getAllByRole("link", { name: "See all events" });
-    expect(seeAll).toHaveLength(2);
+    expect(seeAll).toHaveLength(1);
     for (const link of seeAll) expect(link).toHaveAttribute("href", "/events");
     expect(screen.queryByText("Event ended")).not.toBeInTheDocument();
     // No rails, marquee, What else? or Recently on.

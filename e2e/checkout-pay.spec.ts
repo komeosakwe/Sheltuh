@@ -136,7 +136,7 @@ test.describe("general admission at 1280×900", () => {
     await page.goto(`/events/${sample!.slug}`);
     const tickets = page.locator("#tickets");
     await tickets.getByRole("button", { name: "Increase quantity for General admission" }).click({ timeout: 30_000 });
-    await expect(tickets).toContainText("You’ll pay on the next page, via Stripe.");
+    await expect(tickets.getByRole("button", { name: "Checkout" })).toBeVisible();
     await expect(tickets.getByRole("list", { name: "How booking works" })).toHaveCount(0);
     // The event page never loads Stripe.js.
     expect(stripe.requests).toEqual([]);
@@ -147,7 +147,7 @@ test.describe("general admission at 1280×900", () => {
     // Every checkout asks for the ticket email too (Stripe's form is prefilled with it).
     const email = tickets.getByLabel("Email for your tickets");
     await expect(email).toHaveAccessibleDescription(
-      "Tickets are sent here. Your name and email are shared with the organiser of this event.",
+      "Your name and email are shared with the organiser of this event.",
     );
     await email.fill("alex@example.com");
     await tickets.getByRole("button", { name: "Checkout" }).click();

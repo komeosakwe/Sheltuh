@@ -449,12 +449,16 @@ for (const vp of [
       if (vp.width < 1024) {
         // Its sheet closes first, and what was chosen in it stays.
         const filters = page.getByRole("dialog", { name: "Filter and sort" });
+        let shown = "all";
         for (const track of ["venue", "all"]) {
           await page.getByRole("button", { name: /^Filter and sort/ }).press("Enter");
+          // The page has caught up with the address Back left (the router applies it a moment after the address changes).
+          await expect(filters.getByLabel("Track")).toHaveValue(shown);
           await filters.getByLabel("Track").selectOption(track);
           await page.goBack();
           await expect(filters).toBeHidden();
           await expect(page).toHaveURL(track === "all" ? /\?view=list$/ : /\?view=list&track=venue$/);
+          shown = track;
         }
       }
       const row = page.getByRole("button", { name: /^Night Market/ });
@@ -485,6 +489,9 @@ for (const vp of [
       expect(changes).toEqual([{ doNotContact: true, was: { doNotContact: false } }]);
       await page.keyboard.press("Escape");
       await expect(record).toBeHidden();
+      // Closing takes the record's entry off with history.back(), which lands a moment after the record has gone.
+      // A Back pressed before then is folded into it (one step instead of two), so wait for it to land.
+      await expect.poll(() => page.evaluate(() => (history.state as Record<string, unknown> | null)?.salesOpen ?? null)).toBeNull();
       // No entry left over: Back leaves the List.
       await page.goBack();
       await expect(page).toHaveURL(/\/admin\/sales$/);

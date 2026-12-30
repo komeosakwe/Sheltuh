@@ -363,18 +363,19 @@ function InviteItem({
   const [error, setError] = useState<string | null>(null);
   /** The session ran out during this action: sign in again, then try it again. */
   const [expired, setExpired] = useState<"resend" | "revoke" | null>(null);
-  const pendingFocus = useRef<string | null>(null);
+  /**
+   * Where focus goes once a change is on screen. It's state, set with the change, so only the render that
+   * shows it acts on it: a flag in a ref could be used up by an earlier render's effect still waiting to run
+   * (Cancel pressed as another change to the list rendered, on a slow device), on the button about to go.
+   */
+  const [focusTo, setFocusTo] = useState<{ id: string } | null>(null);
   const id = headingId(invite);
   const owner = itemOwner(invite.inviteId);
   const ids = { resend: `${id}-resend`, revoke: `${id}-revoke`, cancel: `${id}-cancel`, question: `${id}-question` };
 
   useEffect(() => {
-    if (!pendingFocus.current) return;
-    const element = document.getElementById(pendingFocus.current);
-    if (!element) return;
-    pendingFocus.current = null;
-    element.focus();
-  });
+    if (focusTo) document.getElementById(focusTo.id)?.focus();
+  }, [focusTo]);
 
   function clearErrors() {
     setError(null);
@@ -414,12 +415,12 @@ function InviteItem({
 
   function openConfirm() {
     clearErrors();
-    pendingFocus.current = ids.cancel;
+    setFocusTo({ id: ids.cancel });
     setConfirming(true);
   }
 
   function closeConfirm() {
-    pendingFocus.current = ids.revoke;
+    setFocusTo({ id: ids.revoke });
     setConfirming(false);
   }
 
@@ -502,7 +503,7 @@ function InviteItem({
             then={expired === "resend" ? "resend the invite" : "revoke the invite"}
             withForm={reauthOwner === owner}
             onSignedIn={() => {
-              pendingFocus.current = expired === "resend" ? ids.resend : ids.revoke;
+              setFocusTo({ id: expired === "resend" ? ids.resend : ids.revoke });
               setExpired(null);
               onClaimReauth(null);
             }}

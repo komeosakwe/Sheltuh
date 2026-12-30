@@ -123,7 +123,7 @@ describe("EventEditor banner fit", () => {
     const box = await checkbox();
     expect(box).not.toBeChecked();
     expect(box).toHaveAccessibleDescription(
-      "If your event is featured at the top of the home page, show the whole photo instead of cropping it. Unticked, it’s cropped around your focus point.",
+      "Unticked, it’s cropped around your focus point.",
     );
     await waitFor(() => expect(preview()).not.toBeNull());
     expect(document.querySelector("[data-banner-preview] > div")).toHaveClass("aspect-[5/2]");

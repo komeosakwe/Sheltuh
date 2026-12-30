@@ -37,6 +37,8 @@ export function fakeAuthValue(overrides: Partial<AuthContextValue> = {}): AuthCo
       if (!sameAccount(live, account)) throw new AccountMismatchError();
       return value.getAccessToken();
     }),
+    accountLoadFailed: false,
+    retryAccountLoad: vi.fn(),
     ...overrides,
   };
   return value;

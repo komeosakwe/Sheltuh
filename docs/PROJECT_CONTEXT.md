@@ -54,27 +54,33 @@ clears a buyer's details on request (`docs/supabase-setup.md`). See
 
 Go-live steps: `docs/supabase-setup.md`. Design: `docs/architecture.md`.
 
-## Current state (22 Dec 2026)
+## Current state (29 Dec 2026)
 
 Verify against git and GitHub before relying on this; it goes stale fast.
 
 **Built, not merged or live** (merge only when the owner says so; database
 changes are applied by the owner before the code that needs them):
 
-| Branch (`claude/...`) | What it adds |
-| --- | --- |
-| `app-native-checkout` | Card, Apple Pay and Google Pay inside the app; "Show me as going" ticked by default |
-| `app-seat-map` | Seat picker inside the app |
-| `app-payment-sheet-gate` | Server switch and limits for in-app payment |
-| `ga-ticket-holds` | 20-minute holds on general admission tickets while a buyer pays |
-| `interested-going` | "I'm going" count for people without tickets |
-| `organiser-picture-required` | Organisers need a profile picture to publish |
-| `event-photo-sizes` | Smaller photos sized to where they show |
-| `editor-choice-fix` | Clearer editor choices; new events default to **organiser pays** the booking fee (owner's decision) |
-| `web-going-squares`, `home-spacing`, `ops-basics`, `beehiiv-newsletter`, `stripe-standin` | Website polish, operations, newsletter, load-test stand-in |
+| Branch (`claude/...`) | What it adds | Database change first |
+| --- | --- | --- |
+| `app-complete` | The native app, including in-app checkout (card, Apple Pay, Google Pay), seat picker, payment switch and limits, "I'm going" count, promo codes, sharing | Yes, the app's migrations |
+| `ga-ticket-holds` | 20-minute holds on general admission tickets while a buyer pays | Yes |
+| `share-counts` | Counts of shares per event and share method | Yes |
+| `audit-combined` | Server hardening, security headers, admin two-step sign-in, self-serve account deletion, retention jobs | Yes |
+| `audit-wave3` | Further hardening on top of `audit-combined`, secret scanning in CI | No (after `audit-combined`) |
+| `local-token-check` | Optional local check of sign-in tokens on read-only routes; off unless switched on | No (after `audit-wave3`) |
+| `events-first-screen` | /events first screen rendered on the server | No |
+| `minimal-cleanup-2`, `minimal-cleanup-host` | Duplicate and leftover text removed on fan, host and admin pages | No |
+| `schema-guard-tests`, `map-controls-test` | Tests only | No |
+| `beehiiv-newsletter`, `stripe-standin` | Newsletter; load-test stand-in | No |
 
-`ops-basics` and `stripe-standin` both change `instrumentation.ts`, so merging
-the second needs a manual resolve.
+Merged since 22 Dec: `organiser-picture-required`, `event-photo-sizes`,
+`editor-choice-fix` (new events default to **organiser pays** the booking
+fee), `web-going-squares`, `home-spacing`, `ops-basics`, `sales-crm`,
+`pro-insights` (switched off).
+
+`stripe-standin` changes `instrumentation.ts`, as `ops-basics` did, so merging
+it needs a manual resolve.
 
 ## Load testing (k6, 21 Dec 2026)
 

@@ -30,13 +30,14 @@ vi.mock("@/lib/api/going", () => ({
   setGoing: vi.fn(),
   unsetGoing: vi.fn(),
 }));
-const nextCache = vi.hoisted(() => ({ revalidatePath: vi.fn() }));
+const nextCache = vi.hoisted(() => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: vi.fn() }));
 vi.mock("next/cache", () => nextCache);
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   nextCache.revalidatePath.mockReset();
+  nextCache.revalidateTag.mockReset();
 });
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -119,6 +120,8 @@ describe("/events/[slug] caching", () => {
     deps.revalidateEventPages();
     expect(nextCache.revalidatePath).toHaveBeenCalledWith("/events/[slug]", "page");
     expect(EVENT_PAGE_ROUTE).toBe("/events/[slug]");
+    // /events' cached first page (lib/server/events-page.ts) holds the same events: dropped at once.
+    expect(nextCache.revalidateTag).toHaveBeenCalledWith("events-feed", { expire: 0 });
 
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     nextCache.revalidatePath.mockImplementation(() => {

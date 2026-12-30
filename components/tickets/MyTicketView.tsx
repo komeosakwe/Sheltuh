@@ -299,14 +299,14 @@ export default function MyTicketView({
     ) : null;
   const openFullScreen = (number: number) => setFullScreen({ open: true, start: Math.max(tickets.findIndex((slide) => slide.number === number), 0) });
 
-  // The shown ticket's state, for the order line: "Order #A90133C9 · Waiting for Sam" (the Confirmed line as the
-  // frame writes it: "Order #A90133C9 Confirmed").
+  // The shown ticket's state, for the order line: "Order #A90133C9 · Waiting for Sam". Plain confirmed, just
+  // "Confirmed": the reference is Ticket details' Order row (minimalism audit, fan #23).
   const sentTo = shown?.kind === "sent" ? shown.sent.holderName : undefined;
   const orderLine = offer
     ? `Order ${order.reference} · Waiting for ${offer.toName ? firstName(offer.toName) : "them to accept"}`
     : shown?.kind === "sent"
       ? `Order ${order.reference} · ${sentTo ? `Sent to ${firstName(sentTo)}` : "Sent"}`
-      : `Order ${order.reference} Confirmed`;
+      : "Confirmed";
   // Every ticket sent on: the event's practical cards are for whoever holds them now.
   const holdsAny = order.tickets.length > 0;
   const sentShown = shown?.kind === "sent";

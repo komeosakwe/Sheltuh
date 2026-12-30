@@ -19,11 +19,12 @@ import { patternIdsFor, SeatPatternDefs, SeatSwatch } from "./SeatGlyph";
 
 /**
  * The event page's tickets panel for a seated event (docs/design/seating.md
- * §5.1), in TicketSelector's place: the "From" price, each tier
- * with its seat pattern and all-inclusive price, then "Choose your seats"
- * to the seat page. Nothing is chosen here, so seated tiers are never sold
- * as quantities. Sold out: the waitlist instead; once the event has ended,
- * no "Choose your seats".
+ * §5.1), in TicketSelector's place: each tier with its seat pattern and
+ * all-inclusive price, a link to the seat page while on sale. The "From" price and
+ * the orange "Choose seats" are in the buy bar (phones) or the ticket panel (from
+ * 1024px), so they aren't repeated here (minimalism audit, fan #4 and #6). Nothing
+ * is chosen here, so seated tiers are never sold as quantities. Sold out: the
+ * waitlist instead.
  */
 export default function SeatedTicketsPanel({
   event,
@@ -51,21 +52,12 @@ export default function SeatedTicketsPanel({
   const buyerPaysAFee = event.ticketTypes.some(
     (t) => t.priceCents > 0 && t.feePolicy === "buyer-pays",
   );
-  const low = seated.find(
-    (ticket) =>
-      !ticket.soldOut && ticket.remaining !== undefined && ticket.remaining > 0,
-  );
+  // The bar and panel show "Choose seats" whenever there's a price; without one, this panel keeps its own way there.
+  const ownButton = !price;
 
   return (
     <div className="flex flex-col gap-5 rounded-card border border-foreground bg-card p-4 sm:p-5">
       <SeatPatternDefs ids={patterns} />
-      {price && !soldOut && (
-        <p className="text-base leading-6">
-          <span className="font-semibold tabular-nums">{price.amount}</span>
-          {price.note && <span className="text-muted"> {price.note}</span>}
-        </p>
-      )}
-
       <ul className="flex flex-col">
         {event.ticketTypes.map((ticket) => {
           const tierSoldOut = ticket.soldOut === true;
@@ -155,25 +147,24 @@ export default function SeatedTicketsPanel({
           Ticket sales for this event have ended.
         </p>
       ) : (
-        <div className="flex flex-col gap-3 border-t border-foreground pt-4">
-          {low && (
-            <p className="text-sm font-semibold">
-              Few seats left in {low.name}.
-            </p>
-          )}
-          <ButtonLink
-            variant="solid"
-            size="lg"
-            href={`/events/${event.slug}/seats`}
-            className="w-full"
-          >
-            Choose your seats
-            <ArrowRightIcon className="h-4 w-4 shrink-0" />
-          </ButtonLink>
-          {buyerPaysAFee && (
-            <p className="text-xs text-muted">{describeBookingFeeNote()}</p>
-          )}
-        </div>
+        (ownButton || buyerPaysAFee) && (
+          <div className="flex flex-col gap-3 border-t border-foreground pt-4">
+            {ownButton && (
+              <ButtonLink
+                variant="solid"
+                size="lg"
+                href={`/events/${event.slug}/seats`}
+                className="w-full"
+              >
+                Choose your seats
+                <ArrowRightIcon className="h-4 w-4 shrink-0" />
+              </ButtonLink>
+            )}
+            {buyerPaysAFee && (
+              <p className="text-xs text-muted">{describeBookingFeeNote()}</p>
+            )}
+          </div>
+        )
       )}
     </div>
   );

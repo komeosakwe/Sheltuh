@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/ui/Section";
 import EventFilterBar, { type PricingFilter } from "@/components/EventFilterBar";
 import NearbyResults from "@/components/search/NearbyResults";
 import { isFreeEvent, isPaidEvent } from "@/lib/data";
+import { FEED_EAGER_PHOTOS } from "@/lib/event-feed";
 import { eventZone, formatEventDateKey } from "@/lib/format";
 import type { Locality } from "@/lib/location";
 import type { EventCategory, SheltuhEvent } from "@/lib/types";
@@ -30,6 +31,12 @@ interface EventBrowserProps {
    * count here isn't a live region: it's mounted with its text already in it.
    */
   onSummaryChange?: (summary: string) => void;
+  /**
+   * When the events were read, in ms since the epoch, for a feed the page's server rendered (/events): the
+   * clock the order and the cards are drawn against, so the browser's first render matches the HTML.
+   * Default: when this mounts. Given, the first row's photos also load eagerly (the page's first screen).
+   */
+  now?: number;
 }
 
 function matchesQuery(event: SheltuhEvent, query: string) {
@@ -48,12 +55,15 @@ export default function EventBrowser({
   initialCategory = "all",
   initialPricing = "all",
   onSummaryChange,
+  now,
 }: EventBrowserProps) {
   const [category, setCategory] = useState<EventCategory | "all">(initialCategory);
   const [pricing, setPricing] = useState<PricingFilter>(initialPricing);
   const [onOrAfter, setOnOrAfter] = useState("");
   // When the page opened: events that had ended by then are the feed's "recently ended" tail.
-  const [nowMs] = useState(() => Date.now());
+  const [nowMs] = useState(() => now ?? Date.now());
+  // The cards' clock only for a server-rendered feed; otherwise each card reads its own, as before.
+  const cardsNow = useMemo(() => (now === undefined ? undefined : new Date(now)), [now]);
 
   const filteredEvents = useMemo(() => {
     return events
@@ -111,7 +121,7 @@ export default function EventBrowser({
       ) : near ? (
         <NearbyResults events={filteredEvents} origin={near} />
       ) : (
-        <EventResults events={filteredEvents} heading="Events" />
+        <EventResults events={filteredEvents} heading="Events" now={cardsNow} priorityCount={now === undefined ? 0 : FEED_EAGER_PHOTOS} />
       )}
     </div>
   );

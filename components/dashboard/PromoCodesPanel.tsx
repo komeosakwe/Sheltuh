@@ -51,7 +51,13 @@ export default function PromoCodesPanel({ event, open, getToken }: { event: Even
   const changes = useRef(0);
   const newRef = useRef<HTMLButtonElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
-  const pendingFocus = useRef<"new" | "form" | null>(null);
+  /**
+   * Where focus goes once a change is on screen: New code, or the new code's form. It's state, set
+   * with the change, so only the render that shows it acts on it: a flag in a ref could be used up
+   * by an earlier render's effect still waiting to run (New code pressed straight after the list
+   * appeared, on a slow device), and focus would be left on the page.
+   */
+  const [focusTo, setFocusTo] = useState<{ target: "new" | "form" } | null>(null);
 
   // Opened again: every code goes to its own group.
   if (open !== wasOpen) {
@@ -79,13 +85,11 @@ export default function PromoCodesPanel({ event, open, getToken }: { event: Even
   }, [open, event.eventId, getToken, attempt]);
 
   useEffect(() => {
-    const target = pendingFocus.current;
-    if (!target) return;
-    pendingFocus.current = null;
+    if (!focusTo) return;
     const form = topRef.current?.querySelector<HTMLElement>("[data-promo-form] input");
     // With neither (the event has ended, say) the focus still stays in the panel.
-    (target === "new" ? (newRef.current ?? form ?? topRef.current) : form)?.focus();
-  });
+    (focusTo.target === "new" ? (newRef.current ?? form ?? topRef.current) : form)?.focus();
+  }, [focusTo]);
 
   function announce(text: string) {
     // The same words again must still be read out: a trailing no-break space changes the region's text.
@@ -106,7 +110,7 @@ export default function PromoCodesPanel({ event, open, getToken }: { event: Even
     changes.current += 1;
     setCodes((prev) => [code, ...(prev ?? [])]);
     setAdding(false);
-    pendingFocus.current = "new";
+    setFocusTo({ target: "new" });
     announce(`${code.code} created.`);
   }
 
@@ -121,7 +125,7 @@ export default function PromoCodesPanel({ event, open, getToken }: { event: Even
     changes.current += 1;
     setCodes((prev) => prev?.filter((other) => other.promoCodeId !== code.promoCodeId) ?? null);
     setOpenRow(null);
-    pendingFocus.current = "new";
+    setFocusTo({ target: "new" });
     announce(`${code.code} deleted.`);
   }
 
@@ -188,7 +192,7 @@ export default function PromoCodesPanel({ event, open, getToken }: { event: Even
               onClick={() => {
                 setOpenRow(null);
                 setAdding(true);
-                pendingFocus.current = "form";
+                setFocusTo({ target: "form" });
               }}
             >
               <PlusIcon className="size-5" />
@@ -207,7 +211,7 @@ export default function PromoCodesPanel({ event, open, getToken }: { event: Even
                 codes.length > 0
                   ? () => {
                       setAdding(false);
-                      pendingFocus.current = "new";
+                      setFocusTo({ target: "new" });
                     }
                   : undefined
               }

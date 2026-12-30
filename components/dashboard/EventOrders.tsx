@@ -8,7 +8,6 @@ import { Button, ButtonLink } from "@/components/ui/Button";
 import { backLinkClass } from "@/components/ui/BackLink";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { EmptyState, Notice } from "@/components/ui/Section";
-import Strap from "@/components/ui/Strap";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import { downloadEventOrdersCsv, getEventOrders } from "@/lib/api/event-orders";
 import type { EventOrderRow, EventOrders as EventOrdersData } from "@/lib/api/types";
@@ -242,7 +241,6 @@ function Orders({ eventId, getToken, scope }: { eventId: string; getToken: GetTo
     <>
       {back}
       <header className="mb-8 flex flex-col gap-3">
-        <Strap label="Orders" rule={false} />
         <h1 className="display-md break-words">Orders</h1>
         {event && <p className="meta text-muted break-words">{event.title || "Untitled event"}</p>}
       </header>
@@ -250,7 +248,7 @@ function Orders({ eventId, getToken, scope }: { eventId: string; getToken: GetTo
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex w-full max-w-md flex-col gap-1">
           <label htmlFor={searchId} className="eyebrow text-muted">
-            Search orders
+            Search by name, email or reference
           </label>
           <input
             id={searchId}
@@ -262,7 +260,6 @@ function Orders({ eventId, getToken, scope }: { eventId: string; getToken: GetTo
             onChange={(e) => setTyped(e.target.value)}
             className="min-h-12 px-3 py-2 text-base"
           />
-          <p className="text-xs text-muted">Name, email or reference.</p>
         </div>
         {canExport && (
           <div className="flex flex-col items-start gap-2 sm:max-w-xs sm:items-end sm:text-right">

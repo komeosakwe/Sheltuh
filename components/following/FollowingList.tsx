@@ -12,7 +12,6 @@ import { ApiError, type GetToken } from "@/lib/api/client";
 import { followOrganiser, listFollowing, unfollowOrganiser } from "@/lib/api/follows";
 import type { FollowedOrganiser } from "@/lib/api/types";
 import { SessionExpiredError, useAuth } from "@/lib/auth/AuthContext";
-import { formatDayWithYear } from "@/lib/format";
 import { withNext } from "@/lib/safe-next-path";
 
 const RETURN_TO = "/following";
@@ -245,7 +244,6 @@ function FollowedRow({
             {item.displayName}
           </Link>
         </h2>
-        <p className="meta text-muted">Following since {formatDayWithYear(item.followedAt)}</p>
         <label htmlFor={checkboxId} className="flex min-h-11 items-center gap-3 text-sm">
           <input
             id={checkboxId}
