@@ -23,7 +23,7 @@ import {
   type SalesPersonInput,
   type SalesTrack,
 } from "@/lib/sales";
-import { EVENT_CATEGORIES } from "@/lib/types";
+import { eventCategoryChoices, eventCategoryLabel } from "@/lib/types";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
 import { useTyped, type OnTyped } from "./SalesDiscard";
 import SalesField, { fieldProps } from "./SalesField";
@@ -101,7 +101,7 @@ function DetailsList({ person, today }: Pick<Props, "person" | "today">) {
   const { expectedTickets, ticketPriceCents } = person;
   const tickets = expectedTickets === null ? "" : `${expectedTickets.toLocaleString("en-AU")} ${expectedTickets === 1 ? "ticket" : "tickets"}`;
   const price = ticketPriceCents === null ? "" : ticketPriceCents === 0 ? "free" : formatAud(ticketPriceCents);
-  const event = [EVENT_CATEGORIES.find(({ value: type }) => type === person.eventType)?.label, person.eventMonth && monthText(person.eventMonth)].filter(Boolean).join(", ");
+  const event = [(person.eventType ? eventCategoryLabel(person.eventType) : undefined), person.eventMonth && monthText(person.eventMonth)].filter(Boolean).join(", ");
   const href = linkHref(person.link);
   const eventHref = linkHref(person.eventLink);
   const call = person.doNotContact ? null : phoneHref(person.phone);
@@ -446,7 +446,7 @@ function DetailsForm({ person, today, admins, names, startAt, save, onUnsaved, o
         ...admins.map(({ id, name }) => ({ value: id, label: names.get(id) ?? name })),
       ]),
     source: () => select("source", [...SALES_SOURCES].map((value) => ({ value, label: SOURCE_LABELS[value] }))),
-    eventType: () => select("eventType", [{ value: "", label: "Not set" }, ...EVENT_CATEGORIES]),
+    eventType: () => select("eventType", [{ value: "", label: "Not set" }, ...eventCategoryChoices(person.eventType)]),
     eventMonth: () => select("eventMonth", [{ value: "", label: "Not set" }, ...monthOptions(today, now("eventMonth")).map((value) => ({ value, label: monthText(value) }))]),
     eventOn: () =>
       field(

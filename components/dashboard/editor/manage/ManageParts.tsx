@@ -8,7 +8,7 @@ import type { DashTone } from "@/components/dashboard/ui/tones";
 import type { OrganiserEventStage } from "@/lib/api/types";
 import { EVENTS_HREF, manageEventHref } from "@/lib/organiser-nav";
 import type { EventPoster, ImageFocus } from "@/lib/types";
-import { EVENT_CATEGORIES, type EventCategory } from "@/lib/types";
+import { eventCategoryChoices, eventCategoryLabel, type EventCategory } from "@/lib/types";
 
 /**
  * The Manage event page's parts (Latte's FINAL frames 807:11475 Overview, 807:11533 Changes needed,
@@ -219,15 +219,17 @@ export function CategoryChips({
       // The form's are 36 tall as drawn (44 on a touch screen); the Manage page's keep their own sizes.
       look === "form" ? "min-h-9 text-sm pointer-coarse:min-h-11" : "min-h-11 text-xs sm:min-h-8"
     } ${checked ? "border-2 border-signal" : "border border-foreground"}`;
+  // The offered categories, plus this event's own if it's a retired one (kept until another is picked).
+  const choices = eventCategoryChoices(value);
   const row = look === "form" ? "flex flex-wrap gap-2 sm:grid sm:grid-cols-3" : "flex flex-wrap gap-2";
   if (readOnly || !onChange) {
     return (
       <div className="min-w-0">
         <p className="sr-only">
-          {legend}: {EVENT_CATEGORIES.find((category) => category.value === value)?.label ?? value}
+          {legend}: {eventCategoryLabel(value)}
         </p>
         <ul aria-hidden="true" className={row}>
-          {EVENT_CATEGORIES.map((category) => (
+          {choices.map((category) => (
             <li key={category.value} data-category-chip={category.value} className={chip(category.value === value)}>
               {category.label}
             </li>
@@ -240,7 +242,7 @@ export function CategoryChips({
     <fieldset id="category" className="min-w-0">
       <legend className={legendVisible ? `mb-2 text-foreground ${BODY_S_STRONG}` : "sr-only"}>{legend}</legend>
       <div className={row}>
-        {EVENT_CATEGORIES.map((category) => {
+        {choices.map((category) => {
           const checked = category.value === value;
           return (
             <label

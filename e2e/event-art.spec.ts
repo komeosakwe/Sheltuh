@@ -58,8 +58,8 @@ async function mockApi(page: Page, { status = 200, ready }: { status?: number; r
 
 const allEvents = (page: Page) => page.getByRole("region", { name: "All events" });
 const firstCard = (page: Page) => allEvents(page).locator("[data-event-card]").first().locator("[data-card-media]");
-/** Renders every card again, with the same events in it (they're all live music). */
-const rerenderCards = (page: Page) => page.getByRole("button", { name: "Live music", exact: true }).first().dispatchEvent("click");
+/** Renders every card again, with the same events in it (they're all Music: live-music). */
+const rerenderCards = (page: Page) => page.getByRole("button", { name: "Music", exact: true }).first().dispatchEvent("click");
 const photoState = (img: Locator) => img.evaluate((el: HTMLImageElement) => ({ complete: el.complete, width: el.naturalWidth }));
 
 for (const viewport of [

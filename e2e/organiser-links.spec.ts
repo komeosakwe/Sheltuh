@@ -240,7 +240,7 @@ for (const vp of [
       const form = page.getByRole("form", { name: "Join as an organiser" });
       await expect(form).toBeVisible({ timeout: 30_000 });
       await form.getByLabel("Organiser name").fill("Neon Collective");
-      await form.getByLabel("Live music").check();
+      await form.getByLabel("Music").check();
       await noSidewaysScroll(page);
       const joinButton = form.getByRole("button", { name: "Join as an organiser" });
       await minHeight(page, joinButton);

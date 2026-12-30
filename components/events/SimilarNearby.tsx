@@ -7,7 +7,7 @@ import { listPublicEvents } from "@/lib/api/public-events";
 import { categoryLabel } from "@/lib/event-card";
 import { adaptPublicEvent } from "@/lib/live/adapt";
 import { EVENT_ROW_MAX, similarNearby } from "@/lib/similar-events";
-import type { SheltuhEvent } from "@/lib/types";
+import { isOfferedEventCategory, type SheltuhEvent } from "@/lib/types";
 
 /** How many upcoming events of the category are read a page to find the nearby ones (the API's page maximum). */
 const CANDIDATES = 50;
@@ -74,6 +74,10 @@ export default function SimilarNearby({ event, demo }: { event: SheltuhEvent; de
   const title = "Similar nearby";
   const category = categoryLabel(event);
   const note = event.suburb.trim() ? `${category} · near ${event.suburb.trim()}` : category;
+  // A retired category (workshop, theatre) has no /events filter: its "See all" is the whole list.
+  const seeAll = isOfferedEventCategory(event.category)
+    ? { href: `/events?category=${encodeURIComponent(event.category)}`, srLabel: `in ${category}` }
+    : { href: "/events", srLabel: "events" };
   if (load.status === "error") {
     return (
       <EventRow id={id} title={title} note={note}>
@@ -87,7 +91,7 @@ export default function SimilarNearby({ event, demo }: { event: SheltuhEvent; de
       id={id}
       title={title}
       note={note}
-      seeAll={{ href: `/events?category=${encodeURIComponent(event.category)}`, srLabel: `${category} events` }}
+      seeAll={seeAll}
       events={load.events}
     />
   );

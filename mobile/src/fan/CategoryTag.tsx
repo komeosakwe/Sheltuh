@@ -11,6 +11,7 @@ const TONES: Record<string, TagTone> = {
   "pop-up": "popUp",
   theatre: "theatre",
   fashion: "fashion",
+  "third-space": "thirdSpace",
 };
 
 /**

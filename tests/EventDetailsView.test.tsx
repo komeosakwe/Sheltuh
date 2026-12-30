@@ -489,7 +489,7 @@ describe("EventDetailsView brand layout (brand-direction-one.md §6.10)", () => 
     const photo = container.querySelector("img, [aria-hidden='true'] svg");
     if (!photo) throw new Error("no photo");
     expect(photo.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(container.querySelector("[data-event-tags] [data-tag='live-music']")).toHaveTextContent("Live music");
+    expect(container.querySelector("[data-event-tags] [data-tag='live-music']")).toHaveTextContent("Music");
     // No date chip on the photo (owner, 27 Nov 2026).
     expect(container.querySelector("[data-date-chip]")).toBeNull();
 

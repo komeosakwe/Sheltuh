@@ -221,7 +221,7 @@ describe("SearchBar suggestions", () => {
     expect(groups.map((group) => group.getAttribute("aria-labelledby") && document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent)).toEqual([
       "Categories",
     ]);
-    expect(within(list()).getAllByRole("option").map((option) => option.textContent)).toEqual(["Live music", "Art", "Workshops", "Pop-ups", "Theatre", "Fashion"]);
+    expect(within(list()).getAllByRole("option").map((option) => option.textContent)).toEqual(["Fashion", "Art", "Music", "Pop Ups", "Third Spaces"]);
   });
 
   it("suggests the events the page passes under “Coming up”", () => {

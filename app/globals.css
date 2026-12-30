@@ -644,7 +644,7 @@
    one per category, on tags only, never as a section or button fill. Each tone has a Light pair
    (--tag-tint behind --tag-ink) and a Dark pair (--tag-tint-dark behind --tag-ink-dark), each at
    least 4.5:1 (tests/tag-contrast.test.ts). Dark and ink use the Dark pair; paper pins Light.
-   "fashion" has no category yet, so nothing uses it. */
+   "workshop" and "theatre" are retired categories: kept for the events that still have them. */
 [data-tag] {
   --tag-tint: #eeece7;
   --tag-ink: #3a3936;
@@ -688,6 +688,12 @@
   --tag-ink: #7a5a00;
   --tag-tint-dark: #3a3014;
   --tag-ink-dark: #f0d27a;
+}
+[data-tag="third-space"] {
+  --tag-tint: #dff3f0;
+  --tag-ink: #1d5c56;
+  --tag-tint-dark: #15302d;
+  --tag-ink-dark: #9ad8cf;
 }
 [data-tag="free"],
 [data-tag="neutral"] {

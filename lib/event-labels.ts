@@ -10,7 +10,7 @@ import { isSoldOut, pricedTicketTypes } from "./pricing";
 import { quickBuyHref, quickBuyLabel, type QuickBuyLabel } from "./quick-buy";
 import { eventPlaceName, placeNameParts } from "./place";
 import type { StateCode } from "./time-zones";
-import { EVENT_CATEGORIES, type SheltuhEvent } from "./types";
+import { eventCategoryLabel, type SheltuhEvent } from "./types";
 
 /**
  * The pure parts of every event card (docs/design/mobile-redesign.md §2.3,
@@ -22,7 +22,7 @@ import { EVENT_CATEGORIES, type SheltuhEvent } from "./types";
 
 /** The category's display label ("Live music"), or its raw value if it's unknown. */
 export function categoryLabel(event: SheltuhEvent): string {
-  return EVENT_CATEGORIES.find((category) => category.value === event.category)?.label ?? event.category;
+  return eventCategoryLabel(event.category);
 }
 
 /**

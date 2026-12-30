@@ -81,7 +81,7 @@ async function fillDraft() {
   fireEvent.change(await screen.findByLabelText("Organiser name"), { target: { value: "Neon Collective" } });
   fireEvent.change(screen.getByLabelText("Contact email"), { target: { value: "contact@example.com" } });
   fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "We run events." } });
-  fireEvent.click(screen.getByLabelText("Live music"));
+  fireEvent.click(screen.getByLabelText("Music"));
 }
 
 const submit = () => screen.getByRole("button", { name: "Submit application" });

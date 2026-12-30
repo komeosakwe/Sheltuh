@@ -1071,7 +1071,7 @@ describe("Admin organisers: cover and profile categories", () => {
     ]);
     await showApproved();
     const a1 = articleOf("Org a1");
-    expect(row(a1, "Categories")).toHaveTextContent("Live music");
+    expect(row(a1, "Categories")).toHaveTextContent("Music");
     expect(row(a1, "Profile categories")).toHaveTextContent("Live music · Poetry & spoken word");
     expect(row(a1, "Own words").textContent).toBe("“Late night ”, “Queer joy”");
     noRow(articleOf("Org a2"), "Profile categories");

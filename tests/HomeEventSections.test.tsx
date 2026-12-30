@@ -280,18 +280,18 @@ describe("the home's event sections (redesign PR 3)", () => {
     await flush();
     const slides = slideTitles();
 
-    fireEvent.click(screen.getByRole("button", { name: "Live music" }));
+    fireEvent.click(screen.getByRole("button", { name: "Music" }));
     expect(titlesIn("This weekend")).toEqual(["Event sat"]);
     expect(titlesIn("All events")).toEqual(["Event sat"]);
     expect(screen.getByRole("region", { name: "All events" })).toHaveTextContent("1 upcoming · Across Australia");
     // The change is announced (a moment later), and the chip is the one Category control.
     await act(() => new Promise((r) => setTimeout(r, 150)));
     expect(within(screen.getByRole("region", { name: "All events" })).getByRole("status")).toHaveTextContent("1 event matches");
-    expect(screen.getByRole("button", { name: "Live music" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Music" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("combobox", { name: "Category" })).toBeNull();
     expect(slideTitles()).toEqual(slides);
 
-    fireEvent.click(screen.getByRole("button", { name: "Theatre" }));
+    fireEvent.click(screen.getByRole("button", { name: "Third Spaces" }));
     expect(screen.queryByRole("region", { name: "This weekend" })).toBeNull();
     const all = screen.getByRole("region", { name: "All events" });
     expect(within(all).getByText("No events match your filters")).toBeInTheDocument();

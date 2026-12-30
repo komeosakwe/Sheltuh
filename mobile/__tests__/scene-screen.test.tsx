@@ -66,7 +66,7 @@ describe("Scene", () => {
     expect(screen.getByLabelText("Loading events").props.accessibilityState).toMatchObject({ busy: true });
     await act(async () => answer({ items: [publicEvent(1, { title: "Here & Now" })] }));
     expect(screen.getByRole("header", { name: "For you" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /^Here & Now, Sat 14 Nov · 5pm, .*, A\$24\.88, Live music$/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Here & Now, Sat 14 Nov · 5pm, .*, A\$24\.88, Music$/ })).toBeTruthy();
     expect(queryOf(mockApi.calls[0]?.path ?? "")).toEqual({ upcoming: "1", limit: "20" });
     expect(mockApi.calls[0]?.options.auth).toBe(false);
     expect(screen.getByText("That’s everything for now.")).toBeTruthy();
@@ -351,7 +351,7 @@ describe("the feed item: host row, card, actions", () => {
     expect(labels).toEqual([
       "Here & Now Collective",
       "Follow Here & Now Collective",
-      expect.stringMatching(/^Here & Now, Sat 14 Nov · 5pm, .*, A\$24\.88, Live music, 113 going$/),
+      expect.stringMatching(/^Here & Now, Sat 14 Nov · 5pm, .*, A\$24\.88, Music, 113 going$/),
       "Save Here & Now",
       "Share Here & Now",
     ]);

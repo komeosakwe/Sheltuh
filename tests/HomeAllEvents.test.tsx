@@ -32,7 +32,7 @@ function event(id: string, startsAt: string, priceCents = 3000, category: Sheltu
 }
 
 const TONIGHT = event("tonight", "2026-10-21T09:00:00.000Z", 1000, "live-music");
-const SAT = event("sat", "2026-10-24T08:00:00.000Z", 0, "theatre");
+const SAT = event("sat", "2026-10-24T08:00:00.000Z", 0, "third-space");
 const LATER = Array.from({ length: 14 }, (_, i) => event(`l${i}`, `2026-11-${String(i + 1).padStart(2, "0")}T08:00:00.000Z`, 6000));
 const EVENTS = [TONIGHT, SAT, ...LATER];
 
@@ -192,7 +192,7 @@ describe("HomeAllEvents", () => {
     pick("Art");
     expect(head()).toHaveAttribute("href", "/events?category=art");
     expect(bottom()).toHaveAttribute("href", "/events?category=art");
-    expect(bottom()).toHaveAccessibleName("See all art events");
+    expect(bottom()).toHaveAccessibleName("See all in Art");
     // Under A$25 and the dates have no /events equivalent: left out.
     fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "under25" } });
     fireEvent.change(screen.getByRole("combobox", { name: "Date" }), { target: { value: "weekend" } });
@@ -200,11 +200,11 @@ describe("HomeAllEvents", () => {
     expect(head()).toBeNull();
     fireEvent.change(screen.getByRole("combobox", { name: "Date" }), { target: { value: "all" } });
     fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "all" } });
-    // (The bottom link shows under a match, so a free theatre event stands in for the category.)
-    pick("Theatre");
+    // (The bottom link shows under a match, so a free third-space event stands in for the category.)
+    pick("Third Spaces");
     fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "free" } });
-    expect(head()).toHaveAttribute("href", "/events?category=theatre&pricing=free");
-    pick("Theatre");
+    expect(head()).toHaveAttribute("href", "/events?category=third-space&pricing=free");
+    pick("Third Spaces");
     expect(head()).toHaveAttribute("href", "/events?pricing=free");
   });
 
@@ -234,7 +234,7 @@ describe("HomeAllEvents", () => {
     expect(titles()).toEqual(["Event sat"]);
 
     fireEvent.change(date, { target: { value: "all" } });
-    pick("Live music");
+    pick("Music");
     expect(titles()).toEqual(["Event tonight"]);
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
     expect(titles()).toHaveLength(ALL_EVENTS_PAGE);
@@ -245,7 +245,7 @@ describe("HomeAllEvents", () => {
 
   it("with no match: the empty state with Reset filters (focus to the heading after) and See all events, and no bottom link", async () => {
     render(<Harness />);
-    pick("Pop-ups");
+    pick("Pop Ups");
     expect(screen.getByText("No events match your filters")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "All events" })).toBeNull();
     const section = screen.getByRole("region", { name: "All events" });
@@ -267,22 +267,22 @@ describe("HomeAllEvents", () => {
   it("on an incomplete load, counts only the loaded events and its empty state says so, with the full list's link", async () => {
     render(<Harness complete={false} />);
     const section = screen.getByRole("region", { name: "All events" });
-    pick("Theatre");
+    pick("Third Spaces");
     await announced();
     expect(status()).toHaveTextContent(/^1 of the loaded events matches$/);
     pick("Art");
     await announced();
     expect(status()).toHaveTextContent(new RegExp(`^${LATER.length} of the loaded events match$`));
 
-    pick("Pop-ups");
+    pick("Pop Ups");
     expect(screen.queryByText("No events match your filters")).toBeNull();
     expect(within(section).getByText("None of the events loaded here match your filters")).toBeInTheDocument();
     expect(within(section).getByText("The full list has more events, and some of them may match.")).toBeInTheDocument();
     await announced();
     expect(status()).toHaveTextContent(/^0 of the loaded events match$/);
     // The full list, with the category on, from the empty state: one beside Reset filters, no second at the bottom.
-    const links = within(section).getAllByRole("link", { name: /^See all (?:pop-up )?events$/ });
-    expect(links.map((link) => link.textContent)).toEqual(["See all pop-up events"]);
+    const links = within(section).getAllByRole("link", { name: /^See all (?:events|in Pop Ups)$/ });
+    expect(links.map((link) => link.textContent)).toEqual(["See all in Pop Ups"]);
     expect(links[0]).toHaveAttribute("href", "/events?category=pop-up");
     expect(section.querySelector("[data-all-events-more]")).toBeNull();
     expect(within(section).getAllByRole("button", { name: "Reset filters" })).toHaveLength(2);
@@ -293,10 +293,10 @@ describe("HomeAllEvents", () => {
     pick("Art");
     expect(titles()).toEqual(LATER.slice(0, ALL_EVENTS_PAGE).map((e) => e.title));
     const bottom = () => screen.getByRole("region", { name: "All events" }).querySelector("[data-all-events-more]");
-    expect(bottom()).toHaveAccessibleName("See all art events");
-    pick("Theatre");
+    expect(bottom()).toHaveAccessibleName("See all in Art");
+    pick("Third Spaces");
     expect(titles()).toEqual([SAT.title]);
-    expect(bottom()).toHaveAccessibleName("See all theatre events");
+    expect(bottom()).toHaveAccessibleName("See all in Third Spaces");
   });
 
   it("prices on the cards are all-inclusive A$ labels, never controls", () => {

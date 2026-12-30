@@ -167,6 +167,7 @@ export const tag = {
   popUp: { tint: "#1b3022", ink: "#a3d9ae" },
   theatre: { tint: "#3a1e25", ink: "#f0afbf" },
   fashion: { tint: "#3a3014", ink: "#f0d27a" },
+  thirdSpace: { tint: "#15302d", ink: "#9ad8cf" },
   neutral: { tint: "#171715", ink: "#d6d3cc" },
 } as const;
 
@@ -180,6 +181,7 @@ export const TAG_CSS_SELECTORS: Record<TagTone, string> = {
   popUp: '[data-tag="pop-up"]',
   theatre: '[data-tag="theatre"]',
   fashion: '[data-tag="fashion"]',
+  thirdSpace: '[data-tag="third-space"]',
   neutral: '[data-tag="neutral"]',
 };
 

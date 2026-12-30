@@ -96,9 +96,9 @@ describe("FeaturedCarousel", () => {
     const [paid, free, sold] = slides();
     expect(container).not.toHaveTextContent(/Featured/i);
     // White like the facts, not orange: small orange text over the shade fails (brand-supplement.md §1.1).
-    expect(within(paid).getByText("Live music")).toHaveClass("banner-meta", "text-foreground");
-    expect(within(paid).getByText("Live music")).not.toHaveClass("text-signal");
-    expect(within(paid).getByText("Live music").className).not.toMatch(/uppercase/);
+    expect(within(paid).getByText("Music")).toHaveClass("banner-meta", "text-foreground");
+    expect(within(paid).getByText("Music")).not.toHaveClass("text-signal");
+    expect(within(paid).getByText("Music").className).not.toMatch(/uppercase/);
     expect(within(paid).getByRole("heading", { level: 3, name: "Event paid" })).toBeInTheDocument();
     // "Sun 15 Nov · Northcote Theatre", as written.
     const facts = paid.querySelector("[data-slide-facts]") as HTMLElement;

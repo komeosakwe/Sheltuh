@@ -56,11 +56,11 @@ export function matchesHomeFilters(event: SheltuhEvent, filters: HomeFilters, no
 /**
  * All events' way to the full list (/events), carrying the filters /events reads too
  * (lib/event-filter-params.ts: `?category=`, `?pricing=free`). Under A$25 and the dates have no
- * /events equivalent, so they're left out. With a category on, the words name it ("See all live
- * music events").
+ * /events equivalent, so they're left out. With a category on, the words name it ("See all in
+ * Music").
  */
 export function seeAllEventsLink(filters: HomeFilters): { href: string; label: string } {
   const href = eventFilterHref({ category: filters.category, pricing: filters.price === "free" ? "free" : "all" });
   const category = EVENT_CATEGORIES.find((c) => c.value === filters.category);
-  return { href, label: category ? `See all ${category.label.toLowerCase()} events` : "See all events" };
+  return { href, label: category ? `See all in ${category.label}` : "See all events" };
 }

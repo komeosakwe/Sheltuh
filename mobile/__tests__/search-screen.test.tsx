@@ -168,7 +168,7 @@ describe("Search", () => {
     expect(screen.getByRole("header", { name: "Recent" })).toBeTruthy();
     // Each scene goes to results: buttons, not radios.
     expect(screen.queryAllByRole("radio")).toHaveLength(0);
-    for (const scene of ["Live music", "Art", "Workshop", "Pop-up", "Theatre"]) expect(screen.getByRole("button", { name: scene })).toBeTruthy();
+    for (const scene of ["Fashion", "Art", "Music", "Pop Ups", "Third Spaces"]) expect(screen.getByRole("button", { name: scene })).toBeTruthy();
     expect(screen.getByRole("header", { name: "Coming up" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /^Coming soon, Sat 14 Nov · 5pm, .*, A\$24\.88$/ })).toBeTruthy();
     expect(lastQuery()).toEqual({ upcoming: "1", limit: "20" });
@@ -493,7 +493,7 @@ describe("Search", () => {
     await pause();
     expect(await screen.findByText(`Couldn’t search. ${OFFLINE_MESSAGE}`)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Search again: live gigs" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Scene: Live music" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Scene: Music" })).toBeTruthy();
 
     fail = false;
     await fireEvent.press(screen.getByRole("button", { name: "Try searching again" }));
@@ -565,7 +565,7 @@ describe("Search", () => {
     expect(screen.queryByRole("button", { name: "Host: Live Music Co" })).toBeNull();
     // The phone's own groups stay.
     expect(screen.getByRole("button", { name: "Search again: live music late" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Scene: Live music" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Scene: Music" })).toBeTruthy();
   });
 
   it("says each status with VoiceOver too", async () => {

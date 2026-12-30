@@ -146,14 +146,14 @@ describe("Similar nearby", () => {
     render(<EventDetailsView event={LIVE} demo={false} />);
     const row = await screen.findByRole("region", { name: "Similar nearby" });
     expect(api.listPublicEvents).toHaveBeenCalledWith({ category: "live-music", upcoming: true, limit: 50 });
-    expect(within(row).getByText("Live music · near Collingwood")).toHaveClass("mono-s");
-    expect(within(row).getByText("Live music · near Collingwood")).not.toHaveClass("uppercase");
+    expect(within(row).getByText("Music · near Collingwood")).toHaveClass("mono-s");
+    expect(within(row).getByText("Music · near Collingwood")).not.toHaveClass("uppercase");
     const titles = within(row).getAllByRole("link").map((a) => a.textContent);
     expect(titles).toContain(near.title);
     expect(titles).not.toContain(LIVE.title);
     expect(titles).not.toContain(sameOrganiser.title);
     expect(titles).not.toContain("Brunswick Zine Fair");
-    expect(within(row).getByRole("link", { name: "See all Live music events" })).toHaveAttribute("href", "/events?category=live-music");
+    expect(within(row).getByRole("link", { name: "See all in Music" })).toHaveAttribute("href", "/events?category=live-music");
   });
 
   // CodeRabbit (PR 43): the soonest 50 of a category can all be far away; a near one on a later page still counts.
@@ -279,12 +279,12 @@ describe("the tags beside the title", () => {
   it("the category, and a short age tag only when the organiser gave one", () => {
     const { container, unmount } = render(<EventDetailsView event={{ ...sample("neon-static"), ageRestriction: "18+. Licensed venue." }} demo />);
     const tags = container.querySelector<HTMLElement>("[data-event-tags]") as HTMLElement;
-    expect([...tags.children].map((t) => t.textContent)).toEqual(["Live music", "Age restriction: 18+"]);
+    expect([...tags.children].map((t) => t.textContent)).toEqual(["Music", "Age restriction: 18+"]);
     expect(tags.querySelector(".sr-only")).toHaveTextContent("Age restriction:");
     unmount();
     const none = render(<EventDetailsView event={{ ...sample("neon-static"), ageRestriction: undefined }} demo />);
     const only = none.container.querySelector<HTMLElement>("[data-event-tags]") as HTMLElement;
-    expect([...only.children].map((t) => t.textContent)).toEqual(["Live music"]);
+    expect([...only.children].map((t) => t.textContent)).toEqual(["Music"]);
     expect(only).not.toHaveTextContent(/Editor/);
   });
 });

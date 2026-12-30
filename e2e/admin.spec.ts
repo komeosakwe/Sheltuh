@@ -627,8 +627,8 @@ for (const vp of [
     await expect(form.getByLabel("Contact email")).toHaveValue("mia@example.com");
     await form.getByLabel("Description").fill("Loud nights in small rooms.");
     // The category chips are labels over visually hidden checkboxes: pick one by its label.
-    await form.getByText("Live music", { exact: true }).click();
-    await expect(form.getByLabel("Live music")).toBeChecked();
+    await form.getByText("Music", { exact: true }).click();
+    await expect(form.getByLabel("Music")).toBeChecked();
     await form.getByLabel("They asked to be invited (required)").check();
     await noSidewaysScroll(page);
     await form.getByRole("button", { name: "Send invite" }).click();
