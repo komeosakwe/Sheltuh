@@ -31,7 +31,7 @@ describe("Bootzy", () => {
   });
 
   it("ships the trimmed file (no optional alternates), and nothing asks for the alternates it left out", () => {
-    // Preloaded on every route, so its size is on every phone's first screen (README: 130 KB untrimmed, 111 KB trimmed).
+    // Downloaded on every page with a headline, so its size still matters (README: 130 KB untrimmed, 111 KB trimmed).
     expect(statSync(path.join(root, "app/fonts/bootzy/Bootzy-Regular.woff2")).size).toBeLessThan(120_000);
     expect(read("app/fonts/bootzy/README.md")).toMatch(/`calt`[\s\S]*kept whole/);
     // The trimmed file has no salt, ss01, ss02 or aalt: switching one on would quietly do nothing.
@@ -40,12 +40,12 @@ describe("Bootzy", () => {
     for (const file of ["app", "components", "lib"].flatMap(sourceFiles)) expect(read(file), file).not.toMatch(asksForAlternates);
   });
 
-  it("loads it with next/font/local at weight 400, preloaded, with adjustFontFallback: false", () => {
+  it("loads it with next/font/local at weight 400, not preloaded (owner decision: first paint first), with adjustFontFallback: false", () => {
     const call = fonts.slice(fonts.indexOf("export const bootzy = localFont({"), fonts.indexOf("});", fonts.indexOf("export const bootzy")));
     expect(call).toContain('variable: "--font-bootzy"');
     expect(call).toContain('src: [{ path: "./fonts/bootzy/Bootzy-Regular.woff2", weight: "400", style: "normal" }]');
     expect(call).toContain("adjustFontFallback: false");
-    expect(call).toContain("preload: true");
+    expect(call).toContain("preload: false");
     expect(call).toContain('display: "swap"');
   });
 

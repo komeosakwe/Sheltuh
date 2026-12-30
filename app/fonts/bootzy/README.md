@@ -11,9 +11,9 @@ It is trimmed to what browsers draw by default (30 Dec 2026): the optional
 alternates the site never switches on (`salt`, `ss01`, `ss02`, `aalt`) and
 the 44 glyphs only they reach are left out. The contextual alternates (`calt`,
 on by default, so part of how Bootzy looks) and kerning are kept whole. 130 KB
-to 111 KB. `app/fonts.ts` preloads it on every route, so on a phone it shares
-the first second with the stylesheet and the page's main photo: the smaller
-file lets those arrive sooner. Every kept glyph's outline and advance width is
+to 111 KB. It isn't preloaded (owner decision, 30 Dec 2026), so it no longer competes
+with the stylesheet and the page's main photo; the smaller file still
+arrives sooner. Every kept glyph's outline and advance width is
 unchanged, and Chrome draws all 202 characters and sample headlines
 pixel-for-pixel the same with either file (at 1x and 2x). If the site ever uses
 `font-feature-settings: "ss01"` (or `ss02`, `salt`), rebuild from the OTF
