@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import PrivacyPage from "@/app/privacy/page";
+import { HOST_REPLY_DAYS, SALES_RECORDS_KEPT } from "@/lib/account-deletion";
 import { DETAILS_VISIBLE_MONTHS } from "@/lib/buyer-details";
+import { ACCOUNT_DELETION_LOG_DAYS, ACCOUNT_INVITE_DAYS, RESOLVED_REPORT_YEARS, USERNAME_HOLD_DAYS } from "@/lib/retention";
 
 afterEach(() => {
   cleanup();
@@ -271,57 +273,6 @@ describe("/privacy — Error reports", () => {
   });
 });
 
-describe("/privacy — Deleting your account", () => {
-  beforeEach(() => vi.stubEnv("ACCOUNT_DELETION", "1"));
-  afterEach(() => vi.unstubAllEnvs());
-
-  it("is linkable as #account-deletion, says how, and lists what's deleted and kept from the shared copy", async () => {
-    const { DELETED_WITH_ACCOUNT, KEPT_AFTER_DELETION } = await import("@/lib/account-deletion");
-    render(<PrivacyPage />);
-    const section = screen.getByRole("heading", { name: "Deleting your account" }).closest("section");
-    if (!section) throw new Error("Deleting your account section not rendered");
-    expect(section).toHaveAttribute("id", "account-deletion");
-    expect(within(section).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
-    expect(section).toHaveTextContent("If you have the Sheltüh app, you can also open Me, then the menu (⋯), Account and Delete account.");
-    expect(section).toHaveTextContent(
-      "we’ll reply within 30 days about closing your host page and account. Some records of sales must be kept by law.",
-    );
-    expect(section).not.toHaveTextContent(/delete your account within/);
-    const items = within(section)
-      .getAllByRole("listitem")
-      .map((li) => li.textContent);
-    expect(items).toEqual([...DELETED_WITH_ACCOUNT, ...KEPT_AFTER_DELETION]);
-    expect(section).toHaveTextContent("erase what PostHog, our usage analytics, holds about your account");
-    expect(section).toHaveTextContent("delete the account again if we ever restore a database backup");
-    expect(section).toHaveTextContent("We can’t recall lists of buyers that organisers have already downloaded.");
-  });
-
-  it("Your choices and What organisers see point to it; deleting is no longer an email to support", () => {
-    render(<PrivacyPage />);
-    for (const name of ["Your choices", "What organisers see"]) {
-      const section = screen.getByRole("heading", { name }).closest("section");
-      if (!section) throw new Error(`${name} not rendered`);
-      expect(within(section).getByRole("link", { name: "Deleting your account" })).toHaveAttribute("href", "#account-deletion");
-    }
-    const choices = screen.getByRole("heading", { name: "Your choices" }).closest("section");
-    expect(choices).not.toHaveTextContent("or to delete your account, by emailing");
-    expect(choices).toHaveTextContent("and delete your account yourself (see Deleting your account)");
-  });
-
-  it("switched off (the default): support deletes it, and nothing says you can do it yourself", () => {
-    vi.stubEnv("ACCOUNT_DELETION", undefined);
-    render(<PrivacyPage />);
-    const section = screen.getByRole("heading", { name: "Deleting your account" }).closest("section");
-    if (!section) throw new Error("Deleting your account section not rendered");
-    expect(section).toHaveTextContent("To have your account deleted, email support@sheltuh.com.au from the address on it. We’ll confirm it’s you, then delete it.");
-    expect(section).toHaveTextContent("What’s deleted:");
-    expect(section).not.toHaveTextContent(/yourself|request deletion|deleted straight away/);
-    expect(screen.getByRole("heading", { name: "Your choices" }).closest("section")).toHaveTextContent(
-      "and ask us to delete your account (see Deleting your account)",
-    );
-  });
-});
-
 describe("/privacy — Sales contacts", () => {
   it("is linkable as #sales-contacts, pointed to from our providers, and says what we keep and what Claude reads", () => {
     render(<PrivacyPage />);
@@ -377,5 +328,65 @@ describe("/privacy — map providers", () => {
     expect(section).toHaveTextContent(
       "Maps on Sheltüh use map tiles from Mapbox, or Esri when Mapbox isn’t available. To draw a map, your browser asks them for the area on screen, which shares your IP address and that area with them, as any web request does. We don’t send them your name or account details.",
     );
+  });
+});
+
+describe("/privacy — Deleting your account", () => {
+  // The owner's wording, approved word for word: change a sentence here only with their say-so.
+  const PARAGRAPHS = [
+    "You can delete your account yourself: sign in, go to Settings, then Delete your account. You’ll sign in again to confirm it’s you. If you host events, you can’t delete it yourself, because ticket buyers and payouts come first: email support@sheltuh.com.au from the address on your account and we’ll reply within 30 days about closing your host page and account. Some records of sales must be kept by law. Can’t sign in? Email support@sheltuh.com.au from the address on your account.",
+    "What’s deleted straight away: your sign-in, on every device; your profile, profile photo and other photos; your messages and conversations (the other person loses them too), and your blocks; your saved events, follows, Who’s Going and “I’m going” taps; waitlist places joined with this account or its email; an organiser application with no events.",
+    "What’s kept, and for how long: orders bought with this account’s email, with the email and the amounts, as financial records (organisers no longer see your name or email on them); orders bought with another email address keep your name and email for their organisers, and our support team can withdraw them for each address you ask about; tickets passed on that were accepted, by you or from you, keep both people’s names and emails with the order; if we invited you to make an account, the email we invited is kept for up to 90 days after the invite was used or ran out; your tickets still work, and their QR codes are in your email; your username is held for 30 days; reports by or about you are kept until 2 years after they’re resolved, without your account; a record that the account was deleted (its id and the time, nothing else) for 35 days.",
+    "We use that record to erase what our usage analytics holds about your account, and to delete the account again if we ever restore a database backup. Copies in our backups expire as the backups roll off. We can’t recall lists of buyers that organisers have already downloaded. Stripe keeps its own payment records, under its own privacy policy.",
+  ];
+
+  const paragraphs = (section: Element) => [...section.querySelectorAll("p")].map((p) => p.textContent?.replace(/\s+/g, " ").trim());
+
+  it("with deletion switched on: the section, word for word, linkable as #account-deletion", () => {
+    vi.stubEnv("ACCOUNT_DELETION", "1");
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Deleting your account" }).closest("section");
+    if (!section) throw new Error("Deleting your account section not rendered");
+    expect(section).toHaveAttribute("id", "account-deletion");
+    expect(paragraphs(section)).toEqual(PARAGRAPHS);
+    for (const link of within(section).getAllByRole("link")) expect(link).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
+    expect(within(section).getAllByRole("link")).toHaveLength(2);
+  });
+
+  it("its figures are the ones the code enforces", () => {
+    expect(PARAGRAPHS[0]).toContain(`within ${HOST_REPLY_DAYS} days`);
+    expect(PARAGRAPHS[0]).toContain(SALES_RECORDS_KEPT);
+    expect(PARAGRAPHS[2]).toContain(`up to ${ACCOUNT_INVITE_DAYS} days`);
+    expect(PARAGRAPHS[2]).toContain(`held for ${USERNAME_HOLD_DAYS} days`);
+    expect(PARAGRAPHS[2]).toContain(`until ${RESOLVED_REPORT_YEARS} years after`);
+    expect(PARAGRAPHS[2]).toContain(`for ${ACCOUNT_DELETION_LOG_DAYS} days`);
+  });
+
+  it("with deletion switched on: the two sentences that said to email us point to the section instead", () => {
+    vi.stubEnv("ACCOUNT_DELETION", "1");
+    render(<PrivacyPage />);
+    const main = document.body.textContent?.replace(/\s+/g, " ") ?? "";
+    expect(main).toContain("switch themselves off for you. You can also delete your account yourself (see Deleting your account).");
+    expect(main).toContain(
+      "You can ask to access or correct the personal information we hold about you by emailing support@sheltuh.com.au, and delete your account yourself (see Deleting your account). We handle personal information in line with",
+    );
+    expect(main).not.toContain("ask us to delete what we hold about your account");
+    expect(main).not.toContain("or to delete your account, by emailing");
+    const links = screen.getAllByRole("link", { name: "Deleting your account" });
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(link).toHaveAttribute("href", "#account-deletion");
+    expect(document.getElementById("account-deletion")).not.toBeNull();
+  });
+
+  it("with deletion switched off (the default): the page reads as it did, and promises nothing you can't do yet", () => {
+    render(<PrivacyPage />);
+    expect(screen.queryByRole("heading", { name: "Deleting your account" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Deleting your account" })).toBeNull();
+    const main = document.body.textContent?.replace(/\s+/g, " ") ?? "";
+    expect(main).toContain("You can also ask us to delete what we hold about your account by emailing support@sheltuh.com.au.");
+    expect(main).toContain(
+      "You can ask to access or correct the personal information we hold about you, or to delete your account, by emailing support@sheltuh.com.au. We handle personal information in line with",
+    );
+    expect(main).not.toContain("delete your account yourself");
   });
 });

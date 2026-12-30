@@ -255,8 +255,8 @@ for (const vp of [
       await page.goto("/privacy#account-deletion");
       const section = page.locator("section#account-deletion");
       await expect(section.getByRole("heading", { name: "Deleting your account" })).toBeInViewport({ timeout: 60_000 });
-      await expect(section).toContainText("You can delete your account yourself: on the web, go to Delete your account");
-      await expect(section).toContainText("A record that the account was deleted (its id and the time, nothing else) for 35 days.");
+      await expect(section).toContainText("You can delete your account yourself: sign in, go to Settings, then Delete your account.");
+      await expect(section).toContainText("a record that the account was deleted (its id and the time, nothing else) for 35 days.");
       await expect(page.getByRole("link", { name: "Deleting your account" })).toHaveCount(2);
       await noSidewaysScroll(page);
       await shot(page, `privacy-account-deletion-${vp.name}`);
