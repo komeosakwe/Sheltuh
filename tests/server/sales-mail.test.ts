@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { addDays, salesDay, type SalesBoard, type SalesPerson, type SalesRecord } from "@/lib/sales";
 import { adminAddSalesPeople, adminDeleteSalesLog, adminDeleteSalesPerson, adminGetSales, adminLogSales, adminUpdateSalesPerson } from "@/lib/server/handlers/sales";
 import { adminGetSalesPerson } from "@/lib/server/handlers/sales-board";
+import { adminAddSalesEmail } from "@/lib/server/handlers/sales-emails";
 import {
   adminAnswerSalesFound,
   adminConnectSalesMailbox,
@@ -616,6 +617,90 @@ describe("when something is down", () => {
     await connect();
     await api.db.query(`update private.sales_mailboxes set leased_until = now() + interval '1 minute'`);
     expect(await run()).toMatchObject({ mailboxes: 0 });
+  });
+});
+
+describe("someone's other addresses", () => {
+  const other = (personId: string, email: string, label = "") =>
+    api.call(adminAddSalesEmail, { ...as(), method: "POST", params: { personId }, body: { email, label } });
+  const entries = async () => (await board()).log.map(({ personId, kind }) => `${personId} ${kind}`);
+
+  it("what we send to any of them, and what comes back from any, is theirs, and an email to two of them is one", async () => {
+    const person = await add("sam@night.test");
+    await other(person.id, "jo@night.test", "Manager");
+    google.mails = [
+      ours("Jo <jo@night.test>", Date.now() - 4 * HOUR),
+      theirs("jo@night.test", Date.now() - 3 * HOUR),
+      ours("sam@night.test, jo@night.test", Date.now() - 2 * HOUR),
+    ];
+    await connect();
+    expect(await run()).toMatchObject({ logged: 3, sorted: 1, failed: 0 });
+    expect(await entries()).toEqual([`${person.id} email`, `${person.id} reply`, `${person.id} email`]);
+    expect((await board()).people[0].stage).toBe("talking");
+  });
+
+  it("an answer from one we never wrote to counts when we wrote to another of theirs", async () => {
+    const person = await add("sam@night.test");
+    await other(person.id, "jo@night.test");
+    google.mails = [...wroteTo("sam@night.test"), theirs("jo@night.test", Date.now() - HOUR)];
+    await connect();
+    await run();
+    expect((await entries()).filter((entry) => entry.endsWith("reply"))).toEqual([`${person.id} reply`]);
+  });
+
+  it("one added later is read from the start", async () => {
+    const person = await add("sam@night.test");
+    google.mails = [ours("jo@night.test", Date.now() - 48 * HOUR)];
+    await connect();
+    await run();
+    expect(await entries()).toEqual([]);
+    await other(person.id, "jo@night.test");
+    await run();
+    expect(await entries()).toEqual([`${person.id} email`]);
+  });
+
+  it("a bounce from one of them is theirs", async () => {
+    const person = await add("sam@night.test");
+    await other(person.id, "jo@night.test");
+    google.mails = [
+      ...wroteTo("jo@night.test"),
+      theirs("Mail Delivery Subsystem <mailer-daemon@googlemail.com>", Date.now() - HOUR, { headers: { "X-Failed-Recipients": "jo@night.test" } }),
+    ];
+    await connect();
+    await run();
+    expect((await board()).log.map(({ personId, note }) => [personId, note])).toEqual([[person.id, "Our email to them bounced"]]);
+  });
+
+  it("one asking us to stop marks them and only them", async () => {
+    const person = await add("sam@night.test");
+    await add("hi@quiet.test", { org: "Quiet Bar" });
+    await other(person.id, "jo@night.test");
+    google.mails = [...wroteTo("jo@night.test"), theirs("jo@night.test", Date.now() - HOUR, { text: "Please stop emailing me" })];
+    claude.sortReply.mockResolvedValue({ label: "stop", summary: "Asked for no more emails" });
+    await connect();
+    await run();
+    expect((await board()).people.map(({ email, doNotContact }) => [email, doNotContact])).toEqual([
+      ["sam@night.test", true],
+      ["hi@quiet.test", false],
+    ]);
+  });
+
+  it("isn't offered as someone new, nor added from an offer made before it was theirs", async () => {
+    google.mails = [ours("jo@night.test", Date.now() - HOUR)];
+    claude.findSales.mockImplementation(async (mails) => mails.map(() => ({ track: "host", org: "Night", summary: "" })));
+    await connect();
+    await run();
+    const [{ id }] = (await board()).mail!.found;
+    const person = await add("sam@night.test");
+    await other(person.id, "Jo@Night.test");
+    expect((await board()).mail!.found).toEqual([]);
+    expect((await api.call(adminAnswerSalesFound, { ...as(), method: "POST", params: { foundId: id }, body: { track: "host" } })).status).toBe(204);
+    expect((await board()).people.map(({ email }) => email)).toEqual(["sam@night.test"]);
+
+    google.mails.push(ours("jo@night.test", Date.now() - 60_000), ours("new@hall.test", Date.now() - 60_000));
+    claude.findSales.mockClear();
+    await run();
+    expect(claude.findSales.mock.calls.flat(2)).toHaveLength(1);
   });
 });
 

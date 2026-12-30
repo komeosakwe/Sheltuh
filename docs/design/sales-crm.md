@@ -492,11 +492,13 @@ From 1024px: two columns, the left flexible (456px) and the right 320px, 40px ap
 
 A `dl`, labels 80px wide in `T.bodyS text-muted`, values `T.bodyS`, 12px apart. **Only filled-in fields show.** The email is plain text, not a link: writing goes through the orange button, which has the Spam Act checks. A website opens in a new tab.
 
+**Their emails** come first, as a list (`SalesEmails`): each with who it reaches in `T.bodySStrong` ("CEO", or "Main email" / "Other email" without one; the main one also says "Main" in `T.monoS`), the address, and "Found: …". Each has **Edit**, and another address also **Make main** (not for someone marked do not contact) and **Remove** (pressed twice). **Add another email** (up to 10) opens the same form: Email, Who it reaches (typed, or a chip: CEO, Founder, Owner, Manager, Booker, Marketing, Partnerships, Accounts; 60 characters), Where we found it. Focus goes into the form, then to the row's **Edit** after saving (the new row's for one added, the main row's after **Make main**), and to **Add another email** after Cancel or Remove. The email writer lists them under **Send to** as radios ("Sam Lee · CEO" for the main one), the main one chosen to start with; it asks where an address was found when nobody has said, and saves it against that address.
+
 **Edit** swaps the list for a form in the same column, one field a row, `SalesField` and `adminInputClass`. It ends with **Save** (outline) and **Cancel**. Focus goes to the first field, and back to **Edit** afterwards.
 
 | Fields | Shown for |
 | --- | --- |
-| Business, Person’s name, Email, Where we found their email, Phone, Website or Instagram | Everyone |
+| Business, Person’s name, Email, Who the main email reaches, Where we found their email, Phone, Website or Instagram | Everyone |
 | Track, Owner, Source, Notes | Everyone |
 | Type of event, Event month, Next event date, Event name, Event link | Hosts, venues, sponsors |
 | Expected tickets, Usual ticket price | Hosts |

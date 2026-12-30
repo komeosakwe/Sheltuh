@@ -4,6 +4,7 @@ import {
   EMAIL_STEP,
   MAX_PASTED_PEOPLE,
   SALES_CLOSE_REASONS,
+  SALES_EMAIL_LABEL_MAX,
   SALES_LOG_KINDS,
   SALES_SOURCES,
   SALES_STAGES,
@@ -35,13 +36,16 @@ import { salesMailStatus } from "./sales-mail";
  * shared between them. Nothing here emails anyone. Every response is
  * `private, no-store`; people's details are never logged.
  */
-const EMAIL_TAKEN = "Someone with this email is already in sales.";
+export const EMAIL_TAKEN = "Someone with this email is already in sales.";
 const CANT_REMEMBER = "Someone who asked us to stop can’t be deleted until the database is updated.";
 
-const CHANGED = "Someone else changed this person. Look again before you save.";
-const DO_NOT_CONTACT = "They asked us not to contact them.";
+/** Someone with other addresses keeps a main one (private.sales_people_address_free). */
+const MAIN_NEEDED = "Make one of their other emails the main one first, or remove them.";
 
-const TEXT_FIELDS = { name: 200, org: 200, link: 500, nextStep: 200, emailSource: 500, notes: 5000, phone: 50, closeNote: 200, eventName: 200, eventLink: 500 } as const;
+const CHANGED = "Someone else changed this person. Look again before you save.";
+export const DO_NOT_CONTACT = "They asked us not to contact them.";
+
+const TEXT_FIELDS = { name: 200, org: 200, link: 500, nextStep: 200, emailSource: 500, emailLabel: SALES_EMAIL_LABEL_MAX, notes: 5000, phone: 50, closeNote: 200, eventName: 200, eventLink: 500 } as const;
 /** The values each of these can have, and what to say to any other. */
 const CHOICES = {
   track: [SALES_TRACKS, "Choose hosts, venues, sponsors or funding."],
@@ -71,6 +75,7 @@ const COLUMNS: Record<keyof SalesPersonInput, readonly [column: string, type?: s
   nextStep: ["next_step"],
   nextDate: ["next_date", "date"],
   emailSource: ["email_source"],
+  emailLabel: ["email_label"],
   notes: ["notes"],
   doNotContact: ["do_not_contact", "boolean"],
   step: ["step"],
@@ -246,11 +251,14 @@ export const adminAddSalesPeople: Handler = withSalesPipeline(async (req, _param
     const allowed = rows.filter((row) => !row.email || !stopped.has(row.email));
     if (rows.length === 1 && allowed.length === 0) throw new HttpError(409, STOPPED, { email: STOPPED });
     try {
+      // Only named when it's given: the column comes with 20261231000060_sales_named_emails.sql.
+      const named = allowed.some((row) => row.emailLabel);
+      // Someone at an address that's another person's other one is skipped too (private.sales_people_address_free).
       const added = await db.query<{ id: string }>(
-        `insert into private.sales_people (name, org, email, link, track, email_source, notes, source, created_by)
+        `insert into private.sales_people (name, org, email, link, track, email_source, notes, source, created_by${named ? ", email_label" : ""})
          select coalesce(p.name, ''), coalesce(p.org, ''), coalesce(p.email, ''), coalesce(p.link, ''), p.track,
-                coalesce(p."emailSource", ''), coalesce(p.notes, ''), coalesce(p.source, ''), $2
-           from jsonb_to_recordset($1::text::jsonb) as p(name text, org text, email text, link text, track text, "emailSource" text, notes text, source text)
+                coalesce(p."emailSource", ''), coalesce(p.notes, ''), coalesce(p.source, ''), $2${named ? `, case when coalesce(p.email, '') <> '' then coalesce(p."emailLabel", '') else '' end` : ""}
+           from jsonb_to_recordset($1::text::jsonb) as p(name text, org text, email text, link text, track text, "emailSource" text, notes text, source text, "emailLabel" text)
          on conflict do nothing
          returning id`,
         [JSON.stringify(allowed), admin.userId],
@@ -362,6 +370,7 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
     if (pgErrorCode(err) === PG_CHECK_VIOLATION) {
       const broken = pgConstraint(err);
       if (broken === "sales_people_named") fail({ org: "Enter a name, business or email." });
+      if (broken === "sales_people_main_email") fail({ email: MAIN_NEEDED });
       // It added up when it was checked, so they've changed since.
       if (broken === "sales_people_closing_check") throw changed();
     }

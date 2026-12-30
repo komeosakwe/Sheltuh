@@ -4,6 +4,7 @@ import { isPlainEmailAddress } from "./email-address";
 import { reportOpsNotice } from "./monitoring";
 import { SalesClaudeError, type FoundSale, type ReplyLabel, type SalesClaude } from "./sales-claude";
 import { SalesMailError, type Mailbox, type MailSummary } from "./sales-mail";
+import { salesEmailsReady } from "./sales-emails";
 import { salesPipelineMissing } from "./sales-pipeline";
 import { salesPrivacyMissing } from "./sales-privacy";
 
@@ -62,8 +63,17 @@ const ORGANISER_KEYS = `select private.email_key(contact_email) as key from publ
  * Sheltüh, who may be writing about their event, or who asked us to stop. Read
  * as JSON, the link to an account is null before 20261229000500_sales_pipeline.sql too.
  */
-const MAY_BE_READ = `p.stage <> 'won' and not p.do_not_contact and to_jsonb(p) ->> 'organiser_id' is null
-  and not exists (select 1 from (${ORGANISER_KEYS}) o where o.key = private.email_key(p.email))`;
+const mayBeRead = (others: boolean) => `p.stage <> 'won' and not p.do_not_contact and to_jsonb(p) ->> 'organiser_id' is null
+  and not exists (select 1 from (${ORGANISER_KEYS}) o where o.key = private.email_key(p.email))
+  ${others ? `and not exists (select 1 from private.sales_person_emails e join (${ORGANISER_KEYS}) o on o.key = private.email_key(e.email) where e.person_id = p.id)` : ""}`;
+
+/**
+ * SQL: every address of each person (`p`), sorted, without any at our own
+ * domain ($2): their main one and, once 20261231000060_sales_named_emails.sql
+ * is applied, their others. An email from or to any of them is theirs.
+ */
+const addressesOf = (others: boolean) => `array(select a from (select p.email as a where p.email <> ''
+  ${others ? "union select e.email from private.sales_person_emails e where e.person_id = p.id" : ""}) x where a not like $2 order by a)`;
 
 /** How a sorted reply starts in the history. */
 const LABEL_WORDS: Record<ReplyLabel, string> = {
@@ -169,7 +179,7 @@ async function readMailboxes(deps: Deps, run: SalesMailRun): Promise<void> {
       // The site's own emails would be read as sales. Linking it again says why it can't be.
       if (deps.siteAddresses().includes(box.email)) throw new SalesMailError("site_mailbox", true);
       const mailbox = await mail.open(box.email, box.token);
-      const reader = new MailboxReader(deps, mailbox, box, stopAt, startedAt, run);
+      const reader = new MailboxReader(deps, mailbox, box, stopAt, startedAt, run, await salesEmailsReady(deps.db));
       const everyone = await reader.logPeople();
       finished = (await reader.logBounces()) && everyone;
       await reader.sortReplies();
@@ -198,7 +208,10 @@ async function readMailboxes(deps: Deps, run: SalesMailRun): Promise<void> {
 
 interface Person {
   id: string;
-  email: string;
+  /** Every address they have, sorted. */
+  addresses: string[];
+  /** The addresses as one: what was read is kept against it, so one more is read from the start. */
+  key: string;
   since: Date | null;
 }
 
@@ -223,6 +236,8 @@ class MailboxReader {
     private readonly stopAt: number,
     private readonly startedAt: Date,
     private readonly run: SalesMailRun,
+    /** Whether people can have other addresses yet. */
+    private readonly others: boolean,
   ) {
     this.site = deps.siteAddresses();
     this.sendsForSite = deps.smtpLogin() === box.email;
@@ -317,6 +332,15 @@ class MailboxReader {
    * when time ran out. Asked of Gmail once each: what was sent after that is
    * in the emails being read, oldest first.
    */
+  /** The same for any of one person's addresses: an answer from their manager to our email to their CEO counts. */
+  private async wroteAnyBefore(addresses: readonly string[], at: Date): Promise<boolean | null> {
+    for (const address of addresses) {
+      const wrote = await this.wroteBefore(address, at);
+      if (wrote !== false) return wrote;
+    }
+    return false;
+  }
+
   private async wroteBefore(address: string, at: Date): Promise<boolean | null> {
     const known = () => (this.wroteAt.get(address) ?? Infinity) < Number(at);
     if (known() || this.askedAbout.has(address)) return known();
@@ -353,10 +377,12 @@ class MailboxReader {
   async logPeople(): Promise<boolean> {
     const own = `%@${ownDomain(this.deps.siteUrl())}`;
     const found = await this.deps.db.query<Person>(
-      `select p.id, p.email, case when c.email = p.email then c.checked_at end as since
-         from private.sales_people p
-         left join private.sales_mail_checks c on c.person_id = p.id and c.mailbox_id = $1
-        where p.email <> '' and p.email not like $2
+      `with a as (select p.id, ${addressesOf(this.others)} as addresses from private.sales_people p)
+       select a.id, a.addresses, array_to_string(a.addresses, ' ') as key,
+              case when c.email = array_to_string(a.addresses, ' ') then c.checked_at end as since
+         from a
+         left join private.sales_mail_checks c on c.person_id = a.id and c.mailbox_id = $1
+        where cardinality(a.addresses) > 0
         order by since nulls first limit $3`,
       [this.box.id, own, SALES_MAIL_RUN.people + 1],
     );
@@ -368,12 +394,13 @@ class MailboxReader {
     for (const person of people) {
       const group = groups.at(-1);
       const first = group?.[0].since;
-      if (group && first && person.since && group.length < PEOPLE_PER_SEARCH && Number(person.since) - Number(first) <= SAME_SEARCH_MS) group.push(person);
+      const addresses = group ? group.reduce((n, other) => n + other.addresses.length, 0) : 0;
+      if (group && first && person.since && addresses + person.addresses.length <= PEOPLE_PER_SEARCH && Number(person.since) - Number(first) <= SAME_SEARCH_MS) group.push(person);
       else groups.push([person]);
     }
     for (const group of groups) {
       const [{ since }] = group;
-      const who = group.map((p) => `from:"${p.email}" to:"${p.email}" cc:"${p.email}" bcc:"${p.email}"`).join(" ");
+      const who = group.flatMap((p) => p.addresses.map((address) => `from:"${address}" to:"${address}" cc:"${address}" bcc:"${address}"`)).join(" ");
       const whole = await this.readSince(
         `{${who}} -in:chats`,
         since ? Number(since) - OVERLAP_MS : Date.now() - FIRST_LOOK_DAYS.person * 86_400_000,
@@ -391,18 +418,19 @@ class MailboxReader {
 
   /** False when time ran out. */
   private async logGroup(group: readonly Person[], mails: readonly MailSummary[]): Promise<boolean> {
-    const byEmail = new Map(group.map((p) => [p.email, p]));
+    const byEmail = new Map(group.flatMap((p) => p.addresses.map((address) => [address, p] as const)));
     for (const mail of mails) {
       if (this.isOurs(mail)) {
         for (const address of mail.to) {
           const person = byEmail.get(address);
           if (!person) continue;
           this.noteWrote(address, mail.at);
+          // To two of one person's addresses is one email: logged once (private.log_sales_mail).
           await this.log(person.id, "email", mail);
         }
       } else if (!mail.sent && !this.isSiteMail(mail)) {
         const person = byEmail.get(mail.from);
-        const wrote = person && (await this.wroteBefore(person.email, mail.at));
+        const wrote = person && (await this.wroteAnyBefore(person.addresses, mail.at));
         if (wrote === null) return false;
         if (person && wrote) await this.log(person.id, mail.automatic ? "auto" : "reply", mail);
       }
@@ -410,15 +438,16 @@ class MailboxReader {
     return true;
   }
 
-  /** These people's emails are read up to here. Never moves someone back, unless their address changed. */
+  /** These people's emails are read up to here. Never moves someone back, unless their addresses changed. */
   private async saveChecks(group: readonly Person[], upTo: Date) {
     await this.deps.db.query(
-      `insert into private.sales_mail_checks as c (mailbox_id, person_id, email, checked_at)
-       select $1, p.id, p.email, $4 from private.sales_people p
-         join unnest($2::uuid[], $3::text[]) as g(id, email) on g.id = p.id and g.email = p.email
+      `with a as (select p.id, array_to_string(${addressesOf(this.others)}, ' ') as key from private.sales_people p where p.id = any($3::uuid[]))
+       insert into private.sales_mail_checks as c (mailbox_id, person_id, email, checked_at)
+       select $1, a.id, a.key, $5 from a
+         join unnest($3::uuid[], $4::text[]) as g(id, key) on g.id = a.id and g.key = a.key
        on conflict (mailbox_id, person_id) do update set email = excluded.email,
          checked_at = case when c.email = excluded.email then greatest(c.checked_at, excluded.checked_at) else excluded.checked_at end`,
-      [this.box.id, group.map((p) => p.id), group.map((p) => p.email), upTo.toISOString()],
+      [this.box.id, `%@${ownDomain(this.deps.siteUrl())}`, group.map((p) => p.id), group.map((p) => p.key), upTo.toISOString()],
     );
   }
 
@@ -429,7 +458,8 @@ class MailboxReader {
       for (const mail of mails) {
         if (mail.sent || !BOUNCES_FROM.includes(mail.from) || mail.failed.length === 0) continue;
         const people = await this.deps.db.query<{ id: string; email: string }>(
-          `select id, email from private.sales_people where email <> '' and email = any($1::text[])`,
+          `select id, email from private.sales_people where email <> '' and email = any($1::text[])
+           ${this.others ? "union select person_id, email from private.sales_person_emails where email = any($1::text[])" : ""}`,
           [mail.failed],
         );
         for (const person of people) {
@@ -464,29 +494,32 @@ class MailboxReader {
   async sortReplies() {
     const claude = this.deps.salesClaude();
     if (!claude) return;
-    const entries = await this.deps.db.query<{ id: string; gmail_id: string; email: string }>(
-      `select l.id, l.gmail_id, p.email from private.sales_log l join private.sales_people p on p.id = l.person_id
+    // Every address of theirs, at our own domain too ($2 matches none).
+    const entries = await this.deps.db.query<{ id: string; gmail_id: string; addresses: string[] }>(
+      `select l.id, l.gmail_id, ${addressesOf(this.others)} as addresses from private.sales_log l join private.sales_people p on p.id = l.person_id
         where l.unsorted and not l.removed and l.mailbox_id = $1 and l.sort_tries < ${MAX_SORT_TRIES}
-          and ${MAY_BE_READ}
-        order by l.created_at desc limit $2`,
-      [this.box.id, SALES_MAIL_RUN.replies],
+          and ${mayBeRead(this.others)}
+        order by l.created_at desc limit $3`,
+      [this.box.id, "", SALES_MAIL_RUN.replies],
     );
     const unsure: { id: string; err: unknown }[] = [];
     const giveTryBack = (id: string) => this.deps.db.query(`update private.sales_log set sort_tries = greatest(sort_tries - 1, 0) where id = $1`, [id]);
     await eachOf(entries, 4, async (entry) => {
       if (this.outOfTime || this.claudeDown) return;
       let answer: { label: ReplyLabel; summary: string } = { label: "other", summary: "" };
+      let from = "";
       // Counted before it's opened: one that stops the whole run is given up on too. And only if it may still be read.
       const mayRead = await this.deps.db.query(
         `update private.sales_log l set sort_tries = l.sort_tries + 1 from private.sales_people p
-          where l.id = $1 and l.unsorted and not l.removed and p.id = l.person_id and ${MAY_BE_READ} returning l.id`,
+          where l.id = $1 and l.unsorted and not l.removed and p.id = l.person_id and ${mayBeRead(this.others)} returning l.id`,
         [entry.id],
       );
       if (mayRead.length === 0) return;
       try {
-        // From an address they've since changed: whose it is now wasn't looked up, so it stays closed.
+        // From an address that isn't theirs any more: whose it is now wasn't looked up, so it stays closed.
         const mail = this.summaries.get(entry.gmail_id) ?? (await twice(() => this.mailbox.summary(entry.gmail_id)));
-        if (mail && mail.from !== entry.email) return;
+        if (mail && !entry.addresses.includes(mail.from)) return;
+        if (mail) from = mail.from;
         const text = mail && (await twice(() => this.mailbox.text(entry.gmail_id)));
         if (text) {
           this.claudeCalls += 1;
@@ -508,7 +541,8 @@ class MailboxReader {
         } else unsure.push({ id: entry.id, err });
         return;
       }
-      if (answer.label === "stop") await this.stopAddress(entry.email);
+      // The address that asked: whichever of theirs it was.
+      if (answer.label === "stop" && from) await this.stopAddress(from);
       const [row] = await this.deps.db.query<{ sorted: boolean }>(`select private.sort_sales_reply($1, $2, $3) as sorted`, [
         entry.id,
         answer.label,
@@ -582,7 +616,8 @@ class MailboxReader {
     const skip = await this.deps.db.query<{ address: string }>(
       `with e as (select email, private.email_key(email) as key from unnest($1::text[]) as e(email))
        select e.email as address from e
-        where e.key in (select private.email_key(email) from private.sales_people where email <> '' union ${ORGANISER_KEYS})
+        where e.key in (select private.email_key(email) from private.sales_people where email <> ''
+          ${this.others ? "union select private.email_key(email) from private.sales_person_emails" : ""} union ${ORGANISER_KEYS})
        union select lower(email) from auth.users where lower(email) = any($1::text[])
        union select lower(buyer_email) from public.orders where lower(buyer_email) = any($1::text[])
        union select e.email from e join private.sales_found f on f.address_hash = private.sales_address_hash(e.email)`,
