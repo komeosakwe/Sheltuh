@@ -65,10 +65,13 @@ export default async function EventDetailsPage({ params }: EventDetailsPageProps
 
   if (isApiConfigured) {
     // A published event is rendered here, with its structured data, and loaded again in the browser
-    // (components/LiveEventDetails.tsx). Anything else (not published, or the read failed) is the page as it
-    // always was: it loads in the browser, which shows "not found", the error or the event.
+    // (components/LiveEventDetails.tsx). No published event with this slug (a draft, in review, rejected,
+    // unpublished, or none) is a real 404, with the site's not-found page, before anything streams; it's cached
+    // like any render, and a publish marks it stale at once (Deps.revalidateEventPages). A read that failed is
+    // the page as it always was: it loads in the browser, which shows the event, "not found" or the error.
     // Keyed, so going from one date of an event to another loads that page afresh.
     const read = await readLiveEventPage(slug);
+    if (read.status === "not-found") notFound();
     if (read.status !== "found") return <LiveEventDetails key={slug} slug={slug} />;
     // The tab's title as the metadata has it (the same read, React `cache`), which the page keeps once it has loaded.
     const { title } = await liveEventMetadata(slug);

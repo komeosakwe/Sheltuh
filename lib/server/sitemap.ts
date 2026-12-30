@@ -12,7 +12,10 @@ import type { Db } from "./db";
  *     events_status_ends_idx. An ended event keeps its page, but it is no
  *     longer something to send a search engine to.
  *   - organisers: `status = 'approved'`, as the profile page and
- *     GET /api/organisers/{id}/profile (organisers_status_updated_idx).
+ *     GET /api/organisers/{id}/profile (organisers_status_updated_idx),
+ *     with at least one published event, ended or not (an `exists` on
+ *     events_organiser_created_idx): a host with nothing published has an
+ *     empty profile, not a page to send a search engine to.
  *
  * Two indexed queries of a few short columns. A sitemap file holds at most
  * 50,000 URLs: each list stops at SITEMAP_MAX_PER_KIND, far above what the
@@ -35,6 +38,7 @@ export async function readSitemapEntries(db: Db): Promise<SitemapEntries> {
     `select o.id, o.updated_at
        from public.organisers o
       where o.status = 'approved'
+        and exists (select 1 from public.events e where e.organiser_id = o.id and e.status = 'published')
       order by o.updated_at desc, o.id
       limit $1`,
     [SITEMAP_MAX_PER_KIND],

@@ -1634,6 +1634,20 @@ Spaces (`third-space`, `20261231000050_event_category_third_space.sql`).
 Music and Pop Ups kept their old values, so stored events and
 `/events?category=live-music` links still work.
 
+- **Category pages**: each offered category has its own page,
+  `/whats-on/{slug}` (`app/whats-on/[category]/page.tsx`,
+  `lib/category-pages.ts`): `fashion`, `art`, `music`, `pop-ups`,
+  `third-spaces`, each mapped to its stored value. Not under `/events/`,
+  where any slug is an event's page. Its own title, description, canonical
+  and h1, and the `/events` listing for that category (the same cached
+  server read), with the category fixed (no Category field; "Reset filters"
+  keeps it) and links to the other categories. Built for those five slugs
+  only (`dynamicParams = false`): anything else, retired categories
+  included, is a 404. In the sitemap. The home's category chips are links
+  to these pages (`role="button"`, `aria-pressed`) that a plain press, Enter
+  or Space intercepts to filter the home as before; a new tab opens the
+  page. `/events?category=` still works.
+
 - **Retired**: `workshop` and `theatre` (`RETIRED_EVENT_CATEGORIES`). Never
   dropped and no event rewritten. Not offered in any picker, filter, chip or
   search suggestion; an event that has one still shows its label
@@ -8534,11 +8548,16 @@ What a crawler gets without running the page's JavaScript.
   the API's own window. A 404 from that load takes the event off the page
   (unpublished since the render); any other failure leaves the server's
   copy up.
-- **Not published, or the read failed:** the page renders the client-side
-  shell alone, as it did before, and the browser's own load decides what
-  shows (the "Lost?" state for a 404). Its metadata is the noindex "not
-  found". Nothing of a draft, pending, rejected or taken-down event is in
-  the HTML (`tests/server/event-page-render.test.ts`).
+- **Not published:** a real 404 (`notFound()`, before anything streams),
+  with the site's "Lost?" page and noindex. Cached like any render, and
+  marked stale by a publish (`Deps.revalidateEventPages`). The same for an
+  organiser profile that isn't approved, with the segment's own "This
+  organiser isn't available" (`app/organisers/[organiserId]/not-found.tsx`;
+  demo: an id that isn't a sample organiser's).
+- **The read failed:** the page renders the client-side shell alone, as it
+  did before, and the browser's own load decides what shows. Nothing of a
+  draft, pending, rejected or taken-down event is in the HTML
+  (`tests/server/event-page-render.test.ts`).
 - **Time-dependent parts and hydration.** The page is rendered once and
   served for a while, so "has it ended", the refund deadline and which date
   stands for a group are read against the server's clock (`renderedAt`)
@@ -8563,8 +8582,9 @@ What a crawler gets without running the page's JavaScript.
   not cached: nothing marks an organiser page stale when an organiser is
   suspended, so a cached copy could outlive a takedown.
 - **`/sitemap.xml`** (`app/sitemap.ts`, `lib/sitemap.ts`,
-  `lib/server/sitemap.ts`): the public static pages, every published event
-  that hasn't ended and every approved organiser, rebuilt at most every 10
+  `lib/server/sitemap.ts`): the public static pages, the category pages,
+  every published event that hasn't ended and every approved organiser
+  with a published event (ended or not), rebuilt at most every 10
   minutes. Empty without `NEXT_PUBLIC_SITE_URL`. If the database can't be
   read the previous copy keeps being served; only a build falls back to the
   static pages alone.

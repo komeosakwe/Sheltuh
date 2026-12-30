@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { SelectedDots } from "@/components/ui/FilterChip";
 import ScrollHint from "@/components/ui/ScrollHint";
+import { categoryPagePath } from "@/lib/category-pages";
 import type { HomeFilters } from "@/lib/home-filters";
 import type { EventCategory } from "@/lib/types";
 import CategoryIcon, { type CategoryIconName } from "./CategoryIcon";
@@ -25,7 +26,7 @@ export const HOME_CATEGORIES: { label: string; category: EventCategory; icon: Ca
  *
  * The frames draw no selected state ("Each opens its own What's on page. No selected state on the homepage"), but
  * the chips still filter the page below (the owner hasn't chosen between filters and separate pages), so a pressed
- * chip stays a toggle (`aria-pressed`, announced) and shows it quietly: the two 4px orange squares before its icon
+ * chip stays a toggle (each category chip is also a link to its own page, for search engines and new tabs) (`aria-pressed`, announced) and shows it quietly: the two 4px orange squares before its icon
  * (SelectedDots, the brand's selected marker), and nothing else changes, so the default "All events" reads as the
  * frames draw it.
  */
@@ -37,17 +38,54 @@ function CategoryChip({
   pressed,
   controls,
   onClick,
+  href,
   children,
 }: {
   pressed: boolean;
   controls?: string;
   onClick: () => void;
+  /**
+   * A category's own page (lib/category-pages.ts): the chip is then a link to it, so a search engine finds the
+   * page, and a new tab or a copied link opens it. A plain press (click, Enter or Space) still toggles the filter
+   * here, as the button does: it's a toggle button to assistive tech (`role="button"`, `aria-pressed`).
+   */
+  href?: string;
   children: ReactNode;
 }) {
-  return (
-    <button type="button" aria-pressed={pressed} aria-controls={controls} onClick={onClick} className={categoryChipClass()}>
+  const content = (
+    <>
       {pressed && <SelectedDots />}
       {children}
+    </>
+  );
+  if (href) {
+    return (
+      <a
+        href={href}
+        role="button"
+        aria-pressed={pressed}
+        aria-controls={controls}
+        onClick={(event) => {
+          // A new tab or window (a modifier, or not the main button) opens the page, as any link.
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          onClick();
+        }}
+        onKeyDown={(event) => {
+          // A button's Space (a link has only Enter, which arrives as the click above).
+          if (event.key !== " ") return;
+          event.preventDefault();
+          onClick();
+        }}
+        className={categoryChipClass()}
+      >
+        {content}
+      </a>
+    );
+  }
+  return (
+    <button type="button" aria-pressed={pressed} aria-controls={controls} onClick={onClick} className={categoryChipClass()}>
+      {content}
     </button>
   );
 }
@@ -97,6 +135,7 @@ export default function CategoryRow({
                 <CategoryChip
                   pressed={pressed}
                   controls={controls}
+                  href={categoryPagePath(item.category)}
                   onClick={() => onChange({ ...filters, category: pressed ? "all" : item.category })}
                 >
                   <CategoryIcon name={item.icon} className="size-6 shrink-0" />
