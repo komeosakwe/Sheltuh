@@ -86,6 +86,7 @@ export type {
   MessagePage,
   MessageRecord,
   ModerationLogEntry,
+  MyEventInterest,
   MyExternalGoing,
   MyGoingStatus,
   MyTicketItem,

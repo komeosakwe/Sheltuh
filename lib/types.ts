@@ -19,7 +19,7 @@ export type EventCategory =
  * The categories offered (owner's list, Dec 2026), in the order they're shown:
  * every picker, filter and chip. Music and Pop Ups keep their old values
  * (`live-music`, `pop-up`), so existing events and `?category=` links still
- * work. `third-space` needs migration 20261230000300_event_category_third_space.sql.
+ * work. `third-space` needs migration 20261231000050_event_category_third_space.sql.
  * Retired values (RETIRED_EVENT_CATEGORIES) aren't here.
  */
 export const EVENT_CATEGORIES: { value: EventCategory; label: string }[] = [

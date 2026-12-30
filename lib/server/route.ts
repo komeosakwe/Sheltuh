@@ -45,7 +45,7 @@ const PG_INVALID_TEXT_REPRESENTATION = "22P02";
 /**
  * Whether the database refused an event category its enum doesn't have: one
  * the app offers before the migration adding it has run (e.g.
- * 20261230000300_event_category_third_space.sql). The API's validation
+ * 20261231000050_event_category_third_space.sql). The API's validation
  * already passed it, so this is a deploy-order mistake, not the caller's: a
  * 400 the form can show ("not available yet") instead of a 500, still
  * reported so it gets fixed.

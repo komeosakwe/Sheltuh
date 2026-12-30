@@ -53,7 +53,7 @@ describe("ORGANISER_TAGS", () => {
 
 describe("tagsForEventCategories", () => {
   it("maps each reviewed event category to a list item, in list order", () => {
-    // Seven values since third-space (20261230000300_event_category_third_space.sql), retired ones included: every
+    // Seven values since third-space (20261231000050_event_category_third_space.sql), retired ones included: every
     // one maps, and the chips stop at MAX_PROFILE_TAGS (5), in list order.
     expect(ALL_EVENT_CATEGORIES).toHaveLength(7);
     expect(tagsForEventCategories(ALL_EVENT_CATEGORIES.map((c) => c.value))).toEqual([

@@ -11,7 +11,7 @@ import { approvedOrganiser, eventInput, publishedEvent, signUpAdmin } from "./he
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * Third Spaces as an event category (supabase/migrations/20261230000300_event_category_third_space.sql),
+ * Third Spaces as an event category (supabase/migrations/20261231000050_event_category_third_space.sql),
  * and the retired workshop and theatre (lib/types.ts RETIRED_EVENT_CATEGORIES): still stored, read,
  * filtered and saved unchanged.
  */

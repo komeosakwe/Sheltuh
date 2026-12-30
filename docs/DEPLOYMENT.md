@@ -1931,7 +1931,7 @@ answers 503.
 
 ## Event categories: Third Spaces
 
-Run `20261230000300_event_category_third_space.sql` **before** deploying the
+Run `20261231000050_event_category_third_space.sql` **before** deploying the
 code that offers Fashion, Art, Music, Pop Ups and Third Spaces: it adds
 `third-space` to `public.event_category` (additive; no data changes). If the
 code goes first, choosing Third Spaces answers a 400 ("That category isn't
