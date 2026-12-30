@@ -1639,6 +1639,7 @@ Environment variables (Vercel; `.env.example` has placeholders):
 | `NEXT_PUBLIC_POSTHOG_KEY` | PostHog project API key, `phc_…` | Unset = PostHog off. A different shape (a `phx_…` personal key) fails the build. **Production only** (previews share the production Supabase project). Redeploy: baked in at build time. |
 | `NEXT_PUBLIC_POSTHOG_HOST` | `https://eu.i.posthog.com` (default: the EU cloud, which the Privacy Policy names) or `https://us.i.posthog.com` | The region you created the project in; a project in the US needs the policy changed too (`app/privacy/page.tsx`). The site sends to its own `/ingest`, which is proxied here. |
 | `NEXT_PUBLIC_VERCEL_ANALYTICS` | `0` to turn Vercel Web Analytics and Speed Insights off | Otherwise they run on Vercel builds only. |
+| `NEXT_PUBLIC_GTM_ID` | Google Tag Manager container id, `GTM-…` | Unset (or another shape) = Google Tag Manager off. **Production only**; never loads on previews. Public pages only, plus the order page right after paying. Redeploy: baked in at build time. Container setup: `architecture.md`, "Google Tag Manager". |
 
 Owner steps:
 
