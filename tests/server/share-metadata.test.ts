@@ -283,7 +283,7 @@ describe("live organiser metadata (generateMetadata on /organisers/[organiserId]
   const orgMeta = (id: string, d: () => Pick<Deps, "db" | "siteUrl"> = deps) => liveOrganiserMetadata(id, d);
 
   it("an approved organiser: name, bio excerpt and canonical, no images (the segment's card supplies them)", async () => {
-    // The canonical address is their slug's (20261231000700_organiser_slugs.sql), by either key.
+    // The canonical address is their slug's (20270104000000_organiser_slugs.sql), by either key.
     const [{ slug }] = await api.db.query<{ slug: string }>(`select slug from public.organisers where id = $1`, [organiser.organiserId]);
     expect(slug).toMatch(/^static-collective(-\d+)?$/);
     const url = `${SITE_URL}/organisers/${slug}`;
@@ -505,7 +505,7 @@ describe("the organiser's preview card (app/organisers/[organiserId]/opengraph-i
     const share = await findPublicOrganiserShare(api.db, organiser.organiserId);
     expect(share?.logoVersion).toMatch(/^\d+$/);
     expect(organiserCardId(share!)).not.toBe(plain.id);
-    // The page at its address (20261231000700_organiser_slugs.sql) has the same card.
+    // The page at its address (20270104000000_organiser_slugs.sql) has the same card.
     expect(share?.slug).toMatch(/^static-collective(-\d+)?$/);
     expect((await organiserCardImages({ params: { organiserId: share!.slug! } }))[0].id).toBe(organiserCardId(share!));
     const logo = await findPublicOrganiserLogo(api.db, organiser.organiserId);

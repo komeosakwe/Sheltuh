@@ -15,7 +15,7 @@ import { organiserSlugOf } from "./records";
  *   - organisers: `status = 'approved'`, as the profile page and
  *     GET /api/organisers/{id}/profile (organisers_status_updated_idx), at
  *     their page's address: the slug, or the id on a database without
- *     20261231000700_organiser_slugs.sql (organiserSlugOf).
+ *     20270104000000_organiser_slugs.sql (organiserSlugOf).
  *
  * Two indexed queries of a few short columns. A sitemap file holds at most
  * 50,000 URLs: each list stops at SITEMAP_MAX_PER_KIND, far above what the

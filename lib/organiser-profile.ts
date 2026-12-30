@@ -35,7 +35,7 @@ export const SOCIAL_NETWORKS: readonly { network: SocialNetwork; label: string }
   { network: "linkedin", label: "LinkedIn" },
 ];
 
-/** Longest organiser address (organisers_slug_format, 20261231000700_organiser_slugs.sql). */
+/** Longest organiser address (organisers_slug_format, 20270104000000_organiser_slugs.sql). */
 const MAX_ORGANISER_SLUG_LENGTH = 80;
 const ORGANISER_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -52,7 +52,7 @@ export function isOrganiserSlug(value: string): boolean {
 
 /**
  * An organiser profile's path: `/organisers/{slug}` once they have an address
- * (every approved organiser, from 20261231000700_organiser_slugs.sql on),
+ * (every approved organiser, from 20270104000000_organiser_slugs.sql on),
  * otherwise `/organisers/{id}`, which keeps working and redirects to the
  * address (docs/architecture.md, "Organiser addresses").
  */

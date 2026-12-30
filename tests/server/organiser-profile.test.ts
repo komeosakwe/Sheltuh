@@ -40,7 +40,7 @@ const PUBLIC_EVENT_KEYS = [
   "eventId",
   "organiserId",
   "organiserName",
-  // Their page's address: the organiser is approved (20261231000700_organiser_slugs.sql).
+  // Their page's address: the organiser is approved (20270104000000_organiser_slugs.sql).
   "organiserSlug",
   "slug",
   "startsAt",
@@ -381,7 +381,7 @@ describe("GET /organisers/{organiserId}/profile", () => {
       "websiteUrl",
     ]);
     expect(res.body).toMatchObject({
-      // Their page's address, from their name (20261231000700_organiser_slugs.sql).
+      // Their page's address, from their name (20270104000000_organiser_slugs.sql).
       slug: expect.stringMatching(/^static-collective(-\d+)?$/),
       featuredVideo: null,
       followerCount: null,

@@ -216,7 +216,7 @@ export interface PublicOrganiserProfile {
   /**
    * The page's address, `/organisers/{slug}` (docs/architecture.md,
    * "Organiser addresses"). Every approved organiser has one once
-   * 20261231000700_organiser_slugs.sql is applied; absent before. The
+   * 20270104000000_organiser_slugs.sql is applied; absent before. The
    * profile route and page take the address or the id.
    */
   slug?: string;

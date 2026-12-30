@@ -5,7 +5,7 @@ import { isUuid } from "./pagination";
 /**
  * Finding an organiser by what's in their page's address
  * (docs/architecture.md, "Organiser addresses"): their slug
- * (organisers.slug, 20261231000700_organiser_slugs.sql) or, as before, their
+ * (organisers.slug, 20270104000000_organiser_slugs.sql) or, as before, their
  * id. Both keep working: /organisers/{id} redirects to the slug's address.
  *
  * On a database without the migration (it may be applied after the code
@@ -44,7 +44,7 @@ async function slugColumnMissing(db: Db, err: unknown): Promise<boolean> {
   }
   if (!warned) {
     warned = true;
-    console.warn("Organiser addresses: migration 20261231000700_organiser_slugs.sql isn't applied; organiser pages use their ids until it is.");
+    console.warn("Organiser addresses: migration 20270104000000_organiser_slugs.sql isn't applied; organiser pages use their ids until it is.");
   }
   return true;
 }

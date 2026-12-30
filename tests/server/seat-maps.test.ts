@@ -423,7 +423,7 @@ describe("public reads", () => {
       "startsAt",
       "endsAt",
       "organiserName",
-      // Their page's address: the organiser is approved (20261231000700_organiser_slugs.sql).
+      // Their page's address: the organiser is approved (20270104000000_organiser_slugs.sql).
       "organiserSlug",
       "ticketTypes",
       "soldOut",

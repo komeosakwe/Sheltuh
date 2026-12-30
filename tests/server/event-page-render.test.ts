@@ -212,7 +212,7 @@ describe("/events/[slug]: the page's HTML from the server", () => {
       startDate: "2027-03-06T20:00:00+11:00",
       endDate: "2027-03-06T23:30:00+11:00",
       location: { "@type": "Place", name: "The Tote", address: { addressLocality: "Collingwood", addressRegion: "VIC", addressCountry: "AU" } },
-      // Their page at its address (20261231000700_organiser_slugs.sql).
+      // Their page at its address (20270104000000_organiser_slugs.sql).
       organizer: { name: "Static Collective", url: `${SITE_URL}/organisers/static-collective` },
       offers: [
         { name: "General admission", price: "32.30", priceCurrency: "AUD", availability: "https://schema.org/InStock" },
@@ -287,7 +287,7 @@ describe("readOrganiserPage and /organisers/[organiserId]", () => {
     if (read.status !== "found") return;
     expect(read.value).toEqual(answer.body);
     expect(read.value.upcomingEvents.map((event) => event.slug)).toEqual([upcoming.slug]);
-    // Their address (20261231000700_organiser_slugs.sql) reads the same profile, by the page and the route.
+    // Their address (20270104000000_organiser_slugs.sql) reads the same profile, by the page and the route.
     const slug = read.value.slug!;
     expect(slug).toBe("static-collective");
     expect(await readOrganiserPage(slug, deps)).toEqual({ ...read, readAt: expect.any(Number) });
@@ -351,7 +351,7 @@ describe("the sitemap", () => {
 
     const entries = await readSitemapEntries(api.db);
     expect(entries.events.map((event) => event.key)).toEqual([first.slug, second.slug]);
-    // By their address (20261231000700_organiser_slugs.sql), not their id.
+    // By their address (20270104000000_organiser_slugs.sql), not their id.
     expect(entries.organisers.map((o) => o.key)).toEqual(["static-collective"]);
     for (const page of [...entries.events, ...entries.organisers]) expect(page.lastModified).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
 

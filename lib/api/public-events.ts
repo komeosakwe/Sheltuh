@@ -83,7 +83,7 @@ export interface PublicEvent {
    * The organiser's page address, `/organisers/{organiserSlug}`
    * (docs/architecture.md, "Organiser addresses"): only while the organiser is
    * approved and has one (absent on a database without
-   * 20261231000700_organiser_slugs.sql). Without it, link `/organisers/{organiserId}`,
+   * 20270104000000_organiser_slugs.sql). Without it, link `/organisers/{organiserId}`,
    * which redirects to the address.
    */
   organiserSlug?: string;

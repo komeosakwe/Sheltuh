@@ -236,7 +236,7 @@ describe("GET /me/following and /me/following/events", () => {
     expect(res.body.items).toEqual([
       {
         organiserId: second.organiserId,
-        // Their page's address (20261231000700_organiser_slugs.sql).
+        // Their page's address (20270104000000_organiser_slugs.sql).
         slug: expect.stringMatching(/^second(-\d+)?$/),
         displayName: "Second",
         notifyNewEvents: true,

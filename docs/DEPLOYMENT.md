@@ -1953,7 +1953,7 @@ saving another or a name answers 503 (docs/architecture.md, "Sales tracker",
 
 ## Organiser addresses
 
-Run `20261231000700_organiser_slugs.sql` (after
+Run `20270104000000_organiser_slugs.sql` (after
 `20261231000060_sales_named_emails.sql`), **before** merging the code that
 links organiser pages by their address. It adds `public.organisers.slug`, gives
 every approved organiser an address from their name (oldest application

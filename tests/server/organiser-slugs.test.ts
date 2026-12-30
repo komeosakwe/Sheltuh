@@ -17,12 +17,12 @@ import { SITE_URL, TestApi } from "./helpers/api";
 import { application, approvedOrganiser, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-// Organisers' page addresses (supabase/migrations/20261231000700_organiser_slugs.sql; docs/architecture.md,
+// Organisers' page addresses (supabase/migrations/20270104000000_organiser_slugs.sql; docs/architecture.md,
 // "Organiser addresses"). The file starts on a database without the migration, as the live site may be when the code
 // deploys: everything works by id. Then the migration runs under the same app: the backfill, and from then on every
 // approval gets an address. The tests run in order.
 
-const MIGRATION = "20261231000700_organiser_slugs.sql";
+const MIGRATION = "20270104000000_organiser_slugs.sql";
 
 let api: TestApi;
 let applyMissing: () => Promise<void>;

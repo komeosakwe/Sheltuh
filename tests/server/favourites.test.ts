@@ -248,7 +248,7 @@ describe("listing", () => {
     expect(Object.keys(item).sort()).toEqual(
       [
         "organiserId",
-        // Their page's address: the organiser is approved (20261231000700_organiser_slugs.sql).
+        // Their page's address: the organiser is approved (20270104000000_organiser_slugs.sql).
         "organiserSlug",
         "eventId",
         "slug",

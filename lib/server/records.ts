@@ -134,7 +134,7 @@ function coverUrlsOf(row: Row): { coverUrl?: string; coverSmallUrl?: string } {
 }
 
 /**
- * An organiser's page address (organisers.slug, 20261231000700_organiser_slugs.sql;
+ * An organiser's page address (organisers.slug, 20270104000000_organiser_slugs.sql;
  * docs/architecture.md, "Organiser addresses") as SQL over the organisers row
  * `alias`. Read as the row's JSON so the same SQL runs on a database the
  * migration hasn't reached yet: null there, and every link is the uuid one.

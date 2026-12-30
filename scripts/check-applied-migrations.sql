@@ -478,7 +478,7 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'stop_sales_address' and prosrc like '%sales_person_emails%')
       and exists (select 1 from fn where proname = 'delete_sales_person' and prosrc like '%sales_person_emails%')
       and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_address_free')),
-    ('20261231000700', 'organiser_slugs',
+    ('20270104000000', 'organiser_slugs',
       exists (select 1 from col where attrelid = to_regclass('public.organisers') and attname = 'slug')
       and exists (select 1 from fn where proname = 'next_organiser_slug')
       and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.organisers') and tgname = 'organisers_assign_slug')
