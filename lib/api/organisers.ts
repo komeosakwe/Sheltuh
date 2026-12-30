@@ -152,6 +152,21 @@ export async function fetchOrganiserCover(url: string, getToken: GetToken, signa
   return fetchWithToken(url, getToken, signal);
 }
 
+/** The only shape a banner's image URLs take (lib/server/handlers/cover-library.ts libraryCoverUrls). */
+const LIBRARY_COVER_URL = /^\/api\/cover-library\/[0-9a-f-]{36}\/image(\?[^#]*)?$/i;
+export const isLibraryCoverUrl = (url: string) => LIBRARY_COVER_URL.test(url);
+
+/**
+ * Fetches a library banner with the bearer token: how an admin sees a hidden
+ * one. Only `/api/cover-library/{id}/image` URLs. ApiError 404 when it can't
+ * be seen; status 0 offline.
+ */
+export async function fetchLibraryCover(url: string, getToken: GetToken, signal?: AbortSignal): Promise<Blob> {
+  if (!isApiConfigured) throw new Error("The live API is not configured in this environment (Supabase is unset).");
+  if (!isLibraryCoverUrl(url)) throw new Error("Not a banner URL.");
+  return fetchWithToken(url, getToken, signal);
+}
+
 /** GETs one of the API's own image URLs (already checked by the caller) with the bearer token, as a Blob. */
 async function fetchWithToken(url: string, getToken: GetToken, signal?: AbortSignal): Promise<Blob> {
   const token = await getToken();

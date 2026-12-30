@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import OrganiserNotFound from "@/app/organisers/[organiserId]/not-found";
 import OrganiserProfilePage, { generateMetadata } from "@/app/organisers/[organiserId]/page";
 import LiveOrganiserProfile from "@/components/organisers/LiveOrganiserProfile";
 import { ApiError } from "@/lib/api/client";
@@ -840,8 +841,10 @@ describe("/organisers/[organiserId] (demo)", () => {
     expect(followApi).not.toHaveBeenCalled();
   });
 
-  it("an unknown id: the demo's unavailable state, without calling the API", async () => {
-    await renderPage("no-such-organiser");
+  it("an unknown id: a 404 with the demo's unavailable state, without calling the API", async () => {
+    // notFound(): Next sends a 404 with the segment's not-found.tsx.
+    await expect(renderTree("no-such-organiser")).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+    render(<OrganiserNotFound />);
 
     expect(screen.getByRole("heading", { level: 1, name: "This organiser isn’t available" })).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent("Demo");

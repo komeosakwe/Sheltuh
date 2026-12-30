@@ -86,7 +86,8 @@ iframe served by Stripe), with the publishable key
 | `organisers` | `id` | `owner_user_id` is unique, one application per account. It's null for platform-managed organisers (events Sheltüh lists on someone's behalf, and seed data), which admins create (`POST /admin/organisers`), which sell no paid Sheltüh tickets, and whose events only admins check in (see "Admin authoring" and "Check-in"); their `contact_email` should be a Sheltüh alias, never a person's own address (`docs/supabase-setup.md`); check constraint `organisers_platform_no_payouts`: such an organiser has no Stripe account and no payouts. `status`: pending → approved / rejected. Also holds the Stripe Connect account id and `payouts_enabled`. Optional social handles (`instagram_handle`, `tiktok_handle`, `facebook_page`, `x_handle`), stored without `@` and pattern-checked by the database, and four path-style links (`spotify_path`, `soundcloud_handle`, `youtube_channel`, `linkedin_path`; `20261121000000_organiser_more_socials.sql`, see "Organiser profiles"); `website_url` must be http(s), at most 2048 characters (check constraint; the API only takes new `https://` addresses, see "Organiser profiles"). An admin takedown sets `rejected` (see "Organiser profiles"). `featured_video_provider` (`youtube` or `vimeo`) and `featured_video_id`: the featured video, provider and id only, never a URL (check constraint `organisers_featured_video_check`: both or neither, id pattern per provider). `event_review_required` (default false; `20261111000000_event_publish_now.sql`): an admin's switch that sends every publish of this organiser's events to the review queue (see "Publishing events"), changed only through `private.set_event_review_required` and logged in `organiser_profile_edits`. `profile_tags` (nullable) and `custom_tags` (default `{}`; `20261128000100_organiser_tags.sql`): the chips on the public profile, separate from the reviewed `categories` (see "Organiser profiles", "Categories"); check constraints `organisers_profile_tags_check` (at most 5, from the 18 slugs) and `organisers_custom_tags_check` (at most 2, at most 5 in all, none while `profile_tags` is null), and trigger `organisers_custom_tags_valid` (each newly added own word passes `private.organiser_custom_tag_ok`; no repeats). |
 | `private.organiser_profile_edits` | `id` (identity) | Append-only log per organiser: each profile edit made without review (`profile_edit`: old and new value of each changed field, by the owner, or by an admin with a reason: removing the featured video, logged as `featured_video` `"provider:id"`, or the logo, logged as `logo` with its version), each admin takedown (`suspended`, with the admin and reason; a takedown must have a reason), the organiser's creation by an accepted admin invite or an organiser link, or a link's approval of their pending application (`invite_accepted`, by the new owner: `status` null or pending → approved; see "Account invites" and "Organiser links"), and an admin's review switch (a `profile_edit` by the admin with a reason, `event_review_required` `"on"` / `"off"`; see "Publishing events"). A trigger refuses updates (except the `actor_id` foreign key's own set-null when that account is deleted). Admins see the newest 20 per organiser. Kept while the organiser exists; deleted with it. |
 | `private.organiser_logos` | `organiser_id` | An organiser's logo as the server re-encoded it: `image` (512 × 512 WebP, ≤ 512 KB) and `thumb` (96 × 96 WebP, ≤ 64 KB), the whole logo fitted on white, no transparency, no metadata. `updated_at` is its version (milliseconds since the epoch, in its URL and the log); every write moves it on by at least a millisecond. Deleted with the organiser (see "Organiser profiles"). |
-| `private.organiser_covers` | `organiser_id` | An organiser's cover image as the server re-encoded it (`20261128000000_organiser_covers.sql`): `image` (2240 × 640 WebP, ≤ 1 MB) and `small` (1120 × 320 WebP, ≤ 256 KB), centre-cropped to 7:2, transparency flattened onto white, no metadata. `updated_at` is its version, as the logo's. Deleted with the organiser (see "Organiser profiles", "Cover"). |
+| `private.organiser_covers` | `organiser_id` | An organiser's cover image as the server re-encoded it (`20261128000000_organiser_covers.sql`): `image` (2240 × 640 WebP, ≤ 1 MB) and `small` (1120 × 320 WebP, ≤ 256 KB), centre-cropped to 7:2, transparency flattened onto white, no metadata. `updated_at` is its version, as the logo's. `library_cover_id`: the banner it was copied from, if any (`20270103000000_cover_library.sql`). Deleted with the organiser (see "Organiser profiles", "Cover"). |
+| `private.cover_library` | `id` | The banner library (`20270103000000_cover_library.sql`): `name`, `alt_text`, `image` and `small` as a cover's, `position`, `hidden`, `created_by`. At most 24 (see "Organiser profiles", "Banner library"). |
 | `private.event_image_sizes` | `event_id`, `width` | An event photo's WebP copies (`20261221000300_event_image_sizes.sql`; see "Event photo sizes"): one row per photo and `width` (check: 320, 640, 1280 or 1920; `lib/event-photo-sizes.ts` `EVENT_PHOTO_WIDTHS`), `data` (WebP, 1 byte to 2 MB, check), scaled down keeping the photo's shape and never enlarged, no metadata, and `source_updated_at`, the `event_images.updated_at` it was made from: a copy is served only while that equals the photo's own, so one made for a replaced photo is never shown. References `event_images (event_id)` on delete cascade (deleted with the photo, and the event). No index beyond the primary key, which serves the one read (by event and width) and the cascade. Written only by `storeEventImageSizes` (`lib/server/event-image-sizes.ts`); no trigger, so writing copies doesn't bump the event's `updated_at`. |
 | `events` | `id` | Belongs to an organiser. Globally unique `slug`. `status`: draft → pending_review → published / rejected, or, for an approved organiser's own publish, draft / rejected → published directly (see "Publishing events"); unpublish returns it to draft. `rejection_reason`: the admin's reason on a rejection, an unpublish (optional) or a takedown, shown to the organiser; any later status change through `transition_event` replaces it (a publish or submit clears it). `is_free` (true only when the event has ticket types and all are free; for an external event, `external_free`) is kept up to date by `replace_ticket_types` for the feed's free filter. `whos_going_enabled` (default true) switches that event's Who's Going on or off: the organiser's own setting, and an admin's kill switch set in SQL together with `whos_going_locked` (default false; check `events_whos_going_locked_off`: never locked and on), which stops the organiser turning it back on (`docs/supabase-setup.md`; see "Who's Going", "The organiser's setting"). `ticketing_mode` (`sheltuh`, the default, or `external`), `external_ticket_url`, `external_free` and `external_price_from_cents`: see "External ticketing". Check constraints: an external event has a link, a Sheltüh-ticketed one has no link and isn't `external_free`, and an external event's `is_free` equals `external_free`. The trigger `events_external_ticket_url_valid` checks a link against `private.external_ticket_url_ok` when it's inserted or changed (only then, so tightening the rules never blocks a later status change; see "External ticketing"). `updated_at` changes on every update of the row, a photo change included (trigger `event_images_touch_event`). Triggers refuse ticket types and orders for an external event, and switching an event with ticket types to external. `state` (default `VIC`) and `time_zone` (default `Australia/Melbourne`): the event's state or territory and the IANA zone its times are in; check constraint `events_place_check` allows only the zones `ZONES_BY_STATE` lists for the state (see "Events: state and time zone"). The venue's location (`20261111000100_event_venue_location.sql`; see "Venue location"): `location_source` (`legacy`, the default and every earlier event; `places`; `manual_pin`), `venue_place_id` (a Google place id, the only Google Places data stored) and `venue_lat` / `venue_lng` (the organiser's own pin, never Google's coordinates); checks `events_venue_pin_pair`, `events_venue_pin_bounds` (`AUSTRALIA_BOUNDS`), `events_venue_place_id_shape` and `events_location_source_check` (`legacy`: neither; `places`: a place id, pin optional; `manual_pin`: a pin and no place id). No index: nothing filters or sorts on them. `before_you_go` (jsonb, nullable; `20261204000000_event_before_you_go.sql`): the organiser's "Before you go" rows, an array of 1 to 5 `{label, value}`; check `events_before_you_go_check` (`private.before_you_go_ok`: exactly those two string keys, label 1 to 20 and value 1 to 80 characters, trimmed, no double spaces, no C0/C1 control characters, line or paragraph separators, or the invisible, bidi and other default-ignorable characters the API refuses); see "Before you go". No index. `ticket_note` (text, nullable) and `last_entry_at` (timestamptz, nullable; `20261208000000_ticket_note_last_entry.sql`): the line on every ticket (check `events_ticket_note_check`: `private.before_you_go_text_ok` with 60, so 1 to 60 characters with the "Before you go" text rules) and the latest time people can arrive (check `events_last_entry_check`: `starts_at <= last_entry_at < ends_at`); see "Ticket note and last entry". No index. `age_restriction` (text, nullable; check `events_age_restriction_check`: `all_ages`, `15_plus`, `16_plus`, `18_plus`) and `sections` (jsonb, nullable; check `events_sections_check`, `private.event_sections_ok`; `20261219000100_event_age_sections.sql`): see "Age restriction and sections". No index. |
 | `ticket_types` | `(event_id, id)` | `id` is stable across draft edits. A trigger refuses a price above 0 for a platform-managed organiser's event (`ticket_types_platform_free_only`). `quantity_sold` only ever goes up in `fulfil_order`, and down only in `record_payment_refund` (a paid order refunded in full). `seated`: the tier has seats on the event's seat map; its `quantity_available` is then always its unblocked seats (trigger `ticket_types_seated_capacity`, whatever is written; see "Reserved seating"). `opens_after_previous`: the tier waits for the one above it (by `position`) to sell out; `sold_out_at`: when `quantity_sold` first reached `quantity_available`, set by trigger `ticket_types_sold_out_at` and never cleared (see "Sequential ticket releases"). |
@@ -255,6 +256,8 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `delete_organiser_logo` | The organiser removes their logo, any status: locks the organiser row, deletes it, bumps `updated_at` and logs it. Returns `deleted`, `unchanged` (none: nothing written) or `not_found`. |
 | `admin_remove_organiser_logo` | An admin removes an organiser's logo (any status), with a reason: as `delete_organiser_logo`, logged as a `profile_edit` by the admin with the reason (`byStaff`). Returns `removed`, `unchanged` (none: nothing logged) or `not_found`. |
 | `put_organiser_cover` · `delete_organiser_cover` · `admin_remove_organiser_cover` | The cover image's writes (`PUT` / `DELETE /organisers/me/cover`, `POST /admin/organisers/{id}/remove-cover`), exactly as the three logo functions: the organiser row locked (for no key update) before the cover row, approval re-checked for an upload (`not_approved` → 409: nothing written), `updated_at` bumped, a `profile_edit` logged with old and new version (`cover`; by the admin, with the reason, for a removal). Return `updated` / `deleted` / `removed`, `unchanged` (no cover: nothing written) or `not_found`. |
+| `add_library_cover` · `update_library_cover` · `move_library_cover` · `delete_library_cover` | The banner library's admin edits (see "Banner library"). Add, move and delete lock `private.cover_library` (share row exclusive: tiny, admin-only). Add returns the new id, or null at 24; move swaps with the neighbour (`moved` / `unchanged` / `not_found`); update and delete return whether the banner existed. Deleting sets `organiser_covers.library_cover_id` null: hosts keep their copy. |
+| `pick_library_cover` · `admin_set_library_cover` · `admin_put_organiser_cover` (via `write_organiser_cover`) | A host's cover set to a visible banner (approved only), an admin's to any banner, or an admin's upload. Organiser row locked first (for no key update), then the banner (for share); the banner's bytes are copied into `organiser_covers` with `library_cover_id`, logged as a `profile_edit` (`cover`, old and new version) by the host or the admin. Return `updated`, `unchanged` (already that banner: nothing written), `no_such_cover` (missing, or hidden for a host), `not_approved` or `not_found`. `put_organiser_cover` (replaced, same signature) clears `library_cover_id`. |
 | `set_organiser_tags` | An approved organiser's profile chips (`PUT /organisers/me/tags`, already checked by the API): locks the organiser row (for no key update), checks it's approved (`not_approved` → 409), writes only the columns that really change (`profile_tags`, `custom_tags`) and logs a `profile_edit` with their old and new values joined with ", ", in one step. A no-op writes nothing. Returns `updated`, `unchanged`, `not_approved` or `not_found`. |
 | `admin_remove_organiser_custom_tags` | An admin clears an organiser's own words (any status; the list items stay), with a reason, logged as a `profile_edit` by the admin (`byStaff`). Returns `removed`, `unchanged` (none: nothing logged) or `not_found`. |
 | `organiser_custom_tag_ok` | Immutable: one own word passes the database's structural floor (2–24 characters, trimmed, no double spaces, none of `@ # . / : \ < >` or their fullwidth forms, no control, format or separator characters or any other assigned default-ignorable one (the Hangul fillers, the combining grapheme joiner, U+17B4–17B5, U+180B–180F), no emoji building blocks). Called by the trigger `organisers_custom_tags_valid` for newly added words only, so tightening it never blocks an unrelated update. The API's `parseCustomTag` is stricter. |
@@ -1630,6 +1633,20 @@ migration `20261219000100_event_age_sections.sql`).
 Spaces (`third-space`, `20261231000050_event_category_third_space.sql`).
 Music and Pop Ups kept their old values, so stored events and
 `/events?category=live-music` links still work.
+
+- **Category pages**: each offered category has its own page,
+  `/whats-on/{slug}` (`app/whats-on/[category]/page.tsx`,
+  `lib/category-pages.ts`): `fashion`, `art`, `music`, `pop-ups`,
+  `third-spaces`, each mapped to its stored value. Not under `/events/`,
+  where any slug is an event's page. Its own title, description, canonical
+  and h1, and the `/events` listing for that category (the same cached
+  server read), with the category fixed (no Category field; "Reset filters"
+  keeps it) and links to the other categories. Built for those five slugs
+  only (`dynamicParams = false`): anything else, retired categories
+  included, is a 404. In the sitemap. The home's category chips are links
+  to these pages (`role="button"`, `aria-pressed`) that a plain press, Enter
+  or Space intercepts to filter the home as before; a new tab opens the
+  page. `/events?category=` still works.
 
 - **Retired**: `workshop` and `theatre` (`RETIRED_EVENT_CATEGORIES`). Never
   dropped and no event rewritten. Not offered in any picker, filter, chip or
@@ -6105,7 +6122,37 @@ Admins create events themselves, for any organiser
   public profile, absent with no cover (not on events). **Moderation**:
   `POST /admin/organisers/{id}/remove-cover` with a reason; `DELETE
   /organisers/me/cover` at any status. Only the organiser's own account
-  uploads one: platform-managed organisers have no cover (owner decision).
+  uploads one, or an admin (below).
+- **Banner library** (`lib/server/handlers/cover-library.ts`,
+  `supabase/migrations/20270103000000_cover_library.sql`, `/admin/banners`):
+  default banners (covers) admins upload for hosts to pick from (owner,
+  30 Dec 2026). Each is re-encoded exactly as a host's cover, and needs a
+  name (1-60, shown to hosts under it) and alt text (1-200). Admins add (at
+  most 24; uploads share the `admin_cover_uploads` bucket, 200 a day), rename,
+  reorder, hide and delete them. **Copy-on-pick**: picking one copies its
+  bytes into the host's `organiser_covers` row and records
+  `library_cover_id`, so serving, caching, moderation and the public profile
+  don't change, and hiding or deleting a banner never changes a host's page
+  (they keep it until they choose another; the admin list says how many use
+  each). Chosen over a reference to the library because a delete must never
+  break a live page, and over blocking deletes because an admin should
+  always be able to stop offering one; the cost is up to 1.25 MB per host
+  using one. A host's own upload clears `library_cover_id`. **Hosts**: the
+  cover field in the profile editor lists the visible banners under the
+  upload (`GET /organisers/me/cover-choices`) and says which is theirs; it
+  isn't shown when there are none. A pick is `PUT
+  /organisers/me/cover/library` (approved only, 30 a day, bucket
+  `organiser_cover_picks`; a hidden or deleted banner is a 404). **Admins
+  change any approved host's banner** from the organiser queue ("Add banner…"
+  / "Change banner…"): a library banner (hidden ones too) or an upload,
+  replacing theirs, logged as the Sheltüh team's edit; removal stays
+  "Remove cover…" with a reason. **Images**: `GET
+  /cover-library/{id}/image[?size=small]`, public while visible with a
+  cover's cache rules, admin-only (bearer token, `no-store`) while hidden, 404
+  otherwise. **Before the migration** the library reads empty (`setUp:
+  false`: `/admin/banners` says it isn't set up, hosts see no picker) and every
+  write is a 503 `code: "cover_library_unavailable"`. The demo has no library.
+  No artwork ships with the code: admins upload the supplied artwork.
 - **Categories** (profile chips; `lib/api/organiser-tags.ts`,
   `lib/server/handlers/organiser-tags.ts`,
   `supabase/migrations/20261128000100_organiser_tags.sql`). Not the reviewed
@@ -8307,6 +8354,10 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `PUT /organisers/me/cover` (raw JPEG/PNG/WebP) · `DELETE /organisers/me/cover` | As the logo's: PUT an approved organiser (403 otherwise, before the body is read); 200 the organiser record (`coverUrl`, `coverSmallUrl`), `private, no-store`; 400 `fieldErrors.cover` (not a supported image, over 24 megapixels, or too detailed to fit); 409 no longer approved by the time it's written; 413 over 4 MB; 429 over 20 a day; 503 too many images being decoded. DELETE: signed in, any status; 200 the record without them (idempotent); 404 no organiser |
 | `GET /organisers/{organiserId}/cover[?size=small][&v=…]` | As the logo's: public while approved (current `v`: `public, max-age=3600, s-maxage=3600`; otherwise `private, max-age=3600`), else an admin or the owner with a bearer token (`private, no-store`). WebP 2240 × 640 (1120 × 320 small), `nosniff`, ETag (304). 404 for anything else |
 | `POST /admin/organisers/{organiserId}/remove-cover` `{reason}` | admin. As remove-logo |
+| `GET /admin/cover-library` · `POST /admin/cover-library?name=&altText=` (raw image) · `PATCH /admin/cover-library/{coverId}` `{name, altText, hidden}` · `POST /admin/cover-library/{coverId}/move` `{direction: "up"\|"down"}` · `DELETE /admin/cover-library/{coverId}` | admin (401/403). Each answers the whole library `{setUp, items: [{id, name, altText, imageUrl, smallUrl, hidden, usedBy}]}`, `private, no-store`. POST: 400 `fieldErrors.name` / `.altText` (checked before the body is read) / `.cover`; 409 `code: "library_full"` at 24; 413; 429; 503. PATCH/move/DELETE: 400; 404 unknown banner; 503 `cover_library_unavailable` before the migration. See "Banner library" |
+| `GET /cover-library/{coverId}/image[?size=small][&v=]` | public while visible (a cover's cache rules, ETag/304); admin bearer token only while hidden (`private, no-store`); 404 otherwise, the migration missing included |
+| `GET /organisers/me/cover-choices` · `PUT /organisers/me/cover/library` `{libraryCoverId}` | signed in. GET: `{items (visible), chosenId}`, empty before the migration; 404 no organiser. PUT: approved (403); 200 the organiser record; 400 `fieldErrors.libraryCoverId`; 404 unknown or hidden banner; 409 no longer approved; 429 over 30 a day; 503 before the migration |
+| `GET /admin/organisers/{organiserId}/cover-choices` · `POST /admin/organisers/{organiserId}/cover/library` `{libraryCoverId}` · `POST /admin/organisers/{organiserId}/cover` (raw image) | admin. GET: every banner (`hidden` marked) and `chosenId`. POSTs: an approved organiser's cover set to a banner (hidden too) or the upload, replacing theirs, logged as the team's edit; 200 the admin record; 404 organiser or banner; 409 not approved; upload errors as the host's PUT; 503 before the migration |
 | `PUT /organisers/me/tags` `{profileTags, customTags}` | an approved organiser (403 otherwise, before the body is read). 200 the organiser record (`profileTags` in list order, `customTags` cleaned; unchanged and nothing logged if it already was so), `private, no-store`; 400 `fieldErrors.profileTags`, `.customTags` or `["customTags.<i>"]` (also for a refusal by the database's checks); 409 status changed (see "Organiser profiles", "Categories") |
 | `POST /admin/organisers/{organiserId}/remove-tags` `{reason}` | admin. Clears the own words (`customTags`) only. 200 `AdminOrganiserRecord` (unchanged, nothing logged, without any); 400 `fieldErrors.reason`; 403; 404 |
 | `PUT /profiles/me` | verified email, not suspended (403). Creating needs `adultConfirmed: true` (an explicit `false` is a 400); a rename (no `adultConfirmed`) with no profile is a 404. Display names are checked in `lib/server/profile-input.ts`: no control, invisible or default-ignorable characters (U+FE0E/FE0F allowed), at least one letter or digit, at most 4 combining marks per character, no links, emails or @handles, no Latin/Cyrillic/Greek mix within a word, and no reserved names, compared on a lookalike skeleton |
@@ -8497,11 +8548,16 @@ What a crawler gets without running the page's JavaScript.
   the API's own window. A 404 from that load takes the event off the page
   (unpublished since the render); any other failure leaves the server's
   copy up.
-- **Not published, or the read failed:** the page renders the client-side
-  shell alone, as it did before, and the browser's own load decides what
-  shows (the "Lost?" state for a 404). Its metadata is the noindex "not
-  found". Nothing of a draft, pending, rejected or taken-down event is in
-  the HTML (`tests/server/event-page-render.test.ts`).
+- **Not published:** a real 404 (`notFound()`, before anything streams),
+  with the site's "Lost?" page and noindex. Cached like any render, and
+  marked stale by a publish (`Deps.revalidateEventPages`). The same for an
+  organiser profile that isn't approved, with the segment's own "This
+  organiser isn't available" (`app/organisers/[organiserId]/not-found.tsx`;
+  demo: an id that isn't a sample organiser's).
+- **The read failed:** the page renders the client-side shell alone, as it
+  did before, and the browser's own load decides what shows. Nothing of a
+  draft, pending, rejected or taken-down event is in the HTML
+  (`tests/server/event-page-render.test.ts`).
 - **Time-dependent parts and hydration.** The page is rendered once and
   served for a while, so "has it ended", the refund deadline and which date
   stands for a group are read against the server's clock (`renderedAt`)
@@ -8526,8 +8582,9 @@ What a crawler gets without running the page's JavaScript.
   not cached: nothing marks an organiser page stale when an organiser is
   suspended, so a cached copy could outlive a takedown.
 - **`/sitemap.xml`** (`app/sitemap.ts`, `lib/sitemap.ts`,
-  `lib/server/sitemap.ts`): the public static pages, every published event
-  that hasn't ended and every approved organiser, rebuilt at most every 10
+  `lib/server/sitemap.ts`): the public static pages, the category pages,
+  every published event that hasn't ended and every approved organiser
+  with a published event (ended or not), rebuilt at most every 10
   minutes. Empty without `NEXT_PUBLIC_SITE_URL`. If the database can't be
   read the previous copy keeps being served; only a build falls back to the
   static pages alone.

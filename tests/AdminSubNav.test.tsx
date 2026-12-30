@@ -43,6 +43,7 @@ describe("AdminSubNav", () => {
       ["Emails", "/admin/emails"],
       ["Payouts", "/admin/payouts"],
       ["Trending", "/admin/trending"],
+      ["Banners", "/admin/banners"],
       ["Invites", "/admin/invites"],
       ["Sales", "/admin/sales"],
     ]);
@@ -93,6 +94,7 @@ describe("AdminSubNav", () => {
       "/admin/emails": await import("@/app/admin/emails/page"),
       "/admin/payouts": await import("@/app/admin/payouts/page"),
       "/admin/trending": await import("@/app/admin/trending/page"),
+      "/admin/banners": await import("@/app/admin/banners/page"),
       "/admin/invites": await import("@/app/admin/invites/page"),
       "/admin/sales": await import("@/app/admin/sales/page"),
     };

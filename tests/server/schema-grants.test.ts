@@ -146,6 +146,7 @@ describe("Data API lock-out", () => {
       { table_name: "checkout_expiry_checks", rls: true },
       { table_name: "client_rate_limits", rls: true },
       { table_name: "conversation_pairs", rls: true },
+      { table_name: "cover_library", rls: true },
       { table_name: "cron_runs", rls: true },
       { table_name: "early_charge_refunds", rls: true },
       { table_name: "email_job_recipients", rls: true },

@@ -210,6 +210,12 @@ function manageCards(summary: AdminSummary | null): ManageCard[] {
       description: "Boost an event or keep it out.",
     },
     {
+      href: "/admin/banners",
+      title: "Banners",
+      status: null,
+      description: "Default banners hosts can pick for their page.",
+    },
+    {
       href: "/admin/campaign-links",
       title: "Campaign links",
       status: null,

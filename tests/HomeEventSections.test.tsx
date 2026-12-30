@@ -302,6 +302,55 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(screen.getByRole("heading", { level: 2, name: "All events" })).toHaveFocus();
   });
 
+  it("each category chip links to its own page (for search engines and new tabs), and a plain press, Enter or Space still filters here", async () => {
+    loadHomeEvents.mockResolvedValue(EVENTS);
+    loadHomeTrending.mockResolvedValue(TRENDING_LATER);
+    renderHome();
+    await flush();
+    const chips = screen.getByRole("group", { name: "Browse by category" });
+    const hrefs = Object.fromEntries(
+      within(chips)
+        .getAllByRole("button")
+        .map((chip) => [chip.textContent, chip.getAttribute("href")]),
+    );
+    expect(hrefs).toEqual({
+      "All events": null,
+      Fashion: "/whats-on/fashion",
+      Art: "/whats-on/art",
+      Music: "/whats-on/music",
+      "Pop Ups": "/whats-on/pop-ups",
+      "Third Spaces": "/whats-on/third-spaces",
+      Free: null,
+    });
+    const music = within(chips).getByRole("button", { name: "Music" });
+    expect(music.tagName).toBe("A");
+
+    // A plain click is the toggle, not a page load.
+    expect(fireEvent.click(music)).toBe(false);
+    expect(music).toHaveAttribute("aria-pressed", "true");
+    expect(titlesIn("All events")).toEqual(["Event sat"]);
+    // A modified click (a new tab) is left to the browser: the filter doesn't change. (The listener records that
+    // the chip left it alone, then stops jsdom's own navigation.)
+    const leftToBrowser: boolean[] = [];
+    const record = (event: Event) => {
+      leftToBrowser.push(!event.defaultPrevented);
+      event.preventDefault();
+    };
+    window.addEventListener("click", record);
+    try {
+      fireEvent.click(music, { metaKey: true });
+      fireEvent.click(music, { ctrlKey: true });
+    } finally {
+      window.removeEventListener("click", record);
+    }
+    expect(leftToBrowser).toEqual([true, true]);
+    expect(music).toHaveAttribute("aria-pressed", "true");
+    // Space, as a button's: pressed again, back to all.
+    expect(fireEvent.keyDown(music, { key: " " })).toBe(false);
+    expect(music).toHaveAttribute("aria-pressed", "false");
+    expect(within(chips).getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("on error: the banner shows For organisers alone, an alert with Try again in the first section's place loads again; the event sections and chips are hidden", async () => {
     loadHomeEvents.mockRejectedValueOnce(new Error("down"));
     renderHome();

@@ -12,6 +12,7 @@ import { getPublicEventBySlug } from "@/lib/server/handlers/public-events";
 import { getPublicOrganiserProfile } from "@/lib/server/handlers/public-organisers";
 import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
 import { readSitemapEntries } from "@/lib/server/sitemap";
+import { CATEGORY_PAGE_PATHS } from "@/lib/category-pages";
 import { SITEMAP_STATIC_PATHS } from "@/lib/sitemap";
 import { SITE_URL, TestApi } from "./helpers/api";
 import { application, approvedOrganiser, draftEvent, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
@@ -105,6 +106,9 @@ async function eventPageHtml(slug: string): Promise<string> {
 function organiserPage(organiserId: string) {
   return OrganiserProfilePage({ params: Promise.resolve({ organiserId }), searchParams: Promise.resolve({}) });
 }
+
+/** What Next's notFound() throws: the response is then a 404 with the not-found page. */
+const NOT_FOUND = "NEXT_HTTP_ERROR_FALLBACK;404";
 
 /** The page's JSON-LD blocks, parsed as a search engine would read them out of the HTML. */
 function jsonLdIn(html: string): Record<string, unknown>[] {
@@ -252,15 +256,13 @@ describe("/events/[slug]: the page's HTML from the server", () => {
     }
   });
 
-  it("an event that isn't published renders as before: the page's shell, nothing of the event, no structured data", async () => {
+  it("an event that isn't published, or no event, is a real 404 (notFound): nothing of the event is rendered", async () => {
     const hidden = await hiddenEvents();
     const suspended = await suspendedOrganiser();
     for (const event of [...Object.values(hidden), suspended.event]) {
-      const html = await eventPageHtml(event.slug);
-      expect(html, event.title).toContain("Loading event");
-      expect(html, event.title).not.toContain("Hidden");
-      expect(jsonLdIn(html), event.title).toEqual([]);
+      await expect(eventPageHtml(event.slug), event.title).rejects.toMatchObject({ digest: NOT_FOUND });
     }
+    await expect(eventPageHtml("never-existed")).rejects.toMatchObject({ digest: NOT_FOUND });
   });
 
   it("a database error renders the same shell, never an error page", async () => {
@@ -293,16 +295,14 @@ describe("readOrganiserPage and /organisers/[organiserId]", () => {
     for (const secret of [application.contactEmail, organiser.email, organiser.userId]) expect(html, secret).not.toContain(secret);
   });
 
-  it("anyone else is not found, and their page is the shell with nothing of theirs: pending, suspended, unknown, not a uuid", async () => {
+  it("anyone else is not found, and their page is a real 404 (notFound): pending, suspended, unknown, not a uuid", async () => {
     const applicant = await api.signUp();
     const applied = await api.call(applyAsOrganiser, { token: applicant.token, body: { ...application, displayName: "Pending Presents" } });
     const suspended = await suspendedOrganiser();
     for (const organiserId of [applied.body.organiserId as string, suspended.organiserId, crypto.randomUUID(), "not-a-uuid"]) {
       expect(await readOrganiserPage(organiserId, deps), organiserId).toEqual({ status: "not-found" });
       expect((await api.call(getPublicOrganiserProfile, { params: { organiserId } })).status, organiserId).toBe(404);
-      const html = renderToString(await organiserPage(organiserId));
-      expect(html).not.toContain("Pending Presents");
-      expect(html).not.toContain("Gone Presents");
+      await expect(organiserPage(organiserId), organiserId).rejects.toMatchObject({ digest: NOT_FOUND });
     }
   });
 
@@ -321,7 +321,7 @@ describe("readOrganiserPage and /organisers/[organiserId]", () => {
 describe("the sitemap", () => {
   const urls = async () => (await sitemap()).map((entry) => entry.url);
 
-  it("lists the static pages, every published event that hasn't ended and every approved organiser", async () => {
+  it("lists the static pages, every published event that hasn't ended and every approved organiser with one", async () => {
     const first = await publishedEvent(api, organiser, admin, { title: "First Night" });
     const second = await publishedEvent(api, organiser, admin, { title: "Second Night", start: { date: "2027-04-01", time: "19:00" }, end: { date: "2027-04-01", time: "22:00" } });
 
@@ -332,6 +332,7 @@ describe("the sitemap", () => {
 
     expect(await urls()).toEqual([
       ...SITEMAP_STATIC_PATHS.map((path) => `${SITE_URL}${path}`),
+      ...CATEGORY_PAGE_PATHS.map((path) => `${SITE_URL}${path}`),
       `${SITE_URL}/events/${first.slug}`,
       `${SITE_URL}/events/${second.slug}`,
       `${SITE_URL}/organisers/${organiser.organiserId}`,
@@ -351,6 +352,29 @@ describe("the sitemap", () => {
     const all = listed.join("\n");
     for (const event of [...Object.values(hidden), suspended.event]) expect(all, event.title).not.toContain(event.slug);
     for (const organiserId of [suspended.organiserId, applied.body.organiserId as string]) expect(all).not.toContain(organiserId);
+  });
+
+  it("leaves out an approved organiser with nothing published, and keeps one whose only published event has ended", async () => {
+    const empty = await approvedOrganiser(api, admin, { displayName: "Quiet Presents", contactEmail: "quiet@quiet.example" });
+    const drafting = await approvedOrganiser(api, admin, { displayName: "Drafting Presents", contactEmail: "drafting@drafting.example" });
+    await draftEvent(api, drafting, { title: "Not Yet" });
+    const past = await approvedOrganiser(api, admin, { displayName: "Past Presents", contactEmail: "past@past.example" });
+    const ended = await publishedEvent(api, past, admin, { title: "Long Gone" });
+    await api.db.query(`alter table public.events disable trigger user`);
+    await api.db.query(
+      `update public.events set starts_at = now() - interval '3 days', ends_at = now() - interval '3 days' + interval '3 hours' where id = $1`,
+      [ended.eventId],
+    );
+    await api.db.query(`alter table public.events enable trigger user`);
+    // The fixture's organiser has nothing published either until here.
+    expect((await readSitemapEntries(api.db)).organisers.map((o) => o.key)).toEqual([past.organiserId]);
+
+    await publishedEvent(api, organiser, admin);
+    const listed = (await readSitemapEntries(api.db)).organisers.map((o) => o.key);
+    expect(listed.sort()).toEqual([organiser.organiserId, past.organiserId].sort());
+    for (const id of [empty.organiserId, drafting.organiserId]) expect(listed).not.toContain(id);
+    // Their profiles are still served.
+    expect((await readOrganiserPage(empty.organiserId, deps)).status).toBe("found");
   });
 
   it("leaves out an event once it has ended (its page stays, but it's no longer listed)", async () => {
@@ -373,13 +397,13 @@ describe("the sitemap", () => {
     for (const secret of ["Neon Static", "Static Collective", application.contactEmail, organiser.email]) expect(text).not.toContain(secret);
   });
 
-  it("while the site is running a database error fails the rebuild (the last good sitemap stays); a build lists the static pages", async () => {
+  it("while the site is running a database error fails the rebuild (the last good sitemap stays); a build lists the static and category pages", async () => {
     mode.deps = { ...api.deps, db: failingDb };
     await expect(sitemap()).rejects.toThrow("ECONNREFUSED");
 
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubEnv("NEXT_PHASE", "phase-production-build");
-    expect((await sitemap()).map((entry) => entry.url)).toEqual(SITEMAP_STATIC_PATHS.map((path) => `${SITE_URL}${path}`));
+    expect((await sitemap()).map((entry) => entry.url)).toEqual([...SITEMAP_STATIC_PATHS, ...CATEGORY_PAGE_PATHS].map((path) => `${SITE_URL}${path}`));
     expect(error.mock.calls[0][0]).toBe("Sitemap built without events:");
     expect(String(error.mock.calls[0][1])).not.toContain("someone@example.com");
     error.mockRestore();
