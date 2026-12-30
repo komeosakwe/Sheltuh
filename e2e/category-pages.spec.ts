@@ -59,7 +59,7 @@ test.describe("category pages", () => {
     expect(response?.status()).toBe(200);
     await expect(page).toHaveTitle("Music events — Sheltüh");
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/whats-on\/music$/);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Music events");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Music events.");
     const music = sampleEvents.filter((e) => e.category === "live-music").map((e) => e.title);
     const cards = page.locator("[data-event-card] h3");
     await expect(cards.first()).toBeVisible();
@@ -71,7 +71,7 @@ test.describe("category pages", () => {
     await expect(nav.getByRole("link", { name: "Music" })).toHaveAttribute("aria-current", "page");
     await nav.getByRole("link", { name: "Art" }).click();
     await expect(page).toHaveURL(/\/whats-on\/art$/);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Art events");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Art events.");
     await expect(page).toHaveTitle("Art events — Sheltüh");
   });
 

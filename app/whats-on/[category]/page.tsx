@@ -52,7 +52,7 @@ export default async function CategoryPage({ params }: PageProps<"/whats-on/[cat
 
   return (
     <Page>
-      <PageHeader eyebrow="Events · Australia" title={heading} flush />
+      <PageHeader brand eyebrow="Events · Australia" title={heading} flush />
       <CategoryLinks current={page.category} className="mt-6 mb-10 sm:mb-14" />
       <EventFeed initialCategory={page.category} categoryFixed initial={initial} />
     </Page>

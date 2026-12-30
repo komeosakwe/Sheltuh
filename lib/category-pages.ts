@@ -54,6 +54,6 @@ export function categoryPageCopy(page: CategoryPage): { title: string; descripti
   return {
     title: `${page.label} events — Sheltüh`,
     description: `${page.label} events across Australia, curated by Sheltüh. The price you see is what you pay.`,
-    heading: `${page.label} events`,
+    heading: `${page.label} events.`,
   };
 }
