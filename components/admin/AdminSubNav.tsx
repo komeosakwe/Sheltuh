@@ -23,6 +23,7 @@ export const ADMIN_SUB_NAV: SubNavLink[] = [
   { href: "/admin/emails", label: "Emails", area: "emails" },
   { href: "/admin/payouts", label: "Payouts", area: "payouts" },
   { href: "/admin/trending", label: "Trending" },
+  { href: "/admin/banners", label: "Banners" },
   { href: "/admin/invites", label: "Invites" },
   { href: "/admin/sales", label: "Sales" },
 ];

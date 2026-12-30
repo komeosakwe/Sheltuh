@@ -25,6 +25,7 @@ import { validateMessage } from "@/lib/message-text";
 import { SOCIAL_HANDLE_FIELDS, websiteHostname } from "@/lib/organiser-profile";
 import { eventCategoryLabel } from "@/lib/types";
 import AddOrganiserPicture from "./AddOrganiserPicture";
+import AdminOrganiserBanner from "./AdminOrganiserBanner";
 import AdminOrganiserCover from "./AdminOrganiserCover";
 import AdminOrganiserLogo from "./AdminOrganiserLogo";
 import { actionErrorText } from "./action-error";
@@ -67,8 +68,8 @@ export function suspendButtonId(organiserId: string) {
   return `suspend-open-${organiserId}`;
 }
 
-/** An action that changes the record in place: a removal, a picture added, whether their events are reviewed first, or their log after free Pro access changed. */
-type RecordAction = keyof typeof REMOVABLE | "addLogo" | "eventReview" | "proAccess";
+/** An action that changes the record in place: a removal, a picture added, a banner changed, whether their events are reviewed first, or their log after free Pro access changed. */
+type RecordAction = keyof typeof REMOVABLE | "addLogo" | "cover" | "eventReview" | "proAccess";
 
 /**
  * One record change at a time for an organiser: each response replaces their
@@ -324,6 +325,10 @@ export default function OrganiserItem({
             </div>
           )}
         </dl>
+
+        {onUpdated && item.status === "approved" && (
+          <AdminOrganiserBanner item={item} getToken={getToken} onUpdated={onUpdated} lock={lock} />
+        )}
 
         {onUpdated && (item.featuredVideo || item.logoUrl || item.coverUrl || (item.customTags?.length ?? 0) > 0) && (
           <div className="flex flex-col items-start gap-3">
