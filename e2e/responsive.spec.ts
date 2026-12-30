@@ -323,12 +323,12 @@ test.describe("home first screen at 390×844", () => {
   });
 });
 
-// Round 2 §1.2: the chips scroll below 1280px and are one row of eight from 1280px (equal columns from 1440px), no label cut at any width.
+// Round 2 §1.2: the chips scroll below 1280px and are one row of seven from 1280px (equal columns from 1440px), no label cut at any width.
 for (const width of [1024, 1200, 1280, 1366, 1440]) {
   test.describe(`the category chips at ${width}px`, () => {
     test.use({ viewport: { width, height: 800 } });
 
-    test(width < 1280 ? "are a sideways scroller, never wrapping onto a second row" : "are one row of eight, all on screen", async ({ page }) => {
+    test(width < 1280 ? "are a sideways scroller, never wrapping onto a second row" : "are one row of seven, all on screen", async ({ page }) => {
       await mockApi(page);
       await page.goto("/");
       const row = page.getByRole("group", { name: "Browse by category" }).getByRole("list");
@@ -342,10 +342,10 @@ for (const width of [1024, 1200, 1280, 1366, 1440]) {
       if (width < 1280) expect(layout).toMatchObject({ display: "flex", overflowX: "auto" });
       else expect(layout).toMatchObject({ display: width < 1440 ? "flex" : "grid", overflowX: "visible" });
       // Each label on one line inside its chip, the longest with its selected dots too.
-      const workshops = row.getByRole("button", { name: "Workshops" });
+      const longest = row.getByRole("button", { name: "Third Spaces" });
       await expect(async () => {
-        if ((await workshops.getAttribute("aria-pressed")) !== "true") await workshops.click();
-        await expect(workshops).toHaveAttribute("aria-pressed", "true", { timeout: 1_000 });
+        if ((await longest.getAttribute("aria-pressed")) !== "true") await longest.click();
+        await expect(longest).toHaveAttribute("aria-pressed", "true", { timeout: 1_000 });
       }).toPass({ timeout: 30_000 });
       const spilling = await row.getByRole("button").evaluateAll((chips) =>
         chips

@@ -38,7 +38,8 @@ export function suggestionGroups(term: string, events: readonly SheltuhEvent[], 
   }
   return {
     recent: matchingRecent(recent, words).slice(0, MAX_RECENT_SUGGESTIONS),
-    scenes: EVENT_CATEGORIES.filter((category) => has(category.label, words)),
+    // By its label or its value's words, so "live" still finds Music (live-music) and "pop up" Pop Ups.
+    scenes: EVENT_CATEGORIES.filter((category) => has(category.label, words) || has(category.value.replace(/-/g, " "), words)),
     hosts: [...hosts.values()].slice(0, MAX_HOST_SUGGESTIONS),
     events: events.slice(0, MAX_EVENT_SUGGESTIONS),
   };
