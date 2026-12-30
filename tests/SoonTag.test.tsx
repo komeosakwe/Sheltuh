@@ -92,7 +92,7 @@ describe("on the event card", () => {
     const { container } = render(<EventCard event={{ ...tomorrow, seating: { version: 1 }, ticketTypes: base.ticketTypes.map((t) => ({ ...t, seated: true })) }} mode="demo" now={NOW} showSave={false} />);
     const tags = container.querySelector<HTMLElement>("[data-card-tags]") as HTMLElement;
     expect([...tags.children].map((tag) => tag.getAttribute("data-tag"))).toEqual(["live-music", "soon", "neutral"]);
-    expect(tags).toHaveTextContent(/^Live music🔥TomorrowReserved seating$/);
+    expect(tags).toHaveTextContent(/^Music🔥TomorrowReserved seating$/);
   });
 
   it("says Tonight for this evening and nothing for next week", () => {

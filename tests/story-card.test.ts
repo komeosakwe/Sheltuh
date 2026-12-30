@@ -146,8 +146,8 @@ describe("storyCardText", () => {
   });
 
   it("the Photo template's kicker is the category in capitals; the venue is its name, else the bare suburb", () => {
-    expect(storyCardText({ ...EVENT, category: "pop-up" }).kicker).toBe("POP-UP");
-    expect(storyCardText({ ...EVENT, category: "live-music" }).kicker).toBe("LIVE MUSIC");
+    expect(storyCardText({ ...EVENT, category: "pop-up" }).kicker).toBe("POP UPS");
+    expect(storyCardText({ ...EVENT, category: "live-music" }).kicker).toBe("MUSIC");
     expect(storyCardText({ ...EVENT, venueName: "" }).venue).toBe("Coburg North");
     expect(storyCardText({ ...EVENT, venueName: "", suburb: "" }).venue).toBe("");
   });

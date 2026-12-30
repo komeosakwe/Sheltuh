@@ -33,10 +33,10 @@ async function renderPage(searchParams: Record<string, string | string[] | undef
 
 describe("/events query params (live)", () => {
   it("sends the starting category and pricing to the API", async () => {
-    await renderPage({ category: "workshop", pricing: "free" });
+    await renderPage({ category: "third-space", pricing: "free" });
     expect(listPublicEvents).toHaveBeenCalledTimes(1);
-    expect(listPublicEvents.mock.calls[0][0]).toMatchObject({ category: "workshop", pricing: "free" });
-    expect(screen.getByLabelText("Category")).toHaveValue("workshop");
+    expect(listPublicEvents.mock.calls[0][0]).toMatchObject({ category: "third-space", pricing: "free" });
+    expect(screen.getByLabelText("Category")).toHaveValue("third-space");
   });
 
   it("sends no filters for unknown values or a plain /events", async () => {
@@ -70,8 +70,8 @@ describe("/events query params (live)", () => {
       ],
       readAt: Date.now(),
     });
-    render(await EventsPage({ params: Promise.resolve({}), searchParams: Promise.resolve({ category: "workshop", pricing: "free" }) }));
-    expect(readLiveEventsPage).toHaveBeenCalledWith("workshop", "free");
+    render(await EventsPage({ params: Promise.resolve({}), searchParams: Promise.resolve({ category: "third-space", pricing: "free" }) }));
+    expect(readLiveEventsPage).toHaveBeenCalledWith("third-space", "free");
     expect(screen.getByText("From The Server")).toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 20));

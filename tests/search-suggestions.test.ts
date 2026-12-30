@@ -31,14 +31,13 @@ describe("searchSuggestionGroups", () => {
     const [categories, ...rest] = searchSuggestionGroups(HOME_CATEGORIES);
     expect(rest).toEqual([]);
     expect(categories.title).toBe("Categories");
-    expect(categories.options.map((option) => option.label)).toEqual(["Live music", "Art", "Workshops", "Pop-ups", "Theatre", "Fashion"]);
+    expect(categories.options.map((option) => option.label)).toEqual(["Fashion", "Art", "Music", "Pop Ups", "Third Spaces"]);
     expect(categories.options.map((option) => option.href)).toEqual([
-      "/events?category=live-music",
-      "/events?category=art",
-      "/events?category=workshop",
-      "/events?category=pop-up",
-      "/events?category=theatre",
       "/events?category=fashion",
+      "/events?category=art",
+      "/events?category=live-music",
+      "/events?category=pop-up",
+      "/events?category=third-space",
     ]);
   });
 
