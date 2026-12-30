@@ -107,6 +107,9 @@ function organiserPage(organiserId: string) {
   return OrganiserProfilePage({ params: Promise.resolve({ organiserId }), searchParams: Promise.resolve({}) });
 }
 
+/** What Next's notFound() throws: the response is then a 404 with the not-found page. */
+const NOT_FOUND = "NEXT_HTTP_ERROR_FALLBACK;404";
+
 /** The page's JSON-LD blocks, parsed as a search engine would read them out of the HTML. */
 function jsonLdIn(html: string): Record<string, unknown>[] {
   return [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(([, text]) => JSON.parse(text));
@@ -253,15 +256,13 @@ describe("/events/[slug]: the page's HTML from the server", () => {
     }
   });
 
-  it("an event that isn't published renders as before: the page's shell, nothing of the event, no structured data", async () => {
+  it("an event that isn't published, or no event, is a real 404 (notFound): nothing of the event is rendered", async () => {
     const hidden = await hiddenEvents();
     const suspended = await suspendedOrganiser();
     for (const event of [...Object.values(hidden), suspended.event]) {
-      const html = await eventPageHtml(event.slug);
-      expect(html, event.title).toContain("Loading event");
-      expect(html, event.title).not.toContain("Hidden");
-      expect(jsonLdIn(html), event.title).toEqual([]);
+      await expect(eventPageHtml(event.slug), event.title).rejects.toMatchObject({ digest: NOT_FOUND });
     }
+    await expect(eventPageHtml("never-existed")).rejects.toMatchObject({ digest: NOT_FOUND });
   });
 
   it("a database error renders the same shell, never an error page", async () => {
@@ -294,16 +295,14 @@ describe("readOrganiserPage and /organisers/[organiserId]", () => {
     for (const secret of [application.contactEmail, organiser.email, organiser.userId]) expect(html, secret).not.toContain(secret);
   });
 
-  it("anyone else is not found, and their page is the shell with nothing of theirs: pending, suspended, unknown, not a uuid", async () => {
+  it("anyone else is not found, and their page is a real 404 (notFound): pending, suspended, unknown, not a uuid", async () => {
     const applicant = await api.signUp();
     const applied = await api.call(applyAsOrganiser, { token: applicant.token, body: { ...application, displayName: "Pending Presents" } });
     const suspended = await suspendedOrganiser();
     for (const organiserId of [applied.body.organiserId as string, suspended.organiserId, crypto.randomUUID(), "not-a-uuid"]) {
       expect(await readOrganiserPage(organiserId, deps), organiserId).toEqual({ status: "not-found" });
       expect((await api.call(getPublicOrganiserProfile, { params: { organiserId } })).status, organiserId).toBe(404);
-      const html = renderToString(await organiserPage(organiserId));
-      expect(html).not.toContain("Pending Presents");
-      expect(html).not.toContain("Gone Presents");
+      await expect(organiserPage(organiserId), organiserId).rejects.toMatchObject({ digest: NOT_FOUND });
     }
   });
 

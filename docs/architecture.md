@@ -8511,11 +8511,16 @@ What a crawler gets without running the page's JavaScript.
   the API's own window. A 404 from that load takes the event off the page
   (unpublished since the render); any other failure leaves the server's
   copy up.
-- **Not published, or the read failed:** the page renders the client-side
-  shell alone, as it did before, and the browser's own load decides what
-  shows (the "Lost?" state for a 404). Its metadata is the noindex "not
-  found". Nothing of a draft, pending, rejected or taken-down event is in
-  the HTML (`tests/server/event-page-render.test.ts`).
+- **Not published:** a real 404 (`notFound()`, before anything streams),
+  with the site's "Lost?" page and noindex. Cached like any render, and
+  marked stale by a publish (`Deps.revalidateEventPages`). The same for an
+  organiser profile that isn't approved, with the segment's own "This
+  organiser isn't available" (`app/organisers/[organiserId]/not-found.tsx`;
+  demo: an id that isn't a sample organiser's).
+- **The read failed:** the page renders the client-side shell alone, as it
+  did before, and the browser's own load decides what shows. Nothing of a
+  draft, pending, rejected or taken-down event is in the HTML
+  (`tests/server/event-page-render.test.ts`).
 - **Time-dependent parts and hydration.** The page is rendered once and
   served for a while, so "has it ended", the refund deadline and which date
   stands for a group are read against the server's clock (`renderedAt`)
