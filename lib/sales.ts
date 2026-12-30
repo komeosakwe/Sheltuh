@@ -75,6 +75,8 @@ export interface SalesPerson {
   /** YYYY-MM-DD, a Melbourne day. */
   nextDate: string | null;
   emailSource: string;
+  /** Who `email` reaches, like "CEO" or "Bookings"; "" for none. */
+  emailLabel: string;
   notes: string;
   doNotContact: boolean;
   createdAt: string;
@@ -136,7 +138,31 @@ export interface SalesAccount {
 }
 
 /** A person as every view shows them. */
+/** One of someone's other addresses: `email` stays their main one. Do not contact covers them all. */
+export interface SalesAddress {
+  id: string;
+  email: string;
+  /** Who it reaches; "" for none. */
+  label: string;
+  /** Where it was found, or who introduced us (Spam Act). */
+  emailSource: string;
+}
+
+/** Names to choose from for an address; any other can be typed. */
+export const SALES_EMAIL_LABELS = ["CEO", "Founder", "Owner", "Manager", "Booker", "Marketing", "Partnerships", "Accounts"] as const;
+export const SALES_EMAIL_LABEL_MAX = 60;
+/** The most other addresses someone can have (private.sales_emails_max). */
+export const MAX_SALES_EMAILS = 10;
+
+/** Every address someone has, the main one first. */
+export function salesAddresses(person: Pick<SalesCard, "email" | "emailLabel" | "emailSource" | "emails">): (SalesAddress & { main: boolean })[] {
+  const main = person.email ? [{ id: "main", email: person.email, label: person.emailLabel, emailSource: person.emailSource, main: true }] : [];
+  return [...main, ...person.emails.map((other) => ({ ...other, main: false }))];
+}
+
 export interface SalesCard extends SalesPerson {
+  /** Their other addresses, in order. None until 20261230000300_sales_named_emails.sql is applied. */
+  emails: SalesAddress[];
   activity: SalesActivity;
   account: SalesAccount | null;
   /** On the board, `notes` is only the start of them. Their record has them whole. */

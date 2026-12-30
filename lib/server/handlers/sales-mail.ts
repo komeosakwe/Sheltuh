@@ -7,6 +7,7 @@ import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from
 import { CRON_MONITORS, reportOpsNotice, withCronMonitor } from "../monitoring";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
+import { salesEmailsReady } from "../sales-emails";
 import { withSalesPipeline } from "../sales-pipeline";
 import { SalesMailError, type SalesMail } from "../sales-mail";
 import { ownDomain, runSalesMail, SORTING_DOWN, STALE_MAILBOX, type SalesMailRun } from "../sales-sync";
@@ -38,6 +39,10 @@ export async function salesMailStatus(deps: Pick<Deps, "salesMail" | "salesClaud
 }
 
 async function readStatus(deps: Pick<Deps, "salesClaude"> & { db: Db }): Promise<SalesMailStatus> {
+  // Nor anyone at someone's other address (20261230000300_sales_named_emails.sql).
+  const others = (await salesEmailsReady(deps.db))
+    ? "and not exists (select 1 from private.sales_person_emails e where private.email_key(e.email) = private.email_key(f.email))"
+    : "";
   const [mailboxes, found] = await Promise.all([
     deps.db.query<{ id: string; email: string; problem: "reconnect" | "failed" | null; checked_at: Date | null; stale: boolean; sorting_down: Date | null }>(
       `select id, email, problem, checked_at, ${STALE_MAILBOX} as stale, case when ${SORTING_DOWN} then sorting_failed_since end as sorting_down from private.sales_mailboxes order by email`,
@@ -45,6 +50,7 @@ async function readStatus(deps: Pick<Deps, "salesClaude"> & { db: Db }): Promise
     deps.db.query<SalesMailStatus["found"][number]>(
       `select f.address_hash as id, f.email, f.name, f.org, f.track, f.summary from private.sales_found f
         where f.state = 'offered' and not exists (select 1 from private.sales_people p where p.email <> '' and private.email_key(p.email) = private.email_key(f.email))
+          ${others}
         order by f.created_at desc, f.address_hash limit 100`,
     ),
   ]);

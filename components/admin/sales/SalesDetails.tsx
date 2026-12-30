@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { dollarsToCents } from "@/components/dashboard/promo-codes/promo-code-draft";
 import { Notice } from "@/components/ui/Section";
 import { ApiError } from "@/lib/api/client";
-import { isPersonChanged } from "@/lib/api/sales";
+import { isPersonChanged, type SalesAddressChange } from "@/lib/api/sales";
 import { formatAud } from "@/lib/format";
 import {
   addDays,
@@ -14,6 +14,8 @@ import {
   DEADLINE_DAYS,
   EVENT_SOON_DAYS,
   personValueCents,
+  SALES_EMAIL_LABEL_MAX,
+  SALES_EMAIL_LABELS,
   SALES_SOURCES,
   SALES_TRACKS,
   SOURCE_LABELS,
@@ -26,9 +28,10 @@ import {
 import { EVENT_CATEGORIES } from "@/lib/types";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
 import { useTyped, type OnTyped } from "./SalesDiscard";
+import SalesEmails from "./SalesEmails";
 import SalesField, { fieldProps } from "./SalesField";
 import SalesSelect from "./SalesSelect";
-import { EmailText, NeedsYou } from "./sales-parts";
+import { NeedsYou } from "./sales-parts";
 import { datedText, dollarsText, isGone, linkHref, phoneHref, salesErrorText } from "./sales-text";
 import { useUnsaved, type OnUnsaved } from "./useUnsaved";
 
@@ -51,6 +54,7 @@ interface Props {
   onUnsaved: OnUnsaved;
   onTyped: OnTyped;
   onDelete: (person: SalesCard) => Promise<void>;
+  changeAddress: (person: SalesCard, change: SalesAddressChange) => Promise<SalesCard>;
 }
 
 /** Who they are and what they're worth: only what's filled in, and a form for the rest (docs/design/sales-crm.md §7.4). */
@@ -90,7 +94,10 @@ export default function SalesDetails(props: Props) {
           onCancel={close}
         />
       ) : (
-        <DetailsList person={person} today={today} />
+        <>
+          <SalesEmails person={person} save={props.save} changeAddress={props.changeAddress} onSaid={onSaid} onUnsaved={props.onUnsaved} onTyped={props.onTyped} />
+          <DetailsList person={person} today={today} />
+        </>
       )}
     </section>
   );
@@ -109,10 +116,8 @@ function DetailsList({ person, today }: Pick<Props, "person" | "today">) {
   const isHost = person.track === "host";
   const { deadline } = person;
 
+  // Their emails are listed above, each with where it was found (SalesEmails).
   const rows: [label: string, value: ReactNode][] = [
-    // Not a link: writing goes through the button that checks it (Spam Act).
-    ["Email", person.email && <EmailText>{person.email}</EmailText>],
-    ["Found", person.email && person.emailSource],
     [
       "Phone",
       call ? (
@@ -173,7 +178,7 @@ function DetailsList({ person, today }: Pick<Props, "person" | "today">) {
     ["Notes", person.notes && <span className="whitespace-pre-line">{person.notesCut ? `${person.notes}…` : person.notes}</span>],
   ];
   const filled = rows.filter(([, content]) => content);
-  if (filled.length === 0) return <p className={`${T.bodyS} text-muted`}>Nothing here yet.</p>;
+  if (filled.length === 0) return person.email ? null : <p className={`${T.bodyS} text-muted`}>Nothing here yet.</p>;
   return (
     <dl className={`flex flex-col gap-3 ${T.bodyS}`}>
       {filled.map(([label, content]) => (
@@ -190,6 +195,7 @@ const FIELDS = [
   "org",
   "name",
   "email",
+  "emailLabel",
   "emailSource",
   "phone",
   "link",
@@ -213,6 +219,7 @@ const LABELS: Record<Field, string> = {
   org: "Business",
   name: "Person’s name",
   email: "Email",
+  emailLabel: "Who the main email reaches",
   emailSource: "Where we found their email",
   phone: "Phone",
   link: "Website or Instagram",
@@ -231,7 +238,7 @@ const LABELS: Record<Field, string> = {
   notes: "Notes",
   doNotContact: "They asked us not to contact them",
 };
-const MAX: Partial<Record<Field, number>> = { org: 200, name: 200, email: 320, emailSource: 500, phone: 50, link: 500, notes: 5000, eventName: 200, eventLink: 500 };
+const MAX: Partial<Record<Field, number>> = { org: 200, name: 200, email: 320, emailLabel: SALES_EMAIL_LABEL_MAX, emailSource: 500, phone: 50, link: 500, notes: 5000, eventName: 200, eventLink: 500 };
 /** Only some tracks have these. The rest are for everyone. */
 const ONLY_FOR: Partial<Record<Field, readonly SalesTrack[]>> = {
   eventType: ["host", "venue", "sponsor"],
@@ -427,6 +434,18 @@ function DetailsForm({ person, today, admins, names, startAt, save, onUnsaved, o
     org: () => input("org"),
     name: () => input("name"),
     email: () => input("email", { type: "email" }),
+    emailLabel: () =>
+      field(
+        "emailLabel",
+        <>
+          <input type="text" autoComplete="off" maxLength={MAX.emailLabel} list="sales-d-emailLabel-choices" placeholder="Like CEO or Bookings" {...props("emailLabel")} onChange={(event) => set("emailLabel", event.target.value)} />
+          <datalist id="sales-d-emailLabel-choices">
+            {SALES_EMAIL_LABELS.map((label) => (
+              <option key={label} value={label} />
+            ))}
+          </datalist>
+        </>,
+      ),
     emailSource: () => input("emailSource"),
     phone: () => input("phone", { type: "tel" }),
     link: () => input("link"),

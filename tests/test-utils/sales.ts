@@ -12,6 +12,7 @@ export const salesPerson = (extra: Partial<SalesPerson> = {}): SalesPerson => ({
   nextStep: "",
   nextDate: null,
   emailSource: "",
+  emailLabel: "",
   notes: "",
   doNotContact: false,
   createdAt: "2027-01-01T01:00:00.000Z",
@@ -38,6 +39,7 @@ export const salesPerson = (extra: Partial<SalesPerson> = {}): SalesPerson => ({
 /** `activity` fills in only what it's given: nobody's contacted to start with. */
 export const salesCard = ({ activity, ...extra }: Partial<Omit<SalesCard, "activity">> & { activity?: Partial<SalesActivity> } = {}): SalesCard => ({
   ...salesPerson(extra),
+  emails: extra.emails ?? [],
   account: extra.account ?? null,
   activity: { tries: 0, emails: 0, contactedAt: null, lastTryAt: null, replied: false, latest: null, reached: "todo", stageAt: null, ...activity },
 });

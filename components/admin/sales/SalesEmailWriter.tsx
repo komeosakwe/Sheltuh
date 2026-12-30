@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Notice } from "@/components/ui/Section";
-import { hasGap, isScheduledEmail, type SalesActivity, type SalesCard } from "@/lib/sales";
+import { hasGap, isScheduledEmail, salesAddresses, type SalesActivity, type SalesAddress, type SalesCard } from "@/lib/sales";
 import { gmailComposeUrl, gmailSearchUrl, hasConversation, salesEmail, STOP_LINE } from "@/lib/sales-emails";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
 import { useTyped, type OnTyped } from "./SalesDiscard";
@@ -31,6 +31,8 @@ export interface EmailDraft extends EmailWords {
   typed: boolean;
   sender: string;
   source: string;
+  /** The address it's to: their main one unless another was chosen. */
+  to: string;
   /** Gmail has been opened with it. */
   opened: boolean;
   /** How many they'd had by then: another since means this one has gone. */
@@ -57,14 +59,17 @@ function draftFor(person: SalesCard, kept: EmailDraft | undefined): EmailDraft {
     typed: false,
     sender: savedSender(),
     source: "",
+    to: person.email,
     opened: false,
     emails: activity.emails,
     replied: activity.replied,
     repliedAt: lastReply(activity),
   };
   if (!kept || (kept.emails !== activity.emails && kept.opened)) return fresh;
-  if (kept.emails === activity.emails && !isAnswered(kept, activity)) return kept;
-  return { ...fresh, sender: kept.sender, source: kept.source, earlier: kept.typed ? { subject: kept.subject, body: kept.body } : kept.earlier };
+  // One that isn't theirs any more goes back to the main one.
+  const to = salesAddresses(person).some(({ email }) => email === kept.to) ? kept.to : person.email;
+  if (kept.emails === activity.emails && !isAnswered(kept, activity)) return to === kept.to ? kept : { ...kept, to };
+  return { ...fresh, to, sender: kept.sender, source: kept.source, earlier: kept.typed ? { subject: kept.subject, body: kept.body } : kept.earlier };
 }
 
 type Field = "subject" | "body" | "sender" | "source";
@@ -88,7 +93,8 @@ export default function SalesEmailWriter({
   kept: EmailDraft | undefined;
   onDraft: (draft: EmailDraft | null) => void;
   onTyped: OnTyped;
-  onSource: (source: string) => Promise<boolean>;
+  /** Where the address it's to was found, saved against that address. */
+  onSource: (source: string, to: SalesAddress & { main: boolean }) => Promise<boolean>;
   onSent: () => Promise<boolean>;
   /** To write it on a later day instead; left out for someone who can't have one scheduled (canScheduleEmail). */
   onSchedule?: (day: string) => Promise<boolean>;
@@ -100,8 +106,12 @@ export default function SalesEmailWriter({
   if (now !== draft) setDraft(now);
   useTyped("email", draft.typed, onTyped);
   const { sender, source, opened, earlier } = draft;
+  const addresses = salesAddresses(person);
+  const to = addresses.find(({ email }) => email === draft.to) ?? addresses[0];
   const [askSender] = useState(() => !savedSender());
-  const [askSource] = useState(!person.emailSource);
+  // Asked for an address that had no source when this opened, and still asked once it's saved, so the field doesn't jump away.
+  const [noSource] = useState(() => new Set(addresses.filter(({ emailSource }) => !emailSource).map(({ email }) => email)));
+  const askSource = noSource.has(to.email);
   const [wrong, setWrong] = useState<{ field: Field; text: string } | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
   const formRef = useRef<HTMLElement>(null);
@@ -136,7 +146,7 @@ export default function SalesEmailWriter({
     setWrong(null);
     setCopyFailed(false);
     const name = sender.trim();
-    if (askSource && !person.emailSource && !source.trim()) return refuse("source", "Say where you found their email first.");
+    if (askSource && !to.emailSource && !source.trim()) return refuse("source", "Say where you found their email first.");
     const email = { ...draft, body: name ? draft.body.replaceAll("[your name]", name) : draft.body };
     const gaps = "Fill in or delete the parts in [brackets] first.";
     if (!inThread && hasGap(email.subject)) return refuse("subject", gaps);
@@ -146,7 +156,7 @@ export default function SalesEmailWriter({
     }
     // Opened before anything is awaited, or the browser blocks it as a pop-up.
     const copied = inThread ? navigator.clipboard?.writeText(email.body).then(() => true, () => false) : undefined;
-    window.open(inThread ? gmailSearchUrl(person.email) : gmailComposeUrl(person.email, email), "_blank", "noopener,noreferrer");
+    window.open(inThread ? gmailSearchUrl(to.email) : gmailComposeUrl(to.email, email), "_blank", "noopener,noreferrer");
     change({ body: email.body, opened: true });
     if (!opened) setOpenings((n) => n + 1);
     if (inThread && !(await copied)) setCopyFailed(true);
@@ -155,16 +165,42 @@ export default function SalesEmailWriter({
     } catch {
       // Private browsing: they type it again next time.
     }
-    if (askSource && !person.emailSource) await onSource(source.trim());
+    if (askSource && !to.emailSource) await onSource(source.trim(), to);
   }
 
   const error = (field: Field) => (wrong?.field === field ? wrong.text : undefined);
 
   return (
-    <section ref={formRef} aria-label={`Email to ${person.email}`} className="flex flex-col gap-4">
-      <p className={`break-words ${T.bodyS} text-muted`}>
-        To <EmailText>{person.email}</EmailText>
-      </p>
+    <section ref={formRef} aria-label={`Email to ${to.email}`} className="flex flex-col gap-4">
+      {addresses.length > 1 ? (
+        <fieldset className="flex min-w-0 flex-col gap-1">
+          <legend className={`mb-1 ${T.bodySStrong}`}>Send to</legend>
+          {addresses.map((address) => (
+            <label key={address.id} className={`flex min-h-11 min-w-0 cursor-pointer items-center gap-3 ${T.bodyS}`}>
+              <input
+                type="radio"
+                name="sales-to"
+                value={address.email}
+                checked={address.email === to.email}
+                disabled={opened}
+                onChange={() => change({ to: address.email })}
+                className="size-5 shrink-0 accent-foreground"
+              />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <span className={T.bodySStrong}>{recipientName(person, address)}</span>
+                <span className="text-muted">
+                  {" "}
+                  <EmailText>{address.email}</EmailText>
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <p className={`break-words ${T.bodyS} text-muted`}>
+          To <EmailText>{to.email}</EmailText>
+        </p>
+      )}
       {!inThread && (
         <SalesField id="sales-subject" label="Subject" error={error("subject")}>
           <input {...fieldProps("sales-subject", error("subject"))} value={draft.subject} onChange={(e) => change({ subject: e.target.value, typed: true })} className={adminInputClass} />
@@ -256,6 +292,12 @@ export default function SalesEmailWriter({
       )}
     </section>
   );
+}
+
+/** Who an address reaches, as it's chosen: "Sam · CEO" for their main one, its own name for another. */
+function recipientName(person: SalesCard, { main, label }: SalesAddress & { main: boolean }): string {
+  if (!main) return label || "Other email";
+  return [person.name, label].filter(Boolean).join(" · ") || "Main email";
 }
 
 /** What scheduling does, and what it doesn't keep. */

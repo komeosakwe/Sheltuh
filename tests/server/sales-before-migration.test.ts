@@ -19,7 +19,7 @@ import { createTestDb } from "./helpers/test-db";
  * and nobody who asked us to stop is forgotten.
  */
 
-const MIGRATIONS = ["20261229000400_sales_mail_privacy.sql", "20261229000500_sales_pipeline.sql", "20261230000200_sales_event_cycle.sql"];
+const MIGRATIONS = ["20261229000400_sales_mail_privacy.sql", "20261229000500_sales_pipeline.sql", "20261230000200_sales_event_cycle.sql", "20261230000300_sales_named_emails.sql"];
 
 let api: TestApi;
 let applyMissing: Awaited<ReturnType<typeof createTestDb>>["applyMissing"];

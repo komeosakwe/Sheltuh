@@ -21,6 +21,7 @@ import type { Db } from "../db";
 import { HttpError, okPrivate } from "../http";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
+import { salesEmailsReady } from "../sales-emails";
 import { salesEventsMissing, withSalesPipeline } from "../sales-pipeline";
 import { salesMailStatus } from "./sales-mail";
 
@@ -37,14 +38,19 @@ export const NOT_FOUND = "That person isn’t in sales any more.";
 const EVENT_COLUMNS = `to_char(event_on, 'YYYY-MM-DD') as "eventOn", event_name as "eventName", event_link as "eventLink"`;
 const NO_EVENT_COLUMNS = `null::text as "eventOn", '' as "eventName", '' as "eventLink"`;
 
-const personColumns = (notes: string, events = EVENT_COLUMNS) => `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
-  email_source as "emailSource", ${notes}, do_not_contact as "doNotContact", created_at as "createdAt",
+/** The main address's name and their other addresses (20261230000300_sales_named_emails.sql); and none, without it. */
+const NAMED_COLUMNS = `email_label as "emailLabel", coalesce((select jsonb_agg(jsonb_build_object('id', e.id, 'email', e.email, 'label', e.label, 'emailSource', e.email_source)
+    order by e.position, e.created_at, e.id) from private.sales_person_emails e where e.person_id = sales_people.id), '[]'::jsonb) as "otherEmails"`;
+const NO_NAMED_COLUMNS = `'' as "emailLabel", '[]'::jsonb as "otherEmails"`;
+
+const personColumns = (notes: string, events = EVENT_COLUMNS, named = NAMED_COLUMNS) => `id, name, org, email, link, track, stage, next_step as "nextStep", to_char(next_date, 'YYYY-MM-DD') as "nextDate",
+  email_source as "emailSource", ${named}, ${notes}, do_not_contact as "doNotContact", created_at as "createdAt",
   step, close_reason as "closeReason", close_note as "closeNote", to_char(ask_again_on, 'YYYY-MM-DD') as "askAgainOn", phone, owner_id as "ownerId",
   source, coalesce(event_type::text, '') as "eventType", event_month as "eventMonth", expected_tickets as "expectedTickets",
   ticket_price_cents as "ticketPriceCents", value_cents as "valueCents", to_char(deadline, 'YYYY-MM-DD') as "deadline", organiser_id as "organiserId",
   ${events}`;
 /** For the page before the pipeline (./sales.ts, adminGetSales), which has no events. */
-export const PERSON_COLUMNS = personColumns("notes", NO_EVENT_COLUMNS);
+export const PERSON_COLUMNS = personColumns("notes", NO_EVENT_COLUMNS, `'' as "emailLabel"`);
 /**
  * How much of someone's notes, and of their latest reply, the board has: only
  * the List's search reads the first there, and Today shows the second. Whole
@@ -98,8 +104,8 @@ const counts = (stage: string, step: string) => `(${stage} <> 'closed' and (v.by
   when 'talking' then a.talked when 'contacted' then a.tries > 0 else true end))`;
 
 /** The board's everyone, or the whole of who `where` finds. */
-const cardSql = (where?: string, events = EVENT_COLUMNS) => `
-  with p as (select ${personColumns(where ? "notes" : boardNotes, events)} from private.sales_people ${where ?? ""})
+const cardSql = (where: string | undefined, events: string, named: string) => `
+  with p as (select ${personColumns(where ? "notes" : boardNotes, events, named)} from private.sales_people ${where ?? ""})
   select p.*, a.*, l.kind as latest_kind,
          ${where ? "l.note" : `case when char_length(l.note) > ${BOARD_LATEST} then left(l.note, ${BOARD_LATEST}) || '…' else l.note end`} as latest_note, l.created_at as latest_at, m.*,
          o.display_name as account_name, o.status = 'approved' as account_approved, e.live_events, e.tickets_sold, e.next_event_on, e.last_event_on
@@ -137,10 +143,10 @@ const cardSql = (where?: string, events = EVENT_COLUMNS) => `
     ) e
    order by p."createdAt", p.id`;
 
-function toCard(row: SalesPerson & CardRow): SalesCard {
+function toCard(row: SalesPerson & CardRow & { otherEmails: SalesCard["emails"] }): SalesCard {
   const {
     tries, emails, first_try, last_try, first_contact, replied, talked, latest_kind, latest_note, latest_at, stage_at, started_at, been,
-    account_name, account_approved, live_events, tickets_sold, next_event_on, last_event_on, ...person
+    account_name, account_approved, live_events, tickets_sold, next_event_on, last_event_on, otherEmails, ...person
   } = row;
   // Moved past To contact by hand with nothing logged by that day: whoever moved them had been in touch.
   const moved = started_at && person.stage !== "todo" && !(first_contact && salesDay(first_contact) <= salesDay(started_at)) ? [started_at] : [];
@@ -153,6 +159,7 @@ function toCard(row: SalesPerson & CardRow): SalesCard {
   ].reduce<SalesColumnKey>((far, key) => (columnIndex(person.track, key) > columnIndex(person.track, far) ? key : far), "todo");
   return {
     ...toIso(person),
+    emails: otherEmails,
     activity: {
       tries: tries + moved.length,
       emails,
@@ -172,20 +179,21 @@ function toCard(row: SalesPerson & CardRow): SalesCard {
 
 /** Everyone, oldest first, with long notes cut (BOARD_NOTES); or these people, whole and in this order, without any who are gone. */
 export async function salesCards(db: Db, ids?: readonly string[]): Promise<SalesCard[]> {
-  // The code can be live before the event columns are: everyone is read without them.
+  // The code can be live before the event columns are, and before other addresses: everyone is read without them.
+  const named = (await salesEmailsReady(db)) ? NAMED_COLUMNS : NO_NAMED_COLUMNS;
   const read = async <T extends object>(where?: string, params?: unknown[]): Promise<T[]> => {
     try {
-      return await db.query<T>(cardSql(where), params);
+      return await db.query<T>(cardSql(where, EVENT_COLUMNS, named), params);
     } catch (err) {
       if (!(await salesEventsMissing(db, err))) throw err;
-      return db.query<T>(cardSql(where, NO_EVENT_COLUMNS), params);
+      return db.query<T>(cardSql(where, NO_EVENT_COLUMNS, named), params);
     }
   };
   if (!ids) {
-    const everyone = await read<SalesPerson & CardRow & { notesCut: true | null }>();
+    const everyone = await read<SalesPerson & CardRow & { otherEmails: SalesCard["emails"] } & { notesCut: true | null }>();
     return everyone.map(({ notesCut, ...row }) => ({ ...toCard(row), ...(notesCut && { notesCut }) }));
   }
-  const rows = await read<SalesPerson & CardRow>("where id = any($1::uuid[])", [ids]);
+  const rows = await read<SalesPerson & CardRow & { otherEmails: SalesCard["emails"] }>("where id = any($1::uuid[])", [ids]);
   const cards = new Map(rows.map((row) => [row.id, toCard(row)]));
   return ids.flatMap((id) => cards.get(id) ?? []);
 }

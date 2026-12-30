@@ -13,11 +13,11 @@ import { createTestDb } from "./helpers/test-db";
  */
 
 /** And what needs it, which goes on after it. */
-const MIGRATION = ["20261229000500_sales_pipeline.sql", "20261230000200_sales_event_cycle.sql"];
+const MIGRATION = ["20261229000500_sales_pipeline.sql", "20261230000200_sales_event_cycle.sql", "20261230000300_sales_named_emails.sql"];
 const NEW_COLUMNS = {
   step: "", close_reason: "", close_note: "", ask_again_on: null, phone: "", moved_by: null, source: "", event_type: null, event_month: "",
   expected_tickets: null, ticket_price_cents: null, value_cents: null, deadline: null, organiser_id: null,
-  reopened_from: null, event_on: null, event_name: "", event_link: "",
+  reopened_from: null, event_on: null, event_name: "", event_link: "", email_label: "",
 };
 
 let db: Db;

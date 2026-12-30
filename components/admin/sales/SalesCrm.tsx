@@ -8,7 +8,7 @@ import { Notice } from "@/components/ui/Section";
 import Toast, { useToast } from "@/components/ui/Toast";
 import { useIsDesktop } from "@/components/ui/useIsDesktop";
 import { useMinuteNow } from "@/components/ui/useMinuteNow";
-import { deleteSalesPerson, getSalesCrm, getSalesRecord, isPersonChanged, logSales, updateSalesPerson } from "@/lib/api/sales";
+import { changeSalesAddress, deleteSalesPerson, getSalesCrm, getSalesRecord, isPersonChanged, logSales, updateSalesPerson, type SalesAddressChange } from "@/lib/api/sales";
 import { useAuth } from "@/lib/auth/AuthContext";
 import {
   columnLabel,
@@ -69,9 +69,9 @@ const isSheet = (name: string): name is SheetName => SHEETS.some((sheet) => shee
 /** The history entry of moving someone from their card. */
 const MOVING = "move:";
 /** Half-typed in a record or the Add people sheet, so closing it asks. An email is kept instead. */
-const ASKED: readonly TypedPart[] = ["add", "details", "note", "reminder"];
+const ASKED: readonly TypedPart[] = ["add", "details", "address", "note", "reminder"];
 /** Half-typed in a record, so it doesn't close by itself. */
-const IN_RECORD: readonly TypedPart[] = ["details", "note", "reminder", "email"];
+const IN_RECORD: readonly TypedPart[] = ["details", "address", "note", "reminder", "email"];
 /** The next person on Today, or its heading. */
 const NEXT = ["[data-sales-next]", "#sales-todo"];
 const WHOSE_KEY = "sheltuh-sales-whose";
@@ -372,6 +372,25 @@ export default function SalesCrm() {
           reload();
         }
       } else if (isGone(err)) markGone(person.id);
+      throw err;
+    }
+  }
+  /** One of their other addresses; their main one is `save`d. */
+  async function changeAddress(person: SalesCard, change: SalesAddressChange): Promise<SalesCard> {
+    try {
+      const saved = await changeSalesAddress(person.id, change, getAccessToken);
+      putPeople([saved]);
+      setRevision((n) => n + 1);
+      return saved;
+    } catch (err) {
+      // The address has gone, not them: what they have now comes on screen.
+      if (isGone(err)) {
+        try {
+          putPeople([(await getSalesRecord(person.id, getAccessToken)).person]);
+        } catch (again) {
+          if (isGone(again)) markGone(person.id);
+        }
+      }
       throw err;
     }
   }
@@ -817,6 +836,7 @@ export default function SalesCrm() {
             onSaid={setSaid}
             onUnsaved={onUnsaved}
             save={save}
+            changeAddress={changeAddress}
             log={log}
             onLoaded={(loaded) => putPeople([loaded])}
             onRemoved={() => {

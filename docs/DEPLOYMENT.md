@@ -1929,6 +1929,17 @@ before or after the deploy: it adds three columns to `private.sales_people`.
 Until it's run the sales pages work with nobody's event shown, and saving one
 answers 503.
 
+## Sales tracker: more than one email
+
+Run `20261230000300_sales_named_emails.sql` after
+`20261230000200_sales_event_cycle.sql` (it stops, changing nothing, without
+`20261229000500_sales_pipeline.sql`), before or after the deploy: it adds
+`private.sales_people.email_label` and `private.sales_person_emails`, and
+replaces `stop_sales_address` and `delete_sales_person` with versions that know
+about the other addresses. Until it's run everyone has one unnamed address, and
+saving another or a name answers 503 (docs/architecture.md, "Sales tracker",
+"More than one address").
+
 ## Sales tracker's Gmail link
 
 Optional (docs/architecture.md, "Sales tracker: Gmail"). Run

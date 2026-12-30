@@ -1,6 +1,7 @@
 import { PG_CHECK_VIOLATION, PG_UNDEFINED_COLUMN, PG_UNDEFINED_FUNCTION, PG_UNDEFINED_TABLE, pgErrorCode, type Db } from "./db";
 import { HttpError } from "./http";
 import type { Handler } from "./route";
+import { salesEmailsMissing } from "./sales-emails";
 
 /** The function is one of 20261229000400's, which the pipeline's migration needs. */
 const MISSING_CODES = [PG_UNDEFINED_TABLE, PG_UNDEFINED_COLUMN, PG_UNDEFINED_FUNCTION, PG_CHECK_VIOLATION];
@@ -37,7 +38,8 @@ export async function salesEventsMissing(db: Db, err: unknown): Promise<boolean>
  * A handler that reads or writes what those migrations add. Without the
  * pipeline's there's nothing to fall back to: it says so (503), and nothing is
  * saved. Without the event columns everyone is still read, with no event
- * (./handlers/sales-board.ts, salesCards), and only saving one says so. The run
+ * (./handlers/sales-board.ts, salesCards), and only saving one says so; the
+ * same for other addresses and their names (./sales-emails.ts). The run
  * that reads Gmail (./sales-sync.ts) carries on without it: it logs and sorts
  * with the functions from before, and offers a venue as a sponsor.
  */
@@ -53,6 +55,10 @@ export function withSalesPipeline<P extends Record<string, string>>(handler: Han
       if (await salesEventsMissing(deps.db, err)) {
         console.warn("Sales tracker: migration 20261230000200_sales_event_cycle.sql isn't applied; nobody's event can be saved until it is.");
         throw new HttpError(503, "Their event can’t be saved until the database is updated.");
+      }
+      if (await salesEmailsMissing(deps.db, err)) {
+        console.warn("Sales tracker: migration 20261230000300_sales_named_emails.sql isn't applied; other emails and their names can't be saved until it is.");
+        throw new HttpError(503, "Other emails and their names can’t be saved until the database is updated.");
       }
       throw err;
     }

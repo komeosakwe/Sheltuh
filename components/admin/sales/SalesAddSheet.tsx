@@ -6,7 +6,7 @@ import Sheet from "@/components/ui/Sheet";
 import { ApiError } from "@/lib/api/client";
 import { addSalesPeople, type NewSalesPerson } from "@/lib/api/sales";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { MAX_PASTED_PEOPLE, parsePastedPeople, SALES_SOURCES, SALES_TRACKS, SOURCE_LABELS, TRACK_LABELS, type SalesCard, type SalesSource, type SalesTrack } from "@/lib/sales";
+import { MAX_PASTED_PEOPLE, parsePastedPeople, SALES_EMAIL_LABEL_MAX, SALES_EMAIL_LABELS, SALES_SOURCES, SALES_TRACKS, SOURCE_LABELS, TRACK_LABELS, type SalesCard, type SalesSource, type SalesTrack } from "@/lib/sales";
 import { adminButtonClass, AdminChip, AdminChips, adminInputClass, T } from "../admin-ui";
 import { useTyped, type OnTyped } from "./SalesDiscard";
 import SalesField, { fieldProps } from "./SalesField";
@@ -40,15 +40,15 @@ export default function SalesAddSheet({
   );
 }
 
-const TEXTS = { org: "Business", name: "Person’s name", email: "Email", emailSource: "Where did you find their email?" } as const;
+const TEXTS = { org: "Business", name: "Person’s name", email: "Email", emailLabel: "Who it reaches", emailSource: "Where did you find their email?" } as const;
 type TextField = keyof typeof TEXTS;
-const MAX: Record<TextField, number> = { org: 200, name: 200, email: 320, emailSource: 500 };
+const MAX: Record<TextField, number> = { org: 200, name: 200, email: 320, emailLabel: SALES_EMAIL_LABEL_MAX, emailSource: 500 };
 
 function AddForm({ startTrack, onAdded, onTyped }: { startTrack: SalesTrack; onAdded: OnAdded; onTyped: OnTyped }) {
   const { getAccessToken } = useAuth();
   const [track, setTrack] = useState<SalesTrack>(startTrack);
   const [many, setMany] = useState(false);
-  const [one, setOne] = useState<Record<TextField, string>>({ org: "", name: "", email: "", emailSource: "" });
+  const [one, setOne] = useState<Record<TextField, string>>({ org: "", name: "", email: "", emailLabel: "", emailSource: "" });
   const [text, setText] = useState("");
   const [source, setSource] = useState<SalesSource>("");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -77,9 +77,10 @@ function AddForm({ startTrack, onAdded, onTyped }: { startTrack: SalesTrack; onA
       if (pasted.length > MAX_PASTED_PEOPLE) return setError(`Add at most ${MAX_PASTED_PEOPLE} at a time.`);
       people = pasted.map((person) => ({ ...person, track, source }));
     } else {
-      const { emailSource, ...who } = one;
+      const { emailSource, emailLabel, ...who } = one;
       if (!who.org.trim() && !who.name.trim() && !who.email.trim()) return refuse({ org: "Enter a business, a name or an email." });
-      people = [{ ...who, track, source, ...(who.email.trim() && { emailSource }) }];
+      // Sent only when there's one: a database without other addresses can still add people.
+      people = [{ ...who, track, source, ...(who.email.trim() && { emailSource }), ...(who.email.trim() && emailLabel.trim() && { emailLabel }) }];
     }
     setBusy(true);
     try {
@@ -98,10 +99,18 @@ function AddForm({ startTrack, onAdded, onTyped }: { startTrack: SalesTrack; onA
     }
   }
 
-  const input = (field: TextField, type = "text") => (
+  const input = (field: TextField, type = "text", choices?: readonly string[]) => (
     <SalesField id={`sales-new-${field}`} label={TEXTS[field]} error={errors[field]}>
+      {choices && (
+        <datalist id={`sales-new-${field}-choices`}>
+          {choices.map((choice) => (
+            <option key={choice} value={choice} />
+          ))}
+        </datalist>
+      )}
       <input
         {...fieldProps(`sales-new-${field}`, errors[field])}
+        {...(choices && { list: `sales-new-${field}-choices`, placeholder: "Like CEO or Bookings" })}
         type={type}
         maxLength={MAX[field]}
         autoComplete="off"
@@ -148,6 +157,7 @@ function AddForm({ startTrack, onAdded, onTyped }: { startTrack: SalesTrack; onA
           {input("org")}
           {input("name")}
           {input("email", "email")}
+          {one.email.trim() && input("emailLabel", "text", SALES_EMAIL_LABELS)}
           {one.email.trim() && input("emailSource")}
         </>
       )}

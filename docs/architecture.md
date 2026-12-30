@@ -6597,6 +6597,32 @@ filters) and Numbers. Every admin sees the same people.
   (`private.email_key`): a unique index, `sales_people_inbox_key`. A second one
   is refused (409), or skipped and counted in a pasted list, and Gmail doesn't
   offer one either.
+- **More than one address** (`20261230000300_sales_named_emails.sql`;
+  `lib/server/handlers/sales-emails.ts`): `sales_people.email` stays someone's
+  main address, with a short name in `email_label` ("CEO"); their others are
+  `private.sales_person_emails`, each with its name and where it was found, in
+  order, at most 10 (`MAX_SALES_EMAILS`). `/api/admin/sales/people/{id}/emails`
+  adds one (`POST`); `…/emails/{emailId}` changes it or, with `{main: true}`,
+  swaps it with the main one, names and sources included
+  (`private.make_sales_email_main`; not for someone marked do not contact, and
+  `updated_at` doesn't move), or removes it (`DELETE`). One inbox is still one
+  person, main or not: a unique index on the others' `email_key` and a trigger
+  on each table (`sales_people_address_free`, `sales_person_emails_rules`),
+  under a lock on the address, refuse it (409), and a new person at someone's
+  other address is skipped as one at their main address is. Someone with others
+  keeps a main one (400). Do not contact covers every address: any of theirs
+  asking to stop marks them (`private.stop_sales_address`), one that asked and
+  was deleted can't be another address of anyone who may be contacted, nor can
+  someone with one be unmarked (409), and when someone marked loses one, or is
+  deleted, each is remembered as the main one is. Gmail reads every address of
+  each person: what we send to any of them and what comes back from any is
+  theirs (an email to two of them is logged once), a reply counts once we've
+  written to any of their addresses, a request to stop counts for the address
+  that wrote, and none of them is offered as someone new. A person's addresses
+  are read as one (`sales_mail_checks.email` holds them sorted), so one added or
+  changed is read from the start. Without that migration everyone has one
+  unnamed address and the board reads `emails: []`; saving another, or a name,
+  answers 503.
 - **Do not contact:** everyone who marks or unmarks someone is kept in
   `private.sales_marks`, with when, and shown in their record (`marks`; `by` is
   null when their own email asked). Only a caller whose screen showed the mark

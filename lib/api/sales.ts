@@ -1,4 +1,5 @@
 import type {
+  SalesAddress,
   SalesCard,
   SalesCrm,
   SalesLogEntry,
@@ -17,7 +18,7 @@ export async function getSalesCrm(getToken: GetToken) {
   return apiFetch<SalesCrm>("/admin/sales/board", { token: await getToken() });
 }
 
-export type NewSalesPerson = { track: SalesTrack } & Partial<Pick<SalesPersonInput, "name" | "org" | "email" | "link" | "emailSource" | "notes" | "source">>;
+export type NewSalesPerson = { track: SalesTrack } & Partial<Pick<SalesPersonInput, "name" | "org" | "email" | "emailLabel" | "link" | "emailSource" | "notes" | "source">>;
 
 /** Google's page to allow reading a mailbox. */
 export async function startSalesMailbox(getToken: GetToken) {
@@ -67,6 +68,27 @@ export async function updateSalesPerson(personId: string, changes: Partial<Sales
 
 /** Someone else changed them since they were loaded: load them again. */
 export const isPersonChanged = (err: unknown) => err instanceof ApiError && err.status === 409 && err.body?.code === "person_changed";
+
+/** What to do with someone's addresses: their main one is changed with the rest of them (`updateSalesPerson`). */
+export type SalesAddressChange =
+  | { add: Pick<SalesAddress, "email" | "label" | "emailSource"> }
+  | { id: string; set: Partial<Pick<SalesAddress, "email" | "label" | "emailSource">> }
+  | { id: string; main: true }
+  | { id: string; remove: true };
+
+/**
+ * Adds, changes, removes or makes main one of someone's other addresses.
+ * Answers with the person as they are now. ApiError 409 (fieldErrors.email)
+ * when someone else has the address, or it asked us to stop; 404 when the
+ * person or the address has gone.
+ */
+export async function changeSalesAddress(personId: string, change: SalesAddressChange, getToken: GetToken) {
+  const token = await getToken();
+  if ("add" in change) return apiFetch<SalesCard>(`${personPath(personId)}/emails`, { method: "POST", body: change.add, token });
+  const path = `${personPath(personId)}/emails/${encodeURIComponent(change.id)}`;
+  if ("remove" in change) return apiFetch<SalesCard>(path, { method: "DELETE", token });
+  return apiFetch<SalesCard>(path, { method: "PATCH", body: "main" in change ? { main: true } : change.set, token });
+}
 
 export async function deleteSalesPerson(personId: string, getToken: GetToken) {
   return apiFetch<void>(personPath(personId), { method: "DELETE", token: await getToken() });

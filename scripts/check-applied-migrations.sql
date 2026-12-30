@@ -461,6 +461,14 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released')),
     ('20261230000200', 'sales_event_cycle',
       exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_on')
-      and exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_link'))
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_link')),
+    ('20261230000300', 'sales_named_emails',
+      to_regclass('private.sales_person_emails') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'email_label')
+      and exists (select 1 from fn where proname = 'add_sales_email')
+      and exists (select 1 from fn where proname = 'make_sales_email_main')
+      and exists (select 1 from fn where proname = 'stop_sales_address' and prosrc like '%sales_person_emails%')
+      and exists (select 1 from fn where proname = 'delete_sales_person' and prosrc like '%sales_person_emails%')
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_address_free'))
   ) as m(version, file, applied)
  order by version;

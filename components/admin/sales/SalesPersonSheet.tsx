@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import DashDrawer from "@/components/dashboard/ui/DashDrawer";
 import { Notice } from "@/components/ui/Section";
 import { useIsPhone } from "@/components/ui/useIsPhone";
-import { deleteSalesLog, getSalesRecord } from "@/lib/api/sales";
+import { deleteSalesLog, getSalesRecord, type SalesAddressChange } from "@/lib/api/sales";
 import { useAuth } from "@/lib/auth/AuthContext";
 import {
   addDays,
@@ -54,6 +54,8 @@ export interface SalesRecordProps {
   /** Something wasn't saved, and this has closed. */
   onUnsaved: OnUnsaved;
   save: (person: SalesCard, changes: Partial<SalesPersonInput>) => Promise<SalesCard>;
+  /** One of their other addresses. */
+  changeAddress: (person: SalesCard, change: SalesAddressChange) => Promise<SalesCard>;
   log: (person: SalesCard, kind: SalesLogKind, note: string) => Promise<SalesCard>;
   /** Their record as it was just loaded. */
   onLoaded: (person: SalesCard) => void;
@@ -104,7 +106,7 @@ export default function SalesPersonSheet({
   );
 }
 
-function PersonRecord({ person, today, admins, names, ready, revision, said, onSaid: onPageSaid, onUnsaved, save, log, onLoaded, onRemoved, onGone, onMove, onStep, onTyped, draftOf, onDraft, onDelete }: SalesRecordProps) {
+function PersonRecord({ person, today, admins, names, ready, revision, said, onSaid: onPageSaid, onUnsaved, save, changeAddress, log, onLoaded, onRemoved, onGone, onMove, onStep, onTyped, draftOf, onDraft, onDelete }: SalesRecordProps) {
   const { getAccessToken } = useAuth();
   const phone = useIsPhone();
   const { id } = person;
@@ -199,6 +201,7 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
               ready={ready}
               onUnsaved={onUnsaved}
               save={save}
+              changeAddress={changeAddress}
               log={log}
               finish={finish}
               onTyped={onTyped}
@@ -235,7 +238,20 @@ function PersonRecord({ person, today, admins, names, ready, revision, said, onS
           />
         </div>
         <div className="flex min-w-0 flex-col gap-6">
-          <SalesDetails person={person} today={today} admins={admins} names={names} editing={editing} onEditing={setEditing} save={save} onSaid={onSaid} onUnsaved={onUnsaved} onTyped={onTyped} onDelete={onDelete} />
+          <SalesDetails
+            person={person}
+            today={today}
+            admins={admins}
+            names={names}
+            editing={editing}
+            onEditing={setEditing}
+            save={save}
+            changeAddress={changeAddress}
+            onSaid={onSaid}
+            onUnsaved={onUnsaved}
+            onTyped={onTyped}
+            onDelete={onDelete}
+          />
           {(person.track === "host" || person.track === "venue") && (
             <SalesAccount
               person={person}
@@ -269,13 +285,14 @@ function NextBox({
   ready,
   onUnsaved,
   save,
+  changeAddress,
   log,
   finish,
   onTyped,
   draftOf,
   onDraft,
   onAddEmail,
-}: Pick<SalesRecordProps, "person" | "today" | "ready" | "onUnsaved" | "save" | "log" | "onTyped" | "draftOf" | "onDraft"> & { finish: Finish; onAddEmail: () => void }) {
+}: Pick<SalesRecordProps, "person" | "today" | "ready" | "onUnsaved" | "save" | "changeAddress" | "log" | "onTyped" | "draftOf" | "onDraft"> & { finish: Finish; onAddEmail: () => void }) {
   // "You said to ask again now" isn't so until that day: the reason they're closed says when.
   const step = stepFor(person, today);
   const task = step && (person.stage !== "closed" || step.from <= today) ? step : null;
@@ -361,7 +378,9 @@ function NextBox({
           kept={draftOf(person.id)}
           onDraft={(draft) => onDraft(person.id, draft)}
           onTyped={onTyped}
-          onSource={(emailSource) => run(() => save(person, { emailSource }), "where you found their email wasn’t saved", { done: false })}
+          onSource={(emailSource, to) =>
+            run(() => (to.main ? save(person, { emailSource }) : changeAddress(person, { id: to.id, set: { emailSource } })), "where you found their email wasn’t saved", { done: false })
+          }
           onSent={() => run(() => log(person, "email", ""), "“I’ve sent it” wasn’t saved", { part: "email" })}
           onSchedule={canScheduleEmail(person) ? schedule : undefined}
         />
