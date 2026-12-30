@@ -148,9 +148,13 @@ test.describe("Nearby's filters at 390×844 in the fallback font", () => {
   test("every filter is still in view", async ({ page }) => {
     await page.route(/\.woff2?(?:$|\?)/, (route) => route.abort());
     await openNearby(page);
-    expect(await page.getByRole("button", { name: /^Filters/ }).evaluate(() => document.fonts.check('500 16px "Instrument Sans"'))).toBe(
-      false,
+    // The web font never arrived: none of its faces loaded. (Not document.fonts.check, which is also true for a face
+    // whose load already failed, as it does here once the page's first text, its h1, asks for it.)
+    const faces = await page.evaluate(() =>
+      [...document.fonts].filter((face) => face.family.replace(/["']/g, "") === "Instrument Sans").map((face) => face.status),
     );
+    expect(faces.length).toBeGreaterThan(0);
+    expect(faces).not.toContain("loaded");
     await openFilters(page);
     await expectFiltersInView(page);
   });

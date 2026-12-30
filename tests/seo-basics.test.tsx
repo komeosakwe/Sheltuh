@@ -181,9 +181,9 @@ describe("an event page's title", () => {
 });
 
 describe("/map's heading", () => {
-  it("the server's HTML (the map's loading fallback) has the map's own h1, unseen", () => {
+  it("the server's HTML (the map's loading fallback) has the map's own headline, its h1", () => {
     const page = MapPage() as ReactElement<{ children: ReactElement<{ fallback: ReactNode }> }>;
     const html = renderToStaticMarkup(<>{page.props.children.props.fallback}</>);
-    expect(html).toContain('<h1 class="sr-only">Sheltüh near you.</h1>');
+    expect(html).toMatch(/^<header class="flex flex-col"><h1 class="display-l break-words lg:display-xl">.*Sheltuh near you\..*<\/h1><\/header>/);
   });
 });
