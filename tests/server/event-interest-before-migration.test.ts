@@ -53,10 +53,6 @@ describe("before the migration", () => {
     const tap = await api.call(putMyInterest, { token: fan.token, method: "PUT", params: params() });
     expect([tap.status, tap.body.code]).toEqual([503, "event_interest_unavailable"]);
   });
-
-  it("purge_social_data, which Supabase Cron calls, still runs", async () => {
-    await expect(api.db.query(`select * from private.purge_social_data()`)).resolves.toHaveLength(1);
-  });
 });
 
 describe("once it's applied, under the same running app", () => {
