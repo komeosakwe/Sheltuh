@@ -321,7 +321,7 @@ describe("readOrganiserPage and /organisers/[organiserId]", () => {
 describe("the sitemap", () => {
   const urls = async () => (await sitemap()).map((entry) => entry.url);
 
-  it("lists the static pages, every published event that hasn't ended and every approved organiser", async () => {
+  it("lists the static pages, every published event that hasn't ended and every approved organiser with one", async () => {
     const first = await publishedEvent(api, organiser, admin, { title: "First Night" });
     const second = await publishedEvent(api, organiser, admin, { title: "Second Night", start: { date: "2027-04-01", time: "19:00" }, end: { date: "2027-04-01", time: "22:00" } });
 
@@ -352,6 +352,29 @@ describe("the sitemap", () => {
     const all = listed.join("\n");
     for (const event of [...Object.values(hidden), suspended.event]) expect(all, event.title).not.toContain(event.slug);
     for (const organiserId of [suspended.organiserId, applied.body.organiserId as string]) expect(all).not.toContain(organiserId);
+  });
+
+  it("leaves out an approved organiser with nothing published, and keeps one whose only published event has ended", async () => {
+    const empty = await approvedOrganiser(api, admin, { displayName: "Quiet Presents", contactEmail: "quiet@quiet.example" });
+    const drafting = await approvedOrganiser(api, admin, { displayName: "Drafting Presents", contactEmail: "drafting@drafting.example" });
+    await draftEvent(api, drafting, { title: "Not Yet" });
+    const past = await approvedOrganiser(api, admin, { displayName: "Past Presents", contactEmail: "past@past.example" });
+    const ended = await publishedEvent(api, past, admin, { title: "Long Gone" });
+    await api.db.query(`alter table public.events disable trigger user`);
+    await api.db.query(
+      `update public.events set starts_at = now() - interval '3 days', ends_at = now() - interval '3 days' + interval '3 hours' where id = $1`,
+      [ended.eventId],
+    );
+    await api.db.query(`alter table public.events enable trigger user`);
+    // The fixture's organiser has nothing published either until here.
+    expect((await readSitemapEntries(api.db)).organisers.map((o) => o.key)).toEqual([past.organiserId]);
+
+    await publishedEvent(api, organiser, admin);
+    const listed = (await readSitemapEntries(api.db)).organisers.map((o) => o.key);
+    expect(listed.sort()).toEqual([organiser.organiserId, past.organiserId].sort());
+    for (const id of [empty.organiserId, drafting.organiserId]) expect(listed).not.toContain(id);
+    // Their profiles are still served.
+    expect((await readOrganiserPage(empty.organiserId, deps)).status).toBe("found");
   });
 
   it("leaves out an event once it has ended (its page stays, but it's no longer listed)", async () => {

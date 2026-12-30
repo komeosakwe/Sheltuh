@@ -8546,8 +8546,8 @@ What a crawler gets without running the page's JavaScript.
   suspended, so a cached copy could outlive a takedown.
 - **`/sitemap.xml`** (`app/sitemap.ts`, `lib/sitemap.ts`,
   `lib/server/sitemap.ts`): the public static pages, the category pages,
-  every published event that hasn't ended and every approved organiser,
-  rebuilt at most every 10
+  every published event that hasn't ended and every approved organiser
+  with a published event (ended or not), rebuilt at most every 10
   minutes. Empty without `NEXT_PUBLIC_SITE_URL`. If the database can't be
   read the previous copy keeps being served; only a build falls back to the
   static pages alone.

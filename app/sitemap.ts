@@ -11,7 +11,7 @@ import { buildSitemap, type SitemapEntries } from "@/lib/sitemap";
 
 /**
  * /sitemap.xml (lib/sitemap.ts): the public pages, the category pages, every published event that
- * hasn't ended and every approved organiser's profile.
+ * hasn't ended and the profile of every approved organiser with a published event.
  *
  * Cached for everyone and rebuilt in the background at most every 10 minutes
  * (Next needs the value as a literal), so crawlers never make it read the
