@@ -1,8 +1,10 @@
 import type { Metadata, ResolvingMetadata } from "next";
 import Home from "@/components/home/Home";
+import JsonLd from "@/components/seo/JsonLd";
 import { isApiConfigured } from "@/lib/api/client";
 import { readLiveHomePage } from "@/lib/server/home-page";
 import { inheritedShareImages, pageShareMetadata, SITE_NAME, siteOrigin } from "@/lib/share-metadata";
+import { siteJsonLd } from "@/lib/site-json-ld";
 
 /** The site's own title and description (app/layout.tsx), plus the home's canonical URL and link preview. */
 export async function generateMetadata(_props: PageProps<"/">, parent: ResolvingMetadata): Promise<Metadata> {
@@ -31,5 +33,11 @@ export async function generateMetadata(_props: PageProps<"/">, parent: Resolving
 export const revalidate = 60;
 
 export default async function DiscoverPage() {
-  return <Home initial={isApiConfigured ? await readLiveHomePage() : null} />;
+  return (
+    <>
+      {/* Who runs the site, for search engines (lib/site-json-ld.ts). */}
+      <JsonLd data={siteJsonLd(siteOrigin())} />
+      <Home initial={isApiConfigured ? await readLiveHomePage() : null} />
+    </>
+  );
 }

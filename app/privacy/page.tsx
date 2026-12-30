@@ -1,10 +1,14 @@
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import Link from "next/link";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
 import { DETAILS_VISIBLE_MONTHS } from "@/lib/buyer-details";
 import { SUPPORT_EMAIL } from "@/lib/contact";
+import { staticPageMetadata } from "@/lib/share-metadata";
 
-export const metadata: Metadata = { title: "Privacy Policy — Sheltüh" };
+/** Its own title and description, with a canonical URL (no query string) and link preview (lib/share-metadata.ts). */
+export function generateMetadata(_props: PageProps<"/privacy">, parent: ResolvingMetadata): Promise<Metadata> {
+  return staticPageMetadata({ title: "Privacy Policy — Sheltüh", description: "Sheltüh’s Privacy Policy: what we collect, why, and who else sees it.", path: "/privacy" }, parent);
+}
 
 export default function PrivacyPage() {
   return (

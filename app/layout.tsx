@@ -75,7 +75,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     // suppressHydrationWarning: the theme script sets data-theme="dark" on <html>
     // before hydration (the server always renders Light: no attribute).
     <html
-      lang="en"
+      lang="en-AU"
       data-scroll-behavior="smooth"
       className={`${bootzy.variable} ${instrument.variable} ${plexMono.variable} h-full`}
       suppressHydrationWarning

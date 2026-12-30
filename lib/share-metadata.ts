@@ -1,7 +1,7 @@
 import type { Metadata, ResolvingMetadata } from "next";
 import { formatEventDateKey, formatEventDateShort, formatEventTime, zoneSuffix } from "./format";
 import { plainText } from "./formatted-text";
-import { eventPlaceName } from "./place";
+import { eventPlaceName, placeNameParts } from "./place";
 import type { StateCode } from "./time-zones";
 import { ORGANISER_PAGE_TITLE, ORGANISER_UNAVAILABLE_TITLE, organiserPageTitle } from "./organiser-profile";
 
@@ -78,6 +78,11 @@ export interface EventShareFields {
    * draws the photo itself, so this is only its cache key and, in demo, its source.
    */
   imageUrl?: string;
+  /**
+   * Another published event has the same title (ignoring case and the spaces around it): another date of the same
+   * event, or the same act in another city. Its page title then names its place and date (eventPageTitle).
+   */
+  titleShared?: boolean;
 }
 
 /**
@@ -162,7 +167,37 @@ export function pageShareMetadata(
 }
 
 /**
- * A published event's metadata: "{title} — Sheltüh", a plain-text
+ * An event page's title: "{title} — Sheltüh". An event whose title another published event shares adds its suburb
+ * (as the page shows it, unless the title already names it) and short date, so each has a title of its own:
+ * "Malcolm Todd, Perth · Sat 14 Feb — Sheltüh".
+ */
+export function eventPageTitle(event: Pick<EventShareFields, "title" | "suburb" | "state" | "startsAt" | "timeZone" | "titleShared">): string {
+  if (!event.titleShared) return `${event.title} — ${SITE_NAME}`;
+  const suburb = placeNameParts(event.suburb, event.state)?.suburb ?? "";
+  const named = suburb !== "" && event.title.toLocaleLowerCase("en-AU").includes(suburb.toLocaleLowerCase("en-AU"));
+  const place = suburb && !named ? `, ${suburb}` : "";
+  return `${event.title}${place} · ${formatEventDateShort(event.startsAt, event.timeZone)} — ${SITE_NAME}`;
+}
+
+/**
+ * A static public page's metadata: its own title and description, and a canonical URL and og:url at its own path,
+ * so a link with a query string (`?utm_source=…`, a filter) is read as the same page. The inherited share image
+ * (app/opengraph-image.tsx) is passed on.
+ */
+export async function staticPageMetadata(
+  page: { title: string; description: string; path: string },
+  parent: ResolvingMetadata,
+): Promise<Metadata> {
+  const resolved = await parent;
+  return pageShareMetadata(
+    page,
+    siteOrigin(),
+    await inheritedShareImages(Promise.resolve(resolved)),
+  );
+}
+
+/**
+ * A published event's metadata: its page title (eventPageTitle), a plain-text
  * description (date, venue, an excerpt), canonical and og:url at its public
  * address (lib/event-url.ts's shape: no query string, so a tracking `?ref=` is
  * never canonical). No images: the segment's opengraph-image and
@@ -172,7 +207,7 @@ export function pageShareMetadata(
 export function eventMetadata(event: EventShareFields, origin: string | undefined): Metadata {
   return pageShareMetadata(
     {
-      title: `${event.title} — ${SITE_NAME}`,
+      title: eventPageTitle(event),
       description: eventShareDescription(event),
       path: `/events/${encodeURIComponent(event.slug)}`,
     },

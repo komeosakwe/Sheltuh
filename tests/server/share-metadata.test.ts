@@ -209,6 +209,35 @@ describe("live event metadata (generateMetadata on /events/[slug])", () => {
     }
   });
 
+  it("an event whose title another published event shares names its suburb and short date, in the title and og:title", async () => {
+    const melbourne = await publishedEvent(api, organiser, admin);
+    // Another act's date in Perth, its title spelt differently only in case and spaces; and a draft, which never counts.
+    const perth = await publishedEvent(api, organiser, admin, {
+      title: " neon static",
+      suburb: "Perth",
+      state: "WA",
+      timeZone: "Australia/Perth",
+      start: { date: "2027-02-13", time: "20:00" },
+      end: { date: "2027-02-13", time: "23:00" },
+    });
+    await draftEvent(api, organiser, { title: "Only A Draft" });
+    const alone = await publishedEvent(api, organiser, admin, { title: "Only A Draft Twin" });
+    await draftEvent(api, organiser, { title: "Only A Draft Twin" });
+
+    const first = await eventMeta(melbourne.slug);
+    expect(first.title).toBe("Neon Static, Collingwood · Sat 6 Mar — Sheltüh");
+    expect(first.openGraph).toMatchObject({ title: "Neon Static, Collingwood · Sat 6 Mar — Sheltüh" });
+    expect(first.twitter).toMatchObject({ title: "Neon Static, Collingwood · Sat 6 Mar — Sheltüh" });
+    const second = await eventMeta(perth.slug);
+    expect(second.title).toBe("neon static, Perth · Sat 13 Feb — Sheltüh");
+    // Their descriptions already lead with the date, venue and place, so they differ too.
+    expect(second.description).not.toBe(first.description);
+    // A title only a draft shares stays as it is.
+    expect((await eventMeta(alone.slug)).title).toBe("Only A Draft Twin — Sheltüh");
+    expect(await findPublicEventShare(api.db, melbourne.slug)).toMatchObject({ titleShared: true });
+    expect(await findPublicEventShare(api.db, alone.slug)).not.toHaveProperty("titleShared");
+  });
+
   it("reads the share fields under the page's visibility rule only", async () => {
     const event = await publishedEvent(api, organiser, admin);
     expect(await findPublicEventShare(api.db, event.slug)).toEqual({

@@ -170,6 +170,7 @@ export default function EventCard({
           imageUrl={event.imageUrl}
           imageFocus={event.imageFocus}
           title={event.title}
+          alt={event.title}
           fit="poster"
           priority={priority}
           sizes={CARD_PHOTO_SIZES}

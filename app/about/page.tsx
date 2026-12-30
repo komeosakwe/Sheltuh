@@ -1,8 +1,12 @@
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
 import { ButtonLink } from "@/components/ui/Button";
+import { staticPageMetadata } from "@/lib/share-metadata";
 
-export const metadata: Metadata = { title: "About — Sheltüh" };
+/** Its own title and description, with a canonical URL (no query string) and link preview (lib/share-metadata.ts). */
+export function generateMetadata(_props: PageProps<"/about">, parent: ResolvingMetadata): Promise<Metadata> {
+  return staticPageMetadata({ title: "About — Sheltüh", description: "Good nights get found too late, and it’s hard to go alone. Sheltüh puts what’s on and who’s going in one place.", path: "/about" }, parent);
+}
 
 export default function AboutPage() {
   return (

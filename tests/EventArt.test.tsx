@@ -41,6 +41,12 @@ describe("EventArt", () => {
     expect(container.querySelector("img")).toHaveAttribute("alt", "");
   });
 
+  it("an alt text for search engines' image results, the box still hidden from assistive tech", () => {
+    const { container } = render(<EventArt poster={poster} title="Neon Static" imageUrl="/events/x.jpg" alt="Neon Static" />);
+    expect(container.querySelector("img")).toHaveAttribute("alt", "Neon Static");
+    expect(container.firstElementChild).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("emits short, stable numbers for trig-based patterns, so server and browser render identical HTML (no hydration mismatch)", () => {
     for (const pattern of ["burst", "halftone"] as const) {
       const { container } = render(<EventArt poster={{ ...poster, pattern }} title="x" />);
