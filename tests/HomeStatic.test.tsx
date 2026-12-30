@@ -136,7 +136,7 @@ describe("CategoryRow: the category chips (the proposal, redesign PR 3; the 1203
     const group = screen.getByRole("group", { name: "Browse by category" });
     const chips = within(group).getAllByRole("button");
     expect(chips.map((chip) => chip.textContent)).toEqual(["All events", ...HOME_CATEGORIES.map((c) => c.label), "Free"]);
-    expect(chips.map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false", "false", "false", "false", "false"]);
+    expect(chips.map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false", "false", "false", "false"]);
     for (const chip of chips) {
       expect(chip).toHaveAttribute("aria-controls", "home-all-events");
       // The frames' Category chip L: 64px, radius 8, the 1.5px foreground stroke, 24px sides, Medium 18, cream (Dark #1A1A1A) on hover.
@@ -158,6 +158,8 @@ describe("CategoryRow: the category chips (the proposal, redesign PR 3; the 1203
   it("every category an event can have has a chip that filters to it", () => {
     render(<Chips />);
     expect(HOME_CATEGORIES.map((item) => item.category).sort()).toEqual(EVENT_CATEGORIES.map((item) => item.value).sort());
+    // The owner's list, in the owner's order and words; workshop and theatre are retired (no chip).
+    expect(HOME_CATEGORIES.map((item) => item.label)).toEqual(["Fashion", "Art", "Music", "Pop Ups", "Third Spaces"]);
     for (const { label, category } of HOME_CATEGORIES) {
       fireEvent.click(screen.getByRole("button", { name: label }));
       expect(JSON.parse(screen.getByTestId("filters").textContent ?? "")).toEqual({ ...NO_HOME_FILTERS, category });
@@ -171,28 +173,28 @@ describe("CategoryRow: the category chips (the proposal, redesign PR 3; the 1203
     expect(art).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "false");
     expect(JSON.parse(screen.getByTestId("filters").textContent ?? "")).toEqual({ ...NO_HOME_FILTERS, category: "art" });
-    fireEvent.click(screen.getByRole("button", { name: "Live music" }));
+    fireEvent.click(screen.getByRole("button", { name: "Music" }));
     expect(art).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByRole("button", { name: "Live music" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Live music" }));
+    expect(screen.getByRole("button", { name: "Music" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Music" }));
     expect(screen.getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("Free sets the price filter alongside a category; All clears both", () => {
     render(<Chips />);
-    fireEvent.click(screen.getByRole("button", { name: "Workshops" }));
+    fireEvent.click(screen.getByRole("button", { name: "Third Spaces" }));
     fireEvent.click(screen.getByRole("button", { name: "Free" }));
-    expect(JSON.parse(screen.getByTestId("filters").textContent ?? "")).toEqual({ category: "workshop", price: "free", date: "all" });
+    expect(JSON.parse(screen.getByTestId("filters").textContent ?? "")).toEqual({ category: "third-space", price: "free", date: "all" });
     expect(screen.getByRole("button", { name: "Free" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "All events" }));
     expect(JSON.parse(screen.getByTestId("filters").textContent ?? "")).toEqual(NO_HOME_FILTERS);
     expect(screen.getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("is one row that scrolls sideways inside its own container below 1280px (bleeding to the page edges, Round 2 §1.2), fits on one line from 1280px, and is eight equal columns from 1440px", () => {
+  it("is one row that scrolls sideways inside its own container below 1280px (bleeding to the page edges, Round 2 §1.2), fits on one line from 1280px, and is seven equal columns from 1440px", () => {
     render(<Chips />);
     const list = screen.getByRole("list");
-    expect(list).toHaveClass("flex", "gap-4", "overflow-x-auto", "px-4", "md:px-8", "xl:overflow-visible", "xl:px-0", "min-[90rem]:grid", "min-[90rem]:grid-cols-8");
+    expect(list).toHaveClass("flex", "gap-4", "overflow-x-auto", "px-4", "md:px-8", "xl:overflow-visible", "xl:px-0", "min-[90rem]:grid", "min-[90rem]:grid-cols-7");
     expect(list.className).not.toMatch(/(?:^|\s)lg:/);
     expect(list.parentElement).toHaveClass("-mx-4", "md:-mx-8", "xl:mx-0");
     expect(list.parentElement?.className).not.toContain("lg:mx-0");

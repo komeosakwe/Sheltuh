@@ -150,7 +150,7 @@ describe("the feed's filters", () => {
     expect(feedHeading(at({ when: { kind: "tonight" } }))).toBe("For you tonight");
     expect(feedHeading(at({ when: { kind: "weekend" } }))).toBe("For you this weekend");
     expect(feedHeading(at({ when: { kind: "day", date: "2026-11-14" } }))).toBe("For you on Sat 14 Nov");
-    expect(otherFiltersLine(at({ price: FREE, category: "live-music" }))).toBe("Free · Live music");
+    expect(otherFiltersLine(at({ price: FREE, category: "live-music" }))).toBe("Free · Music");
     expect(otherFiltersLine(at({ price: range(0, 3000) }))).toBe("Free – A$30");
     expect(hasFilters(at({ price: range(0, 3000) }))).toBe(true);
     expect(filtersKey(at({ price: range(0, 3000) }))).not.toBe(filtersKey(at({ price: range(0, 3500) })));

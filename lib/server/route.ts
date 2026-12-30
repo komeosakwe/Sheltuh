@@ -1,6 +1,7 @@
 import { getDeps, type Deps } from "./deps";
 import { redactForLog } from "./email-address";
 import { DEFAULT_RETRY_AFTER_SECONDS, errorJson, HttpError, retryAfterHeader } from "./http";
+import { pgErrorCode } from "./db";
 import { reportServerError, summariseRequest } from "./monitoring";
 
 type Params = Record<string, string>;
@@ -38,6 +39,25 @@ export function isReportedHttpError(err: HttpError): boolean {
   return err.statusCode >= 500 && err.statusCode !== 503;
 }
 
+/** SQLSTATE invalid_text_representation: among others, a value its enum doesn't have. */
+const PG_INVALID_TEXT_REPRESENTATION = "22P02";
+
+/**
+ * Whether the database refused an event category its enum doesn't have: one
+ * the app offers before the migration adding it has run (e.g.
+ * 20261230000300_event_category_third_space.sql). The API's validation
+ * already passed it, so this is a deploy-order mistake, not the caller's: a
+ * 400 the form can show ("not available yet") instead of a 500, still
+ * reported so it gets fixed.
+ */
+export function isUnknownEventCategory(err: unknown): boolean {
+  return (
+    pgErrorCode(err) === PG_INVALID_TEXT_REPRESENTATION &&
+    err instanceof Error &&
+    /\benum (public\.)?event_category\b/.test(err.message)
+  );
+}
+
 /**
  * Runs a handler, turning a thrown HttpError into its response and anything
  * else into a bare 500. Error responses are `private, no-store`: many are
@@ -59,6 +79,10 @@ export async function runHandler<P extends Params>(
     if (err instanceof HttpError) {
       if (isReportedHttpError(err)) await reportServerError(err, summariseRequest(req), err.statusCode, deps.defer);
       return errorJson(err.statusCode, { ...err.details, error: err.message, fieldErrors: err.fieldErrors }, errorHeaders(err));
+    }
+    if (isUnknownEventCategory(err)) {
+      await reportServerError(err, summariseRequest(req), 400, deps.defer);
+      return errorJson(400, { error: "That category isn't available yet. Choose another one." });
     }
     // Never log request bodies or tokens — they carry personal data.
     console.error("Unhandled API error:", errorMessageForLog(err));

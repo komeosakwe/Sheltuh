@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { TONE_TAG } from "@/components/dashboard/ui/tones";
-import { EVENT_CATEGORIES } from "@/lib/types";
+import { ALL_EVENT_CATEGORIES } from "@/lib/types";
 
 /**
  * The category tags' tints (app/globals.css `[data-tag]`, the rules' Colour
@@ -37,7 +37,7 @@ function pair(tone: string): { tint: string; ink: string; tintDark: string; inkD
   return { tint, ink, tintDark, inkDark };
 }
 
-const TONES = [...EVENT_CATEGORIES.map((category) => category.value), "fashion", "free", "neutral", "soon"];
+const TONES = [...ALL_EVENT_CATEGORIES.map((category) => category.value), "free", "neutral", "soon"];
 
 describe("category tag tints", () => {
   it.each(TONES)("%s: the tint and its text are at least 4.5:1, in Light and in Dark", (tone) => {
@@ -54,6 +54,7 @@ describe("category tag tints", () => {
     expect(pair("workshop")).toMatchObject({ tint: "#fcebd6", ink: "#8a4b0f" });
     expect(pair("pop-up")).toMatchObject({ tint: "#e2f2e5", ink: "#2e6b3a" });
     expect(pair("theatre")).toMatchObject({ tint: "#f8e2e7", ink: "#8c2f45" });
+    expect(pair("third-space")).toMatchObject({ tint: "#dff3f0", ink: "#1d5c56" });
     expect(pair("free")).toMatchObject({ tint: "#eeece7", ink: "#3a3936" });
     // The Dark pairs from the visual QA's samples.
     expect(pair("live-music")).toMatchObject({ tintDark: "#2a2340", inkDark: "#c9b8ff" });
@@ -65,8 +66,8 @@ describe("category tag tints", () => {
     expect(pair("soon").tint).not.toBe(pair("workshop").tint);
   });
 
-  it("has a tint for every category in lib/types, so no category falls back unnoticed", () => {
-    for (const { value } of EVENT_CATEGORIES) expect(css).toContain(`[data-tag="${value}"]`);
+  it("has a tint for every category in lib/types, retired ones included, so no category falls back unnoticed", () => {
+    for (const { value } of ALL_EVENT_CATEGORIES) expect(css).toContain(`[data-tag="${value}"]`);
   });
 
   it("uses the Light pair by default, the Dark pair in Dark and inside ink (screen only for Dark), with paper pinned to Light", () => {

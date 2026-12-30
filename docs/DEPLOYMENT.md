@@ -1929,6 +1929,16 @@ before or after the deploy: it adds three columns to `private.sales_people`.
 Until it's run the sales pages work with nobody's event shown, and saving one
 answers 503.
 
+## Event categories: Third Spaces
+
+Run `20261230000300_event_category_third_space.sql` **before** deploying the
+code that offers Fashion, Art, Music, Pop Ups and Third Spaces: it adds
+`third-space` to `public.event_category` (additive; no data changes). If the
+code goes first, choosing Third Spaces answers a 400 ("That category isn't
+available yet") and filtering by it finds nothing; everything else works.
+Workshop and theatre are no longer offered but stay in the enum: their
+events keep them (docs/architecture.md, "Event categories").
+
 ## Sales tracker's Gmail link
 
 Optional (docs/architecture.md, "Sales tracker: Gmail"). Run

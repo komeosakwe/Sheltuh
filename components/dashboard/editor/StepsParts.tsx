@@ -5,7 +5,7 @@ import { CalendarIcon, PinIcon } from "@/components/dashboard/ui/icons";
 import { calculateOrderSummary } from "@/lib/fees";
 import { formatAud, formatEventDateShort, formatEventTime } from "@/lib/format";
 import { initialsFor } from "@/lib/initials";
-import { EVENT_CATEGORIES, type EventPoster, type ImageFocus, type SheltuhEvent } from "@/lib/types";
+import { eventCategoryLabel, type EventPoster, type ImageFocus, type SheltuhEvent } from "@/lib/types";
 import { CARD_TITLE, FORM_HINT, FORM_LABEL, TEXT_LINK } from "./form-styles";
 
 /**
@@ -101,7 +101,7 @@ export function PhonePreviewCard({
   when: string;
   place: string;
 }) {
-  const category = EVENT_CATEGORIES.find((c) => c.value === event.category)?.label ?? event.category;
+  const category = eventCategoryLabel(event.category);
   const external = event.ticketingMode === "external";
   return (
     <div data-phone-preview="" className="flex w-full flex-col gap-4 rounded-[24px] border-control border-foreground bg-background p-4">

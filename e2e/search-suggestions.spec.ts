@@ -86,12 +86,11 @@ test.describe("search suggestions on /search, desktop", () => {
     }).toPass({ timeout: 30_000 });
     await expect(list).toBeVisible();
     await expect(list.getByRole("group", { name: "Categories" }).getByRole("option")).toHaveText([
-      "Live music",
-      "Art",
-      "Workshops",
-      "Pop-ups",
-      "Theatre",
       "Fashion",
+      "Art",
+      "Music",
+      "Pop Ups",
+      "Third Spaces",
     ]);
     // No events passed on /search: the categories only.
     await expect(list.getByRole("group", { name: "Coming up" })).toHaveCount(0);
@@ -112,12 +111,12 @@ test.describe("search suggestions on /search, desktop", () => {
     await page.keyboard.press("Escape");
     await expect(list).toBeHidden();
     await page.keyboard.press("ArrowDown");
-    const first = list.getByRole("option", { name: "Live music" });
+    const first = list.getByRole("option", { name: "Fashion" });
     await expect(field).toHaveAttribute("aria-activedescendant", (await first.getAttribute("id")) ?? "");
     await expect(first).toHaveAttribute("aria-selected", "true");
     await expect(field).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/events\?category=live-music$/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/events\?category=fashion$/, { timeout: 30_000 });
   });
 
   test("a click on a category opens it; a click outside closes the list", async ({ page }) => {
@@ -206,8 +205,8 @@ test.describe("search suggestions in the phone's search sheet", () => {
     await expect(trigger).toBeFocused();
 
     await trigger.tap();
-    await page.getByRole("dialog", { name: "Search events" }).getByRole("option", { name: "Theatre" }).tap();
-    await expect(page).toHaveURL(/\/events\?category=theatre$/, { timeout: 30_000 });
+    await page.getByRole("dialog", { name: "Search events" }).getByRole("option", { name: "Third Spaces" }).tap();
+    await expect(page).toHaveURL(/\/events\?category=third-space$/, { timeout: 30_000 });
   });
 });
 

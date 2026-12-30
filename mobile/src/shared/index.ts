@@ -117,7 +117,7 @@ export {
   zoneSuffix,
 } from "@/lib/format";
 export { localToUtcIso, PLATFORM_TIME_ZONE, zoneLabel } from "@/lib/time-zones";
-export { EVENT_CATEGORIES, type EventCategory, type EventPoster, type PosterPattern, type SheltuhEvent, type TicketType } from "@/lib/types";
+export { EVENT_CATEGORIES, eventCategoryLabel, type EventCategory, type EventPoster, type PosterPattern, type SheltuhEvent, type TicketType } from "@/lib/types";
 export { adaptPublicEvent } from "@/lib/live/adapt";
 export { assignPoster } from "@/lib/live/assign-poster";
 export {

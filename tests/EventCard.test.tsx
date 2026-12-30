@@ -139,7 +139,7 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
       expect(text).toHaveClass("flex", "flex-col", "gap-1", "pt-4");
       expect(text.className).not.toMatch(/(?:^|\s)gap-2(?:\s|$)/);
       expect(Array.from(text.children).map((el) => plain(el.textContent))).toEqual([
-        "Live music",
+        "Music",
         "Glasshouse Sessions",
         "Sun 18 Oct · 7pmCarlton, VIC · The Conservatory",
       ]);
@@ -504,20 +504,20 @@ describe("EventCard media: organiser artwork", () => {
 
 describe("EventCard ticket states, from real data only", () => {
   it.each<[string, SheltuhEvent, string[], string | null]>([
-    ["paid, on sale", event, ["Live music"], "From A$37.60"],
+    ["paid, on sale", event, ["Music"], "From A$37.60"],
     // No "Free" tag: the price label says it (review L4).
-    ["every on-sale tier free", allFree, ["Live music"], "Free"],
+    ["every on-sale tier free", allFree, ["Music"], "Free"],
     // A free tier beside a paid one on sale: never just "Free" (review M1).
-    ["free and paid tiers on sale", { ...event, ticketTypes: [{ ...event.ticketTypes[0], priceCents: 0 }, event.ticketTypes[1]] }, ["Live music"], "Free + paid"],
+    ["free and paid tiers on sale", { ...event, ticketTypes: [{ ...event.ticketTypes[0], priceCents: 0 }, event.ticketTypes[1]] }, ["Music"], "Free + paid"],
     // Every tier still on sale is free (the paid one is sold out), so it's a free event.
-    ["free on sale beside a sold-out paid tier", freeAndPaidSoldOut, ["Live music"], "Free"],
-    ["seated, on sale", seated, ["Live music", "Reserved seating"], "From A$37.60"],
-    ["sold out", soldOut, ["Live music", "Sold out"], null],
-    ["seated and sold out", { ...seated, soldOut: true, ticketTypes: soldOut.ticketTypes.map((t) => ({ ...t, seated: true })) }, ["Live music", "Sold out"], null],
+    ["free on sale beside a sold-out paid tier", freeAndPaidSoldOut, ["Music"], "Free"],
+    ["seated, on sale", seated, ["Music", "Reserved seating"], "From A$37.60"],
+    ["sold out", soldOut, ["Music", "Sold out"], null],
+    ["seated and sold out", { ...seated, soldOut: true, ticketTypes: soldOut.ticketTypes.map((t) => ({ ...t, seated: true })) }, ["Music", "Sold out"], null],
     // An external event's card never names the ticket site (owner, 31 Oct 2026).
-    ["external, paid", external, ["Live music"], "Buy tickets"],
-    ["external, paid, with the organiser's price", { ...external, externalPriceFromCents: 8900 }, ["Live music"], "From A$89"],
-    ["external, free", externalFree, ["Live music"], "Free"],
+    ["external, paid", external, ["Music"], "Buy tickets"],
+    ["external, paid, with the organiser's price", { ...external, externalPriceFromCents: 8900 }, ["Music"], "From A$89"],
+    ["external, free", externalFree, ["Music"], "Free"],
   ])("%s: its tags and its price label", (_label, e, expectedTags, price) => {
     const { container } = render(<EventCard event={e} mode="live" />);
     expect(cardLink(e)).toHaveAccessibleName(e.title);
@@ -547,7 +547,7 @@ describe("EventCard ticket states, from real data only", () => {
     vi.setSystemTime(new Date("2026-10-18T11:00:00.000Z"));
     for (const e of [event, soldOut, seated, externalFree]) {
       const { container, unmount } = render(<EventCard event={e} mode="live" />);
-      expect(tags(container)).toEqual(["Live music", "Ended"]);
+      expect(tags(container)).toEqual(["Music", "Ended"]);
       expect(priceTag(container)).toBeNull();
       expect(screen.queryByText(/Sold out|incl\. booking fee/)).toBeNull();
       expect(container.querySelector("[data-card-media] > *")).toHaveClass("grayscale");
@@ -659,7 +659,7 @@ describe("EventCard attendance and qualifiers", () => {
     const { container } = render(<EventCard event={external} mode="live" signal={{ kind: "going", count: 14 }} />);
     expect(screen.queryByText(/\d+ going/)).toBeNull();
     expect(container.querySelector("[data-card-going]")).toBeNull();
-    expect(tags(container)).toEqual(["Live music", "Popular"]);
+    expect(tags(container)).toEqual(["Music", "Popular"]);
   });
 
   it.each([
@@ -667,7 +667,7 @@ describe("EventCard attendance and qualifiers", () => {
     [{ signal: { kind: "popular" } as const }, "Popular"],
   ])("one qualifier tag: %o", (extra, qualifier) => {
     const { container } = render(<EventCard event={event} mode="live" {...extra} />);
-    expect(tags(container)).toEqual(["Live music", qualifier]);
+    expect(tags(container)).toEqual(["Music", qualifier]);
     // Seen, not repeated in the link's name.
     expect(cardLink(event)).toHaveAccessibleName("Glasshouse Sessions");
   });

@@ -238,7 +238,7 @@ describe("Before you publish (Check it)", () => {
     const keys = [...document.querySelectorAll("[data-check]")].map((element) => element.getAttribute("data-check"));
     expect(keys).toEqual(["details", "when", "venue", "tickets"]);
     for (const key of keys) expect(row(key!)).toHaveAttribute("data-state", "done");
-    expect(row("details")).toHaveTextContent("Neon Static · Live music");
+    expect(row("details")).toHaveTextContent("Neon Static · Music");
     expect(row("tickets")).toHaveTextContent("1 ticket type · from A$30");
     expect(within(row("details")).queryByRole("button")).toBeNull();
     expect(screen.queryByText("Who can find this event?")).toBeNull();

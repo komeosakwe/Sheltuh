@@ -1,0 +1,24 @@
+-- Third Spaces as an event category (owner request, Dec 2026; docs/architecture.md,
+-- "Tables", events.category): the seventh value of public.event_category,
+-- after fashion. The app offers Fashion, Art, Music (live-music), Pop Ups
+-- (pop-up) and Third Spaces (third-space); workshop and theatre stay in the
+-- enum, no longer offered, and every event that has one keeps it
+-- (lib/types.ts RETIRED_EVENT_CATEGORIES). No data is rewritten.
+--
+-- Its own file, and nothing else in it: a value added by ALTER TYPE ... ADD
+-- VALUE can't be used in the transaction that adds it, so no later statement
+-- here may name it. Every reader casts the column to text (category::text,
+-- and the public list's category filter compares as text), and the API's
+-- lists (lib/types.ts EVENT_CATEGORIES, lib/server/types.ts) take the new
+-- value once this has run.
+--
+-- `if not exists`: re-running the file is a no-op.
+--
+-- Additive. Apply it before the app that offers the category deploys. If the
+-- app runs first, choosing Third Spaces is refused with a 400 ("That category
+-- isn't available yet", lib/server/route.ts isUnknownEventCategory) and
+-- filtering by it finds nothing; nothing else changes. Not destructive. Not
+-- reversible in place: Postgres can't drop an enum value. To take it back,
+-- stop offering it in the app (move it to RETIRED_EVENT_CATEGORIES).
+
+alter type public.event_category add value if not exists 'third-space';

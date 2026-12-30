@@ -3,7 +3,7 @@ import type { EmailOutboxKind, PaymentExceptionKind } from "@/lib/api/types";
 import { TICKET_TRANSFER_RULES } from "@/lib/ticket-transfer-rules";
 import { formatAudExact } from "@/lib/format";
 import type { StateCode } from "@/lib/time-zones";
-import { EVENT_CATEGORIES } from "@/lib/types";
+import { eventCategoryLabel } from "@/lib/types";
 import { describeTicketHost } from "@/lib/ticketing";
 import {
   buildEventPublishedEmail,
@@ -844,7 +844,7 @@ function reviewTicketsLine(row: {
 function categoryLabels(value: string[] | string): string {
   // node-postgres parses text[]; PGlite may hand back the array literal.
   const ids = Array.isArray(value) ? value : value.replace(/^\{|\}$/g, "").split(",").filter(Boolean);
-  return ids.map((id) => EVENT_CATEGORIES.find((c) => c.value === id)?.label ?? id).join(" · ");
+  return ids.map(eventCategoryLabel).join(" · ");
 }
 
 /** The email about one admin job (a review, or an organiser's publish), for `to`; or why there's nothing to send. */

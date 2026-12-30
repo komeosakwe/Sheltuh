@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { tagsForEventCategories } from "@/lib/api/organiser-tags";
-import { EVENT_CATEGORIES as CLIENT_CATEGORIES } from "@/lib/types";
+import { ALL_EVENT_CATEGORIES as CLIENT_CATEGORIES } from "@/lib/types";
 import { createEventDraft } from "@/lib/server/handlers/events";
 import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
 import { listPublicEvents } from "@/lib/server/handlers/public-events";
@@ -34,13 +34,13 @@ beforeEach(async () => {
 });
 
 describe("the fashion category", () => {
-  it("is in the database's enum, in the API's list and in the client's, in the same order", async () => {
+  it("is in the database's enum, in the API's list (in the enum's order) and in the client's", async () => {
     const [row] = await api.db.query<{ labels: string[] }>(
       `select array_agg(enumlabel::text order by enumsortorder) as labels from pg_enum
         where enumtypid = 'public.event_category'::regtype`,
     );
     expect(row.labels).toEqual(EVENT_CATEGORIES);
-    expect(CLIENT_CATEGORIES.map((c) => c.value)).toEqual(EVENT_CATEGORIES);
+    expect(CLIENT_CATEGORIES.map((c) => c.value).sort()).toEqual([...EVENT_CATEGORIES].sort());
     expect(CLIENT_CATEGORIES.find((c) => c.value === "fashion")?.label).toBe("Fashion");
   });
 

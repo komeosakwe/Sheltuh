@@ -148,7 +148,7 @@ describe("SceneMap photo markers", () => {
     const marker = await markerButton("Photo Night");
     expect(marker.tagName).toBe("BUTTON");
     expect(marker).toHaveAttribute("aria-pressed", "false");
-    expect(marker).toHaveAccessibleName(/^Photo Night\. Live music, /);
+    expect(marker).toHaveAccessibleName(/^Photo Night\. Music, /);
     // Per-category ring colours are retired (brand-direction-one.md §2.7): every marker has the
     // same black ring, and the category is in the name and the data attribute.
     expect(marker).toHaveAttribute("data-category", "live-music");

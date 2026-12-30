@@ -15,7 +15,7 @@ import {
   tagsForEventCategories,
   type OrganiserTag,
 } from "@/lib/api/organiser-tags";
-import { EVENT_CATEGORIES } from "@/lib/types";
+import { ALL_EVENT_CATEGORIES } from "@/lib/types";
 import { ACCEPTED_CUSTOM_TAGS } from "./fixtures/organiser-custom-tags";
 
 const ok = (value: string) => ({ ok: true, value });
@@ -53,10 +53,10 @@ describe("ORGANISER_TAGS", () => {
 
 describe("tagsForEventCategories", () => {
   it("maps each reviewed event category to a list item, in list order", () => {
-    // Six categories since fashion (20261219000000_event_category_fashion.sql): every one maps, and the chips stop
-    // at MAX_PROFILE_TAGS (5), in list order.
-    expect(EVENT_CATEGORIES).toHaveLength(6);
-    expect(tagsForEventCategories(EVENT_CATEGORIES.map((c) => c.value))).toEqual([
+    // Seven values since third-space (20261230000300_event_category_third_space.sql), retired ones included: every
+    // one maps, and the chips stop at MAX_PROFILE_TAGS (5), in list order.
+    expect(ALL_EVENT_CATEGORIES).toHaveLength(7);
+    expect(tagsForEventCategories(ALL_EVENT_CATEGORIES.map((c) => c.value))).toEqual([
       "live-music",
       "art",
       "theatre",
@@ -65,6 +65,8 @@ describe("tagsForEventCategories", () => {
     ]);
     expect(tagsForEventCategories(["pop-up", "fashion"])).toEqual(["fashion", "pop-ups-markets"]);
     expect(tagsForEventCategories(["pop-up"])).toEqual(["pop-ups-markets"]);
+    // Third Spaces has no list item of its own: the nearest.
+    expect(tagsForEventCategories(["third-space", "fashion"])).toEqual(["fashion", "community"]);
     expect(tagsForEventCategories(["workshop", "workshop"])).toEqual(["workshops"]);
     expect(tagsForEventCategories([])).toEqual([]);
   });

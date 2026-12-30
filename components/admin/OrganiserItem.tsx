@@ -23,7 +23,7 @@ import { SessionExpiredError } from "@/lib/auth/session-token";
 import { formatDayTime, formatTimeAgo } from "@/lib/format";
 import { validateMessage } from "@/lib/message-text";
 import { SOCIAL_HANDLE_FIELDS, websiteHostname } from "@/lib/organiser-profile";
-import { EVENT_CATEGORIES } from "@/lib/types";
+import { eventCategoryLabel } from "@/lib/types";
 import AddOrganiserPicture from "./AddOrganiserPicture";
 import AdminOrganiserCover from "./AdminOrganiserCover";
 import AdminOrganiserLogo from "./AdminOrganiserLogo";
@@ -88,7 +88,7 @@ function lastChanged({ updatedAt, reviewedAt, recentEdits }: AdminOrganiserRecor
 }
 
 function categoryLabel(value: string) {
-  return EVENT_CATEGORIES.find((c) => c.value === value)?.label ?? value;
+  return eventCategoryLabel(value);
 }
 
 /**

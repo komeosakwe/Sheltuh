@@ -1621,6 +1621,35 @@ migration `20261219000100_event_age_sections.sql`).
   rejected event (live edits: see "Live edits"); an admin's edit logs
   `changes.ageRestriction` and `changes.sections` (old and new).
 
+## Event categories
+
+`public.event_category` has seven values; the app offers five, in this order
+(`lib/types.ts` `EVENT_CATEGORIES`, owner's list, Dec 2026): Fashion
+(`fashion`), Art (`art`), Music (`live-music`), Pop Ups (`pop-up`), Third
+Spaces (`third-space`, `20261230000300_event_category_third_space.sql`).
+Music and Pop Ups kept their old values, so stored events and
+`/events?category=live-music` links still work.
+
+- **Retired**: `workshop` and `theatre` (`RETIRED_EVENT_CATEGORIES`). Never
+  dropped and no event rewritten. Not offered in any picker, filter, chip or
+  search suggestion; an event that has one still shows its label
+  ("Workshop", `eventCategoryLabel`) and tint, and its editor shows it as an
+  extra chip, chosen, until the organiser picks another
+  (`eventCategoryChoices`): once changed it can't be picked again. The API
+  still accepts all seven (`lib/server/types.ts`), so saving such an event
+  unchanged never fails. `/events?category=workshop` opens unfiltered (the
+  page offers no such filter); `GET /api/events?category=workshop` still
+  filters.
+- **Before the migration runs**: the public filter compares `category::text`,
+  so `third-space` finds nothing rather than failing the cast; a write of it
+  is refused by the enum (22P02) and answered 400 "That category isn't
+  available yet" (`lib/server/route.ts` `isUnknownEventCategory`, reported to
+  error tracking).
+- **Organiser profile chips** have no Third Spaces item (adding one means
+  changing `organisers_profile_tags_check`): an organiser whose reviewed
+  categories include it shows "Community" until they choose
+  (`tagsForEventCategories`).
+
 ## Live edits
 
 An approved organiser changes some details of their own published event
@@ -5974,7 +6003,7 @@ Admins create events themselves, for any organiser
 - **Categories** (profile chips; `lib/api/organiser-tags.ts`,
   `lib/server/handlers/organiser-tags.ts`,
   `supabase/migrations/20261128000100_organiser_tags.sql`). Not the reviewed
-  `categories` (6 event categories, fashion since `20261219000000_event_category_fashion.sql`, chosen in the application and fixed at
+  `categories` (event categories, offered as in "Event categories" below, chosen in the application and fixed at
   approval): an approved organiser chooses up to 5 chips from a list of 18
   (`ORGANISER_TAGS`: live music, DJ & club nights, festivals, art,
   exhibitions, theatre, comedy, dance, film, fashion, photography, design,

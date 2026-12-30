@@ -865,8 +865,8 @@ describe("Near me puts the nearest events first and frames them", () => {
     await waitFor(() => expect(listedTitles()).toEqual(["Fitzroy Gig", "Footscray Gig"]));
     let rows = Array.from(document.querySelectorAll("[data-scene-row]"));
     // Fitzroy is about 2 km from the CBD, Footscray about 6 (approximate, short).
-    expect(rows[0]).toHaveTextContent(/Live music · 2\.\d km away/);
-    expect(rows[1]).toHaveTextContent(/Live music · [4-6]\.\d km away/);
+    expect(rows[0]).toHaveTextContent(/Music · 2\.\d km away/);
+    expect(rows[1]).toHaveTextContent(/Music · [4-6]\.\d km away/);
     expect(document.querySelector("[data-map-count]")).toHaveTextContent(/^2 upcoming events within 25 km of Melbourne$/);
     expect(
       screen.getAllByText("2 upcoming events matching your filters within 25 km of Melbourne").some((el) => el.getAttribute("role") === "status"),
@@ -878,7 +878,7 @@ describe("Near me puts the nearest events first and frames them", () => {
     fireEvent.click(within(further).getByRole("button", { name: "Show all of Australia" }));
     await waitFor(() => expect(listedTitles()).toEqual(["Fitzroy Gig", "Footscray Gig", "Sydney Show"]));
     rows = Array.from(document.querySelectorAll("[data-scene-row]"));
-    expect(rows[2]).toHaveTextContent(/Live music · 7\d\d km away/);
+    expect(rows[2]).toHaveTextContent(/Music · 7\d\d km away/);
     expect(screen.getAllByText(/3 upcoming events matching your filters, nearest first/).length).toBeGreaterThan(0);
     expect(document.querySelector("[data-further-away]")).toBeNull();
     // The position is only in this page's memory.
