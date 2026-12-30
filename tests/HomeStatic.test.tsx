@@ -7,7 +7,7 @@ import CategoryRow, { HOME_CATEGORIES } from "@/components/home/CategoryRow";
 import CreatorsCard, { CREATORS_LINE } from "@/components/home/CreatorsCard";
 import GuideCard from "@/components/home/GuideCard";
 import HomeSectionHead from "@/components/home/HomeSectionHead";
-import { HOME_LEDE, HOME_TITLE, HOME_TITLE_LINES } from "@/components/home/home-content";
+import { CREATORS_PHOTO, HOME_LEDE, HOME_TITLE, HOME_TITLE_LINES } from "@/components/home/home-content";
 import SectionHead from "@/components/ui/SectionHead";
 import { NO_HOME_FILTERS, type HomeFilters } from "@/lib/home-filters";
 import { EVENT_CATEGORIES } from "@/lib/types";
@@ -309,10 +309,14 @@ describe("GuideCard and CreatorsCard", () => {
     const photo = container.querySelector("[aria-hidden='true'] .aspect-\\[2\\/1\\]");
     expect(photo).toHaveClass("lg:aspect-[3/1]");
     expect(photo?.parentElement).toHaveClass("lg:w-100");
-    // The stock photo, at the size its box needs (lib/responsive-image.ts): full width, then 400px from 1024px.
+    // The owner's photo (CREATORS_PHOTO), optimized at the size its box needs: full width, then 400px from 1024px,
+    // decorative, and positioned so the 3:1 band keeps the singer's head in view.
     const img = photo?.querySelector("img");
-    expect(img).toHaveAttribute("src", expect.stringContaining(`/_next/image?url=${encodeURIComponent("/events/street-market.jpg")}&w=`));
+    expect(img).toHaveAttribute("src", expect.stringContaining(`/_next/image?url=${encodeURIComponent(CREATORS_PHOTO.src)}&w=`));
+    expect(CREATORS_PHOTO.src).toBe("/brand/owner-singer-banner.webp");
     expect(img).toHaveAttribute("sizes", "(min-width: 1024px) 400px, 100vw");
+    expect(img).toHaveAttribute("alt", "");
+    expect(img).toHaveStyle({ objectPosition: CREATORS_PHOTO.focus });
     const cta = screen.getByRole("link", { name: "List your event" });
     expect(cta).toHaveAttribute("href", "/organisers/apply");
     expect(cta).toHaveClass("btn-outline");

@@ -23,8 +23,8 @@ export function nearbyHref(city: string): string {
  * events, how many there are within 25 km (lib/community.ts) and the soonest one's art as its
  * 96px thumbnail. Counts show only when the page read every upcoming event and placed every one
  * (events without a venue pin need the suburb table, loaded on demand as /map does); otherwise
- * the cities show without them, and if the table can't load, a line says so. A licensed photo of
- * Melbourne leads the section: above the list on phones, beside it from 1024px (decorative). No
+ * the cities show without them, and if the table can't load, a line says so. The owner's photo of a
+ * crowd (SCENES_PHOTO) leads the section: above the list on phones, beside it from 1024px (decorative). No
  * members, scenes or follows: those wait for Batch 3. `#scenes-by-city` (the hero's "Explore
  * scenes") lands here, focus included.
  */

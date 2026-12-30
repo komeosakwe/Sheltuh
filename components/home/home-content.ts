@@ -32,7 +32,7 @@ export const HOME_LEDE = "Curated creative events. See who’s going.";
  * Promotional photos (owner, 23 Oct 2026: "avoid reusing the same DJ and market photos across
  * the hero, event listings and organiser section"). public/events/ has six licensed photos (see
  * its README), each also a sample event's image; street-market (no upcoming sample event uses it)
- * is the For organisers banner. Events always keep their own image.
+ * is the For organisers slide's. Events always keep their own image.
  */
 
 /** "After dark" (the guide card): there's no guide content yet, so this points at the map. */
@@ -48,24 +48,29 @@ export const HOME_GUIDE: HomeArt & {
   poster: { pattern: "grid", background: "#fffae7", primary: "#000000", secondary: "#ff4800" },
 };
 
-/** For organisers: a street market (no upcoming sample event uses it; see above). */
-export const HOME_CREATORS: HomeArt = {
-  imageUrl: "/events/street-market.jpg",
-  poster: { pattern: "curtain", background: "#000000", primary: "#ff4800", secondary: "#000000" },
-};
+/**
+ * "Bring your event to life"'s photo (CreatorsCard): the owner's own photo of a singer on stage under orange
+ * light (public/events/README.md, "Brand photos"), a 2:1 crop of it, shown whole on phones (2:1) and as a 3:1
+ * band from 1024px. `focus` is its object-position: in the 3:1 band it keeps the singer's head in view with
+ * room above it (the middle would cut the top of the hair).
+ */
+export const CREATORS_PHOTO = { src: "/brand/owner-singer-banner.webp", width: 1600, height: 800, focus: "50% 20%" } as const;
 
 /**
  * The banner's last slide, For organisers (the 1203 dev notes, 953:7901): the tag, the title, one line and Get
  * started to the For organisers page. The frame's own body line and photo weren't readable from Figma when this was
- * built, so the line is the For organisers page's lede and the photo its street market (HOME_CREATORS, the
- * organisers' photo in the repo), until the frame's are confirmed.
+ * built, so the line is the For organisers page's lede and the photo its street market (the For organisers
+ * page's hero photo), until the frame's are confirmed.
  */
 export const HOME_ORGANISERS_SLIDE = {
   tag: "For organisers",
   title: "Your event. The right crowd.",
   line: ORGANISERS_LEDE,
   cta: { label: "Get started", href: ORGANISERS_HREF },
-  art: HOME_CREATORS,
+  art: {
+    imageUrl: "/events/street-market.jpg",
+    poster: { pattern: "curtain", background: "#000000", primary: "#ff4800", secondary: "#000000" },
+  } satisfies HomeArt,
 } as const;
 
 /**
