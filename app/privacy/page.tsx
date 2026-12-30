@@ -281,8 +281,8 @@ export default function PrivacyPage() {
           Vercel handles the address as described in its own privacy policy.
         </p>
         <p>
-          We don&rsquo;t use this for advertising, we don&rsquo;t sell it, and it isn&rsquo;t shared
-          with ad networks. Pages for Sheltüh&rsquo;s own administrators aren&rsquo;t measured. A link
+          We don&rsquo;t use what PostHog and Vercel collect for advertising, we don&rsquo;t sell it,
+          and it isn&rsquo;t shared with ad networks. Pages for Sheltüh&rsquo;s own administrators aren&rsquo;t measured. A link
           we share may carry a campaign tag (such as <code>utm_source=instagram</code>) so we can see
           which of our posts brought you here.
         </p>
@@ -290,6 +290,40 @@ export default function PrivacyPage() {
           To opt out, turn on Do Not Track or Global Privacy Control in your browser: both tools then
           switch themselves off for you. You can also ask us to delete what we hold about your
           account by emailing <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+        </p>
+      </ContentSection>
+      <ContentSection title="Google Analytics and Google Ads" id="google">
+        {/* Keep this true to lib/google-tag.ts (where the tag loads, what the sale carries) and to the
+            tags set up in the Google Tag Manager container (docs/architecture.md, "Google Tag Manager"). */}
+        <p>
+          On our public pages, such as the home page, event pages and search, we use Google Tag
+          Manager, Google Analytics and Google Ads to measure visits and to see which of our ads led to
+          ticket sales. Google sets cookies in your browser to do this.
+        </p>
+        <p>
+          Google receives the pages you visit, your device and browser type, your approximate location
+          (worked out from your IP address) and, when you buy tickets, the event, the number of tickets
+          and the amount paid. We never send Google your name, email address or phone number, your
+          order number or your ticket codes, and web addresses are cut down first so links with a
+          private code or token in them aren&rsquo;t sent.
+        </p>
+        <p>
+          Google&rsquo;s tags don&rsquo;t load on account, ticket, checkout, messages or admin pages, or
+          for organisers&rsquo; dashboards. The one exception is the page that confirms your order, straight
+          after you pay, so the sale can be counted.
+        </p>
+        <p>
+          To opt out, turn on Do Not Track or Global Privacy Control in your browser (Google&rsquo;s tags
+          then don&rsquo;t load), change your ad settings at{" "}
+          <a href="https://myadcenter.google.com" rel="noopener noreferrer">
+            myadcenter.google.com
+          </a>
+          , block or clear cookies in your browser, or install the{" "}
+          <a href="https://tools.google.com/dlpage/gaoptout" rel="noopener noreferrer">
+            Google Analytics opt-out browser add-on
+          </a>
+          . Google&rsquo;s own privacy policy applies to what it collects, and Google may process it
+          outside Australia.
         </p>
       </ContentSection>
       <ContentSection title="Error reports" id="error-reports">

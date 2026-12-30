@@ -132,6 +132,7 @@ iframe served by Stripe), with the publishable key
 | `private.member_username_changes` | `user_id` | A member's username change clock: `first_claimed_at`, `last_claimed_at` (both null while a first claim is in progress or failed). Kept for the account's life once a claim completed (so the typo window is only ever the first claim's); deleted with the account, and by `purge_social_data` if no claim ever completed. RLS on, no policies, no client grants. |
 | `event_attendees` | `id` | One row per Who's Going opt-in, unique per `(event_id, user_id)`. `id` is the opaque `attendeeId` shown to members: a fresh one per event, so it can't be linked across events or to a user. Deleted with the profile or the event, and by `purge_social_data` 30 days after the event ends. |
 | `private.external_event_going` | `(event_id, user_id)` | One row per "I'm going" tap on an external-ticket event (`20261116000000_external_going.sql`; see "External ticketing"). Count only: no name, profile or ticket behind it. RLS on, no policies, no client grants. Deleted with the event or the member's account, and by `purge_social_data` 30 days after the event ends. Index on `user_id` for the account cascade. |
+| `private.event_interest` | `(event_id, user_id)` | One row per ticketless "I'm going" tap on a Sheltüh-ticketed event (`20261231000000_event_interest.sql`; see "Interested (going without a ticket)"). Count only: no name, profile or ticket behind it, never on Who's Going. RLS on, no policies, no client grants. Deleted with the event or the member's account, and by `purge_social_data` 30 days after the event ends. Index on `user_id` for the account cascade. |
 | `private.social_suspensions` | `user_id` | Admin-set Who's Going suspensions (SQL only, `docs/supabase-setup.md`). Keyed on the auth user, not the profile, so a member can't clear one by deleting and recreating their profile. Deleted with the Supabase account. |
 | `private.rate_limits` | `(user_id, bucket)` | Fixed-window per-member request counters (`take_rate_limit`). Deleted with the account; stale rows purged daily. |
 | `conversations` | `id` | One per pair of members, ever: `(user_low, user_high)` unique with `user_low < user_high`. `initiator_id` sent the request; `status`: requested → accepted (a reply) / declined. `event_id` is where they met (set null if the event is deleted). Per-side last-read message ids; `last_message_at` for ordering and retention. `id` is the opaque `conversationId`. Deleted with either member's profile, and 12 months after the last message. Every conversation has a row in `private.conversation_pairs`. |
@@ -3570,6 +3571,111 @@ means shown. The web's cards leave their going row ("Who’s going?", a count)
 out when it's false, as for ended and external events
 (`lib/event-card.ts` `cardHasGoingRow`). The Expo app (`mobile/`) reads the
 same payload and doesn't use it yet: its cards can read it the same way.
+
+### Interested (going without a ticket)
+
+Dec 2026: the app's "Are you going too?" sheet had "I'm going" for external
+events (`external-going`) and Who's Going for ticket holders (`going`), and
+nothing for a fan without a ticket on a Sheltüh-ticketed event. This is the
+"Going on external events" design applied to them
+(`20261231000000_event_interest.sql`, `lib/server/handlers/interest.ts`,
+client in `lib/api/going.ts`).
+
+- **What it is.** A signed-in member with a verified email taps "I'm going"
+  (and taps again to undo). Count only: no names, faces, messages, profiles
+  or ticket check, and a tap never puts anyone on the Who's Going list or in
+  its `count`. No response says who tapped, and the count moves on its own
+  (never in step with the names list; see "Counted separately"), but a
+  small total can still be narrowed down by someone who knows who might
+  have tapped: see "Accepted risks (interested)".
+- **When.** The event must be published, Sheltüh-ticketed and not ended.
+  Undo always works (an unpublished or ended event too). Not tied to the
+  organiser's "Show Who's Going" switch: that hides names, and this has
+  none.
+- **Counted separately.** A ticket holder may tap it too (the API doesn't
+  look up tickets for it). `interestedCount` is every live tap, with no
+  exclusion, so a member on Who's Going who also tapped is in both `count`
+  and `interestedCount`, and the two must never be added together. (Dec
+  2026 security review: it used to leave out members counted on Who's
+  Going, so when one of them left Who's Going `count` fell by one and
+  `interestedCount` rose by one at the same moment, which named their tap to
+  anyone watching the list.) Suspension, Who's Going being switched off and
+  leaving Who's Going change `count` only.
+- **Never a ranking signal.** `interestedCount` is shown on the event page
+  only. It isn't part of trending (`trending.ts`), the feed's `goingCount`
+  (`public-events.ts`) or any ordering, and mustn't become one: a tap needs
+  no ticket. `INTERESTED_COUNT` in `going.ts` says so.
+- **Data.** `private.event_interest` (see the tables above), changed only
+  through `set_event_interest` and `unset_event_interest`; the caller's
+  state read through `event_interest_state`; the count by `GET
+  /events/{id}/going` in its one statement (`INTERESTED_COUNT`, a correlated
+  count on the primary key's leading `event_id`). Deleted with the event or the account (on
+  delete cascade) and by `purge_social_data` 30 days after the event ends.
+- **API.**
+  - `GET /events/{id}/going` adds `interestedCount: number | null`: every
+    live tap (a person on Who's Going may be in it too), null below
+    `GOING_COUNT_THRESHOLD` (3, the same rule as `count` and the feed's
+    `goingCount`, applied by `shownCount`), and null for an external or
+    ended event. It is independent of `closed`. `GET
+    /events/{id}/external-going` never carries it.
+  - `GET`, `PUT` and `DELETE /events/{id}/interested/me` return
+    `{interested, open}` (`MyEventInterest`), `private, no-store`.
+    `interested` is the caller's tap (always false once `open` is false);
+    `open` is "Sheltüh-ticketed and not ended".
+  - PUT: 401 signed out, 403 unverified email, 404 not published (or a
+    malformed id), 409 `code: "external"` (use `external-going`) or `code:
+    "ended"`, 429 over 30 an hour. Idempotent: a second PUT is 200 with the
+    same body.
+  - DELETE: 401 signed out, 404 malformed id, 429; otherwise 200 whatever
+    the event's state (unpublished: `{interested: false, open: false}`).
+    Idempotent. No verified email needed.
+  - GET: 401 signed out, 404 not published.
+  - PUT and DELETE share a limit of 30 an hour per member (bucket
+    `event_interest`, separate from `external_going`).
+- **On the website** (Dec 2026, `components/WhosGoing.tsx`). On a
+  Sheltüh-ticketed event, a signed-in member whose verified email holds no
+  ticket sees the same "I'm going" toggle as an external event's
+  (`components/ExternalGoing.tsx`, sharing its `GoingToggle`), with a "Get
+  a ticket" link beside it. Ticket holders keep Who's Going's own "Add
+  yourself". Signed out: "Sign in to say you're going" with the same link
+  `ExternalGoing` uses; unverified email: the same message to verify
+  first. The button shows only while `GET /interested/me` says `open`, so
+  an external or ended event, a failed request, or a server before the
+  migration shows no button and no error. `interestedCount` is shown from
+  three, as "N people said they're going", apart from Who's Going's count.
+- **For the app.** On a Sheltüh-ticketed event: a ticket holder uses Who's
+  Going (`PUT /going/me`); anyone else uses `PUT /interested/me`. Show the
+  two numbers separately, each only when shown (null or hidden below 3):
+  `count` as the ticket holders on Who's Going, `interestedCount` as the
+  people who said they're going. Never add them (a person can be in both)
+  or show a difference between them.
+- **Deploy order.** Migration first. Until it's applied (`eventInterestReady`,
+  `lib/server/schema-ready.ts`), interest reads as closed and has no count
+  (`interestedCount` null; `GET` and `DELETE /interested/me`
+  `{interested: false, open: false}`), and `PUT` answers 503
+  `event_interest_unavailable`.
+- **Privacy Policy wording needed before go-live** (owner/legal), as for
+  external events: tapping "I'm going" records the member's account against
+  the event and shows other people only a total, from three, never their
+  name. The policy shouldn't promise more than that: a small total can
+  still let someone who knows the member guess they tapped (see "Accepted
+  risks (interested)"). The tap is deleted when the member undoes it,
+  deletes their account, or 30 days after the event ends.
+
+### Accepted risks (interested)
+
+- **The threshold can be pushed over with your own taps.** The under-3 rule
+  hides 0, 1 and 2 from the public, but anyone with two verified accounts
+  can tap from both: once the total shows, it minus their own two is how
+  many others tapped (1, or more). The same holds for Who's Going's
+  `count` with tickets, and for external-going. Accepted: it reveals a
+  number, never who, and a verified email per account plus the 30-an-hour
+  limit make it slow to repeat across events. Don't count on the threshold
+  alone to hide a single tap.
+- **The count is live.** A watcher who polls the count while someone they
+  know taps or undoes can link the change to them. Accepted for a count
+  with no names; it's why the count is never tied to the names list (see
+  "Counted separately").
 
 ## Messages
 
@@ -10429,6 +10535,50 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   fragment carries a sent ticket's token, and `/tickets/received/*`); (7) a legal check
   against the Privacy Act / APPs and the Spam Act for any email matching. Until
   then, UTM links plus PostHog answer "which campaign brought signups and sales".
+
+## Google Tag Manager
+
+Owner decision (30 Dec 2026): Google Tag Manager, for Google Analytics (GA4) and Google Ads conversions (which ads
+led to ticket sales). This adds Google as an ad vendor beside "Marketing analytics" above; PostHog's rules are
+unchanged. Code: `lib/google-tag.ts`, `components/analytics/GoogleTagManager.tsx` (rendered by `app/layout.tsx`).
+
+- **Off unless configured.** `NEXT_PUBLIC_GTM_ID` must be a container id (`/^GTM-[A-Z0-9]+$/`); unset or another
+  shape, nothing loads and nothing is pushed. Also off in demo mode, on Vercel preview and development
+  deployments (`VERCEL_ENV`, or `NEXT_PUBLIC_VERCEL_ENV` in the browser), and for a browser that sends Do Not Track
+  or Global Privacy Control. Production only in Vercel; baked in at build time.
+- **Where.** An allowlist (`isGoogleTagPath`): home, /events and event pages (with their seat and share pages),
+  search, map, swipe, community, the information pages and organisers' public pages. Never accounts, tickets,
+  admin, the organiser dashboard (door scanner included), messages, sign-in, invites, waitlist, following and
+  holder-message links, members' profiles or any other checkout page. The order page (`/checkout/success`) loads it
+  only in the tab that started that order's paid checkout (sessionStorage, by order fingerprint), so the ticket
+  page opened from the email or at the door never does. A document first loaded at `/checkout/pay` never loads it
+  (that page's CSP doesn't allow Google). Once loaded it stays for the visit (a script can't be removed): later
+  pages that aren't allowed get no page view, and their address is reduced to the first path segment.
+- **When.** `next/script` `lazyOnload` (browser idle, after the page's own resources) for phone speed;
+  `afterInteractive` on the order page, so a buyer who closes it soon after "You're in" is still counted.
+- **What Google sees of the address.** `googleTagPageLocation`: `sanitizeUrl` (people's ids and ticket codes out of
+  the path, only `utm_*` kept) plus Google's ad click ids (`gclid`, `gbraid`, `wbraid`, `dclid`). Never
+  `session_id` (the order id), tokens, the suburb or search words. Pushed as `gtag('set', {page_location})` and as a
+  `page_location` data layer value, with a `sheltuh_page_view` event on allowed pages. **The container must use it**
+  (below), or GA4 would report the raw address, `session_id` included.
+- **Events.** `begin_checkout` when checkout starts (event page or seat picker). `purchase` once, when the order
+  page shows a paid order to the tab that started it (deduped in sessionStorage; a reload never repeats it):
+  `{ecommerce: {transaction_id, value, currency: "AUD", items: [{item_id: event slug, item_name, quantity}]}}`,
+  `value` the server's all-inclusive `totalCents / 100`, `transaction_id` 32 hex characters of a SHA-256 of the
+  order id (never the reference or the id). No name, email, phone or ticket code. Free orders aren't pushed (not a
+  sale; counting them would train Ads on free sign-ups). Each event is preceded by `{ecommerce: null}`.
+- **CSP.** Only `/checkout/pay` has a script policy (`lib/csp.ts`, Report-Only); every other page has only
+  `frame-ancestors 'none'`, so nothing is added. The tag takes the page's nonce when one exists. Built-in tag
+  types only in the container: custom HTML tags would need `'unsafe-inline'`, which is never added.
+- **Container setup (the team, in GTM).** A Google tag for the GA4 measurement id with configuration parameter
+  `page_location` = Data Layer Variable `page_location`, fired on Custom Event `sheltuh_page_view` (send page view
+  off on Initialization; GA4's enhanced measurement "page changes based on browser history events" off). GA4 Event
+  tag `purchase` (and `begin_checkout`) on Custom Event `purchase`, "Send ecommerce data" from the data layer. Google
+  Ads Conversion Tracking tag on Custom Event `purchase`: value `{{DLV ecommerce.value}}`, transaction id
+  `{{DLV ecommerce.transaction_id}}`, currency `AUD`. Conversion Linker on All Pages. Check in Tag Assistant that
+  no request carries `session_id`.
+- **Tests.** `tests/google-tag.test.ts`, `tests/GoogleTagManager.test.tsx`, `e2e/google-tag.spec.ts` (the e2e server
+  sets `GTM-E2ETEST`; the test browser can't resolve Google's hosts, `playwright.config.ts`).
 
 ## Not built yet
 

@@ -32,6 +32,7 @@ vi.mock("@/lib/api/orders", () => ({
 vi.mock("@/lib/api/going", () => ({
   getGoingSummary: vi.fn().mockResolvedValue({ count: 0, closed: true, countHidden: false }),
   getMyGoingStatus: vi.fn().mockResolvedValue({ going: false }),
+  getMyInterest: vi.fn().mockResolvedValue({ interested: false, open: true }),
   listGoingAttendees: vi.fn().mockResolvedValue({ attendees: [] }),
   setGoing: vi.fn(),
   unsetGoing: vi.fn(),
