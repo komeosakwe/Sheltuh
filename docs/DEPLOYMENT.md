@@ -1951,6 +1951,36 @@ about the other addresses. Until it's run everyone has one unnamed address, and
 saving another or a name answers 503 (docs/architecture.md, "Sales tracker",
 "More than one address").
 
+## Organiser addresses
+
+Run `20261231000700_organiser_slugs.sql` (after
+`20261231000060_sales_named_emails.sql`), **before** merging the code that
+links organiser pages by their address. It adds `public.organisers.slug`, gives
+every approved organiser an address from their name (oldest application
+first: a second organiser of the same name gets `-2`), and from
+then on every approval gets one (docs/architecture.md, "Organiser addresses").
+Additive; `updated_at` isn't touched. If the code goes first, nothing breaks:
+pages, links and the sitemap stay on `/organisers/<id>` and a slug address is a
+404 until it's run (the logs say once that it's missing). Once it's run, old
+`/organisers/<id>` links redirect (308) to the new address.
+
+Check it before deploying (expect no rows from the first, and the second to
+list the live organisers' new addresses):
+
+```sql
+select id, display_name from public.organisers where status = 'approved' and slug is null;
+select display_name, slug from public.organisers where status = 'approved' order by slug;
+```
+
+Undo (before the code that uses it is deployed, or after it's rolled back):
+drop the triggers `organisers_assign_slug` and `organisers_slug_stable`, the
+constraints `organisers_slug_key`, `organisers_slug_format` and
+`organisers_approved_slug`, the functions `private.organisers_assign_slug`,
+`private.organisers_slug_stable`, `private.next_organiser_slug`,
+`private.organiser_slug_base` and `private.organiser_slug_ok`, then the
+column.
+Shared slug addresses stop working; id addresses keep working.
+
 ## Sales tracker's Gmail link
 
 Optional (docs/architecture.md, "Sales tracker: Gmail"). Run

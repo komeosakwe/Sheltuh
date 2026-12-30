@@ -3,7 +3,7 @@ import { formatEventDateKey, formatEventDateShort, formatEventTime, zoneSuffix }
 import { plainText } from "./formatted-text";
 import { eventPlaceName, placeNameParts } from "./place";
 import type { StateCode } from "./time-zones";
-import { ORGANISER_PAGE_TITLE, ORGANISER_UNAVAILABLE_TITLE, organiserPageTitle } from "./organiser-profile";
+import { ORGANISER_PAGE_TITLE, ORGANISER_UNAVAILABLE_TITLE, organiserPageTitle, organiserProfilePath } from "./organiser-profile";
 
 /**
  * Link-preview metadata (Open Graph, Twitter/X cards, canonical) for public
@@ -235,6 +235,8 @@ export const EVENT_METADATA_UNAVAILABLE: Metadata = { title: SITE_NAME };
 /** The fields of an approved organiser's public profile that its link preview uses. */
 export interface OrganiserShareFields {
   organiserId: string;
+  /** Their page's address, when they have one: the canonical URL is `/organisers/{slug}`. */
+  slug?: string;
   displayName: string;
   description: string;
   /** When they have a logo, its version (changes with the logo): the preview card's cache key. */
@@ -252,7 +254,7 @@ export function organiserMetadata(organiser: OrganiserShareFields, origin: strin
     {
       title: organiserPageTitle(organiser.displayName),
       description: bio || `Events by ${organiser.displayName} on ${SITE_NAME}.`,
-      path: `/organisers/${encodeURIComponent(organiser.organiserId)}`,
+      path: organiserProfilePath(organiser.organiserId, organiser.slug),
     },
     origin,
     null,

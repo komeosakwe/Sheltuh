@@ -9,9 +9,14 @@ export function publicEventUrl(slug: string, origin: string): string {
   return `${origin.replace(/\/+$/, "")}/events/${encodeURIComponent(slug)}`;
 }
 
-/** An organiser's public page (`/organisers/{id}`), as the emails link it. */
-export function organiserPageLink(siteUrl: string, organiserId: string): string {
-  return `${siteUrl}/organisers/${encodeURIComponent(organiserId)}`;
+/**
+ * An organiser's public page, as the emails link it: `/organisers/{slug}`
+ * when their address is known, else `/organisers/{id}` (which redirects to
+ * it). The app passes no slug: its links open the app only by id
+ * (mobile/app.config.ts).
+ */
+export function organiserPageLink(siteUrl: string, organiserId: string, slug?: string): string {
+  return `${siteUrl}/organisers/${encodeURIComponent(slug || organiserId)}`;
 }
 
 /**

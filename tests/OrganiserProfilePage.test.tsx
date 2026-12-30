@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import OrganiserNotFound from "@/app/organisers/[organiserId]/not-found";
 import OrganiserProfilePage, { generateMetadata } from "@/app/organisers/[organiserId]/page";
 import LiveOrganiserProfile from "@/components/organisers/LiveOrganiserProfile";
 import { ApiError } from "@/lib/api/client";
@@ -393,6 +394,18 @@ describe("/organisers/[organiserId] (live)", () => {
     expect([...new URLSearchParams(query).keys()]).toEqual(["subject"]);
     expect(new URLSearchParams(query).get("subject")).toMatch(
       new RegExp(`^Report: Salt & Pepper\\? Nights \\((https?://[^/]+)?/organisers/${ORGANISER_ID}\\)$`),
+    );
+  });
+
+  it("at their address (slug): loads the profile by it, and the report names the address, not the id", async () => {
+    getOrganiserProfile.mockResolvedValue(profile({ slug: "northside-noise" }));
+    await renderPage("northside-noise");
+    // The server's read failed here (no database), so the browser loads it, by the address in the URL.
+    expect(await screen.findByRole("heading", { level: 1, name: "Northside Noise" })).toBeInTheDocument();
+    expect(getOrganiserProfile).toHaveBeenCalledWith("northside-noise");
+    const href = screen.getByRole("link", { name: "Report this organiser" }).getAttribute("href") ?? "";
+    expect(new URLSearchParams(href.slice(href.indexOf("?") + 1)).get("subject")).toMatch(
+      /^Report: Northside Noise \((https?:\/\/[^/]+)?\/organisers\/northside-noise\)$/,
     );
   });
 
@@ -840,8 +853,10 @@ describe("/organisers/[organiserId] (demo)", () => {
     expect(followApi).not.toHaveBeenCalled();
   });
 
-  it("an unknown id: the demo's unavailable state, without calling the API", async () => {
-    await renderPage("no-such-organiser");
+  it("an unknown id: a 404 with the demo's unavailable state, without calling the API", async () => {
+    await expect(renderTree("no-such-organiser")).rejects.toMatchObject({ digest: expect.stringMatching(/^NEXT_HTTP_ERROR_FALLBACK;404/) });
+    // What the segment's not-found.tsx shows.
+    render(OrganiserNotFound());
 
     expect(screen.getByRole("heading", { level: 1, name: "This organiser isn’t available" })).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent("Demo");

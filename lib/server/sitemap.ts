@@ -1,5 +1,6 @@
 import type { SitemapEntries } from "@/lib/sitemap";
 import type { Db } from "./db";
+import { organiserSlugOf } from "./records";
 
 /**
  * Live mode's read for the sitemap (app/sitemap.ts): the address keys of the
@@ -12,7 +13,9 @@ import type { Db } from "./db";
  *     events_status_ends_idx. An ended event keeps its page, but it is no
  *     longer something to send a search engine to.
  *   - organisers: `status = 'approved'`, as the profile page and
- *     GET /api/organisers/{id}/profile (organisers_status_updated_idx).
+ *     GET /api/organisers/{id}/profile (organisers_status_updated_idx), at
+ *     their page's address: the slug, or the id on a database without
+ *     20261231000700_organiser_slugs.sql (organiserSlugOf).
  *
  * Two indexed queries of a few short columns. A sitemap file holds at most
  * 50,000 URLs: each list stops at SITEMAP_MAX_PER_KIND, far above what the
@@ -31,8 +34,8 @@ export async function readSitemapEntries(db: Db): Promise<SitemapEntries> {
       limit $1`,
     [SITEMAP_MAX_PER_KIND],
   );
-  const organisers = await db.query<{ id: string; updated_at: string | Date }>(
-    `select o.id, o.updated_at
+  const organisers = await db.query<{ key: string; updated_at: string | Date }>(
+    `select coalesce(${organiserSlugOf("o")}, o.id::text) as key, o.updated_at
        from public.organisers o
       where o.status = 'approved'
       order by o.updated_at desc, o.id
@@ -41,6 +44,6 @@ export async function readSitemapEntries(db: Db): Promise<SitemapEntries> {
   );
   return {
     events: events.map((row) => ({ key: row.slug, lastModified: iso(row.updated_at) })),
-    organisers: organisers.map((row) => ({ key: row.id, lastModified: iso(row.updated_at) })),
+    organisers: organisers.map((row) => ({ key: row.key, lastModified: iso(row.updated_at) })),
   };
 }

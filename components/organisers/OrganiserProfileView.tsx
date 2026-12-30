@@ -148,10 +148,11 @@ export default function OrganiserProfileView({
         <FollowButton
           organiserId={organiserId}
           organiserName={displayName}
+          returnTo={organiserProfilePath(organiserId, profile.slug)}
           look="profile"
           beside={
             <ShareButton
-              path={organiserProfilePath(organiserId)}
+              path={organiserProfilePath(organiserId, profile.slug)}
               title={displayName}
               text={`${displayName} on Sheltüh`}
               copyLabel="Link to this profile"
@@ -214,7 +215,7 @@ export default function OrganiserProfileView({
 
       <p className={`text-sm text-muted ${SECTION_GAP}`}>
         <a
-          href={reportOrganiserHref(profile.displayName, profile.organiserId, siteOrigin(), SUPPORT_EMAIL)}
+          href={reportOrganiserHref(profile.displayName, profile.organiserId, siteOrigin(), SUPPORT_EMAIL, profile.slug)}
           className="inline-flex min-h-11 items-center text-foreground underline underline-offset-4 hover:decoration-2"
         >
           Report this organiser

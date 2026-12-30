@@ -68,6 +68,8 @@ describe("public event visibility", () => {
         "eventId",
         "organiserId",
         "organiserName",
+        // Their page's address: the organiser is approved (20261231000700_organiser_slugs.sql).
+        "organiserSlug",
         "slug",
         "startsAt",
         "suburb",
