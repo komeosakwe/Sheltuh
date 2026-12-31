@@ -293,8 +293,7 @@ describe("public/auth: Google's G is committed (docs/auth-logos.md)", () => {
 
 /** Pages that moved: a permanent redirect each, so links already out there still work. */
 const PAGE_REDIRECTS = [
-  { source: "/organisers", destination: "/organisers/apply", permanent: true },
-  { source: "/partners", destination: "/organisers/apply", permanent: true },
+  { source: "/partners", destination: "/organisers", permanent: true },
   // The category pages (PR 226) moved to the Australia pages at the root; /whats-on had no page of its own.
   { source: "/whats-on", destination: "/events", permanent: true },
   { source: "/whats-on/fashion", destination: "/fashion", permanent: true },
@@ -313,6 +312,12 @@ describe("redirects", () => {
     }
     // The old dynamic route is gone: any other /whats-on address is a 404, as before.
     expect(existsSync(path.join(process.cwd(), "app", "whats-on"))).toBe(false);
+  });
+
+  it("leaves /organisers alone: it's the For organisers page itself, beside an organiser's own /organisers/{id}", async () => {
+    const rules = (await nextConfig.redirects?.()) ?? [];
+    expect(rules.some((rule) => rule.source === "/organisers" || rule.source.startsWith("/organisers/"))).toBe(false);
+    expect(existsSync(path.join(process.cwd(), "app", "organisers", "page.tsx"))).toBe(true);
   });
 });
 

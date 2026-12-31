@@ -128,12 +128,12 @@ export const nextConfig: NextConfig = {
   // redirect is off and redirects() below puts it back for every other path.
   ...(analytics ? { skipTrailingSlashRedirect: true } : {}),
   async redirects() {
-    // Emails tell organisers to go to sheltuh.com.au/organisers; the page is /organisers/apply.
-    // /partners said the same as that page, in fewer words: links to it already out there go there too.
+    // /partners said what the For organisers page (/organisers) says, in fewer words: links to it already out
+    // there go there. /organisers is a page of its own (app/organisers/page.tsx), so it isn't redirected.
     const moved = [
-      ...["/organisers", "/partners"].map((source) => ({ source, destination: "/organisers/apply", permanent: true })),
+      { source: "/partners", destination: "/organisers", permanent: true },
       // The category pages moved from /whats-on/{slug} to the Australia pages at the root (lib/listing-pages.ts).
-      // Only these five: any other /whats-on address was a 404 and stays one.
+      // Only these: any other /whats-on address was a 404 and stays one.
       ...WHATS_ON_MOVES.map(([source, destination]) => ({ source, destination, permanent: true })),
     ];
     if (!analytics) return moved;

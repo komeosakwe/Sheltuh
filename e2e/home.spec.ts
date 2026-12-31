@@ -213,7 +213,7 @@ test.describe("home with few events", () => {
     await expect(page.getByText("No events yet.")).toBeVisible();
     const carousel = page.locator("[data-featured-carousel]");
     await expect(carousel.locator("[data-slide]")).toHaveCount(1);
-    await expect(carousel.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/organisers/apply");
+    await expect(carousel.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/organisers");
     await expect(carousel.getByRole("button")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "All events" }).first()).toHaveAttribute("href", "/events");
     await expect(page.getByRole("navigation", { name: "Browse by category" })).toHaveCount(0);
@@ -793,7 +793,7 @@ for (const width of [390, 768, 1280]) {
       await expect(people.getByRole("link", { name: "Explore communities" })).toHaveAttribute("href", "/community");
       await expect(people).not.toContainText(/friends going|members|Follow/);
       // The organiser banner, last.
-      await expect(page.getByRole("region", { name: "Bring your event to life" }).getByRole("link", { name: "List your event" })).toHaveAttribute("href", "/organisers/apply");
+      await expect(page.getByRole("region", { name: "Bring your event to life" }).getByRole("link", { name: "List your event" })).toHaveAttribute("href", "/organisers");
       expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
     });
   });

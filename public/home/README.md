@@ -1,12 +1,13 @@
 Photos for the home page's static slots (`components/home/home-content.ts`): the city guide card
-(on /events) and the organiser banner. Drop a file here (e.g. `organisers.jpg`), ideally a square
+(on /events) and the banner's For organisers slide. Drop a file here (e.g. `organisers.jpg`), ideally a square
 of at least 1200px so it survives every crop (images crop from the centre), then set the matching
-`imageUrl` (e.g. `HOME_CREATORS.imageUrl = "/home/organisers.jpg"`). Until then each slot shows
-its generated poster art, at the same fixed size.
+`imageUrl` (e.g. `HOME_GUIDE.imageUrl = "/home/guide.jpg"`). Until then each slot shows
+its generated poster art, at the same fixed size. The "Bring your event to life" banner's photo is the
+owner's own (`CREATORS_PHOTO`, `public/events/owner-singer-banner.webp`; public/events/README.md, "Brand photos").
 The home's "See who's going." band (Find your people) shows the five portraits in `people/` as
 overlapping circles, in demo and live alike (they are never anyone going to an event; any count
 beside them is a real example, footnoted). Their paths are listed in `COMMUNITY_SAMPLE_FACES`.
-Three of them (`person-2`, `-3`, `-4`) are also in /community's hero collage (`COMMUNITY_COLLAGE`).
+One of them (`person-5`) is also in /community's hero collage (`COMMUNITY_COLLAGE`); since 30 Dec 2026 the owner's own photos stand where `person-1` to `person-4` were.
 
 Replaced on 8 Nov 2026 (owner decision) with free stock photos from Unsplash, chosen so no face is
 shown: each is a person from behind or in silhouette. Downloaded from `images.unsplash.com/<image id>`,
@@ -14,7 +15,7 @@ cropped square and resized with sharp to 320×320 WebP, saved without EXIF/GPS/X
 Licence: Unsplash License, <https://unsplash.com/license> (free for commercial use, attribution
 appreciated but not required; no model release, so no identifiable faces were used). Each source page
 reads "Free to use under the Unsplash License" (not Unsplash+). Downloaded 8 Nov 2026. Used in
-the home's "See who's going." band (`COMMUNITY_SAMPLE_FACES`) and /community's hero collage.
+the home's "See who's going." band (`COMMUNITY_SAMPLE_FACES`); `person-5` also in /community's hero collage.
 
 | File | Source page | Image id | Photographer | People (identifiable?) | Logos / artworks | sha256 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -29,9 +30,12 @@ Only use images you have the rights to.
 ## Photos still needed
 
 The home's hero has no photo since redesign PR 3 (the proposal), and What else? is gone.
-`street-market.jpg` (a sample event's image too) stands in as the organiser banner and on
-/community until the owner supplies brand photography: ideally an organiser photo (landscape 2:1,
-1600×800) and community photos for /community's hero collage and Scenes by city (one per city,
-landscape 4:3, 1600×1200), with no identifiable faces unless the owner has a model release. Every
-one needs recorded rights (the six in `public/events/` are Unsplash photos since 8 Nov 2026, see
-its README).
+On 30 Dec 2026 the owner's own event photos replaced stock in the "Bring your event to life" banner,
+/community's Scenes by city, and four of the eleven tiles in /community's hero collage
+(public/events/README.md, "Brand photos"). Seven collage tiles are still Unsplash stock:
+`street-market.jpg` (city towers and festoon lights), `gallery-opening.jpg`, `dj-crate-digging.jpg`,
+`vintage-market-stall.jpg`, `record-shop-dj.jpg`, `jazz-drummer.webp` (in `public/events/`) and
+`people/person-5.webp` (raised hands). Seven more owner photos (each used once) would make the collage
+all the owner's (landscape or square, at least 1200px wide; each is cropped to its tile). `street-market.jpg` also stays on the /events
+guide card, the banner's For organisers slide and the For organisers page's hero. Every photo needs
+recorded rights.

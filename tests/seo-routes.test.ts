@@ -39,7 +39,7 @@ function allowed(target: string): boolean {
 
 describe("robots.txt", () => {
   it("lets crawlers read the public pages", () => {
-    for (const page of ["/", "/events", "/events/neon-static", "/organisers/8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11", "/organisers/apply", "/map", "/community", "/about", "/pricing", "/help", "/privacy", "/terms", "/purchase-terms", "/refunds", "/sitemap.xml"]) {
+    for (const page of ["/", "/events", "/events/neon-static", "/organisers/8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11", "/organisers", "/organisers/apply", "/map", "/community", "/about", "/pricing", "/help", "/privacy", "/terms", "/purchase-terms", "/refunds", "/sitemap.xml"]) {
       expect(allowed(page), page).toBe(true);
     }
   });
@@ -157,6 +157,10 @@ describe("sitemap.xml", () => {
       { url: "https://sheltuh.test/events/open-studio" },
       { url: "https://sheltuh.test/organisers/8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11", lastModified: "2026-12-01T00:00:00.000Z" },
     ]);
+  });
+
+  it("lists the For organisers page and its application", () => {
+    expect(SITEMAP_STATIC_PATHS).toEqual(expect.arrayContaining(["/organisers", "/organisers/apply"]));
   });
 
   it("every static page is a real page, crawlable, and none is a private one", () => {

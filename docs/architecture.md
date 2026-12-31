@@ -10565,6 +10565,8 @@ public event slugs or internal uuids; never an order id.
 | `search_performed` | `SearchPerformedTracker` (`/search` with words or a place) | `has_query`, `has_location` |
 | `organiser_event_created` | `EventEditor` (first save of a draft) | none |
 | `organiser_event_published` | `EventEditor` (the organiser's own publish; **an event published by an admin's approval after review is not counted**) | `event_slug` |
+| `organiser_cta_click` | `OrganiserCtaLink` ("Create your event" on `/organisers`; `lib/organiser-tracking.ts`, which also tells Google Tag Manager) | `cta_location`: `hero` or `end` |
+| `organiser_application_submitted` | `ApplicationForm` (the API accepted a new application, or a rejected one sent again) | `resubmitted` |
 
 Every event of a visit from an Instagram, TikTok, Facebook, etc. in-app browser
 also carries the super property `in_app_browser` (`inAppBrowserName`,
@@ -10693,6 +10695,10 @@ unchanged. Code: `lib/google-tag.ts`, `components/analytics/GoogleTagManager.tsx
   `value` the server's all-inclusive `totalCents / 100`, `transaction_id` 32 hex characters of a SHA-256 of the
   order id (never the reference or the id). No name, email, phone or ticket code. Free orders aren't pushed (not a
   sale; counting them would train Ads on free sign-ups). Each event is preceded by `{ecommerce: null}`.
+  The For organisers funnel (`lib/organiser-tracking.ts`, sent to PostHog too): `organiser_cta_click` with
+  `cta_location` (`hero` or `end`) when "Create your event" on `/organisers` is pressed, and
+  `organiser_application_submitted` with `resubmitted` (true for a rejected application sent again) when the API
+  accepts an application on `/organisers/apply`. Nothing about who: no name, email or id.
 - **CSP.** Only `/checkout/pay` has a script policy (`lib/csp.ts`, Report-Only); every other page has only
   `frame-ancestors 'none'`, so nothing is added. The tag takes the page's nonce when one exists. Built-in tag
   types only in the container: custom HTML tags would need `'unsafe-inline'`, which is never added.

@@ -81,7 +81,7 @@ describe("Nav — phone menu", () => {
 
   it("offers the three places, For organisers (outlined) right under them, then Sign in (orange), as 56px buttons, when signed out", () => {
     const { menu } = renderNav(fakeAuthValue({ status: "signed-out", configured: true }));
-    expect(linkHrefs(menu)).toEqual([...PLACES, ["For organisers", "/organisers/apply"], ["Sign in", "/login"]]);
+    expect(linkHrefs(menu)).toEqual([...PLACES, ["For organisers", "/organisers"], ["Sign in", "/login"]]);
     // The "Menu drawer / Mobile" board (navigation-search.md §5.3): Sign in orange, no rule above the pair.
     const signIn = within(menu).getByRole("link", { name: "Sign in", hidden: true });
     expect(signIn).toHaveClass("btn", "btn-signal", "btn-lg", "w-full");
@@ -114,7 +114,7 @@ describe("Nav — phone menu", () => {
     const { menu } = renderNav(fakeAuthValue({ isAdmin: true }));
     expect(linkHrefs(menu)).toEqual([
       ...PLACES,
-      ["For organisers", "/organisers/apply"],
+      ["For organisers", "/organisers"],
       // The profile isn't loaded in this test (no API): its email and the place to edit the profile.
       ["organiser@example.com, view profile", "/profile"],
       ["My tickets", "/tickets"],
@@ -285,7 +285,7 @@ describe("Nav — desktop row", () => {
       .getAllByRole("link")
       .map((link) => [link.textContent, link.getAttribute("href")]);
     // Latte's admin "Header" (807:10904): Admin first, then For organisers, Messages and the avatar.
-    expect(rowLinks).toEqual([...PLACES, ["Admin", "/admin"], ["For organisers", "/organisers/apply"], ["Messages", "/messages"]]);
+    expect(rowLinks).toEqual([...PLACES, ["Admin", "/admin"], ["For organisers", "/organisers"], ["Messages", "/messages"]]);
     // navigation-search.md §5.1: For organisers is the outlined nav button signed in too; Admin is one as well (1201),
     // which stays outlined when current (data-outline-current).
     expect(within(desktopNav).getByRole("link", { name: "For organisers" })).toHaveClass("umlaut", "nav-button");
@@ -312,7 +312,7 @@ describe("Nav — desktop row", () => {
     renderNav(fakeAuthValue({ status: "signed-out" }));
     const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
     expect(desktopNav.closest("#site-menu")).toBeNull();
-    expect(rowLinkHrefs(desktopNav)).toEqual([...PLACES, ["Sign in", "/login"], ["For organisers", "/organisers/apply"]]);
+    expect(rowLinkHrefs(desktopNav)).toEqual([...PLACES, ["Sign in", "/login"], ["For organisers", "/organisers"]]);
     // The 1201 frames: Label/Nav 18 Medium with the header's 20 × 6 dots (umlaut-nav), as the places.
     expect(within(desktopNav).getByRole("link", { name: "Sign in" })).toHaveClass("umlaut", "umlaut-nav", "label-header");
     expect(within(desktopNav).getByRole("link", { name: "For organisers" })).toHaveClass("umlaut", "nav-button");
@@ -344,7 +344,7 @@ describe("Nav — desktop row", () => {
     expect(avatar.children).toHaveLength(1);
   });
 
-  it("keeps the avatar's dots on a page from its menu (Settings on /account), and marks For organisers on the apply page", () => {
+  it("keeps the avatar's dots on a page from its menu (Settings on /account), and marks For organisers on its page and the application, never on an organiser's profile", () => {
     pathname = "/account";
     renderNav(fakeAuthValue());
     const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
@@ -356,10 +356,22 @@ describe("Nav — desktop row", () => {
     renderNav(fakeAuthValue());
     expect(screen.getAllByRole("navigation", { name: "Primary" })[0].querySelector("[data-header-avatar]")).not.toHaveAttribute("data-current");
     cleanup();
-    pathname = "/organisers/apply";
-    renderNav(fakeAuthValue({ status: "signed-out" }));
-    for (const link of screen.getAllByRole("link", { name: "For organisers", hidden: true })) {
-      expect(link).toHaveAttribute("aria-current", "page");
+    // The For organisers page itself: "page"; the application, part of the same place: "true"; an organiser's own
+    // public page (/organisers/{id}) isn't either.
+    for (const [path, current] of [
+      ["/organisers", "page"],
+      ["/organisers/", "page"],
+      ["/organisers/apply", "true"],
+      ["/organisers/8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11", null],
+      ["/organisers/join", null],
+    ] as const) {
+      pathname = path;
+      renderNav(fakeAuthValue({ status: "signed-out" }));
+      for (const link of screen.getAllByRole("link", { name: "For organisers", hidden: true })) {
+        if (current) expect(link).toHaveAttribute("aria-current", current);
+        else expect(link).not.toHaveAttribute("aria-current");
+      }
+      cleanup();
     }
   });
 });

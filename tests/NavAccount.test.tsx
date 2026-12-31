@@ -152,7 +152,7 @@ describe("phone drawer, signed in", () => {
       ["Discover", "/"],
       ["Nearby", "/map"],
       ["Community", "/community"],
-      ["For organisers", "/organisers/apply"],
+      ["For organisers", "/organisers"],
       ["Latte, view profile", "/members/p-latte"],
       ["My tickets", "/tickets"],
       ["Saved", "/saved"],
@@ -525,7 +525,7 @@ describe("For organisers (the header's button and the drawer's)", () => {
     localStorage.setItem("sheltuh:organiser-frame", "user-someone-else");
     organiser = { loading: true, organiser: null, error: null };
     const { drawer } = renderNav(signedIn());
-    for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers/apply");
+    for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers");
     expect(prefetch).not.toHaveBeenCalled();
   });
 
@@ -534,7 +534,7 @@ describe("For organisers (the header's button and the drawer's)", () => {
     for (const record of [{ status: "pending" }, { status: "rejected" }, null]) {
       organiser = { loading: false, organiser: record, error: null };
       const { drawer } = renderNav(signedIn());
-      for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers/apply");
+      for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers");
       cleanup();
     }
     expect(prefetch).not.toHaveBeenCalled();
@@ -548,13 +548,13 @@ describe("For organisers (the header's button and the drawer's)", () => {
       fakeAuthValue({ configured: false, userId: LATTE_ID }),
     ]) {
       const { drawer } = renderNav(auth);
-      for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers/apply");
+      for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers");
       cleanup();
     }
     expect(prefetch).not.toHaveBeenCalled();
   });
 
-  it("isn't current on the dashboard's pages when it goes there (the avatar and Your events mark them); is on the apply page", () => {
+  it("isn't current on the dashboard's pages when it goes there (the avatar and Your events mark them); is on the For organisers page and the application", () => {
     organiser = { loading: false, organiser: { status: "approved" }, error: null };
     for (const path of ["/dashboard", "/dashboard/events"]) {
       pathname = path;
@@ -574,10 +574,14 @@ describe("For organisers (the header's button and the drawer's)", () => {
     for (const link of organisersLinks(hinted.drawer)) expect(link).not.toHaveAttribute("aria-current");
     cleanup();
     localStorage.clear();
-    pathname = "/organisers/apply";
+    pathname = "/organisers";
     organiser = { loading: false, organiser: { status: "pending" }, error: null };
     const { drawer } = renderNav(signedIn());
     for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("aria-current", "page");
+    cleanup();
+    pathname = "/organisers/apply";
+    const applying = renderNav(signedIn());
+    for (const link of organisersLinks(applying.drawer)) expect(link).toHaveAttribute("aria-current", "true");
   });
 
   it("keeps this browser's hint true to the record once it loads: set for an approved organiser, cleared otherwise", () => {
@@ -600,7 +604,7 @@ describe("For organisers (the header's button and the drawer's)", () => {
     organiser = { loading: false, organiser: { status: "pending" }, error: null };
     const { drawer } = renderNav(signedIn());
     expect(hint()).toBeNull();
-    for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers/apply");
+    for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers");
     cleanup();
     // Another account's hint is left alone; nobody signed out writes one.
     localStorage.setItem("sheltuh:organiser-frame", "user-someone-else");
@@ -635,9 +639,9 @@ describe("For organisers (the header's button and the drawer's)", () => {
         </NavAccountProvider>
       </FakeAuthProvider>,
     );
-    expect(footerLink()).toHaveAttribute("href", "/organisers/apply");
+    expect(footerLink()).toHaveAttribute("href", "/organisers");
     cleanup();
     render(<Footer />);
-    expect(footerLink()).toHaveAttribute("href", "/organisers/apply");
+    expect(footerLink()).toHaveAttribute("href", "/organisers");
   });
 });
