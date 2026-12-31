@@ -8,6 +8,7 @@ import HumanCheckField from "@/components/auth/HumanCheckField";
 import { Button } from "@/components/ui/Button";
 import { track } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { usePreloadAuth } from "@/lib/auth/usePreloadAuth";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { DEFAULT_AFTER_SIGN_IN, safeNextPath, withNext } from "@/lib/safe-next-path";
 
@@ -29,6 +30,7 @@ const FORM_ERROR_ID = "verify-error";
  */
 export default function VerifyForm() {
   const auth = useAuth();
+  usePreloadAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [email, setEmail] = useState(searchParams.get("email") ?? "");
@@ -168,7 +170,7 @@ export default function VerifyForm() {
       />
 
       {error && (
-        <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger">
+        <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger error-icon">
           {error}
         </p>
       )}

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import DotsMark from "@/components/brand/DotsMark";
 import DemoNotice from "@/components/DemoNotice";
+import { useSetBuyBar } from "@/components/checkout/BuyBar";
 import { Button } from "@/components/ui/Button";
 import { fieldClass } from "@/components/ui/Field";
 import { Notice } from "@/components/ui/Section";
@@ -75,6 +76,17 @@ export default function WaitlistBlock({
   const pendingFocus = useRef<Focus>(null);
   // Bumped with every email error, so focus follows each one (even the same words again).
   const [emailErrorCount, setEmailErrorCount] = useState(0);
+
+  // While the form's Join waitlist is on screen, the event page's phone bar ("Join waitlist" too) gives way to it, so
+  // there's one at a time (minimalism audit, fan #10). Outside the event page's provider there's no bar to tell.
+  const setBuyBar = useSetBuyBar();
+  const joinRef = useRef<HTMLButtonElement>(null);
+  const formShown = !closed && view.kind === "idle";
+  useEffect(() => {
+    if (!setBuyBar || !formShown) return;
+    setBuyBar({ kind: "waitlist", panelJoin: joinRef });
+    return () => setBuyBar(null);
+  }, [setBuyBar, formShown]);
 
   // Signed in: are they on it already (by account, or a link they confirmed)?
   useEffect(() => {
@@ -272,8 +284,9 @@ export default function WaitlistBlock({
       aria-busy={busy === "join"}
       className="flex flex-col gap-3 border-t border-foreground pt-4"
     >
+      {/* "Sold out" is already on the tickets and the bar (minimalism audit, fan #10). */}
       <h3 id="waitlist-title" ref={headingRef} tabIndex={-1} className="font-heading text-xl text-foreground outline-offset-2">
-        Sold out. Join the waitlist.
+        Join the waitlist
       </h3>
       <p className="text-sm text-foreground">
         We&rsquo;ll email you if tickets are released. Joining doesn&rsquo;t reserve a ticket or charge you.
@@ -311,7 +324,7 @@ export default function WaitlistBlock({
             : "We’ll email a confirm link."}
         </p>
         {emailError && (
-          <p id="waitlist-email-error" className="text-sm text-danger">
+          <p id="waitlist-email-error" className="text-sm text-danger error-icon">
             {emailError}
           </p>
         )}
@@ -323,6 +336,7 @@ export default function WaitlistBlock({
       )}
       {/* The page's one conversion action once checkout isn't possible (§6.11). */}
       <Button
+        ref={joinRef}
         type="submit"
         variant="signal"
         size="lg"

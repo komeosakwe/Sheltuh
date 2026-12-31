@@ -13,6 +13,8 @@ import type { CheckoutClosedReason, OrderPaymentLookup } from "@/lib/api/types";
 import { clockOffsetMs, localDeadline } from "@/lib/checkout-countdown";
 import {
   CHECKOUT_CLOSED_LABEL,
+  CHECKOUT_IN_APP_BODY,
+  CHECKOUT_IN_APP_TITLE,
   CHECKOUT_TIME_UP_TITLE,
   CHECKOUT_UNAVAILABLE_BODY,
   CHECKOUT_UNCONFIRMED_BODY,
@@ -24,11 +26,12 @@ import {
   checkoutSoldOutLabel,
   checkoutStartAgainTarget,
   checkoutTimeUpBody,
-  formatHoldDeadline,
   type CheckoutLinkTarget,
   type CheckoutOrderContext,
 } from "@/lib/checkout-pay";
+import { rememberSharePrompt } from "@/lib/share-prompt";
 import { preloadStripe } from "@/lib/stripe/browser";
+import { rememberHeldCheckout, rememberPendingCheckout } from "@/lib/seating/pending-checkout";
 import { isStripeConfigured } from "@/lib/stripe/config";
 import CheckoutCountdown from "./CheckoutCountdown";
 import EmbeddedPaymentForm from "./EmbeddedPaymentForm";
@@ -52,12 +55,16 @@ type State =
   // Closed for another reason: `unavailable` has its own words; `ended` (or none) the general ones.
   | { kind: "closed"; context: CheckoutOrderContext; reason?: Exclude<CheckoutClosedReason, "time_up" | "unconfirmed"> }
   | { kind: "sold-out"; context: CheckoutOrderContext }
+  // Open, but started in the native app (`paymentSheet`): its payment intent is for the app's sheet, not this form.
+  | { kind: "in-app"; context: CheckoutOrderContext }
   | { kind: "redirecting" }
   | { kind: "not-found" }
   | { kind: "not-configured"; context: CheckoutOrderContext }
   | { kind: "not-ready" }
   // 429: asked too often in the last minute (by this connection, or for this order).
   | { kind: "rate-limited" }
+  // 503 payment_provider_unavailable: Stripe couldn't be asked, so nothing is known about the payment.
+  | { kind: "provider-down" }
   | { kind: "error" };
 
 const PAY_TITLE = "Pay for your tickets";
@@ -158,12 +165,18 @@ function PaymentFlow({ orderId }: { orderId: string }) {
           return;
         }
         if (result.status === "open") {
+          if (result.paymentSheet) {
+            setState({ kind: "in-app", context: next });
+            return;
+          }
           if (!isStripeConfigured) {
             setState({ kind: "not-configured", context: next });
             return;
           }
           const deadline = localDeadline(result.expiresAt, clockOffsetMs(result.serverTime, Date.now()));
           if (deadline > Date.now()) {
+            // Paying in this tab: the order's page then opens on the share prompt.
+            rememberSharePrompt({ orderId });
             setState({ kind: "open", payment: result, deadline });
           } else {
             // Open, but already past its deadline (an answer that took a while), or with none that can be
@@ -198,6 +211,7 @@ function PaymentFlow({ orderId }: { orderId: string }) {
         if (err instanceof ApiError && err.status === 404) setState({ kind: "not-found" });
         else if (err instanceof ApiError && err.status === 409) setState({ kind: "not-ready" });
         else if (err instanceof ApiError && err.status === 429) setState({ kind: "rate-limited" });
+        else if (err instanceof ApiError && err.body?.code === "payment_provider_unavailable") setState({ kind: "provider-down" });
         else setState({ kind: "error" });
       }
     },
@@ -320,6 +334,15 @@ function PaymentFlow({ orderId }: { orderId: string }) {
           </Terminal>
         );
       }
+      case "in-app": {
+        // The event's page either way (seated or not), as for a closed checkout: nothing here can pay for it.
+        const target = checkoutEndedAction({ ...state.context, seated: false }, CHECKOUT_CLOSED_LABEL);
+        return (
+          <Terminal headingRef={headingRef} title={CHECKOUT_IN_APP_TITLE} action={target}>
+            {CHECKOUT_IN_APP_BODY}
+          </Terminal>
+        );
+      }
       case "sold-out": {
         const { seated } = state.context;
         return (
@@ -334,6 +357,7 @@ function PaymentFlow({ orderId }: { orderId: string }) {
       }
       case "not-ready":
       case "rate-limited":
+      case "provider-down":
       case "error":
         return (
           <div className="pt-6 pb-16 sm:pt-8 lg:pt-12">
@@ -344,7 +368,9 @@ function PaymentFlow({ orderId }: { orderId: string }) {
                   ? "This checkout is still being set up."
                   : state.kind === "rate-limited"
                     ? "Too many tries — wait a minute, then try again. You haven’t been charged."
-                    : "Couldn’t load checkout right now. You haven’t been charged."}
+                    : state.kind === "provider-down"
+                      ? "We can’t reach our payment provider right now. Try again in a moment. If you’ve already paid, don’t pay again: we’ll email your tickets."
+                      : "Couldn’t load checkout right now. You haven’t been charged."}
               </Notice>
               <Button variant="outline" className="min-h-11" onClick={retry}>
                 Try again
@@ -354,14 +380,27 @@ function PaymentFlow({ orderId }: { orderId: string }) {
         );
       case "open": {
         const { payment } = state;
+        // Back releases what's held: the page it goes to (the seat page, or the event's ticket selector) cancels
+        // the order this tab stored before coming here. Stored again here, for a payment page opened on its own.
+        const slug = payment.eventSlug;
+        const remember = payment.seated ? rememberPendingCheckout : payment.ticketsHeld ? rememberHeldCheckout : undefined;
+        const releaseOnBack = slug && remember ? () => remember(orderId, slug) : undefined;
         return (
           <PayLayout
-            header={<PayHeader back={back} headingRef={headingRef} />}
+            header={<PayHeader back={back} headingRef={headingRef} onBack={releaseOnBack} />}
             summary={<OrderPaymentSummary summary={payment} />}
             hold={
+              // Seats, or general admission tickets, which are held as seats are (docs/architecture.md, "General
+              // admission holds") unless the server says they aren't; nothing is said when it doesn't say. Until when
+              // is the countdown's to say, once.
               payment.seated ? (
                 <p className="text-xs text-muted">
-                  Your seats are held until {formatHoldDeadline(payment.expiresAt, payment.eventTimeZone, payment.eventState)}. Going back releases them.
+                  Going back releases your seats.
+                  {payment.ticketsHeld === false && " Your other tickets aren’t held: they go to whoever pays first."}
+                </p>
+              ) : payment.ticketsHeld !== undefined ? (
+                <p className="text-xs text-muted">
+                  {payment.ticketsHeld ? "Going back releases your tickets." : "These tickets aren’t held for you: they go to whoever pays first."}
                 </p>
               ) : null
             }
@@ -418,18 +457,20 @@ function PayLayout({ header, summary, hold, form }: { header: ReactNode; summary
   );
 }
 
-/** Back link and the h1. */
+/** Back link and the h1. `onBack`: run as Back is pressed, before it navigates. */
 function PayHeader({
   back,
   headingRef,
+  onBack,
 }: {
   back?: CheckoutLinkTarget;
   headingRef?: Ref<HTMLHeadingElement>;
+  onBack?: () => void;
 }) {
   return (
     <div className="flex max-w-2xl flex-col gap-3">
       {back ? (
-        <Link href={back.href} className="inline-flex min-h-11 w-fit items-center gap-2 text-sm text-foreground underline underline-offset-4">
+        <Link href={back.href} onClick={onBack} className="inline-flex min-h-11 w-fit items-center gap-2 text-sm text-foreground underline underline-offset-4">
           <ArrowLeftIcon />
           {back.label}
         </Link>

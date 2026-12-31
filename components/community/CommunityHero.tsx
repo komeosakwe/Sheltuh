@@ -1,6 +1,5 @@
 import Image from "next/image";
 import BrandU from "@/components/brand/BrandU";
-import DotsMark from "@/components/brand/DotsMark";
 import { buttonClass, ButtonLink } from "@/components/ui/Button";
 import { ArrowRightIcon } from "@/components/home/icons";
 import { COMMUNITY_COLLAGE, COMMUNITY_LEDE, COMMUNITY_TITLE, COMMUNITY_TITLE_LINES } from "./community-content";
@@ -52,11 +51,8 @@ export default function CommunityHero() {
       </div>
       <div className="page-container mt-8 md:mt-12 lg:grid lg:grid-cols-12 lg:items-end lg:gap-8">
         <div className="lg:col-span-7">
-          <p className="eyebrow flex items-center gap-2">
-            <DotsMark size="xs" className="text-signal" />
-            Community
-          </p>
-          <h1 id="community-title" className="mt-4 display-l lg:display-xl">
+          {/* No "Community" eyebrow: the header already marks the page (minimalism audit, fan #30). */}
+          <h1 id="community-title" className="display-l lg:display-xl">
             <BrandU spoken={COMMUNITY_TITLE}>
               <span className="block">{first}</span> <span className="block">{second}</span>
             </BrandU>

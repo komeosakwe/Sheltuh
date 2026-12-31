@@ -1141,11 +1141,12 @@ describe("the database's own rules", () => {
 
   it("support's redaction: a decided offer's typed details become the placeholders, once; never a pending one", async () => {
     const { transferId, order } = await acceptedTransfer();
-    const redact = (id: string) =>
+    // The time is given, and later on the second go: two now()s in the same millisecond would change nothing, which the guard lets through.
+    const redact = (id: string, at = "2026-01-01T00:00:00Z") =>
       refusedBy(
         `update private.ticket_transfers set sender_name = 'Redacted', recipient_name = 'Redacted',
-                recipient_email = 'redacted@redacted.invalid', details_redacted_at = now() where id = $1`,
-        [id],
+                recipient_email = 'redacted@redacted.invalid', details_redacted_at = $2::text::timestamptz where id = $1`,
+        [id, at],
       );
     expect(await redact(transferId)).toBeNull();
     const [row] = await api.db.query<{ sender_name: string; recipient_email: string }>(
@@ -1153,7 +1154,7 @@ describe("the database's own rules", () => {
       [transferId],
     );
     expect(row).toEqual({ sender_name: "Redacted", recipient_email: "redacted@redacted.invalid" });
-    expect(await redact(transferId)).toMatchObject({ constraint: "ticket_transfers_guard" });
+    expect(await redact(transferId, "2026-01-01T00:00:01Z")).toMatchObject({ constraint: "ticket_transfers_guard" });
     const pending = await offer(api, order, { ticket: 2, email: "kim@example.com" });
     expect(await redact(pending)).toMatchObject({ constraint: "ticket_transfers_guard" });
     // Only the placeholders.

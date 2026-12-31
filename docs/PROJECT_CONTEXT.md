@@ -41,7 +41,7 @@ before the feature are never shared. No self-serve withdrawal yet: support
 clears a buyer's details on request (`docs/supabase-setup.md`). See
 `docs/architecture.md`, "Organiser orders".
 
-## Production stack (built, not yet deployed)
+## Production stack (live, with paying customers)
 
 | Concern     | Choice                  | Note |
 | ----------- | ----------------------- | ---- |
@@ -53,6 +53,50 @@ clears a buyer's details on request (`docs/supabase-setup.md`). See
 | Hosting     | Vercel                  | Pro plan needed once selling tickets (Hobby is non-commercial) |
 
 Go-live steps: `docs/supabase-setup.md`. Design: `docs/architecture.md`.
+
+## Current state (29 Dec 2026)
+
+Verify against git and GitHub before relying on this; it goes stale fast.
+
+**Built, not merged or live** (merge only when the owner says so; database
+changes are applied by the owner before the code that needs them):
+
+| Branch (`claude/...`) | What it adds | Database change first |
+| --- | --- | --- |
+| `app-complete` | The native app, including in-app checkout (card, Apple Pay, Google Pay), seat picker, payment switch and limits, "I'm going" count, promo codes, sharing | Yes, the app's migrations |
+| `ga-ticket-holds` | 20-minute holds on general admission tickets while a buyer pays | Yes |
+| `share-counts` | Counts of shares per event and share method | Yes |
+| `audit-combined` | Server hardening, security headers, admin two-step sign-in, self-serve account deletion, retention jobs | Yes |
+| `audit-wave3` | Further hardening on top of `audit-combined`, secret scanning in CI | No (after `audit-combined`) |
+| `local-token-check` | Optional local check of sign-in tokens on read-only routes; off unless switched on | No (after `audit-wave3`) |
+| `events-first-screen` | /events first screen rendered on the server | No |
+| `minimal-cleanup-2`, `minimal-cleanup-host` | Duplicate and leftover text removed on fan, host and admin pages | No |
+| `schema-guard-tests`, `map-controls-test` | Tests only | No |
+| `beehiiv-newsletter`, `stripe-standin` | Newsletter; load-test stand-in | No |
+
+Merged since 22 Dec: `organiser-picture-required`, `event-photo-sizes`,
+`editor-choice-fix` (new events default to **organiser pays** the booking
+fee), `web-going-squares`, `home-spacing`, `ops-basics`, `sales-crm`,
+`pro-insights` (switched off).
+
+`stripe-standin` changes `instrumentation.ts`, as `ops-basics` did, so merging
+it needs a manual resolve.
+
+## Load testing (k6, 21 Dec 2026)
+
+- **Browsing the live site, read-only:** up to 800 virtual users, about
+  500 requests a second, no failed requests, median about 0.1 s, 95th
+  percentile about 0.75 s.
+- **Checkout rush** (300 tickets, against a Stripe stand-in on a scratch
+  database, never production): without holds, up to 1,000 buyers meant up to
+  379 charged and then refunded. With holds (`ga-ticket-holds`) the final
+  1,000-buyer run had 0 refunds, no overselling and 285 of 300 sold; the rest
+  were held by abandoned checkouts and free up within 20 minutes.
+- **Capping how much of an event can be held brought the refunds back**
+  (259 to 365 in the same test), so there is deliberately no such cap.
+- **Not tested:** real Stripe in test mode, and the native app on a real build.
+- The scripts are on `claude/stripe-standin`. Never load-test checkout against
+  production.
 
 ## Compliance in code
 

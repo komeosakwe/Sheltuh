@@ -1,21 +1,7 @@
 import { subjectLine, type EmailMessage } from "./email";
 import { escapeHtml } from "./email-layout";
-import {
-  KIT,
-  kitBody,
-  kitButtons,
-  kitFooter,
-  kitFooterText,
-  kitHeader,
-  kitHelp,
-  kitHelpText,
-  kitHero,
-  kitIntro,
-  kitLink,
-  kitPage,
-  kitStack,
-  kitText,
-} from "./email-kit";
+import { EMAIL_DISPLAY } from "./email-display";
+import { kitButtons, kitFooter, kitFooterText, kitHelpText, kitIntro, kitIntroText, kitLink, kitPage, kitStack, kitText } from "./email-kit";
 import { ticketWordmarkImage } from "./email-ticket-layout";
 
 /**
@@ -49,76 +35,71 @@ export interface InviteEmailInput {
   link: string;
   daysValid: number;
   siteUrl: string;
+  /** The inviting admin's first name, when the sender knows it (a member invite's headline). The organiser design says "The Sheltüh team". */
+  inviterName?: string;
 }
 
-
+/**
+ * The organiser invite, to the owner's design, and the member invite in the same layout with its own words: the
+ * label (the organiser's name), the headline over what the invite is, the one button, how long the link works and
+ * why it came, that ignoring it sets nothing up, and the Privacy Policy. The design's footer gives no reason line:
+ * the body says it.
+ *
+ * "is ready to set up … as an organiser", not the design's "has set up … as an organiser, ready for you": the organiser is
+ * only made when the invite is accepted (private.accept_account_invite), as the "Didn't ask for this?" line says.
+ */
 export function buildInviteEmail(input: InviteEmailInput): EmailMessage {
   const { to, kind, link, daysValid, siteUrl } = input;
+  const organiser = kind === "organiser";
   // Admin-entered: kept to one line.
-  const organiserName = kind === "organiser" && input.organiserName ? subjectLine(input.organiserName) : undefined;
-  const privacy = privacyLink(siteUrl);
+  const organiserName = organiser && input.organiserName ? subjectLine(input.organiserName) : undefined;
+  const inviter = input.inviterName ? subjectLine(input.inviterName) : "";
+  const footer = { siteUrl, tone: "customer" as const };
+  const display = { siteUrl, image: organiser ? EMAIL_DISPLAY.urIn : EMAIL_DISPLAY.youreInvited };
 
-  const headline = organiserName ? "You're invited to Sheltüh as an organiser" : "You're invited to join Sheltüh";
-  const what = organiserName
-    ? `The Sheltüh team has set up ${organiserName} as an organiser, ready for you. Create your account (or sign in) with this email address to take it over and start listing events.`
-    : "The Sheltüh team has set up an invite for you. Create your account (or sign in) with this email address to join.";
-  const why = "You're getting this because you asked us to set this up for you.";
-  const expiry = `The link works for ${daysValid} days.`;
-  const ignore = "Didn't ask for this? Ignore this email: nothing is set up unless you open the link and accept.";
+  const eyebrow = organiser ? organiserName || "Organiser invite" : "Invite";
+  const headline = organiser ? "You’re invited to Sheltüh as an organiser." : inviter ? `${inviter} invited you to join Sheltüh.` : "You’re invited to join Sheltüh.";
+  const what = organiser
+    ? `The Sheltüh team is ready to set up ${organiserName || "your account"} as an organiser. Create your account (or sign in) with this email address to take it over and start listing events.`
+    : "Sheltüh is where Melbourne finds its people — fashion, art, music, pop-ups and third spaces, with tickets in one place.";
+  // Why, and that ignoring it sets nothing up (the invite is only ever sent once, on an admin's action).
+  const why = `The link works for ${daysValid} days. You’re getting this because you asked us to set this up for you.`;
+  const ignore = "Didn’t ask for this? Ignore this email: nothing is set up unless you open the link and accept.";
+  const button = organiser ? "Accept the invite" : "Accept invite";
 
-  const tone = organiserName ? ("organiser" as const) : ("customer" as const);
-  const footer = { siteUrl, tone };
   const text = [
-    headline,
+    ...kitIntroText(eyebrow, headline, { display }),
     "",
-    ...(organiserName ? [organiserName, ""] : []),
     what,
     "",
-    `Accept the invite: ${link}`,
+    `${button}: ${link}`,
     "",
-    expiry,
     why,
     ignore,
     "",
-    `How we handle your details: ${privacy}`,
-    kitHelpText(tone),
+    `How we handle your details: ${privacyLink(siteUrl)}`,
+    kitHelpText("customer"),
     "",
     kitFooterText(footer),
   ].join("\n");
 
-  const notes = kitStack(
-    [
-      kitText(`${escapeHtml(expiry)} ${escapeHtml(why)}`),
-      kitText(escapeHtml(ignore), { muted: true }),
-      kitText(`How we handle your details: ${kitLink(privacy, "Privacy Policy", KIT.muted)}`, { muted: true }),
-    ],
-    8,
-  );
   const html = kitPage({
     title: headline,
-    preheader: organiserName ? `${organiserName} is ready for you on Sheltüh.` : "Your invite to Sheltüh.",
+    preheader: organiser ? headline : "Your invite to Sheltüh.",
     siteUrl,
-    tone,
-    body: organiserName
-      ? // The organiser look (Latte's organiser frames): the black hero names the organiser set up for them.
-        kitStack([
-          kitHeader(),
-          kitHero({ eyebrow: organiserName, line1: "You're invited to Sheltüh", line2: "as an organiser" }),
-          kitBody("", [what]),
-          kitButtons(siteUrl, [{ label: "Accept the invite", href: link, kind: "primary" }], { hug: true }),
-          notes,
-          kitHelp(tone),
-          kitFooter(footer),
-        ])
-      : kitStack([
-          kitHeader(),
-          kitIntro("", headline),
-          kitText(escapeHtml(what)),
-          kitButtons(siteUrl, [{ label: "Accept the invite", href: link, kind: "primary" }]),
-          notes,
-          kitHelp(tone),
-          kitFooter(footer),
-        ]),
+    tone: "customer",
+    body: kitStack(
+      [
+        kitIntro(eyebrow, headline, { display }),
+        kitText(escapeHtml(what), { lead: true }),
+        { before: 22, html: kitButtons(siteUrl, [{ label: button, href: link, kind: "primary" }]) },
+        kitText(escapeHtml(why)),
+        kitText(escapeHtml(ignore), { muted: true }),
+        kitText(`How we handle your details: ${kitLink(privacyLink(siteUrl), "Privacy Policy")}`, { muted: true }),
+        kitFooter(footer),
+      ],
+      18,
+    ),
   });
 
   const subject = organiserName ? `You're invited to Sheltüh: ${organiserName}` : "You're invited to Sheltüh";

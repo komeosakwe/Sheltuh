@@ -1,4 +1,38 @@
-# Ticket email: "You're in. Here's your ticket." (implementation spec)
+# Ticket email (implementation spec)
+
+> **Current design: the owner's Dec 2026 emails.** Everything below the line under this note is the history of the
+> November builds; where it disagrees with this note, the note wins. Built in `lib/server/ticket-email.ts` on the
+> shared kit (`lib/server/email-kit.ts`), which every other email uses too.
+>
+> - **Exactly the design, body text in Regular.** Paragraphs, notes, "Need help?" and "Show this at the door" are
+>   Instrument Sans 400. Headings, event names, values and button labels are 700. Labels and codes are IBM Plex Mono.
+> - **The email:** the wordmark (152 wide) and a hairline; the two dots and "Order #… · Confirmed"; SEE Ü THERE. (an
+>   image, alt "See you there."); "Your tickets are confirmed."; the ticket; the wallet buttons and Apple's note;
+>   "tell a friend to tell a friend."; "Need help?"; the footer.
+> - **The ticket** (`ticketCard`): white, 520 wide, a 1.5px black edge, radius 28. The dots and "Admit one · Sheltüh";
+>   the photo (478 x 232, radius 18); the title (28 capitals, smaller only for a long word: `ticketTitleSizes`);
+>   "Venue · Suburb"; a dashed rule; Date, Time and Ticket in three columns; the QR; its code; "Show this at the door ·
+>   ticket n of N".
+> - **The QR:** `ticketPosterQrPng`. 176px of code, as designed, with its white margins in the image (28 at the sides,
+>   24 above, 17 below), so it scans when a client darkens the ticket. The plain symbol, no centre ü.
+> - **Nothing is lost:** the order line, the photo and the title link to the order's page, looking the same. The
+>   plain-text part has every detail the design leaves out (docs/architecture.md, the ticket email).
+> - **Cases the design doesn't draw:** several tickets repeat the ticket, up to `TICKET_EMAIL_MAX_FULL_TICKETS` (8) and
+>   the 90KB budget, then a row each, then one line; the wallet buttons say which ticket they add. A seat is a field
+>   under the others. A ticket sent on says who has it in place of its QR. No photo, venue or type: that part is left
+>   out. An event no longer listed says so. The ticket a friend is offered or receives
+>   (`lib/server/ticket-transfer-email.ts`) uses the same ticket, with the last entry and the event's line on it.
+> - **Wallet buttons:** the official "Add to Apple Wallet" and "Add to Google Wallet" badges, unaltered (owner, 24 Dec
+>   2026), in place of the design's text buttons: hosted PNGs of the vendors' SVGs, each shown only when that wallet is
+>   configured. Both drawn 48 tall (46 on a phone) at their own proportions, level with the ticket's left edge, 12px apart;
+>   on a phone narrower than 375 Google's goes under Apple's.
+> - **Email clients:** tables and inline styles. `object-fit` is in a style block of its own, last, so a client that
+>   doesn't know it keeps everything else and shows the photo uncropped, cut at the same height. No `calc`. The orange
+>   button's glow is decoration. With images off, every word but the headline is still text, and the headline's alt
+>   text shows.
+> - **Render it:** `node --import tsx scripts/preview-all-emails.ts --out=<dir>`.
+
+---
 
 **Sources:** the owner's design images (18 Nov 2026):
 - `153.png`: desktop and mobile side by side.
@@ -480,11 +514,10 @@ lists all four links.
 4. **Part of the image, never an overlay** (an email client could drop an overlay):
    - Email PNG: composited on the server with `sharp` (already a dependency). Render the matrix (today's
      `encodePng`), rasterise `sheltuh-u.svg` to 5 modules × 16px, then composite it at the centre.
-     *As built:* `scripts/render-ticket-qr-mark.ts` rasterises the ü with sharp once (80×80, thresholded at half
-     coverage) into `lib/server/ticket-qr-mark.ts`, and `lib/server/qr-image.ts` composites it into the 1-bit
-     PNG synchronously, so `buildTicketEmail` stays synchronous (sharp has no synchronous API) and every pixel
-     stays pure black or white. The decode suite re-rasterises the SVG with sharp and checks the stored bitmap
-     still matches.
+     *As built until Dec 2026:* a script rasterised the ü with sharp once (80×80) into a stored bitmap that
+     `lib/server/qr-image.ts` composited into the 1-bit PNG. *Since the poster ticket (Dec 2026):* the email's QR
+     is the plain symbol with no ü (`ticketPosterQrPng`: a 4-module white quiet zone, 594 px shown at 198), so
+     the script and the bitmap are gone; the ticket page's SVG keeps the ü.
    - Page SVG: draw the cleared matrix plus the mark as a `<path>` in a nested `<svg>` at the centre.
 5. **Sizes.** A version 2 symbol is 33 modules wide including the quiet zone.
 

@@ -218,7 +218,7 @@ export default function InviteCreateAccount({
       {/* Always rendered, so a message added to it is read out. */}
       <div role="alert">
         {error && (
-          <p id={FORM_ERROR_ID} className="text-sm text-danger">
+          <p id={FORM_ERROR_ID} className="text-sm text-danger error-icon">
             {error}
           </p>
         )}

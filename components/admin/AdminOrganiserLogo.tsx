@@ -45,7 +45,7 @@ export default function AdminOrganiserLogo({
 
   const current = loaded && loaded.url === logoUrl ? loaded : null;
   if (!current) return <span className="text-muted">Loading the logo…</span>;
-  if (!current.objectUrl) return <span className="text-danger">Couldn&rsquo;t load the logo.</span>;
+  if (!current.objectUrl) return <span className="text-danger error-icon">Couldn&rsquo;t load the logo.</span>;
   return (
     // eslint-disable-next-line @next/next/no-img-element -- a local object URL (the logo may need the admin's token)
     <img

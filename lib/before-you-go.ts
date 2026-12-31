@@ -25,8 +25,11 @@ export const BEFORE_YOU_GO_MAX_ITEMS = 5;
 export const BEFORE_YOU_GO_LABEL_MAX_LENGTH = 20;
 /** Most characters in a value (code points after NFC), once cleaned. */
 export const BEFORE_YOU_GO_VALUE_MAX_LENGTH = 80;
-/** The labels the editor offers (the owner's reference); any label is accepted. */
-export const BEFORE_YOU_GO_SUGGESTED_LABELS = ["Entry", "Age", "Extras"] as const;
+/**
+ * The labels the editor offers (the owner's reference); any label is accepted. No "Age": an event's age
+ * restriction is its own field (lib/age-restriction.ts), shown on the event page's facts.
+ */
+export const BEFORE_YOU_GO_SUGGESTED_LABELS = ["Entry", "Access", "Extras"] as const;
 
 /**
  * Longer raw lists than this are refused before any row is looked at, and a
@@ -191,6 +194,43 @@ export function checkShortText(raw: string, max: number, options: ShortTextCheck
   // lib/contact-detail.ts folds the text itself (NFKC: fullwidth letters and dots, ideographic full stops,
   // invisible characters) and undoes the usual disguises ("[.]", " dot ", "(at)"); only for checking.
   if (containsWebAddress(text)) return "link";
+  if (containsEmailAddress(text)) return "email";
+  return null;
+}
+
+/**
+ * A longer text that may run over several lines (an event section's body,
+ * lib/event-sections.ts) as the API stores it: NFC; line breaks as "\n";
+ * within each line, every run of other whitespace one space, the line
+ * trimmed; at most one empty line in a row; no empty line first or last.
+ */
+export function cleanLongText(text: string): string {
+  return text
+    .normalize("NFC")
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/\s+/gu, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^\n+|\n+$/g, "");
+}
+
+/**
+ * checkShortText for a text that may run over several lines (cleanLongText):
+ * the same checks and order (line breaks, tabs and carriage returns are
+ * whitespace here, not refused), except that only email addresses are
+ * refused, not web addresses (like an event's description). The database
+ * checks each line with private.before_you_go_text_ok
+ * (private.event_section_body_ok).
+ */
+export function checkLongText(raw: string, max: number, options: ShortTextCheckOptions = {}): ShortTextProblem | null {
+  if (raw.length > max * RAW_FACTOR) return "too_long";
+  if (LONE_SURROGATE.test(raw)) return "ill_formed";
+  if (DISALLOWED.test(raw.replace(EMOJI_TAG_SEQUENCE, TAG_SEQUENCE_STAND_IN))) return "hidden";
+  const text = cleanLongText(raw);
+  if (isBlank(text)) return "blank";
+  if (Array.from(text).length > max) return "too_long";
+  if (options.tooManyMarks?.(text)) return "stacked_marks";
   if (containsEmailAddress(text)) return "email";
   return null;
 }

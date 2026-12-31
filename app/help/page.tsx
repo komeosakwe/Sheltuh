@@ -1,9 +1,14 @@
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import Link from "next/link";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
 import { describeBookingFee } from "@/lib/fees";
+import { ORGANISERS_HREF } from "@/lib/organiser-nav";
+import { staticPageMetadata } from "@/lib/share-metadata";
 
-export const metadata: Metadata = { title: "Help & FAQs — Sheltüh" };
+/** Its own title and description, with a canonical URL (no query string) and link preview (lib/share-metadata.ts). */
+export function generateMetadata(_props: PageProps<"/help">, parent: ResolvingMetadata): Promise<Metadata> {
+  return staticPageMetadata({ title: "Help & FAQs — Sheltüh", description: "Help with Sheltüh: buying tickets, finding your tickets, the booking fee, refunds, listing an event and reporting one.", path: "/help" }, parent);
+}
 
 export default function HelpPage() {
   return (
@@ -40,8 +45,8 @@ export default function HelpPage() {
       </ContentSection>
       <ContentSection title="How do I list an event?">
         <p>
-          <Link href="/organisers/apply">Apply as an organiser</Link>. Once approved, you can
-          publish events. Paid tickets need a Stripe account for payouts.
+          See <Link href={ORGANISERS_HREF}>For organisers</Link> for how it works, then apply. Once
+          approved, you can publish events. Paid tickets need a Stripe account for payouts.
         </p>
       </ContentSection>
       <ContentSection title="How do I report an event?">

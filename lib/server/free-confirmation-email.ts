@@ -1,10 +1,13 @@
+import { EMAIL_DISPLAY } from "./email-display";
 import { DETAILS_NOTICE } from "@/lib/buyer-details";
+import { formatEventDateShort } from "@/lib/format";
 import { formatSeatLine } from "@/lib/seating/format";
+import { PLATFORM_TIME_ZONE } from "@/lib/time-zones";
 import { subjectLine, type EmailMessage } from "./email";
 import { escapeHtml } from "./email-layout";
-import { kitButtons, kitFooter, kitFooterText, kitHeader, kitHelp, kitHelpText, kitIntro, kitPage, kitStack, kitText } from "./email-kit";
+import { KIT, kitButtons, kitFooter, kitFooterText, kitHelpText, kitIntro, kitIntroText, kitPage, kitRowLine, kitRows, kitStack, kitText } from "./email-kit";
 import { ticketWordmarkImage } from "./email-ticket-layout";
-import { emailEventCard, formatTicketDate, formatTicketTime } from "./ticket-email";
+import { emailSummaryCard, formatTicketDate, formatTicketTime, ticketBeforeYouGo } from "./ticket-email";
 import type { EventRecord, OrderLineItem, TicketSeat } from "./types";
 
 /**
@@ -35,10 +38,11 @@ function summarise(lineItems: OrderLineItem[]): string {
 export const SEATS_NOT_HELD_NOTE = "Your seats are only held once you confirm, if they're still free.";
 
 /**
- * The confirm-your-free-tickets email (plain text plus HTML in the shared
- * brand layout, lib/server/email-kit.ts, with the same wordmark header and
- * branded footer as the tickets email that follows it). `seats`: a seated
- * booking's seats, one line each.
+ * The confirm-your-free-tickets email, to the owner's design: "Free tickets · One step left", the headline, the
+ * event card, what was asked for and when in ruled rows, "Confirm my tickets", then how the link works, who sees
+ * the reader's details and that ignoring it books nothing. `seats`: a seated booking's, in a row of their own with
+ * SEATS_NOT_HELD_NOTE. The organiser's "Before you go" is in the plain text alone (the design has none). The design's footer gives no
+ * reason line: the "Didn't ask for this?" line says it.
  */
 export function buildFreeConfirmationEmail(
   to: string,
@@ -54,58 +58,61 @@ export function buildFreeConfirmationEmail(
   const seatLines = (seats ?? []).map(formatSeatLine);
   // The site's origin, from the confirm link the handler built on it (freeOrderConfirmLink).
   const siteUrl = linkOrigin(link);
+  // The When row has the whole date and time, so the card says the day alone.
+  const card = emailSummaryCard(event, siteUrl, {
+    dateLine: formatEventDateShort(event.startsAt, event.timeZone ?? PLATFORM_TIME_ZONE),
+    venueLine: subjectLine(event.venueName ?? "") || subjectLine(event.suburb ?? ""),
+  });
+  const eyebrow = "Free tickets · One step left";
+  const display = { siteUrl, image: EMAIL_DISPLAY.confirmTickets };
+  const before = ticketBeforeYouGo(event);
+  // Nothing is held before the link is confirmed (the pending order holds nothing): the tickets are issued "then", not kept.
+  const how = `The link works for ${hoursValid} hours. Open it and press Confirm: your tickets are issued then, and emailed to you.`;
+  const ignore = "Didn’t ask for this? Ignore this email: no tickets will be issued.";
   const footer = { siteUrl, tone: "customer" as const };
+  const seated = seatLines.length > 0;
   const text = [
-    "Confirm your free tickets",
+    ...kitIntroText(eyebrow, display.image.alt, { display }),
     "",
-    event.title,
-    when,
+    ...card.text,
     `Tickets: ${tickets}`,
-    ...(seatLines.length > 0 ? [`Seats: ${seatLines.join("; ")}`, SEATS_NOT_HELD_NOTE] : []),
+    `When: ${when}`,
+    ...(seated ? [`Seats: ${seatLines.join("; ")}`, SEATS_NOT_HELD_NOTE] : []),
     "",
-    `Confirm here (the link works for ${hoursValid} hours): ${link}`,
+    `Confirm my tickets: ${link}`,
     "",
-    "Open the link and press Confirm. Your tickets are issued then, and emailed to you.",
+    how,
     DETAILS_NOTICE,
-    "Didn't ask for this? Ignore this email: no tickets will be issued.",
+    ...before.text,
     "",
+    ignore,
     kitHelpText("customer"),
     "",
     kitFooterText(footer),
   ].join("\n");
 
-  const seated = seatLines.length > 0;
   const html = kitPage({
     title: "Confirm your free tickets",
-    preheader: `${event.title} · ${when}`,
+    preheader: `The link works for ${hoursValid} hours.`,
     siteUrl,
     tone: "customer",
-    body: kitStack([
-      kitHeader(),
-      kitIntro("", "Confirm your free tickets"),
-      kitStack(
-        [
-          emailEventCard(event, siteUrl),
-          kitText(`<span style="font-weight:600">${escapeHtml(`Tickets: ${tickets}`)}</span><br>${escapeHtml(when)}`),
-          seated
-            ? kitText(`<span style="font-weight:600">${seatLines.map(escapeHtml).join("<br>")}</span>`) +
-              kitText(escapeHtml(SEATS_NOT_HELD_NOTE), { muted: true })
-            : "",
-        ],
-        16,
-      ),
-      kitButtons(siteUrl, [{ label: "Confirm my tickets", href: link, kind: "primary" }]),
-      kitStack(
-        [
-          kitText(`The link works for ${hoursValid} hours. Open it and press Confirm: your tickets are issued then, and emailed to you.`),
-          kitText(escapeHtml(DETAILS_NOTICE)),
-          kitText("Didn&rsquo;t ask for this? Ignore this email: no tickets will be issued.", { muted: true }),
-        ],
-        8,
-      ),
-      kitHelp("customer"),
-      kitFooter(footer),
-    ]),
+    body: kitStack(
+      [
+        kitIntro(eyebrow, display.image.alt, { display }),
+        { before: 28, html: card.html },
+        kitRows([
+          { label: "Tickets", html: escapeHtml(tickets) },
+          { label: "When", html: escapeHtml(when) },
+          ...(seated ? [{ label: "Seats", html: seatLines.map(escapeHtml).join("<br>") + kitRowLine(escapeHtml(SEATS_NOT_HELD_NOTE), KIT.muted) }] : []),
+        ]),
+        { before: 22, html: kitButtons(siteUrl, [{ label: "Confirm my tickets", href: link, kind: "primary" }]) },
+        kitText(escapeHtml(how)),
+        kitText(escapeHtml(DETAILS_NOTICE)),
+        kitText(escapeHtml(ignore), { muted: true }),
+        kitFooter(footer),
+      ],
+      18,
+    ),
   });
 
   return {

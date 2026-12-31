@@ -28,3 +28,20 @@ describe("OrderPaymentSummary: group tickets", () => {
     expect(screen.getByRole("button", { name: "Show 9 tickets" })).toBeInTheDocument();
   });
 });
+
+describe("OrderPaymentSummary: promo codes", () => {
+  it("says which code is applied, outside the fold and above the total", () => {
+    render(<OrderPaymentSummary summary={{ ...SUMMARY, promoCode: "EARLY20" }} />);
+    const line = document.querySelector("[data-promo-line]");
+    expect(line).toHaveTextContent("Promo code EARLY20 applied");
+    // Not inside what "Show 9 tickets" opens and closes on a phone.
+    const foldId = screen.getByRole("button", { name: "Show 9 tickets" }).getAttribute("aria-controls");
+    expect(foldId).toBeTruthy();
+    expect(document.getElementById(foldId ?? "")?.contains(line)).toBe(false);
+  });
+
+  it("says nothing without one", () => {
+    render(<OrderPaymentSummary summary={SUMMARY} />);
+    expect(screen.queryByText(/Promo code/)).toBeNull();
+  });
+});

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CommunityPage from "@/components/community/CommunityPage";
-import { COMMUNITY_COLLAGE, COMMUNITY_LEDE, JOIN_FEATURES, JOIN_LEDE, LOCAL_DISCOVERY } from "@/components/community/community-content";
+import { COMMUNITY_COLLAGE, COMMUNITY_LEDE, LOCAL_DISCOVERY, SCENES_PHOTO } from "@/components/community/community-content";
 import { cityScenes } from "@/lib/community";
 import { getUpcomingEvents } from "@/lib/data";
 import { bySoonest } from "@/lib/home-sections";
@@ -57,7 +57,7 @@ describe("/community (demo)", () => {
       "Local discovery",
       "Your visibility, your choice",
       "Scenes by city",
-      "Find your people.",
+      "See who’s going.",
     ]);
     // Concept-only parts wait for Batch 3: no Word of mouth, Follow scenes, member counts or "you know".
     expect(document.body).not.toHaveTextContent(/Word of mouth|Follow scenes|members|you know|saved this/i);
@@ -67,7 +67,7 @@ describe("/community (demo)", () => {
   // between sections.
   it("sets its section titles at the section size and spaces its sections 64 / 48 / 40", async () => {
     const { container } = await renderPage();
-    for (const name of ["Local discovery", "Your visibility, your choice", "Find your people."]) {
+    for (const name of ["Local discovery", "Your visibility, your choice", "See who’s going."]) {
       const h2 = screen.getByRole("heading", { level: 2, name });
       expect(h2, name).toHaveClass("heading-section-l");
       expect(h2.className, name).not.toMatch(/heading-h1|text-5xl/);
@@ -107,8 +107,11 @@ describe("/community (demo)", () => {
     // Each photo once (the audit flagged repeats), in two rows.
     expect(new Set(srcs).size).toBe(srcs.length);
     expect(collage?.children).toHaveLength(2);
-    // Only the licensed photos (public/events, public/home/people), never the proposal's.
-    for (const src of srcs) expect(src).toMatch(/\/(events\/[a-z-]+\.(jpg|webp)|home\/people\/person-\d\.webp)/);
+    // Only the licensed photos (public/events, public/home/people) and the owner's own (public/brand/owner-collage-*),
+    // never the proposal's.
+    for (const src of srcs) expect(src).toMatch(/\/(events\/[a-z-]+\.(jpg|webp)|home\/people\/person-\d\.webp|brand\/owner-collage-[a-z-]+\.webp)/);
+    // All four of the owner's event photos, once each (public/events/README.md, "Brand photos").
+    expect(srcs.filter((src) => src.includes("/brand/owner-collage-"))).toHaveLength(4);
     for (const img of collage?.querySelectorAll("img") ?? []) expect(img).toHaveAttribute("alt", "");
     // Round 2: never grey boxes while they load. Each loads at once (all above the fold), on a
     // blurred placeholder of its own (a tiny data URL), and none uses the deprecated priority's preload.
@@ -122,10 +125,11 @@ describe("/community (demo)", () => {
     for (const photo of COMMUNITY_COLLAGE.flat()) expect(photo.blurDataURL).toMatch(/^data:image\/webp;base64,[A-Za-z0-9+/=]{20,200}$/);
   });
 
-  it("Local discovery: its line, the soonest upcoming events as the one EventCard, and See events on Nearby", async () => {
+  it("Local discovery: no line under its title, the soonest upcoming events as the one EventCard, and See events on Nearby", async () => {
     await renderPage();
     const section = screen.getByRole("region", { name: LOCAL_DISCOVERY.title });
-    expect(within(section).getByText(LOCAL_DISCOVERY.body)).toBeInTheDocument();
+    // Minimalism audit, fan #29: the line only said what the link says.
+    expect(section).not.toHaveTextContent("Find scenes near you");
     const upcoming = await getUpcomingEvents(NOW);
     const titles = within(within(section).getByRole("list", { name: LOCAL_DISCOVERY.title })).getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
     // The soonest six, in order (no remembered place, so no state goes first).
@@ -134,15 +138,15 @@ describe("/community (demo)", () => {
     expect(within(section).getByRole("link", { name: "See events on Nearby" })).toHaveAttribute("href", "/map");
   });
 
-  it("Your visibility, your choice (owner's newer card): its line, three points and How Who's going works (text only: no toggle, no count)", async () => {
+  it("Your visibility, your choice (owner's newer card): its line, two points, no box in the box, and How Who's going works (text only: no toggle, no count)", async () => {
     await renderPage();
     const section = screen.getByRole("region", { name: "Your visibility, your choice" });
     expect(within(section).getByText("Who’s going is opt-in for each event.")).toBeInTheDocument();
     expect(within(section).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Choose when to appear",
       "Browse without joining the list",
       "Message eligible attendees when available",
     ]);
+    expect(section.querySelector("[data-who-points]")).not.toHaveClass("bg-card");
     expect(within(section).getByRole("link", { name: "How Who’s going works" })).toHaveAttribute("href", "/privacy#whos-going");
     expect(within(section).queryByRole("switch")).toBeNull();
     expect(within(section).queryByRole("checkbox")).toBeNull();
@@ -153,18 +157,27 @@ describe("/community (demo)", () => {
     localStorage.setItem("sheltuh:near:v1", JSON.stringify({ suburb: "Fitzroy", state: "VIC" }));
     await renderPage();
     const section = screen.getByRole("region", { name: "Scenes by city" });
+    // The owner's crowd photo leads it, decorative.
+    const lead = section.querySelector("[aria-hidden='true'] img");
+    expect(decodeURIComponent(lead?.getAttribute("src") ?? "")).toContain(SCENES_PHOTO.src);
+    expect(SCENES_PHOTO.src).toBe("/brand/owner-crowd-circle-scenes.webp");
+    expect(lead).toHaveAttribute("alt", "");
     const links = within(section).getAllByRole("link");
-    expect(links.map((a) => a.getAttribute("data-city"))).toEqual(["Melbourne", "Sydney", "Brisbane", "Perth", "Adelaide"]);
+    const { scenes: all, allPlaced } = cityScenes(await getUpcomingEvents(NOW), (e) => e.coordinates ?? null);
+    expect(allPlaced).toBe(true);
+    // Every event counted: a city with none upcoming is left out (minimalism audit, fan #31).
+    const scenes = all.filter((scene) => scene.events.length > 0);
+    expect(scenes.length).toBeLessThan(all.length);
+    expect(links.map((a) => a.getAttribute("data-city"))).toEqual(
+      ["Melbourne", "Sydney", "Brisbane", "Perth", "Adelaide"].filter((_, i) => all[i].events.length > 0),
+    );
     for (const link of links) {
       const city = link.getAttribute("data-city") ?? "";
       expect(link).toHaveAttribute("href", `/map?near=${city}`);
       expect(link).toHaveAccessibleName(`Events near ${city} on Nearby`);
     }
-    const { scenes, allPlaced } = cityScenes(await getUpcomingEvents(NOW), (e) => e.coordinates ?? null);
-    expect(allPlaced).toBe(true);
     scenes.forEach((scene, i) => {
-      const n = scene.events.length;
-      expect(links[i]).toHaveTextContent(n > 0 ? `${n} upcoming` : "No upcoming events");
+      expect(links[i]).toHaveTextContent(`${scene.events.length} upcoming`);
       for (const category of scene.categories) expect(links[i]).toHaveTextContent(category);
     });
     expect(scenes[0].events.length).toBeGreaterThan(0);
@@ -175,24 +188,15 @@ describe("/community (demo)", () => {
     expect(JSON.parse(localStorage.getItem("sheltuh:near:v1") ?? "{}")).toEqual({ suburb: "Fitzroy", state: "VIC" });
   });
 
-  it("the join banner (owner's newer version): orange, Community, Find your people., its line, the two features, Join Sheltüh — free and Sign in", async () => {
+  it("the join banner: orange, one line that isn't the page's title again, and one button, Join Sheltüh — free", async () => {
     const { container } = await renderPage();
     const banner = joinBanner();
     expect(banner).toHaveAttribute("data-surface", "signal");
-    expect(banner).toHaveTextContent(/^Community/);
-    expect(within(banner).getByText(JOIN_LEDE)).toBeInTheDocument();
-    expect(JOIN_LEDE).toBe("Discover creative events and choose how you connect.");
-    expect(within(banner).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(JOIN_FEATURES.map((f) => f.title));
-    expect(JOIN_FEATURES.map((f) => [f.title, f.body])).toEqual([
-      ["See who’s going", "See attendees who choose to appear."],
-      ["Your visibility, your choice", "Choose whether you appear on each event’s attendee list."],
-    ]);
-    expect(within(banner).getByText(/^Already a member\?/)).toBeInTheDocument();
-    expect(within(banner).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
-    const join = within(banner).getByRole("link", { name: "Join Sheltüh — free" });
-    expect(join).toHaveAttribute("href", "/signup");
-    expect(join).toHaveClass("btn-solid");
-    expect(banner).not.toHaveTextContent(/Email or Google/i);
+    expect(banner.textContent).toBe("See who’s going.Join Sheltüh — free");
+    const links = within(banner).getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "/signup");
+    expect(links[0]).toHaveClass("btn-solid");
     expect(banner.querySelector(".btn-signal")).toBeNull();
     // At most one orange band on the page.
     expect(container.querySelectorAll("[data-surface='signal']")).toHaveLength(1);
@@ -204,11 +208,11 @@ describe("/community (demo)", () => {
     const banner = joinBanner();
     expect(within(banner).getByRole("link", { name: "Find an event" })).toHaveAttribute("href", "/events");
     expect(screen.queryByRole("link", { name: "Join Sheltüh — free" })).toBeNull();
-    expect(within(banner).queryByText(/Already a member/)).toBeNull();
+    expect(within(banner).getAllByRole("link")).toHaveLength(1);
   });
 });
 
-/** The join banner (its title, "Find your people.", is also the page's h1). */
+/** The join banner. */
 function joinBanner(): HTMLElement {
   const banner = document.querySelector<HTMLElement>('section[aria-labelledby="community-join"]');
   if (!banner) throw new Error("join banner not rendered");

@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useMemo,
   useRef,
@@ -21,6 +22,7 @@ import { useIsDesktop } from "@/components/ui/useIsDesktop";
 import { DotsLoader } from "@/components/brand/DotsMark";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import { rememberCheckoutStarted, track } from "@/lib/analytics";
+import { googleTagCheckoutStarted } from "@/lib/google-tag";
 import { createCheckoutSession } from "@/lib/api/orders";
 import { createSeatedCheckout, getSeatAvailability, seatErrorDetails } from "@/lib/api/seating";
 import { MAX_FREE_TICKETS_PER_ORDER, SEAT_HOLD } from "@/lib/api/types";
@@ -51,9 +53,10 @@ import {
   totalIncludesWords,
   type SupportChoice,
 } from "@/lib/support-choice";
+import { rememberSharePrompt } from "@/lib/share-prompt";
 import { isSupportSheltuhEnabled } from "@/lib/support";
 import { flattenSeats, MAX_SEATS_PER_ORDER, type FlatSeat, type SeatKind, type SeatMapTemplate } from "@/lib/seating/template";
-import { freeTicketsIn, ownLimit, ownLimitHint, type Quantities } from "@/lib/ticket-limits";
+import { freeTicketsIn, ownLimit, ownLimitHint, stillBookable, takenOutText, type Quantities } from "@/lib/ticket-limits";
 import { getTrackingRef } from "@/lib/tracking-ref";
 import type { SheltuhEvent, TicketType } from "@/lib/types";
 import { useVisibleInterval } from "@/lib/use-visible-interval";
@@ -140,6 +143,8 @@ export interface SeatPickerProps {
    * a checkout's 409).
    */
   onMapStale?: (version?: number) => void;
+  /** A checkout was refused because the general admission tickets on sale have changed: read the event again. */
+  onTicketsChanged?: () => void;
   /** Where "back" goes (default: the event page). */
   backHref?: string;
 }
@@ -158,6 +163,7 @@ export default function SeatPicker({
   initialUnavailable,
   poll = false,
   onMapStale,
+  onTicketsChanged,
   backHref = `/events/${event.slug}`,
 }: SeatPickerProps) {
   const idPrefix = useId();
@@ -233,7 +239,12 @@ export default function SeatPicker({
   const emailRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const removeRefs = useRef(new Map<string, HTMLButtonElement>());
-  const pendingFocus = useRef<
+  /**
+   * Where focus goes once a change is on screen. It's state, set with the change, so only the render that
+   * shows it acts on it: a flag in a ref could be used up by an earlier render's effect still waiting to run
+   * (a seat removed just as a poll's answer showed, on a slow device), and focus would be left on the page.
+   */
+  const [focusTo, setFocusTo] = useState<
     { kind: "remove"; index: number } | { kind: "list" } | { kind: "name" } | { kind: "email" } | { kind: "support" } | { kind: "sheet" } | null
   >(null);
 
@@ -307,6 +318,16 @@ export default function SeatPicker({
           : `The seat map has been updated. ${sortSeats(gone).map(speakSeatLine).join("; ")} are no longer on it and have been removed from your seats.`;
       announce(text);
       setInline({ text });
+    }
+  }
+  // The event read again: a general admission ticket type that can't be booked any more leaves the order, said.
+  const [shownTickets, setShownTickets] = useState(event.ticketTypes);
+  if (shownTickets !== event.ticketTypes) {
+    setShownTickets(event.ticketTypes);
+    const { selection, gone } = stillBookable(gaTiers, gaQuantities);
+    if (gone.length > 0) {
+      setGaQuantities(selection);
+      announce(takenOutText(gone));
     }
   }
   const selectedIdsRef = useRef(selectedIds);
@@ -386,11 +407,8 @@ export default function SeatPicker({
     };
   }, [mode, releasePending]);
 
-  // Focus moves that wait for the render they depend on.
-  useEffect(() => {
-    const target = pendingFocus.current;
-    if (!target) return;
-    pendingFocus.current = null;
+  // Focus moves that wait for the render they depend on (read from that render).
+  const moveFocus = useEffectEvent((target: NonNullable<typeof focusTo>) => {
     if (target.kind === "list") listHeaderRef.current?.focus();
     else if (target.kind === "name") nameRef.current?.focus();
     else if (target.kind === "email") emailRef.current?.focus();
@@ -402,6 +420,9 @@ export default function SeatPicker({
       (next ?? (isDesktop ? summaryHeadingRef.current : sheetHeadingRef.current))?.focus();
     }
   });
+  useEffect(() => {
+    if (focusTo) moveFocus(focusTo);
+  }, [focusTo]);
 
   /** The total after a change, Support Sheltüh included while there's still a paid ticket. */
   function totalAfter(seatsAfter: FlatSeat[], ga = gaLines): { total: number; includes: string } {
@@ -548,7 +569,7 @@ export default function SeatPicker({
 
   function selectTab(next: SeatTab, focusPanel = false) {
     writeTab(next);
-    if (focusPanel && next === "list") pendingFocus.current = { kind: "list" };
+    if (focusPanel && next === "list") setFocusTo({ kind: "list" });
   }
 
   function onTabKey(event: KeyboardEvent<HTMLButtonElement>) {
@@ -564,7 +585,7 @@ export default function SeatPicker({
 
   function onSummaryRemove(seat: FlatSeat) {
     const index = selectedSeats.findIndex((s) => s.id === seat.id);
-    pendingFocus.current = { kind: "remove", index };
+    setFocusTo({ kind: "remove", index });
     removeSeat(seat);
   }
 
@@ -573,7 +594,7 @@ export default function SeatPicker({
       setSheetOpen(false);
     } else {
       setSheetOpen(true);
-      pendingFocus.current = { kind: "sheet" };
+      setFocusTo({ kind: "sheet" });
     }
   }
 
@@ -599,14 +620,14 @@ export default function SeatPicker({
     if (nameProblem) {
       setNameError(nameProblem);
       if (!sheetOpen) setSheetOpen(true);
-      pendingFocus.current = { kind: "name" };
+      setFocusTo({ kind: "name" });
       return;
     }
     const emailProblem = needsEmail ? buyerEmailError(buyerEmail) : null;
     if (emailProblem) {
       setEmailError(emailProblem);
       if (!sheetOpen) setSheetOpen(true);
-      pendingFocus.current = { kind: "email" };
+      setFocusTo({ kind: "email" });
       return;
     }
     const sentRevision = emailRevision.current;
@@ -616,7 +637,7 @@ export default function SeatPicker({
     if (offerSupport && supportErrorOf(support)) {
       setRevealSupportError(true);
       if (!sheetOpen) setSheetOpen(true);
-      pendingFocus.current = { kind: "support" };
+      setFocusTo({ kind: "support" });
       return;
     }
     // Other chosen but left empty is no support: shown as nothing chosen, and nothing sent.
@@ -636,7 +657,7 @@ export default function SeatPicker({
       setBusy(false);
       setCheckoutError((prev) => ({ text: EMAIL_CHANGED_AT_CHECKOUT, n: (prev?.n ?? 0) + 1 }));
       setSheetOpen(true);
-      pendingFocus.current = { kind: "email" };
+      setFocusTo({ kind: "email" });
       return;
     }
     const lineItems = gaLines.map((line) => ({ ticketTypeId: line.ticket.id, quantity: line.quantity }));
@@ -680,6 +701,8 @@ export default function SeatPicker({
         // Coming Back from the payment page resets it and releases the hold (releasePending).
         if (result.orderId) rememberPendingCheckout(result.orderId, event.slug);
         rememberCheckoutStarted(result);
+        googleTagCheckoutStarted(result, event, selectedIds.length + lineItems.reduce((total, line) => total + line.quantity, 0), freeBooking);
+        rememberSharePrompt(result);
         window.location.assign(result.url);
         return;
       }
@@ -695,14 +718,17 @@ export default function SeatPicker({
         text = "The seat map has just been updated. Check your seats, then press Checkout again.";
         onMapStale?.();
       } else if (err instanceof ApiError && err.status === 429 && details?.code === "client_rate_limited") {
-        // This visitor's own limit, not the event's: waiting a minute won't do.
-        text = "You’ve tried to hold seats a lot in a short time. Wait a few minutes and try again.";
+        // This visitor's own limit, not the event's: waiting a minute won't do. A free booking holds no seats, and
+        // has two such limits (all their links, or one address): the server says which, and what to do.
+        text = freeBooking
+          ? err.message
+          : "You’ve tried to hold seats a lot in a short time. Wait a few minutes and try again.";
       } else if (err instanceof ApiError && err.status === 429) {
         text = "A lot of people are checking out for this event right now. Try again in a minute.";
       } else if (err instanceof ApiError && err.fieldErrors?.buyerName) {
         setNameError(err.fieldErrors.buyerName);
         setSheetOpen(true);
-        pendingFocus.current = { kind: "name" };
+        setFocusTo({ kind: "name" });
         return;
       } else if (err instanceof ApiError && err.fieldErrors?.buyerEmail) {
         // About the address as it was sent: dropped if the field holds another since (they're checking it again).
@@ -711,7 +737,7 @@ export default function SeatPicker({
         setEmailSuggestion(emailSuggestionOf(err));
         // Open now, whatever it was when Checkout was pressed (it may have been closed since).
         setSheetOpen(true);
-        pendingFocus.current = { kind: "email" };
+        setFocusTo({ kind: "email" });
         return;
       } else if (err instanceof ApiError && err.fieldErrors?.supportCents && offerSupport) {
         // Said by the chips (in the sheet, on phones). While they aren't offered, it's said below with the rest.
@@ -722,6 +748,7 @@ export default function SeatPicker({
         text = Object.values(err.fieldErrors).filter(Boolean).join(" ") || err.message;
       } else {
         text = err instanceof Error ? err.message : "Couldn’t start checkout. Try again.";
+        if (details?.code === "tickets_held" || details?.code === "ticket_locked") onTicketsChanged?.();
       }
       setCheckoutError((prev) => ({ text, n: (prev?.n ?? 0) + 1 }));
     }
@@ -736,7 +763,7 @@ export default function SeatPicker({
     setEmailError(null);
     setEmailSuggestion(null);
     announce("Signed out. Enter the email for your tickets.");
-    pendingFocus.current = { kind: "email" };
+    setFocusTo({ kind: "email" });
   }
 
   // ---------------------------------------------------------------------------
@@ -808,7 +835,7 @@ export default function SeatPicker({
         </h2>
         {selectedSeats.length === 0 ? (
           <p className="text-sm text-muted">
-            {everySeatTaken ? takenWords : `No seats chosen yet. Choose up to ${MAX_SEATS_PER_ORDER} seats.`}
+            {everySeatTaken ? takenWords : `Choose up to ${MAX_SEATS_PER_ORDER} seats.`}
           </p>
         ) : (
           <ul className="flex flex-col">
@@ -869,26 +896,32 @@ export default function SeatPicker({
           />
         )}
 
-        <dl className="flex flex-col gap-2 border-t border-foreground pt-3 text-sm">
-          <div className="flex justify-between gap-4">
-            <dt className="text-muted">Ticket face value</dt>
-            <dd className="tabular-nums">{formatAud(totals.subtotalCents)}</dd>
-          </div>
-          <div className="flex justify-between gap-4">
-            <dt className="text-muted">Booking fees</dt>
-            <dd className="tabular-nums">{formatAud(totals.buyerFeeCents)}</dd>
-          </div>
-          <SupportSummaryLine cents={supportCents} />
-          {/* The total is the largest number on the page. */}
-          <div className="mt-1 flex items-baseline justify-between gap-4 border-t border-foreground pt-3">
-            <dt className="text-lg leading-6 font-bold">Total</dt>
-            <dd className="text-xl leading-7 font-bold tabular-nums">{formatAud(totals.totalCents)}</dd>
-          </div>
-        </dl>
-        <p className="meta -mt-2 text-muted">
-          {plural(selectedSeats.length, "seat", "seats")}
-          {gaCount > 0 && ` + ${gaCount} general admission`}
-        </p>
+        {/* Nothing chosen: no zeros (face value, fees, total, "0 seats"); the line above says what to do (minimalism
+            audit, fan #40). They come with the first seat or ticket. */}
+        {hasAnything && (
+          <>
+            <dl className="flex flex-col gap-2 border-t border-foreground pt-3 text-sm">
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted">Ticket face value</dt>
+                <dd className="tabular-nums">{formatAud(totals.subtotalCents)}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted">Booking fees</dt>
+                <dd className="tabular-nums">{formatAud(totals.buyerFeeCents)}</dd>
+              </div>
+              <SupportSummaryLine cents={supportCents} />
+              {/* The total is the largest number on the page. */}
+              <div className="mt-1 flex items-baseline justify-between gap-4 border-t border-foreground pt-3">
+                <dt className="text-lg leading-6 font-bold">Total</dt>
+                <dd className="text-xl leading-7 font-bold tabular-nums">{formatAud(totals.totalCents)}</dd>
+              </div>
+            </dl>
+            <p className="meta -mt-2 text-muted">
+              {plural(selectedSeats.length, "seat", "seats")}
+              {gaCount > 0 && ` + ${gaCount} general admission`}
+            </p>
+          </>
+        )}
 
         {canCheckout && hasAnything && sentTo === null && (
           <BuyerNameField

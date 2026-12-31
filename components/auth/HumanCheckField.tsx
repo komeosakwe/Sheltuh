@@ -32,7 +32,7 @@ export default function HumanCheckField({ check, compact = false }: { check: Hum
     <div className="flex min-w-0 flex-col gap-2">
       <div ref={containerRef} role="group" aria-label="Human check (Cloudflare Turnstile)" className="max-w-full" />
       {/* Always mounted, so a new message is announced. */}
-      <p role="status" className={`${text} ${!waiting && problem ? "text-danger" : "text-muted"} empty:hidden`}>
+      <p role="status" className={`${text} ${!waiting && problem ? "text-danger error-icon" : "text-muted"} empty:hidden`}>
         {status}
       </p>
       <p className={`${text} text-muted`}>

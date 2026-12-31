@@ -230,7 +230,8 @@ describe("My tickets — the states", () => {
   it("nothing upcoming but past tickets: Upcoming says nothing's coming up", async () => {
     listMyTickets.mockResolvedValue(page([PAST], { upcoming: 0, past: 1 }));
     renderList();
-    expect(await screen.findByRole("heading", { level: 2, name: "Upcoming, 0" })).toBeInTheDocument();
+    // No count of zero (minimalism audit, /tickets #1).
+    expect(await screen.findByRole("heading", { level: 2, name: "Upcoming" })).toHaveTextContent(/^Upcoming$/);
     expect(screen.getByText(/Nothing coming up/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Past, 1" })).toBeInTheDocument();
   });

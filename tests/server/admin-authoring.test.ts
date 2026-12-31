@@ -312,7 +312,8 @@ describe("POST /admin/events", () => {
     const first = await adminEvent(organiser.organiserId);
     const second = await adminEvent(organiser.organiserId);
     expect(first.slug).toBe("neon-static");
-    expect(second.slug).toMatch(/^neon-static-[0-9a-f]{6}$/);
+    // The next readable one (slugCandidates: the suburb), not a random ending.
+    expect(second.slug).toBe("neon-static-collingwood");
   });
 
   it("validates the event like an organiser's, plus the organiser and publish, all at once", async () => {
@@ -445,6 +446,15 @@ describe("PATCH /admin/events/{id}", () => {
     });
     expect(res.status).toBe(400);
     expect(Object.keys(res.body.fieldErrors).sort()).toEqual(["expectedUpdatedAt", "publish", "reason", "suburb", "ticketingMode"]);
+  });
+
+  it("an expectedUpdatedAt the database couldn't read (an offset past 14 hours, a 30 February, null) is a 400, not a 500", async () => {
+    const event = await adminEvent(organiser.organiserId);
+    for (const expectedUpdatedAt of ["2026-01-01T00:00:00+16:00", "2026-02-30T00:00:00.000Z", null]) {
+      const res = await patch(event.eventId, { ...editBody(event), expectedUpdatedAt });
+      expect(res.status).toBe(400);
+      expect(Object.keys(res.body.fieldErrors)).toEqual(["expectedUpdatedAt"]);
+    }
   });
 
   it("changes ticketing through the ticketing path, and needs a reason once the event has been approved", async () => {

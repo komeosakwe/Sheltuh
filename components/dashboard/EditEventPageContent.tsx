@@ -4,8 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import EventEditor from "@/components/dashboard/EventEditor";
-import { seatMapHref, seatMapLinkLabel } from "@/components/dashboard/SeatingChoice";
-import { ButtonLink } from "@/components/ui/Button";
+import BackLink from "@/components/ui/BackLink";
 import { PageHeader } from "@/components/ui/Section";
 import type { GetToken } from "@/lib/api/client";
 import { getMyEvent } from "@/lib/api/events";
@@ -13,8 +12,8 @@ import type { EventRecord } from "@/lib/api/types";
 import { accountKey } from "@/lib/auth/account";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useKeptWhileSignedOut } from "@/lib/auth/useKeptWhileSignedOut";
-import { useOrganiser } from "@/lib/auth/useOrganiser";
-import { eventQrHref } from "@/lib/organiser-nav";
+import { recheckOrganiser, useOrganiser } from "@/lib/auth/useOrganiser";
+import { EVENTS_HREF } from "@/lib/organiser-nav";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 
 /**
@@ -29,7 +28,12 @@ export function editEventPageTitle(event: Pick<EventRecord, "status"> | null): s
   return "Edit event";
 }
 
-/** The edit page's header and body (app/dashboard/[eventId]/page.tsx): the h1 says what the page is for this event. */
+/**
+ * The Manage event page's body (app/dashboard/[eventId]/page.tsx): the event in the editor's Manage layout
+ * (Latte's FINAL frame 807:11475: its own top bar with "← Your events", its tabs and its menu), and the h1, which
+ * says what the page is for this event. While there's no editor to show (loading, an error, no organiser
+ * account), the way back and the h1 are shown on their own.
+ */
 export default function EditEventPageContent() {
   const auth = useAuth();
   const params = useParams<{ eventId: string }>();
@@ -67,9 +71,18 @@ export default function EditEventPageContent() {
     };
   }, [ready, account, getToken, params.eventId]);
 
+  const editorShown = Boolean(event && editor?.value);
   return (
     <>
-      <PageHeader flush size="md" eyebrow="Organiser" title={editEventPageTitle(event)} />
+      {editorShown ? (
+        // The editor's top bar and title block are the page's visible head: the h1 is for screen readers.
+        <h1 className="sr-only">{editEventPageTitle(event)}</h1>
+      ) : (
+        <div className="flex flex-col gap-8">
+          <BackLink href={EVENTS_HREF}>Your events</BackLink>
+          <PageHeader flush size="md" eyebrow="Organiser" title={editEventPageTitle(event)} />
+        </div>
+      )}
       {renderBody()}
     </>
   );
@@ -91,6 +104,7 @@ export default function EditEventPageContent() {
           event={event}
           getToken={getToken}
           payoutsEnabled={organiser ? organiser.payoutsEnabled === true : undefined}
+          onCheckPayouts={async () => (await recheckOrganiser(getToken)).payoutsEnabled === true}
           organiserHasLogo={organiser ? Boolean(organiser.logoUrl) : undefined}
           eventReviewRequired={organiser?.eventReviewRequired === true}
           onSaved={(record) => setLoaded({ account: as, event: record, error: null })}
@@ -115,7 +129,7 @@ export default function EditEventPageContent() {
 
     if (error) {
       return (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-danger error-icon">
           {error}
         </p>
       );
@@ -125,11 +139,16 @@ export default function EditEventPageContent() {
   }
 }
 
-/** The editor and its links. One component wherever it's shown from, so it's never remounted (losing edits). */
+/**
+ * The editor, in its Manage layout: the event's other pages (Insights, Orders, Check-in) are its tabs, and its QR
+ * code and seat map are in its More ⋯ menu. One component wherever it's shown from, so it's never remounted
+ * (losing edits).
+ */
 function EditorView({
   event,
   getToken,
   payoutsEnabled,
+  onCheckPayouts,
   organiserHasLogo,
   eventReviewRequired,
   onSaved,
@@ -138,6 +157,8 @@ function EditorView({
   getToken: GetToken;
   /** The organiser's, once known (the editor says when paid tickets need payouts before publishing). */
   payoutsEnabled: boolean | undefined;
+  /** Reads the organiser again: whether their payouts are on now (rejects if it couldn't be read). */
+  onCheckPayouts: () => Promise<boolean>;
   /** The organiser has no logo (false) or one (true), once known: the checklist suggests adding one. */
   organiserHasLogo: boolean | undefined;
   /** An admin checks this organiser's events before they go live (the editor's Publish… says so). */
@@ -145,53 +166,15 @@ function EditorView({
   onSaved: (record: EventRecord) => void;
 }) {
   return (
-    <>
-      <div className="flex flex-wrap gap-2">
-        <ButtonLink
-          variant="outline"
-          size="sm"
-          className="min-h-11 w-fit"
-          href={`/dashboard/events/${encodeURIComponent(event.eventId)}/analytics`}
-        >
-          Analytics
-        </ButtonLink>
-        {/* The poster code: it opens the public page, so only once the event is live. */}
-        {event.status === "published" && (
-          <ButtonLink variant="outline" size="sm" className="min-h-11 w-fit" href={eventQrHref(event.eventId)}>
-            QR code
-          </ButtonLink>
-        )}
-        {/* Who bought (names and emails): Sheltüh-ticketed events that have gone live. */}
-        {event.status === "published" && event.ticketingMode !== "external" && (
-          <ButtonLink
-            variant="outline"
-            size="sm"
-            className="min-h-11 w-fit"
-            href={`/dashboard/events/${encodeURIComponent(event.eventId)}/orders`}
-          >
-            Orders
-          </ButtonLink>
-        )}
-        {/* Reserved seating: optional, for Sheltüh-ticketed events (docs/design/seating.md §5.13); also in the editor's Seating section. */}
-        {event.ticketingMode !== "external" && (
-          <ButtonLink
-            variant="outline"
-            size="sm"
-            className="min-h-11 w-fit"
-            href={seatMapHref(event.eventId, false)}
-          >
-            {seatMapLinkLabel(event.seating)}
-          </ButtonLink>
-        )}
-      </div>
-      <EventEditor
-        getToken={getToken}
-        initial={event}
-        payoutsEnabled={payoutsEnabled}
-        organiserHasLogo={organiserHasLogo}
-        eventReviewRequired={eventReviewRequired}
-        onSaved={onSaved}
-      />
-    </>
+    <EventEditor
+      layout="manage"
+      getToken={getToken}
+      initial={event}
+      payoutsEnabled={payoutsEnabled}
+      onCheckPayouts={onCheckPayouts}
+      organiserHasLogo={organiserHasLogo}
+      eventReviewRequired={eventReviewRequired}
+      onSaved={onSaved}
+    />
   );
 }

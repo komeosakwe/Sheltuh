@@ -4,7 +4,8 @@ import type { BrandMark } from "./marks";
 export type BrandSvgProps = Omit<SVGProps<SVGSVGElement>, "viewBox" | "children" | "role"> & {
   /**
    * The accessible name. Without it the mark is decorative (aria-hidden) and
-   * the name belongs on its parent, e.g. the nav link's "Sheltüh home".
+   * the name belongs on its parent, e.g. the nav link's "Sheltuh home" (the Ü read
+   * plainly: brand-supplement.md §1.3).
    */
   label?: string;
 };

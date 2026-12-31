@@ -152,11 +152,11 @@ describe("phone drawer, signed in", () => {
       ["Discover", "/"],
       ["Nearby", "/map"],
       ["Community", "/community"],
+      ["For organisers", "/organisers"],
       ["Latte, view profile", "/members/p-latte"],
       ["My tickets", "/tickets"],
       ["Saved", "/saved"],
       ["Messages", "/messages"],
-      ["For organisers", "/organisers/apply"],
     ]);
     expect(drawer.querySelector("[data-menu-count], [data-unread-badge]")).toBeNull();
   });
@@ -198,8 +198,9 @@ describe("phone drawer, keyboard", () => {
     const hidePopover = vi.fn();
     drawer.hidePopover = hidePopover;
     fireToggle(drawer, "open");
-    const organisers = within(drawer).getByRole("link", { name: "For organisers", hidden: true });
-    const logos = screen.getAllByRole("link", { name: "Sheltüh home", hidden: true });
+    // Signed out, Sign in is the drawer's last button (For organisers is under the places).
+    const organisers = within(drawer).getByRole("link", { name: "Sign in", hidden: true });
+    const logos = screen.getAllByRole("link", { name: "Sheltuh home", hidden: true });
     const barLogo = logos.find((logo) => logo.closest("[data-header-row]"));
     if (!barLogo) throw new Error("bar logo not rendered");
     organisers.focus();
@@ -255,10 +256,10 @@ describe("avatar menu (from lg)", () => {
     // board's #ff4800 (--signal) in Dark.
     const logOut = within(nav).getByRole("button", { name: "Log out", hidden: true });
     expect(logOut).toHaveClass("text-signal-text", "dark:text-signal");
-    // 40px rows of 16px semibold, as drawn.
+    // Rows of 16px semibold: 44px (brand-supplement.md §1.4), and 40px as drawn from 1024px with a fine pointer.
     for (const row of [...within(nav).getAllByRole("link", { hidden: true }), logOut]) {
-      expect(row).toHaveClass("min-h-10", "text-base", "font-semibold", "hover:bg-menu-hover");
-      expect(row).not.toHaveClass("min-h-11");
+      expect(row).toHaveClass("min-h-11", "lg-fine:min-h-10", "text-base", "font-semibold", "hover:bg-menu-hover");
+      expect(row).not.toHaveClass("min-h-10");
     }
     // The counts are the board's 24 × 16 pills: Messages orange, Saved in the panel's other fill.
     expect(panel.querySelector("[data-unread-badge]")).toHaveClass("bg-signal", "h-4", "min-w-6", "rounded-full");
@@ -272,6 +273,13 @@ describe("avatar menu (from lg)", () => {
     const panel = requirePanel(renderNav(fakeAuthValue({ email: "latte@example.com", isAdmin: true })).panel);
     expect(within(panel).getByRole("link", { name: "Your events", hidden: true })).toHaveAttribute("href", "/dashboard");
     expect(within(panel).getByRole("link", { name: "Admin", hidden: true })).toHaveAttribute("href", "/admin");
+    expect(within(panel).queryByRole("link", { name: "Sales", hidden: true })).toBeNull();
+  });
+
+  it("adds Sales (the sales tracker), not Admin, for the sales role", () => {
+    const panel = requirePanel(renderNav(fakeAuthValue({ email: "latte@example.com", isSales: true })).panel);
+    expect(within(panel).getByRole("link", { name: "Sales", hidden: true })).toHaveAttribute("href", "/admin/sales");
+    expect(within(panel).queryByRole("link", { name: "Admin", hidden: true })).toBeNull();
   });
 
   it("shows who's signed in: the name over the email (no @handle exists); the email alone without a profile", () => {
@@ -441,10 +449,10 @@ describe("avatar menu (from lg)", () => {
     panel.hidePopover = hidePopover;
     fireEvent.click(within(panel).getByRole("button", { name: "Log out", hidden: true }));
     expect(await within(panel).findByRole("alert", { hidden: true })).toHaveTextContent("Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.");
-    // A 44px row (the menu's own are 40px as drawn).
+    // A 44px row at every width (the menu's own are 40px from 1024px with a fine pointer).
     const thisDevice = within(panel).getByRole("button", { name: "Sign out of this device only", hidden: true });
     expect(thisDevice).toHaveClass("min-h-11");
-    expect(thisDevice).not.toHaveClass("min-h-10");
+    expect(thisDevice).not.toHaveClass("min-h-10", "lg-fine:min-h-10");
     expect(hidePopover).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole("button", { name: "Log out", hidden: true }));
@@ -524,7 +532,7 @@ describe("For organisers (the header's button and the drawer's)", () => {
     localStorage.setItem("sheltuh:organiser-frame", "user-someone-else");
     organiser = { loading: true, organiser: null, error: null };
     const { drawer } = renderNav(signedIn());
-    for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers/apply");
+    for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers");
     expect(prefetch).not.toHaveBeenCalled();
   });
 
@@ -533,7 +541,7 @@ describe("For organisers (the header's button and the drawer's)", () => {
     for (const record of [{ status: "pending" }, { status: "rejected" }, null]) {
       organiser = { loading: false, organiser: record, error: null };
       const { drawer } = renderNav(signedIn());
-      for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers/apply");
+      for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers");
       cleanup();
     }
     expect(prefetch).not.toHaveBeenCalled();
@@ -547,13 +555,13 @@ describe("For organisers (the header's button and the drawer's)", () => {
       fakeAuthValue({ configured: false, userId: LATTE_ID }),
     ]) {
       const { drawer } = renderNav(auth);
-      for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers/apply");
+      for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers");
       cleanup();
     }
     expect(prefetch).not.toHaveBeenCalled();
   });
 
-  it("isn't current on the dashboard's pages when it goes there (the avatar and Your events mark them); is on the apply page", () => {
+  it("isn't current on the dashboard's pages when it goes there (the avatar and Your events mark them); is on the For organisers page and the application", () => {
     organiser = { loading: false, organiser: { status: "approved" }, error: null };
     for (const path of ["/dashboard", "/dashboard/events"]) {
       pathname = path;
@@ -573,10 +581,14 @@ describe("For organisers (the header's button and the drawer's)", () => {
     for (const link of organisersLinks(hinted.drawer)) expect(link).not.toHaveAttribute("aria-current");
     cleanup();
     localStorage.clear();
-    pathname = "/organisers/apply";
+    pathname = "/organisers";
     organiser = { loading: false, organiser: { status: "pending" }, error: null };
     const { drawer } = renderNav(signedIn());
     for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("aria-current", "page");
+    cleanup();
+    pathname = "/organisers/apply";
+    const applying = renderNav(signedIn());
+    for (const link of organisersLinks(applying.drawer)) expect(link).toHaveAttribute("aria-current", "true");
   });
 
   it("keeps this browser's hint true to the record once it loads: set for an approved organiser, cleared otherwise", () => {
@@ -599,7 +611,7 @@ describe("For organisers (the header's button and the drawer's)", () => {
     organiser = { loading: false, organiser: { status: "pending" }, error: null };
     const { drawer } = renderNav(signedIn());
     expect(hint()).toBeNull();
-    for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers/apply");
+    for (const link of organisersLinks(drawer)) expect(link).toHaveAttribute("href", "/organisers");
     cleanup();
     // Another account's hint is left alone; nobody signed out writes one.
     localStorage.setItem("sheltuh:organiser-frame", "user-someone-else");
@@ -634,9 +646,9 @@ describe("For organisers (the header's button and the drawer's)", () => {
         </NavAccountProvider>
       </FakeAuthProvider>,
     );
-    expect(footerLink()).toHaveAttribute("href", "/organisers/apply");
+    expect(footerLink()).toHaveAttribute("href", "/organisers");
     cleanup();
     render(<Footer />);
-    expect(footerLink()).toHaveAttribute("href", "/organisers/apply");
+    expect(footerLink()).toHaveAttribute("href", "/organisers");
   });
 });

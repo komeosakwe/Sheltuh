@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import MessageField from "@/components/messages/MessageField";
 import { reportReasonLabel } from "@/components/messages/shared";
 import { Button } from "@/components/ui/Button";
-import { SelectedDots } from "@/components/ui/FilterChip";
-import { EmptyState, Notice } from "@/components/ui/Section";
+import { Notice } from "@/components/ui/Section";
 import { adminListReports, adminResolveReport } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
 import type { AdminReport, ReportStatus } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useStatusParam } from "./admin-list-url";
+import { AdminChip, AdminChips, AdminEmpty, AdminSectionHead, adminCardClass, T } from "./admin-ui";
 import { useAdminSummary } from "./AdminSummaryProvider";
 import { formatMessageTime } from "@/lib/format";
 import { validateMessage } from "@/lib/message-text";
@@ -131,30 +131,35 @@ export default function ReportQueue() {
   const current = STATUSES.find((s) => s.value === status)?.heading ?? status;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div role="group" aria-label="Show reports" className="flex flex-wrap gap-2">
+    <div className="flex flex-col gap-8 md:gap-10">
+      <AdminChips label="Show reports">
         {STATUSES.map((s) => (
-          <Button
+          <AdminChip
             key={s.value}
-            variant={status === s.value ? "solid" : "outline"}
-            size="sm"
-            className="min-h-11"
-            aria-pressed={status === s.value}
+            pressed={status === s.value}
+            count={s.value === "open" ? (adminSummary?.summary?.reportsOpen.count ?? null) : null}
             onClick={() => {
               setStatus(s.value);
               setAnnouncement("");
             }}
           >
-            {status === s.value && <SelectedDots />}
             {s.label}
-          </Button>
+          </AdminChip>
         ))}
-      </div>
+      </AdminChips>
 
-      <section aria-labelledby="reports-heading" aria-busy={state.status === "loading" ? true : undefined}>
-        <h2 id="reports-heading" ref={headingRef} tabIndex={-1} className="display-md mb-4 !text-2xl outline-offset-2">
-          {current}
-        </h2>
+      <section
+        aria-labelledby="reports-heading"
+        aria-busy={state.status === "loading" ? true : undefined}
+        className="flex flex-col gap-4"
+      >
+        <AdminSectionHead
+          id="reports-heading"
+          headingRef={headingRef}
+          title={current}
+          count={state.status === "ready" ? state.items.length : null}
+          more={state.status === "ready" && Boolean(state.nextCursor)}
+        />
 
         {state.status === "loading" && <LoadingState text="Loading…" />}
 
@@ -170,11 +175,13 @@ export default function ReportQueue() {
         )}
 
         {state.status === "ready" && state.items.length === 0 && (
-          <EmptyState title={status === "open" ? "Nothing to review" : "None yet"} />
+          <AdminEmpty title={status === "open" ? "Nothing to review" : "None yet"}>
+            {status === "open" ? "Member reports from Who’s Going show up here, oldest first." : null}
+          </AdminEmpty>
         )}
 
         {state.status === "ready" && state.items.length > 0 && (
-          <ul className="flex flex-col gap-6">
+          <ul className="flex flex-col gap-4">
             {state.items.map((report, _i, items) => (
               <ReportItem
                 key={report.reportId}
@@ -190,7 +197,7 @@ export default function ReportQueue() {
         )}
 
         {state.status === "ready" && state.nextCursor && (
-          <div className="mt-6 flex flex-col items-start gap-3">
+          <div className="mt-2 flex flex-col items-start gap-3">
             {moreError && <Notice tone="danger">{moreError}</Notice>}
             <Button variant="outline" busy={loadingMore} onClick={loadMore} className="min-h-11">
               {loadingMore ? "Loading…" : "Load more"}
@@ -266,18 +273,18 @@ function ReportItem({
   }
 
   return (
-    <li className="border-t border-foreground pt-4">
+    <li className={`${adminCardClass} p-4 md:p-6`}>
       <article aria-labelledby={`report-${report.reportId}`} className="flex flex-col gap-4">
         <header className="flex flex-col gap-1">
           {report.targetType && <p className="eyebrow text-muted">{TARGET_LABELS[report.targetType]}</p>}
           <h3
             id={`report-${report.reportId}`}
             tabIndex={-1}
-            className="font-sans text-base font-semibold normal-case tracking-normal break-words outline-offset-2"
+            className={`break-words outline-offset-2 ${T.h4}`}
           >
             {reportReasonLabel(report.reason)}: {name}
           </h3>
-          <p className="text-xs text-muted">
+          <p className={`${T.monoS} text-muted`}>
             Reported {formatMessageTime(report.createdAt)}
             {report.eventTitle && <> · Met at {report.eventTitle}</>}
             {!report.reportedAccountExists && <> · Account deleted</>}

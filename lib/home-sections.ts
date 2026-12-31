@@ -1,14 +1,19 @@
 import { isUpcomingEvent } from "@/lib/data";
 import { eventZone } from "@/lib/format";
-import {
-  cachedDateTimeFormat,
-  localToUtcIso,
-  PLATFORM_TIME_ZONE,
-  wallClockParts,
-  ZONES_BY_STATE,
-  type StateCode,
-} from "@/lib/time-zones";
+import { onePerGroup, stateArea } from "@/lib/event-group";
+import { openDuring, weekendWindow, type WeekendWindow } from "@/lib/event-filters";
+import { cachedDateTimeFormat, PLATFORM_TIME_ZONE, type StateCode } from "@/lib/time-zones";
 import type { SheltuhEvent } from "@/lib/types";
+
+// The weekend window and its rules live in lib/event-filters.ts (shared with the native app); re-exported, so
+// callers are unchanged.
+export {
+  isOpenThisWeekend,
+  latestWeekendEnd,
+  openDuring,
+  weekendWindow,
+  type WeekendWindow,
+} from "@/lib/event-filters";
 
 /**
  * The home page's sections (docs/design/mobile-redesign.md §6.3): which
@@ -39,17 +44,6 @@ export type PopularSection =
   /** `acrossAustralia`: a state was chosen and none of these is in it. */
   | { kind: "coming"; items: SheltuhEvent[]; acrossAustralia: boolean };
 
-/**
- * A weekend in one zone's wall clock, as UTC instants (ms): the platform's
- * (Australia/Melbourne) for the heading, or an event's own (weekendWindow).
- */
-export interface WeekendWindow {
-  start: number;
-  end: number;
-  /** It's already the weekend (Fri 17:00 or later): the window starts now. */
-  during: boolean;
-}
-
 export interface HomeSections {
   /** Any event at all hasn't ended (false: the site has nothing upcoming, so the page says so). */
   anyUpcoming: boolean;
@@ -73,72 +67,6 @@ export interface HomeSections {
   following: SheltuhEvent[];
   /** Popular right now, or its Coming up fallback; null when nothing is left to show. */
   popular: PopularSection | null;
-}
-
-const WEEKDAY: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-
-/** The calendar date `days` after a yyyy-mm-dd (calendar arithmetic, no clock involved). */
-function addDays(dateKey: string, days: number): string {
-  const [year, month, day] = dateKey.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
-}
-
-/**
- * The Sunday (yyyy-mm-dd) that ends this weekend in the platform's calendar:
- * today on a Sunday, otherwise the coming one. From Monday 00:00 it's next
- * week's.
- */
-function platformSunday(nowMs: number): string {
-  const weekday = WEEKDAY[cachedDateTimeFormat("en-US", { timeZone: PLATFORM_TIME_ZONE, weekday: "short" }).format(nowMs)] ?? 0;
-  return addDays(wallClockParts(new Date(nowMs), PLATFORM_TIME_ZONE).date, weekday === 0 ? 0 : 7 - weekday);
-}
-
-/**
- * The instant `time` ("HH:mm") on `date` shows in `timeZone`, plus `ms`.
- * DST-safe (localToUtcIso); Fri 17:00 and Sun 23:59 are never in an hour a
- * clock change skips or repeats in an Australian zone (those are 2–3 am).
- */
-function zonedInstant(date: string, time: string, timeZone: string, ms = 0): number {
-  return Date.parse(localToUtcIso(date, time, timeZone)) + ms;
-}
-
-/**
- * "This weekend" (docs/design/home.md §6.3) in `timeZone`'s wall clock
- * (the platform's, Melbourne, by default): the weekend the home's heading
- * names (Melbourne's dates), from that Friday 17:00 to Sunday 23:59:59.999
- * local to the zone. Before Friday 17:00 there: not yet `during`. From
- * then: `during`, starting now. A Perth event's weekend runs to Sunday
- * midnight in Perth, three hours after Melbourne's in summer.
- *
- * The dates are always the platform's, so every zone's window is the same
- * weekend as the heading: where the zone's Sunday ends before now (Norfolk
- * Island, an hour ahead, late on a Melbourne Sunday) the window is empty
- * (`start` after `end`).
- */
-export function weekendWindow(now: Date, timeZone: string = PLATFORM_TIME_ZONE): WeekendWindow {
-  const nowMs = now.getTime();
-  const sunday = platformSunday(nowMs);
-  const end = zonedInstant(sunday, "23:59", timeZone, 59_999);
-  const fridayEvening = zonedInstant(addDays(sunday, -2), "17:00", timeZone);
-  const during = nowMs >= fridayEvening;
-  return { start: during ? nowMs : fridayEvening, end, during };
-}
-
-/** Every zone an Australian event may use (lib/time-zones.ts ZONES_BY_STATE), once each. */
-const ALL_ZONES: readonly string[] = [...new Set<string>(Object.values(ZONES_BY_STATE).flat())];
-
-/**
- * The latest end of this weekend in any zone an event may use: the Cocos
- * (Keeling) Islands' Sunday midnight, 4½ hours after Melbourne's in summer.
- * Loading events up to it reaches every event's own weekend.
- */
-export function latestWeekendEnd(now: Date): number {
-  return Math.max(...ALL_ZONES.map((zone) => weekendWindow(now, zone).end));
-}
-
-/** Whether `event` is open at any time during `window`: never for an empty window (its weekend is over there). */
-export function openDuring(event: SheltuhEvent, window: WeekendWindow): boolean {
-  return window.start <= window.end && startMs(event) <= window.end && endMs(event) >= window.start;
 }
 
 const dayFormatter = cachedDateTimeFormat("en-AU", { timeZone: PLATFORM_TIME_ZONE, weekday: "short", day: "numeric" });
@@ -165,15 +93,6 @@ export function formatWeekendRange(window: WeekendWindow): string {
 
 const startMs = (event: SheltuhEvent) => Date.parse(event.startsAt);
 
-/**
- * Whether `event` is on this weekend, in its own zone's wall clock (Fri 17:00 to Sun 23:59): the
- * home's This weekend section and its "This weekend" date filter share this one rule.
- */
-export function isOpenThisWeekend(event: SheltuhEvent, now: Date): boolean {
-  return openDuring(event, weekendWindow(now, eventZone(event.timeZone)));
-}
-const endMs = (event: SheltuhEvent) => Date.parse(event.endsAt ?? event.startsAt);
-
 /** Soonest start first; ties by id, so the order is stable. The home's one event order. */
 export const bySoonest = (a: SheltuhEvent, b: SheltuhEvent) => startMs(a) - startMs(b) || a.id.localeCompare(b.id);
 
@@ -191,16 +110,19 @@ export function preferState<T>(items: T[], state: StateCode | null | undefined, 
 
 const itself = (event: SheltuhEvent) => event;
 
-/** How many of Popular right now's first places go to events ticketed through Sheltüh (not on another site). */
-export const SHELTUH_TICKETED_FIRST = 2;
+/** The most events ticketed through Sheltüh from outside the visitor's saved state that lead the carousel. */
+export const SHELTUH_ELSEWHERE_FIRST = 2;
 
 /**
- * The trending list with its best events ticketed through Sheltüh moved to the front: the first
- * SHELTUH_TICKETED_FIRST of them (in the list's order, so the visitor's state still comes first among them),
- * then everything else in its order. Fewer Sheltüh-ticketed events: as many as there are.
+ * `items` with the events ticketed through Sheltüh (not on another site) first, each part in its own order: the
+ * carousel's priority (owner decision, December 2026). With a saved state, all of ours in it, but only
+ * SHELTUH_ELSEWHERE_FIRST at most from elsewhere, and only while ours in the state don't already fill those places, so
+ * a visitor in another state still sees events near them.
  */
-export function sheltuhTicketedFirst(items: TrendingItem[]): TrendingItem[] {
-  const ours = items.filter(({ event }) => event.ticketingMode !== "external").slice(0, SHELTUH_TICKETED_FIRST);
+export function sheltuhFirst<T>(items: T[], state: StateCode | null | undefined, eventOf: (item: T) => SheltuhEvent): T[] {
+  const ours = preferState(items, state, eventOf)
+    .filter((item) => eventOf(item).ticketingMode !== "external")
+    .filter((item, index) => !state || eventState(eventOf(item)) === state || index < SHELTUH_ELSEWHERE_FIRST);
   return [...ours, ...items.filter((item) => !ours.includes(item))];
 }
 
@@ -262,7 +184,7 @@ export const FEATURED_MAX = 5;
  * 1. The featured carousel picks its events without claiming them: Popular right now, the trending
  *    events in the server's order, with three or more left (TRENDING_MIN); otherwise "Coming up",
  *    the soonest upcoming (not yet started, then any still running), with even one, so the carousel
- *    shows whenever anything is upcoming. At most FEATURED_MAX. An event in the banner can be in
+ *    shows whenever anything is upcoming. Events ticketed through Sheltüh lead both (sheltuhFirst). At most FEATURED_MAX. An event in the banner can be in
  *    the sections below too (with few events, its soonest-five fallback would otherwise empty This
  *    weekend).
  * The sections below then claim events in page order, and a later one never shows an event an
@@ -274,6 +196,11 @@ export const FEATURED_MAX = 5;
  * `preferredState`: the state of the visitor's saved suburb. This weekend shows only its events;
  * every other section puts them first (preferState) before it takes its share. Absent,
  * Australia-wide soonest first (owner decision D5).
+ * Dates of the same event are one card (lib/event-group.ts onePerGroup), folded in each section's own order before
+ * it takes its share; an event claimed by one section claims its other dates too. With a saved state, a sold-out
+ * date there never gives way to one in another state.
+ * `pass`: the home's filters, applied to This weekend's and From organisers you follow's events before their dates
+ * are folded and before the share is taken (the carousel ignores it), so a card shows a date that matches.
  */
 export function selectHomeSections(
   events: SheltuhEvent[],
@@ -281,27 +208,41 @@ export function selectHomeSections(
   now: Date,
   following: SheltuhEvent[] = [],
   preferredState: StateCode | null = null,
+  pass: (event: SheltuhEvent) => boolean = () => true,
 ): HomeSections {
   const nowMs = now.getTime();
+  const areaOf = stateArea(preferredState);
   const upcoming = events.filter((event) => isUpcomingEvent(event, now)).sort(bySoonest);
   const notStarted = upcoming.filter((event) => startMs(event) > nowMs);
 
   const claimed = new Set<string>();
-  const unclaimed = (event: SheltuhEvent) => !claimed.has(event.id);
-  const claim = (list: SheltuhEvent[]) => list.forEach((event) => claimed.add(event.id));
+  // An event's other dates share its key, so they're claimed with it.
+  const claimKey = (event: SheltuhEvent) => (event.group ? `group:${event.group.id}` : event.id);
+  const unclaimed = (event: SheltuhEvent) => !claimed.has(claimKey(event));
+  const claim = (list: SheltuhEvent[]) => list.forEach((event) => claimed.add(claimKey(event)));
 
-  // 1. The carousel: Popular right now (trending, in the server's order, three or more, the first two places going to
-  // events ticketed through Sheltüh), otherwise Coming up (the soonest: not yet started, then any still running), with
-  // even one.
-  const trendingUpcoming = sheltuhTicketedFirst(
-    preferState(
-      trending.filter(({ event }) => isUpcomingEvent(event, now)),
-      preferredState,
+  // 1. The carousel: Popular right now (trending, in the server's order, three or more), otherwise Coming up (the
+  // soonest: not yet started, then any still running), with even one. In both, events ticketed through Sheltüh lead.
+  const trendingUpcoming = sheltuhFirst(
+    onePerGroup(
+      preferState(
+        trending.filter(({ event }) => isUpcomingEvent(event, now)),
+        preferredState,
+        (item) => item.event,
+      ).filter((item, index, list) => list.findIndex((other) => other.event.id === item.event.id) === index),
+      now,
       (item) => item.event,
-    ).filter((item, index, list) => list.findIndex((other) => other.event.id === item.event.id) === index),
+      areaOf,
+    ),
+    preferredState,
+    (item) => item.event,
   );
   const running = upcoming.filter((event) => startMs(event) <= nowMs);
-  const soonest = preferState([...notStarted, ...running], preferredState, itself).slice(0, FEATURED_MAX);
+  const soonest = sheltuhFirst(
+    onePerGroup(preferState([...notStarted, ...running], preferredState, itself), now, itself, areaOf),
+    preferredState,
+    itself,
+  ).slice(0, FEATURED_MAX);
   const popular: PopularSection | null =
     trendingUpcoming.length >= TRENDING_MIN
       ? { kind: "popular", items: trendingUpcoming.slice(0, FEATURED_MAX) }
@@ -330,14 +271,17 @@ export function selectHomeSections(
   };
   const overlapping = upcoming.filter((event) => openDuring(event, windowOf(event)));
   const alreadyRunning = (event: SheltuhEvent) => (startMs(event) < windowOf(event).start ? 1 : 0);
-  // Round 2 (owner decisions B1): with a saved state, only that state's events; then one per artist
-  // (artistKey), the first in this order; then the share. Grouping before the cut fills the row with
+  // Round 2 (owner decisions B1): with a saved state, only that state's events; then one per event with
+  // several dates, and one per artist (artistKey), the first in this order; then the share. Grouping before the cut fills the row with
   // distinct events, and the row is never padded with others.
   const weekendItems = onePerArtist(
-    overlapping
-      .filter(unclaimed)
-      .filter((event) => !preferredState || eventState(event) === preferredState)
-      .sort((a, b) => alreadyRunning(a) - alreadyRunning(b) || bySoonest(a, b)),
+    onePerGroup(
+      overlapping
+        .filter(unclaimed)
+        .filter((event) => (!preferredState || eventState(event) === preferredState) && pass(event))
+        .sort((a, b) => alreadyRunning(a) - alreadyRunning(b) || bySoonest(a, b)),
+      now,
+    ),
   ).slice(0, SECTION_MAX);
   // Nothing (left) on, or nothing in the saved state: hide.
   const weekendStatus = weekendItems.length > 0 ? "cards" : "hidden";
@@ -349,13 +293,18 @@ export function selectHomeSections(
   }
 
   // 3. From organisers you follow: soonest first, shown with even one event (the member asked for them).
-  const followingItems = preferState(
-    following
-      .filter((event) => isUpcomingEvent(event, now) && unclaimed(event))
-      .sort(bySoonest)
-      .filter((event, index, list) => list.findIndex((other) => other.id === event.id) === index),
-    preferredState,
+  const followingItems = onePerGroup(
+    preferState(
+      following
+        .filter((event) => isUpcomingEvent(event, now) && unclaimed(event) && pass(event))
+        .sort(bySoonest)
+        .filter((event, index, list) => list.findIndex((other) => other.id === event.id) === index),
+      preferredState,
+      itself,
+    ),
+    now,
     itself,
+    areaOf,
   ).slice(0, SECTION_MAX);
   claim(followingItems);
 
@@ -399,9 +348,14 @@ export interface SwipeFeedItem {
 /**
  * The swipe feed's events (/swipe): the upcoming events the home's sections
  * show, in their order (the carousel's Popular right now or Coming up, This
- * weekend, then From organisers you follow), each once, with that section's title.
+ * weekend, then From organisers you follow), each once, with that section's title. An event with several
+ * dates is one screen, whichever sections its dates are in.
  */
-export function swipeFeedEvents(sections: HomeSections): SwipeFeedItem[] {
+export function swipeFeedEvents(
+  sections: HomeSections,
+  now: Date = new Date(),
+  preferredState: StateCode | null = null,
+): SwipeFeedItem[] {
   const weekend = sections.weekend.status === "cards" ? sections.weekend.items : [];
   const { popular } = sections;
   const popularLabel = popular ? popularTitle(popular) : "";
@@ -411,9 +365,10 @@ export function swipeFeedEvents(sections: HomeSections): SwipeFeedItem[] {
     ...sections.following.map((event) => ({ event, section: "From organisers you follow" })),
   ];
   const seen = new Set<string>();
-  return all.filter(({ event }) => {
+  const once = all.filter(({ event }) => {
     if (seen.has(event.id)) return false;
     seen.add(event.id);
     return true;
   });
+  return onePerGroup(once, now, (item) => item.event, stateArea(preferredState));
 }

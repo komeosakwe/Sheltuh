@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import EmailOutbox from "@/components/admin/EmailOutbox";
+import EmailOutbox, { EmailStory } from "@/components/admin/EmailOutbox";
 import { ApiError } from "@/lib/api/client";
 import type { AdminEmailJob } from "@/lib/api/types";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
@@ -14,10 +14,18 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
   isApiConfigured: true,
 }));
 const adminListEmailJobs = vi.fn();
+/**
+ * The outbox also lists Sending now once on load, to count it for its chip and summary line. Unless
+ * that's the list on show, the count goes to its own mock, so each test's list answers stay in order.
+ */
+const countSending = vi.fn();
 const adminResendEmailJob = vi.fn();
 const adminChangeOrderEmail = vi.fn();
 vi.mock("@/lib/api/admin", () => ({
-  adminListEmailJobs: (...args: unknown[]) => adminListEmailJobs(...args),
+  adminListEmailJobs: (...args: unknown[]) =>
+    args[0] === "sending" && args.length === 2 && fakeUrl.get().get("status") !== "sending"
+      ? countSending(...args)
+      : adminListEmailJobs(...args),
   adminResendEmailJob: (...args: unknown[]) => adminResendEmailJob(...args),
   adminChangeOrderEmail: (...args: unknown[]) => adminChangeOrderEmail(...args),
 }));
@@ -26,6 +34,8 @@ beforeEach(() => {
   fakeUrl.set("");
   fakeUrl.replace.mockReset();
   adminListEmailJobs.mockReset();
+  countSending.mockReset();
+  countSending.mockResolvedValue({ items: [] });
   adminResendEmailJob.mockReset();
   adminChangeOrderEmail.mockReset();
 });
@@ -74,7 +84,7 @@ describe("EmailOutbox", () => {
     // It's no longer failed, so it leaves the Failed list rather than sitting there as "Retrying".
     expect(screen.queryByRole("heading", { name: "Order #7C1F2E0A: Neon Static" })).toBeNull();
     expect(screen.getByText("Nothing has failed")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Failed ticket emails" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("heading", { name: /^Failed ticket emails/ })).toHaveFocus());
   });
 
   it("moves focus to the next email when a resent one leaves the list", async () => {
@@ -118,9 +128,9 @@ describe("EmailOutbox", () => {
     expect(await screen.findByText("Nothing has failed")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Sent" }));
     expect(screen.getByRole("button", { name: "Sent" })).toHaveAttribute("aria-pressed", "true");
-    // Pressed shows the two dots too, not colour alone.
-    expect(screen.getByRole("button", { name: "Sent" }).querySelector("[data-selected-dots]")).not.toBeNull();
-    expect(await screen.findByRole("heading", { name: "Sent ticket emails" })).toBeInTheDocument();
+    // Pressed is filled (the Figma chip), as well as announced.
+    expect(screen.getByRole("button", { name: "Sent" })).toHaveClass("bg-foreground", "text-background");
+    expect(await screen.findByRole("heading", { name: /^Sent ticket emails/ })).toBeInTheDocument();
     expect(adminListEmailJobs).toHaveBeenLastCalledWith("sent", expect.any(Function));
     expect(fakeUrl.replace).toHaveBeenLastCalledWith("/admin/emails?status=sent", { scroll: false });
   });
@@ -129,16 +139,16 @@ describe("EmailOutbox", () => {
     fakeUrl.set("status=sending");
     adminListEmailJobs.mockResolvedValue({ items: [] });
     renderOutbox();
-    expect(await screen.findByRole("heading", { name: "Ticket emails sending now" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Ticket emails sending now/ })).toBeInTheDocument();
     expect(adminListEmailJobs).toHaveBeenCalledWith("sending", expect.any(Function));
     const group = screen.getByRole("group", { name: "Show emails" });
     expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual([
       "Failed",
       "Retrying automatically",
-      "Sending now",
+      "Sending now · 0",
       "Sent",
     ]);
-    expect(within(group).getByRole("button", { name: "Sending now" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(group).getByRole("button", { name: /^Sending now/ })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("a Load more answering after the filter changed doesn't replace the new list", async () => {
@@ -151,14 +161,43 @@ describe("EmailOutbox", () => {
     });
     renderOutbox();
     await screen.findByRole("heading", { name: "Order #7C1F2E0A: Neon Static" });
-    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show earlier days" }));
     fireEvent.click(screen.getByRole("button", { name: "Sent" }));
     await screen.findByRole("heading", { name: "Order #9E3B4C2D: Neon Static" });
     finishMore({ items: [job({ jobId: "8", orderReference: "#8D2A3B1C" })] });
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Sent ticket emails" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { name: /^Sent ticket emails/ })).toBeInTheDocument());
     expect(screen.getByRole("heading", { name: "Order #9E3B4C2D: Neon Static" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Order #8D2A3B1C: Neon Static" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Order #7C1F2E0A: Neon Static" })).toBeNull();
+  });
+});
+
+describe("EmailOutbox: the storyline", () => {
+  it("counts Sending now for its chip when it fits on one page, and not when there's more", async () => {
+    adminListEmailJobs.mockResolvedValue({ items: [] });
+    countSending.mockResolvedValueOnce({ items: [job({ jobId: "1", status: "sending" }), job({ jobId: "2", status: "sending" })] });
+    renderOutbox();
+    const group = await screen.findByRole("group", { name: "Show emails" });
+    await waitFor(() => expect(within(group).getByRole("button", { name: /^Sending now/ })).toHaveTextContent("Sending now · 2"));
+    expect(countSending).toHaveBeenCalledWith("sending", expect.any(Function));
+    cleanup();
+    countSending.mockResolvedValueOnce({ items: [job({ status: "sending" })], nextCursor: "c1" });
+    renderOutbox();
+    const again = await screen.findByRole("group", { name: "Show emails" });
+    await waitFor(() => expect(countSending).toHaveBeenCalledTimes(2));
+    expect(within(again).getByRole("button", { name: /^Sending now/ })).toHaveTextContent(/^Sending now$/);
+  });
+
+  it("says what failed, what's retrying and what's sending, in words", () => {
+    const { container, rerender } = render(<EmailStory failed={2} retrying={1} sending={0} />);
+    expect(container).toHaveTextContent("Two failed and one is retrying on its own. Nothing is sending right now.");
+    // The failed phrase is underlined by hand (decorative).
+    expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    rerender(<EmailStory failed={0} retrying={0} sending={null} />);
+    expect(container).toHaveTextContent(/^Nothing failed and nothing is retrying\.$/);
+    expect(container.querySelector("svg")).toBeNull();
+    rerender(<EmailStory failed={null} retrying={0} sending={3} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });
 
@@ -181,8 +220,6 @@ describe("EmailOutbox: find an order, change its email", () => {
     expect(adminListEmailJobs).toHaveBeenLastCalledWith("failed", expect.any(Function), undefined, "#7C1F2E0A");
     // Said once the answer is in (the search's button keeps focus).
     expect(await screen.findByRole("status")).toHaveTextContent("Found order #7C1F2E0A.");
-    // The field is a reference's width, not the page's.
-    expect(input.parentElement).toHaveClass("max-w-xs");
     expect(screen.getByRole("heading", { name: "Order #7C1F2E0A: Neon Static" })).toBeInTheDocument();
     // Support checks the order's sent tickets from here (before a refund, say).
     expect(screen.getByRole("link", { name: "Tickets sent on from order #7C1F2E0A" })).toHaveAttribute(
@@ -208,7 +245,7 @@ describe("EmailOutbox: find an order, change its email", () => {
 
     adminListEmailJobs.mockResolvedValueOnce({ items: [] });
     fireEvent.click(within(search).getByRole("button", { name: "Clear" }));
-    expect(await screen.findByRole("heading", { name: "Failed ticket emails" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Failed ticket emails/ })).toBeInTheDocument();
     expect(input).toHaveValue("");
     expect(input).toHaveFocus();
     expect(screen.queryByRole("link", { name: /Tickets sent on/ })).toBeNull();
@@ -232,7 +269,8 @@ describe("EmailOutbox: find an order, change its email", () => {
     renderOutbox();
     const item = (await screen.findByRole("heading", { name: "Order #7C1F2E0A: Neon Static" })).closest("article")!;
     const open = within(item).getByRole("button", { name: "Change email" });
-    expect(open).toHaveClass("min-h-11");
+    // 40px as drawn, 44px on touch screens.
+    expect(open).toHaveClass("pointer-coarse:min-h-11");
     fireEvent.click(open);
     const form = within(item).getByRole("form", { name: "Change email for order #7C1F2E0A" });
     const email = within(form).getByLabelText("New email");
@@ -260,7 +298,7 @@ describe("EmailOutbox: find an order, change its email", () => {
     const updated = screen.getByRole("heading", { name: "Order #7C1F2E0A: Neon Static" }).closest("article")!;
     expect(within(updated).queryByRole("form")).toBeNull();
     expect(within(updated).getByText("j***@example.com")).toBeInTheDocument();
-    expect(within(updated).getByRole("heading", { level: 4, name: "Email changes" })).toBeInTheDocument();
+    expect(within(updated).getByRole("heading", { level: 5, name: "Email changes" })).toBeInTheDocument();
     expect(within(updated).getByText("m***@example.com → j***@example.com")).toBeInTheDocument();
     expect(within(updated).getByText("Reason: Buyer called to fix a typo")).toBeInTheDocument();
     expect(within(updated).getByText(/^By the buyer,/)).toBeInTheDocument();
@@ -305,7 +343,7 @@ describe("EmailOutbox: find an order, change its email", () => {
     const search = screen.getByRole("search", { name: "Find an order" });
     fireEvent.change(within(search).getByLabelText("Find an order by reference"), { target: { value: "7c1f2e0a" } });
     fireEvent.click(within(search).getByRole("button", { name: "Find" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show earlier days" }));
     await waitFor(() => expect(adminListEmailJobs).toHaveBeenLastCalledWith("failed", expect.any(Function), "c1", "#7C1F2E0A"));
   });
 
@@ -401,7 +439,8 @@ describe("EmailOutbox: find an order, change its email", () => {
     fireEvent.change(input, { target: { value: "7c1f2e0a" } });
     fireEvent.click(within(search).getByRole("button", { name: "Find" }));
     const fresh = (await screen.findByRole("heading", { name: "Order #7C1F2E0A: Neon Static" })).closest("article")!;
-    await waitFor(() => expect(within(fresh).getByText("Sent")).toBeInTheDocument());
+    // Its tag (the Sent line in its details is a dt).
+    await waitFor(() => expect(within(fresh).getByText("Sent", { selector: "span" })).toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Found order #7C1F2E0A."));
 
     // The first change's answer (its job as it was then: pending) arrives late.
@@ -409,7 +448,7 @@ describe("EmailOutbox: find an order, change its email", () => {
       answer({ result: "changed", job: job({ status: "pending", attempts: 0, lastError: undefined, maskedEmail: "j***@example.com" }) }),
     );
     const after = screen.getByRole("heading", { name: "Order #7C1F2E0A: Neon Static" }).closest("article")!;
-    expect(within(after).getByText("Sent")).toBeInTheDocument();
+    expect(within(after).getByText("Sent", { selector: "span" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Found order #7C1F2E0A.");
   });
 
@@ -444,18 +483,18 @@ describe("EmailOutbox: find an order, change its email", () => {
       return reference ? { items: [job({ status: "sent" })], nextCursor: "r1" } : { items: [job()], nextCursor: "c1" };
     });
     renderOutbox();
-    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show earlier days" }));
     expect(screen.getByRole("button", { name: "Loading…" })).toBeInTheDocument();
     const search = screen.getByRole("search", { name: "Find an order" });
     fireEvent.change(within(search).getByLabelText("Find an order by reference"), { target: { value: "7c1f2e0a" } });
     fireEvent.click(within(search).getByRole("button", { name: "Find" }));
     await screen.findByRole("heading", { name: "Ticket email for order #7C1F2E0A" });
     // The found order's own Load more: not busy with the other list's request.
-    const own = await screen.findByRole("button", { name: "Load more" });
+    const own = await screen.findByRole("button", { name: "Show earlier days" });
     expect(own).not.toHaveAttribute("aria-disabled", "true");
     await act(async () => fail(new ApiError(500, "Server error.")));
     expect(screen.queryByText("Couldn’t load more emails.")).toBeNull();
-    expect(screen.getByRole("button", { name: "Load more" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show earlier days" })).toBeInTheDocument();
   });
 
   it("offers no change for a free booking (paid, but not by card)", async () => {

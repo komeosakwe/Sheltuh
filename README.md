@@ -34,6 +34,7 @@ and Apple when configured), `/tickets` (My tickets), `/saved`, `/profile`,
 `/messages` (member messaging, blocking and reporting), `/following`.
 
 **Organisers** (each one approved by a person):
+- `/organisers`: what selling tickets on Sheltüh is, for anyone (signed in or out).
 - `/organisers/apply`: apply, see your status, edit and resubmit.
 - `/dashboard`: Overview, Events (editor with venue search and pins,
   ticket types with a live fee preview, seat maps, self-publish), Orders,

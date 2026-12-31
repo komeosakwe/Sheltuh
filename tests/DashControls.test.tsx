@@ -9,6 +9,7 @@ import DashSelect from "@/components/dashboard/ui/DashSelect";
 import ProgressBar from "@/components/dashboard/ui/ProgressBar";
 import SettingRow from "@/components/dashboard/ui/SettingRow";
 import StatCard from "@/components/dashboard/ui/StatCard";
+import DashEmptyState from "@/components/dashboard/ui/DashEmptyState";
 import StatusPill from "@/components/dashboard/ui/StatusPill";
 import Toggle from "@/components/dashboard/ui/Toggle";
 
@@ -20,14 +21,23 @@ import Toggle from "@/components/dashboard/ui/Toggle";
 afterEach(cleanup);
 
 describe("DashButton", () => {
-  it("is the site's .btn at the dashboard's 40px Label/Tag size, in its three looks", () => {
+  it("is the site's .btn at the dashboard's Label/Tag size, 44px (40px from 1024px with a fine pointer), in its three looks", () => {
     expect(dashButtonClass("primary")).toContain("btn-signal");
     expect(dashButtonClass("dark")).toContain("btn-solid");
     expect(dashButtonClass("outline")).toContain("btn-outline");
     for (const variant of ["primary", "dark", "outline"] as const) {
-      expect(dashButtonClass(variant)).toEqual(expect.stringContaining("min-h-10"));
+      // brand-supplement.md §1.4: 44px targets, 40px only from 1024px with a fine pointer.
+      expect(dashButtonClass(variant).split(" ")).toEqual(expect.arrayContaining(["min-h-11", "lg-fine:min-h-10"]));
       expect(dashButtonClass(variant)).toEqual(expect.stringContaining("label-tag"));
     }
+    // A caller's own height replaces the pair: lg-fine: would otherwise take a 44px "Load more" down to 40 with a mouse.
+    const own = dashButtonClass("outline", "min-h-11").split(" ");
+    expect(own).toContain("min-h-11");
+    expect(own).not.toContain("lg-fine:min-h-10");
+    // A height only for some pointers (pointer-coarse:min-h-11) keeps the default pair.
+    expect(dashButtonClass("outline", "pointer-coarse:min-h-11").split(" ")).toEqual(
+      expect.arrayContaining(["min-h-11", "lg-fine:min-h-10", "pointer-coarse:min-h-11"]),
+    );
     // The dialogs' call to action: full width, 48px, Label/Button (no Label/Tag).
     expect(dashButtonClass("dark", "", true)).toContain("w-full");
     expect(dashButtonClass("dark", "", true)).not.toContain("label-tag");
@@ -71,7 +81,8 @@ describe("DashChip", () => {
     const all = screen.getByRole("button", { name: "All · 6" });
     const live = screen.getByRole("button", { name: "Live · 3" });
     expect(all).toHaveAttribute("aria-pressed", "true");
-    expect(all).toHaveClass("bg-foreground", "text-background", "min-h-8");
+    // Black with a white label in both themes (FINAL 816:38075).
+    expect(all).toHaveClass("bg-ink", "text-paper", "min-h-8");
     expect(live).toHaveAttribute("aria-pressed", "false");
     expect(live).toHaveClass("bg-background", "border-foreground");
     fireEvent.click(all);
@@ -94,16 +105,42 @@ describe("DashChip", () => {
   });
 });
 
+describe("DashEmptyState", () => {
+  it("is roomy unless asked to be compact (the Overview's Upcoming events)", () => {
+    const icon = ({ className }: { className?: string }) => <svg data-testid="icon" className={className} />;
+    const { container, rerender } = render(
+      <DashEmptyState name="x" icon={icon} title="Nothing yet">
+        Words.
+      </DashEmptyState>,
+    );
+    expect(container.firstElementChild).toHaveClass("gap-4", "px-6", "py-10");
+    expect(screen.getByText("Nothing yet")).toHaveClass("dash-h4");
+    expect(screen.getByTestId("icon").parentElement).toHaveClass("size-14");
+    rerender(
+      <DashEmptyState name="x" icon={icon} title="Nothing yet" compact>
+        Words.
+      </DashEmptyState>,
+    );
+    expect(container.firstElementChild).toHaveClass("gap-3", "px-4", "py-5");
+    expect(screen.getByTestId("icon").parentElement).toHaveClass("size-10");
+  });
+});
+
 describe("StatusPill", () => {
   it.each([
     ["green", "pop-up"],
     ["red", "theatre"],
     ["lilac", "live-music"],
     ["yellow", "fashion"],
-    ["grey", "neutral"],
   ] as const)("the %s tone is the %s tag tint", (tone, tag) => {
     render(<StatusPill tone={tone}>Live</StatusPill>);
     expect(screen.getByText("Live")).toHaveAttribute("data-tag", tag);
+  });
+
+  it("grey is surface/muted with text/secondary, not a tag tint (FINAL 816:38087's Ended pill in Dark)", () => {
+    render(<StatusPill tone="grey">Ended</StatusPill>);
+    expect(screen.getByText("Ended")).toHaveClass("bg-surface", "text-muted");
+    expect(screen.getByText("Ended")).not.toHaveAttribute("data-tag");
   });
 
   it("white and black have no tint of their own", () => {
@@ -116,6 +153,18 @@ describe("StatusPill", () => {
     expect(screen.getByText("Owner")).toHaveClass("bg-foreground", "text-background");
     expect(screen.getByText("Owner")).not.toHaveAttribute("data-tag");
     expect(screen.getByText("↑ 13%")).toHaveClass("bg-card");
+  });
+
+  it("is 24px and Medium, or 20px and Regular at size sm (the event cards)", () => {
+    render(
+      <>
+        <StatusPill>Draft</StatusPill>
+        <StatusPill size="sm">Ended</StatusPill>
+      </>,
+    );
+    expect(screen.getByText("Draft")).toHaveClass("min-h-6", "px-2");
+    expect(screen.getByText("Draft")).not.toHaveClass("font-normal");
+    expect(screen.getByText("Ended")).toHaveClass("min-h-5", "px-1.5", "font-normal");
   });
 
   it("reads its words in place of a symbol", () => {

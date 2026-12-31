@@ -14,10 +14,16 @@ vi.mock("@/lib/api/organisers", () => ({
   resubmitOrganiser: (...args: unknown[]) => resubmitOrganiser(...args),
 }));
 
+const reportOrganiserApplicationSubmitted = vi.fn();
+vi.mock("@/lib/organiser-tracking", () => ({
+  reportOrganiserApplicationSubmitted: (...args: unknown[]) => reportOrganiserApplicationSubmitted(...args),
+}));
+
 afterEach(cleanup);
 beforeEach(() => {
   applyAsOrganiser.mockReset();
   resubmitOrganiser.mockReset();
+  reportOrganiserApplicationSubmitted.mockReset();
 });
 
 const APPROVED_RECORD: OrganiserRecord = {
@@ -36,7 +42,7 @@ function fillRequiredFields() {
   fireEvent.change(screen.getByLabelText("Organiser name"), { target: { value: "My New Org" } });
   fireEvent.change(screen.getByLabelText("Contact email"), { target: { value: "contact@example.com" } });
   fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "We run events." } });
-  fireEvent.click(screen.getByLabelText("Live music"));
+  fireEvent.click(screen.getByLabelText("Music"));
 }
 
 describe("ApplicationForm — session-expiry recovery preserves the form (organiser applications)", () => {
@@ -93,6 +99,11 @@ describe("ApplicationForm — validation errors are announced and focused", () =
     );
   }
 
+  it("says in one line that the profile picture comes after approval (minimalism audit, apply #7)", () => {
+    renderForm();
+    expect(document.querySelector("[data-picture-note]")).toHaveTextContent(/^You’ll add a profile picture once you’re approved\.$/);
+  });
+
   it("flags every missing field, says so in an alert and focuses the first, without submitting", async () => {
     renderForm();
     fireEvent.change(screen.getByLabelText("Website (optional)"), { target: { value: "not a url" } });
@@ -116,7 +127,7 @@ describe("ApplicationForm — validation errors are announced and focused", () =
     // Categories: the group is described by the error; each box is invalid.
     const group = screen.getByRole("group", { name: "Event categories" });
     expect(group).toHaveAccessibleDescription("Choose at least one category.");
-    expect(screen.getByLabelText("Live music")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Music")).toHaveAttribute("aria-invalid", "true");
     expect(applyAsOrganiser).not.toHaveBeenCalled();
   });
 
@@ -136,8 +147,8 @@ describe("ApplicationForm — validation errors are announced and focused", () =
     fireEvent.change(email, { target: { value: "contact@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Submit application" }));
     // The first category box: the group's error is read as focus enters it.
-    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Live music" })).toHaveFocus());
-    expect(screen.getAllByRole("checkbox")[0]).toBe(screen.getByRole("checkbox", { name: "Live music" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Fashion" })).toHaveFocus());
+    expect(screen.getAllByRole("checkbox")[0]).toBe(screen.getByRole("checkbox", { name: "Fashion" }));
   });
 
   it("focuses the first field the server refused, with the server's message as the alert", async () => {
@@ -420,6 +431,20 @@ describe("ApplicationForm — an account change mid-submit (after the check, bef
   });
 });
 
+describe("ApplicationForm: the privacy line", () => {
+  it("links the Privacy Policy right after the contact email, in the words the site's other forms use", () => {
+    render(
+      <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
+        <ApplicationForm mode="apply" onSuccess={vi.fn()} />
+      </FakeAuthProvider>,
+    );
+    const link = screen.getByRole("link", { name: "Privacy Policy" });
+    expect(link).toHaveAttribute("href", "/privacy");
+    expect(link.closest("p")).toHaveTextContent("How we handle your details: Privacy Policy · Terms of Use.");
+    expect(screen.getByLabelText("Contact email").parentElement).toContainElement(link);
+  });
+});
+
 describe("ApplicationForm: the browser's saved details", () => {
   it("suggests the organisation, contact email and website, with matching types", () => {
     render(
@@ -436,5 +461,52 @@ describe("ApplicationForm: the browser's saved details", () => {
     expect(website).toHaveAttribute("autocomplete", "url");
     expect(website).toHaveAttribute("type", "url");
     expect(screen.getByLabelText("Short description")).not.toHaveAttribute("autocomplete");
+  });
+});
+
+describe("ApplicationForm — organiser_application_submitted (lib/organiser-tracking.ts)", () => {
+  it("reports a new application once the API accepts it, with nothing about who", async () => {
+    applyAsOrganiser.mockResolvedValue({ ...APPROVED_RECORD, status: "pending" });
+    const onSuccess = vi.fn();
+    render(
+      <FakeAuthProvider value={fakeAuthValue()}>
+        <ApplicationForm mode="apply" onSuccess={onSuccess} />
+      </FakeAuthProvider>,
+    );
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole("button", { name: "Submit application" }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(reportOrganiserApplicationSubmitted).toHaveBeenCalledTimes(1);
+    expect(reportOrganiserApplicationSubmitted).toHaveBeenCalledWith(false);
+  });
+
+  it("reports a rejected application sent again as resubmitted", async () => {
+    resubmitOrganiser.mockResolvedValue({ ...APPROVED_RECORD, status: "pending" });
+    render(
+      <FakeAuthProvider value={fakeAuthValue()}>
+        <ApplicationForm mode="resubmit" initial={{ ...APPROVED_RECORD, status: "rejected" }} onSuccess={vi.fn()} />
+      </FakeAuthProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Resubmit application" }));
+    await waitFor(() => expect(reportOrganiserApplicationSubmitted).toHaveBeenCalledWith(true));
+    expect(reportOrganiserApplicationSubmitted).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports nothing when the form isn't sent, or the API refuses it", async () => {
+    render(
+      <FakeAuthProvider value={fakeAuthValue()}>
+        <ApplicationForm mode="apply" onSuccess={vi.fn()} />
+      </FakeAuthProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Submit application" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    expect(applyAsOrganiser).not.toHaveBeenCalled();
+
+    applyAsOrganiser.mockRejectedValue(new ApiError(500, "Couldn't submit your application."));
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole("button", { name: "Submit application" }));
+    await waitFor(() => expect(applyAsOrganiser).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Couldn't submit your application."));
+    expect(reportOrganiserApplicationSubmitted).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-import { SETTINGS_HEAD } from "@/components/account/account-heads";
+import { SETTINGS_COLUMN, SETTINGS_HEAD, settingsSectionClass } from "@/components/account/account-heads";
 import AccountPageHead from "@/components/account/AccountPageHead";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 
@@ -7,7 +7,9 @@ export default function SettingsLoading() {
   return (
     <>
       <AccountPageHead {...SETTINGS_HEAD} />
-      <LoadingState text="Loading your account…" />
+      <div className={SETTINGS_COLUMN}>
+        <LoadingState text="Loading your account…" className={settingsSectionClass} />
+      </div>
     </>
   );
 }

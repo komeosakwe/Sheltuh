@@ -1,3 +1,4 @@
+import Link from "next/link";
 import Strap from "@/components/ui/Strap";
 import OrganiserPillarIcon from "./OrganiserPillarIcon";
 import {
@@ -81,7 +82,17 @@ export function WhySheltuh({ className = "" }: { className?: string }) {
         {WHY_ROWS.map((row) => (
           <div key={row.title} className="grid gap-2 border-t border-surface-border py-6 sm:grid-cols-5 sm:gap-6">
             <dt className="heading-h3 sm:col-span-2">{row.title}</dt>
-            <dd className="body-m text-muted sm:col-span-3">{row.body}</dd>
+            <dd className="body-m text-muted sm:col-span-3">
+              {row.body}
+              {row.link && (
+                <>
+                  {" "}
+                  <Link href={row.link.href} className="flex min-h-11 w-fit items-center text-foreground underline underline-offset-4">
+                    {row.link.label}
+                  </Link>
+                </>
+              )}
+            </dd>
           </div>
         ))}
       </dl>

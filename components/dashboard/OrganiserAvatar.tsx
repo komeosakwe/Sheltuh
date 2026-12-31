@@ -1,9 +1,23 @@
 import OrganiserLogo from "@/components/organisers/OrganiserLogo";
 import { initialsFor } from "@/lib/initials";
 
+/**
+ * The tile's initials as the FINAL frames write them: a name joined with "&" keeps it ("Here & Now Collective" is
+ * H&N), otherwise the first and last words' initials ("Print Club" is PC; lib/initials.ts).
+ */
+export function organiserInitials(name: string): string {
+  const words = name.trim().split(/\s+/u).filter(Boolean);
+  if (words.length >= 3 && words[1] === "&") {
+    const first = initialsFor(words[0]);
+    const after = initialsFor(words[2]);
+    if (first !== "·" && after !== "·") return `${first}&${after}`;
+  }
+  return initialsFor(name);
+}
+
 const SIZES = {
-  /** The sidebar's 48px square tile (radius 8, Latte's FINAL "Org / Sidebar" 807:16303): initials Regular 16/24. */
-  tile: { box: "size-12 rounded-control text-base leading-6", shape: "square" },
+  /** The sidebar's 48px square tile (radius 8, Latte's FINAL "Org / Sidebar" 807:16303): initials Medium 16. */
+  tile: { box: "dash-label size-12 rounded-control", shape: "square" },
   /** The rail's 40px circle: initials Medium 12/16. */
   rail: { box: "size-[40px] rounded-full text-xs leading-4 font-medium", shape: "round" },
 } as const;
@@ -31,7 +45,7 @@ export default function OrganiserAvatar({
       data-organiser-mark={size}
       className={`flex shrink-0 items-center justify-center overflow-hidden bg-signal text-signal-foreground ${box}`}
     >
-      <OrganiserLogo name={name} url={logoUrl} size="fill" shape={shape} fallback="none" fallbackElement={name ? initialsFor(name) : null} />
+      <OrganiserLogo name={name} url={logoUrl} size="fill" shape={shape} fallback="none" fallbackElement={name ? organiserInitials(name) : null} />
     </span>
   );
 }

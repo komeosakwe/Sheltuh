@@ -18,6 +18,10 @@ export interface DashMenuItem {
   /** In a `radio` menu: the chosen option (cream fill and a check, aria-checked). */
   checked?: boolean;
   disabled?: boolean;
+  /** `look="list"` only: a short note at the row's end in Mono/S ("CSV"). */
+  aside?: string;
+  /** `look="list"` only: a 1px border/subtle rule above the row (the Manage page's More ⋯ menu, before Pause ticket sales). */
+  dividerBefore?: boolean;
 }
 
 /**
@@ -33,7 +37,8 @@ export interface DashMenuItem {
  * picks, Escape closes back to the button, Tab closes and moves on. A press outside closes it.
  *
  * The list never runs off the screen: it's at most the screen less 16px a side, and slides back in
- * when its edge would pass that margin (a 336px list on a 320px phone). Under the pointer and
+ * when its edge would pass that margin (a 336px list on a 320px phone). It opens upwards where there's no
+ * room for it below and there is above. Under the pointer and
  * keyboard focus a row fills surface/muted; the chosen option keeps the drawn cream.
  */
 export default function DashMenu({
@@ -46,6 +51,7 @@ export default function DashMenu({
   radio = false,
   align = "end",
   width = "md",
+  look = "card",
   className = "",
 }: {
   /** What the button shows ("More ···", "Public"). */
@@ -67,6 +73,12 @@ export default function DashMenu({
   align?: "start" | "end";
   /** The list's width: 280 (More ···) or 336 (Who can find this event?), as drawn. */
   width?: "md" | "lg";
+  /**
+   * "card" (the default): the drawn Dash / Menu card. "list": the Manage event page's More ⋯ menu (frame
+   * 941:31069): 264 wide, white with the 1px border/subtle stroke, radius 8, a soft shadow, 8px top and
+   * bottom; rows 16 × 8 in, Body/S, an optional Mono/S note at the end, a rule before a row, danger in orange.
+   */
+  look?: "card" | "list";
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -86,13 +98,22 @@ export default function DashMenu({
     if (open) itemRefs.current[active]?.focus();
   }, [open, active]);
 
-  // Kept on screen: slid back in when an edge would pass 16px from the window's.
+  // Kept on screen: slid back in when an edge would pass 16px from the window's, and opened upwards when it
+  // would run past the bottom and there's room above (the last rows of a list).
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!open || !menu) return;
     menu.style.translate = "";
     const margin = 16;
     const rect = menu.getBoundingClientRect();
+    const trigger = triggerRef.current?.getBoundingClientRect();
+    const gap = trigger ? rect.top - trigger.bottom : 0;
+    if (trigger && rect.bottom > window.innerHeight - margin && trigger.top - gap - rect.height >= margin) {
+      menu.style.top = "auto";
+      menu.style.bottom = "100%";
+      menu.style.marginTop = "0";
+      menu.style.marginBottom = `${gap}px`;
+    }
     let shift = 0;
     if (rect.right > window.innerWidth - margin) shift = window.innerWidth - margin - rect.right;
     if (rect.left + shift < margin) shift = margin - rect.left;
@@ -210,16 +231,28 @@ export default function DashMenu({
           aria-label={menuLabel}
           aria-labelledby={menuLabel ? undefined : triggerId}
           onKeyDown={onMenuKeyDown}
-          className={`absolute top-full z-30 mt-2 flex ${width === "lg" ? "w-84" : "w-70"} max-w-[calc(100vw-2rem)] flex-col gap-1 rounded-card border-control border-foreground bg-card p-2 text-foreground ${
-            align === "end" ? "right-0" : "left-0"
-          }`}
+          className={`absolute top-full z-30 mt-2 flex max-w-[calc(100vw-2rem)] flex-col text-foreground ${
+            look === "list"
+              ? "w-66 rounded-control border border-surface-border bg-background py-2 shadow-[0_8px_24px_rgba(0,0,0,0.15)]"
+              : `${width === "lg" ? "w-84" : "w-70"} gap-1 rounded-card border-control border-foreground bg-card p-2`
+          } ${align === "end" ? "right-0" : "left-0"}`}
         >
           {items.map((item, index) => {
             const role = radio ? "menuitemradio" : "menuitem";
-            const rowClass = `flex w-full min-h-11 items-center gap-3 rounded-control px-4 py-2 text-left hover:bg-surface focus-visible:bg-surface focus-visible:-outline-offset-2 aria-disabled:cursor-not-allowed aria-disabled:text-disabled aria-disabled:hover:bg-transparent ${
-              item.checked ? "bg-hover" : ""
-            }`;
-            const body = (
+            const rowClass = `flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-surface focus-visible:bg-surface focus-visible:-outline-offset-2 aria-disabled:cursor-not-allowed aria-disabled:text-disabled aria-disabled:hover:bg-transparent ${
+              look === "list" ? `min-h-11 justify-between sm:min-h-8.5 ${item.dividerBefore ? "border-t border-surface-border" : ""}` : "min-h-11 rounded-control"
+            } ${item.checked ? "bg-hover" : ""}`;
+            const body =
+              look === "list" ? (
+                <>
+                  <span
+                    className={`min-w-0 text-sm leading-[1.3] tracking-[-0.0075em] break-words ${item.tone === "danger" ? "text-danger" : ""}`.trim()}
+                  >
+                    {item.label}
+                  </span>
+                  {item.aside && <span className="shrink-0 font-mono text-xs leading-[1.3] text-muted">{item.aside}</span>}
+                </>
+              ) : (
               <>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className={`body-s font-semibold break-words ${item.tone === "danger" ? "text-danger" : ""}`.trim()}>
@@ -229,7 +262,7 @@ export default function DashMenu({
                 </span>
                 {radio && item.checked && <CheckIcon className="size-5" />}
               </>
-            );
+              );
             const common = {
               role,
               tabIndex: -1,

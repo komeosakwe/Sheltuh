@@ -105,7 +105,7 @@ describe("the home's event sections (redesign PR 3)", () => {
     // The card's 2:1 image box (Round 2 §1.5); one placeholder below 768px, where the grid is one column.
     expect(grid?.querySelectorAll(".aspect-\\[2\\/1\\]")).toHaveLength(4);
     expect(Array.from(grid?.querySelectorAll("[aria-hidden='true'].w-full") ?? []).filter((el) => el.classList.contains("max-md:hidden"))).toHaveLength(3);
-    expect(screen.getByRole("group", { name: "Browse by category" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Browse by category" })).toBeInTheDocument();
     expect(container.querySelectorAll("[data-card-link]")).toHaveLength(0);
     expect(container.querySelectorAll("section[data-home-section]")).toHaveLength(0);
   });
@@ -134,7 +134,7 @@ describe("the home's event sections (redesign PR 3)", () => {
     // Flush under the phone header; 16px under the desktop header (lg).
     expect(banner).not.toHaveClass("mt-4");
     expect(banner).toHaveClass("lg:mt-4");
-    const chips = screen.getByRole("group", { name: "Browse by category" });
+    const chips = screen.getByRole("navigation", { name: "Browse by category" });
     expect((carousel()?.compareDocumentPosition(chips) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(chips.closest(".page-container")).not.toBeNull();
     expect(chips).toHaveClass("mt-4");
@@ -146,6 +146,11 @@ describe("the home's event sections (redesign PR 3)", () => {
     // Saturday's is in the carousel too: the banner picks its events without taking them from This weekend.
     expect(titlesIn("This weekend")).toEqual(["Event sat", "Event sun"]);
     expect(weekend.querySelectorAll("[data-event-card]").length).toBeGreaterThan(0);
+    // The home's event names are in Bootzy (owner, 19 Dec 2026): every card's title here, and All events' too.
+    for (const card of document.querySelectorAll("[data-event-card]")) {
+      expect(card.querySelector("h3")).toHaveClass("event-title-display");
+    }
+    expect(document.querySelector("[data-banner-link]")?.closest("h3")).toHaveClass("banner-title-display");
     expect(within(weekend).getByText("Fri 23 – Sun 25 Oct")).toBeInTheDocument();
     expect(within(weekend).getByRole("link", { name: "See all this weekend" })).toHaveAttribute("href", "/map?time=weekend&within=all");
     // Round 2 §1.2: a swipe row below 1024px (bleeding to the page's edges: 16px, 32px from 768px), two
@@ -154,9 +159,9 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(row).toHaveClass("flex", "overflow-x-auto", "snap-x", "-mx-4", "px-4", "md:-mx-8", "md:px-8", "md:scroll-px-8", "lg:mx-0", "lg:grid", "lg:grid-cols-3", "lg:overflow-visible", "lg:px-0", "xl:grid-cols-4");
     expect(row.className).not.toMatch(/(?:^|\s)sm:/);
     for (const item of row.children) expect(item).toHaveClass("w-72", "shrink-0", "snap-start", "md:w-[calc((100%-1.5rem)/2)]", "lg:w-auto");
-    // Round 2 §1.4: 64 / 48 / 40 between sections.
-    expect(weekend).toHaveClass("mt-10", "md:mt-12", "lg:mt-16");
-    expect(screen.getByRole("region", { name: "All events" })).toHaveClass("mt-10", "md:mt-12", "lg:mt-16");
+    // The owner's spacing fix (21 Dec 2026): 40 / 32 / 24 between sections.
+    expect(weekend).toHaveClass("mt-6", "md:mt-8", "lg:mt-10");
+    expect(screen.getByRole("region", { name: "All events" })).toHaveClass("mt-6", "md:mt-8", "lg:mt-10");
 
     // All events: every upcoming event, soonest first with This weekend's last (so its first page
     // doesn't repeat them), the first eight, and its count (the load was complete).
@@ -164,10 +169,10 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(within(all).getByText(`${UPCOMING} upcoming · Across Australia`)).toBeInTheDocument();
     // This weekend's events go last, so the first page is everything else, soonest first.
     expect(titlesIn("All events")).toEqual([NEXT, ...COMING].map((e) => e.title));
-    // Round 2 B2: no Show more; See all events in the head and, as more match than are shown, at the bottom.
+    // Round 2 B2: no Show more; See all events at the bottom, once (none in the head: minimalism audit, fan #36).
     expect(within(all).queryByRole("button", { name: /Show more/ })).toBeNull();
     const seeAll = within(all).getAllByRole("link", { name: "See all events" });
-    expect(seeAll).toHaveLength(2);
+    expect(seeAll).toHaveLength(1);
     for (const link of seeAll) expect(link).toHaveAttribute("href", "/events");
     expect(screen.queryByText("Event ended")).not.toBeInTheDocument();
     // No rails, marquee, What else? or Recently on.
@@ -268,32 +273,71 @@ describe("the home's event sections (redesign PR 3)", () => {
     }
   });
 
-  it("the chips narrow This weekend and All events (not the carousel); a section left empty hides, All events says so", async () => {
+  it("All events' filters narrow This weekend and All events (not the carousel); a section left empty hides, All events says so", async () => {
     loadHomeEvents.mockResolvedValue(EVENTS);
     loadHomeTrending.mockResolvedValue(TRENDING_LATER);
     renderHome();
     await flush();
     const slides = slideTitles();
+    const all = screen.getByRole("region", { name: "All events" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Live music" }));
-    expect(titlesIn("This weekend")).toEqual(["Event sat"]);
-    expect(titlesIn("All events")).toEqual(["Event sat"]);
-    expect(screen.getByRole("region", { name: "All events" })).toHaveTextContent("1 upcoming · Across Australia");
-    // The change is announced (a moment later), and the dropdown agrees with the chip.
+    fireEvent.change(within(all).getByRole("combobox", { name: "Price" }), { target: { value: "free" } });
+    expect(titlesIn("This weekend")).toEqual(["Event sun"]);
+    expect(titlesIn("All events")).toEqual(["Event sun"]);
     await act(() => new Promise((r) => setTimeout(r, 150)));
-    expect(within(screen.getByRole("region", { name: "All events" })).getByRole("status")).toHaveTextContent("1 event matches");
-    expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("live-music");
+    expect(within(all).getByRole("status")).toHaveTextContent("1 event matches");
+    // The home has no Category field: the category chips open their own pages.
+    expect(screen.queryByRole("combobox", { name: "Category" })).toBeNull();
     expect(slideTitles()).toEqual(slides);
 
-    fireEvent.click(screen.getByRole("button", { name: "Theatre" }));
+    fireEvent.change(within(all).getByRole("combobox", { name: "Date" }), { target: { value: "tonight" } });
     expect(screen.queryByRole("region", { name: "This weekend" })).toBeNull();
-    const all = screen.getByRole("region", { name: "All events" });
     expect(within(all).getByText("No events match your filters")).toBeInTheDocument();
     fireEvent.click(within(all).getAllByRole("button", { name: "Reset filters" }).at(-1) as HTMLElement);
-    expect(screen.getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
     expect(titlesIn("This weekend")).toEqual(["Event sat", "Event sun"]);
     // The button it was on has gone: focus is on the section's heading.
     expect(screen.getByRole("heading", { level: 2, name: "All events" })).toHaveFocus();
+  });
+
+  it("the category chips are plain links to their own pages (the owner, 31 Dec 2026): All events, each category's Australia page, Free", async () => {
+    loadHomeEvents.mockResolvedValue(EVENTS);
+    loadHomeTrending.mockResolvedValue(TRENDING_LATER);
+    renderHome();
+    await flush();
+    const chips = screen.getByRole("navigation", { name: "Browse by category" });
+    const links = within(chips).getAllByRole("link");
+    expect(links.map((chip) => [chip.textContent, chip.getAttribute("href")])).toEqual([
+      ["All events", "/events"],
+      ["Fashion", "/fashion"],
+      ["Art", "/art"],
+      ["Music", "/live-music"],
+      ["Pop Ups", "/pop-ups"],
+      ["Third Spaces", "/third-spaces"],
+      ["Free", "/free"],
+    ]);
+    // Links, not toggles: no pressed state, nothing controlled, and no selected state on the home (the frames).
+    expect(within(chips).queryAllByRole("button")).toEqual([]);
+    for (const link of links) {
+      expect(link).not.toHaveAttribute("aria-pressed");
+      expect(link).not.toHaveAttribute("aria-current");
+      expect(link).not.toHaveAttribute("role");
+      expect(link.querySelector("[data-selected-dots]")).toBeNull();
+    }
+    // A plain click is left to the link (Next's client navigation), never taken over to filter the home.
+    const before = titlesIn("All events");
+    const leftToLink: boolean[] = [];
+    const record = (event: Event) => {
+      leftToLink.push(!event.defaultPrevented);
+      event.preventDefault();
+    };
+    window.addEventListener("click", record);
+    try {
+      fireEvent.click(within(chips).getByRole("link", { name: "Music" }), { metaKey: true });
+    } finally {
+      window.removeEventListener("click", record);
+    }
+    expect(leftToLink).toEqual([true]);
+    expect(titlesIn("All events")).toEqual(before);
   });
 
   it("on error: the banner shows For organisers alone, an alert with Try again in the first section's place loads again; the event sections and chips are hidden", async () => {
@@ -307,7 +351,7 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["For organisers"]);
     expect(allSlideTitles()).toEqual([ORGANISERS]);
     expect((carousel()?.compareDocumentPosition(alert) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "Browse by category" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Browse by category" })).toBeNull();
 
     loadHomeEvents.mockResolvedValueOnce(EVENTS);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -394,7 +438,7 @@ describe("the home's event sections (redesign PR 3)", () => {
     // The banner's carousel is the one section left.
     expect(Array.from(container.querySelectorAll("section[data-home-section]"))).toEqual([carousel()]);
     expect(allSlideTitles()).toEqual([ORGANISERS]);
-    expect(screen.queryByRole("group", { name: "Browse by category" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Browse by category" })).toBeNull();
   });
 
   it("says 'Across Australia' without a count when the home didn't load every upcoming event", async () => {
@@ -467,5 +511,18 @@ describe("the home with a saved suburb (owner decision D5, browser-only)", () =>
     expect(titlesIn("This weekend")[0]).toBe("Event sat");
     expect(loadLocation).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("the home's filters and an event with several dates", () => {
+  it("This weekend shows the date that matches, not only the one it showed before filtering", async () => {
+    const group = { id: "g", moreDates: 1 };
+    // Saturday's date is paid, Sunday's is free.
+    loadHomeEvents.mockResolvedValue([{ ...SAT, group }, { ...SUN, group }]);
+    renderHome();
+    await flush();
+    expect(titlesIn("This weekend")).toEqual(["Event sat"]);
+    fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "free" } });
+    expect(titlesIn("This weekend")).toEqual(["Event sun"]);
   });
 });

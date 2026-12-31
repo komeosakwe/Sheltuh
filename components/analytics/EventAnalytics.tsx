@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { EmptyState, Notice, Panel } from "@/components/ui/Section";
 import { isViewsUnreliable, unreliableDays, viewsCoverage } from "@/lib/analytics-data";
-import { daysInRange, formatAudExact, formatCount, formatDay } from "@/lib/analytics-format";
+import { daysInRange, formatCount, formatDay } from "@/lib/analytics-format";
 import { rangeLabel, rangeSearch, toQuery, type RangeState } from "@/lib/analytics-range";
 import {
   downloadAdminEventAnalyticsCsv,
@@ -14,16 +14,16 @@ import {
   getEventAnalytics,
 } from "@/lib/api/analytics";
 import type { GetToken } from "@/lib/api/client";
-import type { EventAnalytics as Report } from "@/lib/api/types";
+import type { AnalyticsEventSummary, EventAnalytics as Report } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { eventZone, formatEventDateShort } from "@/lib/format";
+import { eventZone, formatAudExact, formatEventDateShort } from "@/lib/format";
 import AnalyticsGate, { NotApprovedOrganiser } from "./AnalyticsGate";
-import Attendance from "./Attendance";
+import Attendance, { attendanceShown } from "./Attendance";
 import DataTable from "./DataTable";
 import ExportCsvButton from "./ExportCsvButton";
 import { ValueOrNoData } from "./NoData";
 import OutboundClicks from "./OutboundClicks";
-import { AnalyticsPrivacyNote, LaterStagesNote, ViewsFootnote } from "./Notes";
+import { AnalyticsPrivacyNote, PartialRefundsNote, ViewsFootnote } from "./Notes";
 import RangeControls from "./RangeControls";
 import { STATUS_LABEL, backLinkClass, buildStats, failureKind, rangeErrorMessage, useKeyedLoad } from "./shared";
 import StatGrid from "./StatGrid";
@@ -33,7 +33,10 @@ import TrackingLinks from "./TrackingLinks";
 import TrackingLinkStatsTable from "./TrackingLinkStatsTable";
 import TrafficSources from "./TrafficSources";
 import { useAnalyticsRange } from "./useAnalyticsRange";
+import Waitlist, { waitlistShown } from "./Waitlist";
+import ProInsights, { ProInsightsJump } from "./pro/ProInsights";
 import { LoadingState } from "@/components/ui/ProgressLoader";
+import { useMinuteNow } from "@/components/ui/useMinuteNow";
 import Strap from "@/components/ui/Strap";
 
 export type AnalyticsScope = "organiser" | "admin";
@@ -58,7 +61,7 @@ function AdminEventReport({ eventId }: { eventId: string }) {
   return <EventReport eventId={eventId} getToken={getAccessToken} scope="admin" />;
 }
 
-function BackLinks({ eventId, scope }: { eventId: string; scope: AnalyticsScope }) {
+function BackLinks({ eventId, scope, event }: { eventId: string; scope: AnalyticsScope; event?: AnalyticsEventSummary }) {
   if (scope === "admin") {
     return (
       <nav aria-label="Event" className="mb-6 flex flex-wrap gap-x-6">
@@ -79,6 +82,7 @@ function BackLinks({ eventId, scope }: { eventId: string; scope: AnalyticsScope 
       <Link href={`/dashboard/${encodeURIComponent(eventId)}`} className={backLinkClass}>
         Edit event
       </Link>
+      {event && <ProInsightsJump event={event} />}
     </nav>
   );
 }
@@ -144,7 +148,7 @@ function EventReport({
 
   return (
     <>
-      <BackLinks eventId={eventId} scope={scope} />
+      <BackLinks eventId={eventId} scope={scope} event={error ? undefined : event} />
       <header className="mb-10 flex flex-col gap-6 sm:mb-14 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex max-w-3xl flex-col gap-3">
           <Strap label="Event analytics" rule={false} />
@@ -200,13 +204,13 @@ function EventReport({
           <>
             {controls}
             <ReportBody data={data} range={range} busy={loading || stale} admin={admin} />
+            {!admin && <ProInsights event={data.event} getToken={getToken} />}
           </>
         )}
 
         {/* Links can be made before launch, so they show whatever the report's state. */}
         {showExtras && !admin && <TrackingLinks eventId={eventId} getToken={getToken} />}
         {showExtras && <AnalyticsPrivacyNote />}
-        {showExtras && <LaterStagesNote />}
       </div>
 
       <p role="status" className="sr-only">
@@ -228,6 +232,7 @@ function ReportBody({
   /** An admin's read-only report: no organiser-only actions. */
   admin: boolean;
 }) {
+  const now = useMinuteNow();
   const coverage = viewsCoverage(data.range, data.viewsTrackedSince);
   const counted = coverage !== "none";
   const previous = data.previous;
@@ -272,12 +277,15 @@ function ReportBody({
       <StatGrid
         stats={stats}
         footnote={
-          <ViewsFootnote
-            coverage={coverage}
-            viewsTrackedSince={data.viewsTrackedSince}
-            unreliable={unreliable}
-            unreliableRange={isViewsUnreliable(data) || isViewsUnreliable(data.totals)}
-          />
+          <>
+            <PartialRefundsNote refunds={data.partialRefunds} />
+            <ViewsFootnote
+              coverage={coverage}
+              viewsTrackedSince={data.viewsTrackedSince}
+              unreliable={unreliable}
+              unreliableRange={isViewsUnreliable(data) || isViewsUnreliable(data.totals)}
+            />
+          </>
         }
       />
 
@@ -291,7 +299,20 @@ function ReportBody({
         />
       )}
 
-      <Attendance attendance={data.attendance} event={data.event} doorLink={!admin} />
+      {/* An event ticketed on another site has no door or waitlist here; with neither to show, no empty row either. */}
+      {data.event.ticketingMode !== "external" &&
+        (attendanceShown(data.attendance, data.event, now) || waitlistShown(data.waitlistCount)) && (
+          <div data-attendance-waitlist="" className="@container">
+            <div className="flex flex-col gap-12 sm:gap-16 col-lg:grid col-lg:grid-cols-12 col-lg:gap-14">
+              <div className="empty:hidden col-lg:col-span-7">
+                <Attendance attendance={data.attendance} event={data.event} doorLink={!admin} />
+              </div>
+              <div className="empty:hidden col-lg:col-span-5">
+                <Waitlist count={data.waitlistCount} />
+              </div>
+            </div>
+          </div>
+        )}
 
       <Panel title="Over time" titleId="over-time">
         <div className="flex flex-col gap-8">
@@ -367,12 +388,7 @@ function ReportBody({
 
       <div className="flex flex-col gap-12 sm:gap-16 col-lg:grid col-lg:grid-cols-12 col-lg:gap-14">
         <div className="col-lg:col-span-7">
-          <TicketTypeTable
-            types={data.byTicketType}
-            totals={data.totals}
-            ticketsSold={data.totals.ticketsSold}
-            wholeLife={range.preset === "all"}
-          />
+          <TicketTypeTable types={data.byTicketType} wholeLife={range.preset === "all"} />
         </div>
         <div className="col-lg:col-span-5">
           <TrafficSources sources={data.bySource} counted={counted} />

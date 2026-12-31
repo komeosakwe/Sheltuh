@@ -146,14 +146,15 @@ describe("Similar nearby", () => {
     render(<EventDetailsView event={LIVE} demo={false} />);
     const row = await screen.findByRole("region", { name: "Similar nearby" });
     expect(api.listPublicEvents).toHaveBeenCalledWith({ category: "live-music", upcoming: true, limit: 50 });
-    expect(within(row).getByText("Live music · near Collingwood")).toHaveClass("mono-s");
-    expect(within(row).getByText("Live music · near Collingwood")).not.toHaveClass("uppercase");
+    expect(within(row).getByText("Music · near Collingwood")).toHaveClass("mono-s");
+    expect(within(row).getByText("Music · near Collingwood")).not.toHaveClass("uppercase");
     const titles = within(row).getAllByRole("link").map((a) => a.textContent);
     expect(titles).toContain(near.title);
     expect(titles).not.toContain(LIVE.title);
     expect(titles).not.toContain(sameOrganiser.title);
     expect(titles).not.toContain("Brunswick Zine Fair");
-    expect(within(row).getByRole("link", { name: "See all Live music events" })).toHaveAttribute("href", "/events?category=live-music");
+    // To the category's own page (lib/listing-pages.ts), not a filter on /events.
+    expect(within(row).getByRole("link", { name: "See all in Music" })).toHaveAttribute("href", "/live-music");
   });
 
   // CodeRabbit (PR 43): the soonest 50 of a category can all be far away; a near one on a later page still counts.
@@ -176,15 +177,38 @@ describe("Similar nearby", () => {
     ]);
   });
 
-  it("stops after 4 pages, and shows nothing when none of them is near", async () => {
+  it("stops after 4 pages; with none near, reads one page of every upcoming event, and shows nothing when there's no other", async () => {
     api.getOrganiserProfile.mockResolvedValue(profile([LIVE]));
     let n = 0;
     api.listPublicEvents.mockImplementation(async () => ({ items: [asPublic(LIVE)], nextCursor: `c${++n}` }));
     render(<EventDetailsView event={LIVE} demo={false} />);
-    await waitFor(() => expect(api.listPublicEvents).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(api.listPublicEvents).toHaveBeenCalledTimes(5));
     await act(async () => {});
-    expect(api.listPublicEvents).toHaveBeenCalledTimes(4);
+    expect(api.listPublicEvents).toHaveBeenCalledTimes(5);
+    expect(api.listPublicEvents.mock.calls.slice(0, 4).every(([args]) => args.category === "live-music")).toBe(true);
+    expect(api.listPublicEvents.mock.calls[4][0]).toEqual({ upcoming: true, limit: 50 });
+    expect(screen.queryByRole("region", { name: /^Similar nearby|More events$/ })).toBeNull();
+  });
+
+  // SEO audit M4: the page always leads to other events when there are any.
+  it("with none near: More events, the category's first, then others, never the organiser's own", async () => {
+    api.getOrganiserProfile.mockResolvedValue(profile([LIVE]));
+    const farMusic = { ...asPublic(LIVE, "org-9"), eventId: "far", slug: "far-gig", title: "Far Gig", suburb: "Perth", location: { lat: -31.95, lng: 115.86 } };
+    const ownOther = { ...asPublic(sample("thornbury-dub-session"), "org-1") };
+    const art = asPublic(sample("brunswick-zine-fair"), "org-3");
+    api.listPublicEvents.mockImplementation(async (args: { category?: string }) =>
+      args.category ? { items: [asPublic(LIVE), farMusic] } : { items: [asPublic(LIVE), ownOther, art, farMusic] },
+    );
+    render(<EventDetailsView event={LIVE} demo={false} />);
+    const row = await screen.findByRole("region", { name: "More events" });
     expect(screen.queryByRole("region", { name: "Similar nearby" })).toBeNull();
+    const cards = within(row)
+      .getAllByRole("link")
+      .filter((a) => a.getAttribute("href")?.startsWith("/events/"))
+      .map((a) => a.textContent);
+    expect(cards).toEqual(["Far Gig", "Brunswick Zine Fair"]);
+    // Not all in the category: See all is every event's list.
+    expect(within(row).getByRole("link", { name: "See all events" })).toHaveAttribute("href", "/events");
   });
 
   it("is hidden when nothing is near", async () => {
@@ -279,12 +303,106 @@ describe("the tags beside the title", () => {
   it("the category, and a short age tag only when the organiser gave one", () => {
     const { container, unmount } = render(<EventDetailsView event={{ ...sample("neon-static"), ageRestriction: "18+. Licensed venue." }} demo />);
     const tags = container.querySelector<HTMLElement>("[data-event-tags]") as HTMLElement;
-    expect([...tags.children].map((t) => t.textContent)).toEqual(["Live music", "Age restriction: 18+"]);
+    expect([...tags.children].map((t) => t.textContent)).toEqual(["Music", "Age restriction: 18+"]);
     expect(tags.querySelector(".sr-only")).toHaveTextContent("Age restriction:");
     unmount();
     const none = render(<EventDetailsView event={{ ...sample("neon-static"), ageRestriction: undefined }} demo />);
     const only = none.container.querySelector<HTMLElement>("[data-event-tags]") as HTMLElement;
-    expect([...only.children].map((t) => t.textContent)).toEqual(["Live music"]);
+    expect([...only.children].map((t) => t.textContent)).toEqual(["Music"]);
     expect(only).not.toHaveTextContent(/Editor/);
+  });
+});
+
+describe("the rows in the server's HTML (SEO audit M4)", () => {
+  const near = sample("fitzroy-poetry-and-noise");
+  const other = sample("paper-moon-ceramics-lab");
+
+  it("with the server's reads: More from and Similar nearby render at once, with no request", async () => {
+    render(
+      <EventDetailsView
+        event={LIVE}
+        demo={false}
+        now={Date.parse("2026-09-01T00:00:00.000Z")}
+        related={{
+          organiser: { status: "ready", upcoming: [other], followerCount: 12, checked: true },
+          similar: { kind: "nearby", events: [near], complete: true },
+        }}
+      />,
+    );
+    const more = screen.getByRole("region", { name: `More from ${LIVE.organiserName}` });
+    expect(within(more).getByRole("link", { name: other.title })).toHaveAttribute("href", `/events/${other.slug}`);
+    const similar = screen.getByRole("region", { name: "Similar nearby" });
+    expect(within(similar).getByRole("link", { name: near.title })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Organiser" })).getByText("12 followers · ✓ Checked")).toBeInTheDocument();
+    await act(async () => {});
+    expect(api.getOrganiserProfile).not.toHaveBeenCalled();
+    expect(api.listPublicEvents).not.toHaveBeenCalled();
+  });
+
+  it("a server find that wasn't the whole answer stays up while the browser reads on, and if that read fails", async () => {
+    api.listPublicEvents.mockRejectedValue(new ApiError(503, "busy"));
+    render(
+      <EventDetailsView
+        event={LIVE}
+        demo={false}
+        related={{ organiser: { status: "none" }, similar: { kind: "nearby", events: [near], complete: false } }}
+      />,
+    );
+    expect(within(screen.getByRole("region", { name: "Similar nearby" })).getByRole("link", { name: near.title })).toBeInTheDocument();
+    await waitFor(() => expect(api.listPublicEvents).toHaveBeenCalled());
+    await act(async () => {});
+    const row = screen.getByRole("region", { name: "Similar nearby" });
+    expect(within(row).getByRole("link", { name: near.title })).toBeInTheDocument();
+    expect(row).not.toHaveTextContent("Couldn’t load these events.");
+  });
+
+  // Code review H1 (PR 43's case): the server's More events from the category's first page only; the browser reads
+  // on, and a near event on a later page turns the row into Similar nearby.
+  it("a server More events row that wasn't the whole answer stays up while the browser reads on, then gives way to a near one", async () => {
+    const farPublic = { ...asPublic(LIVE, "org-9"), eventId: "far", slug: "far-gig", title: "Far Gig", organiserName: "Perth Sound", suburb: "Perth", location: { lat: -31.95, lng: 115.86 } };
+    const far: SheltuhEvent = { ...LIVE, id: "far", slug: "far-gig", title: "Far Gig", organiserId: "org-9", organiserName: "Perth Sound", suburb: "Perth", coordinates: { lat: -31.95, lng: 115.86 } };
+    let finish: (page: { items: PublicEvent[]; nextCursor?: string }) => void = () => {};
+    api.listPublicEvents
+      .mockResolvedValueOnce({ items: [asPublic(LIVE), farPublic], nextCursor: "c1" })
+      .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    render(<EventDetailsView event={LIVE} demo={false} related={{ organiser: { status: "none" }, similar: { kind: "more", events: [far], complete: false } }} />);
+    // The server's cards at once, while the browser reads.
+    expect(within(screen.getByRole("region", { name: "More events" })).getByRole("link", { name: "Far Gig" })).toBeInTheDocument();
+    await waitFor(() => expect(api.listPublicEvents).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("region", { name: "More events" })).toBeInTheDocument();
+    await act(async () => finish({ items: [asPublic(near, "org-2")] }));
+    const row = await screen.findByRole("region", { name: "Similar nearby" });
+    expect(within(row).getByRole("link", { name: near.title })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "More events" })).toBeNull();
+  });
+
+  it("a server More events row, its See all the category's page when every card is in it", () => {
+    render(<EventDetailsView event={LIVE} demo={false} related={{ organiser: { status: "none" }, similar: { kind: "more", events: [near], complete: true } }} />);
+    const row = screen.getByRole("region", { name: "More events" });
+    expect(within(row).getByRole("link", { name: "See all in Music" })).toHaveAttribute("href", "/live-music");
+  });
+
+  it("an ended event names the organiser's next one, linked", () => {
+    vi.setSystemTime(new Date("2026-12-01T00:00:00.000Z"));
+    const next = { ...other, startsAt: "2027-01-08T09:00:00.000Z", endsAt: "2027-01-08T12:00:00.000Z" };
+    render(<EventDetailsView event={LIVE} demo={false} related={{ organiser: { status: "ready", upcoming: [next], followerCount: null, checked: true } }} />);
+    const line = document.querySelector<HTMLElement>("[data-next-from-organiser]");
+    if (!line) throw new Error("no next-event line");
+    expect(line).toHaveTextContent(`Next from ${LIVE.organiserName}: ${next.title}, Fri 8 Jan`);
+    expect(within(line).getByRole("link", { name: next.title })).toHaveAttribute("href", `/events/${next.slug}`);
+  });
+});
+
+describe("the breadcrumb", () => {
+  it("Home › the category's page › the event, the event plain text marked as this page", () => {
+    render(<EventDetailsView event={LIVE} demo={false} related={{ organiser: { status: "none" } }} />);
+    const [top] = screen.getAllByRole("navigation", { name: "Breadcrumb" });
+    expect(within(top).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Home", "/"],
+      ["Live music", "/live-music"],
+    ]);
+    expect(within(top).getByText(LIVE.title)).toHaveAttribute("aria-current", "page");
+    // Above the photo from 640px; a phone's is the second, at the end of the details.
+    expect(top).toHaveClass("max-sm:hidden");
   });
 });

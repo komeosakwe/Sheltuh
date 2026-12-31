@@ -112,6 +112,6 @@ describe("the event page's buy bar when sold out (§6.10)", () => {
     expect(cta).toHaveAttribute("href", "#tickets");
     expect(cta).toHaveClass("btn-signal");
     // The ticket card has the (demo, disabled) waitlist.
-    expect(screen.getByRole("heading", { name: "Sold out. Join the waitlist." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Join the waitlist" })).toBeInTheDocument();
   });
 });

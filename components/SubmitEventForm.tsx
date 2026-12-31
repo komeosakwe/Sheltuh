@@ -85,7 +85,7 @@ function Field({
       </label>
       {children}
       {error && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-danger">
+        <p id={`${id}-error`} role="alert" className="text-sm text-danger error-icon">
           {error}
         </p>
       )}
@@ -263,7 +263,7 @@ export default function SubmitEventForm() {
           </label>
         </div>
         {errors.pricing && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-sm text-danger error-icon">
             {errors.pricing}
           </p>
         )}

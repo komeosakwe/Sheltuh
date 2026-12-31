@@ -63,6 +63,14 @@ describe("mailOptions", () => {
   const transport = nodemailer.createTransport({ jsonTransport: true });
   const message = { subject: "Your tickets", text: "hi", html: "<p>hi</p>" };
 
+  it("marks every email as automatic, and keeps the message's own headers", () => {
+    expect(mailOptions("a@example.com", { ...message, to: "b@example.com" }).headers).toEqual({ "Auto-Submitted": "auto-generated" });
+    expect(mailOptions("a@example.com", { ...message, to: "b@example.com", headers: { "List-Unsubscribe": "<https://x.test>" } }).headers).toEqual({
+      "List-Unsubscribe": "<https://x.test>",
+      "Auto-Submitted": "auto-generated",
+    });
+  });
+
   it("sends to exactly the one address given", async () => {
     const info = await transport.sendMail(mailOptions("Sheltüh <tickets@sheltuh.com.au>", { ...message, to: "mia@example.com" }));
     expect(info.envelope).toEqual({ from: "tickets@sheltuh.com.au", to: ["mia@example.com"] });

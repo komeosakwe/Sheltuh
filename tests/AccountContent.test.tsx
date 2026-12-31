@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/api/client";
 import type { ProfileRecord } from "@/lib/api/types";
 import { resetAccountStores } from "@/lib/auth/account-store";
 import { SiteMain } from "@/components/SiteFrame";
-import { SessionAlreadyEndedError, SessionExpiredError, SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
+import { SessionAlreadyEndedError, SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import { dismissSignOutNotice } from "@/lib/auth/sign-out-notice";
 import { useProfile } from "@/lib/auth/useProfile";
 import { useEffect, useState } from "react";
@@ -17,13 +17,9 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
   isApiConfigured: true,
 }));
 const getMyProfile = vi.fn();
-const saveMyProfile = vi.fn();
-const updateMyProfile = vi.fn();
 const deleteMyProfile = vi.fn();
 vi.mock("@/lib/api/profiles", () => ({
   getMyProfile: (...args: unknown[]) => getMyProfile(...args),
-  saveMyProfile: (...args: unknown[]) => saveMyProfile(...args),
-  updateMyProfile: (...args: unknown[]) => updateMyProfile(...args),
   deleteMyProfile: (...args: unknown[]) => deleteMyProfile(...args),
 }));
 const getMyOrganiser = vi.fn();
@@ -44,8 +40,6 @@ afterEach(() => {
 beforeEach(() => {
   push.mockReset();
   getMyProfile.mockReset();
-  saveMyProfile.mockReset();
-  updateMyProfile.mockReset();
   deleteMyProfile.mockReset();
   getMyOrganiser.mockReset();
   // Not an organiser unless a test says so.
@@ -58,11 +52,6 @@ const PROFILE: ProfileRecord = {
   createdAt: "2026-09-01T00:00:00.000Z",
   updatedAt: "2026-09-01T00:00:00.000Z",
 };
-
-/** The profile form's own status line (the photo has its own too). */
-function renameStatus() {
-  return within(screen.getByRole("form", { name: "Your profile" })).getByRole("status");
-}
 
 /** Opens "Delete your profile" (a disclosure, closed at first). */
 async function openDelete() {
@@ -83,12 +72,11 @@ function renderAccount(auth: AuthContextValue = fakeAuthValue({ email: "mia@exam
 }
 
 describe("AccountContent", () => {
-  it("demo: explains accounts aren't available, with a disabled sample form and no API calls", () => {
+  it("demo: explains accounts aren't available, with the way to the sample profile and no API calls", () => {
     renderAccount(fakeAuthValue({ configured: false, status: "signed-out" }));
     expect(screen.getByRole("note")).toHaveTextContent("Accounts aren’t available in this demo.");
-    expect(screen.getByLabelText("Display name")).toHaveValue("Mia T.");
-    expect(screen.getByLabelText("Display name")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    expect(screen.getByRole("link", { name: "Your profile" })).toHaveAttribute("href", "/profile");
+    expect(screen.queryByLabelText("Display name")).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete your profile" })).toBeNull();
     expect(getMyProfile).not.toHaveBeenCalled();
   });
@@ -100,134 +88,38 @@ describe("AccountContent", () => {
     expect(getMyProfile).not.toHaveBeenCalled();
   });
 
-  it("no profile yet: offers to create one (name + 18+), and nothing to delete", async () => {
+  it("no profile yet: the same row (it's set up on /profile), and nothing to delete", async () => {
     getMyProfile.mockRejectedValue(new ApiError(404, "You haven't set up a profile yet."));
     renderAccount();
     expect(screen.getByText("mia@example.com")).toBeInTheDocument();
-    expect(await screen.findByText(/No profile yet\./)).toBeInTheDocument();
-    const form = screen.getByRole("form", { name: "Create your Who's Going profile" });
-    expect(within(form).getByLabelText("Display name")).toHaveValue("");
-    expect(within(form).getByRole("checkbox", { name: "I’m 18 or older" })).not.toBeChecked();
-    expect(within(form).getByRole("link", { name: "How we handle your information" })).toHaveAttribute(
-      "href",
-      "/privacy#whos-going",
-    );
+    await waitFor(() => expect(getMyProfile).toHaveBeenCalled());
+    await screen.findByRole("link", { name: "Organise events" });
+    expect(screen.getByRole("link", { name: "Your profile" })).toHaveAttribute("href", "/profile");
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete your profile" })).toBeNull();
     // Deleting the whole account is still explained.
     expect(screen.getByRole("link", { name: "support@sheltuh.com.au" })).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
-  });
-
-  it("creates a profile: validates first, sends the 18+ confirmation, then shows and focuses the result", async () => {
-    getMyProfile.mockRejectedValue(new ApiError(404, "You haven't set up a profile yet."));
-    renderAccount();
-    const form = await screen.findByRole("form", { name: "Create your Who's Going profile" });
-    const input = within(form).getByLabelText("Display name");
-    fireEvent.change(input, { target: { value: "Mia T." } });
-    fireEvent.click(within(form).getByRole("button", { name: "Create profile" }));
-    const adult = within(form).getByRole("checkbox", { name: "I’m 18 or older" });
-    expect(adult).toHaveAccessibleDescription("Confirm you're 18 or older to be shown.");
-    expect(adult).toHaveFocus();
-    expect(saveMyProfile).not.toHaveBeenCalled();
-
-    saveMyProfile.mockResolvedValueOnce(PROFILE);
-    fireEvent.click(adult);
-    fireEvent.click(within(form).getByRole("button", { name: "Create profile" }));
-    const done = await screen.findByText("You’ll be shown as Mia T.");
-    // Focus moves in an effect after the swap to the saved profile, so allow it to settle.
-    await waitFor(() => expect(done.closest("[tabindex='-1']")).toHaveFocus());
-    expect(saveMyProfile).toHaveBeenCalledWith({ displayName: "Mia T.", adultConfirmed: true }, expect.any(Function));
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Delete your profile" })).toBeInTheDocument();
-  });
-
-  it("shows why creating is refused (suspended: 403) and the API's name error on the field", async () => {
-    getMyProfile.mockRejectedValue(new ApiError(404, "You haven't set up a profile yet."));
-    renderAccount();
-    const form = await screen.findByRole("form", { name: "Create your Who's Going profile" });
-    const input = within(form).getByLabelText("Display name");
-    fireEvent.change(input, { target: { value: "Mia" } });
-    fireEvent.click(within(form).getByRole("checkbox", { name: "I’m 18 or older" }));
-
-    saveMyProfile.mockRejectedValueOnce(new ApiError(403, "Your profile can't be changed right now."));
-    fireEvent.click(within(form).getByRole("button", { name: "Create profile" }));
-    expect(await within(form).findByRole("alert")).toHaveTextContent("Your profile can't be changed right now.");
-
-    saveMyProfile.mockRejectedValueOnce(
-      new ApiError(400, "Invalid input.", { displayName: "Display names can't mix Latin, Cyrillic or Greek letters in one word." }),
-    );
-    fireEvent.click(within(form).getByRole("button", { name: "Create profile" }));
-    await waitFor(() => expect(input).toHaveAccessibleDescription(expect.stringContaining("can't mix Latin")));
-    expect(input).toHaveFocus();
-  });
-
-  it("renaming a profile that has gone (404) switches to setting one up, with focus on why", async () => {
-    getMyProfile.mockResolvedValue(PROFILE);
-    renderAccount();
-    const input = await screen.findByLabelText("Display name");
-    updateMyProfile.mockRejectedValueOnce(new ApiError(404, "You haven't set up a profile yet."));
-    fireEvent.change(input, { target: { value: "Mia Thompson" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    const message = await screen.findByText(/No profile yet\./);
-    await waitFor(() => expect(message.closest("[tabindex='-1']")).toHaveFocus());
-    expect(screen.getByRole("form", { name: "Create your Who's Going profile" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete your profile" })).toBeNull();
   });
 
   it("shows a load error with Try again", async () => {
     getMyProfile.mockRejectedValueOnce(new ApiError(500, "boom")).mockResolvedValueOnce(PROFILE);
     renderAccount();
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load your profile.");
+    // In Privacy, where Delete your profile would be; the row to the profile doesn't need it.
+    expect(screen.getByRole("region", { name: "Privacy" })).toContainElement(screen.getByRole("alert"));
+    expect(screen.getByRole("link", { name: "Your profile" })).toHaveAttribute("href", "/profile");
+    expect(screen.queryByRole("button", { name: "Delete your profile" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByLabelText("Display name")).toHaveValue("Mia T.");
-  });
-
-  it("renames, confirming in a status message; the API's field error shows on the field", async () => {
-    getMyProfile.mockResolvedValue(PROFILE);
-    renderAccount();
-    const input = await screen.findByLabelText("Display name");
-
-    updateMyProfile.mockRejectedValueOnce(
-      new ApiError(400, "Invalid input.", { displayName: "Display names can't include links, email addresses or @handles." }),
-    );
-    fireEvent.change(input, { target: { value: "mia.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(input).toHaveAttribute("aria-invalid", "true"));
-    expect(input).toHaveAccessibleDescription(expect.stringContaining("can't include links"));
-    // Focus moves in an effect after the error renders (MemberProfileSettings' focusFirstError): an update after
-    // an await is a passive effect, flushed after the commit that waitFor above can already see.
-    await waitFor(() => expect(input).toHaveFocus());
-
-    updateMyProfile.mockResolvedValueOnce({ ...PROFILE, displayName: "Mia Thompson" });
-    fireEvent.change(input, { target: { value: " Mia Thompson " } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() =>
-      expect(renameStatus()).toHaveTextContent(/^Saved\. Events you’ve joined now show Mia Thompson\.$/),
-    );
-    // Only the name changed, so only the name is sent.
-    expect(updateMyProfile).toHaveBeenLastCalledWith({ displayName: "Mia Thompson" }, expect.any(Function));
-    expect(saveMyProfile).not.toHaveBeenCalled();
-
-    // The confirmation goes once the name is edited again.
-    fireEvent.change(input, { target: { value: "Mia T" } });
-    expect(renameStatus()).toBeEmptyDOMElement();
-  });
-
-  it("validates the name before saving", async () => {
-    getMyProfile.mockResolvedValue(PROFILE);
-    renderAccount();
-    const input = await screen.findByLabelText("Display name");
-    fireEvent.change(input, { target: { value: "  " } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(input).toHaveFocus());
-    expect(input).toHaveAttribute("aria-invalid", "true");
-    expect(input).toHaveAccessibleDescription(expect.stringContaining("Enter a display name."));
-    expect(updateMyProfile).not.toHaveBeenCalled();
+    expect(await screen.findByRole("button", { name: "Delete your profile" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("deletes the profile after an inline confirm, with focus handled throughout", async () => {
     getMyProfile.mockResolvedValue(PROFILE);
     renderAccount();
     const del = await openDelete();
+    expect(screen.getByText(/Removes your display name, bio, Instagram and photo/)).toBeVisible();
 
     fireEvent.click(del);
     expect(screen.getByRole("group", { name: "Delete your Who’s Going profile?" })).toBeInTheDocument();
@@ -247,7 +139,7 @@ describe("AccountContent", () => {
       "Profile deleted.",
     );
     await waitFor(() => expect(done.closest("[tabindex='-1']")).toHaveFocus());
-    expect(screen.queryByLabelText("Display name")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete your profile" })).toBeNull();
     expect(deleteMyProfile).toHaveBeenCalledTimes(2);
   });
 
@@ -266,7 +158,7 @@ describe("AccountContent", () => {
     // Home once every session has ended.
     await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
     expect(screen.queryByRole("alert")).toBeNull();
-    await screen.findByLabelText("Display name");
+    await screen.findByRole("button", { name: "Delete your profile" });
   });
 
   it("when signing out everywhere fails, says so and stays signed in, and Sign out tries again", async () => {
@@ -277,7 +169,7 @@ describe("AccountContent", () => {
       .mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)))
       .mockResolvedValueOnce(undefined);
     renderAccount(fakeAuthValue({ email: "mia@example.com", signOut }));
-    await screen.findByLabelText("Display name");
+    await screen.findByRole("button", { name: "Delete your profile" });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     // Under way: it says so, and another press does nothing.
     const busy = screen.getByRole("button", { name: "Signing out…" });
@@ -305,7 +197,7 @@ describe("AccountContent", () => {
       signOut: vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch"))),
     });
     renderAccount(auth);
-    await screen.findByLabelText("Display name");
+    await screen.findByRole("button", { name: "Delete your profile" });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     fireEvent.click(await screen.findByRole("button", { name: "Sign out of this device only" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
@@ -321,7 +213,7 @@ describe("AccountContent", () => {
         <AccountContent />
       </FakeAuthProvider>,
     );
-    await screen.findByLabelText("Display name");
+    await screen.findByRole("button", { name: "Delete your profile" });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     fireEvent.click(await screen.findByRole("button", { name: "Sign out of this device only" }));
     await waitFor(() => expect(a.signOutThisDevice).toHaveBeenCalledExactlyOnceWith("user-a"));
@@ -341,7 +233,7 @@ describe("AccountContent", () => {
   it("anything unexpected going wrong: a plain failure message, still signed in", async () => {
     getMyProfile.mockResolvedValue(PROFILE);
     renderAccount(fakeAuthValue({ email: "mia@example.com", signOut: vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new Error("boom")) }));
-    await screen.findByLabelText("Display name");
+    await screen.findByRole("button", { name: "Delete your profile" });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t sign out. Try again.");
     expect(push).not.toHaveBeenCalled();
@@ -370,7 +262,7 @@ describe("AccountContent", () => {
       );
     }
     render(<Harness />);
-    await screen.findByLabelText("Display name");
+    await screen.findByRole("button", { name: "Delete your profile" });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     const notice = await screen.findByRole("region", { name: "Sign out" });
     // In the page's flow: inside main, before the page's own heading (never fixed over it).
@@ -427,20 +319,20 @@ describe("AccountContent", () => {
     it("goes once signed in again by any way in (not only its own Sign in link)", async () => {
       getMyProfile.mockResolvedValue(PROFILE);
       render(<Harness signedOutHere />);
-      await screen.findByLabelText("Display name");
+      await screen.findByRole("button", { name: "Delete your profile" });
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
       expect(await screen.findByRole("region", { name: "Sign out" })).toBeInTheDocument();
       expect(screen.getByText("Sign in to manage your account")).toBeInTheDocument();
       // Signed in again elsewhere (say, the header's Sign in, or another tab).
       act(() => control.signInAgain?.());
-      await screen.findByLabelText("Display name");
+      await screen.findByRole("button", { name: "Delete your profile" });
       await waitFor(() => expect(screen.queryByRole("region", { name: "Sign out" })).toBeNull());
     });
 
     it("stays while the account signed in here was already another one when it showed (no new sign-in since)", async () => {
       getMyProfile.mockResolvedValue(PROFILE);
       render(<Harness signedOutHere={false} />);
-      await screen.findByLabelText("Display name");
+      await screen.findByRole("button", { name: "Delete your profile" });
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
       const notice = await screen.findByRole("region", { name: "Sign out" });
       await waitFor(() => expect(within(notice).getByRole("alert")).toHaveFocus());
@@ -463,7 +355,7 @@ describe("AccountContent", () => {
       </FakeAuthProvider>,
     );
     const [one, two] = [screen.getByTestId("one"), screen.getByTestId("two")];
-    await within(one).findByLabelText("Display name");
+    await within(one).findByRole("button", { name: "Delete your profile" });
     fireEvent.click(within(one).getByRole("button", { name: "Sign out" }));
     expect(await within(one).findByRole("alert")).toBeInTheDocument();
     fireEvent.click(within(two).getByRole("button", { name: "Sign out" }));
@@ -475,56 +367,33 @@ describe("AccountContent", () => {
   it("says how the account signs in (Supabase's providers), as text, in a fixed order", async () => {
     getMyProfile.mockResolvedValue(PROFILE);
     renderAccount(fakeAuthValue({ email: "mia@example.com", providers: ["google", "email"] }));
-    // As the Settings frames word it: "Signed in as latte@email.com · Google".
-    expect(screen.getByText("Email and password, Google").closest("p")).toHaveTextContent(
-      /^Signed in as mia@example\.com · Email and password, Google$/,
-    );
-    await screen.findByLabelText("Display name");
+    // The email on one line, the methods on the next (the owner's picture, Dec 2026).
+    const email = screen.getByText("mia@example.com").closest("p");
+    const methods = screen.getByText("Email and password · Google").closest("p");
+    expect(email).toHaveTextContent(/^Signed in as mia@example\.com$/);
+    expect(methods).toHaveTextContent(/^Email and password · Google$/);
+    expect(email?.nextElementSibling).toBe(methods);
+    await screen.findByRole("button", { name: "Delete your profile" });
     cleanup();
 
     renderAccount(fakeAuthValue({ email: "x@privaterelay.appleid.com", providers: ["apple"] }));
-    expect(screen.getByText("Apple").closest("p")).toHaveTextContent(/^Signed in as x@privaterelay\.appleid\.com · Apple$/);
-    await screen.findByLabelText("Display name");
+    expect(screen.getByText("x@privaterelay.appleid.com").closest("p")).toHaveTextContent(/^Signed in as x@privaterelay\.appleid\.com$/);
+    expect(screen.getByText("Apple").closest("p")).toHaveTextContent(/^Apple$/);
+    await screen.findByRole("button", { name: "Delete your profile" });
   });
 
   it("leaves the sign-in methods line out when they aren't known", async () => {
     getMyProfile.mockResolvedValue(PROFILE);
     renderAccount(fakeAuthValue({ email: "mia@example.com", providers: ["github"] }));
-    await screen.findByLabelText("Display name");
+    await screen.findByRole("button", { name: "Delete your profile" });
     const signIn = () => within(screen.getByRole("region", { name: "Sign-in" })).getByText(/^Signed in as/).closest("p");
     expect(signIn()).toHaveTextContent(/^Signed in as mia@example\.com$/);
     expect(document.querySelector("[data-sign-in-methods]")).toBeNull();
     cleanup();
     renderAccount(fakeAuthValue({ email: "mia@example.com" }));
-    await screen.findByLabelText("Display name");
+    await screen.findByRole("button", { name: "Delete your profile" });
     expect(signIn()).toHaveTextContent(/^Signed in as mia@example\.com$/);
     expect(document.querySelector("[data-sign-in-methods]")).toBeNull();
-  });
-
-  it("keeps focus on Save changes while saving (busy, not disabled), and after it's saved", async () => {
-    getMyProfile.mockResolvedValue(PROFILE);
-    renderAccount();
-    const input = await screen.findByLabelText("Display name");
-    let resolve: (profile: ProfileRecord) => void = () => {};
-    updateMyProfile.mockReturnValueOnce(new Promise<ProfileRecord>((r) => (resolve = r)));
-
-    fireEvent.change(input, { target: { value: "Mia Thompson" } });
-    const save = screen.getByRole("button", { name: "Save changes" });
-    save.focus();
-    fireEvent.click(save);
-    const saving = screen.getByRole("button", { name: "Saving…" });
-    expect(saving).toBe(save);
-    expect(saving).not.toBeDisabled(); // `disabled` would drop focus to the page
-    expect(saving).toHaveAttribute("aria-disabled", "true");
-    expect(saving).toHaveFocus();
-    fireEvent.click(saving); // ignored while busy
-    expect(updateMyProfile).toHaveBeenCalledTimes(1);
-
-    await act(async () => resolve({ ...PROFILE, displayName: "Mia T." }));
-    expect(save).toHaveFocus();
-    expect(save).not.toHaveAttribute("aria-disabled");
-    // The name's own full stop isn't doubled.
-    expect(renameStatus()).toHaveTextContent(/^Saved\. Events you’ve joined now show Mia T\.$/);
   });
 
   it("keeps focus on Yes, delete when deleting fails, so it can be retried", async () => {
@@ -547,34 +416,12 @@ describe("AccountContent", () => {
     expect(screen.getByRole("button", { name: "Yes, delete" })).toHaveFocus();
   });
 
-  it("offers Sign in, back to /account, when the session has expired", async () => {
-    getMyProfile.mockResolvedValue(PROFILE);
-    updateMyProfile.mockRejectedValueOnce(new SessionExpiredError());
-    renderAccount();
-    fireEvent.change(await screen.findByLabelText("Display name"), { target: { value: "Mia" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Your session has expired. Sign in again to continue.");
-    expect(within(alert).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login?next=%2Faccount");
-  });
-
-  it("tells a suspended member their name is hidden, with the support address", async () => {
-    getMyProfile.mockResolvedValue({ ...PROFILE, suspended: true });
-    renderAccount();
-    const notice = await screen.findByText(/Your display name is hidden from Who’s Going\./);
-    expect(within(notice).getByRole("link", { name: "support@sheltuh.com.au" })).toHaveAttribute(
-      "href",
-      "mailto:support@sheltuh.com.au",
-    );
-  });
-
-  it("puts the profile first, then the link rows, Sign-in, and Delete your profile last", async () => {
+  it("puts the row to the profile first, then Privacy, Sign-in and Events, and no profile form", async () => {
     getMyProfile.mockResolvedValue(PROFILE);
     renderAccount(fakeAuthValue({ email: "mia@example.com", providers: ["email"] }));
-    await screen.findByLabelText("Display name");
-    const profile = screen.getByRole("region", { name: "Your profile" });
-    // Latte's Settings frames: Your profile and Privacy (with Delete your profile) on the left,
-    // then Sign-in and Events on the right (stacked in that order on a phone).
+    await screen.findByRole("button", { name: "Delete your profile" });
+    const profile = within(screen.getByRole("navigation", { name: "Profile" })).getByRole("link", { name: "Your profile" });
+    // One column, at every width (the owner's picture, Dec 2026).
     const privacy = screen.getByRole("region", { name: "Privacy" });
     const order = [
       profile,
@@ -586,19 +433,17 @@ describe("AccountContent", () => {
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    // The profile card holds the photo, name, bio, Instagram and the switch, with one Save.
-    within(profile).getByLabelText(/Photo \(optional\)/);
-    within(profile).getByLabelText("Display name");
-    within(profile).getByLabelText("Bio (optional)");
-    within(profile).getByLabelText("Instagram username (optional)");
-    within(profile).getByRole("checkbox", { name: "Show my profile to other members" });
-    expect(within(profile).getAllByRole("button", { name: /^Save/ })).toHaveLength(1);
+    // Edited in one place, /profile: here it's the one row, with no form and no second link to it.
+    expect(profile).toHaveAttribute("href", "/profile");
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
     expect(within(privacy).getByRole("link", { name: /^How we handle your information/ })).toHaveAttribute(
       "href",
       "/privacy#whos-going",
     );
     within(privacy).getByRole("button", { name: "Delete your profile" });
-    // Its disclosure heading sits under the card's h2.
+    // Its disclosure heading sits under the section's h2.
     expect(within(privacy).getByRole("heading", { level: 2, name: "Privacy" })).toBeInTheDocument();
     expect(within(privacy).getByRole("heading", { level: 3, name: "Delete your profile" })).toBeInTheDocument();
     expect(within(privacy).queryByRole("heading", { level: 2, name: "Delete your profile" })).toBeNull();
@@ -612,7 +457,7 @@ describe("AccountContent", () => {
   it("lists Blocked members under Privacy, Organisers you follow under Events; Your events only for an organiser, Organise events otherwise", async () => {
     getMyProfile.mockResolvedValue(PROFILE);
     renderAccount();
-    await screen.findByLabelText("Display name");
+    await screen.findByRole("button", { name: "Delete your profile" });
     await waitFor(() => expect(getMyOrganiser).toHaveBeenCalled());
     // Saved and Messages are in the account area's tabs and sidebar (AccountShell), not here.
     const privacy = screen.getByRole("navigation", { name: "Privacy" });
@@ -640,50 +485,9 @@ describe("AccountContent", () => {
     const again = await screen.findByRole("navigation", { name: "Events" });
     expect(await within(again).findByRole("link", { name: "Your events" })).toHaveAttribute("href", "/dashboard");
     expect(within(again).queryByRole("link", { name: "Organise events" })).toBeNull();
-    await screen.findByLabelText("Display name");
+    await screen.findByRole("button", { name: "Delete your profile" });
   });
 
-  it("saves the name and the rest in one press (one request), with the API's errors on each field", async () => {
-    getMyProfile.mockResolvedValue({ ...PROFILE, profileId: "pid-1", profileVisible: false });
-    renderAccount();
-    const name = await screen.findByLabelText("Display name");
-    const bio = screen.getByLabelText("Bio (optional)");
-    fireEvent.change(name, { target: { value: "mia.com" } });
-    fireEvent.change(bio, { target: { value: "Hi" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Show my profile to other members" }));
-
-    updateMyProfile.mockRejectedValueOnce(
-      new ApiError(400, "Fix the highlighted fields.", {
-        displayName: "Display names can't include links, email addresses or @handles.",
-        bio: "Bios can't include that.",
-      }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(name).toHaveFocus());
-    expect(name).toHaveAccessibleDescription(expect.stringContaining("can't include links"));
-    expect(bio).toHaveAttribute("aria-invalid", "true");
-    expect(bio).toHaveAccessibleDescription(expect.stringContaining("Bios can't include that."));
-    expect(updateMyProfile).toHaveBeenCalledWith(
-      { displayName: "mia.com", profileVisible: true, bio: "Hi" },
-      expect.any(Function),
-    );
-
-    updateMyProfile.mockResolvedValueOnce({ ...PROFILE, displayName: "Mia Thompson", profileVisible: true, bio: "Hi" });
-    fireEvent.change(name, { target: { value: "Mia Thompson" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() =>
-      expect(renameStatus()).toHaveTextContent(
-        "Saved. Events you’ve joined now show Mia Thompson. Other members can now open your profile from Who’s Going lists.",
-      ),
-    );
-    expect(updateMyProfile).toHaveBeenCalledTimes(2);
-    expect(updateMyProfile).toHaveBeenLastCalledWith(
-      { displayName: "Mia Thompson", profileVisible: true, bio: "Hi" },
-      expect.any(Function),
-    );
-    expect(name).not.toHaveAttribute("aria-invalid");
-    expect(bio).not.toHaveAttribute("aria-invalid");
-  });
 });
 
 /** Another useProfile on the page, as the header's avatar menu and drawer have (components/nav/useNavAccount.ts). */
@@ -706,19 +510,6 @@ describe("AccountContent and the header share the profile", () => {
     );
   }
 
-  it("a rename saved on /account reaches the header's copy at once, with no reload", async () => {
-    getMyProfile.mockResolvedValue(PROFILE);
-    renderWithHeader();
-    const input = await screen.findByLabelText("Display name");
-    await waitFor(() => expect(screen.getByTestId("header-profile")).toHaveTextContent("Mia T."));
-    updateMyProfile.mockResolvedValueOnce({ ...PROFILE, displayName: "Mia Thompson" });
-    fireEvent.change(input, { target: { value: "Mia Thompson" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(screen.getByTestId("header-profile")).toHaveTextContent("Mia Thompson"));
-    // One load for the page, shared by both; the header learnt of the change without fetching again.
-    expect(getMyProfile).toHaveBeenCalledTimes(1);
-  });
-
   it("a deleted profile is gone from the header's copy too", async () => {
     getMyProfile.mockResolvedValue(PROFILE);
     renderWithHeader();
@@ -730,60 +521,6 @@ describe("AccountContent and the header share the profile", () => {
     expect(screen.getByTestId("header-profile")).toHaveTextContent("no profile");
   });
 
-  it("a load still in flight when the change lands doesn't put the old profile back", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    let resolveLate: (profile: ProfileRecord) => void = () => {};
-    // /account loads first; a reader mounted a minute later checks again, slowly, and answers with the
-    // profile from before the save.
-    getMyProfile.mockResolvedValueOnce(PROFILE).mockReturnValueOnce(new Promise((resolve) => (resolveLate = resolve)));
-    const auth = fakeAuthValue({ email: "mia@example.com" });
-    const { rerender } = render(
-      <FakeAuthProvider value={auth}>
-        <AccountContent />
-      </FakeAuthProvider>,
-    );
-    const input = await screen.findByLabelText("Display name");
-    vi.setSystemTime(Date.now() + 60_000);
-    rerender(
-      <FakeAuthProvider value={auth}>
-        <AccountContent />
-        <HeaderProbe />
-      </FakeAuthProvider>,
-    );
-    // The known profile at once, while it's checked again.
-    expect(screen.getByTestId("header-profile")).toHaveTextContent("Mia T.");
-    // The check starts once the account's token is in hand (lib/auth/account-store.ts loadWithToken).
-    await waitFor(() => expect(getMyProfile).toHaveBeenCalledTimes(2));
-    updateMyProfile.mockResolvedValueOnce({ ...PROFILE, displayName: "Mia Thompson" });
-    fireEvent.change(input, { target: { value: "Mia Thompson" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(screen.getByTestId("header-profile")).toHaveTextContent("Mia Thompson"));
-    await act(async () => resolveLate(PROFILE));
-    expect(screen.getByTestId("header-profile")).toHaveTextContent("Mia Thompson");
-    vi.useRealTimers();
-  });
-
-  it("keeps another account's change out", async () => {
-    getMyProfile.mockResolvedValue(PROFILE);
-    render(
-      <>
-        <FakeAuthProvider value={fakeAuthValue({ email: "someone@example.com" })}>
-          <HeaderProbe />
-        </FakeAuthProvider>
-        <FakeAuthProvider value={fakeAuthValue({ email: "mia@example.com" })}>
-          <AccountContent />
-        </FakeAuthProvider>
-      </>,
-    );
-    const input = await screen.findByLabelText("Display name");
-    updateMyProfile.mockResolvedValueOnce({ ...PROFILE, displayName: "Mia Thompson" });
-    fireEvent.change(input, { target: { value: "Mia Thompson" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(renameStatus()).toHaveTextContent(/Mia Thompson/));
-    // The page keeps one account's profile at a time: the other account's reader never shows Mia's.
-    expect(screen.getByTestId("header-profile")).not.toHaveTextContent("Mia Thompson");
-    expect(screen.getByTestId("header-profile")).not.toHaveTextContent("Mia T.");
-  });
   it("a load from a later sign-in isn't held back by a change saved in an earlier session", async () => {
     function Publisher() {
       const { setProfile } = useProfile();

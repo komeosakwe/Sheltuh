@@ -1,11 +1,19 @@
 import { hasLocalMatch } from "next/dist/shared/lib/match-local-pattern";
 import { describe, expect, it } from "vitest";
 import { nextConfig } from "@/next.config";
-import { BANNER_PHOTO_SIZES, CARD_PHOTO_SIZES, isOptimizablePhoto, responsivePhoto } from "@/lib/responsive-image";
+import {
+  BANNER_COVER_PHOTO_SIZES,
+  BANNER_PHOTO_SIZES,
+  CARD_PHOTO_SIZES,
+  EVENT_PAGE_PHOTO_SIZES,
+  isOptimizablePhoto,
+  responsivePhoto,
+} from "@/lib/responsive-image";
 
 /**
  * Stock photos at the size their box needs (lib/responsive-image.ts), through the image optimizer; an
- * organiser's event photo never goes through it (an optimized copy outlives its takedown: next.config.ts).
+ * organiser's event photo never goes through it (an optimized copy outlives its takedown: next.config.ts),
+ * and uses its own sized copies instead (lib/event-photo-sizes.ts).
  */
 
 const EVENT_PHOTO = "/api/events/5b0e1c8a-3f7d-4e2b-9a61-0c8d7e6f5a4b/image?v=1730000000";
@@ -25,11 +33,23 @@ describe("responsivePhoto", () => {
     expect(photo.src).toMatch(/^\/_next\/image\?url=/);
   });
 
-  it("leaves anything else as it is: a published event's photo, no sizes, an upload's object URL, another site's photo", () => {
+  it("serves an organiser's photo from its own sized copies (&w=), never the optimizer", () => {
+    const photo = responsivePhoto(EVENT_PHOTO, CARD_PHOTO_SIZES);
+    expect(photo).toEqual({
+      src: `${EVENT_PHOTO}&w=1280`,
+      srcSet: [320, 640, 1280, 1920].map((w) => `${EVENT_PHOTO}&w=${w} ${w}w`).join(", "),
+      sizes: CARD_PHOTO_SIZES,
+    });
+    // Without sizes (the editor's preview, the focus control): the photo as stored.
+    expect(responsivePhoto(EVENT_PHOTO, undefined)).toEqual({ src: EVENT_PHOTO });
+  });
+
+  it("leaves anything else as it is: no sizes, an upload's object URL, another site's photo, an unversioned URL", () => {
     expect(responsivePhoto("/events/street-market.jpg", undefined)).toEqual({ src: "/events/street-market.jpg" });
     for (const src of [
-      EVENT_PHOTO,
       "/api/events/5b0e1c8a-3f7d-4e2b-9a61-0c8d7e6f5a4b/image",
+      `${EVENT_PHOTO}&w=640`,
+      `https://example.com${EVENT_PHOTO}`,
       "blob:http://localhost/1234",
       "https://example.com/photo.jpg",
       "/events/../secret.jpg",
@@ -47,13 +67,14 @@ describe("responsivePhoto", () => {
 describe("the image optimizer's paths (next.config.ts images.localPatterns)", () => {
   const patterns = nextConfig.images?.localPatterns;
 
-  it("takes the stock photo files in public/events and public/home", () => {
+  it("takes the photo files in public/events, public/home and public/brand", () => {
     for (const src of [
       "/events/street-market.jpg",
       "/events/jazz-drummer.webp",
       "/events/photo.jpeg",
       "/events/photo.png",
       "/home/people/person-1.webp",
+      "/brand/auth-smileys-street.jpg",
     ]) {
       expect(hasLocalMatch(patterns, src), src).toBe(true);
     }
@@ -72,6 +93,9 @@ describe("the image optimizer's paths (next.config.ts images.localPatterns)", ()
       "/events/photo.svg",
       "/home",
       "/home/people",
+      "/brand/sheltuh-u.svg",
+      "/brand/x/photo.jpg",
+      "/brand/auth-smileys-street.jpg?v=1",
       "/api/organisers/x/cover?size=small",
     ]) {
       expect(hasLocalMatch(patterns, src), src).toBe(false);
@@ -99,5 +123,99 @@ describe("the image optimizer's paths (next.config.ts images.localPatterns)", ()
   it("serves AVIF or WebP, and keeps each copy at least an hour", () => {
     expect(nextConfig.images?.minimumCacheTTL).toBe(3600);
     expect(nextConfig.images?.formats).toEqual(["image/avif", "image/webp"]);
+  });
+});
+
+/**
+ * What a browser makes of a `sizes` attribute: the first clause whose media condition holds on this screen gives the
+ * box's width in CSS pixels; that times the screen's density is the width wanted, and the smallest copy at least
+ * that wide is the one downloaded. Only the conditions these constants use.
+ */
+function copyChosen(sizes: string, screen: { width: number; dpr: number }, copies: readonly number[] = [320, 640, 1280, 1920]): number {
+  const holds = (condition: string) =>
+    condition.split(" and ").every((part) => {
+      const [, feature, value, unit] = /^\((min-width|max-width|min-resolution): ([\d.]+)(px|rem|dppx)\)$/.exec(part.trim()) ?? [];
+      if (!feature) throw new Error(`unknown condition: ${part}`);
+      const n = Number(value) * (unit === "rem" ? 16 : 1);
+      return feature === "min-width" ? screen.width >= n : feature === "max-width" ? screen.width <= n : screen.dpr >= n;
+    });
+  for (const clause of sizes.split(", ")) {
+    const [, condition, length, unit] = /^(?:(.+) )?([\d.]+)(px|vw)$/.exec(clause) ?? [];
+    if (!length) throw new Error(`unknown clause: ${clause}`);
+    if (condition && !holds(condition)) continue;
+    const wanted = (unit === "vw" ? (Number(length) / 100) * screen.width : Number(length)) * screen.dpr;
+    return copies.find((copy) => copy >= wanted) ?? copies[copies.length - 1];
+  }
+  throw new Error("no clause applied");
+}
+
+describe("a phone never downloads more of a photo than its screen can show", () => {
+  const PHONES = [
+    { width: 320, dpr: 2 },
+    { width: 360, dpr: 3 },
+    { width: 375, dpr: 2 },
+    { width: 390, dpr: 3 },
+    { width: 412, dpr: 2.625 },
+    { width: 412, dpr: 3.5 },
+    { width: 430, dpr: 3 },
+    { width: 360, dpr: 4 },
+    { width: 480, dpr: 2 },
+  ];
+  /** Wider than a phone, still one column: a small tablet upright, a narrow window, a zoomed page. */
+  const BETWEEN = [
+    { width: 481, dpr: 2 },
+    { width: 600, dpr: 1.5 },
+    { width: 600, dpr: 2 },
+    { width: 700, dpr: 2 },
+    { width: 744, dpr: 2 },
+    { width: 767, dpr: 2 },
+    { width: 600, dpr: 3 },
+  ];
+
+  it("the event page's photo and a card's: the 640 copy on every phone, at any density", () => {
+    for (const phone of PHONES) {
+      expect([phone, copyChosen(EVENT_PAGE_PHOTO_SIZES, phone)]).toEqual([phone, 640]);
+      expect([phone, copyChosen(CARD_PHOTO_SIZES, phone)]).toEqual([phone, 640]);
+    }
+    // A plain 1x screen that narrow asks for what it needs, as before.
+    expect(copyChosen(EVENT_PAGE_PHOTO_SIZES, { width: 390, dpr: 1 })).toBe(640);
+    expect(copyChosen(CARD_PHOTO_SIZES, { width: 320, dpr: 1 })).toBe(320);
+  });
+
+  it("between a phone and a tablet (481 to 767px at 2x) a near-full-width photo gets the 1280 copy, not a soft 640", async () => {
+    for (const screen of BETWEEN) {
+      expect([screen, copyChosen(CARD_PHOTO_SIZES, screen)]).toEqual([screen, 1280]);
+      expect([screen, copyChosen(BANNER_COVER_PHOTO_SIZES, screen)]).toEqual([screen, 1280]);
+    }
+    // The event page's strip, to 640px; from there its photo is as on a tablet (what its box needs).
+    for (const screen of BETWEEN.filter((s) => s.width < 640)) {
+      expect([screen, copyChosen(EVENT_PAGE_PHOTO_SIZES, screen)]).toEqual([screen, 1280]);
+    }
+    expect(copyChosen(EVENT_PAGE_PHOTO_SIZES, { width: 700, dpr: 2 })).toBe(1920);
+    expect(copyChosen(EVENT_PAGE_PHOTO_SIZES, { width: 700, dpr: 1 })).toBe(1280);
+  });
+
+  it("the home banner: the 1280 copy on every phone (it's drawn 840px wide there), never the 1920", () => {
+    for (const phone of PHONES) {
+      expect([phone, copyChosen(BANNER_COVER_PHOTO_SIZES, phone)]).toEqual([phone, 1280]);
+      expect([phone, copyChosen(BANNER_PHOTO_SIZES, phone)]).toEqual([phone, 1280]);
+    }
+    expect(copyChosen(BANNER_COVER_PHOTO_SIZES, { width: 390, dpr: 1 })).toBe(1280);
+  });
+
+  it("wider screens are untouched: tablets and desktops get the copy their box needs", () => {
+    // The event page: a full-width strip on a tablet, 58% and 66% of a desktop.
+    expect(copyChosen(EVENT_PAGE_PHOTO_SIZES, { width: 768, dpr: 2 })).toBe(1920);
+    expect(copyChosen(EVENT_PAGE_PHOTO_SIZES, { width: 1024, dpr: 1 })).toBe(640);
+    expect(copyChosen(EVENT_PAGE_PHOTO_SIZES, { width: 1280, dpr: 1 })).toBe(1280);
+    expect(copyChosen(EVENT_PAGE_PHOTO_SIZES, { width: 1440, dpr: 2 })).toBe(1920);
+    // A card: two, three and four columns.
+    expect(copyChosen(CARD_PHOTO_SIZES, { width: 768, dpr: 2 })).toBe(1280);
+    expect(copyChosen(CARD_PHOTO_SIZES, { width: 1280, dpr: 1 })).toBe(320);
+    expect(copyChosen(CARD_PHOTO_SIZES, { width: 1440, dpr: 2 })).toBe(1280);
+    // The banner: the window's width.
+    expect(copyChosen(BANNER_COVER_PHOTO_SIZES, { width: 1280, dpr: 1 })).toBe(1280);
+    expect(copyChosen(BANNER_COVER_PHOTO_SIZES, { width: 1440, dpr: 2 })).toBe(1920);
+    expect(copyChosen(BANNER_PHOTO_SIZES, { width: 1024, dpr: 2 })).toBe(1920);
   });
 });

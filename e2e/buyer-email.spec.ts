@@ -366,7 +366,7 @@ test.describe("support changes an order's email at 1440×900", () => {
 
     const item = page.getByRole("article", { name: `Order #BEEFCAFE: ${sample!.title}` });
     await expect(item.getByText("By the buyer", { exact: false })).toBeVisible();
-    await expect(item.getByRole("heading", { level: 4, name: "Email changes" })).toBeVisible();
+    await expect(item.getByRole("heading", { level: 5, name: "Email changes" })).toBeVisible();
     await item.getByRole("button", { name: "Change email" }).click();
     const form = item.getByRole("form", { name: "Change email for order #BEEFCAFE" });
     await expect(form.getByLabel("New email")).toBeFocused();

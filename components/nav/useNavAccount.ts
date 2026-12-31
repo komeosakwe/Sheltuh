@@ -2,10 +2,8 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, createElement, useContext, useEffect, type ReactNode } from "react";
-import { useAdminSummary } from "@/components/admin/AdminSummaryProvider";
 import { useFavourites } from "@/components/favourites/FavouritesProvider";
 import { useUnread } from "@/components/messages/UnreadProvider";
-import { needsYouTotal } from "@/lib/admin-summary";
 import type { ProfileRecord } from "@/lib/api/types";
 import { useAuth, type AuthContextValue } from "@/lib/auth/AuthContext";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
@@ -14,9 +12,9 @@ import { useProfile } from "@/lib/auth/useProfile";
 import { rememberFramed, useFramedHint } from "@/lib/organiser-frame-hint";
 import {
   isKnownOrganiser,
-  ORGANISERS_HREF,
   OVERVIEW_HREF,
   organisersHref,
+  organisersPageCurrent,
   type OrganiserLoad,
 } from "@/lib/organiser-nav";
 
@@ -27,7 +25,7 @@ import {
  */
 export { MY_TICKETS_HREF };
 
-/** Where an own profile is edited: the account area's Profile page (Settings has the same card). */
+/** Where an own profile is edited: the account area's Profile page (Settings links to it). */
 export const PROFILE_HREF = "/profile";
 
 /** The pages behind the avatar menu's rows that have no header item of their own. */
@@ -48,7 +46,6 @@ export interface NavAccount {
   current: (href: string) => "page" | undefined;
   /** The unread count; null until it's known (or never, for someone who can't message yet). */
   unreadCount: number | null;
-  adminWaiting: number;
   /** Saved events, only once the list has loaded and isn't empty: never a guessed "0". */
   savedCount: number | null;
   /** The Who's Going profile: undefined while it loads, null when there's none or it failed. */
@@ -79,11 +76,12 @@ export interface NavAccount {
   /** Where the header's and the drawer's For organisers goes: /dashboard for a known organiser, else the For organisers page. */
   organisersHref: string;
   /**
-   * aria-current for For organisers: only when it goes to the For organisers page and that's the page.
+   * aria-current for For organisers: only when it goes to the For organisers page, and that page ("page") or the
+   * application ("true") is open (organisersPageCurrent).
    * Never when it goes to /dashboard: there the avatar (and the drawer's Your events) already marks
    * the place, and two current links for one place would read and look doubled.
    */
-  organisersCurrent: "page" | undefined;
+  organisersCurrent: "page" | "true" | undefined;
   /** The page is one of the avatar menu's: the header's avatar keeps its dots. */
   avatarCurrent: boolean;
 }
@@ -123,7 +121,6 @@ function useLoadNavAccount(): NavAccount {
   const pathname = usePathname();
   const unread = useUnread();
   const favourites = useFavourites();
-  const adminSummary = useAdminSummary()?.summary;
   const { state: profileState } = useProfile();
   const organiser = useOrganiser();
   const router = useRouter();
@@ -158,7 +155,6 @@ function useLoadNavAccount(): NavAccount {
     auth,
     current,
     unreadCount: unread?.count ?? null,
-    adminWaiting: adminSummary ? needsYouTotal(adminSummary) : 0,
     savedCount,
     profile,
     profileHref,
@@ -169,7 +165,7 @@ function useLoadNavAccount(): NavAccount {
     organiser: record,
     knownOrganiser,
     organisersHref: organisersHref(knownOrganiser),
-    organisersCurrent: knownOrganiser ? undefined : current(ORGANISERS_HREF),
+    organisersCurrent: knownOrganiser ? undefined : organisersPageCurrent(pathname),
     avatarCurrent: AVATAR_MENU_PAGES.some((href) => current(href) === "page") || current(profileHref) === "page",
   };
 }

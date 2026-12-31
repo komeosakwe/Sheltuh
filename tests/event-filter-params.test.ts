@@ -15,9 +15,21 @@ describe("parseEventFilterParams (/events?category=&pricing=)", () => {
     expect(parseEventFilterParams({ category: "all", pricing: "all" })).toEqual({ category: "all", pricing: "all" });
   });
 
+  it("keeps old links to Music and Pop Ups (their values didn't change), and takes Third Spaces", () => {
+    expect(parseEventFilterParams({ category: "live-music" }).category).toBe("live-music");
+    expect(parseEventFilterParams({ category: "pop-up" }).category).toBe("pop-up");
+    expect(parseEventFilterParams({ category: "third-space" }).category).toBe("third-space");
+    expect(parseEventFilterParams({ category: "fashion" }).category).toBe("fashion");
+  });
+
+  it("opens a retired category's old link (workshop, theatre) unfiltered: the page offers no such filter", () => {
+    expect(parseEventFilterParams({ category: "workshop", pricing: "free" })).toEqual({ category: "all", pricing: "free" });
+    expect(parseEventFilterParams({ category: "theatre" })).toEqual({ category: "all", pricing: "all" });
+  });
+
   it("uses only the first value of a repeated param", () => {
-    expect(parseEventFilterParams({ category: ["theatre", "art"], pricing: ["bogus", "free"] })).toEqual({
-      category: "theatre",
+    expect(parseEventFilterParams({ category: ["fashion", "art"], pricing: ["bogus", "free"] })).toEqual({
+      category: "fashion",
       pricing: "all",
     });
   });
@@ -44,11 +56,11 @@ describe("seeAllEventsLink (the home's All events to /events)", () => {
     expect(seeAllEventsLink(NO_HOME_FILTERS)).toEqual({ href: "/events", label: "See all events" });
     expect(seeAllEventsLink({ category: "live-music", price: "all", date: "all" })).toEqual({
       href: "/events?category=live-music",
-      label: "See all live music events",
+      label: "See all in Music",
     });
     expect(seeAllEventsLink({ category: "pop-up", price: "free", date: "tonight" })).toEqual({
       href: "/events?category=pop-up&pricing=free",
-      label: "See all pop-up events",
+      label: "See all in Pop Ups",
     });
     expect(seeAllEventsLink({ category: "all", price: "under25", date: "weekend" })).toEqual({ href: "/events", label: "See all events" });
     expect(seeAllEventsLink({ category: "all", price: "free", date: "all" })).toEqual({ href: "/events?pricing=free", label: "See all events" });

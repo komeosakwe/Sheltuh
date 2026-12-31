@@ -116,6 +116,9 @@ const ICONS: Record<string, Path[] | Icon> = {
     arc(12, 10, 3, 0, 2 * Math.PI, 32),
   ],
   // The primary email button's arrow: a shaft and a chevron, pointing right.
+  // The deadline band's clock (kitEventSummary's `deadline`): the band's brown text colour, #8a4b0f, with a 2-unit
+  // stroke (shown at 16px, 1.33px, as the 1125 frames' icon).
+  "clock-brown": { paths: [arc(12, 12, 9, 0, 2 * Math.PI, 64), [[12, 7], [12, 12], [15.5, 14]]], ink: [0x8a, 0x4b, 0x0f], stroke: 2 },
   "arrow-right-black": {
     paths: [
       [[4.2, 12], [19.8, 12]],

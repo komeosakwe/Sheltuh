@@ -1,19 +1,25 @@
 import type { Db } from "../db";
 import { HttpError } from "../http";
 import { isUuid } from "../pagination";
-import { EVENT_SELECT, toEvent, toEventForAdmin } from "../records";
+import { EVENT_ONE_SELECT, EVENT_ONE_SELECT_WITHOUT_LOG, toEvent, toEventForAdmin } from "../records";
 import type { EventRecord } from "../types";
 
-/** The event as its organiser sees it (an admin's log entries show the Sheltüh team, not the admin). */
-export async function findEventById(db: Db, eventId: string): Promise<EventRecord | undefined> {
+/**
+ * The event as its organiser sees it (an admin's log entries show the Sheltüh
+ * team, not the admin), with its newest EVENT_LOG_LIMIT log entries. With
+ * `{ log: false }`, without the log (`moderationLog: []`): for the server's
+ * own reads that never return the record (checkout, emails), so a long log
+ * never makes them heavier.
+ */
+export async function findEventById(db: Db, eventId: string, { log = true }: { log?: boolean } = {}): Promise<EventRecord | undefined> {
   if (!isUuid(eventId)) return undefined;
-  const [row] = await db.query(`${EVENT_SELECT} where e.id = $1`, [eventId]);
+  const [row] = await db.query(`${log ? EVENT_ONE_SELECT : EVENT_ONE_SELECT_WITHOUT_LOG} where e.id = $1`, [eventId]);
   return row ? toEvent(row) : undefined;
 }
 
 /** The event for an admin route: log entries keep every actor's account id. 404 if there's none. */
 export async function requireEventForAdmin(db: Db, eventId: string): Promise<EventRecord> {
-  const [row] = isUuid(eventId) ? await db.query(`${EVENT_SELECT} where e.id = $1`, [eventId]) : [];
+  const [row] = isUuid(eventId) ? await db.query(`${EVENT_ONE_SELECT} where e.id = $1`, [eventId]) : [];
   if (!row) throw new HttpError(404, "Event not found.");
   return toEventForAdmin(row);
 }

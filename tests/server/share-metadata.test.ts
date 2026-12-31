@@ -5,8 +5,8 @@ import { generateMetadata as eventPageMetadata } from "@/app/events/[slug]/page"
 import EventCardImage, { generateImageMetadata as eventCardImages } from "@/app/events/[slug]/opengraph-image";
 import { generateMetadata as organiserPageMetadata } from "@/app/organisers/[organiserId]/page";
 import OrganiserCardImage, { generateImageMetadata as organiserCardImages } from "@/app/organisers/[organiserId]/opengraph-image";
-import { BRAND_CARD_ID } from "@/lib/share-card";
-import { eventCardId, organiserCardId } from "@/lib/server/share-card-data";
+import { BRAND_CARD_ID, eventCardId } from "@/lib/share-card";
+import { organiserCardId } from "@/lib/server/share-card-data";
 import { CARD_CACHE, FALLBACK_CARD_CACHE } from "@/lib/server/share-card-render";
 import type { Db } from "@/lib/server/db";
 import type { Deps } from "@/lib/server/deps";
@@ -30,7 +30,17 @@ import {
   ORGANISER_NOT_FOUND_METADATA,
 } from "@/lib/share-metadata";
 import { SITE_URL, TestApi } from "./helpers/api";
-import { application, approvedOrganiser, draftEvent, publishedEvent, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
+import {
+  application,
+  approvedOrganiser,
+  draftEvent,
+  LISTING_DESCRIPTION,
+  publishedEvent,
+  removeOrganiserLogo,
+  setLiveDescription,
+  setUpPayouts,
+  signUpAdmin,
+} from "./helpers/fixtures";
 import { testPng } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
 
@@ -42,7 +52,9 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
     return mode.configured;
   },
 }));
-vi.mock("@/lib/server/deps", () => ({
+vi.mock("@/lib/server/deps", async (importOriginal) => ({
+  // The rest as it is (the event page's reads name the feed's cache tag: lib/server/events-page.ts).
+  ...(await importOriginal<typeof import("@/lib/server/deps")>()),
   getDeps: () => {
     if (!mode.deps) throw new Error("Missing required environment variable: DATABASE_URL");
     return mode.deps;
@@ -96,9 +108,9 @@ const failingDb: Db = {
 
 describe("live event metadata (generateMetadata on /events/[slug])", () => {
   it("a published event: title, description, canonical, Open Graph and a large Twitter card", async () => {
-    const event = await publishedEvent(api, organiser, admin, {
-      description: "Four bands,\n\none warehouse.   Bring earplugs.",
-    });
+    const event = await publishedEvent(api, organiser, admin);
+    // Its About edited since (publishing needed 50 words): this is about how it's cleaned for the description.
+    await setLiveDescription(api, event.eventId, "Four bands,\n\none warehouse.   Bring earplugs.");
     const url = `${SITE_URL}/events/${event.slug}`;
     // Sat 6 Mar 2027, 8 pm in Melbourne (AEDT).
     const description = "Sat 6 Mar 2027, 8:00 pm · The Tote, Collingwood, VIC. Four bands, one warehouse. Bring earplugs.";
@@ -160,11 +172,11 @@ describe("live event metadata (generateMetadata on /events/[slug])", () => {
     }
   });
 
-  it("a long description is cut at a word, with the whole description at most 200 characters", async () => {
+  it("a long description is cut at a word, with the whole description at most 155 characters (what Google shows)", async () => {
     const long = `${"Loud guitars and analog synths. ".repeat(20)}The end.`;
     const event = await publishedEvent(api, organiser, admin, { description: long });
     const { description } = await eventMeta(event.slug);
-    expect(description!.length).toBeLessThanOrEqual(200);
+    expect(description!.length).toBeLessThanOrEqual(155);
     expect(description).toMatch(/^Sat 6 Mar 2027, 8:00 pm · The Tote, Collingwood, VIC\. Loud guitars/);
     expect(description).toMatch(/[a-z]…$/);
   });
@@ -209,12 +221,41 @@ describe("live event metadata (generateMetadata on /events/[slug])", () => {
     }
   });
 
+  it("an event whose title another published event shares names its suburb and short date, in the title and og:title", async () => {
+    const melbourne = await publishedEvent(api, organiser, admin);
+    // Another act's date in Perth, its title spelt differently only in case and spaces; and a draft, which never counts.
+    const perth = await publishedEvent(api, organiser, admin, {
+      title: " neon static",
+      suburb: "Perth",
+      state: "WA",
+      timeZone: "Australia/Perth",
+      start: { date: "2027-02-13", time: "20:00" },
+      end: { date: "2027-02-13", time: "23:00" },
+    });
+    await draftEvent(api, organiser, { title: "Only A Draft" });
+    const alone = await publishedEvent(api, organiser, admin, { title: "Only A Draft Twin" });
+    await draftEvent(api, organiser, { title: "Only A Draft Twin" });
+
+    const first = await eventMeta(melbourne.slug);
+    expect(first.title).toBe("Neon Static, Collingwood · Sat 6 Mar — Sheltüh");
+    expect(first.openGraph).toMatchObject({ title: "Neon Static, Collingwood · Sat 6 Mar — Sheltüh" });
+    expect(first.twitter).toMatchObject({ title: "Neon Static, Collingwood · Sat 6 Mar — Sheltüh" });
+    const second = await eventMeta(perth.slug);
+    expect(second.title).toBe("neon static, Perth · Sat 13 Feb — Sheltüh");
+    // Their descriptions already lead with the date, venue and place, so they differ too.
+    expect(second.description).not.toBe(first.description);
+    // A title only a draft shares stays as it is.
+    expect((await eventMeta(alone.slug)).title).toBe("Only A Draft Twin — Sheltüh");
+    expect(await findPublicEventShare(api.db, melbourne.slug)).toMatchObject({ titleShared: true });
+    expect(await findPublicEventShare(api.db, alone.slug)).not.toHaveProperty("titleShared");
+  });
+
   it("reads the share fields under the page's visibility rule only", async () => {
     const event = await publishedEvent(api, organiser, admin);
     expect(await findPublicEventShare(api.db, event.slug)).toEqual({
       slug: event.slug,
       title: "Neon Static",
-      description: "Four bands, one warehouse.",
+      description: LISTING_DESCRIPTION,
       venueName: "The Tote",
       suburb: "Collingwood",
       timeZone: "Australia/Melbourne",
@@ -254,8 +295,12 @@ describe("live organiser metadata (generateMetadata on /organisers/[organiserId]
   const orgMeta = (id: string, d: () => Pick<Deps, "db" | "siteUrl"> = deps) => liveOrganiserMetadata(id, d);
 
   it("an approved organiser: name, bio excerpt and canonical, no images (the segment's card supplies them)", async () => {
-    const url = `${SITE_URL}/organisers/${organiser.organiserId}`;
+    // The canonical address is their slug's (20270104000000_organiser_slugs.sql), by either key.
+    const [{ slug }] = await api.db.query<{ slug: string }>(`select slug from public.organisers where id = $1`, [organiser.organiserId]);
+    expect(slug).toMatch(/^static-collective(-\d+)?$/);
+    const url = `${SITE_URL}/organisers/${slug}`;
     const description = "Warehouse gigs in Collingwood.";
+    expect(await orgMeta(slug)).toEqual(await orgMeta(organiser.organiserId));
     expect(await orgMeta(organiser.organiserId)).toEqual({
       title: "Static Collective — Sheltüh",
       description,
@@ -282,7 +327,8 @@ describe("live organiser metadata (generateMetadata on /organisers/[organiserId]
       token: applicant.token,
       body: { ...application, displayName: "Pending Secret" },
     });
-    for (const id of [applied.body.organiserId as string, crypto.randomUUID(), "not-a-uuid"]) {
+    // An address nobody has (a pending applicant has none yet), and one that can't be an address, too.
+    for (const id of [applied.body.organiserId as string, crypto.randomUUID(), "not-a-uuid", "pending-secret", "Not A Slug"]) {
       expect(await orgMeta(id), id).toEqual(ORGANISER_NOT_FOUND_METADATA);
     }
     expect(ORGANISER_NOT_FOUND_METADATA.robots).toEqual({ index: false, follow: false });
@@ -457,6 +503,7 @@ describe("the organiser's preview card (app/organisers/[organiserId]/opengraph-i
   }
 
   it("an approved organiser, without or with a logo: a PNG named for them, a new id once they add a logo", async () => {
+    await removeOrganiserLogo(api, organiser.organiserId);
     const [plain] = await organiserCardImages({ params: { organiserId: organiser.organiserId } });
     expect(plain).toMatchObject({ alt: "Static Collective", contentType: "image/png", size: { width: 1200, height: 630 } });
     expect(plain.id).not.toBe(BRAND_CARD_ID);
@@ -470,6 +517,9 @@ describe("the organiser's preview card (app/organisers/[organiserId]/opengraph-i
     const share = await findPublicOrganiserShare(api.db, organiser.organiserId);
     expect(share?.logoVersion).toMatch(/^\d+$/);
     expect(organiserCardId(share!)).not.toBe(plain.id);
+    // The page at its address (20270104000000_organiser_slugs.sql) has the same card.
+    expect(share?.slug).toMatch(/^static-collective(-\d+)?$/);
+    expect((await organiserCardImages({ params: { organiserId: share!.slug! } }))[0].id).toBe(organiserCardId(share!));
     const logo = await findPublicOrganiserLogo(api.db, organiser.organiserId);
     expect((await sharp(Buffer.from(logo!)).metadata()).format).toBe("webp");
 
@@ -486,7 +536,7 @@ describe("the organiser's preview card (app/organisers/[organiserId]/opengraph-i
       token: applicant.token,
       body: { ...application, displayName: "Pending Secret" },
     });
-    for (const id of [applied.body.organiserId as string, crypto.randomUUID(), "not-a-uuid"]) {
+    for (const id of [applied.body.organiserId as string, crypto.randomUUID(), "not-a-uuid", "pending-secret"]) {
       const images = await organiserCardImages({ params: { organiserId: id } });
       expect(images, id).toEqual([expect.objectContaining({ id: BRAND_CARD_ID, alt: "Sheltüh" })]);
       expect(JSON.stringify(images)).not.toContain("Pending Secret");

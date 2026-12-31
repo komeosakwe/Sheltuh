@@ -80,6 +80,22 @@ describe("Supabase browser client: PKCE", () => {
     expect((await client.auth.getSession()).data.session?.access_token).toBe("at");
   });
 
+  it("keeps the session under the key lib/supabase/lazy-browser.ts looks for (supabase-js's default for the URL)", async () => {
+    const client = await freshClient();
+    const { mayHaveStoredSession, supabaseStorageKey } = await import("@/lib/supabase/lazy-browser");
+    expect(supabaseStorageKey()).toBe("sb-ref-auth-token");
+    expect(mayHaveStoredSession()).toBe(false);
+    await client.auth.signInWithOAuth({ provider: "google", options: { skipBrowserRedirect: true } });
+    // A sign-in under way isn't a session.
+    expect(mayHaveStoredSession()).toBe(false);
+    respond = (url) => (url.pathname === "/auth/v1/token" ? { status: 200, json: SESSION } : { status: 200, json: {} });
+    await client.auth.exchangeCodeForSession("3f1c2b9e");
+    expect(localStorage.getItem("sb-ref-auth-token")).toContain('"access_token":"at"');
+    expect(mayHaveStoredSession()).toBe(true);
+    await client.auth.signOut({ scope: "local" });
+    expect(mayHaveStoredSession()).toBe(false);
+  });
+
   it("can't exchange a code without the verifier (started in another browser), and calls nothing", async () => {
     const client = await freshClient();
     const { error } = await client.auth.exchangeCodeForSession("3f1c2b9e");

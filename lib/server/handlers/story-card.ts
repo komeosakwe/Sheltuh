@@ -1,8 +1,11 @@
 import { isApiConfigured } from "@/lib/api/client";
 import { getEventBySlug } from "@/lib/data";
 import {
+  DEFAULT_STORY_CARD_TEMPLATE,
   demoCardNow,
   isStoryCardFormat,
+  isStoryCardTemplate,
+  STORY_CARD_TEMPLATES,
   STORY_CARD_FORMATS,
   storyCardFileName,
   storyCardFreshSeconds,
@@ -11,6 +14,7 @@ import {
   storyCardVersion,
   type StoryCardEventFields,
   type StoryCardFormat,
+  type StoryCardTemplate,
 } from "@/lib/story-card";
 import { rateLimitSecret, takeClientLimit, type KeyedLimit } from "../client-limits";
 import { errorJson, HttpError, retryAfterHeader, tooManyRequests, windowSeconds } from "../http";
@@ -22,7 +26,9 @@ import { findStoryCardEvent } from "../story-card-data";
 import { drawStoryCard, inStoryCardSlot, type StoryCardRequest } from "../story-card-render";
 
 /**
- * GET /events/{slug}/story-card?format=story|square: the "I’m going." story card as a JPEG
+ * GET /events/{slug}/story-card?format=story|square[&template=photo|statement-photo|statement]: the story card as a
+ * JPEG. A story is drawn in one of Latte's templates (Figma 802:8933; Photo when none is named); the square post is
+ * the earlier "I’m going." card
  * (docs/design/story-card.md; docs/architecture.md, "Story card"). A page-level route, like the
  * .ics file: the demo build may not call /api/*, and the path has no image extension, so the
  * service worker (public/sw.js) never keeps a copy with a stale tag.
@@ -69,13 +75,35 @@ export const STORY_CARD_BUSY_RETRY_SECONDS = 30;
 const badQuery = () =>
   new HttpError(400, "Choose a card format.", { format: `Use ?format=${STORY_CARD_FORMATS.join(" or ?format=")}, and nothing else.` });
 
-/** The card's format from the query: exactly one `format`, story or square, and no other parameter (400 otherwise). */
-export function storyCardFormat(url: string): StoryCardFormat {
+const badTemplate = () =>
+  new HttpError(400, "Choose a story template.", { template: `Use &template=${STORY_CARD_TEMPLATES.join(", ")}, with ?format=story only.` });
+
+/** What the query asks for: the format, and for a story its template. */
+export interface StoryCardQuery {
+  format: StoryCardFormat;
+  /** Set for a story (Photo when the query names none); unset for the square post. */
+  template?: StoryCardTemplate;
+}
+
+/**
+ * The card's format and template from the query: exactly one `format` (story or square), at most one `template`
+ * (photo, statement-photo or statement), only with a story, and no other parameter (400 otherwise).
+ */
+export function storyCardQuery(url: string): StoryCardQuery {
   const params = new URL(url).searchParams;
   const keys = [...params.keys()];
   const value = params.get("format");
-  if (keys.length !== 1 || keys[0] !== "format" || !isStoryCardFormat(value)) throw badQuery();
-  return value;
+  if (params.getAll("format").length !== 1 || !isStoryCardFormat(value) || keys.some((key) => key !== "format" && key !== "template")) throw badQuery();
+  const templates = params.getAll("template");
+  if (templates.length === 0) return value === "story" ? { format: value, template: DEFAULT_STORY_CARD_TEMPLATE } : { format: value };
+  const [template] = templates;
+  if (templates.length !== 1 || value !== "story" || !isStoryCardTemplate(template)) throw badTemplate();
+  return { format: value, template };
+}
+
+/** The card's format from the query (storyCardQuery's rules). */
+export function storyCardFormat(url: string): StoryCardFormat {
+  return storyCardQuery(url).format;
 }
 
 /**
@@ -117,7 +145,7 @@ const headerSlug = (slug: string) => slug.replace(/[^a-z0-9-]/g, "-");
  */
 async function cardResponse(
   req: Request,
-  format: StoryCardFormat,
+  { format, template }: StoryCardQuery,
   source: CardSource,
   { cardNow, started, clock }: { cardNow: Date; started: number; clock: () => Date },
   draw: (request: StoryCardRequest) => Promise<Buffer>,
@@ -126,7 +154,7 @@ async function cardResponse(
   const tag = storyCardTag(source.fields, cardNow);
   if (tag === null) throw new HttpError(404, NOT_FOUND);
   const text = storyCardText(source.fields);
-  const version = storyCardVersion({ format, text, tag, imageVersion: source.imageVersion, focus: source.focus });
+  const version = storyCardVersion({ format, template, text, tag, imageVersion: source.imageVersion, focus: source.focus });
   const fresh = storyCardFreshSeconds(source.fields, cardNow);
 
   // Time spent here comes off the CDN window, so a card drawn across a tag change (midnight, the
@@ -137,7 +165,7 @@ async function cardResponse(
       "content-type": "image/jpeg",
       "cache-control": storyCardCacheControl(fresh - spent),
       etag: `"${version}"`,
-      "content-disposition": `inline; filename="${storyCardFileName(headerSlug(source.slug), format)}"`,
+      "content-disposition": `inline; filename="${storyCardFileName(headerSlug(source.slug), format, template)}"`,
       "x-content-type-options": "nosniff",
       // Shared by people on social media, not a page to find in image search.
       "x-robots-tag": "noindex",
@@ -155,11 +183,12 @@ async function cardResponse(
     jpeg = await inStoryCardSlot(async () => {
       await beforeRender();
       let photo: StoryCardRequest["photo"] = null;
-      if (source.imageVersion !== null) {
+      // The Statement template draws no photo: none is read.
+      if (source.imageVersion !== null && template !== "statement") {
         photo = await source.readPhoto();
         if (!photo && source.photoRequired) throw new HttpError(404, NOT_FOUND);
       }
-      return draw({ format, text, tag, photo });
+      return draw({ format, template, text, tag, photo });
     });
   } catch (err) {
     // The render slots are full: say when to come back (runHandler adds Retry-After only to a 429).
@@ -180,7 +209,7 @@ export function storyCardHandler(options: StoryCardOptions = {}): Handler<{ slug
   const clock = options.now ?? (() => new Date());
   const make = options.make ?? drawStoryCard;
   return async (req, { slug }, deps) => {
-    const format = storyCardFormat(req.url);
+    const query = storyCardQuery(req.url);
     const event = await findStoryCardEvent(deps.db, slug);
     if (!event) throw new HttpError(404, NOT_FOUND);
     const source: CardSource = {
@@ -192,7 +221,7 @@ export function storyCardHandler(options: StoryCardOptions = {}): Handler<{ slug
       photoRequired: true,
     };
     const now = clock();
-    return cardResponse(req, format, source, { cardNow: now, started: now.getTime(), clock }, make, async () => {
+    return cardResponse(req, query, source, { cardNow: now, started: now.getTime(), clock }, make, async () => {
       const secret = rateLimitSecret(deps, "the story card rate limit was skipped");
       if (!(await takeClientLimit(req, deps, secret, STORY_CARD_RATE_LIMIT, "A story card"))) {
         throw tooManyRequests(RATE_LIMITED, windowSeconds(STORY_CARD_RATE_LIMIT.window));
@@ -213,7 +242,7 @@ export function demoStoryCard(options: StoryCardOptions = {}) {
   const make = options.make ?? drawStoryCard;
   return async (req: Request, { slug }: { slug: string }): Promise<Response> => {
     try {
-      const format = storyCardFormat(req.url);
+      const query = storyCardQuery(req.url);
       const event = await getEventBySlug(slug);
       if (!event) throw new HttpError(404, NOT_FOUND);
       const imageUrl = event.imageUrl ?? null;
@@ -232,7 +261,7 @@ export function demoStoryCard(options: StoryCardOptions = {}) {
       };
       const now = clock();
       const timing = { cardNow: demoCardNow(event, now), started: now.getTime(), clock };
-      return await cardResponse(req, format, source, timing, make, async () => {});
+      return await cardResponse(req, query, source, timing, make, async () => {});
     } catch (err) {
       if (err instanceof HttpError) return errorJson(err.statusCode, { error: err.message, fieldErrors: err.fieldErrors }, err.headers);
       console.error("Demo story card failed:", errorMessageForLog(err));

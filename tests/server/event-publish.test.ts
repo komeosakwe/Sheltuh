@@ -208,7 +208,7 @@ describe("POST /events/{id}/publish: live now", () => {
       siteUrl: SITE_URL,
     });
     expect(mail.subject).toBe("Event published by an organiser");
-    expect(mail.text).toContain("Tickets: sold on events.humanitix.com");
+    expect(mail.text).toContain("Tickets: Sold on events.humanitix.com");
     // The organiser's text is kept to one line.
     expect(mail.text).not.toMatch(/Neon Static\r?\nBcc/);
     expect(recentlyPublishedQueueLink(SITE_URL)).toBe(`${SITE_URL}/admin/events?status=published&view=recent`);

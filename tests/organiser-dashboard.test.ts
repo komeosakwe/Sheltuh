@@ -3,10 +3,8 @@ import { formatLongWeekdayDate } from "@/lib/format";
 import {
   eventCount,
   eventMeta,
-  formatDashMoney,
   formatWeekCount,
   highlightLine,
-  isNewOrganiserOverview,
   organiserProfileComplete,
   salesLine,
 } from "@/lib/organiser-dashboard";
@@ -14,14 +12,6 @@ import {
 const NOW = new Date("2026-11-17T01:00:00.000Z"); // Tue 17 Nov, midday in Melbourne
 
 describe("organiser dashboard words", () => {
-  it("money: whole dollars as drawn, cents only when there are some", () => {
-    expect(formatDashMoney(223_000)).toBe("A$2,230");
-    expect(formatDashMoney(0)).toBe("A$0");
-    expect(formatDashMoney(123_456)).toBe("A$1,234.56");
-    expect(formatDashMoney(105)).toBe("A$1.05");
-    expect(formatDashMoney(-1_200)).toBe("−A$12");
-  });
-
   it("a week's count: + when there's any, 0 otherwise", () => {
     expect(formatWeekCount(86)).toBe("+86");
     expect(formatWeekCount(1204)).toBe("+1,204");
@@ -62,23 +52,6 @@ describe("organiser dashboard words", () => {
     expect(formatLongWeekdayDate(NOW)).toBe("Tuesday, 17 November");
     // 11:30 pm UTC on the 16th is already the 17th in Melbourne.
     expect(formatLongWeekdayDate(new Date("2026-11-16T23:30:00.000Z"))).toBe("Tuesday, 17 November");
-  });
-});
-
-describe("isNewOrganiserOverview", () => {
-  const none = { highlight: null, upcoming: [], draftsCount: 0, eventsCount: 0 };
-
-  it("only for an organiser who has never created an event", () => {
-    expect(isNewOrganiserOverview(none)).toBe(true);
-    expect(isNewOrganiserOverview({ ...none, draftsCount: 1, eventsCount: 1 })).toBe(false);
-  });
-
-  it("an organiser whose events have all ended isn't new: nothing selling, upcoming or in draft, but events created", () => {
-    expect(isNewOrganiserOverview({ ...none, eventsCount: 3 })).toBe(false);
-  });
-
-  it("isn't new with anything selling, upcoming or in draft, whatever the count says", () => {
-    expect(isNewOrganiserOverview({ ...none, draftsCount: 1 })).toBe(false);
   });
 });
 

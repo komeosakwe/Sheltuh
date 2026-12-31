@@ -6,6 +6,7 @@ import StripePreconnect from "@/components/checkout/StripePreconnect";
 import { ApiError } from "@/lib/api/client";
 import type { OrderPaymentLookup } from "@/lib/api/types";
 import { REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
+import { takeSharePrompt } from "@/lib/share-prompt";
 
 /**
  * /checkout/pay (docs/design/checkout-pay.md): every state, with Stripe.js
@@ -123,6 +124,7 @@ const OPEN_GA: OrderPaymentLookup = {
   venueName: "The Tote",
   suburb: "Collingwood",
   seated: false,
+  ticketsHeld: true,
   lines: [
     { ticketTypeName: "General admission", quantity: 2, unitTotalCents: 3230, lineTotalCents: 6460, buyerPaysFee: true },
     { ticketTypeName: "Free list", quantity: 1, unitTotalCents: 0, lineTotalCents: 0, buyerPaysFee: false },
@@ -137,6 +139,7 @@ const OPEN_SEATED: OrderPaymentLookup = {
   eventTitle: "Off-Kilter",
   eventSlug: "off-kilter",
   seated: true,
+  ticketsHeld: undefined, // Only seats: no general admission tickets to hold.
   lines: [
     {
       ticketTypeName: "Full price",
@@ -181,6 +184,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   getOrderPayment.mockReset();
@@ -237,6 +241,8 @@ describe("CheckoutPayment: open", () => {
     expect(form.querySelector("[data-payment-slot]")).not.toHaveClass("min-h-144");
     // Reads only.
     noWrites();
+    // Paid for in this tab: the order's page opens on the share prompt.
+    expect(takeSharePrompt(ORDER_ID)).toBe(true);
   });
 
   it("says what's being bought, and the all-inclusive total is the loudest number", async () => {
@@ -286,11 +292,11 @@ describe("CheckoutPayment: open", () => {
     }
   });
 
-  it("a Perth event: the date and refund deadline in Perth time, named, and a seat hold ending in Perth time", async () => {
+  it("a Perth event: the date and refund deadline in Perth time, named", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-01T00:00:00.000Z"));
     try {
-      // 8:00 pm – 11:30 pm AEDT is 5:00 pm – 8:30 pm AWST; the hold's 8:31 pm AEDT is 5:31 pm AWST.
+      // 8:00 pm – 11:30 pm AEDT is 5:00 pm – 8:30 pm AWST.
       getOrderPayment.mockResolvedValue({
         ...OPEN_SEATED,
         eventTitle: "Neon Static",
@@ -305,7 +311,7 @@ describe("CheckoutPayment: open", () => {
       expect(summary.querySelector("[data-refund-policy]")).toHaveTextContent(
         "Refund policy: Refunds available until Sat 27 Feb 2027, 5:00 pm (7 days before the event).",
       );
-      expect(screen.getByText("Your seats are held until 5:31 pm Perth time. Going back releases them.")).toBeInTheDocument();
+      expect(screen.getByText("Going back releases your seats.")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
@@ -406,17 +412,65 @@ describe("CheckoutPayment: open", () => {
     // Said once, above Stripe's form: who sees the name and email.
     const notice = screen.getByText("Your name and email are shared with the organiser of this event.");
     expect(screen.getAllByText(notice.textContent ?? "")).toHaveLength(1);
-    // No hold line without seats.
-    expect(screen.queryByText(/Your seats are held/)).toBeNull();
+    // The tickets are held as seats are (docs/architecture.md, "General admission holds"), and Back releases them.
+    expect(screen.getByText("Going back releases your tickets.")).toBeInTheDocument();
+    expect(screen.queryByText(/your seats/)).toBeNull();
+    // The deadline is said once: the countdown, never a clock time beside it.
+    expect(screen.getAllByText(/Complete your order in/)).toHaveLength(1);
+    expect(screen.queryByText(/held until|8:31 pm/)).toBeNull();
   });
 
-  it("seated: back to change seats, each seat, and when the hold ends (Melbourne time)", async () => {
+  it("an order whose tickets aren't held (ticketsHeld: false): never says its tickets are held; a seated one, only its seats", async () => {
+    getOrderPayment.mockResolvedValue({ ...OPEN_GA, ticketsHeld: false });
+    const { unmount } = render(<CheckoutPayment />);
+    expect(await screen.findByText("These tickets aren’t held for you: they go to whoever pays first.")).toBeInTheDocument();
+    expect(screen.queryByText(/Going back releases/)).toBeNull();
+    unmount();
+
+    getOrderPayment.mockResolvedValue({ ...OPEN_SEATED, ticketsHeld: false });
+    render(<CheckoutPayment />);
+    expect(
+      await screen.findByText(
+        "Going back releases your seats. Your other tickets aren’t held: they go to whoever pays first.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("nothing about holds when the server doesn't say (no holds on its database yet), and Back stores nothing", async () => {
+    getOrderPayment.mockResolvedValue({ ...OPEN_GA, ticketsHeld: undefined });
+    render(<CheckoutPayment />);
+    const back = await screen.findByRole("link", { name: "Back to the event" });
+    expect(screen.queryByText(/held/)).toBeNull();
+    fireEvent.click(back);
+    expect(window.sessionStorage.getItem("sheltuh:pending-checkout")).toBeNull();
+  });
+
+  it.each([
+    ["general admission", OPEN_GA, "Back to the event", "neon-static", true],
+    ["seated", OPEN_SEATED, "Change seats", "off-kilter", undefined],
+  ] as const)("%s: Back stores the order for the page it goes to, which releases the hold", async (_, payment, label, slug, held) => {
+    getOrderPayment.mockResolvedValue(payment);
+    render(<CheckoutPayment />);
+    const back = await screen.findByRole("link", { name: label });
+    expect(window.sessionStorage.getItem("sheltuh:pending-checkout")).toBeNull();
+    fireEvent.click(back);
+    expect(JSON.parse(window.sessionStorage.getItem("sheltuh:pending-checkout") ?? "null")).toEqual({
+      orderId: ORDER_ID,
+      slug,
+      at: expect.any(Number),
+      ...(held ? { held } : {}),
+    });
+    // Nothing is cancelled from here: the page Back goes to does that.
+    expect(writes.cancelPendingOrder).not.toHaveBeenCalled();
+  });
+
+  it("seated: back to change seats, each seat, and what going back does", async () => {
     getOrderPayment.mockResolvedValue(OPEN_SEATED);
     render(<CheckoutPayment />);
     expect(await screen.findByRole("link", { name: "Change seats" })).toHaveAttribute("href", "/events/off-kilter/seats");
     expect(screen.queryByRole("list", { name: "Checkout steps" })).toBeNull();
-    // Melbourne's time, like the event's, and said so: a device elsewhere would otherwise misread it.
-    expect(screen.getByText("Your seats are held until 8:31 pm Melbourne time. Going back releases them.")).toBeInTheDocument();
+    expect(screen.getByText("Going back releases your seats.")).toBeInTheDocument();
+    expect(screen.queryByText(/held until|8:31 pm/)).toBeNull();
     expect(screen.getByText("North · Row A · Seat 1")).toBeInTheDocument();
     expect(screen.getByText("North · Row A · Seat 2")).toBeInTheDocument();
     // Each seat takes the line's full width (a child of the line, not of its name column).
@@ -825,6 +879,22 @@ describe("CheckoutPayment: other answers", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveClass("text-balance", "focus:outline-none!");
   });
 
+  it("open, but started in the app (paymentSheet): says so, never mounts Stripe's form, and goes back to the event", async () => {
+    getOrderPayment.mockResolvedValue({
+      ...openFor(10 * 60_000, { base: OPEN_SEATED }),
+      clientSecret: "pi_test_1_secret_x",
+      paymentSheet: { publishableKey: "pk_test_x" },
+    });
+    render(<CheckoutPayment />);
+    expect(await screen.findByRole("heading", { level: 1, name: "This checkout was started in the Sheltüh app" })).toBeInTheDocument();
+    expect(screen.getByText("Finish paying in the app. You haven’t been charged.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to the event" })).toHaveAttribute("href", "/events/off-kilter");
+    expect(screen.queryByText("Total")).toBeNull();
+    expect(getStripe).not.toHaveBeenCalled();
+    expect(STRIPE.createEmbeddedCheckoutPage).not.toHaveBeenCalled();
+    noWrites();
+  });
+
   it.each([["processing"], ["done"]] as const)("%s: takes the buyer to their order", async (status) => {
     getOrderPayment.mockResolvedValue(status === "processing" ? { status, delayed: false } : { status });
     render(<CheckoutPayment />);
@@ -861,6 +931,19 @@ describe("CheckoutPayment: other answers", () => {
     await formMounted();
     expect(getOrderPayment).toHaveBeenCalledTimes(2);
     expect(heading()).toHaveFocus();
+  });
+
+  it("a 503 from the payment provider: says so, never that nothing was charged, and Try again loads it", async () => {
+    getOrderPayment
+      .mockRejectedValueOnce(new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }))
+      .mockResolvedValue(OPEN_GA);
+    render(<CheckoutPayment />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We can’t reach our payment provider right now. Try again in a moment.");
+    expect(alert).not.toHaveTextContent("You haven’t been charged");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await formMounted();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("a 429 (asked too often): wait a minute, nothing charged, and Try again loads it", async () => {

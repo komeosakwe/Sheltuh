@@ -1,13 +1,21 @@
+import Constants from "expo-constants";
 import { useMemo } from "react";
+import { Platform } from "react-native";
 import { useAuth } from "~/auth/AuthProvider";
 import { appEnv, parseApiOrigin } from "~/config/env";
 import { createApiClient, type ApiClient } from "./client";
+import { appUserAgent } from "./user-agent";
 
-/** The API client for the signed-in account (null when the build has no valid API origin). */
+/**
+ * The API client (null when the build has no valid API origin): the signed-in account's token on requests that
+ * send it, none on public ones (`auth: false`, the fan side's), and the app's own user-agent on every request.
+ */
 export function useApiClient(): ApiClient | null {
   const { getAccessToken } = useAuth();
   return useMemo(() => {
     const origin = parseApiOrigin(appEnv.apiOrigin);
-    return origin ? createApiClient({ origin, getToken: getAccessToken }) : null;
+    return origin
+      ? createApiClient({ origin, getToken: getAccessToken, userAgent: appUserAgent(Constants.expoConfig?.version, Platform.OS) })
+      : null;
   }, [getAccessToken]);
 }

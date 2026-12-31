@@ -242,7 +242,7 @@ describe("AccountShell", () => {
     const { sidebar } = await renderShell(auth);
     expect(sidebar).toHaveAttribute("data-surface", "ink");
     expect(within(sidebar).getByText("Latte")).toBeInTheDocument();
-    expect(within(sidebar).getByText("@latte")).toHaveClass("font-mono");
+    expect(within(sidebar).getByText("@latte")).toHaveClass("dash-mono-s");
     // No photo: the initial on the 48px orange square, radius 8 (decoration: the name is said in words beside it).
     const avatar = sidebar.querySelector("[data-account-avatar]");
     expect(avatar).toHaveAttribute("aria-hidden", "true");
@@ -363,22 +363,25 @@ describe("AccountSidebar: tucking it in (Latte's \"User / Sidebar · 1201\")", (
     expect(within(sidebar).getByText("Latte")).toBeInTheDocument();
   });
 
-  it("tucks in to icons: each place still named in words (with its count), remembered in this browser, and back out", async () => {
+  it("collapses to a single » (FINAL 771:15140, State=Collapsed), remembered in this browser, and opens again", async () => {
     const { sidebar } = await renderShell();
-    fireEvent.click(toggle(sidebar));
+    const button = toggle(sidebar);
+    fireEvent.click(button);
     expect(sidebar).toHaveAttribute("data-collapsed");
-    expect(toggle(sidebar)).toHaveAttribute("aria-expanded", "false");
+    expect(toggle(sidebar)).toBe(button);
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveClass("size-12", "bg-[var(--sidebar)]");
     expect(localStorage.getItem(KEY)).toBe("collapsed");
+    // Only the button shows: no name, no places, no Log out (they stay mounted, hidden).
     expect(within(sidebar).queryByText("Latte")).toBeNull();
-    expect(within(sidebar).getByRole("link", { name: "Messages, 3 unread" })).toHaveAttribute("href", "/messages");
-    expect(within(sidebar).getByRole("button", { name: "Log out" })).toBeInTheDocument();
-    // The counts are dots now.
-    expect(sidebar.querySelectorAll("[data-account-count]")).toHaveLength(3);
-    expect(sidebar.querySelector("[data-account-count]")).toHaveClass("rounded-full");
+    expect(within(sidebar).queryByRole("navigation", { name: "Account" })).toBeNull();
+    expect(within(sidebar).queryByRole("button", { name: "Log out" })).toBeNull();
+    expect(sidebar).not.toHaveAttribute("data-surface");
 
-    fireEvent.click(toggle(sidebar));
+    fireEvent.click(button);
     expect(sidebar).not.toHaveAttribute("data-collapsed");
     expect(localStorage.getItem(KEY)).toBe("expanded");
+    expect(within(sidebar).getByRole("link", { name: "Messages, 3 unread" })).toHaveAttribute("href", "/messages");
   });
 
   it("opens tucked in when this browser chose that before", async () => {
@@ -388,16 +391,13 @@ describe("AccountSidebar: tucking it in (Latte's \"User / Sidebar · 1201\")", (
     expect(toggle(sidebar)).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("tucked in, the avatar stays: the photo when there is one, else the orange initial", async () => {
-    localStorage.setItem(KEY, "collapsed");
+  it("the avatar: the photo when there is one, else the orange initial", async () => {
     const { sidebar, unmount } = await renderShell();
-    expect(sidebar).toHaveAttribute("data-collapsed");
     expect(sidebar.querySelector("[data-account-avatar]")).toHaveTextContent(/^L$/);
     unmount();
 
     profileState = { status: "ready", profile: { ...LATTE, hasAvatar: true, avatarThumbUrl: "/api/profiles/p-latte/avatar?size=thumb&v=2" } };
     const again = await renderShell();
-    expect(again.sidebar).toHaveAttribute("data-collapsed");
     await waitFor(() => expect(again.sidebar.querySelector("[data-account-avatar] img[data-member-photo]")).toHaveClass("rounded-control"));
   });
 

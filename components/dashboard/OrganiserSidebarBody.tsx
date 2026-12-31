@@ -6,57 +6,52 @@ import type { OrganiserRecord } from "@/lib/api/types";
 import OrganiserAvatar from "./OrganiserAvatar";
 
 /**
- * The line under the organiser's name. The FINAL frame draws "Organiser · Naarm": organisers have no city on file,
- * so the city is left out until they do.
+ * The line under the organiser's name, as the FINAL frame draws it. Organisers have no city on file: Naarm is the
+ * platform's own home (Melbourne · Naarm, as the home page's badge says), the same for every organiser until they do.
  */
-export const ORGANISER_META = "Organiser";
+export const ORGANISER_META = "Organiser · Naarm";
 
 export type SidebarOrganiser = Pick<OrganiserRecord, "displayName" | "logoUrl">;
 
 /** Hover and keyboard focus on the black sidebar: a faint white fill (focus also has the global ring). */
 const QUIET_HOVER = "hover:bg-paper/10 focus-visible:bg-paper/10";
-const ROW = "flex min-h-12 w-full items-center rounded-control px-4 py-3 text-base leading-6 font-medium motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out";
+const ROW =
+  "dash-label flex min-h-12 w-full items-center rounded-control px-4 py-2 motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out";
 
 /**
  * The current place in forced colours (Windows High Contrast), which drop the fill that marks it: a 2px outline in the
  * text colour. Focus keeps its own ring, further out.
  */
-export const CURRENT_FORCED_COLORS = "forced-colors:outline forced-colors:outline-2";
-
-/** The « / » button on the black sidebar: 48 × 48, radius 8, a white 1.5px outline, the chevrons centred. */
-export const SIDEBAR_TOGGLE_CLASS = `border-control flex size-12 shrink-0 items-center justify-center rounded-control border-foreground text-foreground ${QUIET_HOVER} motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out`;
+const CURRENT_FORCED_COLORS = "forced-colors:outline forced-colors:outline-2";
 
 /**
- * The top of the organiser's sidebar (Latte's FINAL "Org / Sidebar" 807:16303): their 48px orange initials tile (or
- * logo), their name (Medium 16, up to two lines, then …) over "Organiser" in mono, and `button` at the right (« to
- * collapse it, or to close the drawer). With no name yet (their record still loading) the tile is bare orange.
- * `organiser` null: only the button (the collapsed sidebar); the button stays the same element either way, so
- * keyboard focus stays on it when it's pressed.
+ * The top of the organiser's sidebar (Latte's FINAL "Org / Sidebar · 1201" 807:16303): their 48px orange initials
+ * tile (or logo), their name (Medium 16, up to two lines, then …) over "Organiser" in mono, and `button` at the right
+ * (the drawer's «, or the 48px place the side panel's own toggle sits over). With no name yet (their record still
+ * loading) the tile is bare orange.
  */
-export function OrganiserSidebarHeader({ organiser, button }: { organiser: SidebarOrganiser | null; button: ReactNode }) {
+export function OrganiserSidebarHeader({ organiser, button }: { organiser: SidebarOrganiser; button: ReactNode }) {
   return (
-    <div className="flex w-full items-start gap-3">
-      {organiser && <OrganiserAvatar name={organiser.displayName} logoUrl={organiser.logoUrl} size="tile" />}
-      {organiser && (
-        <div className="flex min-w-0 flex-1 flex-col">
-          {organiser.displayName && (
-            <>
-              <p className="line-clamp-2 text-base leading-6 font-medium break-words text-foreground">{organiser.displayName}</p>
-              <p className="font-mono text-xs leading-4 break-words text-muted">{ORGANISER_META}</p>
-            </>
-          )}
-        </div>
-      )}
+    <div className="flex w-full items-start gap-4">
+      <OrganiserAvatar name={organiser.displayName} logoUrl={organiser.logoUrl} size="tile" />
+      <div className="flex min-w-0 flex-1 flex-col">
+        {organiser.displayName && (
+          <>
+            <p className="dash-label line-clamp-2 break-words text-foreground">{organiser.displayName}</p>
+            <p className="dash-mono-s break-words text-foreground">{ORGANISER_META}</p>
+          </>
+        )}
+      </div>
       {button}
     </div>
   );
 }
 
 /**
- * The sidebar's places and Log out: each place a 48px row (Medium 16, radius 8, no bullet), the current one a
- * full-width orange block with black words and aria-current (outlined in forced colours); "Log out" in orange at the
- * foot, and while it works a status says so (the rail's does too). If Log out fails (still signed in), why is said
- * under it, with "Sign out of this device only".
+ * The sidebar's places and Log out: each place a 48px row (Medium 16, radius 8, no bullet, no icon), the current one
+ * a full-width orange block with black words and aria-current (outlined in forced colours); "Log out" in orange at
+ * the foot, and while it works a status says so. If Log out fails (still signed in), why is said under it, with
+ * "Sign out of this device only".
  */
 export function OrganiserSidebarPlaces({
   navLabel,
@@ -96,7 +91,7 @@ export function OrganiserSidebarPlaces({
           })}
         </ul>
       </nav>
-      <div aria-hidden="true" className="flex-1" />
+      <div aria-hidden="true" className="min-h-6 flex-1" />
       <button
         type="button"
         onClick={onLogOut}
@@ -106,7 +101,9 @@ export function OrganiserSidebarPlaces({
       >
         {logOutPending ? "Logging out…" : "Log out"}
       </button>
-      <span role="status" className="sr-only">
+      {/* A plain polite live region rather than role=status, so a page's own status (an Orders count, say) stays the
+          only status in the page's landmarks. */}
+      <span aria-live="polite" className="sr-only">
         {logOutPending ? "Logging out…" : ""}
       </span>
       {logOutFailure && (

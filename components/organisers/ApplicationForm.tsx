@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import LegalNote from "@/components/auth/LegalNote";
 import InlineReauth, { signedInAgainMessage } from "@/components/auth/InlineReauth";
 import FeaturedVideoField, { featuredVideoInitial, featuredVideoUrlError } from "@/components/organisers/FeaturedVideoField";
 import SocialHandleFields from "@/components/organisers/SocialHandleFields";
@@ -9,6 +10,7 @@ import { applyAsOrganiser, resubmitOrganiser, type OrganiserApplicationInput } f
 import type { OrganiserRecord } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/AuthContext";
 import { useAccountOwner } from "@/lib/auth/useAccountOwner";
+import { reportOrganiserApplicationSubmitted } from "@/lib/organiser-tracking";
 import {
   SOCIAL_HANDLE_FIELDS,
   socialHandleValuesOf,
@@ -168,6 +170,7 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
     try {
       const record =
         mode === "apply" ? await applyAsOrganiser(input, getOwnerToken) : await resubmitOrganiser(input, getOwnerToken);
+      reportOrganiserApplicationSubmitted(mode === "resubmit");
       onSuccess(record);
     } catch (err) {
       // None of the fields above are cleared here — a failed submission
@@ -203,7 +206,7 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
           className="border border-foreground bg-transparent px-3 py-2 text-foreground"
         />
         {errors.displayName && (
-          <p id="displayName-error" className="text-sm text-danger">
+          <p id="displayName-error" className="text-sm text-danger error-icon">
             {errors.displayName}
           </p>
         )}
@@ -225,10 +228,11 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
           className="border border-foreground bg-transparent px-3 py-2 text-foreground"
         />
         {errors.contactEmail && (
-          <p id="contactEmail-error" className="text-sm text-danger">
+          <p id="contactEmail-error" className="text-sm text-danger error-icon">
             {errors.contactEmail}
           </p>
         )}
+        <LegalNote />
       </div>
 
       <div className="flex flex-col gap-1">
@@ -247,7 +251,7 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
           {PUBLIC_NOTE}
         </p>
         {errors.description && (
-          <p id="description-error" className="text-sm text-danger">
+          <p id="description-error" className="text-sm text-danger error-icon">
             {errors.description}
           </p>
         )}
@@ -276,7 +280,7 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
           ))}
         </div>
         {errors.categories && (
-          <p id={`${ID_PREFIX}-categories-error`} className="text-sm text-danger">
+          <p id={`${ID_PREFIX}-categories-error`} className="text-sm text-danger error-icon">
             {errors.categories}
           </p>
         )}
@@ -299,13 +303,14 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
           className="border border-foreground bg-transparent px-3 py-2 text-foreground"
         />
         {errors.websiteUrl && (
-          <p id="websiteUrl-error" className="text-sm text-danger">
+          <p id="websiteUrl-error" className="text-sm text-danger error-icon">
             {errors.websiteUrl}
           </p>
         )}
       </div>
 
-      <fieldset className="flex flex-col gap-4">
+      {/* min-w-0: a fieldset is otherwise at least as wide as its widest row, wider than a phone. */}
+      <fieldset className="flex min-w-0 flex-col gap-4">
         <legend className="eyebrow text-muted">Social links (optional)</legend>
         <SocialHandleFields
           idPrefix={ID_PREFIX}
@@ -325,6 +330,13 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
         inputClassName="border border-foreground bg-transparent px-3 py-2 text-foreground"
       />
 
+      {/* The picture can't be uploaded until the application is approved (the logo API is for approved organisers):
+          said here, so it's expected; the dashboard then asks for it, and publishing waits for it. */}
+      {/* Short: the dashboard asks for it, and says why, once they're approved (minimalism audit, apply #7). */}
+      <p data-picture-note="" className="text-sm text-muted">
+        You&rsquo;ll add a profile picture once you&rsquo;re approved.
+      </p>
+
       {submitError && sessionExpired && (
         <div role="alert" className="border-l-2 border-danger px-4 py-3 text-sm text-foreground">
           <p>{submitError}</p>
@@ -340,7 +352,7 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
         </div>
       )}
       {submitError && !sessionExpired && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-danger error-icon">
           {submitError}
         </p>
       )}

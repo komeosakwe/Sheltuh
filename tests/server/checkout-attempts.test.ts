@@ -107,6 +107,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
+  // Paying in the app is dark-launched (lib/server/payment-sheet-flag.ts): on for these tests.
+  vi.stubEnv("APP_PAYMENT_SHEET", "1");
   admin = await signUpAdmin(api);
   organiser = await approvedOrganiser(api, admin);
   event = await publishedEvent(api, organiser, admin, { ticketTypes: TICKETS });
@@ -118,6 +120,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 const BASKET = { lineItems: [{ ticketTypeId: "ga", quantity: 2 }], buyerEmail: "Fan@Example.com" };
@@ -176,6 +179,7 @@ describe("the same Idempotency-Key and basket", () => {
       orderId: first.body.orderId,
       // The order access token, for this client only (lib/server/order-access.ts).
       orderAccess: orderAccessToken(first.body.orderId as string, WEBHOOK_SECRET),
+      ticketsHeld: true,
     });
 
     const again = await checkout({ ...BASKET, buyerEmail: " fan@example.com " }, { ip: IP }); // the same email, normalised
@@ -379,6 +383,26 @@ describe("the fingerprint and the buyer's name", () => {
     expect(checkoutFingerprint({ ...base, supportCents: 500, buyerName: "A" })).not.toBe(checkoutFingerprint({ ...base, supportCents: 500 }));
   });
 
+  it("the app's payment sheet is hashed only when asked for (tagged, after the name), so a web basket hashes as before", () => {
+    expect(checkoutFingerprint({ ...base, paymentUi: null })).toBe(legacy());
+    expect(checkoutFingerprint({ ...base, paymentUi: "payment_sheet" })).toBe(legacy([{ paymentUi: "payment_sheet" }]));
+    expect(checkoutFingerprint({ ...base, buyerName: "A", paymentUi: "payment_sheet" })).toBe(
+      legacy([{ buyerName: "A" }, { paymentUi: "payment_sheet" }]),
+    );
+    expect(checkoutFingerprint({ ...base, buyerName: "A", paymentUi: "payment_sheet" })).not.toBe(checkoutFingerprint({ ...base, buyerName: "A" }));
+  });
+
+  it("the same key sent again in the other payment mode (web form, app sheet): 422, and Stripe is never asked for the other kind", async () => {
+    const app = { ...BASKET, buyerName: "Zoë Smith", paymentUi: "payment_sheet" };
+    const first = await checkout({ ...BASKET, buyerName: "Zoë Smith" });
+    expect(first.status).toBe(201);
+    const crossed = await checkout(app);
+    expect([crossed.status, crossed.body.code]).toEqual([422, "idempotency_key_reused"]);
+    expect(api.stripe.paymentIntents.create).not.toHaveBeenCalled();
+    expect(createCalls()).toHaveLength(1);
+    expect(await orders()).toHaveLength(1);
+  });
+
   it("a replay with another name is a 422 idempotency_key_reused; the same name replays the same order", async () => {
     const send = (buyerName: string | undefined) => checkout({ ...BASKET, ...(buyerName ? { buyerName } : {}) });
     const first = await send("Zoë Smith");
@@ -473,7 +497,7 @@ describe("Stripe failures and retries", () => {
     const retry = await checkout();
     expect(retry.status).toBe(201);
     // A reused order is a replay: bound to no client (no client IP), so whoever retries it gets no order access token.
-    expect(retry.body).toEqual({ url: payPage(kept.id), orderId: kept.id });
+    expect(retry.body).toEqual({ url: payPage(kept.id), orderId: kept.id, ticketsHeld: true });
     expect(stripe.made()).toBe(1); // Stripe made one session in all
     expect(await orders()).toEqual([{ id: kept.id, status: "pending", stripe_checkout_session_id: "cs_test_1" }]);
     // The same order, so the same idempotency key and the very same parameters.
@@ -743,7 +767,7 @@ describe("general admission paid checkout limits", () => {
     const [message] = api.sendEmail.mock.calls[0];
     expect(message.to).toBe(OPS_ALERT_EMAIL);
     expect(message.subject).toBe(`Sheltüh ops alert: Checkout surge for ${event.title}`);
-    expect(message.text).toContain(`Event: ${event.title} (${event.eventId})`);
+    expect(message.text).toContain(`Event: ${event.title}\nEvent id: ${event.eventId}`);
     expect(message.text).toContain("More than 600 new paid checkouts");
     expect(message.text).toContain("Nobody was refused");
     for (const ip of [IP, OTHER_IP, clientKey(IP, WEBHOOK_SECRET)]) expect(message.text).not.toContain(ip);

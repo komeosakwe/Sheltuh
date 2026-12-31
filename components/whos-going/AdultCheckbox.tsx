@@ -37,7 +37,7 @@ export default function AdultCheckbox({
         I&rsquo;m 18 or older
       </label>
       {error && (
-        <p id={errorId} className="text-sm text-danger">
+        <p id={errorId} className="text-sm text-danger error-icon">
           {error}
         </p>
       )}

@@ -13,18 +13,11 @@
 import { formatEventDateKey } from "@/lib/format";
 
 const countFormatter = new Intl.NumberFormat("en-AU");
-const moneyFormatter = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percentFormatter = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** 1204 → "1,204". */
 export function formatCount(n: number): string {
   return countFormatter.format(n);
-}
-
-/** Cents → "A$1,204.50", always two decimals; negatives use a real minus: "−A$12.00". */
-export function formatAudExact(cents: number): string {
-  const amount = `A$${moneyFormatter.format(Math.abs(cents) / 100)}`;
-  return cents < 0 ? `−${amount}` : amount;
 }
 
 /**
@@ -141,4 +134,16 @@ export function formatDateRangeLong(from: string, to: string): string {
   if (from.slice(0, 7) === to.slice(0, 7)) return `${dayNumber(from)} to ${formatDayLong(to)}`;
   if (from.slice(0, 4) === to.slice(0, 4)) return `${dayMonthLong.format(asDate(from))} to ${formatDayLong(to)}`;
   return `${formatDayLong(from)} to ${formatDayLong(to)}`;
+}
+
+/** Sorts what sold most first: by tickets, then what buyers paid, then orders and views. Level ones keep their order. */
+export function compareSales(a: SalesCounts, b: SalesCounts): number {
+  return b.ticketsSold - a.ticketsSold || b.grossCents - a.grossCents || b.orders - a.orders || b.views - a.views;
+}
+
+interface SalesCounts {
+  ticketsSold: number;
+  grossCents: number;
+  orders: number;
+  views: number;
 }

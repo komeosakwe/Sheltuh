@@ -209,7 +209,7 @@ function ReportForm({
           </label>
         ))}
         {reasonError && (
-          <p id="report-reason-error" className="text-sm text-danger">
+          <p id="report-reason-error" className="text-sm text-danger error-icon">
             {reasonError}
           </p>
         )}

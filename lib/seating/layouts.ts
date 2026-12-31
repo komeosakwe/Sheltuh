@@ -33,8 +33,6 @@ export const LAYOUT_SEAT_TARGET = { min: 10, max: 2000, initial: 150 } as const;
 export interface SeatLayout {
   id: SeatLayoutId;
   name: string;
-  /** One line, shown on the card. */
-  description: string;
   /** The fewest and most seats this layout makes, whatever is asked for. */
   seats: { min: number; max: number };
   /** The size its card's sketch is drawn at (a schematic: the same whatever is asked for). */
@@ -42,35 +40,11 @@ export interface SeatLayout {
 }
 
 export const SEAT_LAYOUTS: readonly SeatLayout[] = [
-  { id: "stage", name: "Rows facing a stage", description: "One block of straight rows, like a simple theatre.", seats: { min: 10, max: 2000 }, sketchSeats: 120 },
-  {
-    id: "centre-aisle",
-    name: "Theatre with a centre aisle",
-    description: "Straight rows split by an aisle down the middle.",
-    seats: { min: 12, max: 2000 },
-    sketchSeats: 120,
-  },
-  {
-    id: "stalls-sides",
-    name: "Stalls and side sections",
-    description: "A centre block with angled Left and Right sections.",
-    seats: { min: 30, max: 2000 },
-    sketchSeats: 200,
-  },
-  {
-    id: "curved",
-    name: "Curved rows",
-    description: "Rows in a fan around the stage, longer towards the back.",
-    seats: { min: 20, max: 1200 },
-    sketchSeats: 150,
-  },
-  {
-    id: "small-room",
-    name: "Small room",
-    description: "A few short rows for a workshop or screening, up to 96 seats.",
-    seats: { min: 8, max: 96 },
-    sketchSeats: 40,
-  },
+  { id: "stage", name: "Rows facing a stage", seats: { min: 10, max: 2000 }, sketchSeats: 120 },
+  { id: "centre-aisle", name: "Theatre with a centre aisle", seats: { min: 12, max: 2000 }, sketchSeats: 120 },
+  { id: "stalls-sides", name: "Stalls and side sections", seats: { min: 30, max: 2000 }, sketchSeats: 200 },
+  { id: "curved", name: "Curved rows", seats: { min: 20, max: 1200 }, sketchSeats: 150 },
+  { id: "small-room", name: "Small room", seats: { min: 8, max: 96 }, sketchSeats: 40 },
 ];
 
 /** The space between blocks (an aisle): two seats wide. */

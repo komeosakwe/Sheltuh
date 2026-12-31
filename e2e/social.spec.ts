@@ -118,7 +118,7 @@ test.describe("sold out: Join waitlist at 390×844", () => {
     await bar.getByRole("link", { name: "Join waitlist" }).click();
     await expect(page.locator("#tickets")).toBeFocused();
     const tickets = page.locator("#tickets");
-    await expect(tickets.getByRole("heading", { name: "Sold out. Join the waitlist." })).toBeVisible();
+    await expect(tickets.getByRole("heading", { name: "Join the waitlist" })).toBeVisible();
     await expect(tickets.getByRole("button", { name: /Checkout/ })).toHaveCount(0);
     await shot(page, "event-sold-out-390");
     await tickets.getByLabel("Email").fill("guest@example.com");
@@ -274,11 +274,15 @@ test.describe("organiser page at 390×844", () => {
     expect(videoRequests.filter((u) => !u.includes("i.ytimg.com"))).toEqual([]);
     await shot(page, "organiser-390");
 
-    const email = page.getByRole("checkbox", { name: "Email me when they announce a new event" });
-    await expect(email).not.toBeChecked();
     await page.getByRole("button", { name: "Follow Northside Noise" }).click();
-    await expect(page.getByRole("button", { name: "Follow Northside Noise" })).toHaveAttribute("aria-pressed", "true");
+    const following = page.getByRole("button", { name: "Following Northside Noise" });
+    await expect(following).toHaveAttribute("aria-expanded", "false");
     expect(follows).toEqual([{ notifyNewEvents: false }]);
+    // The email choice is in Following's panel, unticked.
+    await following.click();
+    await expect(page.getByRole("checkbox", { name: "Email me when they announce a new event" })).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(following).toBeFocused();
 
     const play = page.getByRole("button", { name: /Play video/ });
     await play.focus();
@@ -286,7 +290,8 @@ test.describe("organiser page at 390×844", () => {
     const frame = page.locator("iframe");
     await expect(frame).toHaveAttribute("src", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0");
     await expect(frame).toHaveAttribute("title", /featured video/);
-    await expect(frame).toBeFocused();
+    // Not toBeFocused(): it also needs the frame's document to have focus, which a cross-origin player takes in its own time.
+    await expect.poll(() => frame.evaluate((el) => el === document.activeElement)).toBe(true);
     await shot(page, "organiser-video-playing-390");
     await noSidewaysScroll(page);
   });

@@ -14,7 +14,7 @@ import {
   buildOrganiserWelcomeEmail,
 } from "@/lib/server/onboarding-email";
 import { CRON_SECRET, SITE_URL, TestApi } from "./helpers/api";
-import { application, approvedOrganiser, signUpAdmin } from "./helpers/fixtures";
+import { application, approvedOrganiser, draftEvent, giveOrganiserLogo, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 // Onboarding emails: docs/architecture.md, "Onboarding emails";
@@ -353,6 +353,27 @@ describe("organiser emails", () => {
     await makeDue();
     await cron();
     expect(sentTo(user.email).filter((k) => k === "organiser_next_steps")).toHaveLength(1);
+  });
+
+  it("the next steps are skipped, not sent late, once the host has published an event", async () => {
+    const admin = await signUpAdmin(api);
+    const publisher = await signUp();
+    const drafter = await signUp();
+    const publisherId = await apply(publisher);
+    for (const id of [publisherId, await apply(drafter)]) await approve(admin.token, id);
+    // Publishing needs a profile picture.
+    await giveOrganiserLogo(api, publisherId);
+    expect((await publishedEvent(api, publisher, admin)).status).toBe("published");
+    await draftEvent(api, drafter);
+    await api.runDeferred();
+    await makeDue();
+    await cron();
+    await cron();
+
+    expect(sentTo(publisher.email)).not.toContain("organiser_next_steps");
+    expect((await jobs()).map((j) => j.last_error)).toContain("the organiser has already published an event");
+    // A host with only a draft still gets them.
+    expect(sentTo(drafter.email).filter((k) => k === "organiser_next_steps")).toHaveLength(1);
   });
 
   it("an accepted organiser invite sends the approved welcome now and the next steps in an hour", async () => {

@@ -44,7 +44,10 @@ export function subjectLine(value: string): string {
 }
 
 /**
- * Nodemailer's options for one message. The recipient goes in as an address
+ * Nodemailer's options for one message. Every email the site sends says it's
+ * automatic: other people's out-of-office replies then leave it alone, and the
+ * sales tracker never takes it for one the team wrote (docs/architecture.md,
+ * "Sales tracker: Gmail"). The recipient goes in as an address
  * object, which nodemailer uses as a single address: a string would be parsed
  * as an address list, so a stored value like "a@x.com, b@y.com" or
  * "name <b@y.com>" could reach someone other than the buyer. (The API only
@@ -58,7 +61,7 @@ export function mailOptions(from: string, message: EmailMessage): Mail.Options {
     subject: subjectLine(message.subject),
     text: message.text,
     html: message.html,
-    ...(message.headers ? { headers: message.headers } : {}),
+    headers: { ...message.headers, "Auto-Submitted": "auto-generated" },
     ...(message.inlineImages?.length
       ? {
           attachments: message.inlineImages.map((image) => ({
@@ -73,6 +76,40 @@ export function mailOptions(from: string, message: EmailMessage): Mail.Options {
   };
 }
 
+const neverSent = new WeakSet<Error>();
+
+/**
+ * True when this error from the SMTP sender is known to have come before the
+ * message was handed over, so it can't have been delivered. False means only
+ * that it isn't known.
+ */
+export function messageNeverSent(err: unknown): boolean {
+  return err instanceof Error && neverSent.has(err);
+}
+
+/**
+ * How far one SMTP conversation got, from the commands nodemailer reports as
+ * it sends them. Nothing is written down: the lines hold addresses. "Never
+ * sent" needs proof both ways: the hello was seen (so the commands are being
+ * reported) and DATA, which comes before the message, wasn't
+ * (tests/server/host-sale-emails.test.ts checks it against a real nodemailer).
+ */
+function smtpProgress() {
+  let hello = false;
+  let data = false;
+  const ignore = () => {};
+  const debug = (entry: unknown, line?: unknown) => {
+    if ((entry as { tnx?: unknown } | null)?.tnx !== "client") return;
+    const command = String(line).trim().toUpperCase();
+    if (/^(EHLO|HELO) /.test(command)) hello = true;
+    else if (command === "DATA") data = true;
+  };
+  return {
+    logger: { level: ignore, trace: ignore, debug, info: ignore, warn: ignore, error: ignore, fatal: ignore },
+    neverSentData: () => hello && !data,
+  };
+}
+
 /**
  * SMTP sender from env, or null when SMTP isn't configured. Any SMTP server
  * works; the Google Workspace account already on sheltuh.com.au is enough
@@ -83,7 +120,7 @@ export function createSmtpSender(env: NodeJS.ProcessEnv = process.env): SendEmai
   if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS || !EMAIL_FROM) return null;
 
   const port = Number(SMTP_PORT ?? 587);
-  const transport = nodemailer.createTransport({
+  const options = {
     host: SMTP_HOST,
     port,
     secure: port === 465,
@@ -93,9 +130,17 @@ export function createSmtpSender(env: NodeJS.ProcessEnv = process.env): SendEmai
     connectionTimeout: 10_000,
     greetingTimeout: 10_000,
     socketTimeout: 30_000,
-  });
+  };
 
   return async (message) => {
-    await transport.sendMail(mailOptions(EMAIL_FROM, message));
+    // A transport per message (each opened its own connection anyway), so its progress is this message's.
+    const progress = smtpProgress();
+    const transport = nodemailer.createTransport({ ...options, logger: progress.logger, transactionLog: true });
+    try {
+      await transport.sendMail(mailOptions(EMAIL_FROM, message));
+    } catch (err) {
+      if (err instanceof Error && progress.neverSentData()) neverSent.add(err);
+      throw err;
+    }
   };
 }

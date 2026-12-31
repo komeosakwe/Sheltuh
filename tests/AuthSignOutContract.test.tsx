@@ -12,7 +12,8 @@ import { AuthProvider, SessionAlreadyEndedError, SignOutEverywhereError, useAuth
 
 const URL_BASE = "http://127.0.0.1:54321";
 const PUBLISHABLE_KEY = "sb_publishable_contract-test";
-const STORAGE_KEY = "sheltuh-contract-test";
+/** supabase-js's own key for URL_BASE (sb-<host's first label>-auth-token), which AuthProvider looks for to load it. */
+const STORAGE_KEY = "sb-127-auth-token";
 const USER_JWT = "user-a-jwt";
 
 interface Sent {
@@ -36,7 +37,7 @@ const fetchStub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
 });
 
 let client: SupabaseClient | undefined;
-vi.mock("@/lib/supabase/config", () => ({ isSupabaseConfigured: true }));
+vi.mock("@/lib/supabase/config", () => ({ isSupabaseConfigured: true, SUPABASE_URL: "http://127.0.0.1:54321" }));
 vi.mock("@/lib/supabase/browser", () => ({ getSupabaseBrowserClient: () => client }));
 
 function storedSession(): Session {
@@ -95,7 +96,7 @@ beforeEach(async () => {
   tokenAnswer = () => new Response(JSON.stringify({ message: "not stubbed" }), { status: 404 });
   localStorage.clear();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(storedSession()));
-  // As lib/supabase/browser.ts makes it, but no refresh timer and our own storage key and fetch.
+  // As lib/supabase/browser.ts makes it, but no refresh timer and our own fetch.
   client = createClient(URL_BASE, PUBLISHABLE_KEY, {
     auth: { persistSession: true, autoRefreshToken: false, detectSessionInUrl: false, flowType: "pkce", storageKey: STORAGE_KEY },
     global: { fetch: fetchStub },

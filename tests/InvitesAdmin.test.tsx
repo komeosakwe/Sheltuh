@@ -94,7 +94,7 @@ function fillOrganiser(form: HTMLElement) {
   fillEmail(form, "mia@example.com");
   fireEvent.change(within(form).getByLabelText("Organiser name"), { target: { value: "Neon Collective" } });
   fireEvent.change(within(form).getByLabelText("Description"), { target: { value: "Loud nights." } });
-  fireEvent.click(within(form).getByLabelText("Live music"));
+  fireEvent.click(within(form).getByLabelText("Music"));
   fireEvent.click(within(form).getByLabelText("They asked to be invited (required)"));
 }
 
@@ -105,7 +105,7 @@ describe("InviteForm", () => {
     expect(within(form).getByRole("radio", { name: /^Organiser/ })).toBeChecked();
     fillOrganiser(form);
     expect(within(form).getByLabelText("Contact email")).toHaveValue("mia@example.com");
-    fireEvent.change(within(form).getByLabelText("Website"), { target: { value: "https://neon.example" } });
+    fireEvent.change(within(form).getByLabelText("Website (optional)"), { target: { value: "https://neon.example" } });
     await waitFor(() => expect(adminListInvites).toHaveBeenCalledTimes(1));
 
     const send = within(form).getByRole("button", { name: "Send invite" });
@@ -185,8 +185,11 @@ describe("InviteForm", () => {
     const summary = await within(form).findByRole("alert");
     expect(summary).toHaveTextContent("Fix these to send the invite:");
     expect(summary).toHaveTextContent("They asked to be invited: Confirm they asked to be invited.");
+    // The first field, in the Figma's order (who first, then their email), takes focus.
+    const name = within(form).getByLabelText("Organiser name");
+    await waitFor(() => expect(name).toHaveFocus());
+    expect(name).toHaveAttribute("aria-invalid", "true");
     const email = within(form).getByLabelText("Their email");
-    await waitFor(() => expect(email).toHaveFocus());
     expect(email).toHaveAttribute("aria-invalid", "true");
     expect(email).toHaveAccessibleDescription(/^Enter their email address\./);
     expect(within(form).getByLabelText("Description")).toHaveAccessibleDescription("Enter a short description.");
@@ -202,7 +205,7 @@ describe("InviteForm", () => {
     for (const label of ["Their email", "Their email again", "Organiser name", "Contact email", "Description", "They asked to be invited (required)"]) {
       expect(within(form).getByLabelText(label)).toBeRequired();
     }
-    expect(within(form).getByLabelText("Website")).not.toBeRequired();
+    expect(within(form).getByLabelText("Website (optional)")).not.toBeRequired();
   });
 
   it("offers a jump to the list (shown at narrow widths)", () => {
@@ -281,7 +284,7 @@ describe("InviteForm", () => {
 });
 
 describe("InviteQueue", () => {
-  const list = () => screen.getByRole("region", { name: "Invites waiting to be accepted" });
+  const list = () => screen.getByRole("region", { name: /^Invites waiting to be accepted/ });
   const articleOf = (email: string) => screen.getByRole("article", { name: email });
 
   it("lists waiting invites (the default), with what each is for", async () => {
@@ -387,9 +390,40 @@ describe("InviteQueue", () => {
     fireEvent.click(within(article).getByRole("button", { name: "Revoke invite" }));
     await waitFor(() => expect(screen.queryByRole("article", { name: "a@example.com" })).toBeNull());
     expect(adminRevokeInvite).toHaveBeenCalledWith("a", expect.any(Function));
-    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Invites waiting to be accepted" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: /^Invites waiting to be accepted/ })).toHaveFocus());
     expect(screen.getAllByRole("status").some((s) => /Revoked the invite for a@example\.com/.test(s.textContent ?? ""))).toBe(true);
     expect(await screen.findByText("No invites waiting")).toBeInTheDocument();
+  });
+
+  it("Cancel still returns focus to Revoke… when pressed before another invite's resend has finished rendering", async () => {
+    adminListInvites.mockResolvedValue({ items: [invite("a"), invite("b")] });
+    let answer: (result: { invite: AdminInviteRecord; emailSent: boolean }) => void = () => {};
+    adminResendInvite.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    renderPage();
+    fireEvent.click(within(await screen.findByRole("article", { name: "a@example.com" })).getByRole("button", { name: "Resend" }));
+    // Meanwhile b's question is open.
+    fireEvent.click(within(articleOf("b@example.com")).getByRole("button", { name: "Revoke…" }));
+    // Resume as soon as the resend is in the DOM (the list re-renders every invite): a
+    // microtask after React's commit, before its passive effects (a later scheduler task)
+    // have run. A press landing in that gap (a busy machine) is the next click.
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const shown = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!/\(2 emails\)/.test(articleOf("a@example.com").textContent ?? "")) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      });
+      answer({ invite: invite("a", { sendCount: 2 }), emailSent: true });
+      await shown;
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    fireEvent.click(within(articleOf("b@example.com")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(within(articleOf("b@example.com")).getByRole("button", { name: "Revoke…" })).toHaveFocus());
   });
 
   it("accepted and revoked invites have no actions", async () => {
@@ -429,7 +463,7 @@ describe("InviteQueue", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't reach the server.");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("article", { name: "a@example.com" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Invites waiting to be accepted" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: /^Invites waiting to be accepted/ })).toHaveFocus());
     expect(loadStatus()).toHaveTextContent("1 invite waiting.");
   });
 });
@@ -440,7 +474,7 @@ describe("InviteQueue: an expired session", () => {
   it("loading the list: signs in right there, then loads it", async () => {
     adminListInvites.mockRejectedValueOnce(new SessionExpiredError()).mockResolvedValue({ items: [invite("a")] });
     renderPage();
-    const list = await screen.findByRole("region", { name: "Invites waiting to be accepted" });
+    const list = await screen.findByRole("region", { name: /^Invites waiting to be accepted/ });
     expect(await within(list).findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again below, then try again.");
     signInAgain(list);
     expect(await screen.findByRole("article", { name: "a@example.com" })).toBeInTheDocument();
@@ -455,7 +489,7 @@ describe("InviteQueue: an expired session", () => {
     adminListInvites.mockRejectedValueOnce(new SessionExpiredError());
     fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again below, then load more.");
-    signInAgain(screen.getByRole("region", { name: "Invites waiting to be accepted" }));
+    signInAgain(screen.getByRole("region", { name: /^Invites waiting to be accepted/ }));
     await waitFor(() => expect(screen.queryByLabelText("Password")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     expect(await screen.findByRole("article", { name: "b@example.com" })).toBeInTheDocument();

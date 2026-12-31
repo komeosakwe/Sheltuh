@@ -96,11 +96,20 @@ describe("Organiser links on /admin/invites", () => {
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(headings[0]).toBe("Organiser links");
     const items = await within(section).findAllByRole("article");
-    expect(items.map((item) => within(item).getAllByRole("definition")[0].textContent)).toEqual([
-      "Waiting to be used",
+    // Each card's tag: the short word shown, with the full status for screen readers where it differs.
+    expect(items.map((item) => item.querySelector("[data-status-tag]")?.textContent)).toEqual([
+      "Waiting: Waiting to be used",
       "Used",
       "Cancelled",
-      "Expired, never used",
+      "Expired: Expired, never used",
+    ]);
+    expect(items[1].querySelector("[data-status-tag]")).toHaveAttribute("data-tag", "pop-up");
+    // Who made each link.
+    expect(items.map((item) => within(item).getAllByRole("definition")[0].textContent)).toEqual([
+      "admin@example.com",
+      "admin@example.com",
+      "A former admin",
+      "admin@example.com",
     ]);
     expect(items[1]).toHaveTextContent("Neon Collective");
     expect(items[2]).toHaveTextContent("A former admin");
@@ -201,6 +210,42 @@ describe("Organiser links on /admin/invites", () => {
     expect(article).toHaveTextContent("Cancelled");
     expect(within(article).queryByRole("button", { name: /Cancel link/ })).toBeNull();
     expect(within(section).getAllByRole("status").some((s) => /It has stopped working/.test(s.textContent ?? ""))).toBe(true);
+  });
+
+  it("Keep link still focuses Cancel link… when pressed before another link's cancel has finished rendering", async () => {
+    const first = link("a");
+    const second = link("b", { createdAt: "2026-10-26T00:00:00.000Z" });
+    adminListOrganiserLinks.mockResolvedValue({ items: [first, second] });
+    let answer: (record: AdminOrganiserLinkRecord) => void = () => {};
+    adminCancelOrganiserLink.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const section = renderPage();
+    const one = await within(section).findByRole("article", { name: made(first) });
+    const two = within(section).getByRole("article", { name: made(second) });
+    fireEvent.click(within(one).getByRole("button", { name: "Cancel link…" }));
+    fireEvent.click(within(one).getByRole("button", { name: "Cancel link" }));
+    // Meanwhile the second link's question is open.
+    fireEvent.click(within(two).getByRole("button", { name: "Cancel link…" }));
+    // Resume as soon as the first cancel is in the DOM (the list re-renders every link): a
+    // microtask after React's commit, before its passive effects (a later scheduler task)
+    // have run. A press landing in that gap (a busy machine) is the next click.
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const shown = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!/Cancelled/.test(one.textContent ?? "")) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(section, { childList: true, subtree: true, characterData: true });
+      });
+      answer(link("a", { status: "cancelled", cancelledAt: "2026-10-28T00:00:00.000Z" }));
+      await shown;
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    fireEvent.click(within(two).getByRole("button", { name: "Keep link" }));
+    await waitFor(() => expect(within(two).getByRole("button", { name: "Cancel link…" })).toHaveFocus());
   });
 
   it("a cancel the server refuses (used meanwhile) is said on the link", async () => {

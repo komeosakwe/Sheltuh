@@ -5,7 +5,7 @@ import { createCheckout, getOrderBySession, orderTotals, stripeWebhook } from "@
 import { orderReference } from "@/lib/server/order-reference";
 import { orderAccessToken } from "@/lib/server/order-access";
 import { expectSessionPaymentOptions, sessionAmount, stripeWebhookRequest, TestApi, WEBHOOK_SECRET } from "./helpers/api";
-import { approvedOrganiser, disablePayouts, enablePayouts, eventInput, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, disablePayouts, enablePayouts, eventInput, lapseTicketHolds, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 let api: TestApi;
@@ -123,11 +123,11 @@ describe("free checkout (member, own verified email)", () => {
     const email = api.sendEmail.mock.calls[0][0];
     expect(email.to).toBe("fan@example.com");
     expect(email.subject).toBe("You’re in: Neon Static");
-    // The first ticket's code; the others are rows pointing at the ticket page, which holds their codes.
+    // Every ticket in full (Figma "Ticket email v3"), each with its own code.
     const codes = (order.body.tickets as { ticketCode: string }[]).map((t) => t.ticketCode);
-    expect(codes.filter((code) => email.text.includes(code))).toEqual(codes.filter((code) => email.text.includes(`Entry code: ${code}`)));
-    expect(codes.filter((code) => email.text.includes(code))).toHaveLength(1);
-    expect(email.text).toContain("Ticket 2 of 2 · RSVP — View: ");
+    expect(codes.filter((code) => email.text.includes(`Entry code: ${code}`))).toEqual(codes);
+    expect(codes).toHaveLength(2);
+    expect(email.text).toMatch(/Ticket 2 of 2 · [^\n]*RSVP — Entry code: /);
     expect(email.text).toContain(`https://sheltuh.test/checkout/success?session_id=${orderId}`);
   });
 
@@ -212,7 +212,7 @@ describe("paid checkout", () => {
     const orderId = params.client_reference_id;
     expect(orderId).toMatch(/^ord_[0-9a-f]{32}$/);
     // Our payment page, never Stripe's: the client secret is read from GET …/payment.
-    expect(res.body).toStrictEqual({ url: `/checkout/pay?order=${orderId}`, orderId, orderAccess: orderAccessToken(orderId, WEBHOOK_SECRET) });
+    expect(res.body).toStrictEqual({ url: `/checkout/pay?order=${orderId}`, orderId, orderAccess: orderAccessToken(orderId, WEBHOOK_SECRET), ticketsHeld: true });
     expect(params.payment_intent_data).toEqual({
       application_fee_amount: 990,
       transfer_data: { destination: "acct_test_1" },
@@ -386,8 +386,13 @@ describe("Stripe webhook", () => {
   it("never oversells: a payment for tickets that went to someone else is flagged for refund", async () => {
     // Two buyers both start checkout for the last 2 GA tickets...
     const { event, orderId: first } = await pendingOrder(2);
+    // The first checkout's hold lapses (a slow payment), so a second can start for the same tickets; then its hold
+    // lapses too. Holds refuse this race up front; the refund below is the backstop for payments after a hold.
+    await lapseTicketHolds(api, { orderId: first });
     await api.call(createCheckout, { params: { eventId: event.eventId }, body: { lineItems: [{ ticketTypeId: "ga", quantity: 2 }] } });
     const second = api.stripe.checkout.sessions.create.mock.calls.at(-1)![0].client_reference_id as string;
+    expect(second).not.toBe(first);
+    await lapseTicketHolds(api, { eventId: event.eventId });
 
     // ...but there were only 3. Whoever pays second loses the race.
     await api.send(stripeWebhook, stripeWebhookRequest(await completedSession(first)));
@@ -404,15 +409,22 @@ describe("Stripe webhook", () => {
       expect.objectContaining({ payment_intent: "pi_test_2", reverse_transfer: true, refund_application_fee: true }),
       { idempotencyKey: `oversold-refund-${second}` },
     );
-    // Only the winner got a ticket email.
+    // Only the winner got tickets; the other buyer is told they're being refunded.
     await api.runDeferred();
-    expect(api.sendEmail).toHaveBeenCalledTimes(1);
+    const subjects = api.sendEmail.mock.calls.map(([message]) => message.subject);
+    expect(subjects).toHaveLength(2);
+    expect(subjects.filter((subject) => subject.startsWith("Your tickets weren’t reserved"))).toHaveLength(1);
   });
 
   it("retries a failed refund when Stripe redelivers the event", async () => {
     const { event, orderId: first } = await pendingOrder(2);
+    // The first checkout's hold lapses (a slow payment), so a second can start for the same tickets; then its hold
+    // lapses too. Holds refuse this race up front; the refund below is the backstop for payments after a hold.
+    await lapseTicketHolds(api, { orderId: first });
     await api.call(createCheckout, { params: { eventId: event.eventId }, body: { lineItems: [{ ticketTypeId: "ga", quantity: 2 }] } });
     const second = api.stripe.checkout.sessions.create.mock.calls.at(-1)![0].client_reference_id as string;
+    expect(second).not.toBe(first);
+    await lapseTicketHolds(api, { eventId: event.eventId });
     await api.send(stripeWebhook, stripeWebhookRequest(await completedSession(first)));
 
     api.stripe.refunds.create.mockRejectedValueOnce(new Error("Stripe is down"));
@@ -439,14 +451,23 @@ describe("Stripe webhook", () => {
     expect(order.body).toMatchObject({ status: "refunded", tickets: [] });
     expect(await sold(event.eventId)).toEqual({ ga: 0, vip: 0 });
     expect(api.stripe.refunds.create).toHaveBeenCalledTimes(1);
+    // No tickets: one email saying so, with no link to an event that isn't public.
     await api.runDeferred();
-    expect(api.sendEmail).not.toHaveBeenCalled();
+    expect(api.sendEmail).toHaveBeenCalledTimes(1);
+    const [message] = api.sendEmail.mock.calls[0];
+    expect(message.subject).toContain("Your tickets weren’t reserved");
+    expect(message.text).not.toContain("/events/");
   });
 
   it("only marks an order refunded once Stripe confirms the refund", async () => {
     const { event, orderId: first } = await pendingOrder(2);
+    // The first checkout's hold lapses (a slow payment), so a second can start for the same tickets; then its hold
+    // lapses too. Holds refuse this race up front; the refund below is the backstop for payments after a hold.
+    await lapseTicketHolds(api, { orderId: first });
     await api.call(createCheckout, { params: { eventId: event.eventId }, body: { lineItems: [{ ticketTypeId: "ga", quantity: 2 }] } });
     const second = api.stripe.checkout.sessions.create.mock.calls.at(-1)![0].client_reference_id as string;
+    expect(second).not.toBe(first);
+    await lapseTicketHolds(api, { eventId: event.eventId });
     await api.send(stripeWebhook, stripeWebhookRequest(await completedSession(first)));
 
     api.stripe.refunds.create.mockResolvedValueOnce({ id: "re_pending", status: "pending" });
@@ -472,8 +493,13 @@ describe("Stripe webhook", () => {
 
   it("leaves an order flagged for manual action when its refund fails", async () => {
     const { event, orderId: first } = await pendingOrder(2);
+    // The first checkout's hold lapses (a slow payment), so a second can start for the same tickets; then its hold
+    // lapses too. Holds refuse this race up front; the refund below is the backstop for payments after a hold.
+    await lapseTicketHolds(api, { orderId: first });
     await api.call(createCheckout, { params: { eventId: event.eventId }, body: { lineItems: [{ ticketTypeId: "ga", quantity: 2 }] } });
     const second = api.stripe.checkout.sessions.create.mock.calls.at(-1)![0].client_reference_id as string;
+    expect(second).not.toBe(first);
+    await lapseTicketHolds(api, { eventId: event.eventId });
     await api.send(stripeWebhook, stripeWebhookRequest(await completedSession(first)));
     api.stripe.refunds.create.mockResolvedValueOnce({ id: "re_x", status: "pending" });
     await api.send(stripeWebhook, stripeWebhookRequest(await completedSession(second)));
@@ -504,8 +530,11 @@ describe("Stripe webhook", () => {
 
     await checkout([{ ticketTypeId: "ga", quantity: 1 }, { ticketTypeId: "vip", quantity: 1 }]);
     const both = api.stripe.checkout.sessions.create.mock.calls.at(-1)![0].client_reference_id;
+    // Its hold lapses, so another checkout can take the one VIP ticket (holds refuse this race up front).
+    await lapseTicketHolds(api, { orderId: both });
     await checkout([{ ticketTypeId: "vip", quantity: 1 }]);
     const vipOnly = api.stripe.checkout.sessions.create.mock.calls.at(-1)![0].client_reference_id;
+    expect(vipOnly).not.toBe(both);
 
     await api.send(stripeWebhook, stripeWebhookRequest(await completedSession(vipOnly)));
     await api.send(stripeWebhook, stripeWebhookRequest(await completedSession(both)));
@@ -530,10 +559,10 @@ describe("Stripe webhook", () => {
   });
 
   it("acknowledges events it doesn't act on, and unknown orders", async () => {
-    // Disputes aren't handled (docs/architecture.md, "Refunds made in Stripe"). charge.refunded is: payment-refunds.test.ts.
+    // charge.refunded and charge.dispute.* are acted on: payment-refunds.test.ts, disputes.test.ts.
     const ignored = await api.send(
       stripeWebhook,
-      stripeWebhookRequest({ type: "charge.dispute.created", data: { object: { id: "dp_test_1", object: "dispute" } } }),
+      stripeWebhookRequest({ type: "customer.created", data: { object: { id: "cus_test_1", object: "customer" } } }),
     );
     expect({ status: ignored.status, body: ignored.body }).toEqual({ status: 200, body: { received: true } });
     const unknown = await api.send(stripeWebhook, stripeWebhookRequest(await completedSession("ord_unknown")));
@@ -550,7 +579,7 @@ describe("guest order lookup (GET /api/orders/by-session/{orderId})", () => {
     return { event, orderId };
   }
 
-  it("returns only what the confirmation page shows: no ids, fee split, Stripe ids, line items, order timestamps, street address or full email", async () => {
+  it("returns only what the confirmation page shows: no ids, fee split, Stripe ids, line items, order timestamps but when it was placed, street address or full email", async () => {
     const { event, orderId } = await paidOrderId();
     await api.send(stripeWebhook, stripeWebhookRequest(await completedSession(orderId, { customer_details: { email: "mia@example.com" } })));
 
@@ -558,9 +587,15 @@ describe("guest order lookup (GET /api/orders/by-session/{orderId})", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     const codes = await api.db.query<{ code: string }>(`select code from public.tickets where order_id = $1 order by code`, [orderId]);
+    const [{ created_at: createdAt }] = await api.db.query<{ created_at: Date | string }>(
+      `select created_at from public.orders where id = $1`,
+      [orderId],
+    );
     expect(res.body).toEqual({
       status: "paid",
       reference: orderReference(orderId),
+      // The order's own date, for the receipt's "Ordered".
+      createdAt: new Date(createdAt).toISOString(),
       eventTitle: "Neon Static",
       eventSlug: event.slug,
       // The event's public details, for the tickets (8:00 pm – 11:30 pm AEDT), while it's published.
@@ -583,10 +618,6 @@ describe("guest order lookup (GET /api/orders/by-session/{orderId})", () => {
       wallet: { google: false, apple: false },
     });
     const raw = JSON.stringify(res.body);
-    const [{ created_at: createdAt }] = await api.db.query<{ created_at: Date | string }>(
-      `select created_at from public.orders where id = $1`,
-      [orderId],
-    );
     for (const secret of [
       orderId,
       organiser.organiserId,
@@ -595,7 +626,6 @@ describe("guest order lookup (GET /api/orders/by-session/{orderId})", () => {
       "cs_test_1",
       "pi_test_1",
       "71 Johnston St", // the venue's street address
-      new Date(createdAt).toISOString(),
       "applicationFee",
       "lineItems",
     ]) {
@@ -639,8 +669,12 @@ describe("log hygiene", () => {
       api.call(createCheckout, { params: { eventId: event.eventId }, body: { lineItems: [{ ticketTypeId: "vip", quantity: 1 }] } });
     await checkout();
     const first = api.stripe.checkout.sessions.create.mock.calls.at(-1)![0].client_reference_id as string;
+    // Both checkouts' holds lapse, so both can be paid for the one ticket: the second payment is refunded.
+    await lapseTicketHolds(api, { orderId: first });
     await checkout();
     const second = api.stripe.checkout.sessions.create.mock.calls.at(-1)![0].client_reference_id as string;
+    expect(second).not.toBe(first);
+    await lapseTicketHolds(api, { eventId: event.eventId });
     await api.send(stripeWebhook, stripeWebhookRequest(await completedSession(first)));
     api.stripe.refunds.create.mockResolvedValueOnce({ id: "re_x", status: "failed" });
 

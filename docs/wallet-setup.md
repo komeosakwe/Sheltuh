@@ -262,7 +262,8 @@ than guessed.
 Both buttons are the vendors' official artwork, downloaded by the owner on
 20 Nov 2026, in `public/wallet/badges/` (`lib/wallet-badges.ts`), and used
 on the ticket page (`components/tickets/WalletButtons.tsx`) and in the
-ticket email. Apple's is committed byte for byte. Google's has one change,
+ticket email until its Dec 2026 design, which has its own black text buttons
+(docs/design/ticket-email.md, "Wallet buttons"). Apple's is committed byte for byte. Google's has one change,
 the owner's call on 20 Nov 2026: its two outline rectangles' corner radius
 goes from `rx="27"` (a pill) to `rx="13"`, so it's a rounded rectangle like
 Apple's (Apple's corner is about 24% of its height; 13 is 24% of 54).
@@ -320,7 +321,7 @@ SHA-256 (`tests/WalletButtons.test.tsx`).
   smaller one's outline showing inside it as a second edge. Never stretch,
   crop or cover the outline to get there.
 - **Clear space.** Apple asks for 0.1 × the badge's height around it (5.1px
-  on the site, 5.5 in the email, 5.2 on a phone), which the gaps cover.
+  on the site, 4.8 in the email), which the gaps cover.
   Google's own minimum-size and clear-space numbers weren't readable from
   the build environment. Check them on Google's guidelines page.
 - **No changes.** No colour behind them (their corners are transparent), no
@@ -358,16 +359,17 @@ script and run it.
 
 | File | What it is |
 | --- | --- |
-| `apple-icon.png`, `@2x`, `@3x` | 29 / 58 / 87 px: the ü in black on Signal Orange (the app icon's look), for notifications and the lock screen. Not in the designer's frames; unchanged |
+| `apple-icon.png`, `@2x`, `@3x` | 29 / 58 / 87 px: the Ü mark (`sheltuh-u-upper.svg`) in black on Signal Orange (the app icon's look), 68% of the height, for notifications and the lock screen. Not in the designer's frames. Until 28 Dec 2026 it was the lowercase ü |
 | `apple-logo.png`, `@2x`, `@3x` | The wordmark in Signal Orange on transparent, 88 pt wide (20 pt tall), the frame's size. Apple allows up to 160 × 50 pt |
 | `apple-strip.png`, `@2x`, `@3x` | 375 × 98 pt: the wordmark's Ü in Signal Orange on black. The stand-in for an event without a usable photo (above) |
 | `google-logo-v2.png` | 660 × 660: the wordmark's Ü in Signal Orange on black, inside Google's circle crop (the frame's round logo) |
 | `google-hero-v2.png` | 1032 × 336: the wordmark in Signal Orange on black, the same stand-in (the class's banner, shown when the ticket's object has no photo) |
-| `google-logo.png`, `google-hero.png` | The look before 21 Nov 2026 (black on Signal Orange). **Keep them**: Google classes made before then still fetch these two URLs. No new pass uses them |
+| `google-logo.png`, `google-hero.png` | The look before 21 Nov 2026 (black on Signal Orange, with the lowercase ü of `sheltuh-u.svg`, which is kept for this file alone). **Keep them**: Google classes made before then still fetch these two URLs. No new pass uses them |
 
-The Ü is the wordmark's own (the script takes that letter's outlines from
-`sheltuh-wordmark.svg`), as the frame's logo has it, not the secondary ü of
-`sheltuh-u.svg`, which stays on the icon.
+The Ü is the wordmark's own everywhere: the strip and the Google logo take
+that letter's outlines from `sheltuh-wordmark.svg` in the script, and the icon
+uses `sheltuh-u-upper.svg`, the same outlines cut out as a file (the Ü mark
+of the site's and the app's icons).
 
 **New Google artwork gets a new file name** (`GOOGLE_LOGO_PATH` /
 `GOOGLE_HERO_PATH` in `lib/server/wallet/google.ts`), never a new image

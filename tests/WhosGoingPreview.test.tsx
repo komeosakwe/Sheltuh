@@ -34,6 +34,7 @@ vi.mock("@/lib/api/going", () => ({
   listGoingAttendees: (...args: unknown[]) => api.listGoingAttendees(...args),
   setGoing: vi.fn(),
   unsetGoing: vi.fn(),
+  getMyInterest: () => Promise.resolve({ interested: false, open: false }),
 }));
 vi.mock("@/lib/api/profiles", () => ({
   getMyProfile: (...args: unknown[]) => api.getMyProfile(...args),
@@ -300,7 +301,9 @@ describe("Who's Going preview: only real, permitted data (§6.4.3)", () => {
     for (const call of api.fetchAvatar.mock.calls) {
       expect(call).toEqual(["/api/profiles/prof-a/avatar?size=96", expect.any(Function), expect.any(AbortSignal)]);
     }
-    const card = screen.getByRole("region", { name: "Who’s going?" });
+    // The row: a region named by its visible first line (the count, "Who’s going?" or "You’re going").
+    const card = document.querySelector<HTMLElement>("[data-whos-going-card]");
+    if (!card) throw new Error("no Who's going row");
     await waitFor(() => expect(card.querySelectorAll("img[data-member-photo]")).toHaveLength(1));
   });
 

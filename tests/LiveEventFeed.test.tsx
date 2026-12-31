@@ -214,3 +214,179 @@ describe("LiveEventFeed — announcing results and keeping focus (WCAG 4.1.3, 2.
     expect(await screen.findByRole("heading", { level: 2, name: "Events" })).toHaveClass("sr-only");
   });
 });
+
+describe("LiveEventFeed — one card for the dates of the same event", () => {
+  const DAY = 86_400_000;
+  /** A date of `group`, `day` days from now. */
+  const date = (id: string, day: number, group: string, overrides: Partial<PublicEvent> = {}) =>
+    makeEvent(id, {
+      startsAt: new Date(Date.now() + day * DAY).toISOString(),
+      endsAt: new Date(Date.now() + (day + 0.1) * DAY).toISOString(),
+      group: { id: group, moreDates: 2 },
+      ...overrides,
+    });
+  const plain = (id: string, day: number) => ({ ...date(id, day, "none"), group: undefined });
+  const titles = () => screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+
+  it("shows one card with its tag, and counts it once", async () => {
+    listPublicEvents.mockResolvedValueOnce({ items: [date("a1", 1, "a"), plain("x", 2), date("a2", 3, "a")], nextCursor: undefined });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} />);
+    await screen.findByText("Event a1");
+    expect(titles()).toEqual(["Event a1", "Event x"]);
+    expect(screen.getAllByText("3 dates")).toHaveLength(1);
+    expect(screen.getByRole("status")).toHaveTextContent("Showing 2 events");
+  });
+
+  it("Load more reads past a page with only other dates of what's shown, to one with a new card", async () => {
+    listPublicEvents
+      .mockResolvedValueOnce({ items: [date("a1", 1, "a")], nextCursor: "c1" })
+      .mockResolvedValueOnce({ items: [date("a2", 2, "a")], nextCursor: "c2" })
+      .mockResolvedValueOnce({ items: [plain("x", 3)], nextCursor: "c3" });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    await screen.findByText("Event x");
+    expect(titles()).toEqual(["Event a1", "Event x"]);
+    expect(listPublicEvents).toHaveBeenCalledTimes(3);
+    expect(listPublicEvents.mock.calls[2][0]).toMatchObject({ cursor: "c2" });
+  });
+
+  it("stops after 10 pages without a new card, keeping Load more", async () => {
+    let page = 0;
+    listPublicEvents.mockImplementation(async () => {
+      page += 1;
+      return { items: [date(`a${page}`, page, "a")], nextCursor: `c${page}` };
+    });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(listPublicEvents).toHaveBeenCalledTimes(11));
+    expect(await screen.findByRole("button", { name: "Load more" })).toBeInTheDocument();
+    expect(titles()).toEqual(["Event a1"]);
+  });
+
+  it("a sold-out card gives way to a date a later page brings, and focus still goes to the first new card", async () => {
+    listPublicEvents
+      .mockResolvedValueOnce({ items: [date("a1", 1, "a", { soldOut: true }), plain("x", 2)], nextCursor: "c1" })
+      .mockResolvedValueOnce({ items: [date("a2", 3, "a"), plain("y", 4)], nextCursor: undefined });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} />);
+    const more = await screen.findByRole("button", { name: "Load more" });
+    expect(titles()).toEqual(["Event a1", "Event x"]);
+    more.focus();
+    fireEvent.click(more);
+    await screen.findByText("Event y");
+    expect(titles()).toEqual(["Event x", "Event a2", "Event y"]);
+    await waitFor(() => expect(document.activeElement).toHaveAttribute("href", "/events/a2"));
+  });
+
+  it("when the last page held only other dates, focus goes to the last card, not the page", async () => {
+    listPublicEvents
+      .mockResolvedValueOnce({ items: [date("a1", 1, "a"), plain("x", 2)], nextCursor: "c1" })
+      .mockResolvedValueOnce({ items: [date("a2", 3, "a")], nextCursor: undefined });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} />);
+    const more = await screen.findByRole("button", { name: "Load more" });
+    more.focus();
+    fireEvent.click(more);
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Load more|Loading/ })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toHaveAttribute("href", "/events/x"));
+  });
+});
+
+describe("LiveEventFeed — the first page from the page's server render (/events)", () => {
+  // Read a minute ago: within the feed's CDN window (FEED_MAX_AGE_MS), so it's current.
+  const initialPage = (items: PublicEvent[], nextCursor?: string, readAt = Date.now() - 60_000) =>
+    ({ mode: "live", items, nextCursor, readAt }) as const;
+  const iso = (msFromNow: number) => new Date(Date.now() + msFromNow).toISOString();
+
+  it("shows the server's copy at once, with no loading state and no request of its own", async () => {
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} initialPage={initialPage([makeEvent("a"), makeEvent("b")])} />);
+    // In the first render: nothing to wait for.
+    expect(screen.getByText("Event a")).toBeInTheDocument();
+    expect(screen.getByText("Event b")).toBeInTheDocument();
+    expect(screen.getByText("Showing 2 events", { selector: "p:not([role='status'])" })).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(document.querySelectorAll("[data-event-card]")).toHaveLength(2);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(listPublicEvents).not.toHaveBeenCalled();
+  });
+
+  it("draws its cards against the clock it was read with, so the browser's first render matches the HTML", () => {
+    // Ended after the read, before this render: still upcoming on the server's copy.
+    const event = makeEvent("a", { startsAt: iso(-3 * 3_600_000), endsAt: iso(-30_000) });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} initialPage={initialPage([event])} />);
+    expect(document.querySelector("[data-event-card]")).not.toHaveAttribute("data-card-state", "ended");
+  });
+
+  it("'Load more' continues from the server's cursor", async () => {
+    listPublicEvents.mockResolvedValueOnce({ items: [makeEvent("c")], nextCursor: undefined });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} initialPage={initialPage([makeEvent("a")], "cursor-1")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(screen.getByText("Event c")).toBeInTheDocument());
+    expect(screen.getByText("Event a")).toBeInTheDocument();
+    expect(listPublicEvents).toHaveBeenCalledTimes(1);
+    expect(listPublicEvents.mock.calls[0][0]).toMatchObject({ cursor: "cursor-1", upcoming: true, recent: true });
+  });
+
+  it("a filter change loads from the API, and so does going back to the starting filters", async () => {
+    listPublicEvents
+      .mockResolvedValueOnce({ items: [makeEvent("dated")], nextCursor: undefined })
+      .mockResolvedValueOnce({ items: [makeEvent("again")], nextCursor: undefined });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} initialPage={initialPage([makeEvent("a")])} />);
+    fireEvent.change(screen.getByLabelText("On or after"), { target: { value: "2026-01-01" } });
+    await waitFor(() => expect(screen.getByText("Event dated")).toBeInTheDocument());
+    expect(listPublicEvents.mock.calls[0][0]).toMatchObject({ onOrAfter: "2026-01-01" });
+    fireEvent.change(screen.getByLabelText("On or after"), { target: { value: "" } });
+    await waitFor(() => expect(screen.getByText("Event again")).toBeInTheDocument());
+    expect(listPublicEvents).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Event a")).not.toBeInTheDocument();
+  });
+
+  it("keeps the page's starting category when another filter changes", async () => {
+    listPublicEvents.mockResolvedValueOnce({ items: [makeEvent("free-art", { category: "art" })], nextCursor: undefined });
+    render(
+      <LiveEventFeed
+        categories={EVENT_CATEGORIES}
+        initialCategory="art"
+        initialPage={initialPage([makeEvent("art", { category: "art" })])}
+      />,
+    );
+    expect(screen.getByText("Event art")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Free" }));
+    await waitFor(() => expect(screen.getByText("Event free-art")).toBeInTheDocument());
+    expect(listPublicEvents).toHaveBeenCalledTimes(1);
+    expect(listPublicEvents.mock.calls[0][0]).toMatchObject({ category: "art", pricing: "free" });
+  });
+
+  it("an old copy (handed back on Back/Forward) is refreshed quietly: its cards stay until the new ones arrive", async () => {
+    let answer!: (value: { items: PublicEvent[]; nextCursor?: string }) => void;
+    listPublicEvents
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValueOnce({ items: [makeEvent("later")], nextCursor: undefined });
+    render(
+      <LiveEventFeed
+        categories={EVENT_CATEGORIES}
+        initialPage={initialPage([makeEvent("old")], "old-cursor", Date.now() - 10 * 60_000)}
+      />,
+    );
+    await waitFor(() => expect(listPublicEvents).toHaveBeenCalledTimes(1));
+    expect(listPublicEvents.mock.calls[0][0]).toMatchObject({ cursor: undefined, upcoming: true, recent: true });
+    // No loading state meanwhile: the old cards stay.
+    expect(screen.getByText("Event old")).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    answer({ items: [makeEvent("new")], nextCursor: "new-cursor" });
+    await waitFor(() => expect(screen.getByText("Event new")).toBeInTheDocument());
+    expect(screen.queryByText("Event old")).not.toBeInTheDocument();
+    // "Load more" continues from the fresh page, not the old one.
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(screen.getByText("Event later")).toBeInTheDocument());
+    expect(listPublicEvents.mock.calls[1][0]).toMatchObject({ cursor: "new-cursor" });
+  });
+
+  it("an old copy whose refresh fails stays on screen, and the failure is logged", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    listPublicEvents.mockRejectedValueOnce(new Error("offline"));
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} initialPage={initialPage([makeEvent("old")], undefined, 0)} />);
+    await waitFor(() => expect(error).toHaveBeenCalled());
+    expect(screen.getByText("Event old")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    error.mockRestore();
+  });
+});

@@ -17,6 +17,7 @@ export default function EventRow({
   note,
   seeAll,
   events,
+  now,
   children,
 }: {
   id: string;
@@ -26,6 +27,8 @@ export default function EventRow({
   /** "See all", named for screen readers by `srLabel` ("See all events by High Note"). */
   seeAll?: { href: string; srLabel: string };
   events?: readonly SheltuhEvent[];
+  /** The cards' clock (EventCard's `now`): the page's, so a card in the server's HTML matches the browser's first render. */
+  now?: Date;
   children?: ReactNode;
 }) {
   return (
@@ -53,7 +56,7 @@ export default function EventRow({
         <ul className={RESULTS_GRID}>
           {events.map((event) => (
             <li key={event.id} className="flex min-w-0">
-              <EventCard event={event} />
+              <EventCard event={event} now={now} />
             </li>
           ))}
         </ul>

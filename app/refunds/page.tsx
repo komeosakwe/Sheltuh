@@ -1,15 +1,16 @@
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
+import { staticPageMetadata } from "@/lib/share-metadata";
 
-export const metadata: Metadata = { title: "Request a refund — Sheltüh" };
+/** Its own title and description, with a canonical URL (no query string) and link preview (lib/share-metadata.ts). */
+export function generateMetadata(_props: PageProps<"/refunds">, parent: ResolvingMetadata): Promise<Metadata> {
+  return staticPageMetadata({ title: "Request a refund — Sheltüh", description: "How to ask for a refund on a Sheltüh ticket, each event’s refund policy, and your rights.", path: "/refunds" }, parent);
+}
 
 export default function RefundsPage() {
   return (
-    <ContentPage
-      eyebrow="Fan support"
-      title="Request a refund"
-      intro="How refunds work, and how to ask for one."
-    >
+    // No intro: it only said what the title and "How to ask" say (minimalism audit, refunds #1).
+    <ContentPage eyebrow="Fan support" title="Request a refund">
       <ContentSection title="How to ask">
         <p>
           Email <a href="mailto:support@sheltuh.com.au">support@sheltuh.com.au</a> with the event

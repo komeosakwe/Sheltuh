@@ -5,6 +5,7 @@ import { sampleEvents } from "@/lib/sample-events";
 import { encodeAvailability } from "@/lib/seating/availability";
 import type { SheltuhEvent } from "@/lib/types";
 import { stubStripeJs } from "./stripe-stub";
+import { pressBuyBar } from "./press";
 
 /**
  * Support Sheltüh at checkout (components/checkout/SupportSheltuh.tsx) in a
@@ -192,7 +193,8 @@ test.describe("general admission at 1280×900", () => {
     const two = support.getByRole("radio", { name: "A$2" });
     const five = support.getByRole("radio", { name: "A$5" });
     // From the + stepper, Tab moves on until the first chip (nothing chosen: the first radio takes focus).
-    for (let i = 0; i < 6 && !(await two.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
+    // On the way: the promo code's field and its Apply.
+    for (let i = 0; i < 8 && !(await two.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
     await expect(two).toBeFocused();
     await expect(two).not.toBeChecked();
     // The focus ring is drawn on the chip (the radio itself is visually hidden).
@@ -482,7 +484,7 @@ test.describe("payment page on a phone at 375", () => {
     await tickets.getByLabel("Your name").fill("Alex Doe");
     await tickets.getByLabel("Email for your tickets").fill("alex@example.com");
     // On a phone the sticky buy bar is the one Checkout.
-    await page.locator("[data-buy-bar]").getByRole("button", { name: "Buy tickets" }).click();
+    await pressBuyBar(page);
     await expect(page).toHaveURL(`/checkout/pay?order=${GA_ORDER}`);
     expect(seen.checkouts.at(-1)?.supportCents).toBe(200);
 

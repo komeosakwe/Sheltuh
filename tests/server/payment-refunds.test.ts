@@ -4,7 +4,7 @@ import { createCheckout, getOrderBySession, stripeWebhook } from "@/lib/server/h
 import { orderReference } from "@/lib/server/order-reference";
 import type { EventRecord } from "@/lib/server/types";
 import { embeddedSession, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
-import { approvedOrganiser, enablePayouts, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, enablePayouts, insertOrder, lapseTicketHolds, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 // charge.refunded: a refund made outside the app (usually the Stripe
@@ -33,6 +33,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
+  // Paying in the app is dark-launched (lib/server/payment-sheet-flag.ts): on for these tests.
+  vi.stubEnv("APP_PAYMENT_SHEET", "1");
   admin = await signUpAdmin(api);
   organiser = await approvedOrganiser(api, admin);
   event = await publishedEvent(api, organiser, admin, { ticketTypes: TICKETS });
@@ -47,6 +49,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 async function sold() {
@@ -359,12 +362,15 @@ describe("refund.updated / refund.failed for a refund made outside Sheltüh (no 
 
 describe("the oversold refund path is unchanged", () => {
   async function oversold(refundStatus: "succeeded" | "pending") {
-    // The single VIP goes to whoever pays first; the second payment is refunded by the webhook.
+    // The single VIP goes to whoever pays first; the second payment is refunded by the webhook. Each checkout's
+    // hold lapses first (holds refuse the second checkout otherwise): the refund is the backstop for late payments.
     const first = await checkout([{ ticketTypeId: "vip", quantity: 1 }]);
+    await lapseTicketHolds(api, { orderId: first });
     const second = await checkout([
       { ticketTypeId: "ga", quantity: 1 },
       { ticketTypeId: "vip", quantity: 1 },
     ]);
+    await lapseTicketHolds(api, { orderId: second });
     await api.send(stripeWebhook, completed(first, "pi_first"));
     api.stripe.refunds.create.mockResolvedValueOnce({ id: "re_auto", status: refundStatus });
     await api.send(stripeWebhook, completed(second, "pi_second"));
@@ -401,6 +407,41 @@ describe("the oversold refund path is unchanged", () => {
     );
     expect(await internal(second)).toEqual({ status: "refunded", amount_refunded_cents: 0, tickets: 0 });
     expect(await sold()).toEqual({ ga: 0, vip: 1 });
+  });
+});
+
+describe("an order paid in the native app (a payment intent, payment_intent.succeeded)", () => {
+  /** An app checkout, fulfilled by its payment intent's webhook: the order and the payment intent. */
+  async function appPaidOrder(quantity: number): Promise<{ orderId: string; pi: string }> {
+    const res = await api.call(createCheckout, {
+      params: { eventId: event.eventId },
+      body: { lineItems: [{ ticketTypeId: "ga", quantity }], paymentUi: "payment_sheet", buyerEmail: "buyer@example.com", buyerName: "Ada Buyer" },
+    });
+    expect(res.status).toBe(201);
+    const orderId = res.body.orderId as string;
+    const intent = [...api.stripe.payments.intents.values()].find((i) => i.metadata.orderId === orderId)!;
+    intent.status = "succeeded";
+    intent.amount_received = intent.amount;
+    const object = { ...intent, latest_charge: intent.latest_charge.id };
+    const paid = await api.send(stripeWebhook, stripeWebhookRequest({ type: "payment_intent.succeeded", id: `evt_${intent.id}`, data: { object } }));
+    expect(paid.status).toBe(200);
+    expect((await internal(orderId)).status).toBe("paid");
+    return { orderId, pi: intent.id };
+  }
+
+  it("a full refund in Stripe voids it: refunded, tickets void, inventory released", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const { orderId, pi } = await appPaidOrder(2);
+    await refund(pi, 6460, true);
+    expect(await internal(orderId)).toEqual({ status: "refunded", amount_refunded_cents: 6460, tickets: 2 });
+    expect(await sold()).toEqual({ ga: 0, vip: 0 });
+  });
+
+  it("a partial refund is recorded and flagged; the order stays paid", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { orderId, pi } = await appPaidOrder(2);
+    await refund(pi, 3230, false);
+    expect(await internal(orderId)).toEqual({ status: "paid", amount_refunded_cents: 3230, tickets: 2 });
   });
 });
 
@@ -489,8 +530,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("concurrency (real Postgres only
       { ticketTypeId: "vip", quantity: 1 },
     ];
     const refunded = await checkout(both);
+    // Its checkout's hold lapses first (holds refuse the second checkout otherwise): the second order paying
+    // late is exactly what this race is about.
+    await lapseTicketHolds(api, { orderId: refunded });
     // Wants the only VIP, which order A holds until its refund commits.
     const waiting = await checkout(both);
+    await lapseTicketHolds(api, { orderId: waiting });
     await api.send(stripeWebhook, completed(refunded, "pi_a"));
     expect(await sold()).toEqual({ ga: 1, vip: 1 });
     const [one, two] = connections();

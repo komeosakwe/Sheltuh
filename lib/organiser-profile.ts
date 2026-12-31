@@ -35,18 +35,38 @@ export const SOCIAL_NETWORKS: readonly { network: SocialNetwork; label: string }
   { network: "linkedin", label: "LinkedIn" },
 ];
 
-/** An organiser profile's path: `/organisers/{id}`. */
-export function organiserProfilePath(organiserId: string): string {
-  return `/organisers/${encodeURIComponent(organiserId)}`;
+/** Longest organiser address (organisers_slug_format, 20270104000000_organiser_slugs.sql). */
+const MAX_ORGANISER_SLUG_LENGTH = 80;
+const ORGANISER_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Whether `value` could be an organiser's address (organisers.slug, the
+ * database's organisers_slug_format): lower-case letters and digits in
+ * hyphen-separated words, at most 80 characters, never shaped like a uuid
+ * (that's the organiser's id, which their page also answers to).
+ */
+export function isOrganiserSlug(value: string): boolean {
+  return value.length <= MAX_ORGANISER_SLUG_LENGTH && ORGANISER_SLUG_PATTERN.test(value) && !UUID_SHAPE.test(value);
+}
+
+/**
+ * An organiser profile's path: `/organisers/{slug}` once they have an address
+ * (every approved organiser, from 20270104000000_organiser_slugs.sql on),
+ * otherwise `/organisers/{id}`, which keeps working and redirects to the
+ * address (docs/architecture.md, "Organiser addresses").
+ */
+export function organiserProfilePath(organiserId: string, slug?: string): string {
+  return `/organisers/${encodeURIComponent(slug || organiserId)}`;
 }
 
 /**
  * An organiser profile's public address, for sharing and reports: the origin
- * and `/organisers/{id}` only, never the address bar's query or fragment
- * (as publicEventUrl in lib/event-url.ts).
+ * and `/organisers/{slug or id}` only, never the address bar's query or
+ * fragment (as publicEventUrl in lib/event-url.ts).
  */
-export function publicOrganiserUrl(organiserId: string, origin: string): string {
-  return `${origin.replace(/\/+$/, "")}${organiserProfilePath(organiserId)}`;
+export function publicOrganiserUrl(organiserId: string, origin: string, slug?: string): string {
+  return `${origin.replace(/\/+$/, "")}${organiserProfilePath(organiserId, slug)}`;
 }
 
 /**
@@ -61,8 +81,9 @@ export function reportOrganiserHref(
   organiserId: string,
   origin: string | undefined,
   email: string,
+  slug?: string,
 ): string {
-  const page = origin ? publicOrganiserUrl(organiserId, origin) : organiserProfilePath(organiserId);
+  const page = origin ? publicOrganiserUrl(organiserId, origin, slug) : organiserProfilePath(organiserId, slug);
   return `mailto:${email}?subject=${encodeURIComponent(`Report: ${displayName} (${page})`)}`;
 }
 
@@ -76,24 +97,31 @@ export function organiserPageTitle(displayName: string): string {
   return `${displayName} — Sheltüh`;
 }
 
+/** One social-handle field as the forms show it. `hint` only where the prefix doesn't already say what to type. */
+export interface SocialHandleFieldSpec {
+  field: string;
+  label: string;
+  prefix: string;
+  hint?: string;
+}
+
 /**
  * The social-handle fields an organiser types into, in display order. The
  * server validates them (lib/server/organiser-input.ts) and strips a leading
- * '@'; the client only shapes the request. The hints spell out the server's
- * limits so they're known before a save is refused.
+ * '@'; the client only shapes the request. Instagram, TikTok and X have no
+ * hint: their "@" prefix shows a username goes there, and the server's error
+ * states the limits if one is refused. The others' hints say what to paste.
  */
 export const SOCIAL_HANDLE_FIELDS = [
   {
     field: "instagramHandle",
     label: "Instagram username",
     prefix: "@",
-    hint: "Without the @. Letters, numbers, . and _, up to 30.",
   },
   {
     field: "tiktokHandle",
     label: "TikTok username",
     prefix: "@",
-    hint: "Without the @. Letters, numbers, . and _, up to 30.",
   },
   {
     field: "spotifyPath",
@@ -123,7 +151,6 @@ export const SOCIAL_HANDLE_FIELDS = [
     field: "xHandle",
     label: "X username",
     prefix: "@",
-    hint: "Without the @. Letters, numbers and _, up to 15.",
   },
   {
     field: "linkedinPath",
@@ -131,7 +158,7 @@ export const SOCIAL_HANDLE_FIELDS = [
     prefix: "linkedin.com/",
     hint: "Paste your LinkedIn profile or company page link.",
   },
-] as const;
+] as const satisfies readonly SocialHandleFieldSpec[];
 
 export type SocialHandleField = (typeof SOCIAL_HANDLE_FIELDS)[number]["field"];
 export type SocialHandleValues = Record<SocialHandleField, string>;
@@ -238,12 +265,12 @@ export function socialHandlesForRequest(values: SocialHandleValues): Record<Soci
 
 const monthYearFormatter = new Intl.DateTimeFormat("en-AU", {
   timeZone: "UTC",
-  month: "long",
+  month: "short",
   year: "numeric",
 });
 
-/** "2026-03" -> "March 2026". Anything that isn't YYYY-MM is returned as-is rather than invented. */
-export function formatMemberSince(yearMonth: string): string {
+/** "2026-11" -> "Nov 2026" (the profile's "Joined Nov 2026"). Anything that isn't YYYY-MM is returned as-is rather than invented. */
+export function formatJoined(yearMonth: string): string {
   const match = /^(\d{4})-(\d{2})$/.exec(yearMonth);
   if (!match) return yearMonth;
   const month = Number(match[2]);

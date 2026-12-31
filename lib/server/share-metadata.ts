@@ -14,7 +14,9 @@ import type { StateCode } from "@/lib/time-zones";
 import type { Db } from "./db";
 import { getDeps, type Deps } from "./deps";
 import { redactForLog } from "./email-address";
+import { organiserKey, queryByOrganiserKey } from "./organiser-slug";
 import { isUuid } from "./pagination";
+import { organiserSlugOf } from "./records";
 
 /**
  * Live mode's server-side reads for link previews (generateMetadata on
@@ -25,8 +27,9 @@ import { isUuid } from "./pagination";
  *   - an event: `slug = $1 and status = 'published'`, as
  *     GET /api/events/slug/{slug} (public-events.ts) and the .ics route
  *     (event-calendar.ts). Served by the unique index on events.slug.
- *   - an organiser: `id = $1 and status = 'approved'`, as
- *     GET /api/organisers/{id}/profile (findPublicOrganiserRow). Primary key.
+ *   - an organiser: `id = $1 and status = 'approved'` (primary key), or
+ *     `slug = $1` (organisers_slug_key) for their page's address, as
+ *     GET /api/organisers/{id or slug}/profile (findPublicOrganiserRow).
  *
  * No ticket, order, buyer or contact data is read. A database error gives
  * generic metadata (logged without details), never a 500.
@@ -36,9 +39,14 @@ import { isUuid } from "./pagination";
 const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MAX_SLUG_LENGTH = 200;
 
+/** Whether `slug` could be an event's (events_slug_check, the length checked first). The event page 404s anything else. */
+export function isEventSlug(slug: string): boolean {
+  return slug.length <= MAX_SLUG_LENGTH && SLUG_PATTERN.test(slug);
+}
+
 /** The share fields of a published event, or null for anything else (unknown, draft, in review, rejected, unpublished). */
 export async function findPublicEventShare(db: Db, slug: string): Promise<EventShareFields | null> {
-  if (slug.length > MAX_SLUG_LENGTH || !SLUG_PATTERN.test(slug)) return null;
+  if (!isEventSlug(slug)) return null;
   const [row] = await db.query<{
     id: string;
     slug: string;
@@ -50,9 +58,14 @@ export async function findPublicEventShare(db: Db, slug: string): Promise<EventS
     time_zone: string;
     state: StateCode;
     image_version: string | null;
+    title_shared: boolean;
   }>(
     `select e.id, e.slug, e.title, e.description, e.venue_name, e.suburb, e.starts_at, e.time_zone, e.state,
-            floor(extract(epoch from i.updated_at))::bigint::text as image_version
+            floor(extract(epoch from i.updated_at))::bigint::text as image_version,
+            exists (
+              select 1 from public.events o
+               where o.status = 'published' and o.id <> e.id and lower(btrim(o.title)) = lower(btrim(e.title))
+            ) as title_shared
        from public.events e
        left join public.event_images i on i.event_id = e.id
       where e.slug = $1 and e.status = 'published'`,
@@ -74,6 +87,8 @@ export async function findPublicEventShare(db: Db, slug: string): Promise<EventS
     // Only reviewed images get here: an event's image can only change while
     // it's a draft or rejected.
     ...(row.image_version !== null ? { imageUrl: `/api/events/${row.id}/image?v=${row.image_version}` } : {}),
+    // Another published event has the same title: the page title names this one's place and date (eventPageTitle).
+    ...(row.title_shared ? { titleShared: true } : {}),
   };
 }
 
@@ -90,7 +105,7 @@ export interface PublicEventCover {
  * or an event without a photo.
  */
 export async function findPublicEventCover(db: Db, slug: string): Promise<PublicEventCover | null> {
-  if (slug.length > MAX_SLUG_LENGTH || !SLUG_PATTERN.test(slug)) return null;
+  if (!isEventSlug(slug)) return null;
   const [row] = await db.query<{ data: Uint8Array; focus_x: number | null; focus_y: number | null }>(
     `select i.data, i.focus_x, i.focus_y
        from public.events e
@@ -111,20 +126,33 @@ export async function findPublicEventCover(db: Db, slug: string): Promise<Public
  */
 export const readPublicEventShare = cache(findPublicEventShare);
 
-/** The share fields of an approved organiser, or null for anything else (unknown, pending, rejected or suspended, not a uuid). */
-export async function findPublicOrganiserShare(db: Db, organiserId: string): Promise<OrganiserShareFields | null> {
-  if (!isUuid(organiserId)) return null;
-  const [row] = await db.query<{ id: string; display_name: string; description: string; logo_version: string | null }>(
-    `select o.id, o.display_name, o.description,
+/**
+ * The share fields of an approved organiser, by their id or their page's
+ * address, or null for anything else (unknown, pending, rejected or
+ * suspended, neither a uuid nor a slug).
+ */
+export async function findPublicOrganiserShare(db: Db, idOrSlug: string): Promise<OrganiserShareFields | null> {
+  const key = organiserKey(idOrSlug);
+  if (!key) return null;
+  const [row] = await queryByOrganiserKey<{
+    id: string;
+    slug: string | null;
+    display_name: string;
+    description: string;
+    logo_version: string | null;
+  }>(
+    db,
+    key,
+    (column) => `select o.id, ${organiserSlugOf("o")} as slug, o.display_name, o.description,
             floor(extract(epoch from l.updated_at) * 1000)::bigint::text as logo_version
        from public.organisers o
        left join private.organiser_logos l on l.organiser_id = o.id
-      where o.id = $1 and o.status = 'approved'`,
-    [organiserId],
+      where ${column} = $1 and o.status = 'approved'`,
   );
   if (!row) return null;
   return {
     organiserId: row.id,
+    ...(row.slug ? { slug: row.slug } : {}),
     displayName: row.display_name,
     description: row.description,
     ...(row.logo_version !== null ? { logoVersion: row.logo_version } : {}),
@@ -170,14 +198,18 @@ export async function liveEventMetadata(
   }
 }
 
-/** A live organiser profile's metadata: full for an approved organiser, "not available" otherwise, generic on an error. */
+/**
+ * A live organiser profile's metadata (`idOrSlug` from the address): full for
+ * an approved organiser, its canonical URL their slug's address; "not
+ * available" otherwise; generic on an error.
+ */
 export async function liveOrganiserMetadata(
-  organiserId: string,
+  idOrSlug: string,
   deps: () => MetadataDeps = getDeps,
 ): Promise<Metadata> {
   try {
     const { db, siteUrl } = deps();
-    const organiser = await findPublicOrganiserShare(db, organiserId);
+    const organiser = await findPublicOrganiserShare(db, idOrSlug);
     if (!organiser) return ORGANISER_NOT_FOUND_METADATA;
     return organiserMetadata(organiser, siteUrl());
   } catch (err) {

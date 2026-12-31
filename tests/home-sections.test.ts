@@ -292,12 +292,12 @@ describe("selectHomeSections", () => {
     expect(selectHomeSections([event("x", day(27))], [], NOW).popular).not.toBeNull();
   });
 
-  it("Popular's first two places go to events ticketed through Sheltüh, the rest keep the server's order", () => {
+  it("Every trending event ticketed through Sheltüh leads Popular, the rest keep the server's order", () => {
     const ext = (id: string, d: number) => event(id, day(d), { ticketingMode: "external", externalTicketUrl: `https://example.com/${id}` });
     const events = [ext("x1", 24), ext("x2", 27), event("s1", day(28)), ext("x3", 28), event("s2", day(29)), event("s3", day(29))];
     const sections = selectHomeSections(events, events.map((e) => trend(e)), NOW);
     if (sections.popular?.kind !== "popular") throw new Error("expected popular");
-    expect(sections.popular.items.map(({ event: e }) => e.id)).toEqual(["s1", "s2", "x1", "x2", "x3"]);
+    expect(sections.popular.items.map(({ event: e }) => e.id)).toEqual(["s1", "s2", "s3", "x1", "x2"]);
   });
 
   it("With one Sheltüh-ticketed trending event it leads; with none the order is the server's", () => {
@@ -315,6 +315,24 @@ describe("selectHomeSections", () => {
     const events = [event("nsw1", day(24), { state: "NSW" }), ext("x1", 27), event("vic1", day(28)), event("vic2", day(29)), ext("x2", 29)];
     const sections = selectHomeSections(events, events.map((e) => trend(e)), NOW, [], "VIC");
     expect(popularEvents(sections.popular).map((e) => e.id)).toEqual(["vic1", "vic2", "x1", "x2", "nsw1"]);
+  });
+
+  it("Coming up puts events ticketed through Sheltüh first too, however soon the others are", () => {
+    const ext = (id: string, d: number) => event(id, day(d), { ticketingMode: "external", externalTicketUrl: `https://example.com/${id}` });
+    const events = [...[22, 23, 24, 25, 26].map((d) => ext(`x${d}`, d)), event("s1", day(29)), event("s2", day(30))];
+    const { popular } = selectHomeSections(events, [], NOW);
+    expect(popular?.kind).toBe("coming");
+    expect(popularEvents(popular).map((e) => e.id)).toEqual(["s1", "s2", "x22", "x23", "x24"]);
+  });
+
+  it("In another state, at most two of ours from elsewhere lead, then that state's events", () => {
+    const wa = (id: string, d: number) => event(id, day(d), { ticketingMode: "external", externalTicketUrl: `https://example.com/${id}`, state: "WA" });
+    const ours = [22, 23, 24, 25].map((d) => event(`s${d}`, day(d), { state: "VIC" }));
+    const events = [...ours, wa("w1", 27), wa("w2", 28), wa("w3", 29)];
+    for (const trending of [[], events.map((e) => trend(e))]) {
+      expect(popularEvents(selectHomeSections(events, trending, NOW, [], "WA").popular).map((e) => e.id)).toEqual(["s22", "s23", "w1", "w2", "w3"]);
+      expect(popularEvents(selectHomeSections(events, trending, NOW, [], "VIC").popular).map((e) => e.id)).toEqual(["s22", "s23", "s24", "s25", "w1"]);
+    }
   });
 
   it("Popular drops ended trending events (then falls back to Coming up)", () => {
@@ -541,6 +559,70 @@ describe("swipeFeedEvents", () => {
 
   it("is empty when nothing is upcoming", () => {
     expect(swipeFeedEvents(selectHomeSections([], [], NOW))).toEqual([]);
+  });
+});
+
+describe("dates of the same event are one card in every section", () => {
+  const grouped = (id: string, startsAt: string, group: string, opts: Partial<SheltuhEvent> = {}) =>
+    event(id, startsAt, { group: { id: group, moreDates: 2 }, ...opts });
+  // Organisers of their own, so one per artist (onePerArtist) isn't what folds them.
+  const by = (id: string) => ({ organiserId: `org-${id}`, title: `Title ${id}` });
+
+  it("Coming up folds before it takes its share, so the banner fills with other events", () => {
+    const run = Array.from({ length: 5 }, (_, i) => grouped(`g${i}`, `2026-11-0${i + 1}T08:00:00.000Z`, "g"));
+    const others = Array.from({ length: 4 }, (_, i) => event(`o${i}`, `2026-11-1${i}T08:00:00.000Z`));
+    const { popular } = selectHomeSections([...run, ...others], [], NOW);
+    expect(popularEvents(popular).map((e) => e.id)).toEqual(["g0", "o0", "o1", "o2", "o3"]);
+  });
+
+  it("Popular right now needs three different events, not three dates of one", () => {
+    const run = Array.from({ length: 3 }, (_, i) => grouped(`g${i}`, `2026-11-0${i + 1}T08:00:00.000Z`, "g"));
+    expect(selectHomeSections(run, run.map((e) => trend(e)), NOW).popular?.kind).toBe("coming");
+  });
+
+  it("This weekend shows one date, the next with tickets when the first is sold out", () => {
+    const sat = grouped("sat", day(24), "g", { ...by("sat"), soldOut: true });
+    const sun = grouped("sun", "2026-10-25T02:00:00.000Z", "g", by("sun"));
+    expect(selectHomeSections([sat, sun], [], NOW).weekend.items.map((e) => e.id)).toEqual(["sun"]);
+    expect(selectHomeSections([{ ...sat, soldOut: false }, sun], [], NOW).weekend.items.map((e) => e.id)).toEqual(["sat"]);
+  });
+
+  it("with a saved state, a sold-out date there doesn't give way to one in another state", () => {
+    const vic = grouped("vic", day(24), "g", { soldOut: true, state: "VIC" });
+    const nsw = grouped("nsw", "2026-11-07T08:00:00.000Z", "g", { state: "NSW" });
+    const coming = (state: "VIC" | null) => popularEvents(selectHomeSections([vic, nsw], [], NOW, [], state).popular);
+    expect(coming("VIC").map((e) => e.id)).toEqual(["vic"]);
+    expect(selectHomeSections([vic, nsw], [], NOW, [vic, nsw], "VIC").weekend.items.map((e) => e.id)).toEqual(["vic"]);
+    expect(coming(null).map((e) => e.id)).toEqual(["nsw"]);
+  });
+
+  it("applies the filters before folding, so the card is a date that matches", () => {
+    const sat = grouped("sat", day(24), "g", by("sat"));
+    const sun = grouped("sun", "2026-10-25T02:00:00.000Z", "g", by("sun"));
+    const later = grouped("later", "2026-11-07T08:00:00.000Z", "h", by("later"));
+    const last = grouped("last", "2026-11-08T08:00:00.000Z", "h", by("last"));
+    const sections = selectHomeSections([sat, sun, later, last], [], NOW, [later, last], null, (e) => e.id === "sun" || e.id === "last");
+    expect(sections.weekend.items.map((e) => e.id)).toEqual(["sun"]);
+    expect(sections.following.map((e) => e.id)).toEqual(["last"]);
+  });
+
+  it("an event in This weekend isn't in From organisers you follow on another date", () => {
+    const sat = grouped("sat", day(24), "g");
+    const later = grouped("later", "2026-11-07T08:00:00.000Z", "g");
+    const other = event("other", "2026-11-08T08:00:00.000Z");
+    const sections = selectHomeSections([sat, later, other], [], NOW, [later, other]);
+    expect(sections.weekend.items.map((e) => e.id)).toEqual(["sat"]);
+    expect(sections.following.map((e) => e.id)).toEqual(["other"]);
+  });
+
+  it("the swipe feed has one screen for it, whichever sections its dates are in", () => {
+    const sat = grouped("sat", day(24), "g");
+    const later = grouped("later", "2026-11-07T08:00:00.000Z", "g");
+    const others = Array.from({ length: 2 }, (_, i) => event(`o${i}`, `2026-11-1${i}T08:00:00.000Z`));
+    // The carousel has the later date (trending); This weekend has Saturday's.
+    const sections = selectHomeSections([sat, later, ...others], [later, ...others].map((e) => trend(e)), NOW);
+    expect(sections.weekend.items.map((e) => e.id)).toEqual(["sat"]);
+    expect(swipeFeedEvents(sections, NOW).map(({ event: e }) => e.id)).toEqual(["later", "o0", "o1"]);
   });
 });
 

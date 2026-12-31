@@ -12,14 +12,15 @@ import {
   HOME_PRICE_OPTIONS,
   matchesHomeFilters,
   NO_HOME_FILTERS,
-  type HomeCategoryFilter,
   type HomeDateFilter,
   type HomeFilters,
   type HomePriceFilter,
   seeAllEventsLink,
 } from "@/lib/home-filters";
+import { onePerGroup, stateArea } from "@/lib/event-group";
+import type { StateCode } from "@/lib/time-zones";
 import type { TrendingSignal } from "@/lib/home-sections";
-import { EVENT_CATEGORIES, type SheltuhEvent } from "@/lib/types";
+import type { SheltuhEvent } from "@/lib/types";
 import HomeSectionHead from "./HomeSectionHead";
 import { ArrowRightIcon } from "./icons";
 
@@ -66,14 +67,15 @@ const ANNOUNCE_DELAY_MS = 100;
 /**
  * All events (the proposal, redesign PR 3): every upcoming event the home loaded, soonest first
  * (the saved suburb's state first), as a grid of the one EventCard, with the filters the loaded
- * events can answer: Price, Category and Date (FilterDropdown; Distance, Accessibility and Sort
- * are deferred). The category chips above set the same filters (`filters` lives in the parent).
+ * events can answer: Price and Date (FilterDropdown; Distance, Accessibility and Sort are deferred).
+ * `filters` lives in the parent; its category, when one is set, narrows the list too (the home's chips no longer
+ * set one: they open the Australia pages, lib/listing-pages.ts).
  * It shows whole rows of cards (8 from 1280px, 6 from 768px, 4 below), with no paging (Round 2: no
  * "Show more events"): "See all events →" leads to the full list (/events, with the Category and
- * Free filters it shares: seeAllEventsLink), in the head and, when more match than are shown or the
- * home didn't load every event, at the bottom too, where Show more was ("See all live music events"
- * with a category on). The note gives the count only when it's the whole number (`complete`: the API returns
- * no total), and says "Across Australia" only when no state is saved (`stateSaved`: the list is
+ * Free filters it shares: seeAllEventsLink), once, at the bottom, where Show more was ("See all in
+ * Music" with a category on): never also in the head (minimalism audit, fan #36). It's there under any
+ * match; the empty state has its own where it's useful. The note gives the count only when it's the whole number (`complete`: the API returns
+ * no total), and says "Across Australia" only when no state is saved (`preferredState`: the list is
  * then that state's first, so it isn't simply Australia-wide). A filter change is announced ("5
  * events match"); with no match, the empty state.
  * Neither claims more than the loaded events when they aren't every event ("2 of the loaded events
@@ -86,21 +88,21 @@ export default function HomeAllEvents({
   events,
   signals = {},
   complete,
-  stateSaved = false,
+  preferredState = null,
   mode,
   now,
   filters,
   onFiltersChange,
   className = "",
 }: {
-  /** The section's id: the h2 is `${id}-title`; the chips' aria-controls point at the section. */
+  /** The section's id: the h2 is `${id}-title`. */
   id: string;
   events: SheltuhEvent[];
   /** The trending signals the page has, by event id: a card's real going count comes only from these. */
   signals?: Readonly<Record<string, TrendingSignal>>;
   complete: boolean;
-  /** The visitor has a saved suburb with a state, so the list isn't simply "Across Australia". */
-  stateSaved?: boolean;
+  /** The saved suburb's state, if any: the list isn't then simply "Across Australia". */
+  preferredState?: StateCode | null;
   mode: "demo" | "live";
   now: Date;
   filters: HomeFilters;
@@ -120,7 +122,13 @@ export default function HomeAllEvents({
     setChanges((n) => n + 1);
   }
 
-  const matches = events.filter((event) => matchesHomeFilters(event, filters, now));
+  // An event with several dates is one card (and counts once), showing the first date that matches the filters.
+  const matches = onePerGroup(
+    events.filter((event) => matchesHomeFilters(event, filters, now)),
+    now,
+    (event) => event,
+    stateArea(preferredState),
+  );
   // A count of the loaded events only, when they aren't every event (`complete`): more may match.
   const matchMessage = complete
     ? `${matches.length} ${matches.length === 1 ? "event matches" : "events match"}`
@@ -132,12 +140,14 @@ export default function HomeAllEvents({
   }, [changes, matchMessage]);
   const visible = matches.slice(0, pageSize);
   const filtered = hasHomeFilters(filters);
-  const where = stateSaved ? [] : ["Across Australia"];
+  const where = preferredState ? [] : ["Across Australia"];
   const note = [...(complete ? [`${matches.length} upcoming`] : []), ...where].join(" · ") || undefined;
-  // The way to the rest, at the bottom: more match than are shown, or the home didn't load every
-  // event (the empty state has its own).
-  const more = matches.length > visible.length || (!complete && matches.length > 0);
+  // The way to the rest, at the bottom, under any match: the head has none. With no match, the empty state has its
+  // own, so /events is always a click away: with these filters while the home hasn't loaded every event (the full
+  // list may have a match), otherwise every event (with these filters there'd be nothing there either).
+  const more = matches.length > 0;
   const seeAll = seeAllEventsLink(filters);
+  const emptySeeAll = complete ? seeAllEventsLink(NO_HOME_FILTERS) : seeAll;
 
   /** Clears every filter and moves focus to the section's heading (the button it was on may go). */
   function reset() {
@@ -147,7 +157,7 @@ export default function HomeAllEvents({
 
   return (
     <section id={id} aria-labelledby={titleId} data-home-section="" className={className}>
-      <HomeSectionHead id={titleId} title="All events" note={note} link={{ href: seeAll.href, label: "See all events" }} />
+      <HomeSectionHead id={titleId} title="All events" note={note} />
       {/* One sideways row on phones (a filter sheet is Batch 2), wrapping from 640px. */}
       <form
         aria-label="Filter events"
@@ -163,19 +173,6 @@ export default function HomeAllEvents({
           {HOME_PRICE_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
-            </option>
-          ))}
-        </FilterDropdown>
-        <FilterDropdown
-          label="Category"
-          active={filters.category !== "all"}
-          value={filters.category}
-          onChange={(event) => onFiltersChange({ ...filters, category: event.target.value as HomeCategoryFilter })}
-        >
-          <option value="all">All categories</option>
-          {EVENT_CATEGORIES.map((category) => (
-            <option key={category.value} value={category.value}>
-              {category.label}
             </option>
           ))}
         </FilterDropdown>
@@ -211,11 +208,9 @@ export default function HomeAllEvents({
             action={
               <div className="flex flex-wrap gap-4">
                 <Button onClick={reset}>Reset filters</Button>
-                {!complete && (
-                  <ButtonLink href={seeAll.href} variant="outline">
-                    {seeAll.label}
-                  </ButtonLink>
-                )}
+                <ButtonLink href={emptySeeAll.href} variant="outline">
+                  {emptySeeAll.label}
+                </ButtonLink>
               </div>
             }
           >

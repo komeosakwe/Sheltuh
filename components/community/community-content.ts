@@ -14,7 +14,6 @@ export const PANEL_LINE = "mt-2 text-xl leading-7 font-semibold text-muted";
 
 export const LOCAL_DISCOVERY = {
   title: "Local discovery",
-  body: "Find scenes near you through Nearby and your local feed.",
 } as const;
 
 /** The owner's newer "Your visibility, your choice" card (13 Nov 2026). */
@@ -22,7 +21,6 @@ export const WHO_SEES_YOU = {
   title: "Your visibility, your choice",
   body: "Who’s going is opt-in for each event.",
   points: [
-    { icon: "people", text: "Choose when to appear" },
     { icon: "eye", text: "Browse without joining the list" },
     { icon: "message", text: "Message eligible attendees when available" },
   ],
@@ -31,19 +29,16 @@ export const WHO_SEES_YOU = {
 
 export const SCENES_TITLE = "Scenes by city";
 
-/** The join banner (owner's newer version, 13 Nov 2026): eyebrow, title, line, and the two things it offers today. */
-export const JOIN_EYEBROW = "Community";
-export const JOIN_TITLE = "Find your people.";
-export const JOIN_LEDE = "Discover creative events and choose how you connect.";
-export const JOIN_FEATURES: readonly { icon: "people" | "visibility"; title: string; body: string }[] = [
-  { icon: "people", title: "See who’s going", body: "See attendees who choose to appear." },
-  { icon: "visibility", title: "Your visibility, your choice", body: "Choose whether you appear on each event’s attendee list." },
-];
+/** The join banner's one line: the hero has the title, and the visibility card has the choice. */
+export const JOIN_TITLE = "See who’s going.";
 
 /**
- * The hero's collage: licensed photos only (public/events/README.md, public/home/README.md:
- * Unsplash, no identifiable faces), never the proposal's people photos, each used once (the audit
- * flagged repeats): all eleven, in two staggered rows. Decorative.
+ * The hero's collage: licensed photos only, never the proposal's people photos, each used once (the
+ * audit flagged repeats): eleven, in two staggered rows. Decorative. Four are the owner's own event
+ * photos (public/brand/owner-collage-*.webp: a singer under orange light, a crowd filming a performer,
+ * people dancing on stage by a red wall, a performer in a circle of the crowd; public/events/README.md,
+ * "Brand photos"), square 512px crops; the other seven are Unsplash stock (public/events/README.md,
+ * public/home/README.md) until the owner sends more.
  *
  * `blurDataURL`: each photo's own colours, shown blurred until it loads (Round 2: no grey boxes on
  * a slow connection). 8px on the longest side, WebP, made once with sharp, from the repo root:
@@ -60,10 +55,10 @@ export const COMMUNITY_COLLAGE: readonly (readonly { src: string; width: number;
       blurDataURL: "data:image/webp;base64,UklGRlAAAABXRUJQVlA4IEQAAADQAQCdASoIAAgAA4BaJZgCdAD0rDH/AAD+YMM02hGf+Ctqskz2LxrZx1eLrW+v0NuRG8PC8/AaR+N9jJpUbdkjlcAAAA==",
     },
     {
-      src: "/home/people/person-1.webp",
-      width: 320,
-      height: 320,
-      blurDataURL: "data:image/webp;base64,UklGRlYAAABXRUJQVlA4IEoAAADQAQCdASoIAAgAA4BaJQBOgCPQSA+NAADif3WWX7QQHnCPUc/gkjJdIWtOuM7y8kCfVomccRxre2M8zoSnI8aia4cuEcrtTnKAAA==",
+      src: "/brand/owner-collage-singer.webp",
+      width: 512,
+      height: 512,
+      blurDataURL: "data:image/webp;base64,UklGRl4AAABXRUJQVlA4IFIAAADwAQCdASoIAAgAA4BaJbACdAEWPJ5rz4AA/OAU2XA1O5b/3vctKF2bqfBVkZdG07NcjWqlk+vksoXDuECHvqv4FHAH9TV6Ae94PunouI5agAAA",
     },
     {
       src: "/events/gallery-opening.jpg",
@@ -72,10 +67,10 @@ export const COMMUNITY_COLLAGE: readonly (readonly { src: string; width: number;
       blurDataURL: "data:image/webp;base64,UklGRkIAAABXRUJQVlA4IDYAAADQAQCdASoIAAYAA4BaJZQCdAEOu0QeAAD+rN96w/gipbyUaE+V4D+ByUJRaKxK9uNhkXoQAAA=",
     },
     {
-      src: "/home/people/person-2.webp",
-      width: 320,
-      height: 320,
-      blurDataURL: "data:image/webp;base64,UklGRk4AAABXRUJQVlA4IEIAAAAQAgCdASoIAAgAA4BaJZQC7AYr7vtwLS+AAP7YI66Xv8GAweBNwynNn19si3RBfYctzKhbUAQXYpV6WLKIeJzhwAA=",
+      src: "/brand/owner-collage-crowd-phones.webp",
+      width: 512,
+      height: 512,
+      blurDataURL: "data:image/webp;base64,UklGRj4AAABXRUJQVlA4IDIAAACwAQCdASoIAAgAA4BaJZwAAlqvIRQAAP70uC0KactS8E7+DK2bQw92kxKW5v6V+gAAAA==",
     },
     {
       src: "/events/dj-crate-digging.jpg",
@@ -84,10 +79,10 @@ export const COMMUNITY_COLLAGE: readonly (readonly { src: string; width: number;
       blurDataURL: "data:image/webp;base64,UklGRkQAAABXRUJQVlA4IDgAAACwAQCdASoIAAUAA4BaJbACdAD0cgEQAP70nsbJjNBW6PDZ/PYkiV/vGuS+Ur1jVG9V/l81rBeAAA==",
     },
     {
-      src: "/home/people/person-3.webp",
-      width: 320,
-      height: 320,
-      blurDataURL: "data:image/webp;base64,UklGRkIAAABXRUJQVlA4IDYAAADwAQCdASoIAAgAA4BaJZwC7AD0uR3e6qAA9ru+xKxpgtJL4Uw/YFsr4nunaaZeLim2JkYeAAA=",
+      src: "/brand/owner-collage-dancing.webp",
+      width: 512,
+      height: 512,
+      blurDataURL: "data:image/webp;base64,UklGRkYAAABXRUJQVlA4IDoAAACwAQCdASoIAAgAA4BaJQBdgB6WmsoAAP70nfcKlCWih3IU1crNTns09fe7tsq0mYgAn8zz0kLtEXAA",
     },
   ],
   [
@@ -98,10 +93,10 @@ export const COMMUNITY_COLLAGE: readonly (readonly { src: string; width: number;
       blurDataURL: "data:image/webp;base64,UklGRjYAAABXRUJQVlA4ICoAAACQAQCdASoIAAUAA4BaJZwAApz9zgAA/niOp6Ic5plUQtejzAbtAhYEAAA=",
     },
     {
-      src: "/home/people/person-4.webp",
-      width: 320,
-      height: 320,
-      blurDataURL: "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAACwAQCdASoIAAgAA4BaJZwAAueFQYQAAP7s87qdtxSyNEme0c1TAAAA",
+      src: "/brand/owner-collage-crowd-circle.webp",
+      width: 512,
+      height: 512,
+      blurDataURL: "data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAACwAQCdASoIAAgAA4BaJZQAAp1tWr+AAP71nbm0TmLS3T6x14JMq0+aqyyBsYrAAAA=",
     },
     {
       src: "/events/record-shop-dj.jpg",
@@ -124,5 +119,8 @@ export const COMMUNITY_COLLAGE: readonly (readonly { src: string; width: number;
   ],
 ];
 
-/** Scenes by city's photo: the Queen Victoria Summer Night Market's roof and the CBD (no people). */
-export const SCENES_PHOTO = { src: "/events/street-market.jpg", width: 1440, height: 1440 } as const;
+/**
+ * Scenes by city's photo: the owner's own photo of a performer at the centre of a crowd's circle, phones up
+ * (public/events/README.md, "Brand photos"), cropped to the slot's 5:4 so it's shown whole at every width.
+ */
+export const SCENES_PHOTO = { src: "/brand/owner-crowd-circle-scenes.webp", width: 1520, height: 1216 } as const;

@@ -104,12 +104,12 @@ export default function AdminSeatMap({ eventId }: { eventId: string }) {
         </Link>
         <span className="flex-1" />
         {event.ticketingMode !== "external" && (
-          <Button ref={replaceRef} variant="outline" size="sm" className="min-h-10" onClick={() => setReplaceOpen(true)}>
+          <Button ref={replaceRef} variant="outline" size="sm" onClick={() => setReplaceOpen(true)}>
             Replace seat map
           </Button>
         )}
         {map && (
-          <Button variant="danger" size="sm" className="min-h-10" onClick={() => setRemoveOpen(true)}>
+          <Button variant="danger" size="sm" onClick={() => setRemoveOpen(true)}>
             Remove seat map
           </Button>
         )}
@@ -193,7 +193,7 @@ function RemoveForm({ onCancel, onRemove }: { onCancel: () => void; onRemove: (r
         className="px-3 py-2 text-base sm:text-sm"
       />
       {error && (
-        <p id="remove-map-error" role="alert" className="text-sm text-danger">
+        <p id="remove-map-error" role="alert" className="text-sm text-danger error-icon">
           {error}
         </p>
       )}

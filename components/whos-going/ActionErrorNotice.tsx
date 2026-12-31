@@ -14,10 +14,13 @@ export default function ActionErrorNotice({
   message,
   returnTo,
   announce = true,
+  onSignIn,
 }: {
   message: string;
   returnTo: string;
   announce?: boolean;
+  /** Before going to sign in: keep what `returnTo` can't carry (an order's id). */
+  onSignIn?: () => void;
 }) {
   return (
     <Notice tone="danger" role={announce ? "alert" : undefined}>
@@ -25,7 +28,7 @@ export default function ActionErrorNotice({
       {message === SESSION_EXPIRED_MESSAGE && (
         <>
           {" "}
-          <Link href={withNext("/login", returnTo)} className="underline underline-offset-4 hover:decoration-2">
+          <Link href={withNext("/login", returnTo)} onClick={onSignIn} className="underline underline-offset-4 hover:decoration-2">
             Sign in
           </Link>
         </>

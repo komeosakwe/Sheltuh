@@ -82,7 +82,8 @@ describe("/community (live)", () => {
     expect(loadLocation).toHaveBeenCalled();
     expect(cityLink("Melbourne")).toHaveTextContent("Art · 2 upcoming");
     expect(cityLink("Perth")).toHaveTextContent("Art · 1 upcoming");
-    expect(cityLink("Sydney")).toHaveTextContent("No upcoming events");
+    // Every event counted: a city with none upcoming is left out (minimalism audit, fan #31).
+    expect(cityLink("Sydney")).toBeNull();
     const local = screen.getByRole("list", { name: "Local discovery" });
     expect(within(local).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Event a", "Event b", "Event c"]);
     // Each city goes to Nearby around it.
@@ -127,27 +128,9 @@ describe("/community (live)", () => {
     expect(within(local).getByRole("heading", { level: 3, name: "Event a" })).toBeInTheDocument();
   });
 
-  it("says 'Email or Google · 1 min' under Join only where Google sign-in is on and Apple isn't", async () => {
+  it("with nothing upcoming, Local discovery says so", async () => {
     listPublicEvents.mockResolvedValue({ items: [], nextCursor: undefined });
-    vi.stubEnv("NEXT_PUBLIC_AUTH_PROVIDERS", "google");
     await renderPage();
-    expect(joinBanner()).toHaveTextContent("Email or Google · 1 min");
-    cleanup();
-    vi.stubEnv("NEXT_PUBLIC_AUTH_PROVIDERS", "google,apple");
-    await renderPage();
-    expect(joinBanner()).not.toHaveTextContent(/Email or Google/);
-    cleanup();
-    vi.stubEnv("NEXT_PUBLIC_AUTH_PROVIDERS", "");
-    await renderPage();
-    expect(joinBanner()).not.toHaveTextContent(/Email or Google/);
-    // Nothing upcoming: Local discovery says so.
     expect(within(screen.getByRole("region", { name: "Local discovery" })).getByText("No events yet.")).toBeInTheDocument();
   });
 });
-
-/** The join banner (its title, "Find your people.", is also the page's h1). */
-function joinBanner(): HTMLElement {
-  const banner = document.querySelector<HTMLElement>('section[aria-labelledby="community-join"]');
-  if (!banner) throw new Error("join banner not rendered");
-  return banner;
-}

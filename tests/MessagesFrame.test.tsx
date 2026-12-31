@@ -37,10 +37,13 @@ describe("MessagesFrame", () => {
     expect(screen.queryByRole("link", { name: "Blocked members" })).toBeNull();
     const list = screen.getByRole("list", { name: "Conversations" });
     const page = screen.getByRole("region", { name: "Open conversation" });
-    // The list comes first (above on phones, on the left from 768px), in one row with the page.
+    // The list comes first (on its own on phones, on the left from 768px), in one row with the page.
     expect(list.compareDocumentPosition(page) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(list).getAllByRole("link").length).toBeGreaterThan(0);
     expect(list.querySelector('[aria-current="page"]')).toBeNull();
+    // Nothing is hidden on a phone, and there's nowhere to go back to.
+    expect(list.closest(".hidden")).toBeNull();
+    expect(screen.queryByRole("link", { name: "All messages" })).toBeNull();
   });
 
   it("on a conversation: marks it in the list, and leaves the h1 to the thread", () => {
@@ -53,6 +56,17 @@ describe("MessagesFrame", () => {
     });
     expect(current).toHaveAttribute("href", "/messages/priya-r");
     expect(current).toHaveTextContent("Priya R.");
+  });
+
+  it("on a conversation, a phone gets it alone: the title and list are for 768px and up, All messages for below", () => {
+    segment = "priya-r";
+    renderFrame();
+    expect(screen.getByText("Messages", { selector: "p" }).closest(".hidden")).toHaveClass("md:block");
+    expect(screen.getByRole("list", { name: "Conversations" }).closest(".hidden")).toHaveClass("md:contents");
+    expect(screen.getByRole("region", { name: "Open conversation" }).closest(".hidden")).toBeNull();
+    const back = screen.getByRole("link", { name: "All messages" });
+    expect(back).toHaveAttribute("href", "/messages");
+    expect(back.closest("[data-back-to-messages]")).toHaveClass("md:hidden");
   });
 
   it("leaves /messages/blocked as a page of its own", () => {

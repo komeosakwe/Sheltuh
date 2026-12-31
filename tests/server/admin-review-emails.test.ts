@@ -8,11 +8,10 @@ import {
   MAX_ADMIN_NOTIFY_EMAILS,
   organiserReviewQueueLink,
   parseAdminNotifyEmails,
-  reviewEventStart,
 } from "@/lib/server/admin-review-email";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { mailOptions } from "@/lib/server/email";
-import { KIT_ARROW_CID } from "@/lib/server/email-kit";
+import { emailDateLine } from "@/lib/server/ticket-email";
 import { WORDMARK_CID } from "@/lib/server/email-layout";
 import { drainEmailOutbox } from "@/lib/server/email-outbox";
 import {
@@ -112,13 +111,15 @@ describe("an event submitted for review", () => {
     expect(recipients()).toEqual([admin.email, second.email].sort());
     const [message] = sent();
     expect(message.subject).toBe("Event submitted for review");
-    expect(message.text).toContain("As submitted by the organiser:\nTitle: Neon Static");
+    expect(message.text).toContain("As submitted by the organiser:\nEvent: Neon Static");
     expect(message.text).toContain(`Organiser: ${application.displayName}`);
-    expect(message.text).toContain(`Starts ${reviewEventStart(draft.startsAt)}`);
-    expect(reviewEventStart(draft.startsAt)).toMatch(/6 March 2027, 8:00 pm AEDT$/);
+    // The 1125 admin rows: the date line in the event's zone (Melbourne here).
+    expect(emailDateLine({ startsAt: draft.startsAt })).toBe("Sat 6 Mar · 8 pm");
+    expect(message.text).toMatch(/\nDate: Sat 6 Mar · 8–11:30 pm\n/);
+    expect(message.text).toContain("Approving publishes it. The organiser has no followers to email yet.");
     expect(message.text).toContain(`${SITE_URL}/admin/events?status=pending_review`);
     expect(message.html).toContain(`href="${SITE_URL}/admin/events?status=pending_review"`);
-    expect(message.text).toContain("An event is waiting for review");
+    expect(message.text).toContain("An organiser submitted an event.");
 
     const [job] = await reviewJobs();
     expect(job).toMatchObject({ status: "sent", attempts: 1 });
@@ -140,14 +141,16 @@ describe("an event submitted for review", () => {
       expect(part).not.toContain("Four bands"); // the description
       expect(part).not.toContain("71 Johnston St"); // the venue address
     }
-    // No tracking pixel, no remote image: the only images are inline (cid): the wordmark, in the header and the
-    // footer, and the button's arrow.
-    expect([...message.html.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1])).toEqual([
+    // No tracking pixel: the wordmark is inline (cid) in the header and the footer, and the dots and the headline
+    // are the site's own static files, the same address in every copy.
+    const images = [...message.html.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1]);
+    expect(images).toEqual([
       `cid:${WORDMARK_CID}`,
-      `cid:${KIT_ARROW_CID}`,
+      `${SITE_URL}/email/headline/dots.png`,
+      expect.stringMatching(/\/email\/headline\/admin-[a-z-]+\.png$/),
       `cid:${WORDMARK_CID}`,
     ]);
-    // No address in the text but the shared "Need help?" line's support address (not even the recipient's).
+    // No address in the text (not even the recipient's); support's, if any, is the only one allowed.
     expect(message.text.replaceAll(SUPPORT_EMAIL, "")).not.toMatch(/@/);
     const rows = await api.db.query<{ job: string }>(
       `select row_to_json(j)::text as job from private.email_outbox j where j.kind = 'event_review'`,
@@ -257,7 +260,7 @@ describe("an event submitted for review", () => {
     expect(api.sendEmail).toHaveBeenCalledTimes(2);
     const resent = sent()[1];
     expect(resent.subject).toBe("Event resubmitted for review");
-    expect(resent.text).toContain("An event was resubmitted for review");
+    expect(resent.text).toContain("An organiser resubmitted an event.");
   });
 
   it("sends a resubmission straight away when the last email was over an hour ago", async () => {
@@ -562,7 +565,7 @@ describe("the review emails' content", () => {
       siteUrl: SITE_URL,
     });
     expect(message.subject).toBe("Event submitted for review");
-    expect(message.text).toContain("Title: Neon Static Bcc: x@evil.test");
+    expect(message.text).toContain("Event: Neon Static Bcc: x@evil.test");
     const transport = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "unix" });
     const info = await transport.sendMail(mailOptions("Sheltüh <support@sheltuh.test>", message));
     const headers = (info.message as Buffer).toString("utf8").split("\n\n")[0];

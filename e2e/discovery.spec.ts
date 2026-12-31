@@ -69,7 +69,7 @@ for (const vp of VIEWPORTS) {
     test("/events: the brand h1, a grid of image-first cards, each one link with an orange price label", async ({ page }) => {
       await mockApi(page);
       await page.goto("/events");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("What’s on.");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Events in Australia");
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 
       const grid = page.getByRole("list", { name: "Events" });
@@ -103,7 +103,7 @@ for (const vp of VIEWPORTS) {
       await page.goto("/map");
       await expect(page).toHaveTitle("Nearby — Sheltüh");
       const h1 = page.getByRole("heading", { level: 1 });
-      await expect(h1).toHaveAccessibleName("Sheltüh near you.");
+      await expect(h1).toHaveAccessibleName("Sheltuh near you.");
       await expect(h1).toContainText("near you.", { ignoreCase: true });
 
       const group = page.getByRole("group", { name: "Show events as" });

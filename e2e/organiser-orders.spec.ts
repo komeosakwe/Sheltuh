@@ -96,6 +96,7 @@ async function mockOrders(page: Page): Promise<Seen> {
           description: "Warehouse nights.",
           categories: ["live-music"],
           status: "approved",
+          logoUrl: "/api/organisers/org-1/logo?v=1",
           createdAt: new Date(now - 200 * DAY).toISOString(),
           updatedAt: new Date(now - 2 * DAY).toISOString(),
           payoutsEnabled: true,
@@ -145,6 +146,8 @@ test.describe("Orders at 1280×900", () => {
 
   test("the table, search, Show more and the CSV export", async ({ page }) => {
     const seen = await mockOrders(page);
+    // The orders are dated November 2026; a date in the current year is shown without its year.
+    await page.clock.setFixedTime(new Date("2026-12-01T00:00:00.000Z"));
     await page.goto(`/dashboard/events/${EVENT}/orders`);
     await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible({ timeout: 30_000 });
 
@@ -175,9 +178,8 @@ test.describe("Orders at 1280×900", () => {
     await noSidewaysScroll(page);
 
     // Search: one request, 300 ms after the last keystroke.
-    const search = page.getByLabel("Search orders");
-    // The Orders panel's count: the organiser sidebar (an aside in main) has its own "Logging out…" status.
-    const count = page.getByRole("main").getByRole("status").and(page.locator(":not(aside *)"));
+    const search = page.getByLabel("Search by name, email or reference");
+    const count = page.getByRole("main").getByRole("status");
     await search.pressSequentially("buyer", { delay: 30 });
     await expect(count).toHaveText("1 order matches “buyer”.");
     expect(seen.searches.map((b) => b.q)).toEqual(["buyer"]);
@@ -209,6 +211,8 @@ test.describe("Orders on a 375px phone", () => {
 
   test("stacked cards, no sideways scroll, and a 44px export", async ({ page }) => {
     await mockOrders(page);
+    // The orders are dated November 2026; a date in the current year is shown without its year.
+    await page.clock.setFixedTime(new Date("2026-12-01T00:00:00.000Z"));
     await page.goto(`/dashboard/events/${EVENT}/orders`);
     const cards = page.getByRole("list", { name: "Orders for Neon Static: warehouse night" });
     await expect(cards).toBeVisible({ timeout: 30_000 });
@@ -220,6 +224,6 @@ test.describe("Orders on a 375px phone", () => {
     );
     await noSidewaysScroll(page);
     expect((await page.getByRole("button", { name: "Export CSV" }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
-    expect((await page.getByLabel("Search orders").boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect((await page.getByLabel("Search by name, email or reference").boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
 });

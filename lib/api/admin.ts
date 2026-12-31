@@ -39,6 +39,8 @@ import type {
   TicketingMode,
   TransferAction,
   TransferStatus,
+  ReleaseTicketHoldsInput,
+  TicketHoldsState,
 } from "./types";
 
 /** POST /api/admin/events: an organiser's event body plus the organiser and an optional publish. */
@@ -157,6 +159,14 @@ export interface AdminListEventsQuery {
    * unless `upcoming: true`.
    */
   recent?: boolean;
+  /**
+   * `published` only, not with `recent` (ApiError 400 otherwise): "Recently
+   * edited", events their organiser changed themselves (a live edit or a
+   * Who's Going change) in the last 14 days, newest edit first, with
+   * AdminEventRecord.organiserEditedAt; ended ones included unless
+   * `upcoming: true`.
+   */
+  edited?: boolean;
   /** Page size: 20 by default, at most 50. */
   limit?: number;
   cursor?: string;
@@ -178,12 +188,13 @@ export function adminListEvents(
 export async function adminListEvents(query: EventStatus | AdminListEventsQuery, getToken: GetToken, cursor?: string) {
   const token = await getToken();
   const options: AdminListEventsQuery = typeof query === "string" ? { status: query, cursor } : query;
-  const { status, q, upcoming, platformManaged, recent, limit, cursor: pageCursor } = options;
+  const { status, q, upcoming, platformManaged, recent, edited, limit, cursor: pageCursor } = options;
   const qs = new URLSearchParams({ status });
   if (q?.trim()) qs.set("q", q.trim());
   if (upcoming !== undefined) qs.set("upcoming", upcoming ? "1" : "0");
   if (platformManaged !== undefined) qs.set("platformManaged", platformManaged ? "1" : "0");
   if (recent) qs.set("recent", "1");
+  if (edited) qs.set("edited", "1");
   if (limit !== undefined) qs.set("limit", String(limit));
   if (pageCursor) qs.set("cursor", pageCursor);
   return apiFetch<Paginated<AdminEventRecord>>(`/admin/events?${qs}`, { token });
@@ -243,6 +254,25 @@ export async function adminUnpublishEvent(
     ...(Object.keys(body).length > 0 ? { body } : {}),
     token,
   });
+}
+
+/** An event's general admission ticket holds now (GET /admin/events/{id}/release-holds). ApiError 401, 403, 404. */
+export async function adminGetTicketHolds(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<TicketHoldsState>(`/admin/events/${eventId}/release-holds`, { token });
+}
+
+/**
+ * Releases an event's general admission ticket holds, stops new ones for a
+ * while, or lets them start again (POST /admin/events/{id}/release-holds; see
+ * ReleaseTicketHoldsInput). The orders stay open and go to whoever pays first;
+ * nothing is cancelled or refunded. Logged on the event's moderation log (not
+ * shown in its history). `orders` and `people` are what was released.
+ * ApiError 400 (fieldErrors), 401, 403, 404.
+ */
+export async function adminReleaseTicketHolds(eventId: string, input: ReleaseTicketHoldsInput, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<TicketHoldsState>(`/admin/events/${eventId}/release-holds`, { method: "POST", body: input, token });
 }
 
 /**
@@ -367,6 +397,29 @@ export async function adminSetEventImageDisplay(eventId: string, display: ImageD
 export async function adminDeleteEventImage(eventId: string, getToken: GetToken) {
   const token = await getToken();
   return apiFetch<AdminEventRecord>(`/admin/events/${encodeURIComponent(eventId)}/image`, { method: "DELETE", token });
+}
+
+/**
+ * Adds one of any event's extra photos (lib/event-extra-photos.ts), any
+ * status, after the ones it has; logged `edited`. The same image again is a
+ * no-op, so a retry is safe. ApiError 400 / 413 `fieldErrors.extraPhotos`
+ * (the image or its description), 409 when the event has
+ * MAX_EVENT_EXTRA_PHOTOS. Returns the event.
+ */
+export async function adminAddEventExtraPhoto(eventId: string, image: Blob, description: string, getToken: GetToken) {
+  const token = await getToken();
+  const text = description.trim();
+  const qs = text ? `?${new URLSearchParams({ description: text })}` : "";
+  return apiFetch<AdminEventRecord>(`/admin/events/${encodeURIComponent(eventId)}/photos${qs}`, { method: "POST", body: image, token });
+}
+
+/** Removes one of any event's extra photos (logged `edited`; already gone is fine). Returns the event. */
+export async function adminRemoveEventExtraPhoto(eventId: string, photoId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<AdminEventRecord>(
+    `/admin/events/${encodeURIComponent(eventId)}/photos/${encodeURIComponent(photoId)}`,
+    { method: "DELETE", token },
+  );
 }
 
 /** Member reports, oldest first for `open`, most recently resolved first otherwise. */
@@ -501,6 +554,33 @@ export async function adminRemoveFeaturedVideo(organiserId: string, reason: stri
   return apiFetch<AdminOrganiserRecord>(`/admin/organisers/${encodeURIComponent(organiserId)}/remove-video`, {
     method: "POST",
     body: { reason },
+    token,
+  });
+}
+
+/**
+ * Adds an approved organiser's first logo: the image as-is, as
+ * uploadOrganiserLogo sends it (logged on their organiser log as an edit by
+ * the Sheltüh team). ApiError 400 (`fieldErrors.logo`), 404, 409 (they have
+ * one, or aren't approved), 413, 429, 503.
+ */
+export async function adminAddOrganiserLogo(organiserId: string, image: Blob, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<AdminOrganiserRecord>(`/admin/organisers/${encodeURIComponent(organiserId)}/logo`, {
+    method: "POST",
+    body: image,
+    token,
+  });
+}
+
+/**
+ * Emails an approved organiser without a logo to add one, once per call.
+ * ApiError 404, 409 (they have one, aren't approved, or have no account), 429, 503 (not sent).
+ */
+export async function adminEmailForPicture(organiserId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<{ sent: true }>(`/admin/organisers/${encodeURIComponent(organiserId)}/picture-email`, {
+    method: "POST",
     token,
   });
 }

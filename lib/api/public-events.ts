@@ -1,8 +1,12 @@
+import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { CitySlug } from "@/lib/cities";
+import type { EventExtraPhoto } from "@/lib/event-extra-photos";
+import type { EventSection } from "@/lib/event-sections";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import type { TicketingMode } from "@/lib/ticketing";
 import type { AustralianTimeZone, StateCode } from "@/lib/time-zones";
-import type { EventCategory, EventClip } from "@/lib/types";
+import type { EventCategory, EventClip, EventGroup } from "@/lib/types";
 import { MAX_PEOPLE_PER_TYPE } from "@/lib/ticket-limits";
 import { apiFetch } from "./client";
 import type { OrganiserSocialLinks, Paginated, TicketTypeInput, VenueLocation } from "./types";
@@ -30,10 +34,12 @@ export interface PublicTicketType extends TicketTypeInput {
   /** None left (every ticket sold). Always sent by the API; optional so older fixtures stay valid. */
   soldOut?: boolean;
   /**
-   * Tickets left, only when REMAINING_SHOWN_AT_MOST or fewer (0 when sold
-   * out); absent when more are left. In PEOPLE: for a group ticket it is sent up to
-   * MAX_PEOPLE_PER_TYPE (see remainingShownAtMost). First come, first served: no ticket is
-   * held while someone checks out.
+   * Tickets a buyer can have right now (unsold, less those held in other
+   * people's checkouts: docs/architecture.md, "General admission holds"),
+   * only when the unsold stock is REMAINING_SHOWN_AT_MOST or fewer (0 when
+   * sold out); absent when more are unsold, except 0 when every unsold ticket
+   * is held. In PEOPLE: for a group ticket the threshold is MAX_PEOPLE_PER_TYPE
+   * (see remainingShownAtMost). 0 without `soldOut`: they may come back.
    */
   remaining?: number;
 }
@@ -75,6 +81,33 @@ export interface PublicEvent {
    */
   organiserLogoThumbUrl?: string;
   /**
+   * The organiser's page address, `/organisers/{organiserSlug}`
+   * (docs/architecture.md, "Organiser addresses"): only while the organiser is
+   * approved and has one (absent on a database without
+   * 20270104000000_organiser_slugs.sql). Without it, link `/organisers/{organiserId}`,
+   * which redirects to the address.
+   */
+  organiserSlug?: string;
+  /**
+   * How many people are going, only on the feed (GET /events; never on the
+   * event page, favourites, trending's `event` or other lists) and only when
+   * it's at least GOING_COUNT_THRESHOLD (3): Who's Going's count while it's
+   * open (members who aren't suspended), or for an external event that hasn't
+   * ended, its "I'm going" taps. Absent otherwise (never 0, never a smaller
+   * number). As fresh as the feed's CDN window (about 3 minutes).
+   */
+  goingCount?: number;
+  /**
+   * Only when the event has other dates that are published and haven't ended
+   * (or, in lists, ended in the last 14 days: then `moreDates` is 0)
+   * (EventGroup): on the feed, trending's `event`, an organiser profile's
+   * `upcomingEvents`, the followed organisers' events and the single event,
+   * which alone has `dates`. Absent otherwise. Events with the same `group.id`
+   * can share one card; a list may hold only some of them (each page and
+   * filter is by event).
+   */
+  group?: EventGroup;
+  /**
    * The Organiser card's extras, only on the single-event route (GET
    * /events/slug/{slug}), never in the feed or other lists, and only while the
    * organiser is approved (the visibility of their public profile). Each is
@@ -90,6 +123,8 @@ export interface PublicEvent {
    * ORGANISER_BIO_EXCERPT_LENGTH characters, ending in "…" when cut. The whole bio is on their profile.
    */
   organiserBio?: string;
+  /** The extra photos an admin added (lib/event-extra-photos.ts), in order: only on the single-event route, absent with none. */
+  extraPhotos?: EventExtraPhoto[];
   /** Always empty for an external event. */
   ticketTypes: PublicTicketType[];
   /**
@@ -154,6 +189,40 @@ export interface PublicEvent {
    * never here: it's for ticket holders only.)
    */
   lastEntryAt?: string;
+  /** The age restriction (EventRecord.ageRestriction, a code: ageRestrictionLabel shows it). Absent when there is none. */
+  ageRestriction?: AgeRestriction;
+  /**
+   * Whether the event shows Who's Going (EventRecord.whosGoingShown: the
+   * organiser's switch, false too while Sheltüh has switched it off; never
+   * why). False: leave the going row ("Who’s going?", a count) off its
+   * cards. Always sent by the API, on every event list and the single event;
+   * optional so older fixtures and clients stay valid (absent means shown).
+   * An external event has no Who's Going whatever this says.
+   */
+  whosGoingShown?: boolean;
+  /**
+   * The event's sections, in order (EventRecord.sections): only on the single
+   * event (GET /events/slug/{slug}), never in the feed or other lists. Plain
+   * text, show it escaped; links open in a new tab with rel="noopener
+   * noreferrer nofollow ugc". Absent when there are none.
+   */
+  sections?: EventSection[];
+  /**
+   * The city the event is in (EventRecord.city: its venue pin within 25 km of
+   * a city centre, lib/cities.ts), on every list and the single event. Absent
+   * with no pin or none near (it's still on the Australia pages), and
+   * before 20270105000000_event_listing_fields.sql.
+   */
+  city?: CitySlug;
+  /** The organiser's one-line summary (EventRecord.summary), plain text: show it escaped. Absent when there is none. */
+  summary?: string;
+  /**
+   * Access details (EventRecord.accessDetails), plain text over one or more
+   * lines: show it escaped, keeping the line breaks. Absent when there are none.
+   */
+  accessDetails?: string;
+  /** The venue's four-digit postcode (EventRecord.postcode). Absent when there is none. */
+  postcode?: string;
   /**
    * Only for an event with a seat map (reserved seating): its version, for
    * GET /events/{id}/seat-map?v={version}. Its seated tiers carry
@@ -179,6 +248,12 @@ export interface ListPublicEventsParams {
   pricing?: "free" | "paid";
   /** Free-text search over title, venue, suburb, organiser and description. */
   q?: string;
+  /**
+   * Only events in that city (PublicEvent.city; lib/cities.ts CITIES slugs,
+   * exactly). Anything else is a 400. Matches nothing before
+   * 20270105000000_event_listing_fields.sql.
+   */
+  city?: CitySlug;
   /** Only events that haven't ended yet (in progress included), still soonest first. */
   upcoming?: boolean;
   /**
@@ -192,16 +267,23 @@ export interface ListPublicEventsParams {
   cursor?: string;
 }
 
-export function listPublicEvents(params: ListPublicEventsParams = {}) {
+/** The query string GET /api/events is asked with for `params`: the browser's client and the /events page's server read (lib/server/events-page.ts) build it the same way. */
+export function publicEventsQuery(params: ListPublicEventsParams = {}): URLSearchParams {
   const qs = new URLSearchParams();
   if (params.category) qs.set("category", params.category);
   if (params.onOrAfter) qs.set("onOrAfter", params.onOrAfter);
   if (params.pricing) qs.set("pricing", params.pricing);
   if (params.q) qs.set("q", params.q);
+  if (params.city) qs.set("city", params.city);
   if (params.upcoming) qs.set("upcoming", "1");
   if (params.recent) qs.set("recent", "1");
   if (params.limit !== undefined) qs.set("limit", String(params.limit));
   if (params.cursor) qs.set("cursor", params.cursor);
+  return qs;
+}
+
+export function listPublicEvents(params: ListPublicEventsParams = {}) {
+  const qs = publicEventsQuery(params);
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return apiFetch<Paginated<PublicEvent>>(`/events${suffix}`);
 }
@@ -212,9 +294,15 @@ export function listPublicEvents(params: ListPublicEventsParams = {}) {
  * version) adds `?seatMapVersion=` to the URL: the server ignores it, but it
  * makes a different cache key, so the CDN's copy from before the map changed
  * isn't served and the tiers and prices match the new map. Everyone who
- * reloads for the same version still shares one copy.
+ * reloads for the same version still shares one copy. `fresh` (the ticket
+ * selector and the seat page, once this buyer's own held tickets are released
+ * or a checkout is refused for what's on sale) does the same with a value used
+ * once, so what's left is what it is now.
  */
-export function getPublicEventBySlug(slug: string, options: { seatMapVersion?: number } = {}) {
-  const suffix = options.seatMapVersion === undefined ? "" : `?seatMapVersion=${encodeURIComponent(String(options.seatMapVersion))}`;
+export function getPublicEventBySlug(slug: string, options: { seatMapVersion?: number; fresh?: string } = {}) {
+  const qs = new URLSearchParams();
+  if (options.seatMapVersion !== undefined) qs.set("seatMapVersion", String(options.seatMapVersion));
+  if (options.fresh !== undefined) qs.set("fresh", options.fresh);
+  const suffix = qs.size > 0 ? `?${qs.toString()}` : "";
   return apiFetch<PublicEvent>(`/events/slug/${encodeURIComponent(slug)}${suffix}`);
 }

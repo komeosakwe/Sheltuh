@@ -124,6 +124,7 @@ export function Panel({
   className = "",
   title,
   titleId,
+  headingLevel = 2,
   variant = "ruled",
 }: {
   children: ReactNode;
@@ -131,18 +132,21 @@ export function Panel({
   title?: ReactNode;
   /** Names the section by its title, making it a labelled region landmark. */
   titleId?: string;
+  /** 3 for one of several under a heading of their own. It looks the same. */
+  headingLevel?: 2 | 3;
   variant?: "ruled" | "plain";
 }) {
   const plain = variant === "plain";
+  const Heading = headingLevel === 3 ? "h3" : "h2";
   return (
     <section
       aria-labelledby={title && titleId ? titleId : undefined}
       className={`${plain ? "" : "border-t border-foreground pt-5"} ${className}`.trim()}
     >
       {title && (
-        <h2 id={titleId} className={plain ? "heading-section mb-3" : "font-heading mb-4 text-xl leading-6"}>
+        <Heading id={titleId} className={plain ? "heading-section mb-3" : "font-heading mb-4 text-xl leading-6"}>
           {title}
-        </h2>
+        </Heading>
       )}
       {children}
     </section>

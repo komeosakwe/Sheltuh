@@ -4,6 +4,7 @@ import type { KeyboardEvent, PointerEvent } from "react";
 import EventArt from "@/components/EventArt";
 import { Button } from "@/components/ui/Button";
 import type { EventPoster, ImageFocus } from "@/lib/types";
+import { FORM_LABEL } from "@/components/dashboard/editor/form-styles";
 
 const STEP = 5;
 const CENTRE = 50;
@@ -64,7 +65,7 @@ export default function EventFocusControl({
   return (
     <div data-focus-control="" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline gap-x-3">
-        <p id="event-focus-label" className="eyebrow text-muted">
+        <p id="event-focus-label" className={FORM_LABEL}>
           Focus
         </p>
         <p id="event-focus-hint" className="text-xs text-muted">

@@ -146,6 +146,7 @@ describe("Data API lock-out", () => {
       { table_name: "checkout_expiry_checks", rls: true },
       { table_name: "client_rate_limits", rls: true },
       { table_name: "conversation_pairs", rls: true },
+      { table_name: "cover_library", rls: true },
       { table_name: "cron_runs", rls: true },
       { table_name: "early_charge_refunds", rls: true },
       { table_name: "email_job_recipients", rls: true },
@@ -153,6 +154,10 @@ describe("Data API lock-out", () => {
       { table_name: "event_clip_uploads", rls: true },
       { table_name: "event_clips", rls: true },
       { table_name: "event_curation", rls: true },
+      { table_name: "event_extra_photos", rls: true },
+      { table_name: "event_image_sizes", rls: true },
+      { table_name: "event_interest", rls: true },
+      { table_name: "event_promo_codes", rls: true },
       { table_name: "event_rate_limits", rls: true },
       { table_name: "event_reminders", rls: true },
       { table_name: "event_view_cap_days", rls: true },
@@ -164,6 +169,10 @@ describe("Data API lock-out", () => {
       { table_name: "holder_message_stop_tokens", rls: true },
       { table_name: "holder_message_suppressions", rls: true },
       { table_name: "holder_messages", rls: true },
+      { table_name: "host_plan_comps", rls: true },
+      { table_name: "host_plans", rls: true },
+      { table_name: "host_sale_email_opt_outs", rls: true },
+      { table_name: "host_sales", rls: true },
       { table_name: "member_username_changes", rls: true },
       { table_name: "member_usernames", rls: true },
       { table_name: "onboarding_emails", rls: true },
@@ -185,7 +194,22 @@ describe("Data API lock-out", () => {
       { table_name: "rate_limits", rls: true },
       { table_name: "refund_status_marks", rls: true },
       { table_name: "report_photos", rls: true },
+      { table_name: "sales_found", rls: true },
+      { table_name: "sales_hash_key", rls: true },
+      { table_name: "sales_log", rls: true },
+      { table_name: "sales_mail_checks", rls: true },
+      { table_name: "sales_mailboxes", rls: true },
+      { table_name: "sales_marks", rls: true },
+      { table_name: "sales_moves", rls: true },
+      { table_name: "sales_people", rls: true },
+      { table_name: "sales_people_history", rls: true },
+      { table_name: "sales_person_emails", rls: true },
+      { table_name: "sales_targets", rls: true },
       { table_name: "social_suspensions", rls: true },
+      { table_name: "ticket_hold_log", rls: true },
+      { table_name: "ticket_hold_stops", rls: true },
+      { table_name: "ticket_hold_watch", rls: true },
+      { table_name: "ticket_holds", rls: true },
       { table_name: "ticket_transfer_tokens", rls: true },
       { table_name: "ticket_transfers", rls: true },
       { table_name: "trending_snapshot", rls: true },
@@ -216,10 +240,12 @@ describe("Data API lock-out", () => {
 
   it("the admin authoring functions and platform-managed and review-hardening guards exist, pin search_path and aren't client-executable", async () => {
     const names = [
+      "admin_add_event_photo",
       "admin_create_event",
       "admin_delete_event_image",
       "admin_edit_event",
       "admin_put_event_image",
+      "admin_remove_event_photo",
       "admin_set_event_image_display",
       "admin_set_event_image_focus",
       "event_images_touch_event",
@@ -358,10 +384,47 @@ describe("Data API lock-out", () => {
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'private' and p.proname = 'hold_seats'`,
     );
-    // p_support_cents and p_buyer_name (20261122000000_order_buyer_details.sql).
-    expect(hold.defaults).toBe(2);
+    // p_support_cents and p_buyer_name (20261122000000_order_buyer_details.sql), then p_hold_tickets,
+    // p_client_key and p_limits (20261230000000_ga_ticket_holds.sql): the previous app's 20-argument call still works.
+    expect(hold.defaults).toBe(5);
     expect(hold.names).toContain("p_support_cents");
     expect(hold.names).toContain("p_buyer_name");
+    expect(hold.names).toContain("p_hold_tickets");
+  });
+
+  it("general admission holds: the table has RLS, no policies and no grants; the functions and trigger are locked down", async () => {
+    const names = [
+      "ticket_type_held",
+      "orders_release_ticket_holds",
+      "orders_extend_ticket_holds",
+      "extend_order_hold",
+      "ticket_type_locks",
+      "hold_order_tickets",
+      "create_ga_order",
+      "fulfil_order_detailed",
+      "watch_ticket_holds",
+      "admin_release_ticket_holds",
+    ];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query<{ proname: string }>(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    for (const name of ["ticket_holds", "ticket_hold_log", "ticket_hold_stops", "ticket_hold_watch"]) {
+      const [table] = await db.query<{ rls: boolean; policies: number; granted: number }>(
+        `select c.relrowsecurity as rls, (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies,
+                (select count(*)::int from aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+                  where a.grantee = 0 or a.grantee in ('anon'::regrole, 'authenticated'::regrole)) as granted
+           from pg_class c where c.oid = to_regclass('private.' || $1)`,
+        [name],
+      );
+      expect(table, name).toEqual({ rls: true, policies: 0, granted: 0 });
+    }
+    const triggers = await db.query<{ tgname: string }>(
+      `select tgname from pg_trigger where tgrelid = 'public.orders'::regclass and tgname in ('orders_release_ticket_holds', 'orders_extend_ticket_holds')`,
+    );
+    expect(triggers).toHaveLength(2);
   });
 
   it("buyer details: the order-creating functions take a trailing p_buyer_name, and the audit helpers are locked down", async () => {
@@ -755,6 +818,62 @@ describe("Data API lock-out", () => {
     expect(policies.n).toBe(0);
   });
 
+  it("the dispute record and unpaid order clearing functions pin search_path and aren't client-executable", async () => {
+    const names = ["clear_unpaid_order_details", "record_payment_dispute"];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+  });
+
+  it("the sale email functions pin search_path, aren't security definer or client-executable; their tables have no policies", async () => {
+    const names = [
+      "claim_host_sales",
+      "lease_host_sale_job",
+      "queue_host_sale_emails",
+      "record_host_sale",
+      "release_host_sale_email",
+      "set_host_sale_emails",
+      "start_host_sale_email",
+      "take_host_sale_allowance",
+    ];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const [policies] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_policy p where p.polrelid in ('private.host_sales'::regclass, 'private.host_sale_email_opt_outs'::regclass)`,
+    );
+    expect(policies.n).toBe(0);
+  });
+
+  it("the promo code functions pin search_path, aren't security definer or client-executable; event_promo_codes has no policies", async () => {
+    const names = ["confirm_free_order", "create_promo_code", "lock_promo_code", "orders_promo_code", "promo_code_state", "promo_code_uses"];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const [policies] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_policy p where p.polrelid = 'private.event_promo_codes'::regclass`,
+    );
+    expect(policies.n).toBe(0);
+  });
+
+  it("the free Pro access functions pin search_path, aren't security definer or client-executable; the plan tables have no policies", async () => {
+    const names = ["end_host_plan_comp", "grant_host_plan_comp"];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const [policies] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_policy p where p.polrelid in ('private.host_plans'::regclass, 'private.host_plan_comps'::regclass)`,
+    );
+    expect(policies.n).toBe(0);
+  });
+
   it("the email outbox health function exists, pins search_path and isn't client-executable; cron_runs has no policies", async () => {
     expect(await privateFunctions(["email_outbox_health"])).toEqual(locked(["email_outbox_health"]));
     const [policies] = await db.query<{ n: number }>(
@@ -767,11 +886,15 @@ describe("Data API lock-out", () => {
     const names = [
       "begin_checkout_attempt",
       "checkout_attempt_state",
+      "claim_free_order_link",
       "fail_checkout_attempt",
       "finish_checkout_attempt",
+      "place_free_order_once",
       "purge_operational_data",
       "queue_checkout_surge_alert",
       "release_checkout_order",
+      "renew_free_order_link",
+      "request_free_order_once",
       "take_checkout_attempt",
       "take_checkout_limits",
     ];
@@ -802,6 +925,15 @@ describe("Data API lock-out", () => {
     expect(await privateFunctions(names)).toEqual(locked(names));
     const [policies] = await db.query<{ n: number }>(
       `select count(*)::int as n from pg_policy p where p.polrelid = 'private.external_event_going'::regclass`,
+    );
+    expect(policies.n).toBe(0);
+  });
+
+  it("the event interest functions exist, pin search_path and aren't client-executable; event_interest has no policies", async () => {
+    const names = ["event_interest_state", "set_event_interest", "unset_event_interest"];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const [policies] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_policy p where p.polrelid = 'private.event_interest'::regclass`,
     );
     expect(policies.n).toBe(0);
   });
@@ -943,6 +1075,58 @@ describe("Data API lock-out", () => {
       "old_email_masked",
       "new_email_masked",
       "created_at",
+    ]);
+  });
+
+  it("the age restriction, section, Who's Going setting and live edit functions exist, pin search_path, aren't security definer or client-executable", async () => {
+    const names = [
+      "age_restriction_rank",
+      "event_playlist_url_ok",
+      "event_section_body_ok",
+      "event_section_ok",
+      "event_sections_of",
+      "event_sections_ok",
+      "set_event_whos_going",
+      "organiser_edit_live_event",
+      "live_edit_log_value",
+    ];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const checks = await db.query<{ conname: string }>(
+      `select conname from pg_constraint where conrelid = 'public.events'::regclass
+          and conname in ('events_age_restriction_check', 'events_sections_check') order by 1`,
+    );
+    expect(checks.map((c) => c.conname)).toEqual(["events_age_restriction_check", "events_sections_check"]);
+  });
+
+  it("the event listing fields: event_city pins search_path, isn't security definer or client-executable; the checks exist; city is generated", async () => {
+    const names = ["event_city"];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const checks = await db.query<{ conname: string }>(
+      `select conname from pg_constraint where conrelid = 'public.events'::regclass
+          and conname in ('events_summary_check', 'events_access_details_check', 'events_postcode_check') order by 1`,
+    );
+    expect(checks.map((c) => c.conname)).toEqual(["events_access_details_check", "events_postcode_check", "events_summary_check"]);
+    // No grants of their own (the table's lock-out covers them; checked above for every column).
+    const columns = await db.query<{ column_name: string; is_nullable: string; column_default: string | null; is_generated: string }>(
+      `select column_name, is_nullable, column_default, is_generated from information_schema.columns
+        where table_schema = 'public' and table_name = 'events' and column_name in ('city', 'summary', 'access_details', 'postcode')
+        order by 1`,
+    );
+    expect(columns).toEqual([
+      { column_name: "access_details", is_nullable: "YES", column_default: null, is_generated: "NEVER" },
+      { column_name: "city", is_nullable: "YES", column_default: null, is_generated: "ALWAYS" },
+      { column_name: "postcode", is_nullable: "YES", column_default: null, is_generated: "NEVER" },
+      { column_name: "summary", is_nullable: "YES", column_default: null, is_generated: "NEVER" },
     ]);
   });
 

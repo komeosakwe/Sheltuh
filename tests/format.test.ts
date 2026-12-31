@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  formatAud,
   formatAudExact,
   formatDayWithYear,
   formatShortAgo,
@@ -337,12 +338,37 @@ describe("formatTimeAgo", () => {
   });
 });
 
+describe("formatAud", () => {
+  it("whole dollars, with cents only when there are some, and a comma in thousands", () => {
+    expect(formatAud(0)).toBe("A$0");
+    expect(formatAud(3200)).toBe("A$32");
+    expect(formatAud(105)).toBe("A$1.05");
+    expect(formatAud(150)).toBe("A$1.50");
+    expect(formatAud(99_900)).toBe("A$999");
+    expect(formatAud(100_000)).toBe("A$1,000");
+    expect(formatAud(223_000)).toBe("A$2,230");
+    expect(formatAud(123_456)).toBe("A$1,234.56");
+    expect(formatAud(123_456_789)).toBe("A$1,234,567.89");
+  });
+
+  it("uses a real minus sign for negatives", () => {
+    expect(formatAud(-1200)).toBe("−A$12");
+  });
+});
+
 describe("formatAudExact", () => {
   it("always shows two decimals, unlike formatAud", () => {
     expect(formatAudExact(0)).toBe("A$0.00");
     expect(formatAudExact(2400)).toBe("A$24.00");
+    expect(formatAudExact(3200)).toBe("A$32.00");
     expect(formatAudExact(2594)).toBe("A$25.94");
     expect(formatAudExact(5)).toBe("A$0.05");
+  });
+
+  it("has a comma in thousands, and a real minus sign for negatives", () => {
+    expect(formatAudExact(120_450)).toBe("A$1,204.50");
+    expect(formatAudExact(2_985_000)).toBe("A$29,850.00");
+    expect(formatAudExact(-1200)).toBe("−A$12.00");
   });
 });
 

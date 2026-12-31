@@ -16,6 +16,11 @@ const DAY = 86_400_000;
 const now = Date.now();
 const TOKEN = "Lk".repeat(21) + "z";
 const LINK_URL = `https://sheltuh.example/organisers/join#token=${TOKEN}`;
+/** A 1×1 PNG: the profile picture the new organiser chooses, and what the logo route serves. */
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 function session(user: { id: string; email: string; admin?: boolean }) {
   return {
@@ -152,10 +157,11 @@ for (const vp of [
       await noSidewaysScroll(page);
     });
 
-    test("the organiser opens the link, signs in, names their organiser and lands on the dashboard", async ({ page }) => {
+    test("the organiser opens the link, signs in, names their organiser, adds a profile picture and lands on the dashboard", async ({ page }) => {
       const calls: string[] = [];
       const joins: { body: unknown; authorization: string | undefined }[] = [];
       let joined = false;
+      let uploads = 0;
       const organiser: OrganiserRecord = {
         organiserId: "org-new",
         ownerUserId: "u-mia",
@@ -191,6 +197,13 @@ for (const vp of [
         if (path === "/api/organisers/me") {
           return joined ? route.fulfill({ json: organiser }) : route.fulfill({ status: 404, json: { error: "No organiser." } });
         }
+        // The picture step's upload, and the stored logo it shows.
+        if (path === "/api/organisers/me/logo" && request.method() === "PUT") {
+          uploads += 1;
+          organiser.logoUrl = "/api/organisers/org-new/logo?v=1";
+          return route.fulfill({ json: organiser });
+        }
+        if (path === "/api/organisers/org-new/logo") return route.fulfill({ contentType: "image/png", body: TINY_PNG });
         // Joining lands on the dashboard's Overview.
         if (path === "/api/organisers/me/overview") {
           return route.fulfill({
@@ -201,6 +214,15 @@ for (const vp of [
               draftsCount: 0,
               eventsCount: 0,
               performance: [],
+            },
+          });
+        }
+        // With nothing on the Overview, the Events tab's counts say whether there's any event at all: none (new).
+        if (path === "/api/organisers/me/events/summary") {
+          return route.fulfill({
+            json: {
+              items: [],
+              counts: { all: 0, live: 0, drafts: 0, past: 0, byStage: { live: 0, sold_out: 0, ended: 0, in_review: 0, changes_needed: 0, unpublished: 0, draft: 0 } },
             },
           });
         }
@@ -228,20 +250,37 @@ for (const vp of [
       const form = page.getByRole("form", { name: "Join as an organiser" });
       await expect(form).toBeVisible({ timeout: 30_000 });
       await form.getByLabel("Organiser name").fill("Neon Collective");
-      await form.getByLabel("Live music").check();
+      await form.getByLabel("Music").check();
       await noSidewaysScroll(page);
       const joinButton = form.getByRole("button", { name: "Join as an organiser" });
       await minHeight(page, joinButton);
       await joinButton.click();
 
+      // No profile picture yet: added before the dashboard opens (publishing needs one).
+      await expect(page.getByRole("heading", { level: 1, name: "Add your profile picture" })).toBeVisible({ timeout: 30_000 });
+      await noSidewaysScroll(page);
+      const next = page.getByRole("button", { name: "Continue to your dashboard" });
+      await minHeight(page, next);
+      // No way round it.
+      await expect(page.getByRole("link", { name: /later/i })).toHaveCount(0);
+      await next.click();
+      await expect(page.getByText("Add a profile picture to continue.")).toBeVisible();
+      await expect(page.locator("#organiser-logo")).toBeFocused();
+      await expect(page).toHaveURL(/\/organisers\/join$/);
+      await page.locator("#organiser-logo").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: TINY_PNG });
+      await expect(page.getByRole("img", { name: "Your profile picture" })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("Add a profile picture to continue.")).toHaveCount(0);
+      expect(uploads).toBe(1);
+      await next.click();
+
       await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
       // A new organiser (no events yet): one welcome, the heading, which takes focus; no notice repeating it, and the
-      // Create event step says the first paid event is checked.
+      // Create event step says it's reviewed.
       const welcome = page.getByRole("heading", { level: 1, name: "Welcome to Sheltüh, Neon Collective" });
       await expect(welcome).toBeVisible({ timeout: 30_000 });
       await expect(welcome).toBeFocused();
       await expect(page.locator("[data-joined-welcome]")).toHaveCount(0);
-      await expect(page.locator('[data-get-started-step="event"]')).toContainText("Your first paid event is checked by Sheltüh before it goes live.");
+      await expect(page.locator('[data-get-started-step="event"]')).toContainText("Build your event page, add tickets, then submit it for review.");
       expect(joins).toEqual([
         {
           body: { token: TOKEN, displayName: "Neon Collective", categories: ["live-music"] },

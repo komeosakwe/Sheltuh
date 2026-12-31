@@ -9,7 +9,8 @@ import { isSafeTicketUrl } from "@/lib/event-url";
  * An external event's "Buy tickets" link (docs/architecture.md,
  * "External ticketing"). Opens the ticketing site in a new tab, without
  * giving it a handle on this page (`noopener`) or this page's address
- * (`noreferrer`), and counts the click with a cookie-free beacon that's
+ * (`noreferrer`), marked `sponsored` because these links can earn a commission
+ * (Google asks for that on paid and affiliate links), and counts the click with a cookie-free beacon that's
  * fired, never awaited, so the link opens straight away. Renders nothing
  * unless the link is https.
  */
@@ -36,7 +37,7 @@ export default function ExternalTicketLink({
     <a
       href={url}
       target="_blank"
-      rel="noopener noreferrer"
+      rel="sponsored noopener noreferrer"
       onClick={count}
       // A middle-click opens the link in a new tab too.
       onAuxClick={(event: MouseEvent<HTMLAnchorElement>) => {

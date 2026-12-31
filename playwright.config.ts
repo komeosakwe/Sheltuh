@@ -3,6 +3,23 @@ import { defineConfig, devices } from "@playwright/test";
 
 const PINNED_CHROMIUM = "/opt/pw-browsers/chromium";
 
+const LAUNCH_OPTIONS = {
+  // Claude Code's cloud environment pins a pre-installed Chromium
+  // that doesn't always match the revision @playwright/test expects,
+  // so launch it directly when it's there. Elsewhere (CI, laptops),
+  // use the browser `npx playwright install chromium` fetched.
+  ...(existsSync(PINNED_CHROMIUM) ? { executablePath: PINNED_CHROMIUM } : {}),
+  // Letters take their real widths, as on phones. A Linux runner's font hinting rounds each one to a whole pixel,
+  // which draws a row of tabs up to 10px wider than any phone does.
+  args: [
+    "--font-render-hinting=none",
+    // The e2e server has a Google Tag Manager container id (below): the test browser can't reach Google's
+    // tag and analytics hosts at all, so no test ever contacts them (e2e/google-tag.spec.ts answers gtm.js itself).
+    "--host-resolver-rules=MAP www.googletagmanager.com ~NOTFOUND, MAP *.google-analytics.com ~NOTFOUND, " +
+      "MAP google-analytics.com ~NOTFOUND, MAP www.googleadservices.com ~NOTFOUND, MAP *.doubleclick.net ~NOTFOUND",
+  ],
+};
+
 const PORT = 3177;
 /** The demo build (no Supabase env, sample data only), for e2e/demo.spec.ts. */
 const DEMO_PORT = 3178;
@@ -24,11 +41,7 @@ export default defineConfig({
       testIgnore: /demo\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
-        // Claude Code's cloud environment pins a pre-installed Chromium
-        // that doesn't always match the revision @playwright/test expects,
-        // so launch it directly when it's there. Elsewhere (CI, laptops),
-        // use the browser `npx playwright install chromium` fetched.
-        launchOptions: existsSync(PINNED_CHROMIUM) ? { executablePath: PINNED_CHROMIUM } : {},
+        launchOptions: LAUNCH_OPTIONS,
       },
     },
     {
@@ -42,7 +55,7 @@ export default defineConfig({
         deviceScaleFactor: 2,
         isMobile: true,
         hasTouch: true,
-        launchOptions: existsSync(PINNED_CHROMIUM) ? { executablePath: PINNED_CHROMIUM } : {},
+        launchOptions: LAUNCH_OPTIONS,
       },
     },
     {
@@ -54,7 +67,7 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         baseURL: `http://127.0.0.1:${DEMO_PORT}`,
-        launchOptions: existsSync(PINNED_CHROMIUM) ? { executablePath: PINNED_CHROMIUM } : {},
+        launchOptions: LAUNCH_OPTIONS,
       },
     },
   ],
@@ -76,6 +89,8 @@ export default defineConfig({
         // Support Sheltüh on (paused by default, lib/support.ts isSupportSheltuhEnabled): e2e/support-sheltuh.spec.ts tests the
         // chooser; tests/SupportSheltuh.test.tsx checks it's hidden while the flag is off.
         `NEXT_PUBLIC_SUPPORT_SHELTUH=1 ` +
+        // A stand-in container id (e2e/google-tag.spec.ts): Google's hosts are unreachable from the test browser.
+        `NEXT_PUBLIC_GTM_ID=GTM-E2ETEST ` +
         // Continue with Apple / Sign in with Google on (e2e/oauth.spec.ts). Only for this dev server:
         // `next build` refuses the flag without Apple's official logo files (next.config.ts), which
         // aren't committed; the spec answers /auth/*.svg itself (Google's images are committed).

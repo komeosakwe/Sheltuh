@@ -62,6 +62,47 @@ for (const vp of [
       checkNoApiCalls();
     });
 
+    test("a sample organiser's event cards draw who's going on the server: sized squares, never a client module's undefined", async ({
+      page,
+    }) => {
+      // The page is a server component (OrganiserProfileView → EventCard → GoingRow): GoingRow's square
+      // classes once came from a "use client" module, which a server component can't dot into (the
+      // squares rendered with "undefined" classes, or the page threw). The server's own HTML is checked.
+      // Both hosts' events are weeks into the sample schedule (lib/sample-schedule.ts), so there's always a
+      // card: a host whose only event is in its first week (Static Collective) has none by the weekend.
+      for (const organiser of ["small-hours-theatre", "off-kilter-theatre-co"]) {
+        const response = await page.request.get(`/organisers/${organiser}`);
+        expect(response.status()).toBe(200);
+        const html = await response.text();
+        expect(html).toContain("data-card-state=");
+        expect(html).not.toMatch(/class="[^"]*\bundefined\b[^"]*"/);
+      }
+
+      const checkNoApiCalls = noApiCalls(page);
+      await page.goto("/organisers/off-kilter-theatre-co");
+      await expect(page.getByRole("heading", { level: 1, name: "Off-Kilter Theatre Co." })).toBeVisible({ timeout: 60_000 });
+      const cards = page.locator("[data-card-state]");
+      expect(await cards.count()).toBeGreaterThan(0);
+      for (const card of await cards.all()) {
+        const state = await card.getAttribute("data-card-state");
+        const row = card.locator("[data-card-going], [data-card-going-empty]");
+        // Ended: no going row. Otherwise (ticketed elsewhere too) one row of three 24px squares.
+        if (state === "ended") {
+          await expect(row).toHaveCount(0);
+          continue;
+        }
+        await expect(row).toHaveCount(1);
+        const squares = row.locator("[data-card-faces] > *");
+        await expect(squares).toHaveCount(3);
+        for (const square of await squares.all()) {
+          const box = await square.boundingBox();
+          expect(box?.width).toBe(24);
+          expect(box?.height).toBe(24);
+        }
+      }
+      checkNoApiCalls();
+    });
+
     test("a sample organiser with a cover: the photo, their chips, Share and Report, with no API calls", async ({ page }) => {
       const checkNoApiCalls = noApiCalls(page);
       await page.goto("/organisers/static-collective");
@@ -86,13 +127,15 @@ for (const vp of [
     }) => {
       const checkNoApiCalls = noApiCalls(page);
       // A sample event that hasn't ended (its list closes once it has, as in live: V4), with a sample
-      // member among the six names shown before "Show more". The samples have fixed dates, so pick one
-      // that's still a day away rather than a fixed slug.
+      // member among the six names shown before "Show more". The samples' schedule starts in the current week
+      // (lib/sample-schedule.ts), so the page's clock starts an hour before the first one begins and every
+      // sample is upcoming whatever the real day.
+      await page.clock.install({ time: SAMPLES_UPCOMING_AT });
       const firstMember = (eventId: string) => getSampleGoing(eventId).attendees.slice(0, 6).find((a) => a.profileId);
       const event = sampleEvents.find(
         (e) =>
           e.ticketingMode !== "external" &&
-          Date.parse(e.endsAt ?? e.startsAt) > Date.now() + 24 * 3600_000 &&
+          Date.parse(e.endsAt ?? e.startsAt) > SAMPLES_UPCOMING_AT + 24 * 3600_000 &&
           firstMember(e.id) !== undefined,
       );
       if (!event) throw new Error("no upcoming sample event with a sample member in its first six names");
@@ -163,7 +206,10 @@ for (const vp of [
       await expect(page.locator("[data-demo-banner]")).toHaveCount(1);
       await expect(page.getByText(/fictional sample data/)).toHaveCount(0);
       // The booking points still say nothing is booked here.
-      await expect(page.locator("#tickets")).toContainText(/Checkout unavailable in this demo/i);
+      const tickets = page.locator("#tickets");
+      await expect(tickets).toContainText("Demo only. Nothing is charged or issued.");
+      await tickets.locator("[data-quantity-increase]").first().click();
+      await expect(tickets).toContainText(/Checkout unavailable in this demo/i);
       await expect(page.getByRole("region", { name: "Who's going" }).getByRole("note")).toContainText("Sample names.");
       await noSidewaysScroll(page);
       checkNoApiCalls();
@@ -187,8 +233,8 @@ for (const vp of [
 
     test("/community is built from the sample events and calls no API", async ({ page }) => {
       const checkNoApiCalls = noApiCalls(page);
-      // The sample events have fixed dates: the page's clock starts an hour before the first one
-      // begins, so every sample is upcoming whatever the real date.
+      // The samples' schedule starts in the current week (lib/sample-schedule.ts): the page's clock starts
+      // an hour before the first one begins, so every sample is upcoming whatever the real day.
       await page.clock.install({ time: SAMPLES_UPCOMING_AT });
       await page.goto("/community");
       await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName("Find your people.", { timeout: 60_000 });
@@ -217,7 +263,10 @@ for (const vp of [
       const ics = await res.text();
       expect(ics.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
       expect(ics).toContain("UID:evt-thornbury-dub-session@sheltuh.com.au\r\n");
-      expect(ics).toContain("DTSTART:20261107T083000Z\r\n");
+      // The sample's start as the demo has it (moved on to the current week: lib/sample-schedule.ts), in UTC to the second.
+      const startsAt = sampleEvents.find((e) => e.slug === "thornbury-dub-session")?.startsAt ?? "";
+      expect(startsAt).not.toBe("");
+      expect(ics).toContain(`DTSTART:${startsAt.replace(/\.\d{3}Z$/, "Z").replace(/[-:]/g, "")}\r\n`);
 
       const missing = await page.request.get("/events/never-existed/calendar.ics");
       expect(missing.status()).toBe(404);

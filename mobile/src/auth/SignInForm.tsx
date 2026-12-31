@@ -8,13 +8,27 @@ import { LegalNote } from "~/ui/LegalNote";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
 import { space } from "~/theme/tokens";
-import { signInErrorCopy, type AuthField } from "./auth-errors";
+import { CONFIRM_EMAIL_FIRST, signInErrorCopy, type AuthField } from "./auth-errors";
 import { useAuth } from "./AuthProvider";
+import { providerPasswordHelp } from "./provider-copy";
+import type { OAuthProvider } from "./social-sign-in";
 
 interface Props {
   onForgotPassword: () => void;
   /** A line above the form, e.g. after a password reset. */
   notice?: string;
+  /**
+   * The app's own code step for an account whose email isn't confirmed yet (the fan side's): offered with the
+   * error. Without it (the door), the error says where to confirm.
+   */
+  onConfirmEmail?: (email: string) => void;
+  /**
+   * The Apple or Google buttons above the form (fan sign-in only, when any is offered): the password's help points
+   * to them, and so does a wrong password (an account made with one has no password). Without it, as before.
+   */
+  providers?: readonly OAuthProvider[];
+  /** Sign in was tapped (or the keyboard's go): the provider buttons above clear their error. */
+  onSubmit?: () => void;
 }
 
 /**
@@ -22,13 +36,15 @@ interface Props {
  * fields are caught before Supabase is called; on any error, focus goes to the first marked field and the
  * error is said.
  */
-export function SignInForm({ onForgotPassword, notice }: Props) {
+export function SignInForm({ onForgotPassword, notice, onConfirmEmail, providers = [], onSubmit }: Props) {
   const auth = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<"email" | "password", string>>>({});
   const [error, setError] = useState<string | null>(null);
   const [errorFields, setErrorFields] = useState<AuthField[]>([]);
+  // The address whose email isn't confirmed, while that's the error shown (for "Enter your code").
+  const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
@@ -41,13 +57,16 @@ export function SignInForm({ onForgotPassword, notice }: Props) {
     if (error) {
       setError(null);
       setErrorFields([]);
+      setUnconfirmed(null);
     }
   };
 
   async function submit() {
     if (busy) return;
+    onSubmit?.();
     setError(null);
     setErrorFields([]);
+    setUnconfirmed(null);
     const missing = { email: emailError(email), password: password ? undefined : "Enter your password" };
     setFieldErrors(missing);
     if (missing.email || missing.password) {
@@ -58,9 +77,11 @@ export function SignInForm({ onForgotPassword, notice }: Props) {
     try {
       await auth.signIn(email.trim(), password);
     } catch (err) {
-      const copy = signInErrorCopy(err);
-      setError(copy.message);
+      const copy = signInErrorCopy(err, { providers });
+      const offerCode = copy.confirmEmail === true && onConfirmEmail !== undefined;
+      setError(offerCode ? CONFIRM_EMAIL_FIRST : copy.message);
       setErrorFields(copy.fields);
+      setUnconfirmed(offerCode ? email.trim() : null);
       if (copy.fields.includes("email")) emailRef.current?.focus();
       else if (copy.fields.includes("password")) passwordRef.current?.focus();
     } finally {
@@ -107,6 +128,7 @@ export function SignInForm({ onForgotPassword, notice }: Props) {
         // Go puts the keyboard away and signs in, so the answer (or an error) isn't under it.
         submitBehavior="blurAndSubmit"
         onSubmitEditing={() => void submit()}
+        help={providerPasswordHelp(providers)}
         error={fieldErrors.password}
         formError={inForm("password")}
       />
@@ -116,6 +138,7 @@ export function SignInForm({ onForgotPassword, notice }: Props) {
           {error}
         </AppText>
       ) : null}
+      {unconfirmed !== null && onConfirmEmail ? <TextLink label="Enter your code" onPress={() => onConfirmEmail(unconfirmed)} /> : null}
       <Button label="Sign in" busyLabel="Signing in…" variant="signal" busy={busy} onPress={() => void submit()} />
       <LegalNote />
     </View>

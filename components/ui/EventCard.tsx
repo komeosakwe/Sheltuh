@@ -5,9 +5,22 @@ import SaveButton from "@/components/favourites/SaveButton";
 import CardPrice from "@/components/ui/CardPrice";
 import CategoryTag from "@/components/ui/CategoryTag";
 import GoingRow from "@/components/ui/GoingRow";
+import { goingFillerSource } from "@/lib/going-display";
 import SoonTag from "@/components/ui/SoonTag";
 import { isApiConfigured } from "@/lib/api/client";
-import { cardGoing, cardGoingFaces, cardState, cardWhenParts, cardWhereLabel, categoryLabel, signalLabel } from "@/lib/event-card";
+import {
+  cardGoingFaces,
+  cardHasGoingRow,
+  cardPlaceLine,
+  cardPosterAlt,
+  cardRowGoing,
+  cardState,
+  cardWhen,
+  categoryLabel,
+  signalLabel,
+  type CardWhen,
+} from "@/lib/event-card";
+import { cardTitle, datesLabel } from "@/lib/event-group";
 import { soonFields } from "@/lib/soon";
 import type { TrendingSignal } from "@/lib/home-sections";
 import type { SheltuhEvent } from "@/lib/types";
@@ -16,28 +29,31 @@ import { CARD_PHOTO_SIZES } from "@/lib/responsive-image";
 /** The image box: 2:1 at every width (Round 2 §1.5), radius 16 (the rules' card anatomy). */
 const MEDIA = "aspect-[2/1]";
 
-/** A meta line: one line, cut short with an ellipsis when it doesn't fit (the whole line is still the text read). */
-const META = "mono-s truncate text-muted @3xs:mono-m";
+/** A meta line: black and regular (owner, 27 Dec 2026), three lines at most, so the whole time and venue show on a phone card (owner, 25 Dec 2026: the grey line, cut short, was hard to read). */
+const META = "card-meta line-clamp-3 break-words text-balance text-foreground";
 
 /**
  * The card's two meta lines (Round 2 §1.5), as written in Instrument Sans (owner decision, 13 Nov
- * 2026; mono-* are Instrument Sans with tabular figures): when (cardWhenParts: "Sat 14 Nov · 5pm",
- * kept by the owner's amendment) and where (cardWhereLabel: "Northcote, VIC · Northcote Theatre").
- * Mono/S on a narrow card and Mono/M from a 16rem card (the 264px cards at 1280–1439px and the 272px
- * cream cards on /community included), so a narrow card never scrolls sideways.
+ * 2026; card-meta is Instrument Sans with tabular figures): when (cardWhen: "Sat 14 Nov · 5pm",
+ * kept by the owner's amendment, in a `<time>` with the start's ISO date and time) and where
+ * (cardPlaceLine: "Northcote Theatre, Northcote, VIC", venue then suburb then city: search spec, 31 Dec 2026).
+ * 13 on a narrow card and 14 from a 16rem card (the 264px cards at 1280–1439px and the 272px cream
+ * cards on /community included); a long word breaks, so a narrow card never scrolls sideways.
  */
-function MetaLines({ when, where }: { when: string[]; where: string }) {
+function MetaLines({ when, where }: { when: CardWhen; where: string }) {
+  // One block, the two lines touching (the owner's spacing fix, 21 Dec 2026).
   return (
-    <>
+    <div className="min-w-0">
       <p data-card-meta="" className={META}>
-        {when.join(" · ")}
+        {when.lead}
+        {when.dateTime ? <time dateTime={when.dateTime}>{when.text}</time> : when.text}
       </p>
       {where && (
         <p data-card-where="" className={META}>
           {where}
         </p>
       )}
-    </>
+    </div>
   );
 }
 
@@ -74,9 +90,9 @@ const SURFACES = {
  * meta line says the date); the tags (the category in its tint, the
  * "soon" tag when it's close, "🔥 Tonight" (components/ui/SoonTag.tsx), then
  * any state: "Sold out", "Ended", "Reserved seating", or a trending
- * qualifier; no "Free" tag, since the price label says it); the title
- * (Heading/H4, at most two lines); two meta lines, "Sat 14 Nov · 5pm" and
- * "Coburg, VIC · The Depot Theatre" (cardWhenParts and cardWhereLabel, shown
+ * qualifier, then "5 dates" or "2 cities" for an event with other dates; no "Free" tag, since the price label says it); the title
+ * (Bootzy, as entered, at most two lines: owner, 27 Dec 2026); two meta lines, "Sat 14 Nov · 5pm" (a `<time>`)
+ * and "The Depot Theatre, Coburg, VIC" (cardWhen and cardPlaceLine, shown
  * as written, never in capitals, each cut short if it doesn't fit); then the
  * foot, with who's going on the left and the orange price label on the right. No ticket button and no "By
  * {organiser}": the card opens the event, where both are.
@@ -101,7 +117,7 @@ const SURFACES = {
  *
  * Attendance is a count, with colour-dot faces only in the demo (list
  * payloads carry no names live); the demo banner says it's sample data, so
- * the card doesn't repeat it. Below three, nothing. `mode` decides it (default: the app's
+ * the card doesn't repeat it. Below three, "Who’s going?" with the filler squares, never a number. `mode` decides it (default: the app's
  * mode). `signal` (Popular right now) adds one qualifier tag, or the going
  * count it carries.
  *
@@ -133,16 +149,20 @@ export default function EventCard({
   className?: string;
 }) {
   const look = SURFACES[surface];
+  // The seam for the event's city (search spec: "Venue, Suburb, City" and the poster's alt): pass it here once the
+  // API carries it. Until then the place line ends with the suburb's state.
+  const city: string | null = null;
   const href = `/events/${event.slug}`;
   const external = event.ticketingMode === "external";
   const state = cardState(event, now);
   const qualifier = signal ? signalLabel(signal, external) : null;
-  const going = cardGoing(event, mode, signal);
+  const going = cardRowGoing(event, mode, signal);
   const faces = cardGoingFaces(event, going).map((name) => ({ name }));
   // No "Free" tag: the price label says "Free" already.
   const stateTag =
     state === "ended" ? "Ended" : state === "sold-out" ? "Sold out" : state === "seated" ? "Reserved seating" : null;
-  const tags = [stateTag, qualifier].filter((tag): tag is string => tag !== null);
+  // One card for an event with several dates (lib/event-group.ts): the others are on its page.
+  const tags = [stateTag, qualifier, datesLabel(event, now)].filter((tag): tag is string => tag !== null);
 
   return (
     <div
@@ -165,6 +185,8 @@ export default function EventCard({
           imageUrl={event.imageUrl}
           imageFocus={event.imageFocus}
           title={event.title}
+          // For image search; the box is aria-hidden, so a screen reader hears the title once, from the link.
+          alt={cardPosterAlt(cardTitle(event), event.venueName, city)}
           fit="poster"
           priority={priority}
           sizes={CARD_PHOTO_SIZES}
@@ -172,7 +194,8 @@ export default function EventCard({
           className={`${MEDIA} w-full ${state === "ended" ? "grayscale" : state === "sold-out" ? "opacity-60" : ""}`.trim()}
         />
       </div>
-      <div className={`flex min-w-0 flex-col gap-2 pt-4 ${look.pad}`.trim()}>
+      {/* The tags, the title and the meta lines close together: 4px apart (the owner's spacing fix, 21 Dec 2026). */}
+      <div className={`flex min-w-0 flex-col gap-1 pt-4 ${look.pad}`.trim()}>
         <p data-card-tags="" className="flex min-w-0 flex-wrap gap-2">
           <CategoryTag tone={event.category}>{categoryLabel(event)}</CategoryTag>
           {/* "🔥 Tomorrow" when it's close (lib/soon.ts), from the browser's clock once it has hydrated. */}
@@ -184,16 +207,16 @@ export default function EventCard({
           ))}
         </p>
         {/* The card's one link, named by the title alone (the rest is read as the text around it). */}
-        <h3 className="heading-h4 line-clamp-2 break-words">
+        <h3 className="event-title-display line-clamp-2 break-words">
           <Link
             href={href}
             data-card-link=""
             className={`underline decoration-transparent underline-offset-4 group-hover/card:decoration-current focus-visible:decoration-current after:absolute after:z-0 ${look.link} after:content-[''] motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out`}
           >
-            {event.title}
+            {cardTitle(event)}
           </Link>
         </h3>
-        <MetaLines when={cardWhenParts(event, now)} where={cardWhereLabel(event)} />
+        <MetaLines when={cardWhen(event, now)} where={cardPlaceLine(event, city)} />
       </div>
       {event.clip && (
         // The clip's Play (docs/design/event-clips.md §5.1): after the card's link and before Save in
@@ -209,7 +232,7 @@ export default function EventCard({
         <SaveButton
           event={{ id: event.id, title: event.title, slug: event.slug }}
           variant="overlay"
-          className="absolute top-0 right-0 z-10 md:top-1 md:right-1"
+          className="absolute top-0 right-0 z-10 lg-fine:top-1 lg-fine:right-1"
         />
       )}
       {/* The foot: mt-auto pins it to the bottom of an equal-height card. Not z-10: the price label
@@ -221,7 +244,9 @@ export default function EventCard({
         data-card-foot=""
         className={`mt-auto flex min-h-14 flex-col justify-end gap-2 pt-4 @3xs:flex-row @3xs:items-center @3xs:justify-between ${look.foot}`.trim()}
       >
-        {going && <GoingRow going={going} faces={faces} />}
+        {/* Who's going, always (never empty: the filler squares and "Who’s going?"), but no question once it's
+            over, or when the host switched Who's Going off (cardHasGoingRow). */}
+        {cardHasGoingRow(event, state, going) && <GoingRow going={going} faces={faces} source={goingFillerSource(event)} />}
         <CardPrice event={event} now={now} variant="tag" className="shrink-0 self-end @3xs:ml-auto @3xs:self-auto" />
       </div>
     </div>
@@ -233,7 +258,7 @@ export function EventCardPlaceholder({ className = "" }: { className?: string })
   return (
     <div aria-hidden="true" className={`flex w-full flex-col ${className}`.trim()}>
       <div className={`${MEDIA} rounded-card bg-surface`} />
-      <div className="flex flex-col gap-2 pt-4">
+      <div className="flex flex-col gap-1 pt-4">
         <div className="h-6 w-20 max-w-full rounded-badge bg-surface" />
         <div className="h-4 w-full rounded-badge bg-surface" />
         <div className="h-4 w-32 max-w-full rounded-badge bg-surface" />

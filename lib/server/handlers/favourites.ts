@@ -2,8 +2,9 @@ import { MAX_FAVOURITES, type FavouriteEvent, type FavouriteIds, type FavouriteS
 import { requireCaller } from "../auth";
 import { HttpError, okPrivate } from "../http";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
-import { EVENT_SELECT, toPublicEventFromRow } from "../records";
+import { PUBLIC_EVENT_SELECT, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
+import { queryWithTicketsLeft } from "../ticket-holds";
 
 /**
  * Favourites (docs/architecture.md, "Favourites"): a signed-in member's
@@ -33,7 +34,7 @@ export const listFavourites: Handler = async (req, _params, { db, verifyAccessTo
   );
   // One query for the whole page's events, not one per favourite.
   const events = page.length
-    ? await db.query(`${EVENT_SELECT} where e.id = any($1::uuid[]) and e.status = 'published'`, [
+    ? await queryWithTicketsLeft(db, `${PUBLIC_EVENT_SELECT} where e.id = any($1::uuid[]) and e.status = 'published'`, [
         page.map((f) => f.event_id),
       ])
     : [];

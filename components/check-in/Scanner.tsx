@@ -217,7 +217,7 @@ export function cameraProblemAnnouncement(state: CameraState): string | null {
   return content.problem ? `${content.title}. ${content.body}` : null;
 }
 
-/** `problem`: a start (or the scanner) just failed, so it's announced and its heading focused. */
+/** `problem`: a start (or the running scanner) just failed, so it's announced and its heading focused. */
 const STATE_COPY: Record<
   Exclude<CameraState, "live" | "starting">,
   { title: string; body: string; button?: string; problem?: boolean; icon?: boolean }
@@ -254,6 +254,20 @@ const STATE_COPY: Record<
     body: "Close any other app using the camera, then try again.",
     button: "Try again",
     problem: true,
+  },
+  "no-start": {
+    title: "The camera didn’t start",
+    body: "If your browser is asking to use the camera, tap Allow, then try again. Or type codes below.",
+    button: "Try again",
+    problem: true,
+    icon: true,
+  },
+  stalled: {
+    title: "The scanner stopped",
+    body: "Tickets aren’t being scanned. Resume the camera, or type codes below. If it stops again, reload this page.",
+    button: "Resume camera",
+    problem: true,
+    icon: true,
   },
   "load-failed": {
     title: "The scanner couldn’t load",

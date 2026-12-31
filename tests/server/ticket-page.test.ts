@@ -4,7 +4,7 @@ import { checkInTicket, undoCheckIn } from "@/lib/server/handlers/check-ins";
 import { confirmFreeOrder } from "@/lib/server/handlers/free-orders";
 import { createCheckout, getOrderBySession, stripeWebhook } from "@/lib/server/handlers/orders";
 import type { EmailMessage } from "@/lib/server/email";
-import { ticketQrPng } from "@/lib/server/qr-image";
+import { ticketPosterQrPng } from "@/lib/server/qr-image";
 import { orderReference, ticketPageLink } from "@/lib/server/ticket-email";
 import type { EventRecord } from "@/lib/server/types";
 import { TICKET_CODE_PATTERN } from "@/lib/ticket-code";
@@ -127,7 +127,7 @@ async function ticketEmail(orderId: string): Promise<EmailMessage> {
 
 /**
  * Codes that are well formed, all different, each with its own QR (the ticket page draws them all), and the email
- * carrying the first ticket's code and QR only: the others are rows pointing at the page.
+ * carrying every ticket in full (Figma "Ticket email v3"): each code and its own QR.
  */
 async function expectDistinctTicketsAndQrs(orderId: string, count: number) {
   const body = await page(orderId);
@@ -141,16 +141,15 @@ async function expectDistinctTicketsAndQrs(orderId: string, count: number) {
 
   const email = await ticketEmail(orderId);
   const qrs = (email.inlineImages ?? []).filter((image) => image.cid.startsWith("ticket-qr-"));
-  expect(qrs).toHaveLength(1);
-  // The email's QR is the page's first ticket's code (the same order): 16 px a module, 4-module quiet zone,
-  // the centre ü (lib/server/qr-image.ts).
-  expect(qrs[0].content.equals(ticketQrPng(codes[0])!.png)).toBe(true);
-  expect(email.html).toContain(`>${codes[0]}</p>`);
-  expect(email.text).toContain(`Entry code: ${codes[0]}`);
+  expect(qrs).toHaveLength(count);
+  // Each QR is its ticket's code, in the page's order: the plain symbol on its own white square
+  // (lib/server/qr-image.ts ticketPosterQrPng).
   for (const [i, code] of codes.entries()) {
-    if (i === 0) continue;
-    expect(`${email.html}${email.text}`).not.toContain(code);
-    expect(email.text).toContain(`Ticket ${i + 1} of ${count} · `);
+    expect(qrs[i].cid).toBe(`ticket-qr-${i + 1}@sheltuh.com.au`);
+    expect(qrs[i].content.equals(ticketPosterQrPng(code)!.png)).toBe(true);
+    expect(email.html).toContain(`>${code}</p>`);
+    expect(email.text).toContain(`Entry code: ${code}`);
+    expect(email.text).toContain(`Ticket ${i + 1} of ${count}`);
   }
   return codes;
 }
@@ -210,6 +209,23 @@ describe("the ticket page (GET /api/orders/by-session/{id})", () => {
       ["General admission", null],
       ["VIP", null],
     ]);
+  });
+
+  it("says when the order was placed (createdAt), paid or free, to a guest and signed in alike, listed or not", async () => {
+    const paid = await paidOrder([{ ticketTypeId: "ga", quantity: 1 }]);
+    const guest = await guestFreeOrder(1);
+    const member = await memberFreeOrder(1);
+    // Stored dates, not the clock: 12 Nov 2026 in Melbourne, 11 Nov in UTC.
+    const placed = "2026-11-11T22:41:00.000Z";
+    for (const { orderId } of [paid, guest, member]) {
+      await api.db.query(`update public.orders set created_at = $2 where id = $1`, [orderId, placed]);
+      expect((await page(orderId)).createdAt).toBe(placed);
+    }
+    const { token } = await api.signUp({ email: "someone@example.com" });
+    const signedIn = await api.call(getOrderBySession, { token, params: { sessionId: paid.orderId } });
+    expect(signedIn.body.createdAt).toBe(placed);
+    await api.db.query(`update public.events set status = 'draft' where id = $1`, [event.eventId]);
+    expect(await page(paid.orderId)).toMatchObject({ eventListed: false, createdAt: placed });
   });
 
   it("shows the event's current details if the organiser changed them after the order", async () => {
@@ -295,7 +311,7 @@ describe("the ticket page (GET /api/orders/by-session/{id})", () => {
     );
     const body = await page(orderId);
     expect(body).toMatchObject({ status: "refunded", refundReason: "refunded", tickets: [] });
-    for (const key of ["eventListed", "eventStartsAt", "eventEndsAt", "venueName", "suburb"]) expect(body).not.toHaveProperty(key);
+    for (const key of ["createdAt", "eventListed", "eventStartsAt", "eventEndsAt", "venueName", "suburb"]) expect(body).not.toHaveProperty(key);
     expect(JSON.stringify(body)).not.toContain(ticket.ticketCode);
   });
 

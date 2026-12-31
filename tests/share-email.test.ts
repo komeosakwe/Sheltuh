@@ -24,13 +24,12 @@ describe("Tell a friend (lib/server/share-email.ts)", () => {
     for (const l of links) expect(l.href).not.toContain("@");
   });
 
-  it("escapes the HTML block, Latte's 1120 \"Going with friends?\" box with a chip per link", () => {
+  it("escapes the HTML block: the design's line in Bold 18, with an underlined link each under it", () => {
     const links = tellAFriendLinks("<b>x</b>", "Sat", LINK);
     const html = tellAFriendHtml(links);
-    expect(html).toContain("Going with friends?</h2>");
+    expect(html).toMatch(/font-size:18px;line-height:1\.55;font-weight:700;[^"]*">tell a friend to tell a friend\.<\/p>/);
     expect(html).not.toContain("<b>x</b>");
-    for (const l of links) expect(html).toContain(`>${l.label}</a>`);
-    expect(html).toContain(`bgcolor="${KIT.cream}"`);
+    for (const l of links) expect(html).toContain(`style="color:${KIT.black};text-decoration:underline">${l.label}</a>`);
   });
 });
 
@@ -51,26 +50,24 @@ describe("the ticket email's Tell a friend", () => {
     status: "published",
   } as EventRecord;
 
-  // The ticket email's redesign (docs/design/ticket-email.md §5.9) shows the same links as "Going with
-  // friends?" chips, plus "Share page" (the event's public page).
-  it("is in a published event's email, html and text, linking its page", () => {
+  // The owner's design has the line alone; the links ("Share page" too, the event's public page) are in the plain text.
+  it("is in a published event's email: the line in the HTML, the links in the text", () => {
     const email = buildTicketEmail(order, event, "https://sheltuh.com.au");
-    expect(email.html).toContain("Going with friends?");
-    expect(email.html).toContain(encodeURIComponent("https://sheltuh.com.au/events/paint-and-sip"));
-    expect(email.html).toContain('<a href="https://sheltuh.com.au/events/paint-and-sip" style="display:inline-block;');
-    expect(email.text).toContain("GOING WITH FRIENDS?");
+    expect(email.html).toContain(">tell a friend to tell a friend.</p>");
+    expect(email.html).not.toContain("wa.me");
+    expect(email.text).toContain("\ntell a friend to tell a friend.\n");
+    for (const link of tellAFriendLinks("Paint & Sip", "Saturday 6 March 2027", "https://sheltuh.com.au/events/paint-and-sip")) expect(email.text).toContain(`${link.label}: ${link.href}`);
     expect(email.text).toContain("Share page: https://sheltuh.com.au/events/paint-and-sip");
   });
 
   it("isn't in an unlisted event's email (no public page to share)", () => {
     const email = buildTicketEmail(order, { ...event, status: "draft" } as EventRecord, "https://sheltuh.com.au");
-    expect(email.html).not.toContain("Going with friends?");
-    expect(email.text).not.toContain("GOING WITH FRIENDS?");
+    for (const part of [email.html, email.text]) expect(part).not.toContain("tell a friend to tell a friend");
   });
 });
 
 describe("the reminder and sharing", () => {
-  it("the day-before reminder follows Latte's 1120 frame: no Tell a friend (sharing lives in the ticket email), but the calendar links", async () => {
+  it("the day-before reminder: no Tell a friend (sharing lives in the ticket email), but the calendar links", async () => {
     const { buildEventReminderEmail } = await import("@/lib/server/event-reminder-email");
     const email = buildEventReminderEmail({
       to: "fan@example.com",

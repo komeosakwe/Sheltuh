@@ -2,11 +2,13 @@ import { requireAdmin } from "../auth";
 import { requireCronSecret } from "../cron-auth";
 import type { Db } from "../db";
 import type { Deps } from "../deps";
+import { withEventGroups } from "../event-groups";
 import { HttpError, okPrivate, readJson } from "../http";
 import { parseMessageText } from "../message-input";
 import { isUuid } from "../pagination";
-import { eventSelectWith, toEvent, toPublicEventFromRow } from "../records";
+import { eventSelectWith, TICKET_LEFT_COLUMN, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
+import { queryWithTicketsLeft } from "../ticket-holds";
 import { fail } from "../validation";
 import { sweepEventClipsSoon } from "./event-clips";
 import { OPEN as WHOS_GOING_OPEN, SUSPENDED_ATTENDEE } from "./going";
@@ -54,31 +56,37 @@ const EVENT_NOT_FOUND = "Event not found.";
  * Going is always closed), else "just-announced" (first approved within 72
  * hours), else "popular".
  */
-export const getTrendingEvents: Handler = async (_req, _params, { db }) => {
-  const rows = await db.query(
-    `${eventSelectWith(`${WHOS_GOING_OPEN} as going_open,
+export const getTrendingEvents: Handler = async (req, _params, deps) => {
+  const rows = await queryWithTicketsLeft(
+    deps.db,
+    `${eventSelectWith(`${TICKET_LEFT_COLUMN},
+         ${WHOS_GOING_OPEN} as going_open,
          (select count(*)::int from public.event_attendees a
-           where a.event_id = e.id and not ${SUSPENDED_ATTENDEE}) as going_count`)}
+           where a.event_id = e.id and not ${SUSPENDED_ATTENDEE}) as going_count,
+         -- Its first approval (event_moderation_log_event_idx, oldest first: it comes before any live edit).
+         (select l.created_at from public.event_moderation_log l
+           where l.event_id = e.id and l.action = 'approved' order by l.id limit 1) as first_approved_at`)}
      join private.trending_snapshot s on s.event_id = e.id
      where e.status = 'published' and o.status = 'approved' and e.ends_at > now()
        and not exists (select 1 from private.event_curation c where c.event_id = e.id and c.excluded)
      order by s.rank`,
+    [],
   );
   const now = Date.now();
   const items: TrendingEvent[] =
     rows.length < TRENDING_MIN_ITEMS
       ? []
       : rows.map((row) => {
-          const event = toEvent(row);
           const goingCount = row.going_count as number;
           if (row.going_open === true && goingCount >= TRENDING_GOING_THRESHOLD) {
             return { event: toPublicEventFromRow(row), label: "going", goingCount };
           }
-          const firstApproval = event.moderationLog.find((entry) => entry.action === "approved");
-          const justAnnounced = firstApproval !== undefined && now - Date.parse(firstApproval.at) <= JUST_ANNOUNCED_MS;
+          const firstApproval = row.first_approved_at as Date | string | null;
+          const justAnnounced = firstApproval !== null && now - new Date(firstApproval).getTime() <= JUST_ANNOUNCED_MS;
           return { event: toPublicEventFromRow(row), label: justAnnounced ? "just-announced" : "popular" };
         });
-  const body: TrendingResponse = { items };
+  const events = await withEventGroups(items.map((item) => item.event), req, deps);
+  const body: TrendingResponse = { items: items.map((item, i) => ({ ...item, event: events[i] })) };
   return Response.json(body, { status: 200, headers: { "cache-control": TRENDING_CACHE_CONTROL } });
 };
 

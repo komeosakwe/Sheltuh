@@ -12,6 +12,9 @@ import { EVENTS_HREF, eventQrHref, eventQrSignHref, manageEventHref } from "@/li
 import { withNext } from "@/lib/safe-next-path";
 import type { EventQrState } from "./useEventQr";
 
+/** The small label over the sign's title (not over "QR code" itself, which it would only repeat). */
+const QR_STRAP = "QR code";
+
 /**
  * The ways back, above the header: to the Events tab and the event (the QR page), or to the QR page (the
  * sign). "Manage event", as the Events card calls the event's page ("Manage →"); not for an event that
@@ -63,15 +66,17 @@ export default function EventQrFrame({
   // After Try again, focus goes to the page's h1 once the new state has settled: the button is gone by then,
   // and the heading is where the answer (the code, an error, not found) starts.
   const heading = useRef<HTMLHeadingElement>(null);
-  const retried = useRef(false);
+  // The answer Try again was pressed on. Its own effect can still be waiting to run at that moment, so it's told apart
+  // from the new answer: otherwise it would take the focus move, and the new answer would get none.
+  const retriedFrom = useRef<EventQrState | null>(null);
   const settled = state.status !== "loading";
   useEffect(() => {
-    if (!settled || !retried.current) return;
-    retried.current = false;
+    if (!settled || retriedFrom.current === null || retriedFrom.current === state) return;
+    retriedFrom.current = null;
     heading.current?.focus();
   }, [settled, state]);
   function tryAgain() {
-    retried.current = true;
+    retriedFrom.current = state;
     retry();
   }
 
@@ -100,7 +105,8 @@ export default function EventQrFrame({
     <>
       {back}
       <header className="mb-8 flex flex-col gap-3">
-        <Strap label="QR code" rule={false} />
+        {/* Over the printable sign's title; not over "QR code" itself, which it would only repeat. */}
+        {title !== QR_STRAP && <Strap label={QR_STRAP} rule={false} />}
         <h1 ref={heading} tabIndex={-1} className="display-md break-words outline-offset-2 focus:outline-none!">
           {title}
         </h1>

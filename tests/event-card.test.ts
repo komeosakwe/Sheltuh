@@ -3,6 +3,7 @@ import {
   cardCta,
   cardDateLabel,
   cardGoing,
+  cardRowGoing,
   cardState,
   categoryLabel,
   demoGoing,
@@ -156,6 +157,15 @@ describe("cardGoing (§6.2.5; Refinement 22 Oct 2026): a count, real or a labell
   it("external: never, demo included", () => {
     expect(cardGoing(external(false), "demo")).toBeNull();
     expect(cardGoing(external(false), "live", { kind: "going", count: 12 })).toBeNull();
+  });
+
+  it("a card's row, external: the feed's own count from three, never the signal's; Sheltüh events as cardGoing", () => {
+    expect(cardRowGoing({ ...external(false), goingCount: 12 }, "live")).toEqual({ count: 12, sample: false });
+    expect(cardRowGoing({ ...external(false), goingCount: 2 }, "live")).toBeNull();
+    expect(cardRowGoing(external(false), "live", { kind: "going", count: 12 })).toBeNull();
+    expect(cardRowGoing({ ...external(false), goingCount: 12, whosGoingShown: false }, "live")).toBeNull();
+    expect(cardRowGoing({ ...event(), goingCount: 12 }, "live")).toBeNull();
+    expect(cardRowGoing(event(), "live", { kind: "going", count: 12 })).toEqual({ count: 12, sample: false });
   });
 });
 

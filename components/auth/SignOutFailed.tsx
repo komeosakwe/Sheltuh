@@ -30,7 +30,7 @@ export default function SignOutFailed({
   }, []);
   return (
     <div ref={ref} data-sign-out-failed="" className={`flex flex-col gap-2 ${className}`.trim()}>
-      <p role="alert" className={`body-s text-danger ${errorClassName}`.trim()}>
+      <p role="alert" className={`body-s text-danger error-icon ${errorClassName}`.trim()}>
         {error}
       </p>
       <button type="button" onClick={onThisDeviceOnly} className={actionClassName}>

@@ -139,7 +139,8 @@ describe("paid general admission checkout", () => {
 
   it("an event that ends between the early check and the order's insert: the database refuses it, 409", async () => {
     const event = await publishedEvent(api, organiser, admin, { ticketTypes: PAID });
-    const raced = apiEndingBefore(/^\s*insert into public\.orders/, event.eventId);
+    // The order is inserted, with its ticket holds, by private.create_ga_order.
+    const raced = apiEndingBefore(/private\.create_ga_order\(/, event.eventId);
     const res = await checkout(event, { lineItems: [{ ticketTypeId: "ga", quantity: 1 }] }, undefined, raced);
     expect(ended(res)).toEqual([409, EVENT_ENDED]);
     expect(raced.stripe.checkout.sessions.create).not.toHaveBeenCalled();

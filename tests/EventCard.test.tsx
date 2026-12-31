@@ -135,21 +135,28 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
       expect(media.firstElementChild?.className).not.toMatch(/aspect-square|aspect-\[4\/3\]/);
       expect(container.querySelector("[data-date-chip]")).toBeNull();
       const text = media.nextElementSibling as HTMLElement;
-      expect(text).toHaveClass("flex", "flex-col", "gap-2", "pt-4");
-      // Round 2 §1.5: when (the date and time, kept by the owner's amendment), then where (location · venue).
+      // The tags, the title and the meta lines 4px apart, the two meta lines touching (the owner's spacing fix, 21 Dec 2026).
+      expect(text).toHaveClass("flex", "flex-col", "gap-1", "pt-4");
+      expect(text.className).not.toMatch(/(?:^|\s)gap-2(?:\s|$)/);
       expect(Array.from(text.children).map((el) => plain(el.textContent))).toEqual([
-        "Live music",
+        "Music",
         "Glasshouse Sessions",
+        "Sun 18 Oct · 7pmThe Conservatory, Carlton, VIC",
+      ]);
+      // Round 2 §1.5: when (the date and time, kept by the owner's amendment), then where (venue, suburb, then the
+      // city, the state until the API has it: search spec, 31 Dec 2026), one block.
+      const metaBlock = text.children[2] as HTMLElement;
+      expect(metaBlock.className).not.toMatch(/gap-|space-y-/);
+      expect(Array.from(metaBlock.children).map((el) => plain(el.textContent))).toEqual([
         "Sun 18 Oct · 7pm",
-        "Carlton, VIC · The Conservatory",
+        "The Conservatory, Carlton, VIC",
       ]);
       expect(text.children[1].tagName).toBe("H3");
-      // The title is Heading/H4, at most two lines; the meta lines are Mono/M, secondary, as written (never in capitals).
-      expect(text.children[1]).toHaveClass("heading-h4", "line-clamp-2", "break-words");
-      // Each one line, cut short if it doesn't fit: Mono/S on a narrow card, Mono/M from a 16rem one. Instrument
-      // Sans (mono-* are sans in name only), never font-mono.
+      // The title is Bootzy, at most two lines; the meta lines are black, regular, as written (never in capitals).
+      expect(text.children[1]).toHaveClass("event-title-display", "line-clamp-2", "break-words");
+      // Three lines at most, so the whole time and venue show (owner, 25 Dec 2026). Instrument Sans, never font-mono.
       for (const line of [meta(container), where(container)]) {
-        expect(line).toHaveClass("mono-s", "@3xs:mono-m", "truncate", "text-muted");
+        expect(line).toHaveClass("card-meta", "line-clamp-3", "break-words", "text-foreground");
         expect(line?.className).not.toMatch(/uppercase|font-mono/);
       }
       // The foot: who's going (decorative faces, then the count), then the all-inclusive price label (the amount alone).
@@ -176,7 +183,7 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
     // The heading is named by the title too, for heading navigation.
     expect(screen.getByRole("heading", { level: 3 })).toHaveAccessibleName("Glasshouse Sessions");
     expect(cardRoot(container)).toHaveTextContent("Sun 18 Oct · 7pm");
-    expect(cardRoot(container)).toHaveTextContent("Carlton, VIC · The Conservatory");
+    expect(cardRoot(container)).toHaveTextContent("The Conservatory, Carlton, VIC");
     expect(cardRoot(container)).toHaveTextContent("From A$37.60");
     expect(cardRoot(container)).toHaveTextContent(`${getSampleGoing(event.id).count} going`);
   });
@@ -189,35 +196,53 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
     expect(where(container)).toBeNull();
   });
 
-  it("puts location · venue on the where line, whichever exists alone, as entered (owner decision D4: 'Suburb, STATE')", () => {
+  it("puts venue, suburb, then the state (the city's place until the API has it) on the where line, whichever exists alone, as entered", () => {
     const { container } = render(<EventCard event={{ ...event, suburb: "" }} mode="live" />);
     expect(metaText(container)).toBe("Sun 18 Oct · 7pm");
     expect(whereText(container)).toBe("The Conservatory");
     cleanup();
     const long = { ...event, suburb: "Fortitude Valley", state: "QLD" as const };
     const again = render(<EventCard event={long} mode="live" />);
-    expect(whereText(again.container)).toBe("Fortitude Valley, QLD · The Conservatory");
+    expect(whereText(again.container)).toBe("The Conservatory, Fortitude Valley, QLD");
     cleanup();
     const noVenue = render(<EventCard event={{ ...event, venueName: " " }} mode="live" />);
     expect(whereText(noVenue.container)).toBe("Carlton, VIC");
+    cleanup();
+    // A suburb stored with its state (the suburb table's "Richmond NSW") never says it twice.
+    const named = render(<EventCard event={{ ...event, suburb: "Richmond NSW", state: "NSW" as const }} mode="live" />);
+    expect(whereText(named.container)).toBe("The Conservatory, Richmond, NSW");
   });
 
-  // Visual QA (PR 1): each line never wraps, so a narrow card never scrolls the page sideways.
-  it("keeps each meta line to one plain line of text, never wrapped (it's cut short instead)", () => {
+  // Visual QA (PR 1): a long word breaks, so a narrow card never scrolls the page sideways.
+  it("keeps each meta line to text (the when line's date and time in a <time>), three lines at most", () => {
     const { container } = render(<EventCard event={event} mode="live" />);
     for (const line of [meta(container), where(container) as HTMLElement]) {
-      expect(line.children).toHaveLength(0);
-      expect(line).toHaveClass("truncate");
+      expect(line).toHaveClass("line-clamp-3", "break-words");
     }
     expect(meta(container).textContent).toBe("Sun 18 Oct · 7pm");
-    expect(where(container)?.textContent).toBe("Carlton, VIC · The Conservatory");
+    expect(Array.from(meta(container).children).map((el) => el.tagName)).toEqual(["TIME"]);
+    expect(where(container)?.children).toHaveLength(0);
+    expect(where(container)?.textContent).toBe("The Conservatory, Carlton, VIC");
+  });
+
+  // Search spec (31 Dec 2026): the date and time in a <time>, its dateTime the start in the event's own zone.
+  it("wraps the date and time in a <time> whose dateTime is the start, with the zone's offset; the text is unchanged", () => {
+    const { container } = render(<EventCard event={event} mode="live" />);
+    const time = meta(container).querySelector("time");
+    expect(time).toHaveAttribute("dateTime", "2026-10-18T19:00:00+11:00");
+    expect(time?.textContent).toBe("Sun 18 Oct · 7pm");
+    cleanup();
+    // Perth has no daylight saving: +08:00, and the date and time as Perth reads them.
+    const perth = { ...event, state: "WA" as const, timeZone: "Australia/Perth" as const, startsAt: "2026-10-17T15:30:00.000Z" };
+    const again = render(<EventCard event={perth} mode="live" />);
+    expect(meta(again.container).querySelector("time")).toHaveAttribute("dateTime", "2026-10-17T23:30:00+08:00");
   });
 
   it("names a zone outside Melbourne's with the time (visual QA)", () => {
     const perth = { ...event, state: "WA" as const, timeZone: "Australia/Perth" as const, suburb: "Fremantle" };
     const { container } = render(<EventCard event={perth} mode="live" />);
     expect(metaText(container)).toBe("Sun 18 Oct · 4pm Perth time");
-    expect(whereText(container)).toBe("Fremantle, WA · The Conservatory");
+    expect(whereText(container)).toBe("The Conservatory, Fremantle, WA");
   });
 
   it("shows a half-past time with its minutes, as the mocks' '7:30PM'", () => {
@@ -230,7 +255,11 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
     const running: SheltuhEvent = { ...event, startsAt: "2026-10-15T00:00:00.000Z", endsAt: "2026-11-01T08:00:00.000Z" };
     const { container } = render(<EventCard event={running} mode="live" />);
     expect(metaText(container)).toBe("Now on · until Sun 1 Nov");
-    expect(whereText(container)).toBe("Carlton, VIC · The Conservatory");
+    // The <time> holds the end ("until …"), and its dateTime is the end's; "Now on · until " is outside it.
+    const time = meta(container).querySelector("time");
+    expect(time?.textContent).toBe("Sun 1 Nov");
+    expect(time).toHaveAttribute("dateTime", "2026-11-01T19:00:00+11:00");
+    expect(whereText(container)).toBe("The Conservatory, Carlton, VIC");
     expect(document.body).not.toHaveTextContent(/today|left|hurry/i);
   });
 
@@ -383,6 +412,16 @@ describe("EventCard variants", () => {
     expect(eager.container.querySelector("img")).toHaveAttribute("loading", "eager");
   });
 
+  it("title face: Bootzy, as entered, on every card (owner, 27 Dec 2026)", () => {
+    const { container } = render(<EventCard event={event} mode="live" />);
+    const title = container.querySelector("h3");
+    expect(title).toHaveClass("event-title-display", "line-clamp-2", "break-words");
+    expect(title).not.toHaveClass("heading-h4");
+    // Still the card's one link, named by the title as entered (never upper-cased: Round 2 §1.7).
+    expect((title as HTMLElement).className).not.toMatch(/uppercase/);
+    expect(within(title as HTMLElement).getByRole("link", { name: event.title })).toBeInTheDocument();
+  });
+
   it("grid: fills its cell", () => {
     const { container } = render(<EventCard event={event} mode="live" />);
     expect(cardRoot(container)).toHaveClass("w-full");
@@ -472,6 +511,20 @@ describe("EventCard media: organiser artwork", () => {
     expect(container.querySelector("[data-art-backdrop]")).not.toBeNull();
   });
 
+  it("the photo's alt is 'Poster for [title] at [venue]', in the hidden media box, so the card's one link keeps its name", () => {
+    const { container } = render(<EventCard event={{ ...event, imageUrl: "/photo.jpg" }} mode="live" />);
+    const img = container.querySelector("[data-card-media] img");
+    expect(img).toHaveAttribute("alt", "Poster for Glasshouse Sessions at The Conservatory");
+    expect(img?.closest("[aria-hidden='true']")).not.toBeNull();
+    // Not announced: a screen reader hears the title once, from the card's link.
+    expect(screen.queryAllByRole("img")).toHaveLength(0);
+    expect(cardLink(event)).toHaveAccessibleName("Glasshouse Sessions");
+    cleanup();
+    // No venue: the title alone.
+    const noVenue = render(<EventCard event={{ ...event, venueName: "", imageUrl: "/photo.jpg" }} mode="live" />);
+    expect(noVenue.container.querySelector("[data-card-media] img")).toHaveAttribute("alt", "Poster for Glasshouse Sessions");
+  });
+
   it("grid: a landscape photo still fills the box", () => {
     const { container } = render(<EventCard event={{ ...event, imageUrl: "/photo.jpg" }} mode="live" />);
     const img = container.querySelector("img");
@@ -488,20 +541,20 @@ describe("EventCard media: organiser artwork", () => {
 
 describe("EventCard ticket states, from real data only", () => {
   it.each<[string, SheltuhEvent, string[], string | null]>([
-    ["paid, on sale", event, ["Live music"], "From A$37.60"],
+    ["paid, on sale", event, ["Music"], "From A$37.60"],
     // No "Free" tag: the price label says it (review L4).
-    ["every on-sale tier free", allFree, ["Live music"], "Free"],
+    ["every on-sale tier free", allFree, ["Music"], "Free"],
     // A free tier beside a paid one on sale: never just "Free" (review M1).
-    ["free and paid tiers on sale", { ...event, ticketTypes: [{ ...event.ticketTypes[0], priceCents: 0 }, event.ticketTypes[1]] }, ["Live music"], "Free + paid"],
+    ["free and paid tiers on sale", { ...event, ticketTypes: [{ ...event.ticketTypes[0], priceCents: 0 }, event.ticketTypes[1]] }, ["Music"], "Free + paid"],
     // Every tier still on sale is free (the paid one is sold out), so it's a free event.
-    ["free on sale beside a sold-out paid tier", freeAndPaidSoldOut, ["Live music"], "Free"],
-    ["seated, on sale", seated, ["Live music", "Reserved seating"], "From A$37.60"],
-    ["sold out", soldOut, ["Live music", "Sold out"], null],
-    ["seated and sold out", { ...seated, soldOut: true, ticketTypes: soldOut.ticketTypes.map((t) => ({ ...t, seated: true })) }, ["Live music", "Sold out"], null],
+    ["free on sale beside a sold-out paid tier", freeAndPaidSoldOut, ["Music"], "Free"],
+    ["seated, on sale", seated, ["Music", "Reserved seating"], "From A$37.60"],
+    ["sold out", soldOut, ["Music", "Sold out"], null],
+    ["seated and sold out", { ...seated, soldOut: true, ticketTypes: soldOut.ticketTypes.map((t) => ({ ...t, seated: true })) }, ["Music", "Sold out"], null],
     // An external event's card never names the ticket site (owner, 31 Oct 2026).
-    ["external, paid", external, ["Live music"], "Buy tickets"],
-    ["external, paid, with the organiser's price", { ...external, externalPriceFromCents: 8900 }, ["Live music"], "From A$89"],
-    ["external, free", externalFree, ["Live music"], "Free"],
+    ["external, paid", external, ["Music"], "Buy tickets"],
+    ["external, paid, with the organiser's price", { ...external, externalPriceFromCents: 8900 }, ["Music"], "From A$89"],
+    ["external, free", externalFree, ["Music"], "Free"],
   ])("%s: its tags and its price label", (_label, e, expectedTags, price) => {
     const { container } = render(<EventCard event={e} mode="live" />);
     expect(cardLink(e)).toHaveAccessibleName(e.title);
@@ -531,7 +584,7 @@ describe("EventCard ticket states, from real data only", () => {
     vi.setSystemTime(new Date("2026-10-18T11:00:00.000Z"));
     for (const e of [event, soldOut, seated, externalFree]) {
       const { container, unmount } = render(<EventCard event={e} mode="live" />);
-      expect(tags(container)).toEqual(["Live music", "Ended"]);
+      expect(tags(container)).toEqual(["Music", "Ended"]);
       expect(priceTag(container)).toBeNull();
       expect(screen.queryByText(/Sold out|incl\. booking fee/)).toBeNull();
       expect(container.querySelector("[data-card-media] > *")).toHaveClass("grayscale");
@@ -556,7 +609,7 @@ describe("EventCard ticket states, from real data only", () => {
 });
 
 describe("EventCard attendance and qualifiers", () => {
-  it("demo: the sample's count beside three small colour dots (no initials); the demo banner, not the card, says it's a sample", () => {
+  it("demo: the sample's count beside three small colour squares (the app's Avatar stack; no initials); the demo banner, not the card, says it's a sample", () => {
     const { container } = render(<EventCard event={event} mode="demo" />);
     const going = container.querySelector("[data-card-going]") as HTMLElement;
     expect(going).toHaveTextContent(new RegExp(`^${getSampleGoing(event.id).count} going$`));
@@ -564,35 +617,86 @@ describe("EventCard attendance and qualifiers", () => {
     expect(faces).toHaveAttribute("aria-hidden", "true");
     expect(faces.children).toHaveLength(3);
     for (const face of faces.children) {
-      expect(face).toHaveClass("size-5", "rounded-full");
+      expect(face).toHaveClass("size-6", "rounded-md");
+      expect(face).not.toHaveClass("rounded-full");
       expect(face.textContent).toBe("");
     }
     // Never a real profile photo on a card.
     expect(container.querySelector("img[alt]:not([alt=''])")).toBeNull();
   });
 
-  it("live: no count, no faces and no going line without a server count", () => {
+  it("live, without a server count: no number or faces, but never an empty foot (the filler squares and 'Who’s going?')", () => {
     const { container } = render(<EventCard event={event} mode="live" />);
-    expect(screen.queryByText(/going/)).toBeNull();
+    expect(screen.queryByText(/\d+ going/)).toBeNull();
     expect(container.querySelector("[data-card-going]")).toBeNull();
+    const empty = container.querySelector("[data-card-going-empty]") as HTMLElement;
+    expect(empty).toHaveTextContent(/^Who’s going\?$/);
+    // Decorative: nothing for a screen reader to say (the card's link is the title).
+    expect(empty).toHaveAttribute("aria-hidden", "true");
+    expect(empty.querySelectorAll("[data-going-filler]")).toHaveLength(3);
+    expect(container.querySelector("[data-card-face]")).toBeNull();
+  });
+
+  it("ended: no 'Who’s going?' once it's over", () => {
+    vi.setSystemTime(new Date("2026-10-18T11:00:00.000Z"));
+    const { container } = render(<EventCard event={event} mode="live" />);
+    expect(container.querySelector("[data-card-going-empty]")).toBeNull();
+    expect(container.querySelector("[data-card-going]")).toBeNull();
+  });
+
+  it("external: the row like every other card, 'Who’s going?' or its own count from three, never faces", () => {
+    const row = render(<EventCard event={external} mode="live" />).container;
+    expect(row.querySelector("[data-card-going-empty]")).toHaveTextContent(/^Who’s going\?$/);
+    expect(row.querySelectorAll("[data-going-filler]")).toHaveLength(3);
+    cleanup();
+    const counted = render(<EventCard event={{ ...external, goingCount: 12 }} mode="live" />).container;
+    expect(counted.querySelector("[data-card-going]")).toHaveTextContent(/^12 going$/);
+    expect(counted.querySelector("[data-card-face]")).toBeNull();
+    cleanup();
+    const few = render(<EventCard event={{ ...external, goingCount: 2 }} mode="live" />).container;
+    expect(few.querySelector("[data-card-going-empty]")).not.toBeNull();
+    expect(screen.queryByText(/\d+ going/)).toBeNull();
+    cleanup();
+    // Over: nothing to ask.
+    vi.setSystemTime(new Date("2100-01-01T00:00:00.000Z"));
+    expect(render(<EventCard event={external} mode="live" />).container.querySelector("[data-card-going-empty]")).toBeNull();
+  });
+
+  it("Who's Going switched off by the host (whosGoingShown: false): no going row at all, demo or live, count or not", () => {
+    const off: SheltuhEvent = { ...event, whosGoingShown: false };
+    for (const props of [{ mode: "live" as const }, { mode: "demo" as const }, { mode: "live" as const, signal: { kind: "going" as const, count: 14 } }]) {
+      const { container } = render(<EventCard event={off} {...props} />);
+      expect(container.querySelector("[data-card-going-empty]")).toBeNull();
+      expect(container.querySelector("[data-card-going]")).toBeNull();
+      expect(container.querySelector("[data-going-filler]")).toBeNull();
+      expect(screen.queryByText(/going/)).toBeNull();
+      cleanup();
+    }
+    // Shown (or not said, as in older payloads and the demo): the row as usual.
+    const { container } = render(<EventCard event={{ ...event, whosGoingShown: true }} mode="live" />);
+    expect(container.querySelector("[data-card-going-empty]")).not.toBeNull();
   });
 
   it("live, trending by going: the server's count, with no faces (list payloads carry no names)", () => {
     const { container } = render(<EventCard event={event} mode="live" signal={{ kind: "going", count: 14 }} />);
     expect(container.querySelector("[data-card-going]")).toHaveTextContent(/^14 going$/);
-    expect(container.querySelector("[data-card-faces]")).toBeNull();
+    expect(container.querySelector("[data-card-face]")).toBeNull();
+    // Still three squares: the filler.
+    expect(container.querySelectorAll("[data-card-going] [data-going-filler]")).toHaveLength(3);
     expect(cardLink(event)).toHaveAccessibleName("Glasshouse Sessions");
   });
 
-  it("respects the privacy threshold: below three going, no number at all", () => {
-    render(<EventCard event={event} mode="live" signal={{ kind: "going", count: 2 }} />);
-    expect(screen.queryByText(/going/)).toBeNull();
+  it("respects the privacy threshold: below three going, no number at all (never '2 going' or '0 going')", () => {
+    const { container } = render(<EventCard event={event} mode="live" signal={{ kind: "going", count: 2 }} />);
+    expect(screen.queryByText(/\d+ going/)).toBeNull();
+    expect(container.querySelector("[data-card-going-empty]")).toHaveTextContent(/^Who’s going\?$/);
   });
 
-  it("external: never a count, demo included; a going signal reads 'Popular'", () => {
-    const { container } = render(<EventCard event={external} mode="demo" signal={{ kind: "going", count: 14 }} />);
-    expect(screen.queryByText(/going/)).toBeNull();
-    expect(tags(container)).toEqual(["Live music", "Popular"]);
+  it("external: a going signal reads 'Popular', and its number never shows (the row has the event's own count)", () => {
+    const { container } = render(<EventCard event={external} mode="live" signal={{ kind: "going", count: 14 }} />);
+    expect(screen.queryByText(/\d+ going/)).toBeNull();
+    expect(container.querySelector("[data-card-going]")).toBeNull();
+    expect(tags(container)).toEqual(["Music", "Popular"]);
   });
 
   it.each([
@@ -600,7 +704,7 @@ describe("EventCard attendance and qualifiers", () => {
     [{ signal: { kind: "popular" } as const }, "Popular"],
   ])("one qualifier tag: %o", (extra, qualifier) => {
     const { container } = render(<EventCard event={event} mode="live" {...extra} />);
-    expect(tags(container)).toEqual(["Live music", qualifier]);
+    expect(tags(container)).toEqual(["Music", qualifier]);
     // Seen, not repeated in the link's name.
     expect(cardLink(event)).toHaveAccessibleName("Glasshouse Sessions");
   });

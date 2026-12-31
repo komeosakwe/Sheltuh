@@ -10,6 +10,10 @@ export type { PricingFilter };
 
 interface Props {
   categories: { value: EventCategory; label: string }[];
+  /** False on a category's Australia page (/art): the category is the page's, not a filter. */
+  showCategory?: boolean;
+  /** False on /free: the price is the page's, not a filter. */
+  showPricing?: boolean;
   category: EventCategory | "all";
   onCategoryChange: (value: EventCategory | "all") => void;
   pricing: PricingFilter;
@@ -29,6 +33,8 @@ const PANEL_ID = "event-filters";
  */
 export default function EventFilterBar({
   categories,
+  showCategory = true,
+  showPricing = true,
   category,
   onCategoryChange,
   pricing,
@@ -39,7 +45,9 @@ export default function EventFilterBar({
   onReset,
 }: Props) {
   const [open, setOpen] = useState(false);
-  const activeCount = [category !== "all", pricing !== "all", onOrAfter !== ""].filter(Boolean).length;
+  const activeCount = [showCategory && category !== "all", showPricing && pricing !== "all", onOrAfter !== ""].filter(Boolean).length;
+  // The date and whichever of Category and Price the page doesn't fix.
+  const threeFields = showCategory && showPricing;
 
   return (
     <form
@@ -79,8 +87,9 @@ export default function EventFilterBar({
 
       <div
         id={PANEL_ID}
-        className={`${open ? "grid" : "hidden"} grid-cols-1 gap-4 sm:grid sm:grid-cols-3 sm:items-start sm:gap-5`}
+        className={`${open ? "grid" : "hidden"} grid-cols-1 gap-4 sm:grid ${threeFields ? "sm:grid-cols-3" : "sm:grid-cols-2"} sm:items-start sm:gap-5`}
       >
+        {showCategory && (
         <div className="flex flex-col gap-2">
           <label htmlFor="category-filter" className="eyebrow text-muted">
             Category
@@ -99,6 +108,7 @@ export default function EventFilterBar({
             ))}
           </select>
         </div>
+        )}
 
         <div className="flex flex-col gap-2">
           <label htmlFor="date-filter" className="eyebrow text-muted">
@@ -115,26 +125,28 @@ export default function EventFilterBar({
 
         {/* Lined up with the fields beside it: the legend where their labels are, the choices
             centred on a row as tall as a field (a legend sits outside a fieldset's flex gap). */}
-        <fieldset className="flex min-w-0 flex-col">
-          <legend className="eyebrow mb-2 text-muted">Price</legend>
-          <div className="flex min-h-12 items-center gap-4 sm:min-h-10 sm:gap-3">
-            {(["all", "free", "paid"] as const).map((value) => (
-              <label key={value} className="flex min-h-11 items-center gap-2 text-sm text-foreground sm:min-h-0">
-                <input
-                  type="radio"
-                  name="pricing"
-                  value={value}
-                  checked={pricing === value}
-                  onChange={() => onPricingChange(value)}
-                />
-                {value === "all" ? "All" : value === "free" ? "Free" : "Paid"}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        {showPricing && (
+          <fieldset className="flex min-w-0 flex-col">
+            <legend className="eyebrow mb-2 text-muted">Price</legend>
+            <div className="flex min-h-12 items-center gap-4 sm:min-h-10 sm:gap-3">
+              {(["all", "free", "paid"] as const).map((value) => (
+                <label key={value} className="flex min-h-11 items-center gap-2 text-sm text-foreground sm:min-h-0">
+                  <input
+                    type="radio"
+                    name="pricing"
+                    value={value}
+                    checked={pricing === value}
+                    onChange={() => onPricingChange(value)}
+                  />
+                  {value === "all" ? "All" : value === "free" ? "Free" : "Paid"}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
 
         {hasActiveFilters && (
-          <Button variant="outline" size="sm" onClick={onReset} className="sm:col-span-3 sm:w-fit">
+          <Button variant="outline" size="sm" onClick={onReset} className={`${threeFields ? "sm:col-span-3" : "sm:col-span-2"} sm:w-fit`}>
             Reset filters
           </Button>
         )}

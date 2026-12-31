@@ -1,28 +1,33 @@
 "use client";
 
-import Link from "next/link";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Button, ButtonLink } from "@/components/ui/Button";
-import { EmptyState, Notice, PageHeader, Panel } from "@/components/ui/Section";
+import { useCallback, useMemo, useState } from "react";
+import { Button } from "@/components/ui/Button";
+import DashEmptyState from "@/components/dashboard/ui/DashEmptyState";
+import { TicketIcon } from "@/components/dashboard/ui/icons";
+import { Notice } from "@/components/ui/Section";
 import { viewsCoverage, isViewsUnreliable, unreliableDays } from "@/lib/analytics-data";
-import { daysInRange, formatAudExact, formatCount } from "@/lib/analytics-format";
+import { daysInRange, formatCount } from "@/lib/analytics-format";
 import { rangeLabel, rangeSearch, toQuery } from "@/lib/analytics-range";
 import { downloadAnalyticsOverviewCsv, getAnalyticsOverview } from "@/lib/api/analytics";
 import type { GetToken } from "@/lib/api/client";
-import type { AnalyticsOverview as Overview } from "@/lib/api/types";
+import type { AnalyticsOverview as Overview, AnalyticsOverviewEvent } from "@/lib/api/types";
 import { eventZone, formatEventDateShort } from "@/lib/format";
 import AnalyticsGate, { NotApprovedOrganiser } from "./AnalyticsGate";
-import DataTable from "./DataTable";
+import EventRows from "./EventRows";
+import EventTable from "./EventTable";
 import ExportCsvButton from "./ExportCsvButton";
-import { ValueOrNoData } from "./NoData";
+import HowWeCount from "./HowWeCount";
+import MetricGrid, { widestValue } from "./MetricGrid";
 import OutboundClicks from "./OutboundClicks";
-import { AnalyticsPrivacyNote, LaterStagesNote, ViewsFootnote } from "./Notes";
+import { ViewsFootnote } from "./Notes";
+import AnalyticsTopBar from "./AnalyticsTopBar";
 import RangeControls from "./RangeControls";
-import { STATUS_LABEL, buildStats, failureKind, rangeErrorMessage, rowConversion, useKeyedLoad } from "./shared";
-import StatGrid from "./StatGrid";
+import ReportSection from "./ReportSection";
+import { buildStats, failureKind, rangeErrorMessage, useKeyedLoad, type EventReportRow } from "./shared";
 import { previousLabelFor } from "./TimeSeriesChart";
 import { useAnalyticsRange } from "./useAnalyticsRange";
 import { LoadingState } from "@/components/ui/ProgressLoader";
+import CompareEventsLink, { CompareEventsNote } from "./pro/CompareEventsLink";
 
 const PATH = "/dashboard/analytics";
 
@@ -36,14 +41,16 @@ export default function AnalyticsOverview() {
   );
 }
 
-function header(action?: ReactNode) {
+/**
+ * The page's head: "Analytics" (Bold 28, 32 from 768px) and its line (Body/S, 16px from 768px, text/secondary) close under it. The H1
+ * is in text/primary, like every other dashboard page's.
+ */
+function header() {
   return (
-    <PageHeader
-      size="md"
-      eyebrow="Organiser"
-      title="Analytics"
-      action={action}
-    />
+    <div data-analytics-head="" className="flex min-w-0 flex-col gap-1">
+      <h1 className="dash-h2 break-words">Analytics</h1>
+      <p className="dash-body-s text-muted md:text-base">Orders, sales and page views across your events.</p>
+    </div>
   );
 }
 
@@ -57,6 +64,12 @@ function OverviewReport({ getToken }: { getToken: GetToken }) {
   const { loading, error, data, stale } = useKeyedLoad<Overview>(key, load);
   const label = rangeLabel(range);
   const failure = error ? failureKind(error) : null;
+  // The toolbar's search: narrows By event by title.
+  const [search, setSearch] = useState("");
+  // The events that are open in By event: kept through a search, a new range and a failed load, to compare the same ones.
+  const [openEvents, setOpenEvents] = useState<ReadonlySet<string>>(() => new Set());
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [dismissedRangeError, setDismissedRangeError] = useState<string | null>(null);
 
   if (failure === "forbidden") {
     return (
@@ -67,6 +80,7 @@ function OverviewReport({ getToken }: { getToken: GetToken }) {
     );
   }
 
+  const rangeError = rangeErrorMessage(error);
   const controls = (
     <RangeControls
       value={range}
@@ -74,11 +88,12 @@ function OverviewReport({ getToken }: { getToken: GetToken }) {
       allowAllTime={false}
       busy={loading}
       today={today}
-      rangeError={rangeErrorMessage(error)}
+      rangeError={rangeError}
+      stacked
     />
   );
 
-  const exportButton = data && !error && (
+  const exportButton = data && !error && data.events.length > 0 && (
     <ExportCsvButton
       rangeLabel={label}
       filename={`sheltuh-analytics_${data.range.from}_${data.range.to}.csv`}
@@ -86,17 +101,42 @@ function OverviewReport({ getToken }: { getToken: GetToken }) {
     />
   );
 
+  // A range the API refused opens ••• so its message on To is seen; closing it puts that message away.
+  const menuShown = menuOpen || (rangeError !== null && rangeError !== dismissedRangeError);
+  function setMenuShown(open: boolean) {
+    setMenuOpen(open);
+    if (!open) setDismissedRangeError(rangeError);
+  }
+
+  function toggleEvent(eventId: string) {
+    setOpenEvents((now) => {
+      const next = new Set(now);
+      if (!next.delete(eventId)) next.add(eventId);
+      return next;
+    });
+  }
+
   return (
-    <>
-      {header(exportButton || undefined)}
-      <div className="flex flex-col gap-12 sm:gap-16">
-        {controls}
-        {renderResults()}
-      </div>
+    // Room for •••'s panel, which the dashboard's frame would cut off under a short report (an error, no events).
+    <div className={`flex flex-col gap-4 ${menuShown ? "min-h-160" : ""}`.trim()}>
+      {header()}
+      <AnalyticsTopBar
+        query={search}
+        onQueryChange={setSearch}
+        menuOpen={menuShown}
+        onMenuOpenChange={setMenuShown}
+        menu={
+          <>
+            {controls}
+            {exportButton}
+          </>
+        }
+      />
+      {renderResults()}
       <p role="status" className="sr-only">
         {data && !loading && !error ? `Showing ${label}.` : ""}
       </p>
-    </>
+    </div>
   );
 
   function renderResults() {
@@ -121,23 +161,46 @@ function OverviewReport({ getToken }: { getToken: GetToken }) {
     }
     if (data.events.length === 0) {
       return (
-        <EmptyState
-          title="Nothing to show yet"
-          action={
-            <ButtonLink size="lg" href="/dashboard/new">
-              New event
-            </ButtonLink>
-          }
+        <DashEmptyState
+          name="analytics"
+          icon={TicketIcon}
+          title="No orders yet"
+          headingLevel={2}
         >
-          Analytics start when your first event is published.
-        </EmptyState>
+          Sales and page views for your events show here.
+        </DashEmptyState>
       );
     }
-    return <OverviewBody data={data} busy={loading || stale} />;
+    return (
+      <OverviewBody data={data} busy={loading || stale} search={search} openEvents={openEvents} onToggleEvent={toggleEvent} />
+    );
   }
 }
 
-function OverviewBody({ data, busy }: { data: Overview; busy: boolean }) {
+/** The events whose title has every word of `search` (any case); all of them for an empty search. */
+export function eventsMatching<T extends { title: string }>(events: T[], search: string): T[] {
+  const words = search.toLocaleLowerCase("en-AU").split(/\s+/).filter(Boolean);
+  if (words.length === 0) return events;
+  return events.filter((event) => {
+    const title = (event.title || "Untitled event").toLocaleLowerCase("en-AU");
+    return words.every((word) => title.includes(word));
+  });
+}
+
+function OverviewBody({
+  data,
+  busy,
+  search,
+  openEvents,
+  onToggleEvent,
+}: {
+  data: Overview;
+  busy: boolean;
+  search: string;
+  openEvents: ReadonlySet<string>;
+  onToggleEvent: (eventId: string) => void;
+}) {
+  const comparable = data.events.filter((event) => event.ticketingMode !== "external").length;
   const coverage = viewsCoverage(data.range, data.viewsTrackedSince);
   const counted = coverage !== "none";
   const previousCounted = data.previous ? viewsCoverage(data.previous.range, data.viewsTrackedSince) !== "none" : false;
@@ -150,22 +213,27 @@ function OverviewBody({ data, busy }: { data: Overview; busy: boolean }) {
     days,
     withFees: false,
   });
-  // Null (no column, no section) when the organiser has no external event.
+  // Null (no section, nothing in the rows) when the organiser has no external event.
   const clicks = data.outboundClicks ?? null;
+  const rows = data.events.map((event) => eventRow(event, counted, days));
+  // Every event's, not only the ones a search shows, so the columns don't move while typing.
+  const digits = widestValue([...stats, ...rows.flatMap((row) => row.stats)]);
+  const shownRows = eventsMatching(rows, search);
+  const searching = shownRows.length !== rows.length;
 
   return (
-    <div aria-busy={busy || undefined} className={`flex flex-col gap-12 sm:gap-16 ${busy ? "opacity-60" : ""}`.trim()}>
-      <StatGrid
-        stats={stats}
-        footnote={
+    <div aria-busy={busy || undefined} className={`@container flex flex-col gap-5 ${busy ? "opacity-60" : ""}`.trim()}>
+      <div>
+        <MetricGrid stats={stats} digits={digits} />
+        <div className="text-xs text-muted">
           <ViewsFootnote
             coverage={coverage}
             viewsTrackedSince={data.viewsTrackedSince}
             unreliable={unreliableDays(data.byDay)}
             unreliableRange={isViewsUnreliable(data) || isViewsUnreliable(data.totals)}
           />
-        }
-      />
+        </div>
+      </div>
       {clicks && (
         <OutboundClicks
           clicks={clicks}
@@ -173,67 +241,58 @@ function OverviewBody({ data, busy }: { data: Overview; busy: boolean }) {
           days={days}
           previousLabel={data.previous ? previousLabelFor(data.range) : undefined}
           intro="Clicks on “Buy tickets” links. Those sales happen on other sites, so they aren’t in the sales numbers above."
+          compact
         />
       )}
-      <Panel title="By event" titleId="by-event">
-        <DataTable
-          caption="Views and sales by event"
-          columns={[
-            { key: "event", label: "Event" },
-            { key: "views", label: "Views", numeric: true },
-            { key: "orders", label: "Orders", numeric: true },
-            { key: "tickets", label: "Tickets", numeric: true },
-            { key: "gross", label: "Gross", numeric: true },
-            { key: "net", label: "Net", numeric: true },
-            { key: "conversion", label: "Conversion", numeric: true },
-            ...(clicks ? [{ key: "clicks", label: "Ticket link clicks", numeric: true }] : []),
-          ]}
-          rows={data.events.map((event) => ({
-            key: event.eventId,
-            header: (
-              <span className="flex flex-col">
-                <Link
-                  href={`/dashboard/events/${encodeURIComponent(event.eventId)}/analytics`}
-                  className="inline-flex min-h-6 items-center font-semibold underline-offset-4 hover:underline"
-                >
-                  {event.title || "Untitled event"}
-                </Link>
-                <span className="text-xs text-muted">
-                  {formatEventDateShort(event.startsAt, eventZone(event.timeZone))} · {STATUS_LABEL[event.status]}
-                </span>
-              </span>
-            ),
-            cells: [
-              <ValueOrNoData key="v" value={counted ? formatCount(event.totals.views) : null} />,
-              formatCount(event.totals.orders),
-              formatCount(event.totals.ticketsSold),
-              formatAudExact(event.totals.grossCents),
-              formatAudExact(event.totals.netCents),
-              <ValueOrNoData key="c" value={rowConversion(event.totals, counted)} />,
-              // Only external events have a ticket link to click.
-              ...(clicks
-                ? [<ValueOrNoData key="k" value={event.outboundClicks ? formatCount(event.outboundClicks.total) : null} />]
-                : []),
-            ],
-          }))}
-          totals={[
-            <ValueOrNoData key="v" value={counted ? formatCount(data.totals.views) : null} />,
-            formatCount(data.totals.orders),
-            formatCount(data.totals.ticketsSold),
-            formatAudExact(data.totals.grossCents),
-            formatAudExact(data.totals.netCents),
-            <ValueOrNoData key="c" value={rowConversion(data.totals, counted)} />,
-            ...(clicks ? [formatCount(clicks.total)] : []),
-          ]}
-        />
-        {data.eventsTruncated && (
-          <p className="mt-4 text-xs text-muted">
-            Only your first 500 events are listed. The totals include every event.
+      <ReportSection title="By event" titleId="by-event" action={<CompareEventsLink comparable={comparable} />}>
+        {shownRows.length > 0 && (
+          <>
+            {/* From 768px of the page's own column all six numbers fit beside the name; under that, rows that open.
+                display:none takes the other out of the accessibility tree. */}
+            <div className="@3xl:hidden">
+              <EventRows label={EVENTS_LABEL} rows={shownRows} digits={digits} open={openEvents} onToggle={onToggleEvent} />
+            </div>
+            <div className="hidden @3xl:block">
+              <EventTable caption={EVENTS_LABEL} rows={shownRows} />
+            </div>
+          </>
+        )}
+        {shownRows.length === 0 && (
+          <p role="status" className="dash-body-s text-muted">
+            No events match &ldquo;{search.trim()}&rdquo;.
           </p>
         )}
-      </Panel>
-      <AnalyticsPrivacyNote />
-      <LaterStagesNote />
+        {searching && shownRows.length > 0 && (
+          <p className="mt-3 dash-body-s text-muted">
+            Showing {formatCount(shownRows.length)} of {formatCount(data.events.length)} events. The numbers above are for
+            every event.
+          </p>
+        )}
+        <CompareEventsNote comparable={comparable} />
+        {data.eventsTruncated && (
+          <p className="mt-3 text-xs text-muted">
+            Only your first 500 events are listed. The totals above include every event.
+          </p>
+        )}
+      </ReportSection>
+      <HowWeCount labels={[...stats.map((stat) => stat.label), ...(clicks ? ["Ticket link clicks"] : [])]} />
     </div>
   );
+}
+
+const EVENTS_LABEL = "Views and sales by event";
+
+/** An event's row in By event, its values formatted as the summary's are. */
+function eventRow(event: AnalyticsOverviewEvent, viewsCounted: boolean, days: number): EventReportRow {
+  return {
+    eventId: event.eventId,
+    title: event.title || "Untitled event",
+    date: formatEventDateShort(event.startsAt, eventZone(event.timeZone)),
+    status: event.status,
+    views: viewsCounted ? formatCount(event.totals.views) : null,
+    ticketsSold: formatCount(event.totals.ticketsSold),
+    stats: buildStats({ totals: event.totals, viewsCounted, previousViewsCounted: false, days, withFees: false }),
+    clicks: event.outboundClicks ? formatCount(event.outboundClicks.total) : null,
+    href: `/dashboard/events/${encodeURIComponent(event.eventId)}/analytics`,
+  };
 }

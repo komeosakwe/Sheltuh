@@ -1,12 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { ApiError, type ApiClient } from "~/api/client";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import DoorPickerScreen from "~/app/door/index";
+import DoorPickerScreen from "~/app/(host)/door/index";
 import { Alert, type AlertButton } from "react-native";
 import { AuthContext, CleanupFailedError, SignOutFailedError, type AuthContextValue } from "~/auth/AuthProvider";
-import SignInScreen from "~/app/sign-in";
+import SignInScreen from "~/app/(host)/sign-in";
 import { OfflineSession } from "~/auth/OfflineSession";
-import EventDoorScreen from "~/app/door/[eventId]/index";
+import EventDoorScreen from "~/app/(host)/door/[eventId]/index";
 import { fakeAuth } from "./fake-auth";
 import { eventUuid, OWN_ID, summaryItem } from "./fixtures";
 
@@ -22,6 +22,9 @@ jest.mock("expo-router", () => ({
 
 let mockApi: ApiClient;
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
+// Recent searches' file (expo-file-system isn't in Jest): a sign-out on purpose clears them.
+const mockRecent = { clear: jest.fn(async () => undefined) };
+jest.mock("~/fan/recent-searches-file", () => ({ deviceRecentSearches: () => mockRecent }));
 
 const NOW = Date.parse("2026-11-28T09:00:00.000Z");
 
@@ -34,7 +37,7 @@ function fakeApi(route: (path: string) => unknown): ApiClient {
 }
 
 async function renderScreen(screenElement: React.ReactElement, overrides: Partial<AuthContextValue> = {}, isAdmin = false) {
-  const auth = fakeAuth({ status: "signed-in", userId: "u", email: "door@example.com", isAdmin }, overrides);
+  const auth = fakeAuth({ status: "signed-in", userId: "u", email: "door@example.com", isAdmin, emailConfirmed: true }, overrides);
   await render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
       <AuthContext.Provider value={auth}>{screenElement}</AuthContext.Provider>
@@ -166,6 +169,19 @@ describe("signing out", () => {
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
     return alert.mock.calls[1];
   }
+
+  it("clears recent searches with the rest of this phone's data, inside sign-out's own cleanup", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    mockRecent.clear.mockClear();
+    const auth = await renderPicker();
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    const buttons: AlertButton[] = alert.mock.calls[0]?.[2] ?? [];
+    buttons.find((button) => button.text === "Sign out")?.onPress?.();
+    expect(auth.signOut).toHaveBeenCalledWith({ alsoWipe: expect.any(Function) });
+    expect(mockRecent.clear).not.toHaveBeenCalled();
+    await jest.mocked(auth.signOut).mock.calls[0]?.[0]?.alsoWipe?.();
+    expect(mockRecent.clear).toHaveBeenCalledTimes(1);
+  });
 
   it("says when it signed out but this phone couldn't clear its saved data", async () => {
     const said = await signOutWith(jest.fn(async () => Promise.reject(new CleanupFailedError())));

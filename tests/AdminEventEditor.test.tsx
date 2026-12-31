@@ -6,6 +6,7 @@ import EventEditor from "@/components/dashboard/EventEditor";
 import { ApiError } from "@/lib/api/client";
 import type { AdminEventRecord, AdminOrganiserRecord, EventRecord } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/session-token";
+import { showStep } from "./test-utils/editorSteps";
 import { callsTokenFirst, fakeAuthValue, FakeAuthProvider, switchableSession } from "./test-utils/fakeAuth";
 
 const push = vi.fn();
@@ -104,14 +105,14 @@ function renderEditor(props: Partial<AdminEditorProps> = {}) {
 }
 
 function fillEventFields() {
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Neon Static" } });
+  fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Neon Static" } });
   fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Four bands." } });
   fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Tote" } });
-  fireEvent.change(screen.getByLabelText("Venue address"), { target: { value: "71 Johnston St" } });
-  fireEvent.change(screen.getByLabelText("Suburb or town"), { target: { value: "Collingwood" } });
-  fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-03-06" } });
+  fireEvent.change(screen.getByLabelText("Address"), { target: { value: "71 Johnston St" } });
+  fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Collingwood" } });
+  fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
   fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "20:00" } });
-  fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-06" } });
+  fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-06" } });
   fireEvent.change(screen.getByLabelText("End time"), { target: { value: "23:30" } });
 }
 
@@ -120,6 +121,19 @@ async function pickOrganiser(organiserId: string) {
   await waitFor(() => expect(select).not.toBeDisabled());
   fireEvent.change(select, { target: { value: organiserId } });
 }
+
+describe("Admin event editor — a ticket's price line", () => {
+  it("says what the organiser gets, for each choice", () => {
+    renderEditor({ initial: EVENT });
+    const line = document.querySelector("[data-ticket-fee-line]");
+    // A$30: the fee is 6% + A$0.50 = A$2.30.
+    expect(line).toHaveTextContent("Buyer pays A$32.30. Organiser gets A$30.");
+    showStep(2);
+    fireEvent.click(screen.getByRole("radio", { name: "I absorb it" }));
+    expect(line).toHaveTextContent("Buyer pays A$30. Organiser gets A$27.70.");
+    expect(line).not.toHaveTextContent("You get");
+  });
+});
 
 describe("EventEditor (admin) — a new event", () => {
   beforeEach(() => {
@@ -261,7 +275,7 @@ describe("EventEditor (admin) — a new event", () => {
     fireEvent.change(within(group).getByLabelText("Name"), { target: { value: "Laneway Nights" } });
     fireEvent.change(within(group).getByLabelText("Contact email"), { target: { value: "bad" } });
     fireEvent.change(within(group).getByLabelText("Description"), { target: { value: "Laneway gigs." } });
-    fireEvent.click(within(group).getByLabelText("Live music"));
+    fireEvent.click(within(group).getByLabelText("Music"));
     fireEvent.click(within(group).getByRole("button", { name: "Create organiser" }));
     await waitFor(() => expect(within(group).getByText("Enter a valid email address.")).toBeInTheDocument());
 
@@ -429,7 +443,7 @@ describe("EventEditor (admin) — editing", () => {
     expect(screen.queryByLabelText("Publish when saved")).toBeNull();
     expect(screen.getByText(/changes go live when you save/)).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Encore" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Encore" } });
     fireEvent.change(screen.getByLabelText(/Note for the event.s log/), { target: { value: "Venue asked." } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
@@ -448,6 +462,20 @@ describe("EventEditor (admin) — editing", () => {
     expect(updateEventDraft).not.toHaveBeenCalled();
   });
 
+  it("says so when the save left fewer tickets than are sold and held, until the next save", async () => {
+    const belowHeld = [{ ticketTypeId: "ga", name: "General admission", quantityAvailable: 10, sold: 7, held: 5 }];
+    adminUpdateEvent.mockResolvedValueOnce({ ...EVENT, belowHeld }).mockResolvedValueOnce(EVENT);
+    renderEditor({ initial: EVENT });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Saved, but some buyers paying now may miss out.");
+    expect(alert).toHaveTextContent("General admission: 10 available, with 7 sold and 5 held in checkouts.");
+    expect(alert).toHaveTextContent("the others are refunded in full");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(adminUpdateEvent).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
   it("publishes a draft when asked", async () => {
     adminUpdateEvent.mockResolvedValue({ ...EVENT, status: "published" });
     renderEditor({ initial: { ...EVENT, status: "draft", ticketingLocked: false } });
@@ -463,13 +491,13 @@ describe("EventEditor (admin) — editing", () => {
     );
     const onReload = vi.fn();
     renderEditor({ initial: EVENT, onReload });
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "My edit" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "My edit" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Someone else changed this event since you opened it.");
     expect(alert).toHaveTextContent("Your changes haven’t been saved.");
-    expect(screen.getByLabelText("Title")).toHaveValue("My edit");
+    expect(screen.getByLabelText("Event name")).toHaveValue("My edit");
     fireEvent.click(within(alert).getByRole("button", { name: "Reload latest version" }));
     expect(onReload).toHaveBeenCalledTimes(1);
   });
@@ -575,13 +603,13 @@ describe("EventEditor (admin) — never saves as another account", () => {
 
   it("another admin signed in by now (another tab): the recovery opens, locked to the first, and nothing is saved", async () => {
     const { become } = renderAs();
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Encore" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Encore" } });
     become(ADMIN_B);
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(new SessionExpiredError().message));
     expect(adminUpdateEvent).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Email")).toHaveValue("a@sheltuh.example");
-    expect(screen.getByLabelText("Title")).toHaveValue("Encore");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Encore");
   });
 
   it("changed after the check, before the request: its token is refused, so nothing is saved as them", async () => {

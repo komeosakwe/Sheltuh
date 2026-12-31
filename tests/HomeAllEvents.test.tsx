@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { HOME_CATEGORIES } from "@/components/home/CategoryRow";
 import HomeAllEvents, { ALL_EVENTS_PAGE, ALL_EVENTS_PAGE_MD, ALL_EVENTS_PAGE_PHONE } from "@/components/home/HomeAllEvents";
 import { HOME_GRID } from "@/components/ui/grids";
 import { NO_HOME_FILTERS, type HomeFilters } from "@/lib/home-filters";
@@ -31,7 +32,7 @@ function event(id: string, startsAt: string, priceCents = 3000, category: Sheltu
 }
 
 const TONIGHT = event("tonight", "2026-10-21T09:00:00.000Z", 1000, "live-music");
-const SAT = event("sat", "2026-10-24T08:00:00.000Z", 0, "theatre");
+const SAT = event("sat", "2026-10-24T08:00:00.000Z", 0, "third-space");
 const LATER = Array.from({ length: 14 }, (_, i) => event(`l${i}`, `2026-11-${String(i + 1).padStart(2, "0")}T08:00:00.000Z`, 6000));
 const EVENTS = [TONIGHT, SAT, ...LATER];
 
@@ -43,47 +44,64 @@ afterEach(() => {
 function Harness({
   events = EVENTS,
   complete = true,
-  stateSaved,
+  preferredState,
 }: {
   events?: SheltuhEvent[];
   complete?: boolean;
-  stateSaved?: boolean;
+  preferredState?: "VIC";
 }) {
   const [filters, setFilters] = useState<HomeFilters>(NO_HOME_FILTERS);
+  // The section honours a category in its filters (lib/home-filters.ts). The home's chips no longer set one (they
+  // open the Australia pages), so these stand-in toggles do, as the chips did.
   return (
-    <HomeAllEvents
-      id="home-all-events"
-      events={events}
-      complete={complete}
-      stateSaved={stateSaved}
-      mode="demo"
-      now={NOW}
-      filters={filters}
-      onFiltersChange={setFilters}
-    />
+    <>
+      {HOME_CATEGORIES.map(({ label, category }) => (
+        <button
+          key={category}
+          type="button"
+          onClick={() => setFilters({ ...filters, category: filters.category === category ? "all" : category })}
+        >
+          {label}
+        </button>
+      ))}
+      <HomeAllEvents
+        id="home-all-events"
+        events={events}
+        complete={complete}
+        preferredState={preferredState}
+        mode="demo"
+        now={NOW}
+        filters={filters}
+        onFiltersChange={setFilters}
+      />
+    </>
   );
 }
 
 const seeAll = () => within(screen.getByRole("region", { name: "All events" })).getAllByRole("link", { name: "See all events" });
 
+/** Presses a category chip (pressed again, it goes back to every category). */
+const pick = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const titles = () => within(screen.getByRole("list", { name: "All events" })).getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
 const status = () => within(screen.getByRole("region", { name: "All events" })).getByRole("status");
 /** The count is set a moment after the status is cleared. */
 const announced = () => act(() => new Promise((r) => setTimeout(r, 150)));
 
 describe("HomeAllEvents", () => {
-  it("is a section with the dotted head, its whole count when complete, See all events, the three filters and the grid", () => {
+  it("is a section with the dotted head, its whole count when complete, See all events, the two filters and the grid", () => {
     render(<Harness />);
     const section = screen.getByRole("region", { name: "All events" });
     expect(section).toHaveAttribute("id", "home-all-events");
     expect(within(section).getByText(`${EVENTS.length} upcoming · Across Australia`)).toBeInTheDocument();
-    // The head's link, and the bottom one (more match than the first page shows).
-    for (const link of seeAll()) expect(link).toHaveAttribute("href", "/events");
+    // One See all events, at the bottom: none in the head (minimalism audit, fan #36).
+    expect(seeAll()).toHaveLength(1);
+    expect(seeAll()[0]).toHaveAttribute("data-all-events-more");
+    expect(seeAll()[0]).toHaveAttribute("href", "/events");
     const form = within(section).getByRole("form", { name: "Filter events" });
-    // Price, Category and Date only: Distance, Accessibility and Sort are deferred (no data behind them).
-    expect(within(form).getAllByRole("combobox")).toHaveLength(3);
+    // Price and Date only: the chips have the category, and Distance, Accessibility and Sort are deferred (no data behind them).
+    expect(within(form).getAllByRole("combobox")).toHaveLength(2);
     expect(within(form).getByRole("combobox", { name: "Price" })).toHaveValue("all");
-    expect(within(form).getByRole("combobox", { name: "Category" })).toHaveValue("all");
+    expect(screen.queryByRole("combobox", { name: "Category" })).toBeNull();
     expect(within(form).getByRole("combobox", { name: "Date" })).toHaveValue("all");
     expect(screen.queryByRole("combobox", { name: /Sort|Distance|Accessibility/ })).toBeNull();
     // One column below 768px (Round 2 §1.2), two from 768px, three from 1024px, four from 1280px: never narrower than the card's one-line foot.
@@ -99,11 +117,11 @@ describe("HomeAllEvents", () => {
   });
 
   it("drops 'Across Australia' when a state is saved: the count alone, or no note at all", () => {
-    render(<Harness stateSaved />);
+    render(<Harness preferredState="VIC" />);
     const note = () => screen.getByRole("region", { name: "All events" }).querySelector("[data-section-note]");
     expect(note()).toHaveTextContent(new RegExp(`^${EVENTS.length} upcoming$`));
     cleanup();
-    render(<Harness stateSaved complete={false} />);
+    render(<Harness preferredState="VIC" complete={false} />);
     expect(note()).toBeNull();
   });
 
@@ -111,15 +129,15 @@ describe("HomeAllEvents", () => {
     render(<Harness />);
     expect(screen.queryByRole("button", { name: /Show more/ })).toBeNull();
     const links = seeAll();
-    expect(links).toHaveLength(2);
-    expect(links[1]).toHaveAttribute("href", "/events");
-    expect(links[1]).toHaveAttribute("data-all-events-more");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "/events");
+    expect(links[0]).toHaveAttribute("data-all-events-more");
   });
 
-  it("the bottom link: also when the home didn't load every event, and not when everything there is is shown", () => {
+  it("the bottom link: also when the home didn't load every event, and when everything there is is shown (it's the only one)", () => {
     const few = EVENTS.slice(0, ALL_EVENTS_PAGE);
     render(<Harness events={few} complete={false} />);
-    expect(seeAll()).toHaveLength(2);
+    expect(seeAll()).toHaveLength(1);
     cleanup();
     render(<Harness events={few} />);
     expect(seeAll()).toHaveLength(1);
@@ -155,7 +173,7 @@ describe("HomeAllEvents", () => {
     stubWidth(390);
     render(<Harness />);
     expect(titles()).toHaveLength(ALL_EVENTS_PAGE_PHONE);
-    expect(seeAll()).toHaveLength(2);
+    expect(seeAll()).toHaveLength(1);
   });
 
   // Whole rows of HOME_GRID: one column below 768px, two from 768px, three from 1024px, four from 1280px.
@@ -178,22 +196,24 @@ describe("HomeAllEvents", () => {
   it("See all events carries the Category and Free filters /events reads, and names the category at the bottom", () => {
     render(<Harness />);
     const section = screen.getByRole("region", { name: "All events" });
-    const head = () => within(section).getAllByRole("link", { name: "See all events" })[0];
     const bottom = () => section.querySelector("[data-all-events-more]");
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "art" } });
+    const head = bottom;
+    pick("Art");
     expect(head()).toHaveAttribute("href", "/events?category=art");
     expect(bottom()).toHaveAttribute("href", "/events?category=art");
-    expect(bottom()).toHaveAccessibleName("See all art events");
+    expect(bottom()).toHaveAccessibleName("See all in Art");
     // Under A$25 and the dates have no /events equivalent: left out.
     fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "under25" } });
     fireEvent.change(screen.getByRole("combobox", { name: "Date" }), { target: { value: "weekend" } });
-    expect(head()).toHaveAttribute("href", "/events?category=art");
+    // (No art event matches both here, so the link is the bottom's again once they're cleared.)
+    expect(head()).toBeNull();
     fireEvent.change(screen.getByRole("combobox", { name: "Date" }), { target: { value: "all" } });
     fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "all" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "live-music" } });
+    // (The bottom link shows under a match, so a free third-space event stands in for the category.)
+    pick("Third Spaces");
     fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "free" } });
-    expect(head()).toHaveAttribute("href", "/events?category=live-music&pricing=free");
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "all" } });
+    expect(head()).toHaveAttribute("href", "/events?category=third-space&pricing=free");
+    pick("Third Spaces");
     expect(head()).toHaveAttribute("href", "/events?pricing=free");
   });
 
@@ -223,7 +243,7 @@ describe("HomeAllEvents", () => {
     expect(titles()).toEqual(["Event sat"]);
 
     fireEvent.change(date, { target: { value: "all" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "live-music" } });
+    pick("Music");
     expect(titles()).toEqual(["Event tonight"]);
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
     expect(titles()).toHaveLength(ALL_EVENTS_PAGE);
@@ -232,12 +252,17 @@ describe("HomeAllEvents", () => {
     expect(screen.queryByRole("button", { name: "Reset filters" })).toBeNull();
   });
 
-  it("with no match: the empty state and Reset filters (focus to the heading after), and no bottom link", async () => {
+  it("with no match: the empty state with Reset filters (focus to the heading after) and See all events, and no bottom link", async () => {
     render(<Harness />);
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "pop-up" } });
+    pick("Pop Ups");
     expect(screen.getByText("No events match your filters")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "All events" })).toBeNull();
-    expect(seeAll()).toHaveLength(1);
+    const section = screen.getByRole("region", { name: "All events" });
+    expect(section.querySelector("[data-all-events-more]")).toBeNull();
+    // Every event loaded and none match these filters: the way to /events is to every event, not these filters.
+    const seeAll = within(section).getByRole("link", { name: "See all events" });
+    expect(seeAll).toHaveAttribute("href", "/events");
+    expect(within(section).getAllByRole("link", { name: /^See all/ })).toHaveLength(1);
     await announced();
     expect(status()).toHaveTextContent(/^0 events match$/);
     const resets = screen.getAllByRole("button", { name: "Reset filters" });
@@ -251,36 +276,36 @@ describe("HomeAllEvents", () => {
   it("on an incomplete load, counts only the loaded events and its empty state says so, with the full list's link", async () => {
     render(<Harness complete={false} />);
     const section = screen.getByRole("region", { name: "All events" });
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "theatre" } });
+    pick("Third Spaces");
     await announced();
     expect(status()).toHaveTextContent(/^1 of the loaded events matches$/);
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "art" } });
+    pick("Art");
     await announced();
     expect(status()).toHaveTextContent(new RegExp(`^${LATER.length} of the loaded events match$`));
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "pop-up" } });
+    pick("Pop Ups");
     expect(screen.queryByText("No events match your filters")).toBeNull();
     expect(within(section).getByText("None of the events loaded here match your filters")).toBeInTheDocument();
     expect(within(section).getByText("The full list has more events, and some of them may match.")).toBeInTheDocument();
     await announced();
     expect(status()).toHaveTextContent(/^0 of the loaded events match$/);
-    // The full list, with the category on, from the empty state (and the head's): one beside Reset filters, no second at the bottom.
-    const links = within(section).getAllByRole("link", { name: /^See all (?:pop-up )?events$/ });
-    expect(links.map((link) => link.textContent)).toEqual(["See all", "See all pop-up events"].map((t) => expect.stringContaining(t)));
-    for (const link of links) expect(link).toHaveAttribute("href", "/events?category=pop-up");
+    // The full list, with the category on, from the empty state: one beside Reset filters, no second at the bottom.
+    const links = within(section).getAllByRole("link", { name: /^See all (?:events|in Pop Ups)$/ });
+    expect(links.map((link) => link.textContent)).toEqual(["See all in Pop Ups"]);
+    expect(links[0]).toHaveAttribute("href", "/events?category=pop-up");
+    expect(section.querySelector("[data-all-events-more]")).toBeNull();
     expect(within(section).getAllByRole("button", { name: "Reset filters" })).toHaveLength(2);
   });
 
-  it("shows the first page of the matches when a filter changes, with the bottom link only while more match", () => {
+  it("shows the first page of the matches when a filter changes, with the bottom link under any match", () => {
     render(<Harness />);
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "art" } });
+    pick("Art");
     expect(titles()).toEqual(LATER.slice(0, ALL_EVENTS_PAGE).map((e) => e.title));
     const bottom = () => screen.getByRole("region", { name: "All events" }).querySelector("[data-all-events-more]");
-    expect(bottom()).toHaveAccessibleName("See all art events");
-    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "theatre" } });
+    expect(bottom()).toHaveAccessibleName("See all in Art");
+    pick("Third Spaces");
     expect(titles()).toEqual([SAT.title]);
-    expect(bottom()).toBeNull();
-    expect(seeAll()).toHaveLength(1);
+    expect(bottom()).toHaveAccessibleName("See all in Third Spaces");
   });
 
   it("prices on the cards are all-inclusive A$ labels, never controls", () => {
@@ -291,5 +316,20 @@ describe("HomeAllEvents", () => {
       expect(price).toHaveTextContent(/^(?:From )?A\$[\d.]+$|^Free$/);
       expect(price.closest("button")).toBeNull();
     }
+  });
+});
+
+describe("HomeAllEvents — one card for the dates of the same event", () => {
+  const grouped = (e: SheltuhEvent): SheltuhEvent => ({ ...e, group: { id: "g", moreDates: 1 } });
+
+  it("counts it once, and shows the date that matches the filters", async () => {
+    // Tonight's date is paid; Saturday's is free.
+    render(<Harness events={[grouped(TONIGHT), grouped(SAT), LATER[0]]} />);
+    expect(screen.getByText("2 upcoming · Across Australia")).toBeInTheDocument();
+    expect(titles()).toEqual(["Event tonight", "Event l0"]);
+    fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "free" } });
+    expect(titles()).toEqual(["Event sat"]);
+    await announced();
+    expect(status()).toHaveTextContent("1 event matches");
   });
 });

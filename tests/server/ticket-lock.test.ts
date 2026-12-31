@@ -10,7 +10,7 @@ import { EVENT_LOCK_LIMIT, setTicketLock } from "@/lib/server/handlers/ticket-lo
 import { releaseTickets } from "@/lib/server/handlers/ticket-release";
 import type { AdminEventRecord, EventRecord } from "@/lib/server/types";
 import { embeddedSession, TestApi } from "./helpers/api";
-import { approvedOrganiser, draftEvent, eventInput, publishedEvent, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, draftEvent, eventInput, lapseTicketHolds, publishedEvent, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
 import { gridTemplate, seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
@@ -296,10 +296,16 @@ describe("buying a waiting tier", () => {
     expect(third.body.code).toBe(TICKET_LOCKED_CODE);
   });
 
-  it("a pending (abandoned) checkout never opens the next tier", async () => {
+  it("an abandoned checkout doesn't keep the next tier open: it opens only while the last tickets above are held", async () => {
     stripeSessions();
-    expect((await buy("early", 2)).status).toBe(201);
-    expect((await buy("second")).status).toBe(409);
+    expect((await buy("early", 1)).status).toBe(201);
+    expect((await buy("second")).body.code).toBe(TICKET_LOCKED_CODE);
+    expect((await buy("early", 1)).status).toBe(201);
+    expect((await buy("second")).status).toBe(201);
+    // Abandoned: its hold ends, and the first tier goes first again.
+    await lapseTicketHolds(api, { eventId: event.eventId });
+    expect((await buy("second")).body.code).toBe(TICKET_LOCKED_CODE);
+    expect((await buy("early", 1)).status).toBe(201);
   });
 
   it("free tickets: a member's and a guest's order are refused too, and the free count is untouched", async () => {

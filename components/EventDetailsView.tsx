@@ -2,14 +2,19 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import AddToCalendar from "@/components/AddToCalendar";
 import BeforeYouGo from "@/components/events/BeforeYouGo";
+import EventExtraPhotos from "@/components/events/EventExtraPhotos";
+import EventSections from "@/components/events/EventSections";
 import EventViewBeacon from "@/components/analytics/EventViewBeacon";
 import EventViewedTracker from "@/components/analytics/EventViewedTracker";
 import EventArt from "@/components/EventArt";
+import EventBreadcrumb from "@/components/events/EventBreadcrumb";
+import EventDates from "@/components/events/EventDates";
 import EventHost from "@/components/events/EventHost";
 import EventLocation from "@/components/events/EventLocation";
 import { EventOrganiserProvider } from "@/components/events/EventOrganiserProvider";
 import ClipPlayButton from "@/components/events/ClipPlayButton";
 import MoreFromOrganiser from "@/components/events/MoreFromOrganiser";
+import NextFromOrganiser from "@/components/events/NextFromOrganiser";
 import SimilarNearby from "@/components/events/SimilarNearby";
 import ExternalTicketLink from "@/components/ExternalTicketLink";
 import OrganiserLogo from "@/components/organisers/OrganiserLogo";
@@ -21,7 +26,6 @@ import SeatedTicketsPanel from "@/components/seating/SeatedTicketsPanel";
 import ShareButton from "@/components/ShareButton";
 import TicketSelector from "@/components/TicketSelector";
 import TicketsHashFocus from "@/components/TicketsHashFocus";
-import BackLink from "@/components/ui/BackLink";
 import { buttonClass } from "@/components/ui/Button";
 import CategoryTag from "@/components/ui/CategoryTag";
 import FormattedText from "@/components/ui/FormattedText";
@@ -32,8 +36,11 @@ import WhosGoing from "@/components/WhosGoing";
 import { WhosGoingProvider } from "@/components/whos-going/WhosGoingProvider";
 import type { PreviewMissing } from "@/components/dashboard/editor/preview-event";
 import WhosGoingCard from "@/components/whos-going/WhosGoingCard";
+import { goingFillerSource } from "@/lib/going-display";
 import { ageTagLabel } from "@/lib/age-tag";
 import { SUPPORT_EMAIL } from "@/lib/contact";
+import { eventBreadcrumb } from "@/lib/event-breadcrumb";
+import type { EventPageRelated } from "@/lib/event-page-related";
 import { isSafeTicketUrl, reportEventHref } from "@/lib/event-url";
 import {
   eventZone,
@@ -46,6 +53,7 @@ import {
 } from "@/lib/format";
 import { directionsHref } from "@/lib/maps";
 import { venueLines } from "@/lib/place";
+import { posterAlt } from "@/lib/poster-alt";
 import { externalPriceFromLabel, formatFeedPriceParts, isSoldOut, startingPrice } from "@/lib/pricing";
 import { goesToSeatPage, quickBuyLabel } from "@/lib/quick-buy";
 import { EVENT_PAGE_PHOTO_SIZES } from "@/lib/responsive-image";
@@ -53,7 +61,7 @@ import { soonFields, type SoonFields } from "@/lib/soon";
 import { DEFAULT_REFUND_POLICY, REFUND_ACL_STATEMENT, refundTermsLine } from "@/lib/refund-policy";
 import { organiserProfileHref } from "@/lib/sample-organisers";
 import { siteOrigin } from "@/lib/share-metadata";
-import { EVENT_CATEGORIES, type SheltuhEvent } from "@/lib/types";
+import { eventCategoryLabel, type SheltuhEvent } from "@/lib/types";
 
 /**
  * The event editor's live preview (components/dashboard/editor/PreviewFrame.tsx): the page as a draft
@@ -75,11 +83,13 @@ function GoingScope({
   event,
   preview,
   demo,
+  related,
   children,
 }: {
   event: SheltuhEvent;
   preview: boolean;
   demo: boolean;
+  related: EventPageRelated | undefined;
   children: ReactNode;
 }) {
   if (preview) return <>{children}</>;
@@ -96,7 +106,7 @@ function GoingScope({
           endsAt: event.endsAt,
         }}
       >
-        <EventOrganiserProvider event={event} demo={demo}>
+        <EventOrganiserProvider event={event} demo={demo} initial={related?.organiser}>
           {children}
         </EventOrganiserProvider>
       </WhosGoingProvider>
@@ -164,11 +174,12 @@ const ENDED_TEXT = "This event has ended.";
  * existing Purchase Terms and refund pages. (The age restriction is in Good
  * to know, once.)
  */
-function BookingInfo({ event }: { event: SheltuhEvent }) {
+function BookingInfo({ event, now }: { event: SheltuhEvent; now: number }) {
   const linkClass = "underline underline-offset-4 hover:decoration-2";
   // Against the start: the date refunds close, or that they have (lib/refund-policy.ts).
   const policy = refundTermsLine(event.refundPolicy ?? DEFAULT_REFUND_POLICY, event.refundDays, event.startsAt, {
     timeZone: eventZone(event.timeZone),
+    now: new Date(now),
   });
   return (
     <dl data-booking-info="" className="flex flex-col gap-2 text-sm leading-5">
@@ -212,7 +223,9 @@ function BookingInfo({ event }: { event: SheltuhEvent }) {
  * no row of buttons at any width). Below the photo: the tickets (#tickets: the selector, seats, outside link
  * or waitlist), About, Who's Going, Before you go (the organiser's note, when there is one), Location,
  * Refunds, Good to know, the Organiser card and Report this event; then "More from {organiser}" and
- * "Similar nearby", each the one EventCard, loaded after the first paint.
+ * "Similar nearby", each the one EventCard, in the server's HTML when its render read them (`related`), else
+ * loaded after the first paint. Above the photo from 640px, and at the end of the details on a phone, the
+ * breadcrumb: Home › the category's page › the event.
  *
  * Phones and tablets: one column in the same reading order, with the panel's price and action in the
  * sticky bottom buy bar instead (one orange action in view), and no panel. The bar sticks to the bottom of
@@ -228,9 +241,25 @@ export default function EventDetailsView({
   event,
   demo,
   preview,
+  onTicketsReleased,
+  now,
+  related,
 }: {
   event: SheltuhEvent;
   demo: boolean;
+  /**
+   * The rows under the details as the page's server render read them (lib/event-page-related.ts), so they're in
+   * its HTML; whatever's absent loads in the browser.
+   */
+  related?: EventPageRelated;
+  /**
+   * The time to read the event against (ended, a refund deadline, another date's "Ended"), in ms since the epoch;
+   * absent: now. The pages pass it only while they take over the server's HTML: that render must agree with the
+   * server's, whose clock was this one (components/LiveEventDetails.tsx, components/DemoEventDetails.tsx).
+   */
+  now?: number;
+  /** Reads what's left again, once the buyer's own held tickets are released (TicketSelector). */
+  onTicketsReleased?: () => Promise<boolean>;
   /** The editor's live preview (see EventPreview): the page without its live behaviour. */
   preview?: EventPreview;
 }) {
@@ -240,7 +269,7 @@ export default function EventDetailsView({
   // 390 mock).
   const buyBarClass = `${preview ? "static" : "sticky"} bottom-0 z-20 -mx-(--page-margin) flex min-h-16 items-center justify-between gap-3 border-t border-foreground bg-background px-(--page-margin) pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] lg:hidden`;
   const categoryLabel =
-    EVENT_CATEGORIES.find((category) => category.value === event.category)?.label ?? event.category;
+    eventCategoryLabel(event.category);
   const ageTag = ageTagLabel(event.ageRestriction);
 
   const goodToKnow = [
@@ -265,7 +294,10 @@ export default function EventDetailsView({
   // (§6.10, §6.11). Once an event has ended there's nothing to buy, so there's
   // no bar (docs/design/mobile-redesign.md §6.5).
   const soldOut = isSoldOut(event);
-  const ended = Date.parse(event.endsAt ?? event.startsAt) <= new Date().getTime();
+  const nowMs = now ?? new Date().getTime();
+  // Home › its category's page › this event (lib/event-breadcrumb.ts).
+  const crumbs = eventBreadcrumb(event);
+  const ended = Date.parse(event.endsAt ?? event.startsAt) <= nowMs;
   // The two buy bars below render on exactly these conditions.
   const hasBuyBar = (Boolean(price) || Boolean(ticketUrl)) && !ended;
   const buyBarLabel = quickBuyLabel(event) ?? "Buy tickets";
@@ -328,13 +360,10 @@ export default function EventDetailsView({
     // Below lg a buy bar is last on the page and settles there at the very end: no bottom padding
     // then, so it meets the footer instead of leaving a white strip under it (owner, 30 Oct 2026).
     <div className={`page-container flex flex-col gap-2 pt-2 sm:pt-6 lg:pt-8 ${hasBuyBar ? "pb-0 lg:pb-24" : "pb-12 lg:pb-24"}`}>
-      {/* From 640px only (owner, 27 Nov 2026: Option A, S2). On a phone the way home is the header's wordmark and the
-          browser's own back, and the photo comes first. Hidden, not removed: it adds no gap (display: none). */}
-      {!preview && (
-        <div className="max-sm:hidden">
-          <BackLink href="/">Back to all events</BackLink>
-        </div>
-      )}
+      {/* The breadcrumb, where the back link was: from 640px only (owner, 27 Nov 2026: Option A, S2). On a phone the
+          photo comes first, so the same trail sits at the end of the details instead (below). Hidden, not removed:
+          it adds no gap (display: none), and only one of the two is ever read out. */}
+      {!preview && <EventBreadcrumb crumbs={crumbs} className="max-sm:hidden" />}
 
       {/* Live only: one cookie-free view count per session, and finishing a save
           started before signing in. Neither renders anything. */}
@@ -352,7 +381,7 @@ export default function EventDetailsView({
 
       {/* One Who's Going load, shared by the row under the title and the panel further down
           (always closed, with no request, for an external event), and one read of the organiser's profile. */}
-      <GoingScope event={event} preview={Boolean(preview)} demo={demo}>
+      <GoingScope event={event} preview={Boolean(preview)} demo={demo} related={related}>
         <div className="grid grid-cols-1 gap-y-2 sm:gap-y-6 lg:grid-cols-12 lg:gap-x-8 lg:gap-y-24">
           {/* The photo, with Save and Share on it; no date chip (owner, 27 Nov 2026: the date line under the title
               already gives the date). The page's LCP image. On phones never more than 22% of the screen's height,
@@ -373,6 +402,7 @@ export default function EventDetailsView({
               imageUrl={event.imageUrl}
               imageFocus={event.imageFocus}
               title={event.title}
+              alt={posterAlt(event)}
               priority
               fit="auto"
               // Not in the editor's preview, whose photo is the organiser's draft or upload (used as it is).
@@ -553,6 +583,8 @@ export default function EventDetailsView({
                 )}
               </div>
             </dl>
+            {/* The event's other dates and places, right under this one's (nothing for an event with one date). */}
+            <EventDates event={event} now={new Date(nowMs)} />
             {/* The ticket panel, from lg only: just the price and the one orange action (owner, 27 Nov 2026: Option A;
                 Save and Share are on the photo), boxed, sticky under the header while the details scroll by, and last
                 in the column (after Who's going, as in the mock). None once the event has ended, or before anything's
@@ -566,12 +598,17 @@ export default function EventDetailsView({
                 {panelBuy}
               </div>
             )}
-            {/* Who's going (the owner's event mock): the count, a few faces and I'm going (or See who's going, View
-                attendees), to the panel further down. Nothing while there's no count to show and nothing to do. */}
-            {!preview && <WhosGoingCard />}
+            {/* Who's going (the owner's event mock): the count, a few faces, and I'm going for a ticket
+                holder who can add themselves, to the panel further down. Never empty: with no count, the filler squares and "Who’s going?".
+                From lg only: below it the panel itself comes next, with the same squares and count. */}
+            {!preview && <WhosGoingCard source={goingFillerSource(event)} className="max-lg:hidden" />}
           </div>
 
           <div className="flex min-w-0 flex-col gap-10 max-lg:pt-4 lg:col-span-7 lg:row-start-2 lg:gap-12 xl:col-span-8">
+            {/* Owner's order (24 Dec 2026): Who's Going, before the tickets; then About, Location, Refunds and Good to know. */}
+            {!external && !preview && <WhosGoing source={goingFillerSource(event)} />}
+            {external && !preview && <ExternalGoing event={event} />}
+
             {/* The buy bar's and the panel's target: focusable, so jumping here moves keyboard and
                 screen-reader focus to the tickets too, with the global focus-visible ring around the
                 section to show where you've landed. None for an external event on sale (owner, 15 Nov 2026): its
@@ -582,7 +619,10 @@ export default function EventDetailsView({
                 <TicketsSection selects={selectsTickets} soon={soon}>
                   {external && ended ? (
                     // Nothing to buy any more: no price, and no link to the other site (owner, 15 Nov 2026).
-                    <p className="text-sm font-semibold">{ENDED_TEXT}</p>
+                    <>
+                      <p className="text-sm font-semibold">{ENDED_TEXT}</p>
+                      {!preview && <NextFromOrganiser event={event} now={new Date(nowMs)} />}
+                    </>
                   ) : external ? (
                     <div className="flex flex-col gap-4 rounded-card border border-foreground bg-card p-4 sm:p-6">
                       {event.externalFree && <p className="text-base leading-6 font-semibold">Free entry</p>}
@@ -604,17 +644,18 @@ export default function EventDetailsView({
                     {/* Ended: said first. A sold-out event keeps its tiers and the closed waitlist
                         below it; anything else has nothing to choose. */}
                     {ended && <p className="text-sm font-semibold">{ENDED_TEXT}</p>}
+                    {ended && !preview && <NextFromOrganiser event={event} now={new Date(nowMs)} />}
                     {ended && !soldOut ? null : event.ticketTypes.length === 0 ? (
                       // Nothing on sale yet: no fee to explain and nothing to select.
                       <p className="text-sm text-muted">Tickets coming soon.</p>
                     ) : event.seating ? (
                       // Reserved seating: tiers are chosen on the seat page, never as quantities here.
                       <div className={ended ? "mt-4" : undefined}>
-                        <SeatedTicketsPanel event={event} demo={demo} />
+                        <SeatedTicketsPanel event={event} demo={demo} now={now} />
                       </div>
                     ) : (
                       <div className={ended ? "mt-4" : undefined}>
-                        <TicketSelector event={event} />
+                        <TicketSelector event={event} onTicketsReleased={onTicketsReleased} now={now} />
                       </div>
                     )}
                   </>
@@ -629,9 +670,11 @@ export default function EventDetailsView({
               </p>
             </Panel>
 
-            {/* Owner's order (30 Oct 2026): About, Who's Going, Location, Refunds, then Good to know. */}
-            {!external && !preview && <WhosGoing />}
-            {external && !preview && <ExternalGoing event={event} />}
+            {/* The organiser's own sections (links, lineup, playlist, their own), in their order, under the description. */}
+            <EventSections sections={event.sections} />
+
+            {/* The extra photos an admin added beside the main one (none in the editor's preview). */}
+            <EventExtraPhotos photos={event.extraPhotos} title={event.title} />
 
             {/* The organiser's "Before you go" rows (doors, age limit, what to bring), when there are any: "The essentials.",
                 just before Location, so what to know before setting out sits with where to go. Not in the key facts by the
@@ -641,7 +684,7 @@ export default function EventDetailsView({
             {/* Where it is, with a small map and the Google Maps and Apple Maps links (none without a venue or suburb). */}
             <EventLocation event={event} map={!preview} />
 
-            {paidPurchasePossible && <BookingInfo event={event} />}
+            {paidPurchasePossible && <BookingInfo event={event} now={nowMs} />}
 
             {goodToKnow.length > 0 && (
               <Panel title="Good to know" titleId="good-to-know-title" variant="plain">
@@ -671,14 +714,19 @@ export default function EventDetailsView({
                 </a>
               </p>
             )}
+
+            {/* The breadcrumb on a phone (the top's is from 640px): the way to the category's page and home, before
+                the rows of other events. */}
+            {!preview && <EventBreadcrumb crumbs={crumbs} className="sm:hidden" />}
           </div>
 
-          {/* Where to go next (the audit's fix: the page used to end at the organiser): read after the first paint,
-              each hidden when there's nothing to show, and never in the editor's preview. */}
+          {/* Where to go next (the audit's fix: the page used to end at the organiser): in the server's HTML when it
+              read them (`related`), else read after the first paint; each hidden when there's nothing to show, and
+              never in the editor's preview. */}
           {!preview && (
             <div className="flex flex-col gap-16 pt-8 lg:col-span-12 lg:gap-24 lg:pt-0">
-              <MoreFromOrganiser event={event} />
-              <SimilarNearby event={event} demo={demo} />
+              <MoreFromOrganiser event={event} now={new Date(nowMs)} />
+              <SimilarNearby event={event} demo={demo} initial={related?.similar} now={new Date(nowMs)} />
             </div>
           )}
 

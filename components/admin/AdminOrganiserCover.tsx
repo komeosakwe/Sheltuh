@@ -46,7 +46,7 @@ export default function AdminOrganiserCover({
 
   const current = loaded && loaded.url === coverUrl ? loaded : null;
   if (!current) return <span className="text-muted">Loading the cover photo…</span>;
-  if (!current.objectUrl) return <span className="text-danger">Couldn&rsquo;t load the cover photo.</span>;
+  if (!current.objectUrl) return <span className="text-danger error-icon">Couldn&rsquo;t load the cover photo.</span>;
   return (
     // eslint-disable-next-line @next/next/no-img-element -- a local object URL (the cover may need the admin's token)
     <img

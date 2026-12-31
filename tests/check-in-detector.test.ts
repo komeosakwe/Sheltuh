@@ -32,6 +32,7 @@ beforeEach(() => {
   ponyfill.construct.mockReset();
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -92,5 +93,54 @@ describe("loadQrDetector", () => {
     const [a, b] = await Promise.all([loadQrDetector(), loadQrDetector()]);
     expect(a).toBe(b);
     expect(ponyfill.prepare).toHaveBeenCalledTimes(1);
+  });
+
+  it("the browser's own detector never saying what it reads: ours after 5 seconds, not a wait for ever", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "BarcodeDetector",
+      class {
+        static getSupportedFormats = () => new Promise(() => {});
+      },
+    );
+    const { loadQrDetector } = await freshDetectorModule();
+    const load = loadQrDetector();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect((await load).kind).toBe("wasm");
+  });
+
+  it("a WASM load that never finishes: rejects after 45 seconds, and the next try starts again", async () => {
+    vi.useFakeTimers();
+    const { loadQrDetector, ScannerLoadError } = await freshDetectorModule();
+    ponyfill.prepare.mockReturnValueOnce(new Promise(() => {}));
+    const failed = expect(loadQrDetector()).rejects.toBeInstanceOf(ScannerLoadError);
+    await vi.advanceTimersByTimeAsync(45_000);
+    await failed;
+    expect((await loadQrDetector()).kind).toBe("wasm");
+    expect(ponyfill.prepare).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("dropQrDetector", () => {
+  it("a browser's own detector that stopped working is replaced by ours", async () => {
+    vi.stubGlobal(
+      "BarcodeDetector",
+      class {
+        static getSupportedFormats = async () => ["qr_code"];
+      },
+    );
+    const { loadQrDetector, dropQrDetector } = await freshDetectorModule();
+    const native = await loadQrDetector();
+    expect(native.kind).toBe("native");
+    dropQrDetector(native);
+    expect((await loadQrDetector()).kind).toBe("wasm");
+  });
+
+  it("ours is replaced by a new one", async () => {
+    const { loadQrDetector, dropQrDetector } = await freshDetectorModule();
+    const first = await loadQrDetector();
+    dropQrDetector(first);
+    expect(await loadQrDetector()).not.toBe(first);
+    expect(ponyfill.prepare).toHaveBeenCalledTimes(2);
   });
 });

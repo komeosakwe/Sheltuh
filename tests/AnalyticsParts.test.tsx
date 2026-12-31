@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import DataTable from "@/components/analytics/DataTable";
+import MetricGrid, { widestValue } from "@/components/analytics/MetricGrid";
 import StatGrid from "@/components/analytics/StatGrid";
 import TimeSeriesChart from "@/components/analytics/TimeSeriesChart";
 import { addDays } from "@/lib/analytics-format";
@@ -46,6 +47,12 @@ describe("DataTable", () => {
     expect(items[1]).toHaveTextContent("Total");
   });
 
+  it("without its phone list is only ever the table", () => {
+    render(<DataTable caption="Things" columns={columns} rows={[{ key: "a", header: "Alpha", cells: ["12"] }]} phoneList={false} />);
+    expect(screen.getByRole("table", { name: "Things" }).parentElement).not.toHaveClass("hidden");
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
   it("groups rows under a row-group heading with subtotals", () => {
     render(
       <DataTable
@@ -68,6 +75,23 @@ describe("DataTable", () => {
   });
 });
 
+describe("MetricGrid", () => {
+  it("reads label, number, change, and tells its columns how wide the widest value is", () => {
+    const stats = [
+      { label: "Views", value: null },
+      { label: "Gross", value: "A$12,345.60", change: "Up 12% vs previous 30 days" },
+    ];
+    // Eleven characters, with the comma and the point half a digit each.
+    expect(widestValue(stats)).toBe(10);
+    render(<MetricGrid stats={stats} digits={widestValue(stats)} />);
+    const [views, gross] = screen.getAllByRole("term");
+    expect(views.nextElementSibling).toHaveTextContent("—No data");
+    expect(gross.nextElementSibling).toHaveTextContent("A$12,345.60");
+    expect(gross.nextElementSibling?.nextElementSibling).toHaveTextContent("Up 12% vs previous 30 days");
+    expect(gross.closest("dl")?.style.getPropertyValue("--metric-digits")).toBe("10");
+  });
+});
+
 describe("StatGrid", () => {
   it("reads label, number, change, with '—' as No data and definitions one tap away", () => {
     render(
@@ -87,7 +111,7 @@ describe("StatGrid", () => {
     expect(screen.getByText("Up 12% vs previous 30 days")).toBeInTheDocument();
     expect(terms[2].parentElement).toHaveClass("col-span-2");
     expect(screen.getByText("How these are worked out")).toBeInTheDocument();
-    expect(screen.getByText(/Gross minus fees\. This is what Stripe pays out to you/)).toBeInTheDocument();
+    expect(screen.getByText(/^Gross minus fees: your share\./)).toBeInTheDocument();
   });
 });
 

@@ -6,7 +6,6 @@ import AnalyticsGate from "@/components/analytics/AnalyticsGate";
 import { saveBlob } from "@/components/analytics/ExportCsvButton";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Section";
-import { QR_TRACKING_LABEL } from "@/lib/api/analytics";
 import { MAX_TRACKING_LINKS_PER_EVENT } from "@/lib/api/types";
 import { displayUrl, eventQrFilename, linkQrSvg } from "@/lib/link-qr";
 import { linkQrPngBlob } from "@/lib/link-qr-png";
@@ -96,7 +95,6 @@ function QrCodeReady({ eventId, ready }: { eventId: string; ready: Extract<Event
         <div className="flex flex-col gap-1">
           <p className="eyebrow text-muted">Opens</p>
           <p className="text-base leading-6 font-semibold wrap-anywhere">{address}</p>
-          <p className="text-sm leading-5 text-muted">Your event page. It isn’t a ticket, so it won’t get anyone in at the door.</p>
         </div>
 
         <div className="flex flex-col items-start gap-3">
@@ -112,7 +110,7 @@ function QrCodeReady({ eventId, ready }: { eventId: string; ready: Extract<Event
               Printable sign
             </ButtonLink>
           </div>
-          <p className="text-sm leading-5 text-muted">PNG for posts and screens. SVG for print: it stays sharp at any size.</p>
+          <p className="text-sm leading-5 text-muted">PNG for screens, SVG for print.</p>
           {pngError && (
             <Notice tone="danger" role="alert">
               {pngError}
@@ -125,16 +123,13 @@ function QrCodeReady({ eventId, ready }: { eventId: string; ready: Extract<Event
 
         {tracked ? (
           <div className="flex flex-col gap-2 border-t border-surface-border pt-4 text-sm leading-5">
+            {/* Deleting its "QR code" tracking link is warned about there, in the delete question (TrackingLinks). */}
             <p>
-              Visits from this code show in{" "}
+              See visits in{" "}
               <Link href={`/dashboard/events/${encodeURIComponent(eventId)}/analytics`} className="font-semibold underline underline-offset-4">
                 Analytics
-              </Link>{" "}
-              under “{QR_TRACKING_LABEL}”. They’re page views, not scans.
-            </p>
-            <p className="text-muted">
-              Keep the “{QR_TRACKING_LABEL}” tracking link. If you delete it, this code stops counting, and you’ll get a different
-              code next time.
+              </Link>
+              .
             </p>
           </div>
         ) : (

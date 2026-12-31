@@ -8,8 +8,15 @@ export class ImageError extends Error {}
  * Validates a picked file and shrinks it to at most 1600px on its long edge
  * (re-encoded as JPEG), so uploads stay small and fast. Files already under
  * the limit are passed through untouched if the browser can't resize them.
+ * `minWidth` (an organiser's poster, lib/listing-requirements.ts
+ * MIN_POSTER_WIDTH): a narrower image is refused with `narrowMessage`, and a
+ * tall one is never shrunk below that width (its long edge may then be over
+ * 1600px). Not checked when the browser can't read the file.
  */
-export async function prepareEventImage(file: File): Promise<Blob> {
+export async function prepareEventImage(
+  file: File,
+  { minWidth, narrowMessage }: { minWidth?: number; narrowMessage?: string } = {},
+): Promise<Blob> {
   if (!ACCEPTED_TYPES.includes(file.type)) {
     throw new ImageError("Choose a JPEG, PNG or WebP image.");
   }
@@ -22,7 +29,12 @@ export async function prepareEventImage(file: File): Promise<Blob> {
     throw new ImageError("That image is too large. Choose one under 2 MB.");
   }
 
-  const scale = Math.min(1, MAX_EDGE_PX / Math.max(bitmap.width, bitmap.height));
+  if (minWidth && bitmap.width < minWidth) {
+    bitmap.close();
+    throw new ImageError(narrowMessage ?? `Use an image at least ${minWidth} px wide.`);
+  }
+  const fitScale = MAX_EDGE_PX / Math.max(bitmap.width, bitmap.height);
+  const scale = Math.min(1, minWidth ? Math.max(fitScale, minWidth / bitmap.width) : fitScale);
   if (scale === 1 && file.size <= MAX_UPLOAD_BYTES) {
     bitmap.close();
     return file;

@@ -12,15 +12,18 @@ export interface ErrorSummaryItem {
 
 /**
  * After a failed save (docs/design/event-editor.md §5.9): every field that needs fixing, grouped by step,
- * each a link that jumps to it. Not an alert and it takes no focus: the save has already focused the
+ * each a link that jumps to it (`flat`: one list, for the Manage event page). Not an alert and it takes no focus: the save has already focused the
  * first field and said "Not saved: N fields need fixing" in the status line, so a second announcement
  * would be noise. Gone as the errors are cleared by editing.
  */
-export default function ErrorSummary({ items }: { items: readonly ErrorSummaryItem[] }) {
+export default function ErrorSummary({ items, flat = false }: { items: readonly ErrorSummaryItem[]; flat?: boolean }) {
   if (items.length === 0) return null;
-  const groups = EDITOR_STEPS.map(({ step, label }) => ({ step, label, items: items.filter((item) => item.step === step) })).filter(
-    (group) => group.items.length > 0,
-  );
+  // `flat`: one list with no step headings (the Manage event page has no steps: each link opens the field's editor).
+  const groups = flat
+    ? [{ step: 0, label: null, items }]
+    : EDITOR_STEPS.map(({ step, label }) => ({ step, label, items: items.filter((item) => item.step === step) })).filter(
+        (group) => group.items.length > 0,
+      );
   return (
     <section
       aria-labelledby="error-summary-title"
@@ -33,7 +36,7 @@ export default function ErrorSummary({ items }: { items: readonly ErrorSummaryIt
       <div className="mt-2 flex flex-col gap-2">
         {groups.map((group) => (
           <div key={group.step}>
-            <p className="font-medium">{group.label}</p>
+            {group.label && <p className="font-medium">{group.label}</p>}
             <ul className="flex flex-col">
               {group.items.map((item) => (
                 <li key={item.key}>

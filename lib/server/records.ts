@@ -4,6 +4,7 @@
  * they drop out of JSON responses, matching the optional fields.
  */
 import type { Db } from "./db";
+import { organiserKey, queryByOrganiserKey } from "./organiser-slug";
 import type {
   AdminEmailJob,
   AdminPaymentException,
@@ -38,7 +39,11 @@ import type {
   TransferAction,
 } from "./types";
 import { ORGANISER_BIO_EXCERPT_LENGTH, remainingShownAtMost, type PublicTicketType } from "@/lib/api/public-events";
+import { isAgeRestriction, type AgeRestriction } from "@/lib/age-restriction";
+import { cityBySlug } from "@/lib/cities";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventExtraPhoto } from "@/lib/event-extra-photos";
+import type { EventSection } from "@/lib/event-sections";
 import { plainText } from "@/lib/formatted-text";
 import {
   SHELTUH_TEAM_ACTOR,
@@ -58,6 +63,7 @@ import { tagsForEventCategories, type OrganiserTag } from "@/lib/api/organiser-t
 import { admitsOf, withGroupPositions } from "@/lib/ticket-groups";
 import { ticketProviderName, type TicketingMode } from "@/lib/ticketing";
 import { DEFAULT_REFUND_POLICY, type RefundPolicy } from "@/lib/refund-policy";
+import { stripDirectionControls } from "@/lib/text-direction";
 import { PLATFORM_TIME_ZONE, type AustralianTimeZone, type StateCode } from "@/lib/time-zones";
 import { maskEmail } from "./email-address";
 import { orderReference } from "./order-reference";
@@ -128,6 +134,23 @@ function coverUrlsOf(row: Row): { coverUrl?: string; coverSmallUrl?: string } {
   return version === undefined ? {} : organiserCoverUrls(row.id as string, version);
 }
 
+/**
+ * An organiser's page address (organisers.slug, 20270104000000_organiser_slugs.sql;
+ * docs/architecture.md, "Organiser addresses") as SQL over the organisers row
+ * `alias`. Read as the row's JSON so the same SQL runs on a database the
+ * migration hasn't reached yet: null there, and every link is the uuid one.
+ * Once every database has it, this can be plain `${alias}.slug`.
+ */
+export function organiserSlugOf(alias: string): string {
+  return `(to_jsonb(${alias}) ->> 'slug')`;
+}
+
+/** The `slug` field for a row with a `slug` column (organiserSlugOf): absent without one. */
+function slugOf(row: Row): { slug?: string } {
+  const slug = opt<string>(row.slug);
+  return slug ? { slug } : {};
+}
+
 const ORGANISER_COLUMNS = `o.id, o.owner_user_id, o.display_name, o.contact_email, o.description,
          o.categories::text[] as categories, o.website_url,
          o.instagram_handle, o.tiktok_handle, o.facebook_page, o.x_handle,
@@ -135,7 +158,8 @@ const ORGANISER_COLUMNS = `o.id, o.owner_user_id, o.display_name, o.contact_emai
          o.rejection_reason, o.reviewed_by, o.reviewed_at, o.stripe_account_id,
          o.payouts_enabled, o.event_review_required, o.created_at, o.updated_at, o.featured_video_provider,
          o.featured_video_id, ${organiserLogoVersionOf("o.id")} as logo_version,
-         ${organiserCoverVersionOf("o.id")} as cover_version, o.profile_tags, o.custom_tags`;
+         ${organiserCoverVersionOf("o.id")} as cover_version, o.profile_tags, o.custom_tags,
+         ${organiserSlugOf("o")} as slug`;
 
 export const ORGANISER_SELECT = `
   select ${ORGANISER_COLUMNS}
@@ -182,6 +206,7 @@ const EDIT_FIELDS: Record<string, OrganiserLogField> = {
   cover: "cover",
   profile_tags: "profileTags",
   custom_tags: "customTags",
+  pro_access: "proAccess",
   status: "status",
 };
 
@@ -254,6 +279,7 @@ export function toOrganiser(row: Row): OrganiserRecord {
     ...coverUrlsOf(row),
     profileTags: (row.profile_tags as OrganiserTag[] | null) ?? null,
     customTags: (row.custom_tags as string[] | null) ?? [],
+    ...slugOf(row),
   };
 }
 
@@ -271,7 +297,7 @@ export function toOwnOrganiserView(record: OrganiserRecord): OrganiserRecord {
  * adds the approved-only filter.
  */
 const PUBLIC_ORGANISER_SELECT = `
-  select o.id, o.display_name, o.description, o.categories::text[] as categories, o.website_url,
+  select o.id, ${organiserSlugOf("o")} as slug, o.display_name, o.description, o.categories::text[] as categories, o.website_url,
          o.instagram_handle, o.tiktok_handle, o.facebook_page, o.x_handle,
          o.spotify_path, o.soundcloud_handle, o.youtube_channel, o.linkedin_path,
          o.featured_video_provider, o.featured_video_id, o.profile_tags, o.custom_tags,
@@ -293,9 +319,15 @@ const PUBLIC_ORGANISER_SELECT = `
  */
 export const FOLLOWER_COUNT_THRESHOLD = 10;
 
-/** The public columns of an approved organiser (for toPublicOrganiserProfile); undefined for anything else. */
-export async function findPublicOrganiserRow(db: Db, organiserId: string): Promise<Row | undefined> {
-  const [row] = await db.query(`${PUBLIC_ORGANISER_SELECT} where o.id = $1 and o.status = 'approved'`, [organiserId]);
+/**
+ * The public columns of an approved organiser (for toPublicOrganiserProfile),
+ * by their id or their page address (organiserKey); undefined for anything
+ * else, and without a query for a key that can be neither.
+ */
+export async function findPublicOrganiserRow(db: Db, idOrSlug: string): Promise<Row | undefined> {
+  const key = organiserKey(idOrSlug);
+  if (!key) return undefined;
+  const [row] = await queryByOrganiserKey(db, key, (column) => `${PUBLIC_ORGANISER_SELECT} where ${column} = $1 and o.status = 'approved'`);
   return row;
 }
 
@@ -320,8 +352,9 @@ export function toPublicOrganiserProfile(
 ): PublicOrganiserProfile {
   return {
     organiserId: row.id as string,
-    displayName: row.display_name as string,
-    description: row.description as string,
+    ...slugOf(row),
+    displayName: shownText(row.display_name),
+    description: shownText(row.description),
     categories: row.categories as PublicOrganiserProfile["categories"],
     // Until the organiser chooses, their reviewed event categories, mapped to the list.
     profileTags: (row.profile_tags as OrganiserTag[] | null) ?? tagsForEventCategories(row.categories as string[]),
@@ -344,16 +377,33 @@ export function toPublicOrganiserProfile(
 // Events
 // ---------------------------------------------------------------------------
 
+/**
+ * The event's listing fields (20270105000000_event_listing_fields.sql;
+ * docs/architecture.md, "Event listing fields"): the generated `city` and
+ * the organiser's `summary`, `access_details` and `postcode`, as one JSON
+ * object (`listing`, listingOf maps it). Read through the row's JSON so the
+ * same SQL runs on a database the migration hasn't reached yet (the keys are
+ * then null, and the fields absent), as checkout-attempts.ts reads
+ * free_answer. One to_jsonb of the row per event, in a scalar subquery.
+ * Once every database has the migration, this can be the plain columns.
+ */
+export const LISTING_COLUMN = `(select jsonb_build_object('city', x.j -> 'city', 'summary', x.j -> 'summary',
+                                   'accessDetails', x.j -> 'access_details', 'postcode', x.j -> 'postcode')
+            from (select to_jsonb(e) as j) x) as listing`;
+
 const EVENT_COLUMNS = `
          e.id, e.organiser_id, e.slug, e.title, e.description, e.category::text as category,
          e.venue_name, e.venue_address, e.suburb, e.state, e.time_zone, e.starts_at, e.ends_at,
          e.status::text as status, e.rejection_reason, e.created_at, e.updated_at,
          e.ticketing_mode, e.external_ticket_url, e.external_free, e.external_price_from_cents, e.refund_policy, e.refund_days,
          e.location_source, e.venue_place_id, e.venue_lat, e.venue_lng, e.before_you_go,
-         e.ticket_note, e.last_entry_at,
+         e.ticket_note, e.last_entry_at, e.age_restriction, e.whos_going_enabled, e.whos_going_locked,
+         ${LISTING_COLUMN},
          o.display_name as organiser_name,
          -- Only while the organiser is approved: the logo route is a 404 otherwise.
          case when o.status = 'approved' then ${organiserLogoVersionOf("e.organiser_id")} end as organiser_logo_version,
+         -- Their page's address, under the same rule (the uuid address of anyone else's is a 404 anyway).
+         case when o.status = 'approved' then ${organiserSlugOf("o")} end as organiser_slug,
          (select '/api/events/' || e.id::text || '/image?v=' || floor(extract(epoch from i.updated_at))::bigint::text
             from public.event_images i where i.event_id = e.id) as image_url,
          (select json_build_object('x', i.focus_x, 'y', i.focus_y)
@@ -384,29 +434,135 @@ const EVENT_COLUMNS = `
          ), '[]'::json) as ticket_types,
          (select json_build_object('version', m.version, 'seatCount', m.seat_count)
             from public.event_seat_maps m where m.event_id = e.id) as seating,
-         -- What's left per ticket type: the public shape's soldOut / remaining
-         -- (toPublicEventFromRow; the public sees at most "10 or fewer"), and
-         -- EventRecord.ticketsSold (organiser and admin only, ticketsSoldOf).
+         -- What's left per ticket type: the public shape's soldOut (toPublicEventFromRow), and
+         -- EventRecord.ticketsSold (organiser and admin only, ticketsSoldOf). Sales only.
          (select json_object_agg(t.id, greatest(t.quantity_available - t.quantity_sold, 0))
-            from public.ticket_types t where t.event_id = e.id) as ticket_remaining,
-         coalesce((
+            from public.ticket_types t where t.event_id = e.id) as ticket_remaining`;
+
+/**
+ * What a buyer can have right now, per ticket type: what's unsold less other
+ * checkouts' live holds (private.ticket_type_held; general admission holds,
+ * 20261230000000_ga_ticket_holds.sql). The public shape's low-stock
+ * `remaining` (the public sees at most "10 or fewer"). Only in the public
+ * reads (PUBLIC_EVENT_SELECT, the feed, EVENT_DETAIL_SELECT), which all go
+ * through queryWithTicketsLeft (./ticket-holds.ts): it copes without the
+ * migration.
+ */
+export const TICKET_LEFT_COLUMN = `(select json_object_agg(t.id, greatest(t.quantity_available - t.quantity_sold
+                                                - private.ticket_type_held(t.event_id, t.id), 0))
+            from public.ticket_types t where t.event_id = e.id) as ticket_left`;
+
+/**
+ * The most moderation log entries a single-event read returns (the newest:
+ * EVENT_ONE_SELECT, ADMIN_EVENT_ONE_SELECT). The log grows with every edit
+ * (an organiser's live edits up to 30 a day), so it's never read whole; the
+ * older entries stay in public.event_moderation_log.
+ */
+export const EVENT_LOG_LIMIT = 50;
+
+/**
+ * Whether the event was ever approved (EventRecord.ticketingLocked; the
+ * analytics' everPublished): an `approved` entry in its log, read on its own
+ * so it never depends on how much of the log a read returns.
+ * event_moderation_log_event_idx (event_id, id) finds the event's entries;
+ * an approval comes before any live edit (only a published event has those),
+ * so the scan stops early for an event that has them, and an event never
+ * approved has only its few submits, rejections and admin edits.
+ */
+const EVER_APPROVED_COLUMN = `exists (select 1 from public.event_moderation_log l
+                    where l.event_id = e.id and l.action = 'approved') as ever_approved`;
+
+/**
+ * The event's newest EVENT_LOG_LIMIT log entries, oldest first (the order the
+ * clients read: the newest decision is the last), for the organiser's and the
+ * admin's single-event reads only: never a list, the feed or a public read.
+ * The newest first by event_moderation_log_event_idx, backwards.
+ */
+const RECENT_LOG_COLUMN = `coalesce((
            select json_agg(json_strip_nulls(json_build_object(
-                    'action', l.action, 'by', coalesce(l.actor_id::text, 'system'),
+                    'action', r.action, 'by', coalesce(r.actor_id::text, 'system'),
                     -- Someone other than the organiser's owner: Sheltüh staff
                     -- (an admin), whose id the organiser's view doesn't show.
-                    'staff', l.actor_id is not null and l.actor_id is distinct from o.owner_user_id,
-                    'at', l.created_at, 'reason', l.reason, 'changes', l.details)) order by l.id)
-           -- Admin curation of trending ('curated') stays out: editorial, admins
-           -- only (GET /admin/events/{id}/curation).
-           from public.event_moderation_log l where l.event_id = e.id and l.action <> 'curated'
+                    'staff', r.actor_id is not null and r.actor_id is distinct from o.owner_user_id,
+                    'at', r.created_at, 'reason', r.reason, 'changes', r.details)) order by r.id)
+             from (select l.id, l.action, l.actor_id, l.created_at, l.reason, l.details
+                     from public.event_moderation_log l
+                    -- Admin curation of trending ('curated') stays out: editorial, admins
+                    -- only (GET /admin/events/{id}/curation). So does an admin's release of
+                    -- the event's ticket holds ('holds_released'): an ops action, audited
+                    -- in the log but not part of the event's history. (As text: the enum
+                    -- has no 'holds_released' before 20261230000000_ga_ticket_holds.sql.)
+                    where l.event_id = e.id and l.action::text not in ('curated', 'holds_released')
+                    order by l.id desc
+                    limit ${EVENT_LOG_LIMIT}) r
+         ), '[]'::json) as moderation_log`;
+
+/**
+ * For the admin's lists: only the event's `submitted` entries (who and when;
+ * never a reason or `changes`), oldest first, which the review queue reads
+ * ("Resubmitted 1 h ago · 2nd try", the hub's oldest waiting). An event is
+ * submitted again only after an admin sends it back, so there are few.
+ */
+const SUBMITTED_LOG_COLUMN = `coalesce((
+           select json_agg(json_build_object(
+                    'action', l.action, 'by', coalesce(l.actor_id::text, 'system'), 'at', l.created_at) order by l.id)
+             from public.event_moderation_log l
+            where l.event_id = e.id and l.action = 'submitted'
          ), '[]'::json) as moderation_log`;
 
 const EVENT_FROM = `
   from public.events e
   join public.organisers o on o.id = e.organiser_id`;
 
+/**
+ * The public reads' and the server's own lists (feed, search, favourites,
+ * follows, the organiser's public page, emails): never the moderation log,
+ * so an event's edits never make a public read heavier. toEvent maps it
+ * with `moderationLog: []` and `ticketingLocked: false`; toPublicEvent copies
+ * neither.
+ */
 export const EVENT_SELECT = `
   select ${EVENT_COLUMNS}${EVENT_FROM}`;
+
+/** The organiser's own list (GET /organisers/me/events): EVENT_SELECT plus whether each was ever approved, no log. */
+export const ORGANISER_EVENT_LIST_SELECT = `
+  select ${EVENT_COLUMNS},
+         ${EVER_APPROVED_COLUMN}${EVENT_FROM}`;
+
+/**
+ * The columns only single-event reads take (never a list or the feed): the
+ * sections (up to about 10 KB an event). mapEvent reads them when present.
+ */
+const EVENT_SINGLE_COLUMNS = "e.sections";
+
+/**
+ * The extra photos (private.event_extra_photos), in the order added, for the
+ * event page and the admin's editor only (EVENT_DETAIL_SELECT,
+ * ADMIN_EVENT_ONE_SELECT): their ids and descriptions, never the bytes. Read
+ * both through queryWithExtraPhotos, which copes without the table.
+ */
+export const EXTRA_PHOTOS_COLUMN = `(select json_agg(json_build_object('id', p.id, 'description', p.description) order by p.seq)
+            from private.event_extra_photos p where p.event_id = e.id) as extra_photos`;
+
+/**
+ * EVENT_SELECT for one event as its organiser or an admin sees it (the reads
+ * by id): with its sections, whether it was ever approved, and its newest
+ * EVENT_LOG_LIMIT log entries.
+ */
+export const EVENT_ONE_SELECT = `
+  select ${EVENT_COLUMNS},
+         ${EVENT_SINGLE_COLUMNS},
+         ${EVER_APPROVED_COLUMN},
+         ${RECENT_LOG_COLUMN}${EVENT_FROM}`;
+
+/**
+ * EVENT_ONE_SELECT without the log, for the server's own reads of one event
+ * that never return it to the organiser or an admin (checkout, emails).
+ */
+export const EVENT_ONE_SELECT_WITHOUT_LOG = `
+  select ${EVENT_COLUMNS},
+         ${EVENT_SINGLE_COLUMNS},
+         ${EVER_APPROVED_COLUMN}${EVENT_FROM}`;
 
 /**
  * EVENT_SELECT with extra columns (SQL over `e` and `o`), for reads that need
@@ -416,6 +572,9 @@ export const eventSelectWith = (extraColumns: string) => `
   select ${EVENT_COLUMNS},
          ${extraColumns}${EVENT_FROM}`;
 
+/** EVENT_SELECT for the public's lists: with what a buyer can have right now. Read it through queryWithTicketsLeft (./ticket-holds.ts). */
+export const PUBLIC_EVENT_SELECT = eventSelectWith(TICKET_LEFT_COLUMN);
+
 /**
  * EVENT_SELECT plus whether the organiser is platform-managed (no owner
  * account), the event's trending curation (private.event_curation: null
@@ -424,9 +583,25 @@ export const eventSelectWith = (extraColumns: string) => `
  * event_moderation_log_event_idx, newest first). Admin only. Callers append a
  * `where` over `e` / `o`: the curation join is on the table's primary key,
  * at most one row per event, so it never changes the rows or their order.
+ * For the admin's lists: the log is only the `submitted` entries
+ * (SUBMITTED_LOG_COLUMN). One event by id: ADMIN_EVENT_ONE_SELECT.
  */
-export const ADMIN_EVENT_SELECT = `
-  select ${EVENT_COLUMNS},
+export const ADMIN_EVENT_SELECT = adminEventSelect();
+
+/** ADMIN_EVENT_SELECT for one event by id (GET /admin/events/{id} and the admin's writes): its newest EVENT_LOG_LIMIT log entries. */
+export const ADMIN_EVENT_ONE_SELECT = adminEventSelect(undefined, "recent");
+
+/**
+ * ADMIN_EVENT_SELECT with `extra` columns first (e.g. a joined list's own sort
+ * column, read back by the caller); `log`: which of the log it reads
+ * (`submitted` for a list, `recent` for one event).
+ */
+export function adminEventSelect(extra?: string, log: "submitted" | "recent" = "submitted"): string {
+  return `
+  select ${extra ? `${extra},` : ""}${EVENT_COLUMNS},
+         ${EVENT_SINGLE_COLUMNS},
+         ${EVER_APPROVED_COLUMN},
+         ${log === "recent" ? `${EXTRA_PHOTOS_COLUMN},\n         ${RECENT_LOG_COLUMN}` : SUBMITTED_LOG_COLUMN},
          o.owner_user_id is null as organiser_platform_managed,
          ec.boost as curation_boost,
          ec.excluded as curation_excluded,
@@ -438,6 +613,7 @@ export const ADMIN_EVENT_SELECT = `
             order by l.id desc
             limit 1) end as last_approval${EVENT_FROM}
   left join private.event_curation ec on ec.event_id = e.id`;
+}
 
 /** The fields a log entry's `changes` can name (ModerationLogEntry.changes). */
 const LOG_CHANGE_FIELDS = [
@@ -459,6 +635,7 @@ const LOG_CHANGE_FIELDS = [
   "image",
   "imageFocus",
   "bannerFit",
+  "extraPhotos",
   "seatMap",
   "clip",
   "clipDescription",
@@ -468,6 +645,12 @@ const LOG_CHANGE_FIELDS = [
   "beforeYouGo",
   "ticketNote",
   "lastEntryAt",
+  "ageRestriction",
+  "sections",
+  "summary",
+  "accessDetails",
+  "postcode",
+  "whosGoing",
 ] as const satisfies readonly (keyof NonNullable<ModerationLogEntry["changes"]>)[];
 
 /** One change as stored: json_strip_nulls has dropped a side that was null. */
@@ -535,8 +718,10 @@ const EVENT_HOST_COLUMNS = ["website_url", "description"]
   )
   .join(",\n         ");
 
-/** EVENT_SELECT plus the Organiser card's columns (toPublicEventDetailFromRow). */
-export const EVENT_DETAIL_SELECT = eventSelectWith(EVENT_HOST_COLUMNS);
+/** EVENT_SELECT plus the Organiser card's columns, the sections and the extra photos (toPublicEventDetailFromRow). */
+export const EVENT_DETAIL_SELECT = eventSelectWith(
+  `${EVENT_HOST_COLUMNS},\n         ${EVENT_SINGLE_COLUMNS},\n         ${EXTRA_PHOTOS_COLUMN},\n         ${TICKET_LEFT_COLUMN}`,
+);
 
 const bioSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -562,17 +747,31 @@ export function bioExcerpt(bio: string, max = ORGANISER_BIO_EXCERPT_LENGTH): str
 /**
  * The public shape of a row of EVENT_DETAIL_SELECT: toPublicEventFromRow plus
  * the Organiser card's organiserWebsiteUrl / organiserSocialLinks / organiserBio,
- * each only when the organiser is approved and has set it.
+ * each only when the organiser is approved and has set it, and the extra photos.
  */
 export function toPublicEventDetailFromRow(row: Row): PublicEvent {
   const websiteUrl = opt<string>(row.host_website_url);
   const links = socialLinksOf(row);
-  const bio = bioExcerpt(opt<string>(row.host_description) ?? "");
+  const bio = bioExcerpt(shownText(opt<string>(row.host_description) ?? ""));
   return {
     ...toPublicEventFromRow(row),
     ...(websiteUrl ? { organiserWebsiteUrl: websiteUrl } : {}),
     ...(Object.keys(links).length > 0 ? { organiserSocialLinks: links } : {}),
     ...(bio ? { organiserBio: bio } : {}),
+    ...extraPhotosOf(row),
+  };
+}
+
+/** The `extraPhotos` field for a row with EXTRA_PHOTOS_COLUMN: absent with none (and in rows without the column). */
+function extraPhotosOf(row: Row): { extraPhotos?: EventExtraPhoto[] } {
+  const stored = row.extra_photos as { id: string; description: string | null }[] | null | undefined;
+  if (!stored?.length) return {};
+  return {
+    extraPhotos: stored.map(({ id, description }) => ({
+      photoId: id,
+      url: `/api/events/${row.id as string}/photos/${id}`,
+      ...(description ? { description } : {}),
+    })),
   };
 }
 
@@ -585,6 +784,12 @@ function imageFocusOf(row: Row): { imageFocus?: { x: number; y: number } } {
 /** The `bannerFit` field for a row of EVENT_SELECT: only `whole` is sent (absent means `crop`, and always without a photo). */
 function bannerFitOf(row: Row): { bannerFit?: "whole" } {
   return row.banner_fit === "whole" ? { bannerFit: "whole" } : {};
+}
+
+/** The `organiserSlug` field for a row of EVENT_SELECT: absent for an organiser not approved, or without an address. */
+function organiserSlugField(row: Row): { organiserSlug?: string } {
+  const slug = opt<string>(row.organiser_slug);
+  return slug ? { organiserSlug: slug } : {};
 }
 
 /** The `organiserLogoThumbUrl` field for a row of EVENT_SELECT: absent with no logo (or an organiser not approved). */
@@ -696,35 +901,125 @@ export function ticketNoteOf(row: Row, column = "ticket_note"): { ticketNote?: s
   return typeof note === "string" && note !== "" ? { ticketNote: note } : {};
 }
 
+/** The `ageRestriction` field from `age_restriction`: absent when there is none (or a value that isn't a code). */
+function ageRestrictionOf(row: Row): { ageRestriction?: AgeRestriction } {
+  return isAgeRestriction(row.age_restriction) ? { ageRestriction: row.age_restriction } : {};
+}
+
+/**
+ * The `sections` field from `sections` (jsonb, so already parsed; only in
+ * single-event reads: EVENT_ONE_SELECT, EVENT_DETAIL_SELECT,
+ * ADMIN_EVENT_SELECT): each section's own keys only, in order. Absent with
+ * none, and in a list's row.
+ */
+function sectionsOf(row: Row): { sections?: EventSection[] } {
+  const stored = row.sections;
+  if (!Array.isArray(stored) || stored.length === 0) return {};
+  const sections: EventSection[] = [];
+  for (const raw of stored as Record<string, unknown>[]) {
+    switch (raw.type) {
+      case "links":
+        sections.push({
+          type: "links",
+          items: (raw.items as { label: unknown; url: unknown }[]).map((i) => ({ label: String(i.label), url: String(i.url) })),
+        });
+        break;
+      case "lineup":
+        sections.push({
+          type: "lineup",
+          items: (raw.items as { name: unknown; detail?: unknown }[]).map((i) =>
+            typeof i.detail === "string" ? { name: String(i.name), detail: i.detail } : { name: String(i.name) },
+          ),
+        });
+        break;
+      case "playlist":
+        sections.push({ type: "playlist", url: String(raw.url) });
+        break;
+      case "custom":
+        sections.push({ type: "custom", title: String(raw.title), body: String(raw.body) });
+        break;
+    }
+  }
+  return sections.length > 0 ? { sections } : {};
+}
+
+/** The listing fields as EventRecord and PublicEvent carry them: each only when set. */
+type ListingFields = Pick<EventRecord, "city" | "summary" | "accessDetails" | "postcode">;
+
+/**
+ * `city`, `summary`, `accessDetails` and `postcode` from LISTING_COLUMN's
+ * `listing`: each absent when there is none (and all of them before the
+ * migration), so those payloads are unchanged. A city that isn't one of
+ * lib/cities.ts CITIES is left out.
+ */
+function listingOf(row: Row): ListingFields {
+  const stored = row.listing as Record<string, unknown> | null | undefined;
+  if (!stored) return {};
+  const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
+  const city = typeof stored.city === "string" ? cityBySlug(stored.city)?.slug : undefined;
+  const summary = text(stored.summary);
+  const accessDetails = text(stored.accessDetails);
+  const postcode = text(stored.postcode);
+  return {
+    ...(city ? { city } : {}),
+    ...(summary ? { summary } : {}),
+    ...(accessDetails ? { accessDetails } : {}),
+    ...(postcode ? { postcode } : {}),
+  };
+}
+
 /** The `lastEntryAt` field from `last_entry_at`, an ISO instant; absent when there is none. */
 function lastEntryOf(row: Row): { lastEntryAt?: string } {
   return row.last_entry_at ? { lastEntryAt: iso(row.last_entry_at) } : {};
 }
 
+/**
+ * Stored organiser text as it's shown: without text-direction control
+ * characters (lib/text-direction.ts). The API removes them as event text is
+ * saved (parseEventInput) and refuses them in an organiser's name and bio, so
+ * this only changes rows saved before that. The moderation log keeps the
+ * text as it was saved.
+ */
+function shownText(value: unknown): string {
+  return stripDirectionControls(value as string);
+}
+
+/** A row's ticket types, their names and descriptions as shown (shownText). */
+function ticketTypesOf(row: Row): TicketTypeInput[] {
+  return (row.ticket_types as TicketTypeInput[]).map((ticket) => {
+    const shown = { ...ticket, name: shownText(ticket.name) };
+    if (typeof ticket.description === "string") shown.description = shownText(ticket.description);
+    if (ticket.opensAfter) shown.opensAfter = { ...ticket.opensAfter, name: shownText(ticket.opensAfter.name) };
+    return shown;
+  });
+}
+
 function mapEvent(row: Row, audience: LogAudience): EventRecord {
-  const log = row.moderation_log as StoredLogEntry[];
+  // Only single-event reads (EVENT_ONE_SELECT, ADMIN_EVENT_ONE_SELECT) and the admin's lists read the log.
+  const log = (row.moderation_log as StoredLogEntry[] | undefined) ?? [];
   const ticketingMode = (row.ticketing_mode ?? "sheltuh") as TicketingMode;
   const externalTicketUrl = ticketingMode === "external" ? opt<string>(row.external_ticket_url) : undefined;
   return {
     organiserId: row.organiser_id as string,
     eventId: row.id as string,
     slug: row.slug as string,
-    title: row.title as string,
-    description: row.description as string,
+    title: shownText(row.title),
+    description: shownText(row.description),
     category: row.category as EventRecord["category"],
-    venueName: row.venue_name as string,
-    venueAddress: row.venue_address as string,
-    suburb: row.suburb as string,
+    venueName: shownText(row.venue_name),
+    venueAddress: shownText(row.venue_address),
+    suburb: shownText(row.suburb),
     ...placeOf(row),
     startsAt: iso(row.starts_at),
     endsAt: iso(row.ends_at),
-    organiserName: row.organiser_name as string,
+    organiserName: shownText(row.organiser_name),
     imageUrl: opt(row.image_url),
     ...imageFocusOf(row),
     ...bannerFitOf(row),
     ...clipOf(row),
     ...organiserLogoThumbOf(row),
-    ticketTypes: row.ticket_types as TicketTypeInput[],
+    ...organiserSlugField(row),
+    ticketTypes: ticketTypesOf(row),
     ticketsSold: ticketsSoldOf(row),
     ticketingMode,
     externalTicketUrl,
@@ -733,13 +1028,21 @@ function mapEvent(row: Row, audience: LogAudience): EventRecord {
       ? { externalPriceFromCents: row.external_price_from_cents }
       : {}),
     externalProvider: externalTicketUrl ? ticketProviderName(externalTicketUrl) : null,
-    // Once approved, the ticketing is frozen for the organiser (private.edit_event_draft).
-    ticketingLocked: log.some((entry) => entry.action === "approved"),
+    // Once approved, the ticketing is frozen for the organiser (private.edit_event_draft). EVER_APPROVED_COLUMN:
+    // false in a public read's row, which never has it (toPublicEvent doesn't copy it).
+    ticketingLocked: row.ever_approved === true,
     ...refundTermsOf(row),
     ...locationOf(row),
     ...beforeYouGoOf(row),
     ...ticketNoteOf(row),
     ...lastEntryOf(row),
+    ...ageRestrictionOf(row),
+    ...sectionsOf(row),
+    ...listingOf(row),
+    // A row from before the columns reads as shown. toPublicEvent copies whosGoingShown (cards leave their going row
+    // out when it's off), never whosGoingLocked (organiser and admin only).
+    whosGoingShown: row.whos_going_enabled !== false,
+    whosGoingLocked: row.whos_going_locked === true,
     ...(row.seating ? { seating: row.seating as EventSeating } : {}),
     status: row.status as EventRecord["status"],
     rejectionReason: opt(row.rejection_reason),
@@ -757,6 +1060,7 @@ export function toAdminEvent(row: Row): AdminEventRecord {
   const approval = row.last_approval as { at: string; byOrganiser: boolean } | null | undefined;
   return {
     ...toEventForAdmin(row),
+    ...extraPhotosOf(row),
     organiserPlatformManaged: row.organiser_platform_managed === true,
     curation: {
       boost: row.curation_boost === null || row.curation_boost === undefined ? 1 : Number(row.curation_boost),
@@ -767,16 +1071,32 @@ export function toAdminEvent(row: Row): AdminEventRecord {
 }
 
 /**
- * A public ticket type: whether it's sold out, and how many are left only
- * when that's REMAINING_SHOWN_AT_MOST or fewer (never an exact large stock).
- * A group ticket shows it up to MAX_PEOPLE_PER_TYPE people (the most one order
- * can take), so the selector never offers more groups than are left.
+ * A public ticket type: whether it's sold out (`remaining`: sales only), and
+ * how many a buyer can have right now (`left`: less other checkouts' live
+ * holds; `remaining` when not read), exactly only when the UNSOLD stock is
+ * REMAINING_SHOWN_AT_MOST or fewer, as before holds: what's free beside the
+ * holds of a large stock would give the stock (and, through it, sales) away
+ * to anyone who knows how many they hold. Above it, `remaining` is sent only
+ * as 0, when every unsold ticket (or all but less than one group) is in
+ * other people's baskets; otherwise not at all. So a ticket type whose last
+ * tickets are all held is `remaining: 0` without `soldOut`: they may come back
+ * when those checkouts end. A group ticket shows it up to MAX_PEOPLE_PER_TYPE
+ * people (the most one order can take), so the selector never offers more
+ * groups than are left.
  * A ticket type missing from `remaining` (none read) counts as on sale.
  */
-function toPublicTicketType(ticket: TicketTypeInput, remaining: Record<string, number> | null | undefined): PublicTicketType {
-  const left = remaining?.[ticket.id];
-  if (left === undefined) return { ...ticket, soldOut: false };
-  return { ...ticket, soldOut: left <= 0, ...(left <= remainingShownAtMost(admitsOf(ticket)) ? { remaining: Math.max(left, 0) } : {}) };
+function toPublicTicketType(
+  ticket: TicketTypeInput,
+  remaining: Record<string, number> | null | undefined,
+  left: Record<string, number> | null | undefined,
+): PublicTicketType {
+  const unsold = remaining?.[ticket.id];
+  if (unsold === undefined) return { ...ticket, soldOut: false };
+  const now = Math.max(Math.min(left?.[ticket.id] ?? unsold, unsold), 0);
+  const admits = admitsOf(ticket);
+  // Above the threshold: 0 when not one ticket (group) can be had beside the holds, else nothing.
+  const shown = unsold <= remainingShownAtMost(admits) ? now : now < admits ? 0 : undefined;
+  return { ...ticket, soldOut: unsold <= 0, ...(shown !== undefined ? { remaining: shown } : {}) };
 }
 
 /**
@@ -784,17 +1104,43 @@ function toPublicTicketType(ticket: TicketTypeInput, remaining: Record<string, n
  * plus what's left of each ticket type. Every public route maps rows with this.
  */
 export function toPublicEventFromRow(row: Row): PublicEvent {
-  return toPublicEvent(toEvent(row), row.ticket_remaining as Record<string, number> | null);
+  return toPublicEvent(
+    toEvent(row),
+    row.ticket_remaining as Record<string, number> | null,
+    row.ticket_left as Record<string, number> | null | undefined,
+  );
+}
+
+/** A section with its own keys only (the public shape copies, never passes through). */
+function copySection(section: EventSection): EventSection {
+  switch (section.type) {
+    case "links":
+      return { type: "links", items: section.items.map(({ label, url }) => ({ label, url })) };
+    case "lineup":
+      return {
+        type: "lineup",
+        items: section.items.map(({ name, detail }) => (detail !== undefined ? { name, detail } : { name })),
+      };
+    case "playlist":
+      return { type: "playlist", url: section.url };
+    case "custom":
+      return { type: "custom", title: section.title, body: section.body };
+  }
 }
 
 /**
  * The only event fields the public (unauthenticated) routes may expose.
- * `remaining` (ticket type id → tickets left, as EVENT_SELECT's
- * ticket_remaining reads it) drives `soldOut` and the low-stock `remaining`.
+ * `remaining` (ticket type id → tickets unsold, as EVENT_SELECT's
+ * ticket_remaining reads it) drives `soldOut`; `left` (less other checkouts'
+ * live holds, ticket_left; `remaining` when absent) the low-stock `remaining`.
  */
-export function toPublicEvent(event: EventRecord, remaining?: Record<string, number> | null): PublicEvent {
+export function toPublicEvent(
+  event: EventRecord,
+  remaining?: Record<string, number> | null,
+  left?: Record<string, number> | null,
+): PublicEvent {
   const external = event.ticketingMode === "external";
-  const ticketTypes = event.ticketTypes.map((ticket) => toPublicTicketType(ticket, remaining));
+  const ticketTypes = event.ticketTypes.map((ticket) => toPublicTicketType(ticket, remaining, left));
   return {
     organiserId: event.organiserId,
     eventId: event.eventId,
@@ -829,6 +1175,7 @@ export function toPublicEvent(event: EventRecord, remaining?: Record<string, num
       : {}),
     // Only with a logo: an event without one keeps its payload unchanged.
     ...(event.organiserLogoThumbUrl ? { organiserLogoThumbUrl: event.organiserLogoThumbUrl } : {}),
+    ...(event.organiserSlug ? { organiserSlug: event.organiserSlug } : {}),
     ticketTypes,
     // Every Sheltüh ticket type sold out. No ticket types, or an external event: not sold out (nothing to wait for).
     soldOut: !external && ticketTypes.length > 0 && ticketTypes.every((ticket) => ticket.soldOut === true),
@@ -861,8 +1208,21 @@ export function toPublicEvent(event: EventRecord, remaining?: Record<string, num
     // Only with a last entry: public like the start and end. (Never the event's ticketNote: that's for ticket
     // holders only, on CustomerOrder, TicketOffer and ReceivedTicket.)
     ...(event.lastEntryAt ? { lastEntryAt: event.lastEntryAt } : {}),
+    // Only with one: public like the description.
+    ...(event.ageRestriction ? { ageRestriction: event.ageRestriction } : {}),
+    // Only when the record has them (single-event reads; a list's records never do), public like the description.
+    ...(event.sections ? { sections: event.sections.map(copySection) } : {}),
+    // Each only when set (all absent before 20270105000000_event_listing_fields.sql): the city the venue pin is in,
+    // and the organiser's summary, access details and postcode, public like the description and the address.
+    ...(event.city ? { city: event.city } : {}),
+    ...(event.summary ? { summary: event.summary } : {}),
+    ...(event.accessDetails ? { accessDetails: event.accessDetails } : {}),
+    ...(event.postcode ? { postcode: event.postcode } : {}),
     // Seated events only: a general admission event's payload is unchanged.
     ...(event.seating ? { seating: { version: event.seating.version } } : {}),
+    // The organiser's Who's Going switch (events.whos_going_enabled; Sheltüh's lock only ever holds it off): a card
+    // leaves its going row out when it's off. Not why (the lock stays organiser and admin only).
+    whosGoingShown: event.whosGoingShown !== false,
   };
 }
 
@@ -956,7 +1316,7 @@ export function toOrder(row: Row): OrderRecord {
 /**
  * The buyer's confirmation-page view of an order (`where o.id = $1`). Only the
  * columns CustomerOrder needs: no ids, fee split, Stripe ids or order
- * timestamps. Ticket codes (with each ticket's check-in time) only while the
+ * timestamps but when it was placed (for a paid order's receipt). Ticket codes (with each ticket's check-in time) only while the
  * order is paid: a refunded order's tickets are void. The event's current
  * times, venue name, suburb and "Before you go" note are public event details
  * (never the street address), shown on the tickets; the mapper drops them for any order that
@@ -979,7 +1339,7 @@ export function toOrder(row: Row): OrderRecord {
  * by ticket_transfers_ticket_idx and the partial unique indexes.
  */
 export const CUSTOMER_ORDER_SELECT = `
-  select o.id, o.status::text as status, o.event_title, o.buyer_email,
+  select o.id, o.status::text as status, o.created_at, o.event_title, o.buyer_email,
          o.subtotal_cents, o.buyer_fee_cents, o.total_cents, o.support_cents,
          e.slug as event_slug, e.status::text as event_status,
          e.starts_at as event_starts_at, e.ends_at as event_ends_at,
@@ -1117,6 +1477,8 @@ export function toCustomerOrder(row: Row): CustomerOrder {
     status,
     refundReason: refundReason(status, row.tickets_issued === true, Number(row.amount_refunded_cents ?? 0)),
     reference: orderReference(row.id as string),
+    // The receipt's "Ordered": only a paid order has a receipt.
+    createdAt: paid ? iso(row.created_at) : undefined,
     eventTitle: row.event_title as string,
     eventSlug: opt(row.event_slug),
     // What the tickets show: only while they're valid, and only while the event is published.
@@ -1205,7 +1567,7 @@ export const ADMIN_PAYMENT_EXCEPTION_SELECT = `
     from private.payment_exceptions e
     left join public.orders o on o.id = e.order_id`;
 
-const DETAIL_STRINGS = ["refundStatus", "orderStatus", "source", "reason", "currency"] as const;
+const DETAIL_STRINGS = ["refundStatus", "orderStatus", "source", "reason", "currency", "disputeStatus", "disputeReason"] as const;
 const DETAIL_NUMBERS = [
   "refundAmountCents",
   "amountRefundedCents",
@@ -1214,6 +1576,7 @@ const DETAIL_NUMBERS = [
   "amountChargedCents",
   "supportKeptCents",
   "transferAmountCents",
+  "disputeAmountCents",
 ] as const;
 
 /**
@@ -1222,13 +1585,15 @@ const DETAIL_NUMBERS = [
  * payment whose amount or currency wasn't its order's (the money went
  * somewhere it shouldn't have: the automatic refund needs checking), or an
  * order refunded after its organiser's transfer was sent (the money is
- * with the organiser until the transfer is reversed). Shared
+ * with the organiser until the transfer is reversed), or a dispute (it has a
+ * date to answer by). Shared
  * by the admin list and the ops alert email.
  */
 export function paymentExceptionUrgent(kind: string, orderStatus: string | null | undefined): boolean {
   return (
     kind === "amount_mismatch" ||
     kind === "transfer_reversal_required" ||
+    kind === "payment_dispute" ||
     (kind === "refund_not_completed" && orderStatus === "refunded")
   );
 }

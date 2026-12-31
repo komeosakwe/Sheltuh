@@ -7,10 +7,11 @@ import EventCard, { EventCardPlaceholder } from "@/components/ui/EventCard";
 import { Notice } from "@/components/ui/Section";
 import ScrollHint from "@/components/ui/ScrollHint";
 import { ArrowRightIcon } from "@/components/home/icons";
+import { onePerGroup, stateArea } from "@/lib/event-group";
 import { preferState } from "@/lib/home-sections";
 import { readStoredNearState, subscribeStoredNear } from "@/lib/near-storage";
 import { useCommunityEvents } from "./CommunityEventsProvider";
-import { LOCAL_DISCOVERY, PANEL_LINE } from "./community-content";
+import { LOCAL_DISCOVERY } from "./community-content";
 
 /** How many events the row shows. */
 export const LOCAL_DISCOVERY_MAX = 6;
@@ -20,10 +21,11 @@ export const COMMUNITY_LOAD_ERROR = "Couldn’t load events. Check your connecti
 const serverNull = () => null;
 
 /**
- * "Local discovery" (the proposal's panel, redesign PR 3): its title and line, then the soonest
+ * "Local discovery" (the proposal's panel, redesign PR 3): its title (no line under it: it only said what the
+ * "See events on Nearby" link says; minimalism audit, fan #29), then the soonest
  * upcoming events as a sideways row of the one EventCard on cream (`surface="cream"`, Round 2 §1.5:
  * outlined white cards, 272px each, so a card's foot stays on one line), the saved suburb's state first (read in the browser, never sent; as the home), and
- * "See events on Nearby". A cream panel (--hover), as tall as the panel beside it. While loading, placeholders; on failure, the error with Try again; with
+ * "See events on Nearby". An event with several dates is one card. A cream panel (--hover), as tall as the panel beside it. While loading, placeholders; on failure, the error with Try again; with
  * nothing upcoming, a line saying so.
  */
 export default function LocalDiscovery({ className = "" }: { className?: string }) {
@@ -31,7 +33,7 @@ export default function LocalDiscovery({ className = "" }: { className?: string 
   const preferredState = useSyncExternalStore(subscribeStoredNear, readStoredNearState, serverNull);
   const events =
     state.status === "ready"
-      ? preferState(state.feed.events, preferredState, (event) => event).slice(0, LOCAL_DISCOVERY_MAX)
+      ? onePerGroup(preferState(state.feed.events, preferredState, (event) => event), state.now, (event) => event, stateArea(preferredState)).slice(0, LOCAL_DISCOVERY_MAX)
       : [];
 
   return (
@@ -39,7 +41,6 @@ export default function LocalDiscovery({ className = "" }: { className?: string 
       <h2 id="community-local" className="heading-section-l">
         {LOCAL_DISCOVERY.title}
       </h2>
-      <p className={PANEL_LINE}>{LOCAL_DISCOVERY.body}</p>
       <p role="status" className="sr-only">
         {state.status === "loading" || (state.status === "error" && state.retrying) ? "Loading events…" : ""}
       </p>

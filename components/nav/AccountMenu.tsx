@@ -12,12 +12,13 @@ import { MY_TICKETS_HREF, type NavAccount } from "./useNavAccount";
 export const ACCOUNT_MENU_ID = "account-menu";
 
 /**
- * A row (navigation-search.md §5.2 and §5.16, the "Avatar menu" board): 40px as drawn, 16px
+ * A row (navigation-search.md §5.2 and §5.16, the "Avatar menu" board): 44px, and 40px as drawn from 1024px with a
+ * fine pointer (brand-supplement.md §1.4), 16px
  * semibold, the label 16px in from the panel's padding; --menu-hover (cream in Light, #2e2b26 in
  * Dark) under the pointer, on keyboard focus and while pressed.
  */
 const rowClass =
-  "group flex min-h-10 w-full items-center justify-between gap-3 rounded-control px-4 text-left text-base leading-6 font-semibold hover:bg-menu-hover focus-visible:bg-menu-hover active:bg-menu-hover";
+  "group flex min-h-11 w-full items-center justify-between gap-3 rounded-control px-4 text-left text-base leading-6 font-semibold hover:bg-menu-hover focus-visible:bg-menu-hover active:bg-menu-hover lg-fine:min-h-10";
 
 /** The menu's two hairlines, edge to edge across the panel as drawn (through its 8px padding). */
 const dividerClass = "-mx-2 h-px bg-surface-border";
@@ -57,7 +58,7 @@ function MenuCount({ count, srText }: { count: number | null; srText: string }) 
  * from `lg`. The avatar (the member's photo in a 40px circle, Latte's 1201 frames) is a disclosure button: it
  * toggles a native `popover="auto"` panel holding `nav "Account"`: who's signed in, then Profile,
  * My tickets, Saved (its count), Messages (the unread badge), Your events (organisers), Admin
- * (admins), Settings and Log out.
+ * (admins; no count, as in the header), Settings and Log out.
  *
  * Keyboard: Tab from the avatar walks into the panel (it follows the button in the DOM), Arrow
  * Up / Down, Home and End move between its rows too, Escape closes it and puts focus back on
@@ -73,7 +74,6 @@ export default function AccountMenu({ account }: { account: NavAccount }) {
     auth,
     current,
     unreadCount,
-    adminWaiting,
     savedCount,
     profile,
     profileHref,
@@ -234,13 +234,8 @@ export default function AccountMenu({ account }: { account: NavAccount }) {
               current("/messages"),
             )}
             {showEvents && row("/dashboard", "Your events", undefined, current("/dashboard"))}
-            {auth.isAdmin &&
-              row(
-                "/admin",
-                "Admin",
-                <CountBadge count={adminWaiting} srText={`, ${adminWaiting} waiting`} dataAttribute="data-admin-badge" shape="pill" />,
-                current("/admin"),
-              )}
+            {auth.isAdmin && row("/admin", "Admin", undefined, current("/admin"))}
+            {auth.isSales && row("/admin/sales", "Sales", undefined, current("/admin/sales"))}
             {row("/account", "Settings", undefined, current("/account"))}
           </ul>
           <div aria-hidden="true" className={`my-2 ${dividerClass}`} />
@@ -260,8 +255,8 @@ export default function AccountMenu({ account }: { account: NavAccount }) {
               error={signOut.error}
               onThisDeviceOnly={() => void signOut.signOutThisDevice()}
               className="pt-2"
-              errorClassName="px-4"
-              actionClassName={rowClass.replace("min-h-10", "min-h-11")}
+              errorClassName="mx-4"
+              actionClassName={rowClass.replace(" lg-fine:min-h-10", "")}
             />
           )}
         </nav>

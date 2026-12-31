@@ -4,7 +4,7 @@ import sharp, { type OutputInfo } from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HttpError } from "@/lib/server/http";
 import { coverCrop } from "@/lib/server/share-card-data";
-import { inStoryCardSlot, makeStoryCard, renderStoryCard, STORY_CARD_RENDER_SLOTS, withoutKerning } from "@/lib/server/story-card-render";
+import { drawStoryCard, inStoryCardSlot, makeStoryCard, renderStoryCard, STORY_CARD_RENDER_SLOTS, withoutKerning } from "@/lib/server/story-card-render";
 import { sampleTone, sourceRegion, storyCardPhoto } from "@/lib/server/story-card-photo";
 import {
   FALLBACK_TONE,
@@ -125,6 +125,11 @@ describe("the card's fonts (app/fonts/og)", () => {
       for (const code of mapped) expect(inStoryCardFont(code), `U+${code.toString(16)} in ${weight}`).toBe(true);
       for (let code = 0; code < 0x2300; code++) if (inStoryCardFont(code)) expect(mapped.includes(code), `U+${code.toString(16)}`).toBe(true);
     }
+  });
+
+  it("IBM Plex Mono (the templates' date, venue and address) draws every character the card lets through", () => {
+    const mapped = new Set(ttfCmap(readFileSync(path.join(process.cwd(), "app", "fonts", "og", "IBMPlexMono-Regular.ttf"))).keys());
+    for (let code = 0; code < 0x2300; code++) if (inStoryCardFont(code)) expect(mapped.has(code), `U+${code.toString(16)}`).toBe(true);
   });
 
   it("the title's width table is Bold's advance widths", () => {
@@ -395,6 +400,46 @@ describe("renderStoryCard / makeStoryCard", () => {
       // The right margin (x 1000–1080) stays orange down the whole block.
       const margin = await pixelsOf(jpeg, { left: 1004, top: 860, width: 76, height: 740 });
       expect(margin.every(([r, , b]) => r > 200 && b < 60)).toBe(true);
+    },
+    RENDER_TIMEOUT,
+  );
+});
+
+describe("the story templates (Figma 802:8933)", () => {
+  const text = storyCardText({ ...EVENT, category: "pop-up" });
+  const photo = { bytes: samplePhoto("street-market.jpg"), focus: { x: 50, y: 30 } };
+  /** Signal orange (#FF4800) as a JPEG gives it back. */
+  const orange = ([r, g, b]: [number, number, number]) => r > 220 && g > 40 && g < 110 && b < 60;
+
+  it.each(["photo", "statement-photo", "statement"] as const)(
+    "%s: a 1080 × 1920 JPEG with the orange wordmark where the frame has it",
+    async (template) => {
+      const jpeg = await drawStoryCard({ format: "story", template, text, tag: "In 3 days", photo });
+      expect(await sharp(jpeg).metadata()).toMatchObject({ format: "jpeg", width: 1080, height: 1920 });
+      expect(jpeg.length).toBeLessThan(1.5 * 1024 * 1024);
+      // Photo: bottom right, over the photo (y 1545 at 3×). The Statements: the header, top left (y 327).
+      const region =
+        template === "photo" ? { left: 700, top: 1500, width: 330, height: 120 } : { left: 60, top: 290, width: 330, height: 90 };
+      expect((await pixelsOf(jpeg, region)).filter(orange).length).toBeGreaterThan(200);
+      // The sticker zone isn't drawn on the export: no white button under the venue.
+      const zone = template === "photo" ? { left: 300, top: 1340, width: 480, height: 100 } : null;
+      if (zone) expect((await pixelsOf(jpeg, zone)).filter(([r, g, b]) => Math.min(r, g, b) > 245).length).toBeLessThan(50);
+    },
+    RENDER_TIMEOUT,
+  );
+
+  it(
+    "without a photo every template draws (Statement's layout), and Photo uses the photo",
+    async () => {
+      const plain = await drawStoryCard({ format: "story", template: "statement", text, tag: "In 3 days", photo: null });
+      const photoLess = await drawStoryCard({ format: "story", template: "photo", text, tag: "In 3 days", photo: null });
+      expect(await sharp(photoLess).metadata()).toMatchObject({ width: 1080, height: 1920 });
+      const withPhoto = await drawStoryCard({ format: "story", template: "photo", text, tag: "In 3 days", photo });
+      // The photo shows (darkened) behind the Photo template: the card's middle isn't the plain card's.
+      const mid = { left: 0, top: 900, width: 1080, height: 200 };
+      const a = await meanOf(plain, mid);
+      const b = await meanOf(withPhoto, mid);
+      expect(Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b)).toBeGreaterThan(10);
     },
     RENDER_TIMEOUT,
   );

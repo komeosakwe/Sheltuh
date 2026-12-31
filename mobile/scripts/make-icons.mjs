@@ -1,5 +1,5 @@
 // Draws the app icon, the Android adaptive icon and the splash image from the supplied Ü artwork
-// (public/brand/sheltuh-u.svg), never a retyped letter, into assets/images/. Run it again whenever the artwork or
+// (public/brand/sheltuh-u-upper.svg, the wordmark's own Ü), never a retyped letter, into assets/images/. Run it again whenever the artwork or
 // the layout below changes, and commit the PNGs: `node scripts/make-icons.mjs` (mobile/README.md, "Icon and splash").
 //
 // Chromium (Playwright) rasterises the SVG onto a canvas; the PNGs are encoded here, so the store icons are plain
@@ -22,12 +22,12 @@ export const WHITE = "#FFFFFF";
 export const CREAM = "#FFFAE7";
 export const SIGNAL = "#FF4800";
 
-const U_SVG = readFileSync(path.join(MOBILE, "../public/brand/sheltuh-u.svg"), "utf8");
+const U_SVG = readFileSync(path.join(MOBILE, "../public/brand/sheltuh-u-upper.svg"), "utf8");
 const FONT_BOLD = readFileSync(path.join(MOBILE, "assets/fonts/InstrumentSans-Bold.ttf")).toString("base64");
 
 /** The Ü's viewBox, and the width of its two dots (the clear space the guidelines ask for on every side). */
 const [, , U_W, U_H] = U_SVG.match(/viewBox="([^"]+)"/)[1].split(/\s+/).map(Number);
-const DOTS_W = 440.6 - 395.8;
+const DOTS_W = 550.99 - 515.48;
 /** The clear space around a Ü drawn `height` tall. */
 const clear = (height) => (DOTS_W / U_H) * height;
 
@@ -36,19 +36,19 @@ const uIn = (colour) => U_SVG.replace('fill="currentColor"', `fill="${colour}"`)
 
 /**
  * Each image: its size, whether it may be transparent, and what's drawn on it. Sizes are in pixels on a 1024 canvas.
- * - iOS: the Ü is 520 tall (51%), so the dots' width of clear space fits inside the square on every side and the
+ * - iOS: the Ü is 568 tall (55%), so the dots' width of clear space fits inside the square on every side and the
  *   mark sits well inside Apple's rounded mask.
- * - Android adaptive: 108dp layers whose visible circle is 72dp (683px here) and safe zone 66dp (676px). The Ü
- *   is 352 tall: its corners are well inside the safe zone and its clear space inside the visible circle.
+ * - Android adaptive: 108dp layers whose visible circle is 72dp (683px here) and safe zone 66dp (626px). The Ü
+ *   is 384 tall: its corners are well inside the safe zone and its clear space inside the visible circle.
  * - Splash: the Ü nearly fills a square; expo-splash-screen draws it `imageWidth` wide (and Android 12+ crops to
  *   a circle of two thirds of its 288dp canvas, which a 144dp-tall Ü clears).
  * - Development ("Sheltüh Dev"): cream with a black Ü and a signal-orange DEV band, so it's never taken for the
  *   store app.
  */
-const ICON_U = 520;
-const ADAPTIVE_U = 352;
-const DEV_ICON_U = 420;
-const DEV_ADAPTIVE_U = 240;
+const ICON_U = 568;
+const ADAPTIVE_U = 384;
+const DEV_ICON_U = 460;
+const DEV_ADAPTIVE_U = 260;
 
 export const IMAGES = [
   { file: "icon.png", size: 1024, opaque: true, background: BLACK, u: { colour: SIGNAL, height: ICON_U } },
@@ -57,7 +57,7 @@ export const IMAGES = [
     size: 1024,
     opaque: true,
     background: CREAM,
-    // The band sits below the Ü's clear space (Ü centred at 422: 212 to 632, clear space to 819; band from 844).
+    // The band sits below the Ü's clear space (Ü centred at 422: 192 to 652, clear space to 817; band from 844).
     u: { colour: BLACK, height: DEV_ICON_U, centreY: 422 },
     band: { top: 844, height: 180, colour: SIGNAL, text: "DEV", textColour: BLACK, fontSize: 112 },
   },
