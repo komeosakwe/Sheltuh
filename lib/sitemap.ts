@@ -22,6 +22,7 @@ export const SITEMAP_STATIC_PATHS = [
   "/community",
   "/about",
   "/pricing",
+  "/organisers",
   "/organisers/apply",
   "/help",
   "/refunds",

@@ -292,15 +292,18 @@ describe("public/auth: Google's G is committed (docs/auth-logos.md)", () => {
 });
 
 /** Pages that moved: a permanent redirect each, so links already out there still work. */
-const PAGE_REDIRECTS = [
-  { source: "/organisers", destination: "/organisers/apply", permanent: true },
-  { source: "/partners", destination: "/organisers/apply", permanent: true },
-];
+const PAGE_REDIRECTS = [{ source: "/partners", destination: "/organisers", permanent: true }];
 
 describe("redirects", () => {
-  it("sends /organisers and /partners to the organisers page, for good, with no page left behind them", async () => {
+  it("sends /partners to the For organisers page, for good, with no page left behind it", async () => {
     expect(await nextConfig.redirects?.()).toEqual(expect.arrayContaining(PAGE_REDIRECTS));
     for (const { source } of PAGE_REDIRECTS) expect(existsSync(path.join(process.cwd(), "app", source, "page.tsx"))).toBe(false);
+  });
+
+  it("leaves /organisers alone: it's the For organisers page itself, beside an organiser's own /organisers/{id}", async () => {
+    const rules = (await nextConfig.redirects?.()) ?? [];
+    expect(rules.some((rule) => rule.source === "/organisers" || rule.source.startsWith("/organisers/"))).toBe(false);
+    expect(existsSync(path.join(process.cwd(), "app", "organisers", "page.tsx"))).toBe(true);
   });
 });
 

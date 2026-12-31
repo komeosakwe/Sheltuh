@@ -10,6 +10,7 @@ import { applyAsOrganiser, resubmitOrganiser, type OrganiserApplicationInput } f
 import type { OrganiserRecord } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/AuthContext";
 import { useAccountOwner } from "@/lib/auth/useAccountOwner";
+import { reportOrganiserApplicationSubmitted } from "@/lib/organiser-tracking";
 import {
   SOCIAL_HANDLE_FIELDS,
   socialHandleValuesOf,
@@ -169,6 +170,7 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
     try {
       const record =
         mode === "apply" ? await applyAsOrganiser(input, getOwnerToken) : await resubmitOrganiser(input, getOwnerToken);
+      reportOrganiserApplicationSubmitted(mode === "resubmit");
       onSuccess(record);
     } catch (err) {
       // None of the fields above are cleared here — a failed submission

@@ -209,7 +209,7 @@ describe("FeaturedCarousel", () => {
     expect(slides()).toHaveLength(1);
     expect(slides()[0]).not.toHaveAttribute("inert");
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/organisers/apply");
+    expect(screen.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/organisers");
   });
 
   // The 1203 dev notes, slide 4/4: the tag, the title, one line and Get started to the organisers page, laid out as an
@@ -227,7 +227,7 @@ describe("FeaturedCarousel", () => {
     expect(links).toHaveLength(1);
     const [cta] = links;
     expect(cta).toHaveTextContent(/^Get started$/);
-    expect(cta).toHaveAttribute("href", "/organisers/apply");
+    expect(cta).toHaveAttribute("href", "/organisers");
     expect(cta).toHaveClass("btn-signal", "after:absolute", "after:inset-0", "after:content-['']");
     // Unpositioned, so its stretch reaches the slide.
     expect(cta.className).not.toMatch(/(?:^|\s)(relative|absolute|fixed|sticky)(?:\s|$)/);

@@ -199,3 +199,17 @@ test("account and sign-in pages load no tag", async ({ page }) => {
   await page.waitForLoadState("networkidle");
   expect(google).toEqual({ gtm: [], other: [] });
 });
+
+test("/organisers loads the tag; Create your event pushes organiser_cta_click with where it was, and nothing about who", async ({ page }) => {
+  const google = await interceptGoogle(page);
+  await page.route("**/api/**", (route) => route.fulfill({ status: 404, json: { error: "not mocked in e2e" } }));
+  await page.route("**/supabase-mock/**", (route) => route.fulfill({ json: {} }));
+  await page.goto("/organisers");
+  await expect.poll(() => gtmLoads(page), { timeout: 30_000 }).toBe(1);
+  expect(await pushed(page, "organiser_cta_click")).toEqual([]);
+  const hero = page.getByRole("region", { name: "The event ticketing platform that brings people together" });
+  await hero.getByRole("link", { name: "Create your event" }).click();
+  await expect(page).toHaveURL(/\/organisers\/apply$/, { timeout: 30_000 });
+  expect(await pushed(page, "organiser_cta_click")).toEqual([{ event: "organiser_cta_click", cta_location: "hero" }]);
+  expect(google.other).toEqual([]);
+});

@@ -314,7 +314,7 @@ describe("GuideCard and CreatorsCard", () => {
     expect(img).toHaveAttribute("src", expect.stringContaining(`/_next/image?url=${encodeURIComponent("/events/street-market.jpg")}&w=`));
     expect(img).toHaveAttribute("sizes", "(min-width: 1024px) 400px, 100vw");
     const cta = screen.getByRole("link", { name: "List your event" });
-    expect(cta).toHaveAttribute("href", "/organisers/apply");
+    expect(cta).toHaveAttribute("href", "/organisers");
     expect(cta).toHaveClass("btn-outline");
     expect(container.querySelector("[data-surface='ink']")).not.toBeNull();
     expect(container.querySelector(".btn-signal")).toBeNull();
