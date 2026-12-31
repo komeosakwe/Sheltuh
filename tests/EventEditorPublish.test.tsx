@@ -16,6 +16,7 @@ import { SessionExpiredError } from "@/lib/auth/session-token";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { showStep } from "./test-utils/editorSteps";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { LISTING_READY } from "./test-utils/listingReady";
 
 // The suburb table, stubbed: these tests aren't about the suburb (tests/VenueSuburbField.test.tsx is).
 vi.mock("@/lib/location-loader", async () => (await import("./test-utils/locationStub")).locationLoaderStub());
@@ -72,7 +73,8 @@ const EVENT: EventRecord = {
   eventId: "evt-1",
   slug: "night-market",
   title: "Night Market",
-  description: "Stalls and music.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Venue",
   venueAddress: "1 Test St",

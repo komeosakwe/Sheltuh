@@ -8,6 +8,7 @@ import { compactWhen } from "@/components/dashboard/editor/StepsParts";
 import type { EventRecord } from "@/lib/api/types";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { LISTING_READY } from "./test-utils/listingReady";
 
 // The Manage event page (an organiser's saved event, layout="manage"; FINAL frames 807:11475, 807:11533,
 // 807:12470 and the More menu 941:30939): its tabs, More ⋯, the chevron settings and Submit for review.
@@ -70,7 +71,8 @@ const EVENT: EventRecord = {
   eventId: "evt-1",
   slug: "neon-static",
   title: "Neon Static",
-  description: "Four bands.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Tote",
   venueAddress: "71 Johnston St",

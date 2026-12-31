@@ -3,6 +3,7 @@ import { adminApproveEvent, adminApproveOrganiser } from "@/lib/server/handlers/
 import { publishEvent } from "@/lib/server/handlers/event-publish";
 import { createEventDraft, submitEventForReview } from "@/lib/server/handlers/events";
 import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
+import { listingFieldsReady } from "@/lib/server/listing-fields";
 import { generateTicketCode } from "@/lib/server/ticket-issuance";
 import type { EventRecord } from "@/lib/server/types";
 import type { TestApi } from "./api";
@@ -15,10 +16,24 @@ export const application = {
   websiteUrl: "https://static.example",
 };
 
+/**
+ * eventInput's About: as long as a listing needs (lib/listing-requirements.ts: at least 50 words), so a draft made
+ * from it can be published or submitted.
+ */
+export const LISTING_DESCRIPTION = [
+  "Four bands, one warehouse.",
+  "Static Collective brings four of Melbourne's loudest new bands to the Tote for one long night of guitars, feedback and sweat.",
+  "Doors open at eight, the first band is on at half past, and the headliner closes the night just before half past eleven.",
+  "Expect fuzz, big choruses and a crowd that sings along, with merch from every band at the back bar and cheap drinks until nine.",
+  "Bring earplugs, comfortable shoes and your friends, and come early if you want a spot near the stage, because it fills fast.",
+  "Tickets include entry to every set, all night long.",
+].join(" ");
+
 export function eventInput(overrides: Record<string, unknown> = {}) {
   return {
     title: "Neon Static",
-    description: "Four bands, one warehouse.",
+    // Long enough to publish (lib/listing-requirements.ts: 50 words), starting "Four bands, one warehouse."
+    description: LISTING_DESCRIPTION,
     category: "live-music",
     venueName: "The Tote",
     venueAddress: "71 Johnston St",
@@ -31,6 +46,17 @@ export function eventInput(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+/**
+ * What an organiser's publish or submit needs besides the event itself and its About (eventInput's is long enough;
+ * lib/listing-requirements.ts): a summary, access details and an age limit. draftEvent adds whichever its overrides
+ * don't set.
+ */
+export const LISTING_COMPLETE = {
+  summary: "Four new bands, one warehouse, one long night.",
+  accessDetails: "Step-free entry from the street. Accessible toilet.",
+  ageRestriction: "18_plus",
+} as const;
 
 export async function signUpAdmin(api: TestApi) {
   return api.signUp({ admin: true });
@@ -109,6 +135,14 @@ export function suburbPin(suburb: unknown, state: unknown = "VIC"): { source: "m
  */
 export async function draftEvent(api: TestApi, organiser: { token: string }, overrides: Record<string, unknown> = {}) {
   const body: Record<string, unknown> = eventInput(overrides);
+  // Ready to publish (LISTING_COMPLETE, and eventInput's About) unless the overrides say otherwise. Before the listing fields' migration the
+  // summary and access details can't be saved (a 503), and aren't needed to publish then.
+  const listingFields = await listingFieldsReady(api.db);
+  for (const [key, value] of Object.entries(LISTING_COMPLETE)) {
+    if (key in overrides) continue;
+    if (!listingFields && (key === "summary" || key === "accessDetails")) continue;
+    body[key] = value;
+  }
   if (!("location" in overrides)) {
     const location = suburbPin(body.suburb, body.state ?? "VIC");
     if (location) body.location = location;
@@ -116,6 +150,14 @@ export async function draftEvent(api: TestApi, organiser: { token: string }, ove
   const res = await api.call(createEventDraft, { token: organiser.token, body });
   if (res.status !== 201) throw new Error(`createEventDraft failed: ${JSON.stringify(res.body)}`);
   return res.body as EventRecord;
+}
+
+/**
+ * Sets a published event's About directly, as an organiser's live edit or an admin's edit may after it went live
+ * (publishing needs 50 words; nothing after it does): for tests about how a short or particular About is shown.
+ */
+export async function setLiveDescription(api: TestApi, eventId: string, description: string) {
+  await api.db.query(`update public.events set description = $2 where id = $1 and status = 'published'`, [eventId, description]);
 }
 
 export async function publishedEvent(

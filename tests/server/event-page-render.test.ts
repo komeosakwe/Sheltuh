@@ -16,7 +16,7 @@ import { readSitemapEntries } from "@/lib/server/sitemap";
 import { LISTING_PAGE_PATHS } from "@/lib/listing-pages";
 import { SITEMAP_STATIC_PATHS } from "@/lib/sitemap";
 import { SITE_URL, TestApi } from "./helpers/api";
-import { application, approvedOrganiser, draftEvent, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { application, approvedOrganiser, draftEvent, insertOrder, publishedEvent, setLiveDescription, signUpAdmin } from "./helpers/fixtures";
 import { goingMember } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
@@ -199,8 +199,8 @@ describe("readEventPage: the event page's server-side read", () => {
 
 describe("/events/[slug]: the page's HTML from the server", () => {
   it("a published event's own content is in the HTML, with its structured data", async () => {
+    // The fixture's About starts "Four bands, one warehouse." (it's as long as publishing needs).
     const event = await publishedEvent(api, organiser, admin, {
-      description: "Four bands, one warehouse.",
       ticketTypes: [
         { id: "ga", name: "General admission", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 10 },
         { id: "vip", name: "Balcony", priceCents: 5500, feePolicy: "organiser-absorbs", quantityAvailable: 5 },
@@ -243,10 +243,9 @@ describe("/events/[slug]: the page's HTML from the server", () => {
   });
 
   it("event text can't break out of the structured data's script element", async () => {
-    const event = await publishedEvent(api, organiser, admin, {
-      title: "Neon </script><script>alert(1)</script>",
-      description: 'Bring earplugs. </script><script>alert("x")</script> <!-- & more',
-    });
+    const event = await publishedEvent(api, organiser, admin, { title: "Neon </script><script>alert(1)</script>" });
+    // Shortened since (publishing needed 50 words): this is about how it's written out.
+    await setLiveDescription(api, event.eventId, 'Bring earplugs. </script><script>alert("x")</script> <!-- & more');
     const html = await eventPageHtml(event.slug);
     expect(html).not.toContain("<script>alert");
     const [data] = jsonLdIn(html);

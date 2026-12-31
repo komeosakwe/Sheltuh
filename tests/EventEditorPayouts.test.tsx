@@ -10,6 +10,7 @@ import { sellsPaidTicketsOnSheltuh } from "@/lib/ticketing";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { showStep } from "./test-utils/editorSteps";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { LISTING_READY } from "./test-utils/listingReady";
 
 const push = vi.fn();
 // The suburb table, stubbed: these tests aren't about the suburb (tests/VenueSuburbField.test.tsx is).
@@ -80,7 +81,8 @@ const PAID_DRAFT: EventRecord = {
   eventId: "evt-1",
   slug: "neon-static",
   title: "Neon Static",
-  description: "Four bands.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Tote",
   venueAddress: "71 Johnston St",
@@ -327,7 +329,7 @@ describe("EventEditor (admin) — publishing paid tickets for an organiser witho
     await waitFor(() => expect(select).not.toBeDisabled());
     fireEvent.change(select, { target: { value: OWNED_ORGANISER.organiserId } });
     fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Neon Static" } });
-    fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Four bands." } });
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Four bands." } });
     fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Tote" } });
     fireEvent.change(screen.getByLabelText("Address"), { target: { value: "71 Johnston St" } });
     fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Collingwood" } });

@@ -7,6 +7,7 @@ import type { EventRecord } from "@/lib/api/types";
 import { currentStep, showStep } from "./test-utils/editorSteps";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { fillListingFields, LISTING_READY } from "./test-utils/listingReady";
 
 /**
  * The event editor's steps (docs/design/event-editor.md §5): one form shown in three views, a grouped error
@@ -66,7 +67,8 @@ const EVENT: EventRecord = {
   eventId: "evt-1",
   slug: "neon-static",
   title: "Neon Static",
-  description: "Four bands.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Tote",
   venueAddress: "71 Johnston St",
@@ -236,9 +238,11 @@ describe("Before you publish (Check it)", () => {
     renderEditor();
     showStep(3);
     const keys = [...document.querySelectorAll("[data-check]")].map((element) => element.getAttribute("data-check"));
-    expect(keys).toEqual(["details", "when", "venue", "tickets"]);
+    // Good to know (the access details and age limit publishing needs) after the details: not in the frame.
+    expect(keys).toEqual(["details", "good-to-know", "when", "venue", "tickets"]);
     for (const key of keys) expect(row(key!)).toHaveAttribute("data-state", "done");
     expect(row("details")).toHaveTextContent("Neon Static · Music");
+    expect(row("good-to-know")).toHaveTextContent("Access details added · All ages");
     expect(row("tickets")).toHaveTextContent("1 ticket type · from A$30");
     expect(within(row("details")).queryByRole("button")).toBeNull();
     expect(screen.queryByText("Who can find this event?")).toBeNull();
@@ -249,7 +253,7 @@ describe("Before you publish (Check it)", () => {
     renderEditor(EVENT, false);
     showStep(3);
     const keys = [...document.querySelectorAll("[data-check]")].map((el) => el.getAttribute("data-check"));
-    expect(keys).toEqual(["details", "when", "venue", "tickets", "picture"]);
+    expect(keys).toEqual(["details", "good-to-know", "when", "venue", "tickets", "picture"]);
     expect(row("picture")).toHaveAttribute("data-state", "todo");
     expect(row("picture")).toHaveTextContent("Add a profile picture before you submit");
     // Never a link away (the editor has no autosave): the field is here, in one place only (with the publishing, just
@@ -288,7 +292,7 @@ describe("Before you publish (Check it)", () => {
   it("a new event with only the picture to add: Submit for review marks the field invalid, with its error, and focuses it", async () => {
     renderEditor(null, false);
     fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Night Market" } });
-    fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Stalls and music." } });
+    fillListingFields();
     fireEvent.click(screen.getByRole("button", { name: "Can’t find it? Enter it yourself" }));
     fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Venue" } });
     fireEvent.change(screen.getByLabelText("Address"), { target: { value: "1 Test St" } });
@@ -318,7 +322,7 @@ describe("Before you publish (Check it)", () => {
     Object.assign(URL, { createObjectURL: vi.fn(() => "blob:preview"), revokeObjectURL: vi.fn() });
     renderEditor(null, false);
     fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Night Market" } });
-    fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Stalls and music." } });
+    fillListingFields();
     fireEvent.click(screen.getByRole("button", { name: "Can’t find it? Enter it yourself" }));
     fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Venue" } });
     fireEvent.change(screen.getByLabelText("Address"), { target: { value: "1 Test St" } });
@@ -405,9 +409,17 @@ describe("Before you publish (Check it)", () => {
     expect(currentStep()).toBe(1);
 
     fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Night Market" } });
-    fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Food and music." } });
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Food and music." } });
+    showStep(3);
+    // Named, but not yet what publishing needs: the summary is the next fix, then About's 50 words.
+    expect(row("details")).toHaveAttribute("data-state", "todo");
+    expect(row("details")).toHaveTextContent("Add a one-line summary.");
+    fireEvent.click(within(row("details")).getByRole("button", { name: "Fix: Photo and details" }));
+    expect(screen.getByLabelText("Summary")).toHaveFocus();
+    fillListingFields();
     showStep(3);
     expect(row("details")).toHaveAttribute("data-state", "done");
+    expect(row("good-to-know")).toHaveAttribute("data-state", "done");
     fireEvent.click(within(row("tickets")).getByRole("button", { name: /^Fix tickets/ }));
     expect(screen.getByLabelText("Name")).toHaveFocus();
     expect(currentStep()).toBe(2);

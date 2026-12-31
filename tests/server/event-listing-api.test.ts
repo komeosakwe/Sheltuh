@@ -7,7 +7,7 @@ import { getPublicEventBySlug, listPublicEvents } from "@/lib/server/handlers/pu
 import { LIVE_EDIT_LOCKED } from "@/lib/server/event-input";
 import type { AdminEventRecord, EventRecord } from "@/lib/server/types";
 import { TestApi } from "./helpers/api";
-import { approvedOrganiser, draftEvent, eventInput, publishedEvent, signUpAdmin, suburbPin } from "./helpers/fixtures";
+import { approvedOrganiser, draftEvent, eventInput, LISTING_COMPLETE, publishedEvent, signUpAdmin, suburbPin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 /**
@@ -227,7 +227,8 @@ describe("the live edit", () => {
     const other = await approvedOrganiser(api, admin);
     const res = await live(event.eventId, { expectedUpdatedAt: event.updatedAt, summary: "Not theirs." }, other.token);
     expect(res.status).toBe(404);
-    expect((await mine(event.eventId)).summary).toBeUndefined();
+    // As it was published (the fixture's, which publishing needs).
+    expect((await mine(event.eventId)).summary).toBe(LISTING_COMPLETE.summary);
   });
 });
 

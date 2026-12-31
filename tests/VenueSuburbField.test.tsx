@@ -86,7 +86,7 @@ function typeSuburb(value: string) {
 /** A new event's other required fields (its default ticket is free, valid once named). */
 function fillTheRest() {
   fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Night Market" } });
-  fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Stalls and music." } });
+  fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Stalls and music." } });
   fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Venue" } });
   fireEvent.change(screen.getByLabelText("Address"), { target: { value: "1 Test St" } });
   fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
