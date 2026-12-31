@@ -1,8 +1,8 @@
 "use client";
 
-import type { ReactNode, Ref } from "react";
+import type { Ref } from "react";
 import type { EventChatMessage } from "@/lib/api/types";
-import type { ChatRow, PendingMessage } from "@/lib/event-chat-view";
+import { firstLine, hiddenNote, messageSegments, type ChatRow, type PendingMessage } from "@/lib/event-chat-view";
 import { formatEventTime } from "@/lib/format";
 import { initialsFor } from "@/lib/initials";
 import { AlertIcon, MoreIcon } from "./ChatIcons";
@@ -21,6 +21,8 @@ export interface ChatListHandlers {
   onEdit: (pending: PendingMessage) => void;
   onDiscard: (pending: PendingMessage) => void;
   onUnhide: (message: EventChatMessage) => void;
+  /** Who hid a hidden message, where that's known (the host's note under it). */
+  hiddenBy: (message: EventChatMessage) => "you" | "sheltuh" | null;
 }
 
 /**
@@ -105,12 +107,13 @@ function Time({ iso, timeZone, className }: { iso: string; timeZone: string; cla
   );
 }
 
-function MoreButton({ name, items, align }: { name: string; items: ChatMenuItem[]; align: "start" | "end" }) {
+function MoreButton({ name, body, items, align }: { name: string; body: string; items: ChatMenuItem[]; align: "start" | "end" }) {
   if (items.length === 0) return null;
   const label = name === "You" ? "More actions for your message" : `More actions for ${name}’s message`;
   return (
     <ChatMenu
       label="Message options"
+      title={{ heading: name === "You" ? "Your message" : name, line: firstLine(body) }}
       items={items}
       align={align}
       buttonClassName={MORE_CLASS}
@@ -121,26 +124,31 @@ function MoreButton({ name, items, align }: { name: string; items: ChatMenuItem[
   );
 }
 
-/** A host's https links as links (underlined, opening in a new tab); everything else, and every member's text, as text. */
-function MessageText({ body, links }: { body: string; links: boolean }) {
-  if (!links) return <>{body}</>;
-  const parts: ReactNode[] = [];
-  const pattern = /https:\/\/[^\s<>"]+/g;
-  let last = 0;
-  for (const match of body.matchAll(pattern)) {
-    const start = match.index ?? 0;
-    // Trailing punctuation belongs to the sentence, not the link.
-    const url = match[0].replace(/[.,;:!?)\]]+$/, "");
-    parts.push(body.slice(last, start));
-    parts.push(
-      <a key={start} href={url} target="_blank" rel="noopener noreferrer nofollow ugc" className="underline underline-offset-4 hover:decoration-2">
-        {url}
-      </a>,
-    );
-    last = start + url.length;
-  }
-  parts.push(body.slice(last));
-  return <>{parts}</>;
+/**
+ * A message's text: the host's https links as links (lib/text-links.ts via messageSegments: underlined, opening in a
+ * new tab, which a screen reader is told); everything else, and every member's text, as text.
+ */
+function MessageText({ message }: { message: Pick<EventChatMessage, "body" | "sender" | "hidden"> }) {
+  return (
+    <>
+      {messageSegments(message).map((segment, index) =>
+        segment.href ? (
+          <a
+            key={index}
+            href={segment.href}
+            target="_blank"
+            rel="noopener noreferrer nofollow ugc"
+            className="underline underline-offset-4 hover:decoration-2"
+          >
+            {segment.text}
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        ) : (
+          segment.text
+        ),
+      )}
+    </>
+  );
 }
 
 function Avatar({ message, hostLogoUrl }: { message: EventChatMessage; hostLogoUrl?: string }) {
@@ -208,17 +216,17 @@ function OthersItem({
           <div className="flex min-w-0 items-center gap-1">
             <div className={`${BUBBLE_CLASS} ${hidden ? "border border-surface-border text-muted" : "bg-surface text-foreground"}`}>
               <p className="body-s max-w-full break-words whitespace-pre-wrap">
-                <MessageText body={message.body} links={sender.isHost && !hidden} />
+                <MessageText message={message} />
               </p>
               {last && <Time iso={message.sentAt} timeZone={timeZone} className="text-muted" />}
             </div>
-            <MoreButton name={sender.displayName} items={handlers.menuFor(message)} align="end" />
+            <MoreButton name={sender.displayName} body={message.body} items={handlers.menuFor(message)} align="end" />
           </div>
         </div>
       </div>
       {hidden && (
         <div className="flex flex-wrap items-center gap-x-3 pl-10">
-          <p className="font-mono text-xs leading-4 text-muted">Hidden from members.</p>
+          <p className="font-mono text-xs leading-4 text-muted">{hiddenNote(handlers.hiddenBy(message))}</p>
           <button type="button" className={CHAT_TEXT_BUTTON_CLASS} onClick={() => handlers.onUnhide(message)}>
             Unhide<span className="sr-only"> {sender.displayName}’s message</span>
           </button>
@@ -250,19 +258,19 @@ function OwnItem({
     >
       <span className="sr-only">You:</span>
       <div className="flex min-w-0 items-center justify-end gap-1">
-        <MoreButton name="You" items={handlers.menuFor(message)} align="start" />
+        <MoreButton name="You" body={message.body} items={handlers.menuFor(message)} align="start" />
         <div
           className={`${BUBBLE_CLASS} items-end ${hidden ? "border border-surface-border text-muted" : "bg-foreground text-background"}`}
         >
           <p className="body-s max-w-full break-words whitespace-pre-wrap">
-            <MessageText body={message.body} links={message.sender.isHost && !hidden} />
+            <MessageText message={message} />
           </p>
           {last && <Time iso={message.sentAt} timeZone={timeZone} className={hidden ? "text-muted" : "text-disabled"} />}
         </div>
       </div>
       {hidden && (
         <div className="flex flex-wrap items-center justify-end gap-x-3">
-          <p className="font-mono text-xs leading-4 text-muted">Hidden from members.</p>
+          <p className="font-mono text-xs leading-4 text-muted">{hiddenNote(handlers.hiddenBy(message))}</p>
           <button type="button" className={CHAT_TEXT_BUTTON_CLASS} onClick={() => handlers.onUnhide(message)}>
             Unhide<span className="sr-only"> your message</span>
           </button>
@@ -272,15 +280,17 @@ function OwnItem({
   );
 }
 
-const PENDING_TIME: Record<"sending" | "offline" | "waiting", string> = {
+const PENDING_TIME: Record<"sending" | "offline" | "waiting" | "session", string> = {
   sending: "Sending…",
   offline: "Waiting for connection",
   waiting: "Waiting to send",
+  session: "Waiting to send",
 };
 const PENDING_SAID: Record<PendingMessage["status"], string> = {
   sending: ", sending",
   offline: ", waiting to send",
   waiting: ", waiting to send",
+  session: ", waiting to send",
   failed: ", not sent",
   refused: ", not sent",
 };
@@ -297,7 +307,7 @@ function PendingItem({ pending, className, handlers }: { pending: PendingMessage
       className={`group/message flex flex-col items-end gap-1 self-end outline-offset-2 ${className}`.trim()}
     >
       <div className="flex min-w-0 items-center justify-end gap-1">
-        {problem && <MoreButton name="You" items={handlers.pendingMenuFor(pending)} align="start" />}
+        {problem && <MoreButton name="You" body={pending.body} items={handlers.pendingMenuFor(pending)} align="start" />}
         <div className={`${BUBBLE_CLASS} items-end bg-foreground text-background`}>
           <p className="body-s max-w-full break-words whitespace-pre-wrap">
             <span className="sr-only">You: </span>
@@ -319,16 +329,16 @@ function PendingItem({ pending, className, handlers }: { pending: PendingMessage
           </p>
           <span className="flex gap-2 text-foreground">
             {pending.status === "failed" ? (
-              <button type="button" className={CHAT_TEXT_BUTTON_CLASS} onClick={() => handlers.onRetry(pending)}>
-                Try again
+              <button type="button" data-pending-retry="" className={CHAT_TEXT_BUTTON_CLASS} onClick={() => handlers.onRetry(pending)}>
+                Try again<span className="sr-only"> sending “{firstLine(pending.body, 40)}”</span>
               </button>
             ) : (
               <button type="button" className={CHAT_TEXT_BUTTON_CLASS} onClick={() => handlers.onEdit(pending)}>
-                Edit
+                Edit<span className="sr-only"> “{firstLine(pending.body, 40)}”</span>
               </button>
             )}
             <button type="button" className={CHAT_TEXT_BUTTON_CLASS} onClick={() => handlers.onDiscard(pending)}>
-              Delete
+              Delete<span className="sr-only"> unsent message “{firstLine(pending.body, 40)}”</span>
             </button>
           </span>
         </div>

@@ -1,14 +1,17 @@
 /**
- * The website's event chat, as pure functions (docs/design/event-chat.md):
+ * Event chat's view rules, as pure functions (docs/design/event-chat.md):
  * runs of messages, day breaks and the event's own moments, what the screen
- * reader is told about new messages, and why the composer is replaced. No
- * React and no API calls, so each rule is tested on its own
- * (tests/event-chat-view.test.ts).
+ * reader is told about new messages, which text is a link, and why the
+ * composer is replaced. No React and no API calls, so each rule is tested on
+ * its own (tests/event-chat-view.test.ts), and the app can use them too
+ * (mobile/shared-modules.json). The feed itself (polling, sending) is
+ * lib/event-chat-feed.ts.
  */
-import { EVENT_CHAT_MESSAGE_MAX_LENGTH, EVENT_CHAT_UNREAD_CAP } from "@/lib/event-chat-rules";
+import { EVENT_CHAT_MEMBER_LINKS_ALLOWED, EVENT_CHAT_MESSAGE_MAX_LENGTH, EVENT_CHAT_UNREAD_CAP } from "@/lib/event-chat-rules";
 import type { EventChatMessage, EventChatState } from "@/lib/api/types";
 import { endSentence } from "@/lib/display-name";
 import { formatDayMonth, formatDayWithYear, formatEventDateShort, formatEventTime } from "@/lib/format";
+import { linkSegments, type LinkSegment } from "@/lib/text-links";
 import { PLATFORM_TIME_ZONE, cachedDateTimeFormat } from "@/lib/time-zones";
 
 /** Messages from one sender less than this far apart are one run (§5.4). */
@@ -20,15 +23,21 @@ export const COUNTER_FROM = 450;
 
 /**
  * Your message before the server has it: sending, waiting for a connection,
- * waiting out a busy room, failed (Try again), or refused with the API's
- * sentence (Edit). Kept by its `clientId`, the uuid each retry reuses.
+ * waiting out a busy room, waiting for them to sign in again (`session`),
+ * failed (Try again), or refused with the API's sentence (Edit). Kept by its
+ * `clientId`, the uuid each retry reuses.
  */
-export type PendingStatus = "sending" | "offline" | "waiting" | "failed" | "refused";
+export type PendingStatus = "sending" | "offline" | "waiting" | "session" | "failed" | "refused";
 export interface PendingMessage {
   clientId: string;
   body: string;
   createdAt: string;
   status: PendingStatus;
+  /**
+   * The newest message number the screen had when this was written (0 for none). The server's copy of it can only
+   * come after it, which is how a polled copy is matched to this bubble (lib/event-chat-feed.ts, dropEchoed).
+   */
+  afterSeq: number;
   /** The API's sentence for a refused message ("Only the host can post links in this chat."). */
   error?: string;
 }
@@ -129,6 +138,33 @@ export function buildChatRows(
 function markNotLast(rows: ChatRow[], index: number) {
   const row = rows[index];
   if (row && (row.kind === "message" || row.kind === "pending")) rows[index] = { ...row, last: false };
+}
+
+/**
+ * A message's text as shown: the host's https links as links (lib/text-links.ts: https only, a plain host, no
+ * direction tricks), everyone else's as plain text, never linked (EVENT_CHAT_MEMBER_LINKS_ALLOWED), and a hidden
+ * message's never linked.
+ */
+export function messageSegments(message: Pick<EventChatMessage, "body" | "sender" | "hidden">): LinkSegment[] {
+  const linkable = message.hidden !== true && (message.sender.isHost || EVENT_CHAT_MEMBER_LINKS_ALLOWED);
+  return linkable ? linkSegments(message.body) : [{ text: message.body }];
+}
+
+/** A message's first line, shortened to `max` characters with "…" (a menu sheet's title, §5.8). */
+export function firstLine(body: string, max = 80): string {
+  const line = (body.split(/\r\n|\r|\n/, 1)[0] ?? "").trim();
+  const chars = Array.from(line);
+  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : line;
+}
+
+/**
+ * Under a hidden message, for the host (the only one who sees it): who hid it, where that's known. Hidden here by
+ * them ("you"); Sheltüh's, once unhiding it said so (409 `hidden_by_sheltuh`); otherwise the API doesn't say.
+ */
+export function hiddenNote(hiddenBy: "you" | "sheltuh" | null): string {
+  if (hiddenBy === "you") return "Hidden by you.";
+  if (hiddenBy === "sheltuh") return "Hidden by Sheltüh.";
+  return "Hidden from members.";
 }
 
 /** The sender's name as said and shown: "You" for yours. */

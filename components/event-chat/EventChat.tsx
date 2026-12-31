@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import EventArt from "@/components/EventArt";
+import InlineReauth from "@/components/auth/InlineReauth";
+import Toggle from "@/components/dashboard/ui/Toggle";
+import SessionExpiredNotice from "@/components/messages/SessionExpiredNotice";
+import { COMPOSER_BAR_CLASS, THREAD_ACTION_CLASS, THREAD_HEADER_CLASS, THREAD_MESSAGES_CLASS, THREAD_STATE_CLASS, isSessionExpired, scrollThreadToEnd, threadNearEnd } from "@/components/messages/shared";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Section";
-import { COMPOSER_BAR_CLASS, THREAD_ACTION_CLASS, THREAD_HEADER_CLASS, THREAD_MESSAGES_CLASS, THREAD_STATE_CLASS, scrollThreadToEnd, threadNearEnd } from "@/components/messages/shared";
 import type { OptInResult } from "@/components/whos-going/useOptInFields";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import {
@@ -25,18 +28,18 @@ import {
 import { blockMember } from "@/lib/api/messages";
 import { getMyProfile, saveMyProfile } from "@/lib/api/profiles";
 import { getPublicEventBySlug } from "@/lib/api/public-events";
-import type { EventChatMessage, EventChatMessagePage, EventChatState, ReportReason } from "@/lib/api/types";
-import { EVENT_CHAT_MAX_MUTE_MINUTES, EVENT_MEDIA_KEEP_DAYS, eventChatPollInterval } from "@/lib/event-chat-rules";
+import type { EventChatMessage, EventChatState, ReportReason } from "@/lib/api/types";
+import { useAccountOwner } from "@/lib/auth/useAccountOwner";
+import { endSentence } from "@/lib/display-name";
+import { ArrivalAnnouncer, CHAT_FEED_WORDS, ChatFeed, EMPTY_CHAT_FEED_SNAPSHOT, type ChatFailure, type ChatFeedSnapshot } from "@/lib/event-chat-feed";
+import { EVENT_CHAT_MAX_MUTE_MINUTES } from "@/lib/event-chat-rules";
 import {
-  ANNOUNCE_EVERY_MS,
   buildChatRows,
-  chatDate,
   closedReason,
   closedText,
   eventWhen,
   membersText,
   minutesUntil,
-  newMessagesAnnouncement,
   newMessagesButtonLabel,
   type ChatEventInfo,
   type ClosedReason,
@@ -51,46 +54,46 @@ import ChatComposer from "./ChatComposer";
 import ChatMenu, { type ChatMenuItem } from "./ChatMenu";
 import ChatMessageList, { type ChatListHandlers } from "./ChatMessageList";
 import ChatSkeleton from "./ChatSkeleton";
-import ChatSteps, { type ChatStep, type ChatStepHandlers, type StepResult, type TimeoutChoice } from "./ChatSteps";
+import ChatSteps, { SESSION_ENDED, type ChatStep, type ChatStepHandlers, type StepResult, type TimeoutChoice } from "./ChatSteps";
+import ConfirmEmailAction from "./ConfirmEmailAction";
 import EventRail from "./EventRail";
 import JoinDialog, { type JoinIdentity } from "./JoinDialog";
-import { CHAT_TEXT_BUTTON_CLASS, errorCode } from "./shared";
-import Toggle from "@/components/dashboard/ui/Toggle";
+import { SESSION_ACTION, goneFor, goneWords, joinFailure, loadFailure, refusedReason, type Gone } from "./chat-outcomes";
+import { browserOffline, classifyChatError } from "./feed-errors";
+import { CHAT_TEXT_BUTTON_CLASS, errorCode, eventChatHref } from "./shared";
 
 const CHANGE_ERROR = "Couldn’t change that. Try again.";
-const POLL_ERROR = "Can’t reach Sheltüh. Trying again.";
-const OFFLINE_LINE = "You’re offline. Messages send when you’re back.";
-const BUSY_LOAD = "Lots of people are here right now. Try again in a minute.";
 const FAST = "You’re sending fast. Wait a minute, then try again.";
-/** Polling for newer messages follows at most this many pages in one go (50 each). */
-const MAX_POLL_PAGES = 3;
 /** The chat's state (on or off, read-only, timed out) is read again this often while it's on screen. */
 const STATE_REFRESH_MS = 60_000;
-/** A busy room's wait when the answer doesn't say (the API's Retry-After for `busy` is a minute). */
-const BUSY_WAIT_S = 60;
-
-interface ChatData {
-  state: EventChatState;
-  messages: EventChatMessage[];
-  /** Older messages exist before the first one loaded. */
-  hasEarlier: boolean;
-  nextAfter?: number;
-  serverTime: string;
-}
-
-type Gone = "unavailable" | "off" | "locked" | "deleted" | "not_open" | "suspended";
 
 type View =
   | { status: "loading" }
   | { status: "error"; message: string }
+  /** The session ran out before the chat could be read: sign in again right here. */
+  | { status: "session" }
   | { status: "gone"; reason: Gone; state?: EventChatState }
   /** Not in it, and can join (the join sheet). */
   | { status: "outside"; state: EventChatState }
-  | { status: "ready"; data: ChatData };
+  | { status: "ready"; state: EventChatState };
 
-type Focus = "heading" | "composer" | { messageId: string } | { pendingId: string };
+type Focus =
+  | "heading"
+  | "composer"
+  /** The closed bar, after a refused send. */
+  | "closed"
+  /** The expired-session notice over the composer. */
+  | "session"
+  /** The Join chat button, after the join sheet is closed. */
+  | "join"
+  | { element: HTMLElement }
+  | { messageId: string }
+  /** `more`: its More button if it has one; `retry`: its Try again. Else the message itself. */
+  | { pendingId: string; more?: boolean; retry?: boolean };
 
-function eventInfoFrom(event: Awaited<ReturnType<typeof getPublicEventBySlug>>): ChatEventInfo & { organiserName: string; organiserLogoUrl?: string } {
+type EventInfo = ChatEventInfo & { organiserName: string; organiserLogoUrl?: string };
+
+function eventInfoFrom(event: Awaited<ReturnType<typeof getPublicEventBySlug>>): EventInfo {
   return {
     eventId: event.eventId,
     slug: event.slug,
@@ -107,54 +110,32 @@ function eventInfoFrom(event: Awaited<ReturnType<typeof getPublicEventBySlug>>):
   };
 }
 
-/** Not in the chat: why, from the state (or null when they can join, perhaps after making a profile). */
-function goneFor(state: EventChatState): Gone | null {
-  if (state.phase === "deleted") return "deleted";
-  if (state.me.member || state.me.canJoin) return null;
-  switch (state.me.joinBlocked) {
-    case "no_profile":
-      return null;
-    case "chat_off":
-      return state.locked ? "locked" : "off";
-    case "not_open":
-      return "not_open";
-    case "ended":
-      return "deleted";
-    case "suspended":
-      return "suspended";
-    default:
-      return "unavailable";
-  }
+/** What the feed's owner hears about (lib/event-chat-feed.ts ChatFeedOptions), set afresh each render. */
+interface FeedEvents {
+  announce: (text: string) => void;
+  alert: (text: string) => void;
+  onArrived: (added: EventChatMessage[]) => void;
+  onSent: (message: EventChatMessage, pending: PendingMessage) => void;
+  onSendRefused: (failure: Extract<ChatFailure, { kind: "forbidden" | "conflict" }>, pending: PendingMessage) => void;
+  onSendFailed: (pending: PendingMessage) => void;
+  onGone: () => void;
+  onSessionExpired: () => void;
 }
 
-function merge(existing: EventChatMessage[], incoming: EventChatMessage[]): { messages: EventChatMessage[]; added: EventChatMessage[] } {
-  const byId = new Map(existing.map((m) => [m.messageId, m]));
-  const added: EventChatMessage[] = [];
-  for (const m of incoming) {
-    if (!byId.has(m.messageId)) added.push(m);
-    byId.set(m.messageId, m);
-  }
-  return { messages: [...byId.values()].sort((a, b) => a.seq - b.seq), added };
-}
-
-function retryAfterSeconds(err: ApiError): number {
-  const value = err.body?.retryAfterSeconds;
-  return typeof value === "number" && value > 0 ? value : BUSY_WAIT_S;
-}
+const noFeed = () => () => undefined;
+const noSnapshot = (): ChatFeedSnapshot => EMPTY_CHAT_FEED_SNAPSHOT;
 
 /**
  * One event's group chat (docs/design/event-chat.md; the API is lib/api/event-chat.ts, "Event chat" in
- * docs/architecture.md). Loads the chat's state, then, for a member, the newest messages, and polls for newer ones at
- * eventChatPollInterval's pace while the tab is visible (lib/use-visible-interval.ts), dropping what the poll says
- * was removed. Someone who can join gets the join sheet; anyone else the reason, never a broken screen.
+ * docs/architecture.md). Loads the chat's state, then, for a member, the shared feed (lib/event-chat-feed.ts): the
+ * newest messages, polled for newer ones at its pace while the tab is visible (lib/use-visible-interval.ts), with
+ * removals, reloads (`reload: true`, `since_out_of_range`), optimistic sends with a clientId each retry reuses, a busy
+ * room's wait, offline and expired-session queues. Someone who can join gets the join sheet; anyone else the reason,
+ * never a broken screen. A 404 mid-poll reads the state again (they've left, or their ticket has gone).
  *
- * Sends are optimistic: the bubble shows at once ("Sending…"), each with a uuid `clientId` that a retry reuses, so a
- * message is never saved twice. A busy room waits out its minute and sends by itself; offline, sends wait for the
- * connection. New messages from others are announced in the page's one polite region at most once every 10 s, names
- * only, and only while the reader is at the end; scrolled up, a "New messages" button says so instead.
- *
- * Ordering: a reload, join or leave starts a new "generation"; a poll or send that began before it is dropped when
- * it lands.
+ * New messages from others are announced in the page's one polite region at most once every 10 s, names only, and
+ * only while the reader is at the end; scrolled up, a "New messages" button says so instead. The live regions are
+ * rendered once, outside the view switch, so they're never remounted mid-announcement.
  */
 export default function EventChat({ eventId, slug, getToken }: { eventId: string; slug?: string; getToken: GetToken }) {
   const [attempt, setAttempt] = useState(0);
@@ -162,90 +143,90 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
   const autoJoin = useRef(true);
   const [result, setResult] = useState<{ attempt: number; view: View } | null>(null);
   const view: View = result?.attempt === attempt ? result.view : { status: "loading" };
-  const data = view.status === "ready" ? view.data : null;
-  const [event, setEvent] = useState<(ChatEventInfo & { organiserName: string; organiserLogoUrl?: string }) | null>(null);
+  const [event, setEvent] = useState<EventInfo | null>(null);
   const timeZone = event?.timeZone ?? PLATFORM_TIME_ZONE;
   const title = event?.title ?? "Event chat";
+  const returnTo = eventChatHref(eventId, slug);
+  const { owner } = useAccountOwner();
 
-  const [pending, setPending] = useState<PendingMessage[]>([]);
+  const [feed, setFeed] = useState<ChatFeed | null>(null);
+  const snap = useSyncExternalStore(feed?.subscribe ?? noFeed, feed?.getSnapshot ?? noSnapshot, noSnapshot);
+
   const [draft, setDraft] = useState("");
   const [newIds, setNewIds] = useState<ReadonlySet<string>>(new Set());
   const [newCount, setNewCount] = useState(0);
-  const [pollError, setPollError] = useState<string | null>(null);
-  const [offline, setOffline] = useState(false);
-  const [busyUntil, setBusyUntil] = useState<number | null>(null);
-  const [tick, setTick] = useState(0);
-  const [fast, setFast] = useState(false);
+  const [, tickBusy] = useReducer((n: number) => n + 1, 0);
+  const [, render] = useReducer((n: number) => n + 1, 0);
   const [localClosed, setLocalClosed] = useState<ClosedReason | null>(null);
   const [earlierBusy, setEarlierBusy] = useState(false);
   const [earlierError, setEarlierError] = useState<string | null>(null);
   const [step, setStep] = useState<ChatStep | null>(null);
   const [joinOpen, setJoinOpen] = useState(false);
   const [joinBusy, setJoinBusy] = useState(false);
-  const [joinError, setJoinError] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<{ message: string; confirmEmail?: boolean } | null>(null);
   const [identity, setIdentity] = useState<JoinIdentity>({ kind: "unknown" });
   const [settingBusy, setSettingBusy] = useState(false);
   const [settingError, setSettingError] = useState<string | null>(null);
-  const [pollDelay, setPollDelay] = useState<number>(eventChatPollInterval(Number.POSITIVE_INFINITY));
+  /** Messages the host learned Sheltüh hid (unhiding said `hidden_by_sheltuh`). */
+  const [sheltuhHidden, setSheltuhHidden] = useState<ReadonlySet<string>>(new Set());
   // Keyed, so the same words twice in a row are said twice.
   const [announcement, setAnnouncementState] = useState({ text: "", n: 0 });
   const [alert, setAlertState] = useState({ text: "", n: 0 });
   const announce = useCallback((text: string) => setAnnouncementState((c) => ({ text, n: c.n + 1 })), []);
   const sayAlert = useCallback((text: string) => setAlertState((c) => ({ text, n: c.n + 1 })), []);
 
-  const dataRef = useRef<ChatData | null>(null);
-  const pendingRef = useRef<PendingMessage[]>([]);
+  const feedRef = useRef<ChatFeed | null>(null);
+  /** Bumped by a reload, join or leave: an answer to something started before it is dropped. */
   const generationRef = useRef(0);
   const sectionRef = useRef<HTMLElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const closedRef = useRef<HTMLParagraphElement>(null);
+  const sessionRef = useRef<HTMLDivElement>(null);
+  const joinButtonRef = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<Focus | null>(null);
   const pendingScroll = useRef<"initial" | "new" | "force" | null>(null);
   const listHeight = useRef(0);
   /** The first message that arrived while the reader was scrolled up (the button scrolls to it). */
   const firstNewId = useRef<string | null>(null);
-  /** Messages this host hid here: a poll's removals list them too, but they stay on the host's screen. */
-  const hiddenHere = useRef(new Set<string>());
+  /** Unsent messages retried with their own Try again: focus goes to the composer once sent. */
+  const retriedInline = useRef(new Set<string>());
   const lastMarked = useRef(0);
-  const lastArrival = useRef(0);
-  /** Where focus goes when the step sheet closes. */
-  const stepOrigin = useRef<string | "options" | null>(null);
-  // The throttled announcer.
-  const lastAnnounced = useRef(Number.NEGATIVE_INFINITY);
-  const queuedSenders = useRef<{ displayName: string; isHost: boolean }[]>([]);
-  const announceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Where focus goes when the step sheet closes: the message's More, or the button that opened it. */
+  const stepOrigin = useRef<{ messageId: string } | { opener: HTMLElement | null } | null>(null);
+  const announcer = useRef<ArrivalAnnouncer | null>(null);
+  const refreshing = useRef<Promise<EventChatState | null> | null>(null);
+  const events = useRef<FeedEvents | null>(null);
 
   useLayoutEffect(() => {
-    dataRef.current = data;
-    pendingRef.current = pending;
-  }, [data, pending]);
+    feedRef.current = feed;
+  });
 
   useEffect(() => {
     if (event) document.title = `${event.title} chat — Messages — Sheltüh`;
   }, [event]);
 
-  useEffect(
-    () => () => {
-      if (announceTimer.current) clearTimeout(announceTimer.current);
-    },
-    [],
-  );
+  useEffect(() => {
+    const said = new ArrivalAnnouncer(announce);
+    announcer.current = said;
+    return () => said.dispose();
+  }, [announce]);
 
-  const update = useCallback(
-    (change: (d: ChatData) => ChatData) =>
-      setResult((current) =>
-        current && current.attempt === attempt && current.view.status === "ready"
-          ? { attempt, view: { status: "ready", data: change(current.view.data) } }
-          : current,
-      ),
+  // A feed is stopped once it's replaced (join, leave, reload) or the chat goes.
+  useEffect(() => () => feed?.dispose(), [feed]);
+
+  const setReady = useCallback(
+    (state: EventChatState) =>
+      setResult((current) => (current && current.attempt === attempt && current.view.status === "ready" ? { attempt, view: { status: "ready", state } } : current)),
     [attempt],
   );
 
   const show = useCallback(
     (next: View) => {
       generationRef.current += 1;
+      if (next.status !== "ready") setFeed(null);
       setResult({ attempt, view: next });
     },
     [attempt],
@@ -263,51 +244,44 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
     [eventId, getToken],
   );
 
-  /** Says who sent what just arrived, at most once every 10 s (names only). */
-  const queueAnnouncement = useCallback(
-    (senders: { displayName: string; isHost: boolean }[]) => {
-      if (senders.length === 0) return;
-      queuedSenders.current.push(...senders);
-      const flush = () => {
-        announceTimer.current = null;
-        const queued = queuedSenders.current;
-        queuedSenders.current = [];
-        if (queued.length === 0) return;
-        lastAnnounced.current = Date.now();
-        announce(newMessagesAnnouncement(queued));
-      };
-      const wait = lastAnnounced.current + ANNOUNCE_EVERY_MS - Date.now();
-      if (wait <= 0) flush();
-      else if (!announceTimer.current) announceTimer.current = setTimeout(flush, wait);
-    },
-    [announce],
-  );
-
   const nearEnd = useCallback(() => threadNearEnd(sectionRef.current, endRef.current), []);
 
-  /** A member's first page of messages, then the chat on screen. */
-  const enter = useCallback(
-    async (state: EventChatState): Promise<View> => {
-      const page: EventChatMessagePage = await getEventChatMessages(eventId, getToken);
-      lastArrival.current = page.items.length > 0 ? Date.parse(page.items[page.items.length - 1].sentAt) : 0;
-      // As often as the chat is busy from the start: every 3 s when the last message is under a minute old.
-      setPollDelay(eventChatPollInterval(Date.now() - lastArrival.current));
-      return {
-        status: "ready",
-        data: { state, messages: page.items, hasEarlier: page.hasMore, nextAfter: page.nextAfter, serverTime: page.serverTime },
-      };
-    },
-    [eventId, getToken],
-  );
+  /** A member's feed, its first page loaded. */
+  const openFeed = useCallback(async (): Promise<ChatFeed> => {
+    const next = new ChatFeed({
+      api: {
+        getMessages: (page) => getEventChatMessages(eventId, getToken, page),
+        send: (input) => sendEventChatMessage(eventId, input, getToken),
+      },
+      classify: classifyChatError,
+      newId: () => crypto.randomUUID(),
+      isOnline: () => !browserOffline(),
+      announce: (text) => events.current?.announce(text),
+      alert: (text) => events.current?.alert(text),
+      onArrived: (added) => events.current?.onArrived(added),
+      onSent: (message, pending) => events.current?.onSent(message, pending),
+      onSendRefused: (failure, pending) => events.current?.onSendRefused(failure, pending),
+      onSendFailed: (pending) => events.current?.onSendFailed(pending),
+      onGone: () => events.current?.onGone(),
+      onSessionExpired: () => events.current?.onSessionExpired(),
+    });
+    try {
+      await next.load();
+    } catch (err) {
+      next.dispose();
+      throw err;
+    }
+    return next;
+  }, [eventId, getToken]);
 
   const viewFor = useCallback(
-    async (state: EventChatState): Promise<View> => {
+    async (state: EventChatState): Promise<{ view: View; feed?: ChatFeed }> => {
       const gone = goneFor(state);
-      if (gone) return { status: "gone", reason: gone, state };
-      if (!state.me.member) return { status: "outside", state };
-      return enter(state);
+      if (gone) return { view: { status: "gone", reason: gone, state } };
+      if (!state.me.member) return { view: { status: "outside", state } };
+      return { view: { status: "ready", state }, feed: await openFeed() };
     },
-    [enter],
+    [openFeed],
   );
 
   // First load (and Try again, join, leave).
@@ -323,19 +297,26 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
       : Promise.resolve(null);
     Promise.all([getEventChat(eventId, getToken).then(viewFor), eventRead]).then(
       ([next, info]) => {
-        if (cancelled) return;
-        setEvent(info);
-        setResult({ attempt, view: next });
-        if (next.status === "ready") {
-          pendingScroll.current = "initial";
-          markRead(next.data.messages.at(-1)?.seq ?? next.data.nextAfter);
-          if (pendingFocus.current === null) pendingFocus.current = "heading";
+        if (cancelled) {
+          next.feed?.dispose();
+          return;
         }
-        if (next.status === "outside" && autoJoin.current) setJoinOpen(true);
+        setEvent(info);
+        setFeed(next.feed ?? null);
+        setResult({ attempt, view: next.view });
+        if (next.view.status === "ready") {
+          pendingScroll.current = "initial";
+          const page = next.feed?.getSnapshot();
+          markRead(page?.messages.at(-1)?.seq ?? page?.nextAfter);
+        }
+        if (next.view.status === "outside" && autoJoin.current) setJoinOpen(true);
+        else if (pendingFocus.current === null) pendingFocus.current = "heading";
       },
       (err: unknown) => {
         if (cancelled) return;
+        setFeed(null);
         setResult({ attempt, view: loadFailure(err) });
+        if (pendingFocus.current === null) pendingFocus.current = "heading";
       },
     );
     return () => {
@@ -376,10 +357,18 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
       let target: HTMLElement | null = null;
       if (focus === "heading") target = headingRef.current;
       else if (focus === "composer") target = composerRef.current ?? headingRef.current;
+      else if (focus === "closed") target = closedRef.current ?? composerRef.current;
+      else if (focus === "session") target = sessionRef.current;
+      else if (focus === "join") target = joinButtonRef.current;
+      else if ("element" in focus) target = focus.element.isConnected ? focus.element : headingRef.current;
       else if ("messageId" in focus) {
         const item = listRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(focus.messageId)}"]`) ?? null;
         target = item?.querySelector<HTMLElement>("[data-message-more]") ?? item;
-      } else target = listRef.current?.querySelector<HTMLElement>(`[data-pending-id="${CSS.escape(focus.pendingId)}"]`) ?? null;
+      } else {
+        const item = listRef.current?.querySelector<HTMLElement>(`[data-pending-id="${CSS.escape(focus.pendingId)}"]`) ?? null;
+        const inner = focus.retry ? "[data-pending-retry]" : focus.more ? "[data-message-more]" : null;
+        target = (inner ? item?.querySelector<HTMLElement>(inner) : null) ?? item;
+      }
       if (target) {
         pendingFocus.current = null;
         target.focus({ preventScroll: focus === "heading" });
@@ -399,99 +388,53 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
     }
   });
 
-  /** The chat went away for them (404 on a read). */
+  /** The chat went away for them, and its state can't be read either. */
   const lose = useCallback(() => {
     show({ status: "gone", reason: "unavailable" });
     pendingFocus.current = "heading";
   }, [show]);
 
-  const poll = useCallback(async () => {
-    const current = dataRef.current;
-    if (!current) return;
+  // The state (on, off, read-only, timed out, still in it) changes underneath: read it again now and then, and
+  // whenever a read or send says they're not in it any more (404). One read at a time.
+  const refreshState = useCallback((): Promise<EventChatState | null> => {
+    if (refreshing.current) return refreshing.current;
     const generation = generationRef.current;
-    const fresh: EventChatMessage[] = [];
-    const removed: string[] = [];
-    let nextAfter = current.nextAfter;
-    let serverTime = current.serverTime;
-    try {
-      for (let i = 0; i < MAX_POLL_PAGES; i++) {
-        const page = await getEventChatMessages(eventId, getToken, { after: nextAfter, since: current.serverTime });
-        fresh.push(...page.items);
-        removed.push(...page.removedSince);
-        nextAfter = page.nextAfter ?? nextAfter;
-        serverTime = page.serverTime;
-        if (!page.hasMore) break;
+    const run = (async () => {
+      try {
+        const state = await getEventChat(eventId, getToken);
+        if (generationRef.current !== generation) return null;
+        if (!state.me.member || state.phase === "deleted") {
+          const gone = goneFor(state);
+          show(gone ? { status: "gone", reason: gone, state } : { status: "outside", state });
+          pendingFocus.current = "heading";
+          return state;
+        }
+        setLocalClosed((local) => (local?.kind === "muted" && !state.me.mutedUntil ? null : local));
+        setReady(state);
+        return state;
+      } catch (err) {
+        if (generationRef.current !== generation) return null;
+        if (err instanceof ApiError && err.status === 404) lose();
+        // Otherwise the poll says when Sheltüh can't be reached; the state is read again next time.
+        return null;
+      } finally {
+        refreshing.current = null;
       }
-    } catch (err) {
-      if (generationRef.current !== generation) return;
-      if (err instanceof ApiError && err.status === 404) lose();
-      else if (err instanceof ApiError && err.status === 403 && errorCode(err) === "suspended") show({ status: "gone", reason: "suspended" });
-      else {
-        setPollError((was) => {
-          if (!was) announce(POLL_ERROR);
-          return POLL_ERROR;
-        });
-      }
-      return;
-    }
-    if (generationRef.current !== generation) return;
-    setPollError(null);
+    })();
+    refreshing.current = run;
+    return run;
+  }, [eventId, getToken, show, setReady, lose]);
 
-    const atEnd = nearEnd();
-    const latest = dataRef.current ?? current;
-    const gone = new Set(removed.filter((id) => !hiddenHere.current.has(id)));
-    const { added } = merge(latest.messages, fresh);
-    const shownAdded = added.filter((m) => !gone.has(m.messageId));
-    update((d) => ({
-      ...d,
-      messages: merge(d.messages, fresh).messages.filter((m) => !gone.has(m.messageId)),
-      nextAfter,
-      serverTime,
-    }));
-    const incoming = shownAdded.filter((m) => !m.fromYou);
-    if (incoming.length > 0) lastArrival.current = Date.now();
-    setPollDelay(eventChatPollInterval(Date.now() - lastArrival.current));
-    if (shownAdded.length > 0) {
-      if (atEnd) {
-        setNewIds(new Set(shownAdded.map((m) => m.messageId)));
-        pendingScroll.current = "new";
-        queueAnnouncement(incoming.map((m) => m.sender));
-        markRead(shownAdded.at(-1)?.seq);
-      } else if (incoming.length > 0) {
-        firstNewId.current ??= incoming[0].messageId;
-        setNewCount((n) => n + incoming.length);
-      }
-    }
-  }, [eventId, getToken, update, lose, show, nearEnd, queueAnnouncement, markRead, announce]);
-
-  useVisibleInterval(poll, pollDelay, { enabled: view.status === "ready" });
-
-  // The state (on, off, read-only, timed out) changes underneath: read it again now and then.
-  const refreshState = useCallback(async () => {
-    const generation = generationRef.current;
-    try {
-      const state = await getEventChat(eventId, getToken);
-      if (generationRef.current !== generation) return;
-      if (!state.me.member || state.phase === "deleted") {
-        const gone = goneFor(state);
-        show(gone ? { status: "gone", reason: gone, state } : { status: "outside", state });
-        return;
-      }
-      setLocalClosed((local) => (local?.kind === "muted" && !state.me.mutedUntil ? null : local));
-      update((d) => ({ ...d, state }));
-    } catch {
-      // The poll says when Sheltüh can't be reached; the state is read again next time.
-    }
-  }, [eventId, getToken, show, update]);
-  useVisibleInterval(refreshState, STATE_REFRESH_MS, { enabled: view.status === "ready" });
+  const ready = view.status === "ready";
+  useVisibleInterval(() => feed?.poll(), snap.pollDelay, { enabled: ready && feed !== null && !snap.sessionExpired });
+  useVisibleInterval(refreshState, STATE_REFRESH_MS, { enabled: ready });
 
   // Online and offline.
-  const deliverRef = useRef<(p: PendingMessage) => void>(() => undefined);
   useEffect(() => {
     const sync = () => {
-      const online = navigator.onLine !== false;
-      setOffline(!online);
-      if (online) for (const p of pendingRef.current) if (p.status === "offline") deliverRef.current(p);
+      const online = !browserOffline();
+      feedRef.current?.setOnline(online);
+      if (online) void feedRef.current?.poll();
     };
     window.addEventListener("online", sync);
     window.addEventListener("offline", sync);
@@ -501,24 +444,16 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
     };
   }, []);
 
-  // A busy room's countdown, then the waiting messages send themselves.
+  // A busy room's countdown (the feed sends the waiting messages when it's over).
   useEffect(() => {
-    if (busyUntil === null) return;
-    const remaining = busyUntil - Date.now();
-    if (remaining <= 0) {
-      queueMicrotask(() => {
-        setBusyUntil(null);
-        for (const p of pendingRef.current) if (p.status === "waiting") deliverRef.current(p);
-      });
-      return;
-    }
-    const timer = setTimeout(() => setTick((n) => n + 1), Math.min(1000, remaining));
-    return () => clearTimeout(timer);
-  }, [busyUntil, tick]);
+    if (snap.busyUntil === null) return;
+    const timer = setInterval(tickBusy, 1000);
+    return () => clearInterval(timer);
+  }, [snap.busyUntil]);
 
   // A timeout ends: the composer comes back without a reload.
-  const mutedUntil = data ? closedReason(data.state, { now: new Date(), eventEndsAt: event?.endsAt, local: localClosed }) : null;
-  const muteEnds = mutedUntil?.kind === "muted" ? mutedUntil.until : null;
+  const mutedNow = view.status === "ready" ? closedReason(view.state, { now: new Date(), eventEndsAt: event?.endsAt, local: localClosed }) : null;
+  const muteEnds = mutedNow?.kind === "muted" ? mutedNow.until : null;
   useEffect(() => {
     if (!muteEnds) return;
     const timer = setTimeout(
@@ -539,7 +474,7 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
       if (!nearEnd()) return;
       setNewCount(0);
       firstNewId.current = null;
-      markRead(dataRef.current?.messages.at(-1)?.seq);
+      markRead(feedRef.current?.getSnapshot().messages.at(-1)?.seq);
     };
     section?.addEventListener("scroll", check, { passive: true });
     window.addEventListener("scroll", check, { passive: true });
@@ -549,111 +484,87 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
     };
   }, [newCount, nearEnd, markRead]);
 
-  function setPendingList(change: (list: PendingMessage[]) => PendingMessage[]) {
-    setPending((list) => {
-      const next = change(list);
-      pendingRef.current = next;
-      return next;
-    });
-  }
-
-  function patchPending(clientId: string, patch: Partial<PendingMessage>) {
-    setPendingList((list) => list.map((p) => (p.clientId === clientId ? { ...p, ...patch } : p)));
-  }
-
-  async function deliver(p: PendingMessage) {
-    const generation = generationRef.current;
-    patchPending(p.clientId, { status: "sending", error: undefined });
-    try {
-      const message = await sendEventChatMessage(eventId, { body: p.body, clientId: p.clientId }, getToken);
-      if (generationRef.current !== generation) return;
-      setPendingList((list) => list.filter((x) => x.clientId !== p.clientId));
-      update((d) => ({ ...d, messages: merge(d.messages, [message]).messages }));
-      setFast(false);
-      lastArrival.current = Date.now();
-      setPollDelay(eventChatPollInterval(0));
-      pendingScroll.current = "force";
-      markRead(message.seq);
-    } catch (err) {
-      if (generationRef.current !== generation) return;
-      sendFailed(p, err);
-    }
-  }
-  deliverRef.current = (p) => void deliver(p);
-
-  function sendFailed(p: PendingMessage, err: unknown) {
-    const fail = () => {
-      patchPending(p.clientId, { status: "failed" });
-      sayAlert("Message not sent.");
-    };
-    if (!(err instanceof ApiError)) return fail();
-    const code = errorCode(err);
-    if (err.status === 0 && navigator.onLine === false) {
-      setOffline(true);
-      return patchPending(p.clientId, { status: "offline" });
-    }
-    if (err.status === 400 && err.fieldErrors?.body) {
-      patchPending(p.clientId, { status: "refused", error: err.fieldErrors.body });
-      return sayAlert("Message not sent.");
-    }
-    if (err.status === 429 && code === "busy") {
-      const seconds = retryAfterSeconds(err);
-      patchPending(p.clientId, { status: "waiting" });
-      setBusyUntil((was) => {
-        if (was === null) announce(`Lots of messages right now. Try again in ${seconds} s.`);
-        return was ?? Date.now() + seconds * 1000;
-      });
+  /** After a refused send: the closed bar takes focus and says why. */
+  function refusedSend(reason: ClosedReason | null) {
+    if (!reason) {
+      sayAlert(CHAT_FEED_WORDS.notSent);
       return;
     }
-    if (err.status === 429) {
-      setFast(true);
-      return fail();
-    }
-    if (err.status === 404) return lose();
-    if (err.status === 403) {
-      if (code === "muted") {
-        const until = typeof err.body?.mutedUntil === "string" ? err.body.mutedUntil : null;
-        if (until) setLocalClosed({ kind: "muted", until, untilEnd: false });
-      } else if (code === "no_ticket") setLocalClosed({ kind: "no_ticket" });
-      else if (code === "suspended") setLocalClosed({ kind: "suspended" });
-      else setLocalClosed({ kind: "unverified" });
-      return fail();
-    }
-    if (err.status === 409) void refreshState();
-    fail();
+    pendingFocus.current = "closed";
+    sayAlert(`${CHAT_FEED_WORDS.notSent} ${closedText(reason, new Date(), timeZone)}`);
+    render();
   }
 
-  function send(body: string) {
-    const p: PendingMessage = {
-      clientId: crypto.randomUUID(),
-      body,
-      createdAt: new Date().toISOString(),
-      status: navigator.onLine === false ? "offline" : busyUntil !== null ? "waiting" : "sending",
+  useLayoutEffect(() => {
+    events.current = {
+      announce,
+      alert: sayAlert,
+      onArrived(added) {
+        if (added.length === 0) return;
+        const incoming = added.filter((m) => !m.fromYou);
+        if (nearEnd()) {
+          setNewIds(new Set(added.map((m) => m.messageId)));
+          pendingScroll.current = "new";
+          announcer.current?.queue(incoming.map((m) => m.sender));
+          markRead(added.at(-1)?.seq);
+        } else if (incoming.length > 0) {
+          firstNewId.current ??= incoming[0].messageId;
+          setNewCount((n) => n + incoming.length);
+        }
+      },
+      onSent(message, pending) {
+        pendingScroll.current = "force";
+        markRead(message.seq);
+        setLocalClosed((local) => (local?.kind === "unverified" ? null : local));
+        if (retriedInline.current.delete(pending.clientId)) pendingFocus.current = "composer";
+      },
+      onSendFailed(pending) {
+        if (retriedInline.current.delete(pending.clientId)) pendingFocus.current = { pendingId: pending.clientId, retry: true };
+      },
+      onSendRefused(failure, pending) {
+        retriedInline.current.delete(pending.clientId);
+        if (failure.kind === "forbidden") {
+          const reason = refusedReason(failure, event?.endsAt);
+          setLocalClosed(reason);
+          refusedSend(reason);
+          return;
+        }
+        // 409: posting closed, or the chat switched off: the state says which.
+        void refreshState().then((state) => {
+          if (!state || !state.me.member) return;
+          refusedSend(closedReason(state, { now: new Date(), eventEndsAt: event?.endsAt }));
+        });
+      },
+      onGone() {
+        void refreshState();
+      },
+      onSessionExpired() {
+        // Focus moves to the notice only when they were writing (a send); a poll's 401 just says so.
+        if (document.activeElement === composerRef.current) pendingFocus.current = "session";
+        else sayAlert("Your session has expired. Sign in again to keep chatting.");
+      },
     };
-    setPendingList((list) => [...list, p]);
+  });
+
+  function send(body: string) {
+    if (!feed) return;
+    feed.send(body);
     setDraft("");
     pendingScroll.current = "force";
-    if (p.status === "sending") void deliver(p);
   }
 
   async function loadEarlier() {
-    const current = dataRef.current;
-    const first = current?.messages[0]?.seq;
-    if (!current || first === undefined || earlierBusy) return;
-    const generation = generationRef.current;
+    if (!feed || earlierBusy) return;
     setEarlierBusy(true);
     setEarlierError(null);
     try {
-      const page = await getEventChatMessages(eventId, getToken, { before: first });
-      if (generationRef.current !== generation) return;
-      const { added } = merge(dataRef.current?.messages ?? current.messages, page.items);
-      update((d) => ({ ...d, messages: merge(d.messages, page.items).messages, hasEarlier: page.hasMore }));
-      announce(added.length === 0 ? "No earlier messages." : `${added.length} earlier ${added.length === 1 ? "message" : "messages"} loaded.`);
-      if (added[0]) pendingFocus.current = { messageId: added[0].messageId };
+      const page = await feed.loadEarlier();
+      if (!page) return;
+      announce(page.added.length === 0 ? "No earlier messages." : `${page.added.length} earlier ${page.added.length === 1 ? "message" : "messages"} loaded.`);
+      if (page.added[0]) pendingFocus.current = { messageId: page.added[0].messageId };
     } catch (err) {
-      if (generationRef.current !== generation) return;
-      if (err instanceof ApiError && err.status === 404) lose();
-      else setEarlierError("Couldn’t load earlier messages.");
+      if (err instanceof ApiError && err.status === 404) void refreshState();
+      else setEarlierError(isSessionExpired(err) ? SESSION_ACTION : "Couldn’t load earlier messages.");
     } finally {
       setEarlierBusy(false);
     }
@@ -667,24 +578,25 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
       const state = await joinEventChat(eventId, getToken);
       generationRef.current += 1;
       const next = await viewFor(state);
-      setResult({ attempt, view: next });
+      setFeed(next.feed ?? null);
+      setResult({ attempt, view: next.view });
       setJoinOpen(false);
-      if (next.status === "ready") {
+      if (next.view.status === "ready") {
         pendingScroll.current = "initial";
         pendingFocus.current = "heading";
         announce("You’ve joined the chat.");
       }
       return null;
     } catch (err) {
-      const message = joinFailure(err);
-      if (message === null) {
+      const failure = joinFailure(err);
+      if (failure === null) {
         // Not there any more (404, or no ticket): the sheet closes and the screen says so.
         setJoinOpen(false);
         lose();
         return null;
       }
-      setJoinError(message);
-      return message;
+      setJoinError(failure);
+      return failure.message;
     } finally {
       setJoinBusy(false);
     }
@@ -695,6 +607,7 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
       await saveMyProfile({ displayName, adultConfirmed: true }, getToken);
     } catch (err) {
       if (err instanceof ApiError && err.status === 400 && err.fieldErrors) return { fieldErrors: err.fieldErrors };
+      if (isSessionExpired(err)) return { message: SESSION_ACTION };
       return { message: err instanceof ApiError && err.status < 500 && err.status > 0 ? err.message : "Couldn’t save your name. Try again." };
     }
     setIdentity({ kind: "profile", displayName });
@@ -707,11 +620,13 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
     const origin = stepOrigin.current;
     stepOrigin.current = null;
     setStep(null);
-    if (origin === "options") pendingFocus.current = "heading";
-    else if (origin) {
-      const exists = dataRef.current?.messages.some((m) => m.messageId === origin);
-      pendingFocus.current = exists ? { messageId: origin } : nextFocusAfter(origin);
+    if (!origin) return;
+    if ("opener" in origin) {
+      pendingFocus.current = origin.opener ? { element: origin.opener } : "heading";
+      return;
     }
+    const exists = feedRef.current?.getSnapshot().messages.some((m) => m.messageId === origin.messageId);
+    pendingFocus.current = exists ? { messageId: origin.messageId } : nextFocusAfter(origin.messageId);
   }
 
   /** The message after a removed one, else the composer. */
@@ -722,13 +637,14 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
     return next ? { messageId: next } : "composer";
   }
 
-  function openStep(next: ChatStep, origin: string | "options") {
+  function openStep(next: ChatStep, origin: { messageId: string } | { opener: HTMLElement | null }) {
     stepOrigin.current = origin;
     setStep(next);
   }
 
-  function removeMessages(predicate: (m: EventChatMessage) => boolean) {
-    update((d) => ({ ...d, messages: d.messages.filter((m) => !predicate(m)) }));
+  /** An action's failure, in the sheet's words. */
+  function actionError(err: unknown, fallback: string): string {
+    return isSessionExpired(err) ? SESSION_ACTION : fallback;
   }
 
   const stepHandlers: ChatStepHandlers = {
@@ -737,10 +653,10 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
       try {
         await deleteEventChatMessage(eventId, message.messageId, getToken);
       } catch (err) {
-        if (!(err instanceof ApiError && err.status === 404)) return "Couldn’t delete it. Try again.";
+        if (!(err instanceof ApiError && err.status === 404)) return actionError(err, "Couldn’t delete it. Try again.");
       }
       const focus = nextFocusAfter(message.messageId);
-      removeMessages((m) => m.messageId === message.messageId);
+      feed?.remove((m) => m.messageId === message.messageId);
       stepOrigin.current = null;
       setStep(null);
       pendingFocus.current = focus;
@@ -759,10 +675,10 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
         if (err instanceof ApiError && err.status === 429) {
           return "You’ve blocked a lot of people today. Contact support@sheltuh.com.au if you need help.";
         }
-        return "Couldn’t block. Try again.";
+        return actionError(err, "Couldn’t block. Try again.");
       }
       const focus = nextFocusAfter(message.messageId);
-      removeMessages((m) => !m.fromYou && m.sender.chatMemberId === who.chatMemberId);
+      feed?.remove((m) => !m.fromYou && m.sender.chatMemberId === who.chatMemberId);
       stepOrigin.current = null;
       setStep(null);
       pendingFocus.current = focus;
@@ -773,8 +689,10 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
       try {
         await reportEventChatMessage({ chatMessageId: message.messageId, reason, details }, getToken);
       } catch (err) {
+        if (isSessionExpired(err)) return SESSION_ENDED;
         if (err instanceof ApiError && err.status === 429) return "You’ve sent a lot of reports today. Try again tomorrow.";
         if (err instanceof ApiError && err.status === 400 && err.fieldErrors?.reason) return "Choose a reason.";
+        if (err instanceof ApiError && err.status === 400 && err.fieldErrors?.details) return err.fieldErrors.details;
         return "Couldn’t send the report. Try again.";
       }
       setStep({ kind: "reported", message });
@@ -782,29 +700,29 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
     },
     async onTimeout(message, choice: TimeoutChoice) {
       const untilEnd = event ? minutesUntil(event.endsAt, new Date()) : null;
-      const minutes =
-        choice === "10m" ? 10 : choice === "1h" ? 60 : Math.min(untilEnd ?? 60, EVENT_CHAT_MAX_MUTE_MINUTES);
+      const minutes = choice === "10m" ? 10 : choice === "1h" ? 60 : Math.min(untilEnd ?? 60, EVENT_CHAT_MAX_MUTE_MINUTES);
       try {
         const result = await muteEventChatMember(eventId, message.sender.chatMemberId, { minutes }, getToken);
         const until = result.mutedUntil ?? new Date(Date.now() + minutes * 60_000).toISOString();
         closeStep();
         announce(`${message.sender.displayName} is timed out until ${formatEventTime(until, timeZone)}.`);
         return null;
-      } catch {
-        return CHANGE_ERROR;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 429) return "You’ve made a lot of changes. Try again later.";
+        return actionError(err, CHANGE_ERROR);
       }
     },
     async onLeave() {
       try {
         await leaveEventChat(eventId, getToken);
-      } catch {
-        return "Couldn’t leave the chat. Try again.";
+      } catch (err) {
+        return actionError(err, "Couldn’t leave the chat. Try again.");
       }
       stepOrigin.current = null;
       setStep(null);
       autoJoin.current = false;
       pendingFocus.current = "heading";
-      setPendingList(() => []);
+      setFeed(null);
       setAttempt((n) => n + 1);
       announce("You’ve left the chat.");
       return null;
@@ -817,39 +735,38 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
   async function setEnabled(enabled: boolean): Promise<StepResult> {
     try {
       const settings = await setEventChatSettings(eventId, enabled, getToken);
-      update((d) => ({ ...d, state: { ...d.state, enabled: settings.enabled, locked: settings.locked } }));
-      if (view.status !== "ready") setAttempt((n) => n + 1);
+      if (view.status === "ready") setReady({ ...view.state, enabled: settings.enabled, locked: settings.locked });
+      else setAttempt((n) => n + 1);
       announce(settings.enabled ? "Chat is on." : "Chat is off.");
       return null;
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && errorCode(err) === "chat_locked") return "This chat is paused by Sheltüh.";
-      return CHANGE_ERROR;
+      return actionError(err, CHANGE_ERROR);
     }
   }
 
   async function hide(message: EventChatMessage) {
     try {
       const hidden = await hideEventChatMessage(eventId, message.messageId, {}, getToken);
-      hiddenHere.current.add(message.messageId);
-      update((d) => ({ ...d, messages: merge(d.messages, [{ ...hidden, hidden: true }]).messages }));
+      feed?.keepHidden(hidden);
       pendingFocus.current = { messageId: message.messageId };
       announce("Message hidden.");
-    } catch {
-      sayAlert(CHANGE_ERROR);
+    } catch (err) {
+      sayAlert(err instanceof ApiError && err.status === 429 ? "You’ve made a lot of changes. Try again later." : actionError(err, CHANGE_ERROR));
     }
   }
 
   async function unhide(message: EventChatMessage) {
     try {
       const shown = await unhideEventChatMessage(eventId, message.messageId, {}, getToken);
-      update((d) => ({
-        ...d,
-        messages: d.messages.map((m) => (m.messageId === message.messageId ? { ...shown, hidden: undefined } : m)),
-      }));
+      feed?.unhidden(shown);
       pendingFocus.current = { messageId: message.messageId };
       announce("Message unhidden.");
     } catch (err) {
-      sayAlert(err instanceof ApiError && err.status === 409 ? err.message : CHANGE_ERROR);
+      if (err instanceof ApiError && err.status === 409) {
+        if (errorCode(err) === "hidden_by_sheltuh") setSheltuhHidden((ids) => new Set(ids).add(message.messageId));
+        sayAlert(err.message);
+      } else sayAlert(actionError(err, CHANGE_ERROR));
     }
   }
 
@@ -862,30 +779,30 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
     }
   }
 
-  const state = view.status === "ready" ? view.data.state : view.status === "outside" ? view.state : view.status === "gone" ? (view.state ?? null) : null;
+  const state = view.status === "ready" || view.status === "outside" ? view.state : view.status === "gone" ? (view.state ?? null) : null;
   const isHost = state?.me.isHost ?? false;
 
   const icon = (Icon: typeof CopyIcon) => <Icon className="size-5 shrink-0" />;
   const listHandlers: ChatListHandlers = {
     menuFor(message) {
-      const copyItem: ChatMenuItem = { key: "copy", label: "Copy text", icon: icon(CopyIcon), onSelect: () => void copy(message) };
+      const copyItem: ChatMenuItem = { key: "copy", label: "Copy text", icon: icon(CopyIcon), keepFocus: true, onSelect: () => void copy(message) };
       const report: ChatMenuItem = {
         key: "report",
         label: "Report message",
         icon: icon(FlagIcon),
-        onSelect: () => openStep({ kind: "report", message }, message.messageId),
+        onSelect: () => openStep({ kind: "report", message }, { messageId: message.messageId }),
       };
       const block: ChatMenuItem = {
         key: "block",
         label: `Block ${message.sender.displayName}`,
         icon: icon(BlockIcon),
-        onSelect: () => openStep({ kind: "block", message }, message.messageId),
+        onSelect: () => openStep({ kind: "block", message }, { messageId: message.messageId }),
       };
       const timeout: ChatMenuItem = {
         key: "timeout",
         label: `Time out ${message.sender.displayName}`,
         icon: icon(RecentIcon),
-        onSelect: () => openStep({ kind: "timeout", message }, message.messageId),
+        onSelect: () => openStep({ kind: "timeout", message }, { messageId: message.messageId }),
       };
       if (message.fromYou) {
         return [
@@ -895,65 +812,70 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
             label: "Delete message",
             icon: icon(TrashIcon),
             danger: true,
-            onSelect: () => openStep({ kind: "delete", message }, message.messageId),
+            onSelect: () => openStep({ kind: "delete", message }, { messageId: message.messageId }),
           },
         ];
       }
       if (isHost) {
+        // The host moderates their own chat: Hide and Time out, never Block (it would hide nothing from them here).
         if (message.hidden) {
-          return [{ key: "unhide", label: "Unhide message", icon: icon(EyeIcon), onSelect: () => void unhide(message) }, timeout];
+          return [{ key: "unhide", label: "Unhide message", icon: icon(EyeIcon), keepFocus: true, onSelect: () => void unhide(message) }, timeout];
         }
-        return [copyItem, { key: "hide", label: "Hide message", icon: icon(HideIcon), onSelect: () => void hide(message) }, timeout, report, block];
+        return [copyItem, { key: "hide", label: "Hide message", icon: icon(HideIcon), keepFocus: true, onSelect: () => void hide(message) }, timeout, report];
       }
       return message.sender.isHost ? [copyItem, report] : [copyItem, report, block];
     },
     pendingMenuFor(p) {
       const items: ChatMenuItem[] = [];
-      if (p.status === "failed") items.push({ key: "retry", label: "Try again", icon: icon(RetryIcon), onSelect: () => void deliver(p) });
+      if (p.status === "failed") {
+        items.push({
+          key: "retry",
+          label: "Try again",
+          icon: icon(RetryIcon),
+          keepFocus: true,
+          onSelect: () => {
+            pendingFocus.current = { pendingId: p.clientId, more: true };
+            feed?.retry(p.clientId);
+          },
+        });
+      }
       items.push({ key: "edit", label: "Edit", icon: icon(CopyIcon), onSelect: () => edit(p) });
       items.push({ key: "delete", label: "Delete message", icon: icon(TrashIcon), danger: true, onSelect: () => discard(p) });
       return items;
     },
     onRetry: (p) => {
+      retriedInline.current.add(p.clientId);
       pendingFocus.current = { pendingId: p.clientId };
-      void deliver(p);
+      feed?.retry(p.clientId);
     },
     onEdit: (p) => edit(p),
     onDiscard: (p) => discard(p),
     onUnhide: (m) => void unhide(m),
+    hiddenBy: (m) => (feed?.hidHere(m.messageId) ? "you" : sheltuhHidden.has(m.messageId) ? "sheltuh" : null),
   };
 
   function edit(p: PendingMessage) {
-    setPendingList((list) => list.filter((x) => x.clientId !== p.clientId));
-    setDraft(p.body);
+    const body = feed?.take(p.clientId);
+    if (body !== null && body !== undefined) setDraft(body);
     pendingFocus.current = "composer";
   }
 
   function discard(p: PendingMessage) {
-    setPendingList((list) => list.filter((x) => x.clientId !== p.clientId));
+    feed?.discard(p.clientId);
     pendingFocus.current = "composer";
   }
 
   const rows = useMemo(
-    () => (data ? buildChatRows(data.messages, pending, { now: new Date(), timeZone, event }) : []),
-    [data, pending, timeZone, event],
-  );
-
-  const liveRegions = (
-    <>
-      <p role="status" className="sr-only">
-        <span key={announcement.n}>{announcement.text}</span>
-      </p>
-      <p role="alert" className="sr-only">
-        <span key={alert.n}>{alert.text}</span>
-      </p>
-    </>
+    () => (feed && snap.loaded ? buildChatRows(snap.messages, snap.pending, { now: new Date(), timeZone, event }) : []),
+    [feed, snap, timeZone, event],
   );
 
   const optionsItems: ChatMenuItem[] = [
-    ...(isHost ? [{ key: "settings", label: "Chat settings", onSelect: () => openStep({ kind: "settings" }, "options") }] : []),
-    { key: "rules", label: "Community rules", onSelect: () => openStep({ kind: "rules" }, "options") },
-    ...(state?.me.member ? [{ key: "leave", label: "Leave chat", danger: true, onSelect: () => openStep({ kind: "leave" }, "options") }] : []),
+    ...(isHost ? [{ key: "settings", label: "Chat settings", onSelect: (opener: HTMLButtonElement | null) => openStep({ kind: "settings" }, { opener }) }] : []),
+    { key: "rules", label: "Community rules", onSelect: (opener: HTMLButtonElement | null) => openStep({ kind: "rules" }, { opener }) },
+    ...(state?.me.member
+      ? [{ key: "leave", label: "Leave chat", danger: true, onSelect: (opener: HTMLButtonElement | null) => openStep({ kind: "leave" }, { opener }) }]
+      : []),
   ];
 
   const steps = (
@@ -961,91 +883,13 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
       step={step}
       onClose={closeStep}
       handlers={stepHandlers}
-      canBlockAfterReport={(m) => !m.sender.isHost && !m.fromYou}
+      canBlockAfterReport={(m) => !isHost && !m.sender.isHost && !m.fromYou}
       chatEnabled={state?.enabled ?? false}
       chatLocked={state?.locked ?? false}
       endsLabel={event ? minutesUntil(event.endsAt, new Date()) !== null : false}
+      owner={owner}
     />
   );
-
-  if (view.status === "loading") {
-    return (
-      <div className={`${PANEL_CLASS} flex-col`}>
-        <div aria-busy="true" className="flex min-h-0 flex-1 flex-col">
-          <h1 className="sr-only">Event chat</h1>
-          <p className="sr-only">Loading the chat</p>
-          <ChatSkeleton />
-        </div>
-        {liveRegions}
-      </div>
-    );
-  }
-
-  if (view.status === "error") {
-    return (
-      <div className={THREAD_STATE_CLASS}>
-        <h1 ref={headingRef} tabIndex={-1} className="heading-h4 outline-offset-2">
-          Couldn&rsquo;t load the chat
-        </h1>
-        <Notice tone="danger" role="alert">
-          {view.message}
-        </Notice>
-        <Button variant="outline" size="sm" className={THREAD_ACTION_CLASS} onClick={() => setAttempt((n) => n + 1)}>
-          Try again
-        </Button>
-        {liveRegions}
-      </div>
-    );
-  }
-
-  if (view.status === "gone") {
-    const words = goneWords(view.reason, view.state, timeZone);
-    const hostCanTurnOn = view.reason === "off" && isHost;
-    return (
-      <div className={THREAD_STATE_CLASS}>
-        <div className="flex flex-col gap-3">
-          <h1 ref={headingRef} tabIndex={-1} className="heading-h4 outline-offset-2">
-            {words.title}
-          </h1>
-          <p className="body-s max-w-md text-muted">{words.line}</p>
-        </div>
-        {hostCanTurnOn && (
-          <div className="flex flex-col gap-2">
-            <div className="flex min-h-11 items-center gap-4">
-              <span id="chat-gone-on" className="body-m font-semibold">
-                Chat on
-              </span>
-              <Toggle
-                checked={false}
-                aria-labelledby="chat-gone-on"
-                aria-busy={settingBusy || undefined}
-                onCheckedChange={() => {
-                  if (settingBusy) return;
-                  setSettingBusy(true);
-                  setSettingError(null);
-                  void setEnabled(true).then((err) => {
-                    setSettingBusy(false);
-                    setSettingError(err);
-                  });
-                }}
-              />
-            </div>
-            {settingError && (
-              <p role="alert" className="body-s text-danger">
-                {settingError}
-              </p>
-            )}
-          </div>
-        )}
-        {event && (
-          <Link href={`/events/${event.slug}`} className={`${CHAT_TEXT_BUTTON_CLASS} body-s`}>
-            Back to the event
-          </Link>
-        )}
-        {liveRegions}
-      </div>
-    );
-  }
 
   const header = (
     <header className={THREAD_HEADER_CLASS}>
@@ -1084,6 +928,7 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
           label="Chat options"
           items={optionsItems}
           buttonClassName={buttonClass("outline", "sm", `${THREAD_ACTION_CLASS} shrink-0 gap-2`)}
+          buttonLabel="More chat options"
           buttonContent={
             <>
               <MoreIcon className="size-4" />
@@ -1095,24 +940,107 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
     </header>
   );
 
-  if (view.status === "outside") {
-    return (
+  let body: ReactNode;
+  if (view.status === "loading") {
+    body = (
+      <div className={`${PANEL_CLASS} flex-col`}>
+        <div aria-busy="true" className="flex min-h-0 flex-1 flex-col">
+          <h1 className="sr-only">Event chat</h1>
+          <p className="sr-only">Loading the chat</p>
+          <ChatSkeleton />
+        </div>
+      </div>
+    );
+  } else if (view.status === "session") {
+    body = (
+      <div className={THREAD_STATE_CLASS}>
+        <h1 ref={headingRef} tabIndex={-1} className="heading-h4 outline-offset-2">
+          Your session has expired
+        </h1>
+        <p className="body-s max-w-md">Sign in again to see the chat.</p>
+        <InlineReauth expectedAccount={owner} onSignedIn={() => setAttempt((n) => n + 1)} />
+      </div>
+    );
+  } else if (view.status === "error") {
+    body = (
+      <div className={THREAD_STATE_CLASS}>
+        <h1 ref={headingRef} tabIndex={-1} className="heading-h4 outline-offset-2">
+          Couldn&rsquo;t load the chat
+        </h1>
+        <Notice tone="danger" role="alert">
+          {view.message}
+        </Notice>
+        <Button variant="outline" size="sm" className={THREAD_ACTION_CLASS} onClick={() => setAttempt((n) => n + 1)}>
+          Try again
+        </Button>
+      </div>
+    );
+  } else if (view.status === "gone") {
+    const words = goneWords(view.reason, view.state, timeZone);
+    const hostCanTurnOn = view.reason === "off" && isHost;
+    body = (
+      <div className={THREAD_STATE_CLASS}>
+        <div className="flex flex-col gap-3">
+          <h1 ref={headingRef} tabIndex={-1} className="heading-h4 outline-offset-2">
+            {words.title}
+          </h1>
+          <p className="body-s max-w-md text-muted">{words.line}</p>
+        </div>
+        {hostCanTurnOn && (
+          <div className="flex flex-col gap-2">
+            <div className="flex min-h-11 items-center gap-4">
+              <span id="chat-gone-on" className="body-m font-semibold">
+                Chat on
+              </span>
+              <Toggle
+                checked={false}
+                aria-labelledby="chat-gone-on"
+                aria-busy={settingBusy || undefined}
+                onCheckedChange={() => {
+                  if (settingBusy) return;
+                  setSettingBusy(true);
+                  setSettingError(null);
+                  void setEnabled(true).then((err) => {
+                    setSettingBusy(false);
+                    setSettingError(typeof err === "string" ? err : null);
+                  });
+                }}
+              />
+            </div>
+            {settingError && (
+              <p role="alert" className="body-s text-danger">
+                {settingError}
+              </p>
+            )}
+          </div>
+        )}
+        {event && (
+          <Link href={`/events/${event.slug}`} className={`${CHAT_TEXT_BUTTON_CLASS} body-s`}>
+            Back to the event
+          </Link>
+        )}
+      </div>
+    );
+  } else if (view.status === "outside") {
+    body = (
       <div className={PANEL_CLASS}>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {header}
           <div className="flex flex-1 flex-col items-start justify-center gap-4 p-6">
             <p className="body-m">Join to talk with people going.</p>
-            <Button variant="signal" size="lg" onClick={() => setJoinOpen(true)} className="w-full sm:w-auto">
+            <Button ref={joinButtonRef} variant="signal" size="lg" onClick={() => setJoinOpen(true)} className="w-full sm:w-auto">
               Join chat
             </Button>
           </div>
         </div>
-        <EventRail event={event} onRules={() => openStep({ kind: "rules" }, "options")} />
+        <EventRail event={event} onRules={(opener) => openStep({ kind: "rules" }, { opener })} />
         <JoinDialog
           open={joinOpen}
           onClose={() => {
+            if (!joinOpen) return;
             setJoinOpen(false);
             setJoinError(null);
+            pendingFocus.current = "join";
           }}
           eventTitle={title}
           eventStartsAt={event?.startsAt}
@@ -1121,124 +1049,160 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
           deletesAt={view.state.deletesAt}
           identity={identity.kind === "unknown" && view.state.me.joinBlocked === "no_profile" ? { kind: "none" } : identity}
           busy={joinBusy}
-          error={joinError}
+          error={joinError?.message ?? null}
+          errorAction={joinError?.confirmEmail ? <ConfirmEmailAction returnTo={returnTo} /> : undefined}
           onJoin={() => void join()}
           onCreateAndJoin={createAndJoin}
         />
         {steps}
-        {liveRegions}
+      </div>
+    );
+  } else {
+    const closed = closedReason(view.state, { now: new Date(), eventEndsAt: event?.endsAt, local: localClosed });
+    const busySeconds = snap.busyUntil !== null ? Math.max(0, Math.ceil((snap.busyUntil - Date.now()) / 1000)) : null;
+    const notice =
+      busySeconds !== null ? (
+        <p className="body-s flex items-center gap-2 text-foreground">
+          <RecentIcon className="size-4 shrink-0" />
+          <span>
+            Lots of messages right now. Try again in <span className="tabular-nums">{busySeconds}</span> s.
+          </span>
+        </p>
+      ) : snap.sendingFast ? (
+        <p className="body-s flex items-center gap-2 text-foreground">
+          <RecentIcon className="size-4 shrink-0" />
+          {FAST}
+        </p>
+      ) : null;
+    const pollLine = snap.offline
+      ? CHAT_FEED_WORDS.offline
+      : snap.pollProblem === "rate_limited"
+        ? CHAT_FEED_WORDS.rateLimited
+        : snap.pollProblem === "unreachable"
+          ? CHAT_FEED_WORDS.unreachable
+          : null;
+
+    body = (
+      <div className={PANEL_CLASS}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {header}
+          <section ref={sectionRef} data-chat-scroll="" aria-labelledby="chat-messages-title" className={THREAD_MESSAGES_CLASS}>
+            <h2 id="chat-messages-title" className="sr-only">
+              Messages
+            </h2>
+            {snap.hasEarlier && (
+              <div className="flex flex-col items-center gap-3">
+                {earlierError && <Notice tone="danger">{earlierError}</Notice>}
+                <Button variant="outline" size="sm" className={THREAD_ACTION_CLASS} busy={earlierBusy} onClick={loadEarlier}>
+                  {earlierBusy ? "Loading…" : "Load earlier messages"}
+                </Button>
+              </div>
+            )}
+            {rows.length === 0 ? (
+              <div className="mt-16 flex flex-col items-center gap-4 text-center">
+                <p aria-hidden="true" className="display-m">
+                  BE THE FIRST TO SAY HI
+                </p>
+                <p className="sr-only">Be the first to say hi</p>
+                <p className="body-s text-muted">Messages here are for people going to {endSentence(title)}</p>
+              </div>
+            ) : (
+              <ChatMessageList
+                rows={rows}
+                eventTitle={title}
+                timeZone={timeZone}
+                hostLogoUrl={event?.organiserLogoUrl}
+                listRef={listRef}
+                newIds={newIds}
+                handlers={listHandlers}
+              />
+            )}
+            {pollLine && <p className="text-xs text-muted">{pollLine}</p>}
+            {/* The end of the messages. Below 768 the page scrolls and the composer sticks over its foot: the margin keeps
+                the newest message clear of it when it's scrolled into view. */}
+            <div ref={endRef} className="scroll-mb-40" />
+          </section>
+
+          <div className={`${COMPOSER_BAR_CLASS} relative`}>
+            {newCount > 0 && (
+              <div className="absolute bottom-full left-0 flex w-full justify-center pb-2">
+                <Button
+                  variant="solid"
+                  size="sm"
+                  className="fade-in min-h-11 gap-2"
+                  onClick={() => {
+                    const id = firstNewId.current;
+                    setNewCount(0);
+                    firstNewId.current = null;
+                    if (id) {
+                      const item = listRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
+                      item?.scrollIntoView({ block: "center" });
+                      item?.focus({ preventScroll: true });
+                    }
+                    markRead(snap.messages.at(-1)?.seq);
+                  }}
+                >
+                  {newMessagesButtonLabel(newCount)}
+                  <ChevronDownIcon className="size-4" />
+                </Button>
+              </div>
+            )}
+            {snap.sessionExpired && (
+              <div className="mb-3">
+                <SessionExpiredNotice
+                  what="message"
+                  owner={owner}
+                  noticeRef={sessionRef}
+                  onSignedIn={() => {
+                    feed?.signedIn();
+                    void feed?.poll();
+                    pendingFocus.current = "composer";
+                    announce("Signed in again.");
+                  }}
+                />
+              </div>
+            )}
+            {closed ? (
+              <div className="flex min-h-11 flex-col justify-center gap-1">
+                <p ref={closedRef} tabIndex={-1} className="body-s text-muted outline-offset-2">
+                  {closedText(closed, new Date(), timeZone)}
+                </p>
+                {closed.kind === "unverified" && <ConfirmEmailAction returnTo={returnTo} />}
+              </div>
+            ) : (
+              <ChatComposer
+                eventTitle={title}
+                value={draft}
+                onChange={setDraft}
+                onSend={send}
+                onEmpty={() => announce("Write a message first.")}
+                notice={notice}
+                inputRef={composerRef}
+              />
+            )}
+          </div>
+        </div>
+        <EventRail
+          event={event}
+          onRules={(opener) => openStep({ kind: "rules" }, { opener })}
+          onLeave={(opener) => openStep({ kind: "leave" }, { opener })}
+        />
+        {steps}
       </div>
     );
   }
 
-  const ready = view.data;
-  const closed = closedReason(ready.state, { now: new Date(), eventEndsAt: event?.endsAt, local: localClosed });
-  const busySeconds = busyUntil !== null ? Math.max(0, Math.ceil((busyUntil - Date.now()) / 1000)) : null;
-
-  const notice =
-    busySeconds !== null ? (
-      <p className="body-s flex items-center gap-2 text-foreground">
-        <RecentIcon className="size-4 shrink-0" />
-        <span>
-          Lots of messages right now. Try again in <span className="tabular-nums">{busySeconds}</span> s.
-        </span>
-      </p>
-    ) : fast ? (
-      <p className="body-s flex items-center gap-2 text-foreground">
-        <RecentIcon className="size-4 shrink-0" />
-        {FAST}
-      </p>
-    ) : null;
-
   return (
-    <div className={PANEL_CLASS}>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {header}
-        <section ref={sectionRef} data-chat-scroll="" aria-labelledby="chat-messages-title" className={THREAD_MESSAGES_CLASS}>
-          <h2 id="chat-messages-title" className="sr-only">
-            Messages
-          </h2>
-          {ready.hasEarlier && (
-            <div className="flex flex-col items-center gap-3">
-              {earlierError && <Notice tone="danger">{earlierError}</Notice>}
-              <Button variant="outline" size="sm" className={THREAD_ACTION_CLASS} busy={earlierBusy} onClick={loadEarlier}>
-                {earlierBusy ? "Loading…" : "Load earlier messages"}
-              </Button>
-            </div>
-          )}
-          {rows.length === 0 ? (
-            <div className="mt-16 flex flex-col items-center gap-4 text-center">
-              <p aria-hidden="true" className="display-m">
-                BE THE FIRST TO SAY HI
-              </p>
-              <p className="sr-only">Be the first to say hi</p>
-              <p className="body-s text-muted">Messages here are for people going to {title}.</p>
-            </div>
-          ) : (
-            <ChatMessageList
-              rows={rows}
-              eventTitle={title}
-              timeZone={timeZone}
-              hostLogoUrl={event?.organiserLogoUrl}
-              listRef={listRef}
-              newIds={newIds}
-              handlers={listHandlers}
-            />
-          )}
-          {pollError && !offline && <p className="text-xs text-muted">{pollError}</p>}
-          {offline && <p className="text-xs text-muted">{OFFLINE_LINE}</p>}
-          {/* The end of the messages. Below 768 the page scrolls and the composer sticks over its foot: the margin keeps
-              the newest message clear of it when it's scrolled into view. */}
-          <div ref={endRef} className="scroll-mb-40" />
-        </section>
-
-        <div className={`${COMPOSER_BAR_CLASS} relative`}>
-          {newCount > 0 && (
-            <div className="absolute bottom-full left-0 flex w-full justify-center pb-2">
-              <Button
-                variant="solid"
-                size="sm"
-                className="fade-in min-h-11 gap-2"
-                onClick={() => {
-                  const id = firstNewId.current;
-                  setNewCount(0);
-                  firstNewId.current = null;
-                  if (id) {
-                    const item = listRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
-                    item?.scrollIntoView({ block: "center" });
-                    item?.focus({ preventScroll: true });
-                  }
-                  markRead(dataRef.current?.messages.at(-1)?.seq);
-                }}
-              >
-                {newMessagesButtonLabel(newCount)}
-                <ChevronDownIcon className="size-4" />
-              </Button>
-            </div>
-          )}
-          {closed ? (
-            <p className="body-s flex min-h-11 items-center text-muted">{closedText(closed, new Date(), timeZone)}</p>
-          ) : (
-            <ChatComposer
-              eventTitle={title}
-              value={draft}
-              onChange={setDraft}
-              onSend={send}
-              onEmpty={() => announce("Write a message first.")}
-              notice={notice}
-              inputRef={composerRef}
-            />
-          )}
-        </div>
-      </div>
-      <EventRail
-        event={event}
-        onRules={() => openStep({ kind: "rules" }, "options")}
-        onLeave={() => openStep({ kind: "leave" }, "options")}
-      />
-      {steps}
-      {liveRegions}
-    </div>
+    <>
+      {body}
+      {/* Once, outside the switch above: a view change never remounts them mid-announcement. */}
+      <p role="status" className="sr-only">
+        <span key={announcement.n}>{announcement.text}</span>
+      </p>
+      <p role="alert" className="sr-only">
+        <span key={alert.n}>{alert.text}</span>
+      </p>
+    </>
   );
 }
 
@@ -1249,51 +1213,3 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
  */
 const PANEL_CLASS =
   "@container flex min-w-0 flex-1 rounded-card border border-surface-border md:h-169 md:overflow-hidden lg:h-191";
-
-function loadFailure(err: unknown): View {
-  if (err instanceof ApiError) {
-    if (err.status === 404 || err.status === 503) return { status: "gone", reason: "unavailable" };
-    if (err.status === 403 && errorCode(err) === "suspended") return { status: "gone", reason: "suspended" };
-    if (err.status === 429) return { status: "error", message: BUSY_LOAD };
-    if (err.status === 401) return { status: "error", message: "Your session has ended. Sign in again." };
-    if (err.status === 403 || err.status === 0) return { status: "error", message: err.message };
-  }
-  return { status: "error", message: "Something went wrong. Try again." };
-}
-
-/** Why joining failed, in the sheet's words; null when the chat isn't there for them (the screen says so). */
-function joinFailure(err: unknown): string | null {
-  if (!(err instanceof ApiError)) return "Couldn’t join. Try again.";
-  const code = errorCode(err);
-  if (err.status === 0) return "You’re offline. Check your connection, then try again.";
-  if (err.status === 404) return null;
-  if (err.status === 403 && code === "suspended") return "Your profile can’t join chats right now.";
-  if (err.status === 403 && code === "no_ticket") return null;
-  if (err.status === 403) return "Confirm your email to join.";
-  if (err.status === 429) return "Too many tries. Wait a minute, then try again.";
-  if (err.status === 409) return err.message;
-  return "Couldn’t join. Try again.";
-}
-
-function goneWords(reason: Gone, state: EventChatState | undefined, timeZone: string): { title: string; line: string } {
-  switch (reason) {
-    case "off":
-      return { title: "Chat is off for this event", line: "The host has turned it off." };
-    case "locked":
-      return { title: "Chat is off for this event", line: "This chat is paused by Sheltüh." };
-    case "deleted":
-      return {
-        title: "This chat has been deleted",
-        line: `Chats and photos are deleted ${EVENT_MEDIA_KEEP_DAYS} days after the event.`,
-      };
-    case "not_open":
-      return {
-        title: "This chat isn’t open yet",
-        line: state ? `It opens on ${chatDate(state.opensAt, new Date(), timeZone)}, ${formatEventTime(state.opensAt, timeZone)}.` : "It opens the day before the event.",
-      };
-    case "suspended":
-      return { title: "This chat isn’t available", line: "Your profile can’t join chats right now." };
-    case "unavailable":
-      return { title: "This chat isn’t available", line: "It may have closed, or you no longer have a ticket." };
-  }
-}

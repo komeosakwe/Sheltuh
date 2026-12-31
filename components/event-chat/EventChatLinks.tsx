@@ -59,6 +59,7 @@ export function EventChatTextLink({
   slug,
   getToken,
   label,
+  memberLabel,
   eventTitle,
   className = tallInlineLinkClass,
 }: {
@@ -66,7 +67,10 @@ export function EventChatTextLink({
   slug?: string | null;
   /** The page's own token getter; without one, the signed-in session's. */
   getToken?: GetToken;
+  /** For someone who can join ("Join the event chat"). */
   label: string;
+  /** For someone already in it ("Open the event chat"); `label` when absent. */
+  memberLabel?: string;
   /** Added for screen readers where several cards sit together. */
   eventTitle?: string;
   className?: string;
@@ -77,7 +81,7 @@ export function EventChatTextLink({
   if (!entry) return null;
   return (
     <Link href={eventChatHref(entry.eventId, slug ?? undefined)} className={className}>
-      {label}
+      {entry.state.me.member && memberLabel ? memberLabel : label}
       {eventTitle && <span className="sr-only">, {eventTitle}</span>}
     </Link>
   );

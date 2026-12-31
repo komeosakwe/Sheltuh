@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import AdultCheckbox from "@/components/whos-going/AdultCheckbox";
 import DisplayNameField from "@/components/whos-going/DisplayNameField";
@@ -40,6 +40,7 @@ export default function JoinDialog({
   identity,
   busy,
   error,
+  errorAction,
   onJoin,
   onCreateAndJoin,
 }: {
@@ -53,6 +54,8 @@ export default function JoinDialog({
   identity: JoinIdentity;
   busy: boolean;
   error: string | null;
+  /** Under the error: what to do about it (Send code for an unconfirmed email). */
+  errorAction?: ReactNode;
   onJoin: () => void;
   onCreateAndJoin: (displayName: string) => Promise<OptInResult>;
 }) {
@@ -68,6 +71,7 @@ export default function JoinDialog({
           identity={identity}
           busy={busy}
           error={error}
+          errorAction={errorAction}
           onJoin={onJoin}
           onCreateAndJoin={onCreateAndJoin}
         />
@@ -84,6 +88,7 @@ function JoinForm({
   identity,
   busy,
   error,
+  errorAction,
   onJoin,
   onCreateAndJoin,
 }: {
@@ -94,6 +99,7 @@ function JoinForm({
   identity: JoinIdentity;
   busy: boolean;
   error: string | null;
+  errorAction?: ReactNode;
   onJoin: () => void;
   onCreateAndJoin: (displayName: string) => Promise<OptInResult>;
 }) {
@@ -177,6 +183,7 @@ function JoinForm({
           {error ?? fields.message}
         </p>
       )}
+      {error && errorAction && <div className="mt-1">{errorAction}</div>}
       <Button type="submit" variant="signal" size="lg" busy={working} className="mt-6 w-full">
         {working ? "Joining…" : "Join chat"}
       </Button>

@@ -36,6 +36,9 @@ type Load = { status: "loading" } | { status: "hidden" } | { status: "error" } |
  * events aren't tickets, so a host reaches their chat from the event page or the event's manage page. Hidden when
  * the chat is switched off (the flag, or 503), in demo mode (the caller doesn't render it), and with no chats.
  * `onShown` tells the Inbox whether it's showing anything, so it can label the conversations "Messages".
+ *
+ * Read once, not on every selection: moving between listed chats only clears the unread mark of each one opened
+ * (they've read it). Opening a chat that isn't listed (just joined) reads the group again.
  */
 export default function EventChatsGroup({
   getToken,
@@ -48,6 +51,18 @@ export default function EventChatsGroup({
 }) {
   const [load, setLoad] = useState<Load>({ status: chatFeatureOn() ? "loading" : "hidden" });
   const [attempt, setAttempt] = useState(0);
+  /** Chats opened while this was shown: read, so no unread mark. */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(selectedEventId ? [selectedEventId] : []));
+  const [lastSelected, setLastSelected] = useState(selectedEventId);
+  if (selectedEventId !== lastSelected) {
+    // Following the selection while rendering (React's pattern for state that follows a prop).
+    setLastSelected(selectedEventId);
+    if (selectedEventId) {
+      setOpened((ids) => new Set(ids).add(selectedEventId));
+      const listed = load.status === "ready" && load.rows.some((row) => row.eventId === selectedEventId);
+      if (!listed && load.status !== "loading") setAttempt((n) => n + 1);
+    }
+  }
   /** Each slug's event, once read: moving between chats reads only the states again. */
   const events = useRef(new Map<string, Awaited<ReturnType<typeof getPublicEventBySlug>> | null>());
 
@@ -107,7 +122,7 @@ export default function EventChatsGroup({
     return () => {
       cancelled = true;
     };
-  }, [getToken, selectedEventId, attempt, onShown]);
+  }, [getToken, attempt, onShown]);
 
   if (load.status === "hidden" || load.status === "loading") return null;
 
@@ -128,7 +143,7 @@ export default function EventChatsGroup({
       ) : (
         <ul aria-label="Event chats" className="flex flex-col gap-1">
           {load.rows.map((row) => (
-            <EventChatRow key={row.eventId} row={row} selected={row.eventId === selectedEventId} />
+            <EventChatRow key={row.eventId} row={row} selected={row.eventId === selectedEventId} read={opened.has(row.eventId)} />
           ))}
         </ul>
       )}
@@ -136,9 +151,9 @@ export default function EventChatsGroup({
   );
 }
 
-function EventChatRow({ row, selected }: { row: ChatRowData; selected: boolean }) {
+function EventChatRow({ row, selected, read }: { row: ChatRowData; selected: boolean; read: boolean }) {
   const { state } = row;
-  const unread = state.me.unreadCount > 0 && !selected;
+  const unread = state.me.unreadCount > 0 && !selected && !read;
   const readOnly = state.phase === "read_only";
   const line = readOnly
     ? `Read-only · deleted ${chatDayMonth(state.deletesAt, row.timeZone)}`

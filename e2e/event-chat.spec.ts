@@ -271,9 +271,16 @@ test.describe("event chat at 390×844", () => {
 
     // Report Mia's message: More (a bottom sheet below 640), Report message, a reason, Send report.
     await list.locator("[data-message-id='m3']").getByRole("button", { name: "More actions for Mia T.’s message" }).click();
-    const menu = page.getByRole("menu", { name: "Message options" });
+    // Below 640 the menu is a sheet: titled with whose message and its first line, with a visible Cancel.
+    const sheet = page.getByRole("dialog", { name: "Mia T." });
+    const menu = sheet.getByRole("menu", { name: "Message options" });
     await expect(menu).toBeVisible();
     await expect(menu.getByRole("menuitem")).toHaveText(["Copy text", "Report message", "Block Mia T."]);
+    await expect(sheet.getByRole("button", { name: "Cancel" })).toBeVisible();
+    // Once it has slid up (200 ms).
+    await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await shot(page, "menu-390");
+    await axe(page, "dialog[open]");
     await menu.getByRole("menuitem", { name: "Report message" }).click();
     const report = page.getByRole("dialog", { name: "Report message" });
     await expect(report).toBeVisible();
@@ -326,22 +333,23 @@ test.describe("event chat at 1440×1000", () => {
     await jordan.hover();
     await jordan.getByRole("button", { name: "More actions for Jordan L.’s message" }).click();
     const menu = page.getByRole("menu", { name: "Message options" });
-    await expect(menu.getByRole("menuitem")).toHaveText(["Copy text", "Hide message", "Time out Jordan L.", "Report message", "Block Jordan L."]);
+    // The host moderates: Hide and Time out, no Block.
+    await expect(menu.getByRole("menuitem")).toHaveText(["Copy text", "Hide message", "Time out Jordan L.", "Report message"]);
     await menu.getByRole("menuitem", { name: "Hide message" }).click();
-    await expect(jordan.getByText("Hidden from members.")).toBeVisible();
+    await expect(jordan.getByText("Hidden by you.")).toBeVisible();
     await expect(jordan.getByRole("button", { name: /Unhide/ })).toBeVisible();
     expect(mock.hides).toEqual(["m4"]);
     await expect(page.getByRole("status").filter({ hasText: "Message hidden." })).toHaveCount(1);
     await shot(page, "host-hidden-1440");
 
     // Chat options: the host's settings, the rules, Leave.
-    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "More chat options" }).click();
     await expect(page.getByRole("menu", { name: "Chat options" }).getByRole("menuitem")).toHaveText([
       "Chat settings",
       "Community rules",
       "Leave chat",
     ]);
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: "More", exact: true })).toBeFocused();
+    await expect(page.getByRole("button", { name: "More chat options" })).toBeFocused();
   });
 });

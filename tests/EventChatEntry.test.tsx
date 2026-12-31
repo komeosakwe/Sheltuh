@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EventChatOption from "@/components/dashboard/editor/manage/EventChatOption";
+import { EventChatTextLink } from "@/components/event-chat/EventChatLinks";
 import { entryShown } from "@/components/event-chat/useEventChatEntry";
 import { ApiError } from "@/lib/api/client";
 import type { EventChatMe, EventChatState } from "@/lib/api/types";
@@ -89,7 +90,25 @@ describe("EventChatOption: the host's switch", () => {
       fireEvent.click(toggle);
     });
     expect(toggle).toBeDisabled();
-    expect(screen.getByRole("status")).toHaveTextContent("Sheltüh paused this event’s chat. Contact support.");
+    expect(screen.getByRole("status")).toHaveTextContent("Sheltüh paused this event’s chat.");
+    expect(screen.getByRole("link", { name: /^Contact support\s*about this event’s chat$/ })).toHaveAttribute(
+      "href",
+      "mailto:support@sheltuh.com.au",
+    );
+  });
+
+  it("an error saving is said in the danger colour, and the switch goes back", async () => {
+    api.getEventChat.mockResolvedValue(state({ isHost: true, member: true }, { enabled: false }));
+    api.setEventChatSettings.mockRejectedValueOnce(new ApiError(500, "boom"));
+    await renderOption();
+    const toggle = screen.getByRole("switch", { name: "Event chat" });
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    expect(toggle).not.toBeChecked();
+    const note = screen.getByRole("status");
+    expect(note).toHaveTextContent("Couldn’t change that. Try again.");
+    expect(note).toHaveClass("text-danger");
   });
 
   it.each([
@@ -117,5 +136,18 @@ describe("EventChatOption: the host's switch", () => {
     await renderOption();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
     expect(api.getEventChat).not.toHaveBeenCalled();
+  });
+});
+
+describe("EventChatTextLink: the ticket page's way in", () => {
+  it.each([
+    ["Join the event chat", state({ canJoin: true })],
+    ["Open the event chat", state({ member: true, canPost: true })],
+  ])("reads %s", async (name, chat) => {
+    api.getEventChat.mockResolvedValue(chat);
+    await act(async () => {
+      render(<EventChatTextLink eventId="e1" slug="neon-static" getToken={getToken} label="Join the event chat" memberLabel="Open the event chat" />);
+    });
+    expect(screen.getByRole("link", { name })).toHaveAttribute("href", "/messages/events/e1?event=neon-static");
   });
 });

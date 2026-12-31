@@ -51,6 +51,20 @@ vi.mock("@/lib/api/profiles", async (importOriginal) => ({
   getMyProfile: (...args: unknown[]) => api.getMyProfile(...args),
   saveMyProfile: (...args: unknown[]) => api.saveMyProfile(...args),
 }));
+// Whose draft it is, for the expired-session sign-in (no AuthProvider here).
+vi.mock("@/lib/auth/useAccountOwner", () => ({
+  useAccountOwner: () => ({ owner: { userId: "u1", email: "sam@example.com" }, otherAccount: false, getOwnerToken: async () => "token" }),
+}));
+const reauth = { signIn: () => undefined as void };
+vi.mock("@/components/auth/InlineReauth", () => ({
+  default: ({ onSignedIn }: { onSignedIn: () => void }) => {
+    reauth.signIn = onSignedIn;
+    return <p>Sign in again here</p>;
+  },
+}));
+// ConfirmEmailAction's account (undefined: no AuthProvider, as most tests).
+const authStub: { value: unknown } = { value: undefined };
+vi.mock("@/lib/auth/useOptionalAuth", () => ({ useOptionalAuth: () => authStub.value }));
 vi.mock("@/lib/api/messages", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/messages")>()),
   blockMember: (...args: unknown[]) => api.blockMember(...args),
@@ -72,6 +86,7 @@ const getToken = async () => "token";
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
+  authStub.value = undefined;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
   vi.setSystemTime(NOW);
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
@@ -174,8 +189,11 @@ function moreFor(messageId: string) {
 describe("EventChat — checking for new messages", () => {
   it("checks every 3 s while the chat is busy, then every 8 s, then every 15 s once it's quiet", async () => {
     api.getEventChat.mockResolvedValue(state());
-    api.getEventChatMessages.mockResolvedValue(page([]));
-    api.getEventChatMessages.mockResolvedValueOnce(page([msg(1, 10)]));
+    const times: number[] = [];
+    api.getEventChatMessages.mockImplementation(async (_id: string, _token: unknown, options?: { after?: number }) => {
+      if (options && "after" in options) times.push(Date.now() - NOW);
+      return page(options && "after" in options ? [] : [msg(1, 10)]);
+    });
     renderChat();
     await ready();
 
@@ -186,21 +204,15 @@ describe("EventChat — checking for new messages", () => {
     expect(polls()).toHaveLength(1);
     expect(polls()[0]).toEqual([EVENT_ID, getToken, { after: 1, since: expect.any(String) }]);
 
-    // A minute on with nothing new: every 8 s.
-    await advance(60_000);
-    const atMinute = polls().length;
-    await advance(7_999);
-    expect(polls()).toHaveLength(atMinute);
-    await advance(1);
-    expect(polls()).toHaveLength(atMinute + 1);
-
-    // Five minutes on: every 15 s.
-    await advance(5 * 60_000);
-    const atFive = polls().length;
-    await advance(14_999);
-    expect(polls()).toHaveLength(atFive);
-    await advance(1);
-    expect(polls()).toHaveLength(atFive + 1);
+    await advance(7 * 60_000);
+    const gaps = times.slice(1).map((t, i) => t - (times[i] ?? 0));
+    const at = (t: number) => times.findIndex((x) => x >= t);
+    // Under a minute since the last message: 3 s apart.
+    expect(new Set(gaps.slice(0, at(50_000) - 1))).toEqual(new Set([3_000]));
+    // A minute to five minutes on: 8 s apart.
+    expect(new Set(gaps.slice(at(62_000), at(290_000) - 1))).toEqual(new Set([8_000]));
+    // Five minutes on: 15 s apart.
+    expect(new Set(gaps.slice(at(305_000)))).toEqual(new Set([15_000]));
   });
 
   it("starts at 15 s when the newest message is old", async () => {
@@ -356,7 +368,8 @@ describe("EventChat — sending", () => {
     api.getEventChat.mockResolvedValue(state());
     api.getEventChatMessages.mockResolvedValue(page([]));
     api.sendEventChatMessage
-      .mockRejectedValueOnce(new ApiError(429, "Busy", undefined, { code: "busy", retryAfterSeconds: 30 }))
+      // The API's Retry-After (ApiError.retryAfterMs): 30 s.
+      .mockRejectedValueOnce(new ApiError(429, "Busy", undefined, { code: "busy" }, 30_000))
       .mockResolvedValueOnce(msg(1, 0, { chatMemberId: "me", displayName: "Sam K.", isHost: false }, "Queued", true));
     renderChat();
     await advance(0);
@@ -475,7 +488,7 @@ describe("EventChat — message menus", () => {
 });
 
 describe("EventChat — the host", () => {
-  it("hides a message at once and can unhide it; a later poll's removal of it doesn't take it away", async () => {
+  it("hides a message at once (Hidden by you) and can unhide it; a later poll's removal of it doesn't take it away; no Block", async () => {
     api.getEventChat.mockResolvedValue(state({ isHost: true, chatMemberId: "host" }));
     api.getEventChatMessages
       .mockResolvedValueOnce(page([msg(1, 600, JO, "Buy my stuff")]))
@@ -492,7 +505,6 @@ describe("EventChat — the host", () => {
       "Hide message",
       "Time out Jo",
       "Report message",
-      "Block Jo",
     ]);
     await act(async () => {
       fireEvent.click(screen.getByRole("menuitem", { name: "Hide message" }));
@@ -500,17 +512,19 @@ describe("EventChat — the host", () => {
     expect(api.hideEventChatMessage).toHaveBeenCalledWith(EVENT_ID, "m1", {}, getToken);
     const row = list.querySelector<HTMLElement>("[data-message-id='m1']");
     if (!row) throw new Error("gone");
-    expect(row).toHaveTextContent("Hidden from members.");
+    expect(row).toHaveTextContent("Hidden by you.");
     expect(status()).toHaveTextContent("Message hidden.");
+    // Focus stays on the message's More.
+    expect(document.activeElement).toBe(moreFor("m1"));
 
     await advance(15_000);
-    expect(list.querySelector("[data-message-id='m1']")).toHaveTextContent("Hidden from members.");
+    expect(list.querySelector("[data-message-id='m1']")).toHaveTextContent("Hidden by you.");
 
     await act(async () => {
       fireEvent.click(within(row).getByRole("button", { name: /Unhide/ }));
     });
     expect(api.unhideEventChatMessage).toHaveBeenCalledWith(EVENT_ID, "m1", {}, getToken);
-    expect(list.querySelector("[data-message-id='m1']")).not.toHaveTextContent("Hidden from members.");
+    expect(list.querySelector("[data-message-id='m1']")).not.toHaveTextContent(/Hidden/);
   });
 
   it("times someone out for the choice made", async () => {
@@ -561,5 +575,355 @@ describe("EventChat — joining", () => {
     await advance(0);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/isn’t available|not available/);
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+});
+
+const ME = { chatMemberId: "me", displayName: "Sam K.", isHost: false };
+
+/** Below 640: menus are bottom sheets. */
+function narrow() {
+  window.matchMedia = ((query: string) => ({
+    matches: !query.includes("min-width"),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  })) as unknown as typeof window.matchMedia;
+}
+
+describe("EventChat — starting again and what polls say", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, "matchMedia");
+  });
+
+  it.each([
+    ["a page says reload: true", () => api.getEventChatMessages.mockResolvedValueOnce({ ...page([]), reload: true })],
+    [
+      "a poll is 400 since_out_of_range",
+      () => api.getEventChatMessages.mockRejectedValueOnce(new ApiError(400, "Too old", undefined, { code: "since_out_of_range" })),
+    ],
+  ])("when %s, loads the newest page again (no after or since), replacing what's shown", async (_label, arrange) => {
+    api.getEventChat.mockResolvedValue(state());
+    api.getEventChatMessages.mockResolvedValueOnce(page([msg(1, 10)]));
+    arrange();
+    api.getEventChatMessages.mockResolvedValue(page([msg(40, 5), msg(41, 4)]));
+    renderChat();
+    await ready();
+    await advance(3_000);
+    const lastLoad = api.getEventChatMessages.mock.calls.at(-1);
+    expect(lastLoad?.[2]).toEqual({});
+    expect(messages().querySelector("[data-message-id='m1']")).toBeNull();
+    expect(messages().querySelector("[data-message-id='m41']")).toHaveTextContent("Message 41");
+  });
+
+  it("a poll's 404 reads the state again: their ticket has gone, so the chat says so", async () => {
+    api.getEventChat
+      .mockResolvedValueOnce(state())
+      .mockResolvedValue(state({ member: false, canJoin: false, canPost: false, joinBlocked: "no_ticket" }));
+    api.getEventChatMessages.mockResolvedValueOnce(page([msg(1, 10)])).mockRejectedValue(new ApiError(404, "Not found"));
+    renderChat();
+    await ready();
+    await advance(3_000);
+    expect(api.getEventChat).toHaveBeenCalledTimes(2);
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent("This chat isn’t available");
+    expect(document.activeElement).toBe(heading);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("a 429 on a poll says Too many requests, waiting (not Can't reach), and waits out its Retry-After", async () => {
+    api.getEventChat.mockResolvedValue(state());
+    api.getEventChatMessages
+      .mockResolvedValueOnce(page([msg(1, 10)]))
+      .mockRejectedValueOnce(new ApiError(429, "Slow down", undefined, undefined, 40_000))
+      .mockResolvedValue(page([]));
+    renderChat();
+    await ready();
+    await advance(3_000);
+    const thread = screen.getByRole("region", { name: "Messages" });
+    expect(within(thread).getByText("Too many requests, waiting.")).toBeInTheDocument();
+    expect(screen.queryByText(/Can’t reach/)).not.toBeInTheDocument();
+    expect(status()).toHaveTextContent("Too many requests, waiting.");
+    const after429 = polls().length;
+    await advance(39_000);
+    expect(polls()).toHaveLength(after429);
+    await advance(5_000);
+    expect(polls().length).toBeGreaterThan(after429);
+    expect(within(thread).queryByText("Too many requests, waiting.")).not.toBeInTheDocument();
+  });
+
+  it("your message arriving in a poll before its send answers shows once", async () => {
+    api.getEventChat.mockResolvedValue(state());
+    let answer: (m: EventChatMessage) => void = () => undefined;
+    api.sendEventChatMessage.mockReturnValueOnce(new Promise<EventChatMessage>((resolve) => (answer = resolve)));
+    const copy = msg(1, 0, ME, "On my way", true);
+    api.getEventChatMessages.mockResolvedValueOnce(page([])).mockResolvedValueOnce(page([copy])).mockResolvedValue(page([]));
+    renderChat();
+    await advance(0);
+    await send("On my way");
+    expect(messages().querySelector("[data-pending-status='sending']")).toHaveTextContent("On my way");
+    await advance(15_000);
+    expect(messages().querySelector("[data-pending-id]")).toBeNull();
+    expect(within(messages()).getAllByText("On my way")).toHaveLength(1);
+    await act(async () => {
+      answer(copy);
+    });
+    expect(within(messages()).getAllByText("On my way")).toHaveLength(1);
+  });
+});
+
+describe("EventChat — focus and sheets", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, "matchMedia");
+  });
+
+  it("below 640 a message's menu is a sheet titled with the name and first line, with Cancel; the backdrop closes it too", async () => {
+    narrow();
+    api.getEventChat.mockResolvedValue(state());
+    api.getEventChatMessages.mockResolvedValue(page([msg(1, 60, MIA, "See you at the bar\nsecond line")]));
+    renderChat();
+    await ready();
+    const more = moreFor("m1");
+    fireEvent.click(more);
+    const sheet = screen.getByRole("dialog", { name: "Mia T." });
+    expect(within(sheet).getByText("See you at the bar")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("menuitem")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(more);
+
+    fireEvent.click(more);
+    const again = screen.getByRole("dialog", { name: "Mia T." });
+    fireEvent.click(again, { clientX: 500, clientY: -20 });
+    expect(screen.queryByRole("menuitem")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("the header's More is More chat options; Community rules gives focus back to it when closed", async () => {
+    api.getEventChat.mockResolvedValue(state());
+    api.getEventChatMessages.mockResolvedValue(page([]));
+    renderChat();
+    await advance(0);
+    const options = screen.getByRole("button", { name: "More chat options" });
+    fireEvent.click(options);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Community rules" }));
+    });
+    const rules = screen.getByRole("dialog", { name: "Community rules" });
+    await act(async () => {
+      fireEvent.click(within(rules).getByRole("button", { name: "Close" }));
+    });
+    expect(document.activeElement).toBe(options);
+  });
+
+  it("Copy text gives focus back to the message's More", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    api.getEventChat.mockResolvedValue(state());
+    api.getEventChatMessages.mockResolvedValue(page([msg(1, 60)]));
+    renderChat();
+    await ready();
+    fireEvent.click(moreFor("m1"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Copy text" }));
+    });
+    expect(writeText).toHaveBeenCalledWith("Message 1");
+    expect(document.activeElement).toBe(moreFor("m1"));
+    expect(status()).toHaveTextContent("Copied.");
+  });
+
+  it("a send refused because they're timed out: the closed bar takes focus and says why", async () => {
+    api.getEventChat.mockResolvedValue(state());
+    api.getEventChatMessages.mockResolvedValue(page([]));
+    api.sendEventChatMessage.mockRejectedValueOnce(
+      new ApiError(403, "Paused", undefined, { code: "muted", mutedUntil: "2026-11-14T10:30:00.000Z" }),
+    );
+    renderChat();
+    await advance(0);
+    await send("Hey");
+    await advance(0);
+    const bar = screen.getByText("The host has timed you out until 9:30 pm.");
+    expect(document.activeElement).toBe(bar);
+    expect(screen.getAllByRole("alert").some((a) => a.textContent === "Message not sent. The host has timed you out until 9:30 pm.")).toBe(true);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("an inline Try again that works puts focus back in the composer", async () => {
+    api.getEventChat.mockResolvedValue(state());
+    api.getEventChatMessages.mockResolvedValue(page([]));
+    api.sendEventChatMessage
+      .mockRejectedValueOnce(new ApiError(500, "boom"))
+      .mockResolvedValueOnce(msg(1, 0, ME, "Hello", true));
+    renderChat();
+    await advance(0);
+    await send("Hello");
+    const failed = messages().querySelector<HTMLElement>("[data-pending-status='failed']");
+    if (!failed) throw new Error("not failed");
+    const retry = within(failed).getByRole("button", { name: /^Try again\s*sending “Hello”$/ });
+    expect(within(failed).getByRole("button", { name: /^Delete\s*unsent message “Hello”$/ })).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    await advance(0);
+    expect(document.activeElement).toBe(composer());
+  });
+
+  it("closing the join sheet that opened by itself puts focus on Join chat", async () => {
+    api.getEventChat.mockResolvedValue(state({ member: false, canJoin: true, canPost: false, chatMemberId: undefined }));
+    api.getMyProfile.mockResolvedValue({ displayName: "Sam K.", suspended: false, createdAt: "", updatedAt: "" });
+    renderChat();
+    await advance(0);
+    const dialog = screen.getByRole("dialog", { name: "Join the chat" });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Join chat" }));
+  });
+
+  it("the live regions stay the same elements across a view change (leaving the chat)", async () => {
+    api.getEventChat.mockResolvedValueOnce(state()).mockResolvedValue(state({ member: false, canJoin: true, canPost: false }));
+    api.getEventChatMessages.mockResolvedValue(page([msg(1, 60)]));
+    api.leaveEventChat.mockResolvedValue(undefined);
+    api.getMyProfile.mockResolvedValue({ displayName: "Sam K.", suspended: false, createdAt: "", updatedAt: "" });
+    renderChat();
+    await ready();
+    const region = status();
+    fireEvent.click(screen.getByRole("button", { name: "More chat options" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Leave chat" }));
+    });
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Leave the chat?" })).getByRole("button", { name: "Leave" }));
+    });
+    await advance(0);
+    expect(screen.getByRole("button", { name: "Join chat" })).toBeInTheDocument();
+    expect(status()).toBe(region);
+    expect(region).toHaveTextContent("You’ve left the chat.");
+  });
+
+  it("the report sheet: no doubled full stop after a name, a 1000-character details box", async () => {
+    api.getEventChat.mockResolvedValue(state());
+    api.getEventChatMessages.mockResolvedValue(page([msg(1, 60)]));
+    renderChat();
+    await ready();
+    fireEvent.click(moreFor("m1"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Report message" }));
+    });
+    const dialog = screen.getByRole("dialog", { name: "Report message" });
+    expect(within(dialog).getByText("We won’t tell Mia T. If someone is in danger, call 000.")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send report" }));
+    const radio = within(dialog).getByLabelText("Spam or a scam");
+    expect(radio).toHaveAccessibleDescription("Choose a reason.");
+    const details = within(dialog).getByRole("textbox", { name: /Details/ });
+    fireEvent.change(details, { target: { value: "x".repeat(990) } });
+    expect(within(dialog).getByText(/990\/1000/)).toBeInTheDocument();
+  });
+});
+
+describe("EventChat — an expired session", () => {
+  it("a send's 401: sign in again over the composer, the message waits, then goes with the same clientId", async () => {
+    api.getEventChat.mockResolvedValue(state());
+    api.getEventChatMessages.mockResolvedValue(page([]));
+    api.sendEventChatMessage
+      .mockRejectedValueOnce(new ApiError(401, "Expired"))
+      .mockResolvedValueOnce(msg(1, 0, ME, "Still here", true));
+    renderChat();
+    await advance(0);
+    await send("Still here");
+    await advance(0);
+    expect(screen.getByText(/Your session has expired\. Sign in again to send your message/)).toBeInTheDocument();
+    expect(messages().querySelector("[data-pending-status='session']")).toHaveTextContent("Waiting to send");
+    // No polling while signed out.
+    const before = polls().length;
+    await advance(30_000);
+    expect(polls()).toHaveLength(before);
+
+    await act(async () => {
+      reauth.signIn();
+    });
+    await advance(0);
+    const [first, second] = api.sendEventChatMessage.mock.calls.map((call) => (call[1] as { clientId: string }).clientId);
+    expect(second).toBe(first);
+    expect(messages().querySelector("[data-pending-id]")).toBeNull();
+    expect(screen.queryByText(/Your session has expired/)).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(composer());
+  });
+
+  it("a 401 loading the chat: sign in again right there, then it loads", async () => {
+    api.getEventChat.mockRejectedValueOnce(new ApiError(401, "Expired")).mockResolvedValue(state());
+    api.getEventChatMessages.mockResolvedValue(page([msg(1, 60)]));
+    renderChat();
+    await advance(0);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Your session has expired");
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+    await act(async () => {
+      reauth.signIn();
+    });
+    await advance(0);
+    expect(messages().querySelector("[data-message-id='m1']")).toBeInTheDocument();
+  });
+
+  it("a report's 401: sign in again in the sheet, keeping the reason", async () => {
+    api.getEventChat.mockResolvedValue(state());
+    api.getEventChatMessages.mockResolvedValue(page([msg(1, 60)]));
+    api.reportEventChatMessage.mockRejectedValueOnce(new ApiError(401, "Expired")).mockResolvedValueOnce({ reportId: "r1", createdAt: "" });
+    renderChat();
+    await ready();
+    fireEvent.click(moreFor("m1"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Report message" }));
+    });
+    const dialog = screen.getByRole("dialog", { name: "Report message" });
+    fireEvent.click(within(dialog).getByLabelText("Spam or a scam"));
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Send report" }));
+    });
+    expect(within(dialog).getByText(/Sign in again to send your report/)).toBeInTheDocument();
+    await act(async () => {
+      reauth.signIn();
+    });
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Send report" }));
+    expect(within(dialog).getByLabelText("Spam or a scam")).toBeChecked();
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Send report" }));
+    });
+    expect(screen.getByRole("dialog", { name: "Thanks for reporting it" })).toBeInTheDocument();
+  });
+});
+
+describe("EventChat — an unconfirmed email", () => {
+  it("joining says so with Send code, which sends a code and then offers Enter the code", async () => {
+    const resendConfirmationCode = vi.fn().mockResolvedValue(undefined);
+    authStub.value = { configured: true, status: "signed-in", email: "sam@example.com", resendConfirmationCode };
+    api.getEventChat.mockResolvedValue(state({ member: false, canJoin: true, canPost: false, chatMemberId: undefined }));
+    api.getMyProfile.mockResolvedValue({ displayName: "Sam K.", suspended: false, createdAt: "", updatedAt: "" });
+    api.joinEventChat.mockRejectedValueOnce(new ApiError(403, "Verify your email address first."));
+    renderChat();
+    await advance(0);
+    const dialog = screen.getByRole("dialog", { name: "Join the chat" });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Join chat" }));
+    });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Confirm your email to join. We’ll send you a code.");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Send code" }));
+    });
+    await advance(0);
+    expect(resendConfirmationCode).toHaveBeenCalledWith("sam@example.com", undefined);
+    expect(within(dialog).getByText("We’ve sent a code to sam@example.com.")).toBeInTheDocument();
+    const enter = within(dialog).getByRole("link", { name: "Enter the code" });
+    expect(enter.getAttribute("href")).toMatch(/^\/verify\?email=sam%40example\.com&next=%2Fmessages%2Fevents%2Fe1/);
+  });
+
+  it("a send refused for it: the closed bar says Confirm your email to post, with Send code", async () => {
+    authStub.value = { configured: true, status: "signed-in", email: "sam@example.com", resendConfirmationCode: vi.fn() };
+    api.getEventChat.mockResolvedValue(state());
+    api.getEventChatMessages.mockResolvedValue(page([]));
+    api.sendEventChatMessage.mockRejectedValueOnce(new ApiError(403, "Verify your email address first."));
+    renderChat();
+    await advance(0);
+    await send("Hi");
+    await advance(0);
+    expect(document.activeElement).toHaveTextContent("Confirm your email to post.");
+    expect(screen.getByRole("button", { name: "Send code" })).toBeInTheDocument();
   });
 });

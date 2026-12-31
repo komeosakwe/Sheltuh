@@ -1,13 +1,19 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import MessageField from "@/components/messages/MessageField";
+import SessionExpiredNotice from "@/components/messages/SessionExpiredNotice";
 import { REPORT_REASONS } from "@/components/messages/shared";
 import Toggle from "@/components/dashboard/ui/Toggle";
 import { Button } from "@/components/ui/Button";
 import type { EventChatMessage, ReportReason } from "@/lib/api/types";
+import type { AccountRef } from "@/lib/auth/account";
+import { endSentence } from "@/lib/display-name";
 import { EVENT_CHAT_RULES } from "@/lib/event-chat-rules";
 import ChatSheet from "./ChatSheet";
+
+/** A report's details: up to this many characters (EventChatReportInput.details). */
+export const REPORT_DETAILS_MAX = 1000;
 
 /** What the sheet is showing (docs/design/event-chat.md §5.3, §5.8): one step at a time, the content swapping in place. */
 export type ChatStep =
@@ -20,8 +26,12 @@ export type ChatStep =
   | { kind: "settings" }
   | { kind: "leave" };
 
-/** An action's answer: null when done (the owner moves on), else the sentence to show in the sheet. */
-export type StepResult = string | null;
+/**
+ * An action's answer: null when done (the owner moves on), the sentence to show in the sheet, or `SESSION_ENDED`
+ * (sign in again right there; what they wrote stays).
+ */
+export const SESSION_ENDED = { session: true } as const;
+export type StepResult = string | null | typeof SESSION_ENDED;
 
 export type TimeoutChoice = "10m" | "1h" | "end";
 
@@ -52,6 +62,7 @@ export default function ChatSteps({
   chatEnabled,
   chatLocked,
   endsLabel,
+  owner,
 }: {
   step: ChatStep | null;
   onClose: () => void;
@@ -62,6 +73,8 @@ export default function ChatSteps({
   chatLocked: boolean;
   /** "Until the event ends" is offered only while the event hasn't ended. */
   endsLabel: boolean;
+  /** Whose report it is, for signing in again when the session has gone (lib/auth/useAccountOwner.ts). */
+  owner?: AccountRef;
 }) {
   const key = step ? `${step.kind}-${"message" in step ? step.message.messageId : ""}` : "none";
   return (
@@ -76,6 +89,7 @@ export default function ChatSteps({
           chatEnabled={chatEnabled}
           chatLocked={chatLocked}
           endsLabel={endsLabel}
+          owner={owner}
         />
       )}
     </ChatSheet>
@@ -110,15 +124,18 @@ function titleFor(step: ChatStep): string {
 function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [session, setSession] = useState(false);
   async function run(action: () => Promise<StepResult>) {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setSession(false);
     const result = await action();
     setBusy(false);
-    setError(result);
+    if (result !== null && typeof result === "object") setSession(true);
+    else setError(result);
   }
-  return { busy, error, run };
+  return { busy, error, session, clearSession: () => setSession(false), run };
 }
 
 function ErrorLine({ error }: { error: string | null }) {
@@ -137,6 +154,7 @@ function StepBody({
   chatEnabled,
   chatLocked,
   endsLabel,
+  owner,
 }: {
   step: ChatStep;
   handlers: ChatStepHandlers;
@@ -145,6 +163,7 @@ function StepBody({
   chatEnabled: boolean;
   chatLocked: boolean;
   endsLabel: boolean;
+  owner?: AccountRef;
 }) {
   const { busy, error, run } = useAction();
   switch (step.kind) {
@@ -185,12 +204,12 @@ function StepBody({
         />
       );
     case "report":
-      return <ReportStep message={step.message} handlers={handlers} />;
+      return <ReportStep message={step.message} handlers={handlers} owner={owner} />;
     case "reported":
       return (
         <div className="flex flex-col gap-4">
           <p className="body-s">
-            We&rsquo;ll review it.{canBlockAfterReport(step.message) ? ` You can also block ${name(step.message)}.` : ""}
+            We&rsquo;ll review it.{canBlockAfterReport(step.message) ? ` You can also block ${endSentence(name(step.message))}` : ""}
           </p>
           <div className="flex flex-col gap-3 sm:flex-row">
             {canBlockAfterReport(step.message) && (
@@ -281,11 +300,23 @@ function Confirm({
   );
 }
 
-function ReportStep({ message, handlers }: { message: EventChatMessage; handlers: ChatStepHandlers }) {
+function ReportStep({ message, handlers, owner }: { message: EventChatMessage; handlers: ChatStepHandlers; owner?: AccountRef }) {
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [details, setDetails] = useState("");
   const [reasonError, setReasonError] = useState<string | null>(null);
-  const { busy, error, run } = useAction();
+  const { busy, error, session, clearSession, run } = useAction();
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const focusSubmit = useRef(false);
+  // The expired-session notice takes focus when it shows; once signed in again, Send report does.
+  useEffect(() => {
+    if (session) noticeRef.current?.focus();
+  }, [session]);
+  useEffect(() => {
+    if (!focusSubmit.current || session) return;
+    focusSubmit.current = false;
+    submitRef.current?.focus();
+  });
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -312,6 +343,7 @@ function ReportStep({ message, handlers }: { message: EventChatMessage; handlers
               type="radio"
               name="chat-report-reason"
               value={option.value}
+              aria-describedby={reasonError ? "chat-report-reason-error" : undefined}
               checked={reason === option.value}
               onChange={() => {
                 setReason(option.value);
@@ -328,10 +360,28 @@ function ReportStep({ message, handlers }: { message: EventChatMessage; handlers
           </p>
         )}
       </fieldset>
-      <MessageField id="chat-report-details" label="Details (optional)" value={details} onChange={setDetails} rows={3} max={500} />
-      <p className="body-s text-muted">We won&rsquo;t tell {name(message)}. If someone is in danger, call 000.</p>
+      <MessageField
+        id="chat-report-details"
+        label="Details (optional)"
+        value={details}
+        onChange={setDetails}
+        rows={3}
+        max={REPORT_DETAILS_MAX}
+      />
+      <p className="body-s text-muted">We won&rsquo;t tell {endSentence(name(message))} If someone is in danger, call 000.</p>
       <ErrorLine error={error} />
-      <Button type="submit" variant="solid" size="lg" busy={busy} className="w-full">
+      {session && (
+        <SessionExpiredNotice
+          what="report"
+          owner={owner}
+          noticeRef={noticeRef}
+          onSignedIn={() => {
+            focusSubmit.current = true;
+            clearSession();
+          }}
+        />
+      )}
+      <Button ref={submitRef} type="submit" variant="solid" size="lg" busy={busy} className="w-full">
         {busy ? "Sending…" : "Send report"}
       </Button>
     </form>

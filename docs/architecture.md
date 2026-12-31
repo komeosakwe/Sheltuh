@@ -4459,6 +4459,20 @@ way the client loads the newest page again. Clients poll at
 `eventChatPollInterval` (3 s while busy, 8 s, 15 s idle; paused in the
 background).
 
+**Clients.** The website and the app share one feed, `lib/event-chat-feed.ts`
+(no React; `mobile/shared-modules.json`): it polls one request at a time,
+follows `hasMore`, drops removals (keeping on the host's screen what they hid
+there), loads the newest page again on `reload: true` or
+`since_out_of_range`, waits out a 429's Retry-After (a busy room's sends then
+go by themselves), queues sends while offline or signed out, and treats a 404
+as "read the state again". The server doesn't echo a send's `clientId`, so
+when a poll brings back one of your messages before its send has answered,
+the feed matches it to the unsent bubble by exact text, saved after the
+bubble was made (its `seq` past the newest the screen had then), and drops
+the bubble; the send's answer then merges by id. Identical words sent at the
+same moment from another device can take that bubble's place (accepted). The
+https-only linking of the host's text is `lib/text-links.ts`, also shared.
+
 **Privacy.** Members appear as display names and a per-chat `chatMemberId`;
 no user id, profile id or email. Every response is `private, no-store`. Only
 the host and admins see hidden messages (marked). Every admin read is logged

@@ -20,9 +20,10 @@ export default function EventRail({
   onLeave,
 }: {
   event: ChatEventInfo | null;
-  onRules: () => void;
+  /** `opener`: the row, for focus to come back to when the sheet closes. */
+  onRules: (opener: HTMLElement) => void;
   /** Absent when they can't leave (not in it). */
-  onLeave?: () => void;
+  onLeave?: (opener: HTMLElement) => void;
 }) {
   return (
     <aside
@@ -54,12 +55,12 @@ export default function EventRail({
         </>
       )}
       <div className={`${event ? "mt-6" : ""} flex flex-col`}>
-        <button type="button" onClick={onRules} className={rowClass}>
+        <button type="button" onClick={(event) => onRules(event.currentTarget)} className={rowClass}>
           Community rules
           <ChevronRightIcon className="size-4 shrink-0" />
         </button>
         {onLeave && (
-          <button type="button" onClick={onLeave} className={rowClass}>
+          <button type="button" onClick={(event) => onLeave(event.currentTarget)} className={rowClass}>
             Leave chat
           </button>
         )}

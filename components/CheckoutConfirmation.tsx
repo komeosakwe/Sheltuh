@@ -678,6 +678,7 @@ export default function CheckoutConfirmation() {
                 eventId={ticketEvent.id}
                 slug={ticketEvent.slug}
                 label="Join the event chat"
+                memberLabel="Open the event chat"
                 className={`${tallInlineLinkClass} body-s self-start`}
               />
             )}

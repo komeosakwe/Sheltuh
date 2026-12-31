@@ -29,7 +29,9 @@ import type {
  * `reload: true`, or on ApiError 400 `since_out_of_range` (a `since` over 2
  * days old). A 404 mid-poll means they're no longer in it (left, or their
  * ticket has gone): read the state again. Send with a uuid `clientId` made
- * once per message and reused on a retry.
+ * once per message and reused on a retry. A 429's Retry-After is
+ * ApiError.retryAfterMs. lib/event-chat-feed.ts does all of this (shared with
+ * the app).
  */
 
 const chat = (eventId: string) => `/events/${encodeURIComponent(eventId)}/chat`;

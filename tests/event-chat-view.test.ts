@@ -85,7 +85,7 @@ describe("buildChatRows", () => {
   });
 
   it("puts your unsent messages after the server's, in the same run as your last sent one", () => {
-    const pending: PendingMessage = { clientId: "c1", body: "hi", createdAt: "2026-11-14T09:01:00.000Z", status: "sending" };
+    const pending: PendingMessage = { clientId: "c1", body: "hi", createdAt: "2026-11-14T09:01:00.000Z", status: "sending", afterSeq: 0 };
     const rows = buildChatRows([msg(1, "2026-11-14T09:00:00.000Z", "me", true)], [pending], { now: NOW, timeZone: ZONE });
     expect(rows.map((r) => [r.kind, "first" in r ? r.first : null, "last" in r ? r.last : null])).toEqual([
       ["day", null, null],

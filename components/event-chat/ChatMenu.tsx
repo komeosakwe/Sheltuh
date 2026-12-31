@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { Button } from "@/components/ui/Button";
 import { useMediaQuery } from "@/components/ui/useMediaQuery";
 import { CHAT_SHEET_CLASS } from "./shared";
 
@@ -10,7 +11,26 @@ export interface ChatMenuItem {
   icon?: ReactNode;
   /** Delete, Block, Leave: the danger colour. */
   danger?: boolean;
-  onSelect: () => void;
+  /**
+   * Focus goes back to the menu's button once it's chosen (Copy, Try again: nothing else takes it). Otherwise the
+   * item moves focus itself (a sheet of its own, or somewhere it chooses).
+   */
+  keepFocus?: boolean;
+  /** `opener`: the menu's button, for a sheet the item opens to give focus back to. */
+  onSelect: (opener: HTMLButtonElement | null) => void;
+}
+
+/** The sheet's title below 640: whose message, and its first line; or the menu's name. */
+export interface ChatMenuTitle {
+  heading: string;
+  line?: string;
+}
+
+/** Whether a click on a modal dialog landed on its backdrop (outside its box), not on its own padding. */
+export function onBackdrop(event: MouseEvent<HTMLDialogElement>): boolean {
+  if (event.target !== event.currentTarget) return false;
+  const box = event.currentTarget.getBoundingClientRect();
+  return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
 }
 
 const ITEM_CLASS =
@@ -18,9 +38,11 @@ const ITEM_CLASS =
 
 /**
  * A More menu (docs/design/event-chat.md §5.8): from 640 a `role="menu"` anchored to its button (a card with a 1px
- * foreground edge, radius 8, 4 in), below 640 the same items in a bottom sheet (`<dialog>`). Arrow keys, Home and End
+ * foreground edge, radius 8, 4 in), below 640 the same items in a bottom sheet (`<dialog>`) under a title (whose
+ * message and its first line), with a visible Cancel; tapping the backdrop closes it too. Arrow keys, Home and End
  * move between items; Escape closes it and focus goes back to the button; choosing an item closes it first (the item
- * may open a sheet of its own, which takes focus). `align`: which edge of the button the menu lines up with.
+ * may open a sheet of its own, which takes focus; `keepFocus` items give it back to the button). `align`: which edge
+ * of the button the menu lines up with.
  */
 export default function ChatMenu({
   label,
@@ -42,13 +64,14 @@ export default function ChatMenu({
   buttonContent: ReactNode;
   /** A data attribute for the button (`data-message-more`), so focus can be put back on it. */
   buttonData?: string;
-  /** Shown at the top of the sheet below 640 (the quoted message). */
-  title?: ReactNode;
+  /** The sheet's title below 640 (whose message, and its first line). Without one, `label`. */
+  title?: ChatMenuTitle;
 }) {
   const wide = useMediaQuery("(min-width: 40rem)", true);
   const [open, setOpen] = useState(false);
   const [upward, setUpward] = useState(false);
   const menuId = useId();
+  const titleId = `${menuId}-title`;
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -138,7 +161,9 @@ export default function ChatMenu({
         event.stopPropagation();
         return close(true);
       case "Tab":
-        return close(false);
+        // From 640 the menu is a popup: Tab leaves it. Below, it's a sheet whose Cancel is next.
+        if (wide) close(false);
+        return;
     }
   }
 
@@ -164,8 +189,8 @@ export default function ChatMenu({
           role="menuitem"
           tabIndex={-1}
           onClick={() => {
-            close(false);
-            item.onSelect();
+            close(item.keepFocus === true);
+            item.onSelect(buttonRef.current);
           }}
           className={`${ITEM_CLASS} ${item.danger ? "text-danger" : ""}`.trim()}
         >
@@ -195,16 +220,27 @@ export default function ChatMenu({
       {!wide && (
         <dialog
           ref={dialogRef}
-          aria-label={label}
+          aria-labelledby={titleId}
           onClose={() => {
             if (open) close(true);
+          }}
+          onClick={(event) => {
+            if (open && onBackdrop(event)) close(true);
           }}
           className={CHAT_SHEET_CLASS}
         >
           {open && (
-            <div className="flex flex-col gap-3">
-              {title}
+            <div className="flex flex-col gap-4">
+              <div className="flex min-w-0 flex-col gap-1">
+                <h2 id={titleId} className="heading-h4 break-words">
+                  {title?.heading ?? label}
+                </h2>
+                {title?.line && <p className="body-s break-words text-muted">{title.line}</p>}
+              </div>
               {list}
+              <Button variant="outline" size="lg" className="w-full" onClick={() => close(true)}>
+                Cancel
+              </Button>
             </div>
           )}
         </dialog>

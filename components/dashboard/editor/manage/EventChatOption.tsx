@@ -8,15 +8,20 @@ import { MessageIcon } from "@/components/dashboard/ui/icons";
 import Toggle from "@/components/dashboard/ui/Toggle";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import { getEventChat, setEventChatSettings } from "@/lib/api/event-chat";
+import { SUPPORT_EMAIL } from "@/lib/contact";
 
 type Load = { status: "loading" } | { status: "hidden" } | { status: "error" } | { status: "ready"; enabled: boolean; locked: boolean };
 
-/** Why it couldn't change, in the page's words. */
-function failure(err: unknown): string {
-  if (err instanceof ApiError && err.status === 409 && errorCode(err) === "chat_locked") return "Sheltüh paused this event’s chat. Contact support.";
+const PAUSED = "Sheltüh paused this event’s chat.";
+
+/** Why it couldn't change, in the page's words (a pause says so in the note instead). */
+function failure(err: unknown): string | null {
+  if (err instanceof ApiError && err.status === 409 && errorCode(err) === "chat_locked") return null;
   if (err instanceof ApiError && err.status === 429) return "You’ve changed this a lot. Try again later.";
   return "Couldn’t change that. Try again.";
 }
+
+const linkClass = "body-s inline-flex min-h-11 items-center underline underline-offset-4 hover:decoration-2";
 
 /**
  * "Event chat" on an event's manage page (docs/design/event-chat.md §5.3, the host's "Chat on"): the host's switch
@@ -29,6 +34,8 @@ export default function EventChatOption({ eventId, slug, getToken }: { eventId: 
   const [load, setLoad] = useState<Load>({ status: chatFeatureOn() ? "loading" : "hidden" });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** The last change failed: `message` is an error (in the danger colour, and announced). */
+  const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -53,6 +60,7 @@ export default function EventChatOption({ eventId, slug, getToken }: { eventId: 
     if (busy || load.status !== "ready" || load.locked) return;
     setBusy(true);
     setMessage(null);
+    setFailed(false);
     setLoad({ ...load, enabled: next });
     try {
       const settings = await setEventChatSettings(eventId, next, getToken);
@@ -61,7 +69,9 @@ export default function EventChatOption({ eventId, slug, getToken }: { eventId: 
     } catch (err) {
       const locked = err instanceof ApiError && err.status === 409 && errorCode(err) === "chat_locked";
       setLoad({ status: "ready", enabled: locked ? false : !next, locked: locked || load.locked });
-      setMessage(failure(err));
+      const said = failure(err);
+      setMessage(said);
+      setFailed(said !== null);
     } finally {
       setBusy(false);
     }
@@ -95,13 +105,16 @@ export default function EventChatOption({ eventId, slug, getToken }: { eventId: 
           aria-describedby={noteId}
         />
       </OptionRow>
-      <p id={noteId} role="status" className="body-s text-muted">
-        {load.locked
-          ? "Sheltüh paused this event’s chat. Contact support."
-          : (message ?? "A group chat for people with tickets. It opens the day before the event.")}
+      <p id={noteId} role="status" className={`body-s ${failed && !load.locked ? "text-danger" : "text-muted"}`}>
+        {load.locked ? PAUSED : (message ?? "A group chat for people with tickets. It opens the day before the event.")}
       </p>
+      {load.locked && (
+        <a href={`mailto:${SUPPORT_EMAIL}`} className={`${linkClass} self-start`}>
+          Contact support<span className="sr-only"> about this event&rsquo;s chat</span>
+        </a>
+      )}
       {load.enabled && !load.locked && (
-        <Link href={eventChatHref(eventId, slug)} className="body-s inline-flex min-h-11 items-center self-start underline underline-offset-4 hover:decoration-2">
+        <Link href={eventChatHref(eventId, slug)} className={`${linkClass} self-start`}>
           Open the event chat
         </Link>
       )}
