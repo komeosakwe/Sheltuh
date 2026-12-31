@@ -1641,8 +1641,10 @@ Music and Pop Ups kept their old values, so stored events and
   `/fashion`, `/art`, `/live-music` (label Music), `/pop-ups`,
   `/third-spaces`, each mapped to its stored value, and `/free`, which is the
   `pricing=free` filter, not a category. Each has the SEO spec's title
-  ("… | Sheltüh", on these pages only), description (its "book your tickets"
-  is "get tickets", since some events sell elsewhere), canonical, h1 (the
+  ("… | Sheltüh", on these pages only), description (no page promises
+  booking: the spec's "book your tickets", "book your spot" and "save your
+  spot", in a description or an intro, are "get tickets", since some events
+  sell elsewhere), canonical, h1 (the
   brand display style) and intro, and the `/events` listing with its category
   or Free fixed (no Category or Price field; "Reset filters" keeps it) and
   **upcoming events only**: the first screen is the cached `/events` server
@@ -1654,7 +1656,15 @@ Music and Pop Ups kept their old values, so stored events and
   pages, the current one `aria-current`. The home's category chips are plain
   links to them ("All events" to `/events`; the owner, 31 Dec 2026): they no
   longer filter the home, whose own filters are All events' Price and Date.
-  The search suggestions' categories open them too. In the sitemap, in the
+  The search suggestions' categories open them too. **A page with no
+  upcoming events** ("No events yet") is `noindex, follow` and left out of
+  the sitemap; with one it's indexed and listed
+  (`lib/server/listing-pages.ts`). The decision is made on the page's own
+  read (the cached first page above; demo: the sample events that haven't
+  ended, narrowed to the page's), shared with the metadata by React `cache`
+  and with the sitemap by `unstable_cache`, so it costs no read of its own
+  and matches what's shown. A read that fails keeps the page indexed and
+  listed. `/events` is always indexed. In the sitemap, in the
   Google tag's allowlist (exact paths only), and dropped from the cache with
   the event pages (`Deps.revalidateEventPages`, one `revalidatePath` per
   literal path). The old `/whats-on/{slug}` pages (PR 226) redirect for good
@@ -8596,8 +8606,10 @@ What a crawler gets without running the page's JavaScript.
   not cached: nothing marks an organiser page stale when an organiser is
   suspended, so a cached copy could outlive a takedown.
 - **`/sitemap.xml`** (`app/sitemap.ts`, `lib/sitemap.ts`,
-  `lib/server/sitemap.ts`): the public static pages, the category pages,
-  every published event that hasn't ended and every approved organiser
+  `lib/server/sitemap.ts`): the public static pages (not `/map`, whose
+  HTML is only "Loading…" until its script runs; it stays indexable), the
+  category pages with upcoming events, every published event that hasn't
+  ended and every approved organiser
   with a published event (ended or not), rebuilt at most every 10
   minutes. Empty without `NEXT_PUBLIC_SITE_URL`. If the database can't be
   read the previous copy keeps being served; only a build falls back to the
@@ -8608,7 +8620,12 @@ What a crawler gets without running the page's JavaScript.
   back (`ROBOTS_ALLOW_API`), so a rendering crawler can load them. Pages
   that rely on `noindex` to stay out of results (`/members/*`, an event's
   share page) are left crawlable so the `noindex` is read
-  (`tests/seo-routes.test.ts`).
+  (`tests/seo-routes.test.ts`). The sign-in and utility pages (`/login`,
+  `/signup`, `/forgot-password`, `/verify`, `/organisers/submit`, `/swipe`)
+  are `noindex, follow` (`NOINDEX_FOLLOW`, `lib/share-metadata.ts`), also
+  crawlable, and not in the sitemap. Meta descriptions built from an
+  event's or organiser's text are cut at a word to 155 characters
+  (`SHARE_DESCRIPTION_MAX`), about what Google shows.
 
 ## Code map
 

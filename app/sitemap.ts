@@ -5,13 +5,15 @@ import { getEvents, getUpcomingEvents } from "@/lib/data";
 import { sampleOrganiserId } from "@/lib/sample-organisers";
 import { getDeps } from "@/lib/server/deps";
 import { redactForLog } from "@/lib/server/email-address";
+import { indexableListingPaths } from "@/lib/server/listing-pages";
 import { readSitemapEntries } from "@/lib/server/sitemap";
 import { siteOrigin } from "@/lib/share-metadata";
 import { buildSitemap, type SitemapEntries } from "@/lib/sitemap";
 
 /**
- * /sitemap.xml (lib/sitemap.ts): the public pages, the category pages, every published event that
- * hasn't ended and the profile of every approved organiser with a published event.
+ * /sitemap.xml (lib/sitemap.ts): the public pages, the category pages with upcoming events (on the pages'
+ * own cached read: lib/server/listing-pages.ts), every published event that hasn't ended and the profile of
+ * every approved organiser with a published event.
  *
  * Cached for everyone and rebuilt in the background at most every 10 minutes
  * (Next needs the value as a literal), so crawlers never make it read the
@@ -32,15 +34,17 @@ async function sampleEntries(): Promise<SitemapEntries> {
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const origin = siteOrigin();
-  if (!isApiConfigured) return buildSitemap(origin, await sampleEntries());
+  // A category page's read that fails keeps it listed (it is indexed then too).
+  const listings = await indexableListingPaths();
+  if (!isApiConfigured) return buildSitemap(origin, await sampleEntries(), listings);
   try {
-    return buildSitemap(origin, await readSitemapEntries(getDeps().db));
+    return buildSitemap(origin, await readSitemapEntries(getDeps().db), listings);
   } catch (err) {
     // While the site is running, fail: Next then keeps serving the last sitemap it built and tries again, rather
     // than replacing it with one that has lost every event. A build has no earlier one and must not fail for a
     // database it can't reach: it lists the static pages, and the first rebuild adds the rest.
     if (process.env.NEXT_PHASE !== PHASE_PRODUCTION_BUILD) throw err;
     console.error("Sitemap built without events:", redactForLog(err instanceof Error ? err.message : "unknown error"));
-    return buildSitemap(origin, { events: [], organisers: [] });
+    return buildSitemap(origin, { events: [], organisers: [] }, listings);
   }
 }

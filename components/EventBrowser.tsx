@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/Section";
 import EventFilterBar, { type PricingFilter } from "@/components/EventFilterBar";
 import NearbyResults from "@/components/search/NearbyResults";
-import { isFreeEvent, isPaidEvent } from "@/lib/data";
+import { matchesPricing } from "@/lib/data";
 import { FEED_EAGER_PHOTOS } from "@/lib/event-feed";
 import { eventZone, formatEventDateKey } from "@/lib/format";
 import type { Locality } from "@/lib/location";
@@ -52,12 +52,6 @@ function matchesQuery(event: SheltuhEvent, query: string) {
   return [event.title, event.venueName, event.suburb, event.organiserName, event.description].some((field) =>
     field?.toLowerCase().includes(needle),
   );
-}
-
-/** Whether `event` passes the Price filter. An event with no ticket types yet is neither free nor paid. */
-function matchesPricing(event: SheltuhEvent, pricing: PricingFilter): boolean {
-  if (pricing === "all") return true;
-  return pricing === "free" ? isFreeEvent(event) : isPaidEvent(event);
 }
 
 export default function EventBrowser({
