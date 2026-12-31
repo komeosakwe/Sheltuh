@@ -53,6 +53,8 @@ interface TicketCardProps {
    * cards sit together (My tickets) and a link list would otherwise read "Show ticket" over and over.
    */
   nameActionsByEvent?: boolean;
+  /** A text link at the card's foot, under its button (My tickets' "Event chat"); renders nothing when it has nothing to show. */
+  extraAction?: ReactNode;
   className?: string;
 }
 
@@ -111,6 +113,7 @@ export default function TicketCard({
   showTicket,
   headingLevel = 3,
   nameActionsByEvent = false,
+  extraAction,
   className = "",
 }: TicketCardProps) {
   const past = PAST_STATES.includes(state);
@@ -160,10 +163,11 @@ export default function TicketCard({
         {count && <p className="shrink-0 font-mono text-xs leading-5">{count}</p>}
       </div>
       {/* The foot: only when there's something in it (an empty one would add a gap). */}
-      {(statusBar || button) && (
-        <div data-ticket-foot="" className="mt-auto flex flex-col gap-4">
+      {(statusBar || button || (extraAction && !past)) && (
+        <div data-ticket-foot="" className="mt-auto flex flex-col gap-4 empty:hidden">
           {statusBar}
           {button}
+          {!past && extraAction}
         </div>
       )}
     </article>

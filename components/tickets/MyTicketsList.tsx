@@ -8,6 +8,8 @@ import { SHOW_MORE_CLASS } from "@/components/favourites/SavedPageContent";
 import { SAVED_GRID } from "@/components/ui/grids";
 import TicketsLoading from "./TicketsLoading";
 import TicketCard from "@/components/tickets/TicketCard";
+import { EventChatTextLink } from "@/components/event-chat/EventChatLinks";
+import { eventChatPhase, eventChatTimes } from "@/lib/event-chat-rules";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { EmptyState, Notice } from "@/components/ui/Section";
 import { ApiError, isApiConfigured, type GetToken } from "@/lib/api/client";
@@ -339,6 +341,7 @@ function LiveTickets({ getToken, email, announce }: { getToken: GetToken; email?
           items={load.items}
           counts={load.counts}
           now={now}
+          getToken={getToken}
           more={{ section, count: showMoreCount(load.counts, load.items.length), state: more, onShowMore: showMore }}
         />
       </>
@@ -386,12 +389,15 @@ function TicketLists({
   now,
   demo = false,
   more,
+  getToken,
 }: {
   items: MyTicketItem[];
   counts: MyTicketsPage["counts"];
   now: Date;
   demo?: boolean;
   more?: MoreControls;
+  /** Live only: each upcoming card's "Event chat" link checks the chat with it. */
+  getToken?: GetToken;
 }) {
   const total = counts.upcoming + counts.past;
   if (total === 0 && items.length === 0 && !more?.section) {
@@ -440,7 +446,7 @@ function TicketLists({
     <div className="mt-6 flex flex-col gap-12">
       <TicketSection id="my-tickets-upcoming" title="Upcoming" count={counts.upcoming} first>
         {lists.upcoming.length > 0 ? (
-          <CardGrid items={lists.upcoming} now={now} demo={demo} />
+          <CardGrid items={lists.upcoming} now={now} demo={demo} getToken={getToken} />
         ) : (
           more?.section !== "upcoming" && (
             <p className="body-m text-muted">
@@ -501,7 +507,7 @@ function TicketSection({
   );
 }
 
-function CardGrid({ items, now, demo }: { items: MyTicketItem[]; now: Date; demo: boolean }) {
+function CardGrid({ items, now, demo, getToken }: { items: MyTicketItem[]; now: Date; demo: boolean; getToken?: GetToken }) {
   if (items.length === 0) return null;
   return (
     <ul className={SAVED_GRID}>
@@ -522,12 +528,30 @@ function CardGrid({ items, now, demo }: { items: MyTicketItem[]; now: Date; demo
               statusAction={card.action.kind === "status" ? { href: card.href, label: card.action.label } : undefined}
               nameActionsByEvent
               className="h-full"
+              extraAction={
+                // The event's chat (docs/design/event-chat.md §5.1): upcoming cards only, when they can join or are in it.
+                getToken && item.eventListed && item.eventSlug && chatOpenFor(item, now) ? (
+                  <EventChatTextLink
+                    slug={item.eventSlug}
+                    getToken={getToken}
+                    label="Event chat"
+                    eventTitle={card.eventTitle}
+                    className="label-tag inline-flex min-h-11 items-center self-start underline underline-offset-4 hover:decoration-2"
+                  />
+                ) : undefined
+              }
             />
           </li>
         );
       })}
     </ul>
   );
+}
+
+/** The event's chat is open by the clock (so the card asks whether to show "Event chat"; most upcoming cards don't). */
+function chatOpenFor(item: MyTicketItem, now: Date): boolean {
+  if (!item.eventStartsAt || !item.eventEndsAt) return false;
+  return eventChatPhase(eventChatTimes(item.eventStartsAt, item.eventEndsAt), now) === "open";
 }
 
 /** The event's photo or generated art, while it's listed; nothing (TicketCard's muted square) otherwise. */

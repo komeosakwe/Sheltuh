@@ -39,6 +39,18 @@ const NEAR_END = 200;
  * always (opening the thread, sending); otherwise only if the reader was already near the end
  * (`addedHeight`: how much was just added below, so it doesn't count against them).
  */
+/**
+ * Whether the reader is at (or within 200px of) a thread's end, measured as scrollThreadToEnd does: the messages
+ * section from 768px, where it scrolls on its own, the page below that. `addedHeight`: just added below, not counted.
+ */
+export function threadNearEnd(section: HTMLElement | null, end: HTMLElement | null, addedHeight = 0): boolean {
+  if (!end) return true;
+  if (section && section.scrollHeight > section.clientHeight) {
+    return section.scrollHeight - section.scrollTop - section.clientHeight - addedHeight <= NEAR_END;
+  }
+  return end.getBoundingClientRect().top - addedHeight <= window.innerHeight + NEAR_END;
+}
+
 export function scrollThreadToEnd(
   section: HTMLElement | null,
   end: HTMLElement | null,

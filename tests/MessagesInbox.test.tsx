@@ -16,7 +16,7 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
 // /messages itself: no conversation open (app/(account)/messages: the layout's MessagesFrame around PickConversation).
 vi.mock("next/navigation", () => ({
   usePathname: () => "/messages",
-  useSelectedLayoutSegment: () => null,
+  useSelectedLayoutSegments: () => [],
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 

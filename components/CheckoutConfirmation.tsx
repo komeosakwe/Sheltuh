@@ -13,6 +13,8 @@ import MyTicketsBackLink from "@/components/tickets/MyTicketsBackLink";
 import SendTicketDialog, { type SendTicketFields } from "@/components/tickets/SendTicketDialog";
 import { useTicketEventStatus } from "@/components/tickets/useTicketEvent";
 import BookedGoing, { RETURN_TO as GOING_RETURN_TO } from "@/components/whos-going/BookedGoing";
+import { EventChatTextLink } from "@/components/event-chat/EventChatLinks";
+import { tallInlineLinkClass } from "@/components/messages/shared";
 import { useBookedGoing } from "@/components/whos-going/useBookedGoing";
 import { ButtonLink, buttonClass } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
@@ -656,19 +658,30 @@ export default function CheckoutConfirmation() {
         showTicket={sendAsked}
         regionRef={ticketsRef}
         goingSlot={
-          <BookedGoing
-            going={going}
-            sentTo={order.email ?? order.maskedEmail}
-            buyerName={order.buyerName}
-            onSignIn={() => {
-              if (sessionId) rememberReturnOrder(sessionId);
-            }}
-            asked={cameForGoing || (justBought !== null && justBought === sessionId)}
-            landing={cameForGoing && !signedInForGoing.landed}
-            onLanded={() => setSignedInForGoing((was) => was && { ...was, landed: true })}
-            wrongAccount={cameForGoing && signedIn && boughtWithAnotherEmail(order, auth?.email)}
-            onSwitchAccount={() => signInFor(GOING_RETURN_TO)}
-          />
+          <>
+            <BookedGoing
+              going={going}
+              sentTo={order.email ?? order.maskedEmail}
+              buyerName={order.buyerName}
+              onSignIn={() => {
+                if (sessionId) rememberReturnOrder(sessionId);
+              }}
+              asked={cameForGoing || (justBought !== null && justBought === sessionId)}
+              landing={cameForGoing && !signedInForGoing.landed}
+              onLanded={() => setSignedInForGoing((was) => was && { ...was, landed: true })}
+              wrongAccount={cameForGoing && signedIn && boughtWithAnotherEmail(order, auth?.email)}
+              onSwitchAccount={() => signInFor(GOING_RETURN_TO)}
+            />
+            {/* The event's chat, for a ticket holder who can join it (absent otherwise). */}
+            {ticketEvent && (
+              <EventChatTextLink
+                eventId={ticketEvent.id}
+                slug={ticketEvent.slug}
+                label="Join the event chat"
+                className={`${tallInlineLinkClass} body-s self-start`}
+              />
+            )}
+          </>
         }
         onCancelTransfer={sessionId ? (ticketNumber, transferId) => void cancel(ticketNumber, transferId) : undefined}
         cancelling={cancelling}

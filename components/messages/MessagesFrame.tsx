@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useSelectedLayoutSegment } from "next/navigation";
+import { usePathname, useSelectedLayoutSegments } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
 import AccountPageHead from "@/components/account/AccountPageHead";
 import BackLink from "@/components/ui/BackLink";
@@ -22,6 +22,9 @@ import { THREAD_STATE_CLASS } from "./shared";
  * On /messages the title is the page's h1; on a conversation the other person's name is (the
  * thread's own heading), and the title is shown in the same style as a paragraph. Blocked members
  * is reached from Settings → Privacy (the frames have no link here).
+ *
+ * An event's chat (/messages/events/[eventId]) opens beside the list the same way, its row in the list's "Event
+ * chats" group; its photos (…/photos) are a page of their own, as /messages/blocked is.
  */
 /** The open conversation's id from its URL segment; a malformed escape is kept as it is rather than throwing. */
 function decodeSegment(segment: string): string {
@@ -38,10 +41,12 @@ function decodeSegment(segment: string): string {
  * going back, to that conversation's row (or the page's title, if it has gone from the list). From
  * 768px, where both stay on screen, focus is left alone; so is a page that opens on a conversation.
  */
-function useOneAtATimeFocus(selectedId: string | null) {
+function useOneAtATimeFocus(selectedId: string | null, selectedEventId: string | null) {
   const frameRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const previousId = useRef(selectedId);
+  // A conversation and an event chat are told apart: "c:" or "e:" and the id.
+  const openKey = selectedId ? `c:${selectedId}` : selectedEventId ? `e:${selectedEventId}` : null;
+  const previousId = useRef(openKey);
   /** The open conversation was shown on its own (its back link was on screen). */
   const alone = useRef(false);
 
@@ -49,33 +54,42 @@ function useOneAtATimeFocus(selectedId: string | null) {
     const backLink = frameRef.current?.querySelector<HTMLElement>("[data-back-to-messages] a");
     const from = previousId.current;
     const wasAlone = alone.current;
-    previousId.current = selectedId;
+    previousId.current = openKey;
     alone.current = Boolean(backLink?.getClientRects().length);
-    if (from === selectedId) return;
-    if (selectedId) {
+    if (from === openKey) return;
+    if (openKey) {
       if (alone.current) backLink?.focus({ preventScroll: true });
       return;
     }
-    if (!wasAlone) return;
-    const rows = Array.from(frameRef.current?.querySelectorAll<HTMLElement>("[data-conversation-id]") ?? []);
-    const row = rows.find((el) => el.dataset.conversationId === from)?.querySelector<HTMLElement>("a");
+    if (!wasAlone || !from) return;
+    const [kind, id] = [from.slice(0, 1), from.slice(2)];
+    const rows = Array.from(frameRef.current?.querySelectorAll<HTMLElement>(kind === "c" ? "[data-conversation-id]" : "[data-event-chat-id]") ?? []);
+    const row = rows
+      .find((el) => (kind === "c" ? el.dataset.conversationId : el.dataset.eventChatId) === id)
+      ?.querySelector<HTMLElement>("a");
     (row ?? titleRef.current)?.focus();
-  }, [selectedId]);
+  }, [openKey]);
 
   return { frameRef, titleRef };
 }
 
 export default function MessagesFrame({ children }: { children: ReactNode }) {
-  const segment = useSelectedLayoutSegment();
+  // Null outside the App Router (a component test, as useSelectedLayoutSegment was), though its type doesn't say so.
+  const segments: readonly string[] = useSelectedLayoutSegments() ?? [];
+  const segment = segments[0] ?? null;
   const pathname = usePathname() ?? "/messages";
-  const selectedId = segment && segment !== "blocked" ? decodeSegment(segment) : null;
-  const { frameRef, titleRef } = useOneAtATimeFocus(selectedId);
-  if (segment === "blocked") return children;
+  const eventChat = segment === "events";
+  const selectedEventId = eventChat && segments[1] ? decodeSegment(segments[1]) : null;
+  const selectedId = segment && segment !== "blocked" && !eventChat ? decodeSegment(segment) : null;
+  const open = selectedId !== null || selectedEventId !== null;
+  const { frameRef, titleRef } = useOneAtATimeFocus(selectedId, selectedEventId);
+  // Pages of their own, full width: blocked members, and an event's photos (a contact sheet needs the width).
+  if (segment === "blocked" || (eventChat && segments[2] === "photos")) return children;
 
   const split = (list: ReactNode) => (
     <div className="group/split flex flex-col gap-4 md:flex-row md:items-start">
       {/* No box of its own; it hides the list below 768px while a conversation is open. */}
-      <div data-conversation-list="" className={selectedId ? "hidden md:contents" : "contents"}>
+      <div data-conversation-list="" className={open ? "hidden md:contents" : "contents"}>
         {list}
       </div>
       {children}
@@ -86,14 +100,14 @@ export default function MessagesFrame({ children }: { children: ReactNode }) {
     <InboxSyncProvider>
       {/* No box of its own: its parts sit in the page's column. */}
       <div ref={frameRef} className="contents">
-        {selectedId && (
+        {open && (
           <div data-back-to-messages="" className="md:hidden">
             <BackLink href="/messages">All messages</BackLink>
           </div>
         )}
-        <div className={selectedId ? "hidden md:block" : undefined}>
+        <div className={open ? "hidden md:block" : undefined}>
           <AccountPageHead
-            as={selectedId ? "p" : "h1"}
+            as={open ? "p" : "h1"}
             title="Messages"
             titleRef={titleRef}
             intro="Chat with people going to the same events."
@@ -102,10 +116,10 @@ export default function MessagesFrame({ children }: { children: ReactNode }) {
         <MessagesGate
           returnTo={pathname}
           frameClassName={THREAD_STATE_CLASS}
-          pageTitle={selectedId ? "Conversation" : undefined}
+          pageTitle={selectedId ? "Conversation" : selectedEventId ? "Event chat" : undefined}
           demo={split(<DemoInbox selectedId={selectedId} />)}
         >
-          {(getToken) => split(<Inbox getToken={getToken} selectedId={selectedId} />)}
+          {(getToken) => split(<Inbox getToken={getToken} selectedId={selectedId} selectedEventId={selectedEventId} />)}
         </MessagesGate>
       </div>
     </InboxSyncProvider>
