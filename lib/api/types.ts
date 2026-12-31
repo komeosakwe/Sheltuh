@@ -97,6 +97,11 @@ export interface OrganiserRecord {
   profileTags?: OrganiserTag[] | null;
   /** Up to 2 chips in the organiser's own words (empty when none). Always sent; optional so older fixtures stay valid. */
   customTags?: string[];
+  /**
+   * Their public page's address, `/organisers/{slug}` (PublicOrganiserProfile.slug):
+   * set once, when they're first approved, and never changed. Absent until then.
+   */
+  slug?: string;
 }
 
 /** PUT /api/organisers/me/tags: the whole new set of chips (both lists required; [] for none). */
@@ -209,6 +214,13 @@ export interface OrganiserSocialLinks {
  */
 export interface PublicOrganiserProfile {
   organiserId: string;
+  /**
+   * The page's address, `/organisers/{slug}` (docs/architecture.md,
+   * "Organiser addresses"). Every approved organiser has one once
+   * 20270104000000_organiser_slugs.sql is applied; absent before. The
+   * profile route and page take the address or the id.
+   */
+  slug?: string;
   displayName: string;
   description: string;
   categories: EventCategory[];
@@ -631,6 +643,8 @@ export interface EventRecord {
    * only when they have a logo and are approved.
    */
   organiserLogoThumbUrl?: string;
+  /** The organiser's page address, only while they're approved and have one (PublicEvent.organiserSlug). */
+  organiserSlug?: string;
   /** Always empty for an external event. */
   ticketTypes: TicketTypeInput[];
   /**
@@ -3853,6 +3867,8 @@ export interface UsernameCheck {
 /** One entry of GET /api/me/following. */
 export interface FollowedOrganiser {
   organiserId: string;
+  /** Their page's address (PublicOrganiserProfile.slug), when they have one. */
+  slug?: string;
   displayName: string;
   notifyNewEvents: boolean;
   followedAt: string;

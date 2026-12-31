@@ -1,5 +1,7 @@
-import { EVENT_CATEGORIES, type EventCategory, type SheltuhEvent } from "./types";
+import type { PricingFilter } from "./event-filter-params";
+import { isFreeEvent } from "./pricing";
 import { byRecentlyEnded, isRecentlyEnded } from "./recent-events";
+import { EVENT_CATEGORIES, type EventCategory, type SheltuhEvent } from "./types";
 import { sampleEvents } from "./sample-events";
 
 // Moved to lib/pricing.ts (shared with the native app); re-exported, so callers are unchanged.
@@ -30,6 +32,15 @@ export function getEventCategories(): { value: EventCategory; label: string }[] 
 export function isPaidEvent(event: SheltuhEvent): boolean {
   if (event.ticketingMode === "external") return false;
   return event.ticketTypes.some((ticket) => ticket.priceCents > 0);
+}
+
+/**
+ * Whether `event` passes the Price filter (the demo feed's, and an Australia page's: /free). An event with no
+ * ticket types yet is neither free nor paid.
+ */
+export function matchesPriceFilter(event: SheltuhEvent, pricing: PricingFilter): boolean {
+  if (pricing === "all") return true;
+  return pricing === "free" ? isFreeEvent(event) : isPaidEvent(event);
 }
 
 /**

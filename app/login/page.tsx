@@ -6,8 +6,9 @@ import LoginLinks from "@/components/auth/LoginLinks";
 import OAuthButtons from "@/components/auth/OAuthButtons";
 import AcceptSignInIntro from "@/components/tickets/AcceptSignInIntro";
 import { EMAIL_SIGN_IN_ID } from "@/lib/auth/oauth";
+import { NOINDEX_FOLLOW } from "@/lib/share-metadata";
 
-export const metadata: Metadata = { title: "Sign in — Sheltüh" };
+export const metadata: Metadata = { title: "Sign in — Sheltüh", robots: NOINDEX_FOLLOW };
 
 /** Where the Accept ticket page sends a signed-out recipient (components/tickets/AcceptTicketFlow.tsx). */
 const ACCEPT_PATH = "/tickets/accept";
