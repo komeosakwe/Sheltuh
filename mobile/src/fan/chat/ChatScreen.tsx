@@ -20,12 +20,28 @@ import { type ApiClient } from "~/api/client";
 import { markEventChatRead } from "~/api/event-chat";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
+import { eventChatEnabled } from "~/config/env";
 import { useScreenReader } from "~/door/useScreenReader";
 import { useBackTo } from "~/fan/back-to";
 import { useLargeText } from "~/fan/large-text";
 import { useOpenLink } from "~/fan/open-link";
 import { useEvent } from "~/fan/useEvent";
-import { eventZone, formatEventDateShort, type EventChatMessage, type EventChatState, type SheltuhEvent } from "~/shared";
+import {
+  ArrivalAnnouncer,
+  buildChatRows,
+  CHAT_FEED_WORDS,
+  closedReason,
+  closedText,
+  eventZone,
+  formatEventDateShort,
+  newMessagesButtonLabel,
+  type ChatFeedSnapshot,
+  type ChatRow,
+  type ClosedReason,
+  type EventChatMessage,
+  type EventChatState,
+  type SheltuhEvent,
+} from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { announceQueued, focusOn, useAnnouncement } from "~/ui/announce";
@@ -34,17 +50,13 @@ import { Icon } from "~/ui/Icon";
 import { StateMessage } from "~/ui/StateMessage";
 import { useNow } from "~/ui/useNow";
 import { useReducedMotion } from "~/ui/useReducedMotion";
-import { chatRows, type ChatRow } from "./chat-model";
+import { refusedReason } from "./chat-errors";
 import {
-  arrivalsLine,
   BACK_TO_EVENT,
-  BAR_LOCKED,
-  BAR_NO_TICKET,
-  BAR_OFF,
   BUSY_LOAD,
   BUSY_YOU,
   busyRoomLine,
-  closedLine,
+  CODE_FAILED,
   counterLine,
   DELETED_BODY,
   DELETED_TITLE,
@@ -59,20 +71,22 @@ import {
   LOAD_FAILED,
   LOADING_EARLIER,
   messageLength,
-  mutedLine,
-  newMessagesLabel,
   NOT_AVAILABLE,
   NOT_AVAILABLE_BODY,
   OFF_BODY,
   OFF_TITLE,
   OFFLINE_NOTICE,
   POLL_FAILED,
+  SEND_CODE,
+  SENDING_CODE,
+  SESSION_NOTICE,
   WRITE_FIRST,
 } from "./chat-words";
 import { ChatClosedBar, ChatComposer, ComposerBar, NoticeLine } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { ChatOptions } from "./ChatOptions";
 import { ChatSkeleton } from "./ChatSkeleton";
+import { focusSoon } from "./focus-soon";
 import { JoinSheet } from "./JoinSheet";
 import { messageActions, pendingActions } from "./message-actions";
 import { DayBreak, FadeIn, MessageItem, PendingItem } from "./MessageItem";
@@ -82,28 +96,33 @@ import { useEventChat } from "./useEventChat";
 
 /** The reader is "at the end" within this of it: new messages scroll in; further up, the New messages button says so. */
 const NEAR_END = 200;
-/** New messages are said at most this often (§7). */
-const ANNOUNCE_EVERY_MS = 10_000;
 /** Read marks wait this long, so a burst of messages is one request. */
 const MARK_READ_AFTER_MS = 1_000;
+/** The chat's state (on or off, read-only, timed out, still in it) is read again this often while it's in front. */
+const STATE_REFRESH_MS = 60_000;
+/** The longest a timer can wait (setTimeout's limit): a moment further off is caught by the minute's re-read. */
+const MAX_TIMER_MS = 2_147_483_647;
+/** After the New messages button scrolls: the row is drawn there before focus moves to it. */
+const AFTER_SCROLL_MS = 300;
 
 /**
  * An event's chat (docs/design/event-chat.md §3.1, §5): the header, the messages (oldest at the top, the newest in view
  * on open) and the composer, or the line that says why there isn't one. Someone not in it yet gets the join sheet; the
  * entry points (CommunityCard) only show when there's a way in, so what a link opens otherwise is "This chat isn't
- * available". Opened with the event's slug (`/chat/{eventId}?slug=`), so the event's title and times come from the
- * event page's copy.
+ * available", as it is in a build without event chat (EXPO_PUBLIC_EVENT_CHAT), which never asks for it. Opened with the
+ * event's slug (`/chat/{eventId}?slug=`), so the event's title and times come from the event page's copy.
  */
 export function ChatScreen() {
   const params = useLocalSearchParams<{ eventId: string; slug?: string }>();
   const eventId = typeof params.eventId === "string" ? params.eventId : "";
   const slug = typeof params.slug === "string" ? params.slug : "";
+  const chatOn = eventChatEnabled();
   const api = useApiClient();
   const router = useRouter();
   const backTo = useBackTo();
-  const { state: eventLoad } = useEvent(api, slug);
+  const { state: eventLoad } = useEvent(api, chatOn ? slug : "");
   const event = eventLoad.status === "ready" ? eventLoad.event : null;
-  const { state, reload, refresh, set } = useChatState(api, eventId || null);
+  const { state, reload, refresh, set } = useChatState(api, chatOn && eventId ? eventId : null);
   const titleRef = useRef<HostInstance | null>(null);
   const palette = usePalette();
 
@@ -121,7 +140,7 @@ export function ChatScreen() {
   const unavailable = <StateMessage title={NOT_AVAILABLE} body={NOT_AVAILABLE_BODY} action={{ label: slug ? BACK_TO_EVENT : "Back", onPress: toEvent ?? back }} />;
 
   let body: ReactNode;
-  if (!api || !eventId || state.status === "not-found" || state.status === "unavailable") body = unavailable;
+  if (!chatOn || !api || !eventId || state.status === "not-found" || state.status === "unavailable") body = unavailable;
   else if (state.status === "loading") body = <ChatSkeleton />;
   else if (state.status === "error") {
     body = <StateMessage alert title={state.busy ? BUSY_LOAD : LOAD_FAILED} body={state.busy ? undefined : state.message} action={{ label: "Try again", onPress: reload }} />;
@@ -162,19 +181,25 @@ export function ChatScreen() {
   );
 }
 
+/** The list's rows (the web's buildChatRows), made again only when what they're made from changes. */
+function useChatRows(
+  messages: readonly EventChatMessage[],
+  pending: ChatFeedSnapshot["pending"],
+  now: Date,
+  timeZone: string,
+  startsAt: string | null,
+  endsAt: string | null,
+): ChatRow[] {
+  return useMemo(
+    // No end (an event without one): no "Event ended" line.
+    () => buildChatRows(messages, pending, { now, timeZone, event: startsAt ? { startsAt, endsAt: endsAt ?? "" } : null }),
+    [messages, pending, now, timeZone, startsAt, endsAt],
+  );
+}
+
 /** Whether the reader is at the end of the list. */
 function nearEnd({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }: NativeSyntheticEvent<NativeScrollEvent>): boolean {
   return contentSize.height - (contentOffset.y + layoutMeasurement.height) < NEAR_END;
-}
-
-/** Why this account can't post, in the composer's place (§5.7); null when it can. */
-function closedText(chat: EventChatState, now: number, zone: string, endsAt: string | null): string | null {
-  if (chat.phase === "read_only") return closedLine(chat, new Date(now), zone);
-  if (chat.locked) return BAR_LOCKED;
-  if (!chat.enabled) return BAR_OFF;
-  if (chat.me.mutedUntil && Date.parse(chat.me.mutedUntil) > now) return mutedLine(chat.me.mutedUntil, endsAt, zone);
-  if (!chat.me.canPost) return BAR_NO_TICKET;
-  return null;
 }
 
 function ChatOpen({
@@ -215,56 +240,112 @@ function ChatOpen({
   const zone = eventZone(event?.timeZone);
   const member = chat.me.member;
   const link = useOpenLink();
+  const endsAt = event?.endsAt ?? null;
 
-  // Arrivals: faded in and said (at most every 10 s) at the end; counted on the New messages button further up.
+  // What a refused send has just said (timed out, no ticket, an email to confirm), until the state says otherwise.
+  const [localClosed, setLocalClosed] = useState<ClosedReason | null>(null);
+
+  // The chat's state changes underneath (switched off, read-only, a timeout over): read again every minute while
+  // it's in front, and as posting closes.
+  useEffect(() => {
+    if (!focused) return;
+    const timer = setInterval(onRefresh, STATE_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [focused, onRefresh]);
+  const closesAt = Date.parse(chat.postingClosesAt);
+  useEffect(() => {
+    const wait = closesAt - Date.now();
+    if (!focused || !Number.isFinite(wait) || wait <= 0 || wait > MAX_TIMER_MS) return;
+    const timer = setTimeout(onRefresh, wait + 1_000);
+    return () => clearTimeout(timer);
+  }, [closesAt, focused, onRefresh]);
+
+  // Arrivals: faded in and said (at most every 10 s, names only) at the end; counted on the New messages button further
+  // up, which goes to the first of them.
   const atEnd = useRef(true);
   const [newCount, setNewCount] = useState(0);
+  const firstNewId = useRef<string | null>(null);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
-  const heard = useRef<{ name: string; isHost: boolean }[]>([]);
-  const lastSaid = useRef(0);
-  const sayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (sayTimer.current) clearTimeout(sayTimer.current);
-  }, []);
-  const onArrive = useCallback((messages: EventChatMessage[]) => {
-    if (!atEnd.current) {
-      setNewCount((n) => n + messages.length);
-      return;
-    }
-    setFresh(new Set(messages.map((message) => message.messageId)));
-    heard.current.push(...messages.map((message) => ({ name: message.sender.displayName, isHost: message.sender.isHost })));
-    const say = () => {
-      sayTimer.current = null;
-      if (heard.current.length === 0) return;
-      lastSaid.current = Date.now();
-      announceQueued(arrivalsLine(heard.current));
-      heard.current = [];
-    };
-    if (sayTimer.current) return;
-    const wait = lastSaid.current + ANNOUNCE_EVERY_MS - Date.now();
-    if (wait <= 0) say();
-    else sayTimer.current = setTimeout(say, wait);
-  }, [setNewCount, setFresh]);
-
-  const { state: feed, online, engine } = useEventChat({ api, eventId: chat.eventId, member, focused, onArrive, onStateChanged: onRefresh });
-  // Gone from the chat (left on another phone, a ticket refunded): the state says what now.
+  const announcer = useRef<ArrivalAnnouncer | null>(null);
   useEffect(() => {
-    if (feed.status === "not-found") onRefresh();
-  }, [feed.status, onRefresh]);
+    const said = new ArrivalAnnouncer(announceQueued);
+    announcer.current = said;
+    return () => {
+      said.dispose();
+      announcer.current = null;
+    };
+  }, []);
+
+  /** The closed bar, for focus after a refused send. */
+  const closedRef = useRef<HostInstance | null>(null);
+  const input = useRef<TextInputInstance>(null);
+
+  const {
+    load,
+    snap,
+    online,
+    feed,
+    retry: retryLoad,
+    loadEarlier,
+    earlier,
+  } = useEventChat({
+    api,
+    eventId: chat.eventId,
+    member,
+    focused,
+    onArrived: (added, info) => {
+      const incoming = added.filter((message) => !message.fromYou);
+      if (atEnd.current || info.reload) {
+        setFresh(new Set(added.map((message) => message.messageId)));
+        announcer.current?.queue(incoming.map((message) => message.sender));
+        return;
+      }
+      if (incoming.length === 0) return;
+      firstNewId.current ??= incoming[0]?.messageId ?? null;
+      setNewCount((n) => n + incoming.length);
+    },
+    onSent: () => setLocalClosed((local) => (local?.kind === "unverified" ? null : local)),
+    onSendRefused: (failure) => {
+      if (failure.kind === "conflict") {
+        // Posting closed, or the chat switched off: the state says which.
+        AccessibilityInfo.announceForAccessibility(CHAT_FEED_WORDS.notSent);
+        onRefresh();
+        return;
+      }
+      const reason = refusedReason(failure, endsAt);
+      setLocalClosed(reason);
+      // The closed bar takes focus once it's drawn, and says why.
+      focusSoon(() => closedRef.current, 100);
+      AccessibilityInfo.announceForAccessibility(`${CHAT_FEED_WORDS.notSent} ${closedText(reason, new Date(), zone)}`);
+    },
+    // Gone from the chat (left on another phone, a ticket refunded): the state says what now.
+    onGone: onRefresh,
+  });
+  useEffect(() => {
+    if (load.status === "not-found") onRefresh();
+  }, [load.status, onRefresh]);
+
+  const closed = closedReason(chat, { now, eventEndsAt: endsAt ?? undefined, local: localClosed });
 
   // A timeout ends by itself: the state is read again then, and the composer comes back.
-  const mutedUntil = chat.me.mutedUntil ? Date.parse(chat.me.mutedUntil) : null;
+  const mutedUntil = closed?.kind === "muted" ? Date.parse(closed.until) : null;
   useEffect(() => {
     if (mutedUntil === null) return;
     const wait = mutedUntil - Date.now();
-    if (wait <= 0) return;
-    const timer = setTimeout(onRefresh, wait + 1_000);
+    if (!Number.isFinite(wait) || wait > MAX_TIMER_MS) return;
+    const timer = setTimeout(
+      () => {
+        setLocalClosed((local) => (local?.kind === "muted" ? null : local));
+        onRefresh();
+      },
+      Math.max(0, wait) + 1_000,
+    );
     return () => clearTimeout(timer);
   }, [mutedUntil, onRefresh]);
 
   // Read up to the newest, while it's in view.
   const marked = useRef(chat.me.lastReadSeq);
-  const newest = feed.items[feed.items.length - 1]?.seq ?? 0;
+  const newest = snap.messages[snap.messages.length - 1]?.seq ?? 0;
   const [inView, setInView] = useState(true);
   useEffect(() => {
     if (!member || !focused || !inView || newest <= marked.current) return;
@@ -278,7 +359,6 @@ function ChatOpen({
   // The composer.
   const [text, setText] = useState("");
   const [fieldError, setFieldError] = useState<string | null>(null);
-  const input = useRef<TextInputInstance>(null);
   const list = useRef<FlatList<ChatRow>>(null);
   // To the list's real end. FlatList's own scrollToEnd works from its measured rows, a layout behind when the last
   // row has just grown (a message's time, a "Not sent." line); the scroll view's goes to the end of its content.
@@ -300,23 +380,45 @@ function ChatOpen({
     // To the end with it: the list's content grows (the message, then its state), and each growth scrolls there
     // (onContentSizeChange). An animated scroll here would race those and could stop short of a "Not sent." row.
     atEnd.current = true;
-    engine?.send(words);
+    feed?.send(words);
+  };
+
+  // Messages Sheltüh hid (unhiding one said so): the note under each says who.
+  const [sheltuhHidden, setSheltuhHidden] = useState<ReadonlySet<string>>(() => new Set());
+
+  // Each message's row, for focus to move to (after a delete or a block, the New messages button).
+  const rowNodes = useRef(new Map<string, HostInstance>());
+  const rowRef = useCallback(
+    (messageId: string) => (node: HostInstance | null) => {
+      if (node) rowNodes.current.set(messageId, node);
+      else rowNodes.current.delete(messageId);
+    },
+    [],
+  );
+  /** Where focus goes when a message goes: the next one that stays, else the composer (else the title). */
+  const onRemoving = (message: EventChatMessage, gone: (other: EventChatMessage) => boolean) => {
+    const messages = feed?.getSnapshot().messages ?? [];
+    const at = messages.findIndex((other) => other.messageId === message.messageId);
+    const next = at === -1 ? undefined : messages.slice(at + 1).find((other) => !gone(other));
+    focusSoon(() => (next ? (rowNodes.current.get(next.messageId) ?? null) : (input.current ?? titleRef.current)));
   };
 
   const menu = useMessageMenu(
-    engine
+    feed
       ? {
           api,
           eventId: chat.eventId,
-          engine,
+          feed,
           viewerIsHost: chat.me.isHost,
-          endsAt: event?.endsAt ?? null,
+          endsAt,
           zone,
           now: nowMs,
           onEdit: (words) => {
             setText(words);
             input.current?.focus();
           },
+          onRemoving,
+          onHiddenBySheltuh: (messageId) => setSheltuhHidden((ids) => new Set(ids).add(messageId)),
         }
       : null,
   );
@@ -325,20 +427,37 @@ function ChatOpen({
   const [away, setAway] = useState(false);
   const [sheetKey, setSheetKey] = useState(0);
   const [gone, setGone] = useState(false);
+  const shownBefore = useRef(false);
   useFocusEffect(
     useCallback(() => {
       setAway(false);
       setSheetKey((n) => n + 1);
-    }, [setAway, setSheetKey]),
+      // Back from confirming an email (or anywhere): the state says again whether they can post.
+      if (shownBefore.current) {
+        setLocalClosed(null);
+        onRefresh();
+      }
+      shownBefore.current = true;
+    }, [setAway, setSheetKey, onRefresh]),
   );
   const { state: auth, resendSignUpCode } = useAuth();
-  const confirmEmail = () => {
+  const [sendingCode, setSendingCode] = useState(false);
+  /** The app's confirm-email flow: a code to the account's email, then the code screen. */
+  const confirmEmail = (from: "join" | "bar") => {
     const email = auth.status === "signed-in" ? auth.email : undefined;
-    if (!email) return;
-    setAway(true);
+    if (!email || sendingCode) return;
+    if (from === "join") setAway(true);
+    setSendingCode(true);
     resendSignUpCode(email).then(
-      () => router.push({ pathname: "/account/verify-email", params: { email, confirming: "1" } }),
-      () => setAway(false),
+      () => {
+        setSendingCode(false);
+        router.push({ pathname: "/account/verify-email", params: { email, confirming: "1" } });
+      },
+      () => {
+        setSendingCode(false);
+        if (from === "join") setAway(false);
+        else AccessibilityInfo.announceForAccessibility(CODE_FAILED);
+      },
     );
   };
 
@@ -365,10 +484,24 @@ function ChatOpen({
   const theirsMax = large ? column - 48 : column - 88;
   const mineMax = large ? column - 48 : column - 64;
 
-  const rows = useMemo(
-    () => chatRows(feed.items, feed.pending, { now, zone, startsAt: event?.startsAt ?? null, endsAt: event?.endsAt ?? null }),
-    [feed.items, feed.pending, now, zone, event?.startsAt, event?.endsAt],
-  );
+  const rows = useChatRows(snap.messages, snap.pending, now, zone, event?.startsAt ?? null, event?.endsAt ?? null);
+
+  /** The New messages button: to the first of them, and focus on it. A row not yet drawn is scrolled near, then to. */
+  const scrollRetried = useRef(false);
+  const toFirstNew = () => {
+    scrollRetried.current = false;
+    const id = firstNewId.current;
+    firstNewId.current = null;
+    setNewCount(0);
+    const index = id ? rows.findIndex((row) => row.kind === "message" && row.message.messageId === id) : -1;
+    if (index === -1 || !id) {
+      atEnd.current = true;
+      toEnd(!reducedMotion);
+      return;
+    }
+    list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: !reducedMotion });
+    focusSoon(() => rowNodes.current.get(id) ?? null, AFTER_SCROLL_MS);
+  };
 
   const joinable = !member && (chat.me.canJoin || chat.me.joinBlocked === "no_profile");
   let content: ReactNode;
@@ -379,17 +512,18 @@ function ChatOpen({
     else if (chat.me.joinBlocked === "chat_off") content = <StateMessage title={OFF_TITLE} body={OFF_BODY} />;
     else if (chat.me.joinBlocked === "suspended") content = <StateMessage title={NOT_AVAILABLE} body={JOIN_SUSPENDED} />;
     else content = unavailable;
-  } else if (feed.status === "loading") content = <ChatSkeleton />;
-  else if (feed.status === "not-found" || feed.status === "unavailable") content = unavailable;
-  else if (feed.status === "error") {
-    content = <StateMessage alert title={feed.busy ? BUSY_LOAD : LOAD_FAILED} body={feed.busy ? undefined : feed.message} action={{ label: "Try again", onPress: () => engine?.load() }} />;
-  } else if (!chat.enabled && feed.items.length === 0 && feed.pending.length === 0) {
+  } else if (load.status === "loading") content = <ChatSkeleton />;
+  else if (load.status === "not-found" || load.status === "unavailable") content = unavailable;
+  else if (load.status === "error") {
+    content = <StateMessage alert title={load.busy ? BUSY_LOAD : LOAD_FAILED} body={load.busy ? undefined : load.message} action={{ label: "Try again", onPress: retryLoad }} />;
+  } else if (!chat.enabled && snap.messages.length === 0 && snap.pending.length === 0) {
     content = <StateMessage title={OFF_TITLE} body={OFF_BODY} />;
   } else {
     content = (
       <View style={styles.fill}>
         <FlatList
           ref={list}
+          testID="chat-messages"
           data={rows}
           keyExtractor={(row) => row.key}
           style={styles.fill}
@@ -400,25 +534,38 @@ function ChatOpen({
           onContentSizeChange={() => {
             if (atEnd.current) toEnd(false);
           }}
+          // The list got shorter (a notice over the composer, the keyboard): the newest message stays in view.
+          onLayout={() => {
+            if (atEnd.current) toEnd(false);
+          }}
+          onScrollToIndexFailed={({ index, averageItemLength }) => {
+            list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+            if (scrollRetried.current) return;
+            scrollRetried.current = true;
+            setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: false }), 50);
+          }}
           onScroll={(scroll) => {
             const end = nearEnd(scroll);
             atEnd.current = end;
             setInView(end);
-            if (end && newCount > 0) setNewCount(0);
-            if (!screenReader && scroll.nativeEvent.contentOffset.y < NEAR_END && feed.hasOlder && !feed.olderFailed) engine?.loadOlder();
+            if (end && newCount > 0) {
+              setNewCount(0);
+              firstNewId.current = null;
+            }
+            if (!screenReader && scroll.nativeEvent.contentOffset.y < NEAR_END && snap.hasEarlier && !earlier.failed) loadEarlier();
           }}
           scrollEventThrottle={100}
           ListHeaderComponent={
-            feed.hasOlder ? (
+            snap.hasEarlier ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={feed.loadingOlder ? LOADING_EARLIER : LOAD_EARLIER}
-                accessibilityState={{ busy: feed.loadingOlder }}
-                onPress={() => engine?.loadOlder()}
+                accessibilityLabel={earlier.loading ? LOADING_EARLIER : LOAD_EARLIER}
+                accessibilityState={{ busy: earlier.loading }}
+                onPress={loadEarlier}
                 style={styles.earlier}
               >
-                <AppText variant="metaS" tone={feed.olderFailed ? "danger" : "muted"}>
-                  {feed.olderFailed ? EARLIER_FAILED : feed.loadingOlder ? LOADING_EARLIER : LOAD_EARLIER}
+                <AppText variant="metaS" tone={earlier.failed ? "danger" : "muted"}>
+                  {earlier.failed ? EARLIER_FAILED : earlier.loading ? LOADING_EARLIER : LOAD_EARLIER}
                 </AppText>
               </Pressable>
             ) : undefined
@@ -434,7 +581,7 @@ function ChatOpen({
             </View>
           }
           renderItem={({ item: row }) => {
-            if (row.kind === "break") return <DayBreak label={row.label} />;
+            if (row.kind === "day" || row.kind === "moment") return <DayBreak label={row.label} />;
             if (row.kind === "pending") {
               const target: MenuTarget = { kind: "pending", pending: row.pending };
               return (
@@ -444,7 +591,7 @@ function ChatOpen({
                   last={row.last}
                   maxWidth={mineMax}
                   actions={pendingActions(row.pending)}
-                  onAction={(id) => menu.run(id, target)}
+                  onAction={(id, from) => menu.run(id, target, from)}
                   onMenu={(from) => menu.open(target, from)}
                   onRetry={() => menu.run("retry", target)}
                   onEdit={() => menu.run("edit", target)}
@@ -463,9 +610,11 @@ function ChatOpen({
                 last={row.last}
                 maxWidth={row.message.fromYou ? mineMax : theirsMax}
                 actions={messageActions(row.message, chat.me.isHost)}
-                onAction={(id) => menu.run(id, target)}
+                onAction={(id, from) => menu.run(id, target, from)}
                 onMenu={(from) => menu.open(target, from)}
+                rowRef={rowRef(row.message.messageId)}
                 onUnhide={chat.me.isHost ? () => menu.run("unhide", target) : undefined}
+                hiddenBy={sheltuhHidden.has(row.message.messageId) ? "sheltuh" : feed?.hidHere(row.message.messageId) ? "you" : null}
                 onLink={link.open}
               />
             );
@@ -476,17 +625,13 @@ function ChatOpen({
             <FadeIn on>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={newMessagesLabel(newCount)}
+                accessibilityLabel={newMessagesButtonLabel(newCount)}
                 hitSlop={4}
-                onPress={() => {
-                  setNewCount(0);
-                  atEnd.current = true;
-                  toEnd(!reducedMotion);
-                }}
+                onPress={toFirstNew}
                 style={({ pressed }) => [styles.newButton, { backgroundColor: palette.accent }, pressed && styles.pressed]}
               >
                 <AppText variant="button" style={{ color: palette.accentForeground }}>
-                  {newMessagesLabel(newCount)}
+                  {newMessagesButtonLabel(newCount)}
                 </AppText>
                 <Icon name="chevronDown" size={16} color={palette.accentForeground} />
               </Pressable>
@@ -495,9 +640,12 @@ function ChatOpen({
         ) : null}
       </View>
     );
-    const closed = closedText(chat, nowMs, zone, event?.endsAt ?? null);
     foot = closed ? (
-      <ChatClosedBar text={closed} />
+      <ChatClosedBar
+        text={closedText(closed, now, zone)}
+        barRef={closedRef}
+        action={closed.kind === "unverified" ? { label: sendingCode ? SENDING_CODE : SEND_CODE, onPress: () => confirmEmail("bar"), busy: sendingCode } : undefined}
+      />
     ) : (
       <ChatComposer
         value={text}
@@ -509,7 +657,15 @@ function ChatOpen({
         eventTitle={event?.title ?? null}
         error={fieldError}
         inputRef={input}
-        notice={<Notice busyUntil={feed.busyUntil} sendingFast={feed.sendingFast} online={online} pollFailed={feed.pollFailed} />}
+        notice={
+          <Notice
+            busyUntil={snap.busyUntil}
+            sendingFast={snap.sendingFast}
+            offline={!online || snap.offline}
+            pollProblem={snap.pollProblem}
+            sessionExpired={snap.sessionExpired}
+          />
+        }
       />
     );
   }
@@ -548,29 +704,44 @@ function ChatOpen({
             setAway(true);
             router.push("/settings/profile");
           }}
-          onConfirmEmail={confirmEmail}
+          onConfirmEmail={() => confirmEmail("join")}
         />
       ) : null}
     </KeyboardAvoidingView>
   );
 }
 
-/** The composer's notice slot (§5.7, §5.14): one line at most, the busy room's countdown first. */
-function Notice({ busyUntil, sendingFast, online, pollFailed }: { busyUntil: number | null; sendingFast: boolean; online: boolean; pollFailed: boolean }) {
-  useAnnouncement(sendingFast ? BUSY_YOU : !online ? OFFLINE_NOTICE : pollFailed ? POLL_FAILED : null);
+/**
+ * The composer's notice slot (§5.7, §5.14): one line at most, the busy room's countdown first. The feed says its own
+ * (a busy room, Can't reach Sheltüh, Too many requests, offline); what only the screen knows is said here.
+ */
+function Notice({
+  busyUntil,
+  sendingFast,
+  offline,
+  pollProblem,
+  sessionExpired,
+}: {
+  busyUntil: number | null;
+  sendingFast: boolean;
+  offline: boolean;
+  pollProblem: "unreachable" | "rate_limited" | "offline" | null;
+  sessionExpired: boolean;
+}) {
+  useAnnouncement(sessionExpired ? SESSION_NOTICE : sendingFast ? BUSY_YOU : null);
+  if (sessionExpired) return <NoticeLine icon="alert" text={SESSION_NOTICE} strong />;
   if (busyUntil !== null) return <BusyCountdown until={busyUntil} />;
   if (sendingFast) return <NoticeLine icon="recent" text={BUSY_YOU} strong />;
-  if (!online) return <NoticeLine icon="offline" text={OFFLINE_NOTICE} />;
-  if (pollFailed) return <NoticeLine icon="recent" text={POLL_FAILED} />;
+  if (offline) return <NoticeLine icon="offline" text={OFFLINE_NOTICE} />;
+  if (pollProblem === "rate_limited") return <NoticeLine icon="recent" text={CHAT_FEED_WORDS.rateLimited} />;
+  if (pollProblem === "unreachable") return <NoticeLine icon="recent" text={POLL_FAILED} />;
   return null;
 }
 
-/** "Lots of messages right now. Try again in 12 s.", counting down; said once, not every second. */
+/** "Lots of messages right now. Try again in 12 s.", counting down (the feed said it once, as it began). */
 function BusyCountdown({ until }: { until: number }) {
   const now = useNow(1_000);
   const seconds = Math.max(0, Math.ceil((until - now) / 1_000));
-  const [first] = useState(seconds);
-  useAnnouncement(busyRoomLine(first));
   return <NoticeLine icon="recent" text={busyRoomLine(seconds)} strong />;
 }
 
@@ -582,6 +753,6 @@ const styles = StyleSheet.create({
   centred: { textAlign: "center" },
   earlier: { minHeight: 48, alignItems: "center", justifyContent: "center" },
   newWrap: { position: "absolute", left: 0, right: 0, bottom: space(1), alignItems: "center" },
-  newButton: { minHeight: 40, flexDirection: "row", alignItems: "center", columnGap: space(1), paddingHorizontal: space(2), borderRadius: radius.control },
+  newButton: { minHeight: 44, flexDirection: "row", alignItems: "center", columnGap: space(1), paddingHorizontal: space(2), borderRadius: radius.control },
   pressed: { opacity: 0.8 },
 });

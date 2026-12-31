@@ -1,11 +1,15 @@
 import { ApiError } from "~/api/client";
 import {
+  COUNTER_FROM,
+  endSentence,
   EVENT_CHAT_MESSAGE_MAX_LENGTH,
-  EVENT_CHAT_UNREAD_CAP,
   formatDayMonth,
   formatDayWithYear,
   formatEventTime,
   formatEventWeekday,
+  tooLongText,
+  unreadText,
+  type EventChatMessage,
   type EventChatState,
 } from "~/shared";
 
@@ -40,8 +44,6 @@ export const JOIN_FAILED = "Couldn’t join the chat. Try again.";
 export const COMPOSER_PLACEHOLDER = "Write a message";
 export const SEND = "Send";
 export const WRITE_FIRST = "Write a message first.";
-/** The counter shows from here. */
-export const COUNTER_FROM = 450;
 
 // Message states (§5.4).
 export const SENDING = "Sending…";
@@ -49,13 +51,13 @@ export const WAITING_CONNECTION = "Waiting for connection";
 export const WAITING_TO_SEND = "Waiting to send";
 export const NOT_SENT = "Not sent.";
 export const MESSAGE_NOT_SENT = "Message not sent.";
-export const HIDDEN_NOTE = "Hidden from members.";
 export const UNHIDE = "Unhide";
 
-// Bars that replace the composer (§5.7) and the notice slot.
-export const BAR_OFF = "The host has turned chat off.";
-export const BAR_LOCKED = "This chat is paused by Sheltüh.";
-export const BAR_NO_TICKET = "Only ticket holders can post. You can still read.";
+// The notice slot, and what the bar that replaces the composer offers (§5.7; its words are the web's closedText).
+export const SEND_CODE = "Send code";
+export const SENDING_CODE = "Sending code…";
+export const CODE_FAILED = "Couldn’t send the code. Try again.";
+export const SESSION_NOTICE = "Your session has expired. Sign in again to keep chatting.";
 export const BUSY_YOU = "You’re sending fast. Wait a minute, then try again.";
 export const POLL_FAILED = "Can’t reach Sheltüh. Trying again.";
 export const OFFLINE_NOTICE = "You’re offline. Messages send when you’re back.";
@@ -92,14 +94,14 @@ export const LEAVING = "Leaving…";
 export const LEFT = "You’ve left the chat.";
 
 // Report (§5.8), on the app's report page.
-export const REPORT_NOTE = (name: string) => `We won’t tell ${name}. If someone is in danger, call 000.`;
+export const REPORT_NOTE = (name: string) => `We won’t tell ${endSentence(name)} If someone is in danger, call 000.`;
 export const REPORT_SENT_TITLE = "Thanks for reporting it";
-export const REPORT_SENT_BODY = (name: string) => `We’ll review it. You can also block ${name}.`;
+export const REPORT_SENT_BODY = (name: string) => `We’ll review it. You can also block ${endSentence(name)}`;
 
 // Screen states (§5.14).
 export const LOADING_CHAT = "Loading the chat";
 export const EMPTY_TITLE = "Be the first to say hi";
-export const emptyBody = (event: string | null) => (event ? `Messages here are for people going to ${event}.` : "Messages here are for people going to this event.");
+export const emptyBody = (event: string | null) => `Messages here are for people going to ${event ? endSentence(event) : "this event."}`;
 export const LOAD_FAILED = "Couldn’t load the chat";
 export const NOT_AVAILABLE = "This chat isn’t available";
 export const NOT_AVAILABLE_BODY = "It may have closed, or you no longer have a ticket.";
@@ -113,34 +115,20 @@ export const LOAD_EARLIER = "Load earlier messages";
 export const LOADING_EARLIER = "Loading earlier messages";
 export const EARLIER_FAILED = "Couldn’t load earlier messages. Try again.";
 
-/** The New messages button (§5.6). */
-export const newMessagesLabel = (count: number) => (count === 1 ? "New message" : `${count} new messages`);
-
-/** What a screen reader is told of new messages while the reader is at the end (§7): names only, never the text. */
-export function arrivalsLine(names: readonly { name: string; isHost: boolean }[]): string {
-  if (names.length !== 1) return `${names.length} new messages.`;
-  const [one] = names;
-  return one?.isHost ? "New message from the host." : `New message from ${one?.name ?? "someone"}.`;
-}
-
-/** "Sat 14 Nov", with the year when it isn't this year. */
-export const dayLabel = (iso: string, now: Date, zone: string) => formatDayWithYear(iso, now, zone);
-
-/** The join sheet's timing line (§5.2 item 6). */
+/** The join sheet's timing line (§5.2 item 6): "Sat 14 Nov", with the year when it isn't this year. */
 export function timingLine(chat: Pick<EventChatState, "postingClosesAt" | "deletesAt">, now: Date, zone: string): string {
-  return `Chat is read-only from ${dayLabel(chat.postingClosesAt, now, zone)} and deleted on ${dayLabel(chat.deletesAt, now, zone)}.`;
+  return `Chat is read-only from ${formatDayWithYear(chat.postingClosesAt, now, zone)} and deleted on ${formatDayWithYear(chat.deletesAt, now, zone)}.`;
 }
 
-/** The read-only bar (§5.7). */
-export function closedLine(chat: Pick<EventChatState, "postingClosesAt" | "deletesAt">, now: Date, zone: string): string {
-  return `Chat closed on ${dayLabel(chat.postingClosesAt, now, zone)}. You can read it until ${dayLabel(chat.deletesAt, now, zone)}.`;
+/** What a screen reader says for a message (§7): "Mia T., 8:05 pm: text", "Here & Now, host, 8:05 pm: text", "You, 8:07 pm: text". */
+export function messageLabel(message: EventChatMessage, zone: string): string {
+  const time = formatEventTime(message.sentAt, zone);
+  const who = message.fromYou ? "You" : message.sender.isHost ? `${message.sender.displayName}, host` : message.sender.displayName;
+  return `${who}, ${time}: ${message.body}${message.hidden ? ". Hidden from members" : ""}`;
 }
 
-/** The timed-out bar (§5.7): until a time, or the event's end when the timeout runs to it. */
-export function mutedLine(mutedUntil: string, endsAt: string | null, zone: string): string {
-  if (endsAt && Date.parse(mutedUntil) >= Date.parse(endsAt)) return "The host has timed you out until the event ends.";
-  return `The host has timed you out until ${formatEventTime(mutedUntil, zone)}.`;
-}
+/** A host link's screen-reader action (A1): the row is one element, so each link in it is an action, named for the host. */
+export const openLinkLabel = (hostName: string, url: string) => `Open link from ${hostName}: ${url}`;
 
 /** The room-busy line (§5.7), counting down. */
 export const busyRoomLine = (seconds: number) => `Lots of messages right now. Try again in ${seconds} s.`;
@@ -149,7 +137,7 @@ export const busyRoomLine = (seconds: number) => `Lots of messages right now. Tr
 export function counterLine(length: number): { text: string; over: boolean } | null {
   if (length < COUNTER_FROM) return null;
   const max = EVENT_CHAT_MESSAGE_MAX_LENGTH;
-  return length > max ? { text: `${length}/${max}. Shorten it to send.`, over: true } : { text: `${length}/${max}`, over: false };
+  return length > max ? { text: tooLongText(length), over: true } : { text: `${length}/${max}`, over: false };
 }
 
 /** A message's length as the API counts it: code points, not UTF-16 units. */
@@ -158,12 +146,14 @@ export const messageLength = (text: string) => Array.from(text).length;
 /** "128 members", "Members only" below the count's threshold (null). */
 export const membersLine = (count: number | null) => (count === null ? ENTRY_MEMBERS_ONLY : `${count.toLocaleString("en-AU")} members`);
 
-/** The unread count, "99+" at the API's cap. */
-export const unreadText = (count: number) => (count >= EVENT_CHAT_UNREAD_CAP ? `${EVENT_CHAT_UNREAD_CAP}+` : String(count));
-
 /** The chat header's status (§5.3): Read-only once posting has closed, Live during the event, its start before it. */
-export function headerStatus(chat: Pick<EventChatState, "phase">, event: { startsAt: string; endsAt?: string } | null, now: Date, zone: string): string | null {
-  if (chat.phase === "read_only") return "Read-only";
+export function headerStatus(
+  chat: Pick<EventChatState, "phase" | "postingClosesAt">,
+  event: { startsAt: string; endsAt?: string } | null,
+  now: Date,
+  zone: string,
+): string | null {
+  if (chat.phase === "read_only" || now.getTime() >= Date.parse(chat.postingClosesAt)) return "Read-only";
   if (!event) return null;
   const start = Date.parse(event.startsAt);
   const end = event.endsAt ? Date.parse(event.endsAt) : start;

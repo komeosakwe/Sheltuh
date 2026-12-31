@@ -2,7 +2,7 @@ import { Image } from "expo-image";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import type { HostProfile } from "~/api/events";
-import { EVENT_CATEGORIES, type EventCategory, type OrganiserSocialLinks, type SheltuhEvent } from "~/shared";
+import { EVENT_CATEGORIES, isPlainHost, type EventCategory, type OrganiserSocialLinks, type SheltuhEvent } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
@@ -14,7 +14,6 @@ import { AboutText } from "./AboutText";
 import { HostLogo } from "./HostLogo";
 import { countLabel, HostSections, type HostLink } from "./HostSections";
 import { isHttpsLink } from "./open-link";
-import { isPlainHost } from "./text-links";
 
 /** The order and names of a host's links (the web's SOCIAL_NETWORKS, lib/organiser-profile.ts), named in words. */
 const SOCIAL_LABELS: readonly (readonly [keyof OrganiserSocialLinks, string])[] = [

@@ -1,16 +1,17 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
+import * as WebBrowser from "expo-web-browser";
+import type { ReactNode } from "react";
 import { AccessibilityInfo } from "react-native";
 import { ApiError, type RequestOptions } from "~/api/client";
 import ChatRoute from "~/app/(fan)/chat/[eventId]";
 import ReportRoute from "~/app/(fan)/people/report";
 import type { AuthContextValue } from "~/auth/AuthProvider";
-import { chatRows } from "~/fan/chat/chat-model";
 import { chatVisible, entryLabel, entryLine } from "~/fan/chat/chat-words";
-import { CommunityCard } from "~/fan/chat/CommunityCard";
+import { CommunityCard, useChatEntry } from "~/fan/chat/CommunityCard";
 import { messageActions } from "~/fan/chat/message-actions";
 import { peopleStore } from "~/fan/people/people-store";
-import { EVENT_CHAT_RULES, type EventChatMessage, type EventChatState } from "~/shared";
+import { buildChatRows, EVENT_CHAT_RULES, type EventChatMessage, type EventChatState } from "~/shared";
 import { eventId, fakeApi, publicEvent } from "./fan-fixtures";
 import { fakeAuth } from "./fake-auth";
 import { FanProviders, SIGNED_IN } from "./member-harness";
@@ -33,6 +34,7 @@ let mockIds = 0;
 jest.mock("expo-crypto", () => ({ ...jest.requireActual("expo-crypto"), randomUUID: () => `00000000-0000-4000-8000-c1${String(++mockIds).padStart(10, "0")}` }));
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock("expo-haptics", () => ({ selectionAsync: jest.fn(async () => undefined) }));
+jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
 
 let mockApi: ReturnType<typeof fakeApi>;
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
@@ -92,6 +94,7 @@ function memberChat(items: EventChatMessage[], state = chatState(), extra: Route
     if (answer !== undefined) return answer;
     if (path === CHAT && !options.method) return state;
     if (path === `${CHAT}/messages` && !options.method) return page(items);
+    if (path.startsWith(`${CHAT}/messages?`) && !options.method) return page([]);
     return undefined;
   });
 }
@@ -110,17 +113,30 @@ const open = (auth: AuthContextValue = fakeAuth(SIGNED_IN)) => {
 const NOW = Date.parse("2026-11-14T09:00:00.000Z");
 
 let announce: jest.SpyInstance;
+let focus: jest.SpyInstance;
+/** The element VoiceOver's focus was last sent to: its label. */
+const focusedLabel = (): string | undefined => {
+  const target: unknown = focus.mock.calls.at(-1)?.[0];
+  if (!target || typeof target !== "object" || !("props" in target)) return undefined;
+  return (target.props as { accessibilityLabel?: string }).accessibilityLabel;
+};
+const pause = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+const chatFlag = process.env.EXPO_PUBLIC_EVENT_CHAT;
 beforeEach(() => {
+  process.env.EXPO_PUBLIC_EVENT_CHAT = "1";
   jest.useFakeTimers({ now: NOW, doNotFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "clearImmediate", "nextTick", "queueMicrotask", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "hrtime", "performance"] });
   mockIds = 0;
   mockPush.mockClear();
   mockBack.mockClear();
   announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
   jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => undefined);
+  focus = jest.spyOn(AccessibilityInfo, "sendAccessibilityEvent").mockImplementation(() => undefined);
 });
 afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
+  if (chatFlag === undefined) delete process.env.EXPO_PUBLIC_EVENT_CHAT;
+  else process.env.EXPO_PUBLIC_EVENT_CHAT = chatFlag;
 });
 
 describe("the chat screen", () => {
@@ -287,6 +303,42 @@ describe("the message menu", () => {
     await waitFor(() => expect(screen.queryByLabelText("Mia T., 7:05 pm: Message 1")).toBeNull());
     expect(sent()).toEqual([["POST", "/blocks", { chatMemberId: MIA }]]);
     expect(screen.getByLabelText("Sam, 7:05 pm: Message 2")).toBeTruthy();
+    // Focus on the next message that stays (A3).
+    await waitFor(() => expect(focusedLabel()).toBe("Sam, 7:05 pm: Message 2"));
+  });
+
+  it("after a delete, focus moves to the next message, else the composer (A3)", async () => {
+    const mine = message(1, { fromYou: true, body: "Mine" });
+    const last = message(3, { fromYou: true, body: "Last" });
+    memberChat([mine, message(2), last], chatState(), (path, options) => (options.method === "DELETE" ? null : undefined));
+    await open();
+    await fireEvent(await screen.findByLabelText("You, 7:05 pm: Mine"), "accessibilityAction", { nativeEvent: { actionName: "delete" } });
+    await fireEvent.press(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByLabelText("You, 7:05 pm: Mine")).toBeNull());
+    await waitFor(() => expect(focusedLabel()).toBe("Mia T., 7:05 pm: Message 2"));
+    await fireEvent(screen.getByLabelText("You, 7:05 pm: Last"), "accessibilityAction", { nativeEvent: { actionName: "delete" } });
+    await fireEvent.press(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(focusedLabel()).toBe("Message the Neon Static chat"));
+  });
+
+  it("a host's links are each an Open link action on the row, named for the host; a member's never link (A1)", async () => {
+    const host = { chatMemberId: eventId(9), displayName: "Here & Now", isHost: true };
+    memberChat([message(1, { sender: host, body: "Tickets: https://example.com/a and https://example.com/b." }), message(2, { body: "Mine: https://example.com/c" })]);
+    await open();
+    const row = await screen.findByLabelText(/^Here & Now, host, 7:05 pm: Tickets/);
+    const actions: { name: string; label: string }[] = row.props.accessibilityActions;
+    expect(actions.map((action) => action.label)).toEqual([
+      "Copy text",
+      "Report message",
+      "Open link from Here & Now: https://example.com/a",
+      "Open link from Here & Now: https://example.com/b",
+    ]);
+    const second = actions.find((action) => action.label.endsWith("/b"));
+    await fireEvent(row, "accessibilityAction", { nativeEvent: { actionName: second?.name } });
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://example.com/b");
+    const member: { label: string }[] = screen.getByLabelText(/^Mia T\., 7:05 pm: Mine/).props.accessibilityActions;
+    expect(member.map((action) => action.label)).toEqual(["Copy text", "Report message", "Block Mia T."]);
+    expect(screen.queryByRole("link", { name: "https://example.com/c" })).toBeNull();
   });
 
   it("your own: Copy and Delete, which asks first", async () => {
@@ -310,15 +362,110 @@ describe("the message menu", () => {
     });
     await open();
     const mia = await screen.findByLabelText("Mia T., 7:05 pm: Message 1");
-    expect(mia.props.accessibilityActions.map((action: { label: string }) => action.label)).toEqual(["Copy text", "Hide message", "Time out Mia T.", "Report message", "Block Mia T."]);
+    // The host moderates with Hide and Time out: never Block in their own chat (M3).
+    expect(mia.props.accessibilityActions.map((action: { label: string }) => action.label)).toEqual(["Copy text", "Hide message", "Time out Mia T.", "Report message"]);
     await fireEvent(mia, "accessibilityAction", { nativeEvent: { actionName: "hide" } });
-    expect(await screen.findByText("Hidden from members.")).toBeTruthy();
+    expect(await screen.findByText("Hidden by you.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Unhide" })).toBeTruthy();
     await fireEvent(screen.getByLabelText(/^Mia T\., 7:05 pm: Message 1/), "accessibilityAction", { nativeEvent: { actionName: "timeOut" } });
     expect(screen.getByRole("radio", { name: "10 minutes" }).props.accessibilityState).toEqual({ checked: true });
     await fireEvent.press(screen.getByRole("radio", { name: "1 hour" }));
     await fireEvent.press(screen.getByRole("button", { name: "Time out" }));
     await waitFor(() => expect(sent()).toContainEqual(["POST", `${CHAT}/members/${MIA}/mute`, { minutes: 60 }]));
+    // Back on the row it came from (A3).
+    await waitFor(() => expect(focusedLabel()).toMatch(/^Mia T\., 7:05 pm: Message 1/));
+    expect(screen.getByLabelText(/^Mia T\., 7:05 pm: Message 1/)).toBeTruthy();
+  });
+});
+
+describe("keeping up", () => {
+  it("New messages goes to the first of them and puts focus on it (A2)", async () => {
+    // Just now: the chat is busy, so it's polled every 3 s.
+    const recent = (seq: number) => message(seq, { sentAt: "2026-11-14T08:59:58.000Z" });
+    let polled = false;
+    memberChat([recent(1), recent(2)], chatState(), (path, options) => {
+      if (!path.startsWith(`${CHAT}/messages?`) || options.method) return undefined;
+      if (polled) return page([]);
+      polled = true;
+      return page([recent(3), recent(4)]);
+    });
+    await open();
+    await screen.findByLabelText("Mia T., 7:59 pm: Message 2");
+    // Read further up: arrivals are counted, not scrolled to.
+    await fireEvent.scroll(screen.getByTestId("chat-messages"), {
+      nativeEvent: { contentOffset: { x: 0, y: 0 }, contentSize: { width: 390, height: 2000 }, layoutMeasurement: { width: 390, height: 500 } },
+    });
+    const button = await screen.findByRole("button", { name: "2 new messages" }, { timeout: 6_000 });
+    focus.mockClear();
+    await fireEvent.press(button);
+    await waitFor(() => expect(focusedLabel()).toBe("Mia T., 7:59 pm: Message 3"));
+    expect(screen.queryByRole("button", { name: "2 new messages" })).toBeNull();
+  }, 15_000);
+
+  it("reads the chat's state again every minute while it's in front, and as posting closes (L6)", async () => {
+    jest.useFakeTimers({ now: NOW });
+    memberChat([message(1)], chatState({ postingClosesAt: new Date(NOW + 90_000).toISOString() }));
+    await open();
+    await screen.findByLabelText("Mia T., 7:05 pm: Message 1");
+    const reads = () => mockApi.calls.filter((call) => call.path === CHAT && !call.options.method).length;
+    expect(reads()).toBe(1);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    expect(reads()).toBe(2);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(31_000);
+    });
+    expect(reads()).toBe(3);
+    // By the clock, the composer gives way to the closed bar.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(30_000);
+    });
+    expect(screen.getByText(/^Chat closed on Sat 14 Nov\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  });
+
+  it("an email still to confirm: the bar says so and takes focus, and Send code starts the app's confirm-email flow (A4)", async () => {
+    memberChat([], chatState(), (path, options) => {
+      if (path === `${CHAT}/messages` && options.method === "POST") throw new ApiError(403, "Confirm your email first.");
+      return undefined;
+    });
+    const auth = fakeAuth(SIGNED_IN);
+    await open(auth);
+    await fireEvent.changeText(await screen.findByLabelText("Message the Neon Static chat"), "Hi");
+    await fireEvent.press(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Confirm your email to post.")).toBeTruthy();
+    expect(announce).toHaveBeenCalledWith("Message not sent. Confirm your email to post.");
+    await waitFor(() => expect(focusedLabel()).toBe("Confirm your email to post."));
+    await fireEvent.press(screen.getByRole("button", { name: "Send code" }));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith({ pathname: "/account/verify-email", params: { email: "fan@example.com", confirming: "1" } }));
+    expect(auth.resendSignUpCode).toHaveBeenCalledWith("fan@example.com");
+  });
+});
+
+describe("without event chat in the build (EXPO_PUBLIC_EVENT_CHAT unset)", () => {
+  it("never asks for a chat: a link to one says it isn't available", async () => {
+    delete process.env.EXPO_PUBLIC_EVENT_CHAT;
+    memberChat([message(1)]);
+    await open();
+    expect(await screen.findByText("This chat isn’t available")).toBeTruthy();
+    await pause(50);
+    expect(mockApi.calls.filter((call) => call.path.startsWith(CHAT))).toEqual([]);
+  });
+
+  it("the event page's and the ticket's chat row asks for nothing", async () => {
+    memberChat([]);
+    const wrapper = ({ children }: { children: ReactNode }) => <FanProviders auth={fakeAuth(SIGNED_IN)}>{children}</FanProviders>;
+    const chatReads = () => mockApi.calls.filter((call) => call.path === CHAT);
+    delete process.env.EXPO_PUBLIC_EVENT_CHAT;
+    const off = await renderHook(() => useChatEntry(mockApi, { id: EVENT }, 0), { wrapper });
+    await pause(50);
+    expect(off.result.current).toBeNull();
+    expect(chatReads()).toEqual([]);
+    process.env.EXPO_PUBLIC_EVENT_CHAT = "1";
+    const on = await renderHook(() => useChatEntry(mockApi, { id: EVENT }, 0), { wrapper });
+    await waitFor(() => expect(on.result.current?.eventId).toBe(EVENT));
+    expect(chatReads()).toHaveLength(1);
   });
 });
 
@@ -419,7 +566,7 @@ describe("reporting a message", () => {
         <ReportRoute />
       </FanProviders>,
     );
-    expect(screen.getByText("We won’t tell Mia T.. If someone is in danger, call 000.")).toBeTruthy();
+    expect(screen.getByText("We won’t tell Mia T. If someone is in danger, call 000.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("radio", { name: "Spam or a scam" }));
     await fireEvent.press(screen.getByRole("button", { name: "Send report" }));
     expect(await screen.findByRole("header", { name: "Thanks for reporting it" })).toBeTruthy();
@@ -459,7 +606,7 @@ describe("the event's chat row", () => {
 describe("the list's rows", () => {
   it("breaks days and the event's start, and groups a sender's run", () => {
     const zone = "Australia/Melbourne";
-    const rows = chatRows(
+    const rows = buildChatRows(
       [
         message(1, { sentAt: "2026-11-14T08:00:00.000Z" }),
         message(2, { sentAt: "2026-11-14T08:02:00.000Z" }),
@@ -467,9 +614,9 @@ describe("the list's rows", () => {
         message(4, { sentAt: "2026-11-14T09:05:00.000Z" }),
       ],
       [],
-      { now: new Date("2026-11-14T09:30:00.000Z"), zone, startsAt: "2026-11-14T09:00:00.000Z", endsAt: null },
+      { now: new Date("2026-11-14T09:30:00.000Z"), timeZone: zone, event: { startsAt: "2026-11-14T09:00:00.000Z", endsAt: "2026-11-14T13:00:00.000Z" } },
     );
-    expect(rows.map((row) => (row.kind === "break" ? row.label : `${row.kind === "message" ? row.message.seq : "p"}${row.first ? "F" : ""}${row.last ? "L" : ""}`))).toEqual([
+    expect(rows.map((row) => (row.kind === "day" || row.kind === "moment" ? row.label : `${row.kind === "message" ? row.message.seq : "p"}${row.first ? "F" : ""}${row.last ? "L" : ""}`))).toEqual([
       "Today",
       "1F",
       "2L",
@@ -483,5 +630,6 @@ describe("the list's rows", () => {
     const host = message(1, { sender: { chatMemberId: eventId(9), displayName: "Here & Now", isHost: true } });
     expect(messageActions(host, false).map((action) => action.id)).toEqual(["copy", "report"]);
     expect(messageActions({ ...message(2), hidden: true }, true).map((action) => action.id)).toEqual(["unhide", "timeOut"]);
+    expect(messageActions(message(2), true).map((action) => action.id)).not.toContain("block");
   });
 });

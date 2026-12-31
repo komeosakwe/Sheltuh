@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 import { StyleSheet, Text, View, type TextStyle } from "react-native";
+import { paragraphSegments, paragraphsOf, type TextSegment } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { figma, fonts, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { useOpenLink } from "./open-link";
-import { paragraphSegments, paragraphsOf, type TextSegment } from "./text-links";
 
 /**
  * A run's look. Bold and italic as the host wrote them; their underline is a double line (the web's

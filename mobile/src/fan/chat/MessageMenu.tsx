@@ -7,7 +7,7 @@ import { deleteEventChatMessage, hideEventChatMessage, muteEventChatMember, unhi
 import { NotFoundError } from "~/api/events";
 import { blockMember } from "~/api/people";
 import { peopleStore } from "~/fan/people/people-store";
-import { EVENT_CHAT_MAX_MUTE_MINUTES, formatEventTime, type EventChatMessage } from "~/shared";
+import { EVENT_CHAT_MAX_MUTE_MINUTES, firstLine, formatEventTime, type ChatFeed, type EventChatMessage, type PendingMessage } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { brand, space } from "~/theme/tokens";
 import { announceQueued } from "~/ui/announce";
@@ -15,8 +15,6 @@ import { AppText } from "~/ui/AppText";
 import { DialogSheet } from "~/ui/DialogSheet";
 import { Icon } from "~/ui/Icon";
 import { Sheet } from "~/ui/Sheet";
-import type { ChatFeedEngine } from "./chat-feed";
-import type { PendingMessage } from "./chat-model";
 import {
   ACTION_FAILED,
   BLOCK_BODY,
@@ -32,6 +30,7 @@ import {
   TIMING_OUT,
   UNHIDDEN,
 } from "./chat-words";
+import { focusSoon } from "./focus-soon";
 import { messageActions, pendingActions, type MessageAction, type MessageActionId } from "./message-actions";
 
 /** What a menu is about: a message from the server, or one of yours it hasn't taken. */
@@ -54,7 +53,7 @@ export function minutesToEnd(endsAt: string | null, now: number): number | null 
 interface Options {
   api: ApiClient;
   eventId: string;
-  engine: ChatFeedEngine;
+  feed: ChatFeed;
   viewerIsHost: boolean;
   /** The event's end (Time out's "Until the event ends"); null when it isn't read. */
   endsAt: string | null;
@@ -63,20 +62,28 @@ interface Options {
   now: number;
   /** Edit: the unsent message's words back in the composer. */
   onEdit: (text: string) => void;
+  /**
+   * Called just before `message` goes from the screen (deleted, or blocked with everything else `gone` says): focus
+   * moves to the next message that stays, else the composer, once the dialog has closed (A3).
+   */
+  onRemoving: (message: EventChatMessage, gone: (other: EventChatMessage) => boolean) => void;
+  /** Unhiding was refused because Sheltüh hid it (409 `hidden_by_sheltuh`): the note under it says so from now on. */
+  onHiddenBySheltuh: (messageId: string) => void;
 }
 
 /**
  * A message's menu and what its rows do (docs/design/event-chat.md §5.8): `open` from a long press, `run` from a
  * screen reader's action (the same rows). Copy, Hide and Unhide act at once; Delete and Block ask first; Time out asks
- * how long; Report opens the app's report page. `sheets` is what to render.
+ * how long; Report opens the app's report page. `sheets` is what to render. Focus goes back to the row a sheet came
+ * from when it closes (and after a time-out); after a delete or a block, to the next message (onRemoving).
  */
 export function useMessageMenu(options: Options | null): {
   open: (target: MenuTarget, from: HostInstance | null) => void;
-  run: (id: MessageActionId, target: MenuTarget) => void;
+  run: (id: MessageActionId, target: MenuTarget, from?: HostInstance | null) => void;
   sheets: ReactNode;
 } {
   const router = useRouter();
-  const { api, eventId, engine, viewerIsHost = false, endsAt = null, zone = "", now = 0, onEdit } = options ?? {};
+  const { api, eventId, feed, viewerIsHost = false, endsAt = null, zone = "", now = 0, onEdit, onRemoving, onHiddenBySheltuh } = options ?? {};
   const [target, setTarget] = useState<MenuTarget | null>(null);
   const [step, setStep] = useState<"menu" | "delete" | "block" | "timeOut" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,23 +97,30 @@ export function useMessageMenu(options: Options | null): {
   };
   const close = () => {
     if (busy) return;
+    // A dialog cancelled: back to the row it came from (the menu sheet and Time out do that themselves).
+    if (step === "delete" || step === "block") {
+      const from = opener.current;
+      focusSoon(() => from);
+    }
     setStep(null);
     setFailed(null);
   };
   const message = target?.kind === "message" ? target.message : null;
   const name = message?.sender.displayName ?? "";
 
-  const run = (id: MessageActionId, chosen: MenuTarget) => {
-    if (!api || !eventId || !engine) return;
+  const run = (id: MessageActionId, chosen: MenuTarget, from?: HostInstance | null) => {
+    if (!api || !eventId || !feed) return;
+    // From a screen reader's action on the row: that row is where focus comes back to.
+    if (from !== undefined) opener.current = from;
     setTarget(chosen);
     setFailed(null);
     if (chosen.kind === "pending") {
       setStep(null);
-      if (id === "retry") engine.retry(chosen.pending.clientId);
+      if (id === "retry") feed.retry(chosen.pending.clientId);
       else if (id === "edit") {
-        const text = engine.edit(chosen.pending.clientId);
+        const text = feed.take(chosen.pending.clientId);
         if (text !== null) onEdit?.(text);
-      } else if (id === "discard") engine.discard(chosen.pending.clientId);
+      } else if (id === "discard") feed.discard(chosen.pending.clientId);
       return;
     }
     const picked = chosen.message;
@@ -128,17 +142,23 @@ export function useMessageMenu(options: Options | null): {
         setStep(null);
         (id === "hide" ? hideEventChatMessage(api, eventId, picked.messageId) : unhideEventChatMessage(api, eventId, picked.messageId)).then(
           (changed) => {
-            engine.replace(changed);
+            if (id === "hide") feed.keepHidden(changed);
+            else feed.unhidden(changed);
             announceQueued(id === "hide" ? HIDDEN : UNHIDDEN);
           },
-          (error: unknown) => AccessibilityInfo.announceForAccessibility(error instanceof ApiError && error.status === 409 && error.message ? error.message : ACTION_FAILED),
+          (error: unknown) => {
+            const conflict = error instanceof ApiError && error.status === 409;
+            if (conflict && error.body?.code === "hidden_by_sheltuh") onHiddenBySheltuh?.(picked.messageId);
+            AccessibilityInfo.announceForAccessibility(conflict && error.message ? error.message : ACTION_FAILED);
+          },
         );
         return;
       case "delete":
         setStep("delete");
         return;
       case "block":
-        setStep("block");
+        // Never the host's own (messageActions offers none): blocking would hide nothing from them here.
+        setStep(viewerIsHost ? null : "block");
         return;
       case "timeOut":
         setMinutes(10);
@@ -150,7 +170,7 @@ export function useMessageMenu(options: Options | null): {
   };
 
   const open = (chosen: MenuTarget, from: HostInstance | null) => {
-    if (!engine) return;
+    if (!feed) return;
     opener.current = from;
     setTarget(chosen);
     setFailed(null);
@@ -179,7 +199,7 @@ export function useMessageMenu(options: Options | null): {
 
   const sheets = (
     <>
-      <Sheet menu visible={step === "menu" && target !== null} title={quote ? `${quote.who}: ${quote.text}` : ""} onClose={close} returnFocusTo={opener}>
+      <Sheet menu visible={step === "menu" && target !== null} title={quote ? `${quote.who}: ${firstLine(quote.text)}` : ""} onClose={close} returnFocusTo={opener}>
         {quote ? (
           <View style={styles.quote}>
             <AppText variant="tag">{quote.who}</AppText>
@@ -204,10 +224,11 @@ export function useMessageMenu(options: Options | null): {
             message &&
             api &&
             eventId &&
-            engine &&
+            feed &&
             act(async () => {
               await deleteEventChatMessage(api, eventId, message.messageId);
-              engine.remove(message.messageId);
+              onRemoving?.(message, (other) => other.messageId === message.messageId);
+              feed.remove((other) => other.messageId === message.messageId);
               announceQueued(DELETED);
             }),
         }}
@@ -229,10 +250,13 @@ export function useMessageMenu(options: Options | null): {
           onPress: () =>
             message &&
             api &&
-            engine &&
+            feed &&
+            !viewerIsHost &&
             act(async () => {
               await blockMember(api, { chatMemberId: message.sender.chatMemberId });
-              engine.dropSender(message.sender.chatMemberId);
+              const gone = (other: EventChatMessage) => !other.fromYou && other.sender.chatMemberId === message.sender.chatMemberId;
+              onRemoving?.(message, gone);
+              feed.remove(gone);
               announceQueued(`${name} blocked.`);
             }),
         }}
@@ -246,6 +270,7 @@ export function useMessageMenu(options: Options | null): {
         visible={step === "timeOut" && message !== null}
         title={`Time out ${name}?`}
         onClose={close}
+        returnFocusTo={opener}
         primary={{
           label: TIME_OUT,
           busy,

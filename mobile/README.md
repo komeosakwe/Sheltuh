@@ -70,6 +70,10 @@ key (`pk_test_…`, or `pk_live_…`, which a production build requires), the sa
 are there before the first Pay. Without it, they appear only after the first Pay has made the order (the order's key is
 used, and it always wins when the two differ). `EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID` (`merchant.…`) turns on Apple Pay.
 
+`EXPO_PUBLIC_EVENT_CHAT=1` turns on event chat, as the web's `NEXT_PUBLIC_EVENT_CHAT`. Unset (the default), the app
+never asks the server for an event's chat: no chat row on the event page or the ticket, and a chat link says the chat
+isn't available. Turn it on only once the server's is on. `app.config.ts` refuses anything but `1`, `0` or nothing.
+
 ### The Android map's key
 
 The home screen's map is Google Maps on Android, which needs an API key in the app's manifest; without one the map can't

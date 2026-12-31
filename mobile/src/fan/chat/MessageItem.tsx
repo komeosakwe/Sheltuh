@@ -1,16 +1,14 @@
 import { selectionAsync } from "expo-haptics";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Pressable, StyleSheet, Text, View, type AccessibilityActionEvent, type HostInstance } from "react-native";
-import { isHttpsLink } from "~/fan/open-link";
-import { formatEventTime, initialsFor, type EventChatMessage } from "~/shared";
+import { formatEventTime, hiddenNote, initialsFor, messageSegments, type EventChatMessage, type PendingMessage, type PendingStatus } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { light, radius, space, TARGET_MIN, type } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Dots } from "~/ui/Dots";
 import { Icon } from "~/ui/Icon";
 import { useReducedMotion } from "~/ui/useReducedMotion";
-import { messageLabel, type PendingMessage } from "./chat-model";
-import { DELETE, EDIT, HIDDEN_NOTE, NOT_SENT, SENDING, TRY_AGAIN, UNHIDE, WAITING_CONNECTION, WAITING_TO_SEND } from "./chat-words";
+import { DELETE, EDIT, messageLabel, NOT_SENT, openLinkLabel, SENDING, TRY_AGAIN, UNHIDE, WAITING_CONNECTION, WAITING_TO_SEND } from "./chat-words";
 import type { MessageAction, MessageActionId } from "./message-actions";
 
 /** A long press opens the menu after this (§5.8). */
@@ -26,24 +24,56 @@ interface Common {
   /** The widest a bubble may be (column less the avatar's room, §2.3). */
   maxWidth: number;
   actions: MessageAction[];
-  onAction: (id: MessageActionId) => void;
+  /** A menu row chosen from the screen reader's actions, on this row (`from`: where focus goes back to). */
+  onAction: (id: MessageActionId, from: HostInstance | null) => void;
   /** Long press: the menu, opened from this row (focus comes back to it). */
   onMenu: (from: HostInstance | null) => void;
+  /** The row's element, for focus to move to it (after a delete, the New messages button). */
+  rowRef?: (node: HostInstance | null) => void;
 }
 
-/** The row's whole: one element to a screen reader, its menu's rows as its actions, a long press for the menu. */
-function MessageRow({ label, actions, onAction, onMenu, children, testID }: { label: string; testID?: string; children: ReactNode } & Pick<Common, "actions" | "onAction" | "onMenu">) {
+/** A link's screen-reader action: its name, and where it goes. */
+interface LinkAction {
+  name: string;
+  label: string;
+  href: string;
+}
+
+/**
+ * The row's whole: one element to a screen reader, its menu's rows as its actions (and an Open link action for each
+ * of a host's links, which inside one element can't be reached alone), a long press for the menu. Focusable, so a
+ * keyboard reaches it (iOS Full Keyboard Access runs its actions; React Native has no key events on a row to open the
+ * menu with).
+ */
+function MessageRow({
+  label,
+  actions,
+  links = [],
+  onAction,
+  onMenu,
+  onLink,
+  rowRef,
+  children,
+  testID,
+}: { label: string; testID?: string; children: ReactNode; links?: LinkAction[]; onLink?: (url: string) => void } & Pick<Common, "actions" | "onAction" | "onMenu" | "rowRef">) {
   const self = useRef<HostInstance | null>(null);
   return (
     <Pressable
       ref={(node) => {
         self.current = node;
+        rowRef?.(node);
       }}
       testID={testID}
       accessible
+      focusable
       accessibilityLabel={label}
-      accessibilityActions={actions.map((action) => ({ name: action.id, label: action.label }))}
-      onAccessibilityAction={(event: AccessibilityActionEvent) => onAction(event.nativeEvent.actionName as MessageActionId)}
+      accessibilityActions={[...actions.map((action) => ({ name: action.id, label: action.label })), ...links.map(({ name, label: linkLabel }) => ({ name, label: linkLabel }))]}
+      onAccessibilityAction={(event: AccessibilityActionEvent) => {
+        const name = event.nativeEvent.actionName;
+        const link = links.find((one) => one.name === name);
+        if (link) onLink?.(link.href);
+        else if (actions.some((action) => action.id === name)) onAction(name as MessageActionId, self.current);
+      }}
       delayLongPress={LONG_PRESS_MS}
       onLongPress={() => {
         selectionAsync().catch(() => undefined);
@@ -82,23 +112,30 @@ function Avatar({ name }: { name: string }) {
   );
 }
 
-/** A host's message text: their https links underlined and opened in the in-app browser (plan D4); others' is plain. */
-function Body({ text, links, color, onLink }: { text: string; links: boolean; color: string; onLink: (url: string) => void }) {
-  if (!links) return <Text style={[type.body, { color }]} selectable>{text}</Text>;
-  const parts = text.split(/(https:\/\/\S+)/);
+/**
+ * A message's text: a host's https links (the web's messageSegments: https only, a plain host, no direction tricks)
+ * underlined and opened in the in-app browser (plan D4); everyone else's, and a hidden one's, plain.
+ */
+function Body({ segments, color, onLink }: { segments: { text: string; href?: string }[]; color: string; onLink: (url: string) => void }) {
   return (
     <Text style={[type.body, { color }]} selectable>
-      {parts.map((part, at) =>
-        isHttpsLink(part) ? (
-          <Text key={at} accessibilityRole="link" style={styles.link} onPress={() => onLink(part)}>
-            {part}
+      {segments.map((segment, at) => {
+        const { href } = segment;
+        return href ? (
+          <Text key={at} accessibilityRole="link" style={styles.link} onPress={() => onLink(href)}>
+            {segment.text}
           </Text>
         ) : (
-          part
-        ),
-      )}
+          segment.text
+        );
+      })}
     </Text>
   );
+}
+
+/** A host's links as the row's Open link actions (A1). */
+function linkActions(segments: { text: string; href?: string }[], hostName: string): LinkAction[] {
+  return segments.flatMap((segment, at) => (segment.href ? [{ name: `openLink${at}`, label: openLinkLabel(hostName, segment.href), href: segment.href }] : []));
 }
 
 /**
@@ -113,6 +150,7 @@ export function MessageItem({
   viewerIsHost,
   fadeIn = false,
   onUnhide,
+  hiddenBy = null,
   onLink,
   ...common
 }: Common & {
@@ -121,19 +159,22 @@ export function MessageItem({
   viewerIsHost: boolean;
   fadeIn?: boolean;
   onUnhide?: () => void;
+  /** Who hid it, where that's known (the web's hiddenNote): this host here, or Sheltüh (unhiding it said so). */
+  hiddenBy?: "you" | "sheltuh" | null;
   onLink: (url: string) => void;
 }) {
   const palette = usePalette();
   const { first, last, maxWidth } = common;
   const time = formatEventTime(message.sentAt, zone);
   const hidden = viewerIsHost && message.hidden === true;
-  const links = message.sender.isHost && !hidden;
+  const segments = messageSegments(message);
+  const links = linkActions(segments, message.sender.displayName);
   if (message.fromYou) {
     return (
       <View style={[styles.mine, first ? styles.runStart : styles.inRun]}>
-        <MessageRow testID="message" label={messageLabel(message, zone)} {...common}>
+        <MessageRow testID="message" label={messageLabel(message, zone)} links={links} onLink={onLink} {...common}>
           <View style={[styles.bubble, { maxWidth, backgroundColor: palette.foreground }]}>
-            <Body text={message.body} links={links} color={palette.background} onLink={onLink} />
+            <Body segments={segments} color={palette.background} onLink={onLink} />
             {last ? (
               <AppText variant="metaS" style={[styles.time, styles.end, { color: light.muted }]}>
                 {time}
@@ -162,7 +203,7 @@ export function MessageItem({
               ) : null}
             </View>
           ) : null}
-          <MessageRow testID="message" label={messageLabel(message, zone)} {...common}>
+          <MessageRow testID="message" label={messageLabel(message, zone)} links={links} onLink={onLink} {...common}>
             <View
               style={[
                 styles.bubble,
@@ -170,7 +211,7 @@ export function MessageItem({
                 hidden ? [styles.hidden, { borderColor: palette.surfaceBorder }] : { backgroundColor: palette.surface },
               ]}
             >
-              <Body text={message.body} links={links} color={hidden ? palette.muted : palette.foreground} onLink={onLink} />
+              <Body segments={segments} color={hidden ? palette.muted : palette.foreground} onLink={onLink} />
               {last ? (
                 <AppText variant="metaS" tone="muted" style={styles.time}>
                   {time}
@@ -184,7 +225,7 @@ export function MessageItem({
       {hidden ? (
         <View style={[styles.under, styles.pastAvatar]}>
           <AppText variant="metaS" tone="muted">
-            {HIDDEN_NOTE}
+            {hiddenNote(hiddenBy)}
           </AppText>
           {onUnhide ? <TextAction label={UNHIDE} onPress={onUnhide} /> : null}
         </View>
@@ -193,17 +234,20 @@ export function MessageItem({
   );
 }
 
-const PENDING_WORDS: Record<PendingMessage["state"], string> = {
+/** In the time's place: sending, offline (waiting for the connection), a busy room's or a new sign-in's wait. */
+const PENDING_WORDS: Record<PendingStatus, string> = {
   sending: SENDING,
-  waiting: WAITING_CONNECTION,
-  busy: WAITING_TO_SEND,
+  offline: WAITING_CONNECTION,
+  waiting: WAITING_TO_SEND,
+  session: WAITING_TO_SEND,
   failed: "",
   refused: "",
 };
-const PENDING_SAID: Record<PendingMessage["state"], string> = {
+const PENDING_SAID: Record<PendingStatus, string> = {
   sending: "sending",
+  offline: "waiting to send",
   waiting: "waiting to send",
-  busy: "waiting to send",
+  session: "waiting to send",
   failed: "not sent",
   refused: "not sent",
 };
@@ -212,13 +256,13 @@ const PENDING_SAID: Record<PendingMessage["state"], string> = {
 export function PendingItem({ pending, onRetry, onEdit, onDiscard, ...common }: Common & { pending: PendingMessage; onRetry: () => void; onEdit: () => void; onDiscard: () => void }) {
   const palette = usePalette();
   const { first, maxWidth } = common;
-  const words = PENDING_WORDS[pending.state];
-  const failed = pending.state === "failed" || pending.state === "refused";
+  const words = PENDING_WORDS[pending.status];
+  const failed = pending.status === "failed" || pending.status === "refused";
   return (
     <View style={[styles.mine, first ? styles.runStart : styles.inRun]}>
-      <MessageRow testID="pending-message" label={`You: ${pending.body}, ${PENDING_SAID[pending.state]}`} {...common}>
+      <MessageRow testID="pending-message" label={`You: ${pending.body}, ${PENDING_SAID[pending.status]}`} {...common}>
         <View style={[styles.bubble, { maxWidth, backgroundColor: palette.foreground }]}>
-          <Body text={pending.body} links={false} color={palette.background} onLink={() => undefined} />
+          <Body segments={[{ text: pending.body }]} color={palette.background} onLink={() => undefined} />
           {words ? (
             <AppText variant="metaS" style={[styles.time, styles.end, { color: light.muted }]}>
               {words}
@@ -231,10 +275,10 @@ export function PendingItem({ pending, onRetry, onEdit, onDiscard, ...common }: 
           <View style={styles.failed}>
             <Icon name="alert" size={16} color={palette.danger} />
             <AppText variant="bodyS" tone="danger">
-              {pending.state === "refused" && pending.error ? pending.error : NOT_SENT}
+              {pending.status === "refused" && pending.error ? pending.error : NOT_SENT}
             </AppText>
           </View>
-          {pending.state === "failed" ? <TextAction label={TRY_AGAIN} onPress={onRetry} /> : <TextAction label={EDIT} onPress={onEdit} />}
+          {pending.status === "failed" ? <TextAction label={TRY_AGAIN} onPress={onRetry} /> : <TextAction label={EDIT} onPress={onEdit} />}
           <TextAction label={DELETE} onPress={onDiscard} />
         </View>
       ) : null}

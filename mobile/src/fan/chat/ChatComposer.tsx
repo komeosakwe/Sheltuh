@@ -1,5 +1,5 @@
-import { useState, type ReactNode, type Ref } from "react";
-import { Pressable, StyleSheet, TextInput, View, type TextInputInstance } from "react-native";
+import { useState, type ReactNode, type Ref, type RefObject } from "react";
+import { Pressable, StyleSheet, TextInput, View, type HostInstance, type TextInputInstance } from "react-native";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space, strokeControl, TARGET_MIN, type } from "~/theme/tokens";
@@ -105,13 +105,34 @@ export function ChatComposer({
   );
 }
 
-/** What replaces the composer when this account can't post (§5.7), in the composer bar's own box so nothing jumps. */
-export function ChatClosedBar({ text, action }: { text: string; action?: { label: string; onPress: () => void; busy?: boolean } }) {
+/**
+ * What replaces the composer when this account can't post (§5.7), in the composer bar's own box so nothing jumps; with
+ * an action where there's something to do (an email to confirm: Send code). `barRef`: its words, for focus after a
+ * refused send.
+ */
+export function ChatClosedBar({
+  text,
+  action,
+  barRef,
+}: {
+  text: string;
+  action?: { label: string; onPress: () => void; busy?: boolean };
+  barRef?: RefObject<HostInstance | null>;
+}) {
   return (
     <View testID="chat-closed-bar" style={styles.closed}>
-      <AppText variant="bodyS" tone="muted" style={styles.closedText}>
-        {text}
-      </AppText>
+      <View
+        ref={(node) => {
+          if (barRef) barRef.current = node;
+        }}
+        accessible
+        accessibilityLabel={text}
+        style={styles.closedText}
+      >
+        <AppText variant="bodyS" tone="muted">
+          {text}
+        </AppText>
+      </View>
       {action ? (
         <Pressable
           accessibilityRole="button"

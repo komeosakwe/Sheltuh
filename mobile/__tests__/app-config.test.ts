@@ -15,7 +15,7 @@ import appConfig, {
   signInPlugins,
   stripePlugin,
 } from "../app.config";
-import { metaAppId } from "~/config/env";
+import { eventChatEnabled, metaAppId } from "~/config/env";
 import SECRET_PATTERN_LIST from "../scripts/secret-patterns.json";
 
 const PUBLIC = {
@@ -576,6 +576,31 @@ describe("app.config.ts", () => {
       }
       expect(metaAppId(" 123456789012345 ")).toBe("123456789012345");
       expect(metaAppId("nope")).toBeNull();
+    });
+  });
+
+  describe("event chat's switch", () => {
+    it("takes 1, 0 or nothing; anything else stops the build", () => {
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "production" }]) {
+        for (const good of [undefined, "", "0", "1", " 1 "]) expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_EVENT_CHAT: good })).not.toThrow();
+        for (const bad of ["true", "on", "yes", "2"]) {
+          expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_EVENT_CHAT: bad })).toThrow(/EXPO_PUBLIC_EVENT_CHAT must be 1/);
+        }
+      }
+    });
+
+    it("is on only for 1", () => {
+      const before = process.env.EXPO_PUBLIC_EVENT_CHAT;
+      try {
+        for (const [value, on] of [[undefined, false], ["", false], ["0", false], ["1", true], ["true", false]] as const) {
+          if (value === undefined) delete process.env.EXPO_PUBLIC_EVENT_CHAT;
+          else process.env.EXPO_PUBLIC_EVENT_CHAT = value;
+          expect(eventChatEnabled()).toBe(on);
+        }
+      } finally {
+        if (before === undefined) delete process.env.EXPO_PUBLIC_EVENT_CHAT;
+        else process.env.EXPO_PUBLIC_EVENT_CHAT = before;
+      }
     });
   });
 

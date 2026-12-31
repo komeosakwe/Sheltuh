@@ -439,3 +439,36 @@ export {
   eventChatTimes,
   type EventChatPhase,
 } from "@/lib/event-chat-rules";
+// Event chat's feed and view rules (src/fan/chat): the polling and sending engine (the app's thin adapter is
+// src/fan/chat/useEventChat.ts), the list's rows, the closed bar's reasons and words, and how a host's text links.
+export {
+  ArrivalAnnouncer,
+  CHAT_FEED_WORDS,
+  ChatFeed,
+  EMPTY_CHAT_FEED_SNAPSHOT,
+  type ChatFailure,
+  type ChatFeedApi,
+  type ChatFeedOptions,
+  type ChatFeedSnapshot,
+  type ChatFeedTimers,
+} from "@/lib/event-chat-feed";
+export {
+  buildChatRows,
+  closedReason,
+  closedText,
+  COUNTER_FROM,
+  firstLine,
+  hiddenNote,
+  messageSegments,
+  minutesUntil,
+  newMessagesAnnouncement,
+  newMessagesButtonLabel,
+  RUN_GAP_MS,
+  tooLongText,
+  unreadText,
+  type ChatRow,
+  type ClosedReason,
+  type PendingMessage,
+  type PendingStatus,
+} from "@/lib/event-chat-view";
+export { isPlainHost, linkSegments, paragraphSegments, paragraphsOf, type LinkSegment, type TextSegment } from "@/lib/text-links";

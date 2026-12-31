@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { ApiClient } from "~/api/client";
 import { useAuth } from "~/auth/AuthProvider";
+import { eventChatEnabled } from "~/config/env";
 import type { EventChatState } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space, strokeControl } from "~/theme/tokens";
@@ -12,13 +13,14 @@ import { useChatState } from "./useChatState";
 
 /**
  * The event's chat for this account, when it has a way in (chat-words.ts chatVisible): read for a signed-in account with
- * a confirmed email (the API's rule) on an event Sheltüh tickets, and again each time `again` changes to something
+ * a confirmed email (the API's rule) on an event Sheltüh tickets, in a build with event chat on (EXPO_PUBLIC_EVENT_CHAT:
+ * without it nothing is asked), and again each time `again` changes to something
  * truthy (the screen back in front: its focus, or a count of its visits), for the unread count. Null otherwise, and for
  * anything the API refuses: the way in is hidden, never dead.
  */
 export function useChatEntry(api: ApiClient | null, event: { id: string; ticketingMode?: string } | null, again: boolean | number): EventChatState | null {
   const { state: auth } = useAuth();
-  const eligible = api !== null && event !== null && event.ticketingMode !== "external" && auth.status === "signed-in" && auth.emailConfirmed;
+  const eligible = eventChatEnabled() && api !== null && event !== null && event.ticketingMode !== "external" && auth.status === "signed-in" && auth.emailConfirmed;
   const { state, refresh } = useChatState(api, eligible ? event.id : null);
   const first = useRef(true);
   useEffect(() => {

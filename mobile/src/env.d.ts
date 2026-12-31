@@ -11,6 +11,7 @@ declare namespace NodeJS {
     EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID?: string;
     EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY?: string;
     EXPO_PUBLIC_META_APP_ID?: string;
+    EXPO_PUBLIC_EVENT_CHAT?: string;
     EAS_BUILD_PROFILE?: string;
     APP_PROFILE?: string;
   }

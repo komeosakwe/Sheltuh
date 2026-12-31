@@ -1,5 +1,5 @@
 import { isHttpsLink, openInAppBrowser } from "~/fan/open-link";
-import { linkSegments, paragraphSegments, paragraphsOf } from "~/fan/text-links";
+import { linkSegments, paragraphSegments, paragraphsOf } from "~/shared";
 
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
 

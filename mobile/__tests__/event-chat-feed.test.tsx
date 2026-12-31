@@ -1,10 +1,20 @@
 import { act, renderHook } from "@testing-library/react-native";
+import type { ReactNode } from "react";
 import { AccessibilityInfo, AppState, type AppStateStatus } from "react-native";
-import { ApiError, type RequestOptions } from "~/api/client";
-import { ChatFeedEngine } from "~/fan/chat/chat-feed";
+import { ApiError, SignedOutError, type RequestOptions } from "~/api/client";
+import { NotFoundError } from "~/api/events";
+import { AuthContext, type AuthContextValue } from "~/auth/AuthProvider";
+import { classifyChatError, refusedReason } from "~/fan/chat/chat-errors";
 import { useEventChat } from "~/fan/chat/useEventChat";
 import type { EventChatMessage, EventChatMessagePage } from "~/shared";
+import { fakeAuth } from "./fake-auth";
 import { eventId, fakeApi } from "./fan-fixtures";
+import { SIGNED_IN } from "./member-harness";
+
+/*
+ * The app's side of the shared chat feed (lib/event-chat-feed.ts, tested on its own in the web's
+ * tests/event-chat-feed.test.ts): how the app reads its errors, and the hook that loads, polls and pauses it.
+ */
 
 const EVENT = eventId(1);
 const NOW = Date.parse("2026-11-14T09:00:00.000Z");
@@ -27,11 +37,15 @@ function page(items: EventChatMessage[], extra: Partial<EventChatMessagePage> = 
 }
 
 type Answer = (path: string, options: RequestOptions) => unknown;
-/** A chat API whose polls answer from `polls` in turn (then empty pages), and whose sends answer `onSend`. */
-function chatApi({ first = page([message(1)]), polls = [] as Answer[], onSend }: { first?: EventChatMessagePage; polls?: Answer[]; onSend?: Answer } = {}) {
+/** A chat API whose newest-page reads answer from `firsts` in turn, polls from `polls` in turn (then empty pages), and sends `onSend`. */
+function chatApi({ firsts = [() => page([message(1)])], polls = [] as Answer[], onSend }: { firsts?: Answer[]; polls?: Answer[]; onSend?: Answer } = {}) {
+  let first = 0;
   let read = 0;
   return fakeApi((path, options) => {
-    if (path.endsWith("/chat/messages") && !options.method) return first;
+    if (path.endsWith("/chat/messages") && !options.method) {
+      const answer = firsts[Math.min(first++, firsts.length - 1)];
+      return answer ? answer(path, options) : page([]);
+    }
     if (path.includes("/chat/messages?") && !options.method) {
       const answer = polls[read++];
       return answer ? answer(path, options) : page([]);
@@ -44,284 +58,144 @@ function chatApi({ first = page([message(1)]), polls = [] as Answer[], onSend }:
   });
 }
 
+const newest = (api: ReturnType<typeof fakeApi>) => api.calls.filter((call) => call.path.endsWith("/chat/messages") && !call.options.method);
 const polls = (api: ReturnType<typeof fakeApi>) => api.calls.filter((call) => call.path.includes("/chat/messages?")).map((call) => call.path.split("?")[1]);
 const sends = (api: ReturnType<typeof fakeApi>) => api.calls.filter((call) => call.options.method === "POST").map((call) => call.options.body);
 
 let ids = 0;
 const newId = () => `00000000-0000-4000-8000-c1${String(++ids).padStart(10, "0")}`;
 
-async function ready(engine: ChatFeedEngine) {
-  engine.load();
-  await act(async () => {
-    await jest.advanceTimersByTimeAsync(0);
-  });
-}
 const wait = (ms: number) =>
   act(async () => {
     await jest.advanceTimersByTimeAsync(ms);
   });
-/** Moves the clock on a second at a time until the next poll is made. */
-async function untilPoll(api: ReturnType<typeof fakeApi>) {
-  const before = polls(api).length;
-  for (let second = 0; second < 30 && polls(api).length === before; second++) await wait(1_000);
+
+function withAuth(auth: AuthContextValue) {
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return <AuthContext.Provider value={auth}>{children}</AuthContext.Provider>;
+  };
+}
+
+type Props = { member: boolean; focused: boolean };
+async function chatHook(
+  api: ReturnType<typeof fakeApi>,
+  { auth = fakeAuth(SIGNED_IN), onGone = jest.fn(), onArrived = jest.fn(), initial = { member: true, focused: true } }: { auth?: AuthContextValue; onGone?: jest.Mock; onArrived?: jest.Mock; initial?: Props } = {},
+) {
+  const hook = await renderHook((props: Props) => useEventChat({ api, eventId: EVENT, newId, onGone, onArrived, ...props }), { initialProps: initial, wrapper: withAuth(auth) });
+  await wait(0);
+  return hook;
 }
 
 beforeEach(() => {
   ids = 0;
   jest.useFakeTimers({ now: NOW });
   jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+  jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => undefined);
 });
 afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
-describe("the chat's polling", () => {
-  it("reads the newest page, then polls after it at 3 s while messages arrive, 8 s when quiet and 15 s when idle", async () => {
-    const api = chatApi({ polls: [() => page([message(2)], { serverTime: "2026-11-14T09:00:03.000Z" })] });
-    const engine = new ChatFeedEngine(api, EVENT, newId);
-    await ready(engine);
-    expect(engine.getState().items.map((m) => m.seq)).toEqual([1]);
-    engine.setRunning(true);
-    await wait(2_999);
-    expect(polls(api)).toEqual([]);
-    await wait(1);
-    expect(polls(api)).toEqual([`after=1&since=${encodeURIComponent(new Date(NOW).toISOString())}`]);
-    expect(engine.getState().items.map((m) => m.seq)).toEqual([1, 2]);
-    // Something just arrived: 3 s again, carrying the new cursor.
-    await wait(3_000);
-    expect(polls(api)[1]).toBe(`after=2&since=${encodeURIComponent("2026-11-14T09:00:03.000Z")}`);
-    // Nothing for a minute: 8 s apart.
-    await wait(60_000);
-    await untilPoll(api);
-    const quiet = polls(api).length;
-    await wait(7_000);
-    expect(polls(api).length).toBe(quiet);
-    await wait(1_000);
-    expect(polls(api).length).toBe(quiet + 1);
-    // Nothing for 5 minutes: 15 s apart.
-    await wait(5 * 60_000);
-    await untilPoll(api);
-    const idle = polls(api).length;
-    await wait(14_999);
-    expect(polls(api).length).toBe(idle);
-    await wait(1);
-    expect(polls(api).length).toBe(idle + 1);
-    engine.dispose();
-  });
+describe("the app's chat errors", () => {
+  const online = () => true;
+  const offline = () => false;
 
-  it("stops while paused, and polls at once when it's back", async () => {
-    const api = chatApi();
-    const engine = new ChatFeedEngine(api, EVENT, newId);
-    await ready(engine);
-    engine.setRunning(true);
-    await wait(3_000);
-    expect(polls(api)).toHaveLength(1);
-    engine.setRunning(false);
-    await wait(60_000);
-    expect(polls(api)).toHaveLength(1);
-    engine.setRunning(true);
-    await wait(0);
-    expect(polls(api)).toHaveLength(2);
-    engine.dispose();
-  });
-
-  it("polls again straight away when there's more, and drops what was hidden or deleted", async () => {
-    const api = chatApi({
-      first: page([message(1), message(2)]),
-      polls: [() => page([message(3)], { hasMore: true, removedSince: [message(1).messageId] }), () => page([message(4)])],
+  it("reads each as the feed acts on it", () => {
+    expect(classifyChatError(new NotFoundError(), online)).toEqual({ kind: "gone" });
+    expect(classifyChatError(new ApiError(503, "Off.", undefined, { code: "event_chat_off" }), online)).toEqual({ kind: "gone" });
+    expect(classifyChatError(new ApiError(400, "Too old.", undefined, { code: "since_out_of_range" }), online)).toEqual({ kind: "since_out_of_range" });
+    expect(classifyChatError(new ApiError(400, "Check it.", { body: "Only the host can post links in this chat." }), online)).toEqual({
+      kind: "invalid",
+      message: "Only the host can post links in this chat.",
     });
-    const engine = new ChatFeedEngine(api, EVENT, newId);
-    await ready(engine);
-    engine.setRunning(true);
-    await wait(3_000);
-    await wait(10);
-    expect(polls(api)).toHaveLength(2);
-    expect(engine.getState().items.map((m) => m.seq)).toEqual([2, 3, 4]);
-    engine.dispose();
-  });
-
-  it("keeps a message the host hid when a poll lists it as removed", async () => {
-    const hidden = { ...message(1), hidden: true as const };
-    const api = chatApi({ polls: [() => page([], { removedSince: [hidden.messageId] })] });
-    const engine = new ChatFeedEngine(api, EVENT, newId);
-    await ready(engine);
-    engine.replace(hidden);
-    engine.setRunning(true);
-    await wait(3_000);
-    expect(engine.getState().items).toEqual([hidden]);
-    engine.dispose();
-  });
-
-  it("tells the screen what arrived from others, not its own", async () => {
-    const api = chatApi({ polls: [() => page([message(2), message(3, { fromYou: true })])] });
-    const engine = new ChatFeedEngine(api, EVENT, newId);
-    const onArrive = jest.fn();
-    engine.setHooks({ onArrive });
-    await ready(engine);
-    engine.setRunning(true);
-    await wait(3_000);
-    expect(onArrive).toHaveBeenCalledWith([message(2)]);
-    engine.dispose();
-  });
-
-  it("a failed poll says so and keeps trying; a 404 stops it", async () => {
-    const api = chatApi({
-      polls: [
-        () => {
-          throw new ApiError(0, "Couldn’t reach Sheltüh.");
-        },
-        () => page([]),
-        () => {
-          throw new ApiError(404, "Event not found.");
-        },
-      ],
+    expect(classifyChatError(new ApiError(401, "Signed out."), online)).toEqual({ kind: "session" });
+    expect(classifyChatError(new SignedOutError(), online)).toEqual({ kind: "session" });
+    expect(classifyChatError(new ApiError(0, "No answer."), online)).toEqual({ kind: "unreachable" });
+    expect(classifyChatError(new ApiError(0, "No answer."), offline)).toEqual({ kind: "offline" });
+    expect(classifyChatError(new ApiError(429, "Busy.", undefined, { code: "busy" }, 12_000), online)).toEqual({ kind: "busy", retryAfterMs: 12_000 });
+    expect(classifyChatError(new ApiError(429, "Slow down.", undefined, {}, null), online)).toEqual({ kind: "rate_limited", retryAfterMs: null });
+    expect(classifyChatError(new ApiError(403, "Paused.", undefined, { code: "muted", mutedUntil: "2026-11-14T09:40:00.000Z" }), online)).toEqual({
+      kind: "forbidden",
+      code: "muted",
+      message: "Paused.",
+      mutedUntil: "2026-11-14T09:40:00.000Z",
     });
-    const engine = new ChatFeedEngine(api, EVENT, newId);
-    await ready(engine);
-    engine.setRunning(true);
-    await wait(3_000);
-    expect(engine.getState().pollFailed).toBe(true);
-    await wait(15_000);
-    expect(engine.getState().pollFailed).toBe(false);
-    await wait(15_000);
-    expect(engine.getState().status).toBe("not-found");
-    const count = polls(api).length;
-    await wait(60_000);
-    expect(polls(api)).toHaveLength(count);
-    engine.dispose();
-  });
-});
-
-describe("sending", () => {
-  it("shows the message at once, and swaps it for the server's", async () => {
-    const sent = message(2, { fromYou: true, body: "Hi" });
-    const api = chatApi({ onSend: () => sent });
-    const engine = new ChatFeedEngine(api, EVENT, newId);
-    await ready(engine);
-    engine.send("Hi");
-    expect(engine.getState().pending).toEqual([{ clientId: expect.any(String), body: "Hi", state: "sending" }]);
-    await wait(0);
-    expect(engine.getState().pending).toEqual([]);
-    expect(engine.getState().items.map((m) => m.seq)).toEqual([1, 2]);
-    engine.dispose();
+    expect(classifyChatError(new ApiError(409, "Closed.", undefined, { code: "posting_closed" }), online)).toEqual({ kind: "conflict", code: "posting_closed", message: "Closed." });
+    expect(classifyChatError(new ApiError(502, "Bad gateway."), online)).toEqual({ kind: "unreachable" });
+    expect(classifyChatError(new Error("?"), online)).toEqual({ kind: "other" });
   });
 
-  it("a failed send is tried again with the same clientId", async () => {
-    let tries = 0;
-    const api = chatApi({
-      onSend: () => {
-        tries += 1;
-        if (tries === 1) throw new ApiError(500, "Something went wrong.");
-        return message(2, { fromYou: true, body: "Hi" });
-      },
+  it("a refused send's 403 is the closed bar's reason: an email to confirm when it has no code", () => {
+    const ends = "2026-11-14T12:00:00.000Z";
+    expect(refusedReason({ kind: "forbidden", code: "muted", message: "", mutedUntil: "2026-11-14T09:40:00.000Z" }, ends)).toEqual({
+      kind: "muted",
+      until: "2026-11-14T09:40:00.000Z",
+      untilEnd: false,
     });
-    const engine = new ChatFeedEngine(api, EVENT, newId);
-    await ready(engine);
-    engine.send("Hi");
-    await wait(0);
-    const [failed] = engine.getState().pending;
-    expect(failed?.state).toBe("failed");
-    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith("Message not sent.");
-    engine.retry(failed?.clientId ?? "");
-    await wait(0);
-    expect(engine.getState().pending).toEqual([]);
-    const [first, second] = sends(api) as { clientId: string }[];
-    expect(second?.clientId).toBe(first?.clientId);
-  });
-
-  it("a busy room waits out its Retry-After, then sends by itself with the same clientId", async () => {
-    let tries = 0;
-    const api = chatApi({
-      onSend: () => {
-        tries += 1;
-        if (tries === 1) throw new ApiError(429, "Busy.", undefined, { code: "busy" }, 12_000);
-        return message(2, { fromYou: true });
-      },
-    });
-    const engine = new ChatFeedEngine(api, EVENT, newId);
-    await ready(engine);
-    engine.send("Hi");
-    await wait(0);
-    expect(engine.getState().pending[0]?.state).toBe("busy");
-    expect(engine.getState().busyUntil).toBe(NOW + 12_000);
-    await wait(11_999);
-    expect(sends(api)).toHaveLength(1);
-    await wait(1);
-    expect(engine.getState().pending).toEqual([]);
-    expect(engine.getState().busyUntil).toBeNull();
-    const [first, second] = sends(api) as { clientId: string }[];
-    expect(second?.clientId).toBe(first?.clientId);
-    engine.dispose();
-  });
-
-  it("your own limit fails the send and says you're sending fast", async () => {
-    const api = chatApi({
-      onSend: () => {
-        throw new ApiError(429, "Too fast.", undefined, {}, 60_000);
-      },
-    });
-    const engine = new ChatFeedEngine(api, EVENT, newId);
-    await ready(engine);
-    engine.send("Hi");
-    await wait(0);
-    expect(engine.getState().pending[0]?.state).toBe("failed");
-    expect(engine.getState().sendingFast).toBe(true);
-    engine.dispose();
-  });
-
-  it("a refused message keeps the API's words and can go back to the composer", async () => {
-    const api = chatApi({
-      onSend: () => {
-        throw new ApiError(400, "Check the form.", { body: "Only the host can post links in this chat." });
-      },
-    });
-    const engine = new ChatFeedEngine(api, EVENT, newId);
-    await ready(engine);
-    engine.send("see example.com");
-    await wait(0);
-    const [refused] = engine.getState().pending;
-    expect(refused).toMatchObject({ state: "refused", error: "Only the host can post links in this chat." });
-    expect(engine.edit(refused?.clientId ?? "")).toBe("see example.com");
-    expect(engine.getState().pending).toEqual([]);
-    engine.dispose();
-  });
-
-  it("offline, a message waits for the connection and goes once it's back", async () => {
-    const api = chatApi({ onSend: () => message(2, { fromYou: true }) });
-    const engine = new ChatFeedEngine(api, EVENT, newId);
-    await ready(engine);
-    engine.setOnline(false);
-    engine.send("Hi");
-    expect(engine.getState().pending[0]?.state).toBe("waiting");
-    await wait(0);
-    expect(sends(api)).toHaveLength(0);
-    engine.setOnline(true);
-    await wait(0);
-    expect(sends(api)).toHaveLength(1);
-    expect(engine.getState().pending).toEqual([]);
-    engine.dispose();
-  });
-
-  it("a send refused because of the account's place in the chat has the state read again", async () => {
-    const api = chatApi({
-      onSend: () => {
-        throw new ApiError(403, "Paused.", undefined, { code: "muted", mutedUntil: "2026-11-14T09:40:00.000Z" });
-      },
-    });
-    const engine = new ChatFeedEngine(api, EVENT, newId);
-    const onStateChanged = jest.fn();
-    engine.setHooks({ onStateChanged });
-    await ready(engine);
-    engine.send("Hi");
-    await wait(0);
-    expect(onStateChanged).toHaveBeenCalled();
-    expect(engine.getState().pending[0]?.state).toBe("failed");
-    engine.dispose();
+    expect(refusedReason({ kind: "forbidden", code: "muted", message: "", mutedUntil: ends }, ends)).toMatchObject({ untilEnd: true });
+    expect(refusedReason({ kind: "forbidden", code: "no_ticket", message: "" }, ends)).toEqual({ kind: "no_ticket" });
+    expect(refusedReason({ kind: "forbidden", message: "Confirm your email." }, null)).toEqual({ kind: "unverified" });
   });
 });
 
 describe("useEventChat", () => {
+  it("reads the newest page, then polls after it at 3 s while messages arrive, 8 s when quiet", async () => {
+    const api = chatApi({ polls: [() => page([message(2)], { serverTime: "2026-11-14T09:00:03.000Z" })] });
+    const onArrived = jest.fn();
+    const { result } = await chatHook(api, { onArrived });
+    expect(result.current.load).toEqual({ status: "ready" });
+    expect(result.current.snap.messages.map((m) => m.seq)).toEqual([1]);
+    await wait(2_000);
+    expect(polls(api)).toEqual([]);
+    await wait(1_100);
+    expect(polls(api)).toEqual([`after=1&since=${encodeURIComponent(new Date(NOW).toISOString())}`]);
+    expect(result.current.snap.messages.map((m) => m.seq)).toEqual([1, 2]);
+    expect(onArrived).toHaveBeenCalledWith([message(2)], { reload: false });
+    // Something just arrived: 3 s again, with the new cursor.
+    await wait(3_000);
+    expect(polls(api)[1]).toBe(`after=2&since=${encodeURIComponent("2026-11-14T09:00:03.000Z")}`);
+    // A quiet minute: 8 s apart.
+    await wait(60_000);
+    const quiet = polls(api).length;
+    await wait(8_000);
+    expect(polls(api).length).toBe(quiet + 1);
+  });
+
+  it("starts again from the newest page when the server says its since is too old (H1), or says reload", async () => {
+    const api = chatApi({
+      firsts: [() => page([message(1)]), () => page([message(7)]), () => page([message(9)])],
+      polls: [
+        () => {
+          throw new ApiError(400, "Too old.", undefined, { code: "since_out_of_range" });
+        },
+        () => page([], { reload: true }),
+      ],
+    });
+    const { result } = await chatHook(api);
+    await wait(3_100);
+    expect(newest(api)).toHaveLength(2);
+    expect(result.current.snap.messages.map((m) => m.seq)).toEqual([7]);
+    expect(result.current.snap.pollProblem).toBeNull();
+    await wait(15_000);
+    expect(newest(api)).toHaveLength(3);
+    expect(result.current.snap.messages.map((m) => m.seq)).toEqual([9]);
+  });
+
+  it("a 404 mid-poll says they're not in it any more", async () => {
+    const api = chatApi({
+      polls: [
+        () => {
+          throw new NotFoundError();
+        },
+      ],
+    });
+    const onGone = jest.fn();
+    await chatHook(api, { onGone });
+    await wait(3_100);
+    expect(onGone).toHaveBeenCalled();
+  });
+
   it("polls only while the app is in front, and at once when it comes back", async () => {
     const listeners: ((state: AppStateStatus) => void)[] = [];
     const change = (state: AppStateStatus) => listeners.forEach((listener) => listener(state));
@@ -330,9 +204,8 @@ describe("useEventChat", () => {
       return { remove: () => undefined } as ReturnType<typeof AppState.addEventListener>;
     });
     const api = chatApi();
-    await renderHook(() => useEventChat({ api, eventId: EVENT, member: true, focused: true, newId }));
-    await wait(0);
-    await wait(3_000);
+    await chatHook(api);
+    await wait(3_100);
     expect(polls(api)).toHaveLength(1);
     await act(() => change("background"));
     await wait(60_000);
@@ -342,19 +215,90 @@ describe("useEventChat", () => {
     expect(polls(api)).toHaveLength(2);
   });
 
-  it("polls nothing while the screen is away, and reads nothing before joining", async () => {
+  it("reads nothing before joining, and polls nothing while the screen is away", async () => {
     const api = chatApi();
-    const { rerender } = await renderHook((props: { member: boolean; focused: boolean }) => useEventChat({ api, eventId: EVENT, newId, ...props }), {
-      initialProps: { member: false, focused: true },
-    });
+    const { rerender } = await chatHook(api, { initial: { member: false, focused: true } });
     await wait(10_000);
     expect(api.calls).toHaveLength(0);
     await rerender({ member: true, focused: false });
     await wait(10_000);
-    expect(api.calls).toHaveLength(1);
+    expect(newest(api)).toHaveLength(1);
     expect(polls(api)).toHaveLength(0);
     await rerender({ member: true, focused: true });
     await wait(0);
     expect(polls(api)).toHaveLength(1);
+  });
+
+  it("a failed first page says why, and Try again reads it afresh", async () => {
+    const api = chatApi({
+      firsts: [
+        () => {
+          throw new ApiError(429, "Busy.", undefined, {}, 60_000);
+        },
+        () => page([message(3)]),
+      ],
+    });
+    const { result } = await chatHook(api);
+    expect(result.current.load).toEqual({ status: "error", message: "Busy.", busy: true });
+    await act(() => result.current.retry());
+    await wait(0);
+    expect(result.current.load).toEqual({ status: "ready" });
+    expect(result.current.snap.messages.map((m) => m.seq)).toEqual([3]);
+  });
+
+  it("sends with one clientId through a retry, and a busy room's message goes by itself after its wait", async () => {
+    let tries = 0;
+    const api = chatApi({
+      onSend: () => {
+        tries += 1;
+        if (tries === 1) throw new ApiError(429, "Busy.", undefined, { code: "busy" }, 12_000);
+        return message(2, { fromYou: true, body: "Hi" });
+      },
+    });
+    const { result } = await chatHook(api);
+    await act(() => {
+      result.current.feed?.send("Hi");
+    });
+    await wait(0);
+    expect(result.current.snap.pending[0]?.status).toBe("waiting");
+    expect(result.current.snap.busyUntil).toBe(NOW + 12_000);
+    await wait(12_000);
+    expect(result.current.snap.pending).toEqual([]);
+    const [first, second] = sends(api) as { clientId: string }[];
+    expect(second?.clientId).toBe(first?.clientId);
+  });
+
+  it("a 401 stops polling and holds sends; still signed in, they go", async () => {
+    let signedIn = false;
+    const api = chatApi({
+      polls: [
+        () => {
+          throw new ApiError(401, "Signed out.");
+        },
+      ],
+      onSend: () => {
+        if (!signedIn) throw new ApiError(401, "Signed out.");
+        return message(2, { fromYou: true, body: "Hi" });
+      },
+    });
+    let answer: (value: "signed-in") => void = () => undefined;
+    const auth = fakeAuth(SIGNED_IN, { recheckSession: jest.fn(() => new Promise<"signed-in">((resolve) => (answer = resolve))) });
+    const { result } = await chatHook(api, { auth });
+    await wait(3_100);
+    expect(result.current.snap.sessionExpired).toBe(true);
+    expect(auth.recheckSession).toHaveBeenCalled();
+    await wait(30_000);
+    expect(polls(api)).toHaveLength(1);
+    await act(() => {
+      result.current.feed?.send("Hi");
+    });
+    expect(result.current.snap.pending[0]?.status).toBe("session");
+    signedIn = true;
+    await act(async () => answer("signed-in"));
+    await wait(0);
+    expect(result.current.snap.sessionExpired).toBe(false);
+    expect(result.current.snap.pending).toEqual([]);
+    await wait(15_000);
+    expect(polls(api).length).toBeGreaterThan(1);
   });
 });

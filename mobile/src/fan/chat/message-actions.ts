@@ -1,6 +1,5 @@
-import type { EventChatMessage } from "~/shared";
+import type { EventChatMessage, PendingMessage } from "~/shared";
 import type { IconName } from "~/ui/Icon";
-import type { PendingMessage } from "./chat-model";
 import { COPY_TEXT, DELETE_MESSAGE, EDIT, HIDE_MESSAGE, REPORT_MESSAGE, TRY_AGAIN, UNHIDE_MESSAGE } from "./chat-words";
 
 export type MessageActionId = "copy" | "report" | "block" | "hide" | "unhide" | "timeOut" | "delete" | "retry" | "edit" | "discard";
@@ -15,8 +14,9 @@ export interface MessageAction {
 
 /**
  * A message's menu, in order (docs/design/event-chat.md §5.8), the same rows as its screen-reader actions (§7):
- * others' get Copy, Report and Block (the host's own message, no Block); a host viewing gets Hide and Time out too, and
- * Unhide on one they've hidden; your own, Copy and Delete.
+ * others' get Copy, Report and Block (the host's own message, no Block); your own, Copy and Delete. The host moderates
+ * their own chat with Hide and Time out (and Unhide on one they've hidden), never Block: it would hide nothing from
+ * them here, as on the web.
  */
 export function messageActions(message: EventChatMessage, viewerIsHost: boolean): MessageAction[] {
   const name = message.sender.displayName;
@@ -32,14 +32,14 @@ export function messageActions(message: EventChatMessage, viewerIsHost: boolean)
   const block: MessageAction = { id: "block", label: `Block ${name}`, icon: "block" };
   const copy: MessageAction = { id: "copy", label: COPY_TEXT, icon: "copy" };
   if (message.sender.isHost) return [copy, report];
-  if (viewerIsHost) return [copy, { id: "hide", label: HIDE_MESSAGE, icon: "hide" }, timeOut, report, block];
+  if (viewerIsHost) return [copy, { id: "hide", label: HIDE_MESSAGE, icon: "hide" }, timeOut, report];
   return [copy, report, block];
 }
 
 /** An unsent message's: Try again (failed), Edit (failed or refused), and Delete. */
 export function pendingActions(pending: PendingMessage): MessageAction[] {
   const discard: MessageAction = { id: "discard", label: DELETE_MESSAGE, icon: "trash", danger: true };
-  if (pending.state === "failed") return [{ id: "retry", label: TRY_AGAIN, icon: "refund" }, { id: "edit", label: EDIT, icon: "edit" }, discard];
-  if (pending.state === "refused") return [{ id: "edit", label: EDIT, icon: "edit" }, discard];
+  if (pending.status === "failed") return [{ id: "retry", label: TRY_AGAIN, icon: "refund" }, { id: "edit", label: EDIT, icon: "edit" }, discard];
+  if (pending.status === "refused") return [{ id: "edit", label: EDIT, icon: "edit" }, discard];
   return [discard];
 }

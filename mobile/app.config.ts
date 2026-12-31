@@ -3,6 +3,7 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
 import {
   applePayMerchantId,
   applePayMerchantIdProblem,
+  eventChatFlagProblem,
   googleIosUrlScheme,
   googleProjectNumber,
   metaAppIdProblem,
@@ -21,7 +22,8 @@ import SECRET_PATTERN_LIST from "./scripts/secret-patterns.json";
  * EXPO_PUBLIC_AUTH_PROVIDERS, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID and EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID (with, in the
  * development environment only, GOOGLE_PRODUCTION_WEB_CLIENT_ID: see googleProjectProblem); for the checkout's
  * card fields and wallets, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY and EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID (both optional);
- * for sharing straight to an Instagram story, EXPO_PUBLIC_META_APP_ID (optional);
+ * for sharing straight to an Instagram story, EXPO_PUBLIC_META_APP_ID (optional); for event chat, EXPO_PUBLIC_EVENT_CHAT
+ * (optional: 1 is on);
  * and, for the Android map, GOOGLE_MAPS_ANDROID_API_KEY (a production build for Android needs it: androidMapsKey).
  * Every EXPO_PUBLIC_ value is baked into the JavaScript bundle, so none may be a secret.
  */
@@ -142,6 +144,8 @@ export function assertReleaseEnv(env: Env): void {
   if (stripeKeyProblem) throw new Error(stripeKeyProblem);
   const metaProblem = metaAppIdProblem(env.EXPO_PUBLIC_META_APP_ID);
   if (metaProblem) throw new Error(metaProblem);
+  const chatFlagProblem = eventChatFlagProblem(env.EXPO_PUBLIC_EVENT_CHAT);
+  if (chatFlagProblem) throw new Error(chatFlagProblem);
   const mapsKeyProblem = androidMapsKeyProblem(env);
   if (mapsKeyProblem) throw new Error(mapsKeyProblem);
   if (production && parseApiOrigin(env.EXPO_PUBLIC_API_ORIGIN, false) !== PRODUCTION_API_ORIGIN) {

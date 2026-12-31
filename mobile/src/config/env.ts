@@ -62,6 +62,23 @@ export const metaEnv = {
   appId: process.env.EXPO_PUBLIC_META_APP_ID?.trim(),
 };
 
+/**
+ * Event chat (src/fan/chat), the app's side of the web's NEXT_PUBLIC_EVENT_CHAT: "1" turns it on. Anything else (unset,
+ * the default) and the app never asks for an event's chat (GET /events/{id}/chat): no chat row on the event page or the
+ * ticket, and a chat link opens "This chat isn't available". Read when called (a literal name, which Expo inlines at
+ * build time), so tests can set it.
+ */
+export function eventChatEnabled(): boolean {
+  return process.env.EXPO_PUBLIC_EVENT_CHAT?.trim() === "1";
+}
+
+/** What's wrong with EXPO_PUBLIC_EVENT_CHAT, in words, or null: unset, empty, "0" or "1". */
+export function eventChatFlagProblem(raw: string | undefined): string | null {
+  const value = raw?.trim() ?? "";
+  if (value === "" || value === "0" || value === "1") return null;
+  return "EXPO_PUBLIC_EVENT_CHAT must be 1 (event chat on) or 0 / unset (off).";
+}
+
 /** A Meta app ID: digits only. */
 export const META_APP_ID_PATTERN = /^\d{10,20}$/;
 
