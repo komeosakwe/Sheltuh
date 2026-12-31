@@ -23,6 +23,7 @@ import {
   payoutsRefused,
   payoutsRequired,
 } from "../payouts-refusal";
+import { withListingFieldsSupported } from "../listing-fields";
 import { locationRequired } from "../location-refusal";
 import { refuseWithoutLogo } from "../logo-refusal";
 import { ORGANISER_EVENT_LIST_SELECT, toEvent } from "../records";
@@ -172,10 +173,10 @@ export const createEventDraft: Handler = async (req, _params, deps) => {
   const { db, verifyAccessToken } = deps;
   const caller = await requireCaller(req, verifyAccessToken);
   const organiser = await requireApprovedOrganiser(db, caller);
-  const input = parseEventInput(await readJson(req));
+  const input = await withListingFieldsSupported(db, parseEventInput(await readJson(req)));
   await verifyVenuePlace(deps, caller, input);
 
-  const id = await withUniqueSlug(input.title, async (slug) => {
+  const id = await withUniqueSlug(input, db, async (slug) => {
     const [row] = await db.query<{ id: string }>(
       `select private.create_event_draft($1, $2, $3::text::jsonb, $4::text::jsonb) as id`,
       [organiser.organiserId, slug, JSON.stringify(eventFields(input)), JSON.stringify(input.ticketTypes)],
@@ -186,20 +187,70 @@ export const createEventDraft: Handler = async (req, _params, deps) => {
 };
 
 /**
- * Runs `insert` with a globally unique slug: the title's, or with a short
- * random suffix when that's taken (events_slug_key). 500 after
- * SLUG_ATTEMPTS collisions.
+ * The longest event slug: slugify's 80 characters, then "-" and the 6 of a
+ * random ending. Printed link QR codes are sized for it (tests/link-qr.test.ts).
  */
-export async function withUniqueSlug<T>(title: string, insert: (slug: string) => Promise<T>): Promise<T> {
-  const base = slugify(title) || "event";
+export const EVENT_SLUG_MAX_LENGTH = 87;
+
+/** The event's start date in its own zone, as slugify writes it ("23-jan-2027"). */
+function startDateSlug(startsAt: string, timeZone: string): string {
+  const at = new Date(startsAt);
+  if (Number.isNaN(at.getTime())) return "";
+  return slugify(new Intl.DateTimeFormat("en-AU", { timeZone, day: "numeric", month: "short", year: "numeric" }).format(at));
+}
+
+/**
+ * The readable addresses a new event tries, in order, before a random ending
+ * (which reads like a code: /events/jme-2b1e13): the title's slug, then with
+ * the suburb (unless the title already names it), then with the start date
+ * in the event's zone, then with both ("thread-iv", "thread-iv-brunswick",
+ * "thread-iv-23-jan-2027", "thread-iv-brunswick-23-jan-2027"). Each at most
+ * EVENT_SLUG_MAX_LENGTH characters (a longer one is left out); no repeats.
+ * Like any slug, minted once: a later change to the suburb or date doesn't
+ * change it.
+ */
+export function slugCandidates(event: Pick<EventInput, "title" | "suburb" | "startsAt" | "timeZone">): string[] {
+  const base = slugify(event.title) || "event";
+  const suburb = slugify(event.suburb);
+  const date = startDateSlug(event.startsAt, event.timeZone);
+  const place = suburb && !`-${base}-`.includes(`-${suburb}-`) ? suburb : "";
+  const candidates = [base, place && `${base}-${place}`, date && `${base}-${date}`, place && date && `${base}-${place}-${date}`];
+  return [...new Set(candidates.filter((slug) => slug && slug.length <= EVENT_SLUG_MAX_LENGTH))];
+}
+
+/** A failed insert because the slug is taken (events_slug_key). */
+function slugTaken(err: unknown): boolean {
+  return pgErrorCode(err) === PG_UNIQUE_VIOLATION && pgConstraint(err) === "events_slug_key";
+}
+
+/**
+ * Runs `insert` with a globally unique slug: the first of slugCandidates
+ * that's free, or the title's with a short random ending when they're all
+ * taken. The title's own is tried first without a read (the usual case); after
+ * a collision, the others are looked up together (events_slug_key) before the
+ * next try, and a slug taken in between (events_slug_key again) moves on to
+ * the next. 500 after SLUG_ATTEMPTS collisions.
+ */
+export async function withUniqueSlug<T>(
+  event: Pick<EventInput, "title" | "suburb" | "startsAt" | "timeZone">,
+  db: Db,
+  insert: (slug: string) => Promise<T>,
+): Promise<T> {
+  const candidates = slugCandidates(event);
+  const tried = new Set<string>();
+  let slug = candidates[0];
   for (let attempt = 0; attempt < SLUG_ATTEMPTS; attempt += 1) {
-    const slug = attempt === 0 ? base : `${base}-${crypto.randomUUID().slice(0, 6)}`;
     try {
       return await insert(slug);
     } catch (err) {
-      if (pgErrorCode(err) === PG_UNIQUE_VIOLATION && pgConstraint(err) === "events_slug_key") continue;
-      throw err;
+      if (!slugTaken(err)) throw err;
     }
+    tried.add(slug);
+    const rows = await db.query<{ slug: string }>(`select slug from public.events where slug = any($1::text[])`, [
+      candidates.filter((c) => !tried.has(c)),
+    ]);
+    const taken = new Set(rows.map((row) => row.slug));
+    slug = candidates.find((c) => !tried.has(c) && !taken.has(c)) ?? `${candidates[0]}-${crypto.randomUUID().slice(0, 6)}`;
   }
   throw new HttpError(500, "Could not allocate a unique event URL — try a different title.");
 }
@@ -364,6 +415,7 @@ export const updateEventDraft: Handler<{ eventId: string }> = async (req, { even
     fail({ ...err.fieldErrors, ...versionErrors });
   }
   if (Object.keys(versionErrors).length > 0) fail(versionErrors);
+  input = await withListingFieldsSupported(db, input);
   // Already stale as read: refused before asking Google about the venue. The write checks again, atomically.
   if (expectedUpdatedAt !== null && Date.parse(expectedUpdatedAt) !== Date.parse(current.updatedAt)) {
     throw eventEditConflict();

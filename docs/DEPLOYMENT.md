@@ -1996,7 +1996,10 @@ Shared slug addresses stop working; id addresses keep working.
 Run `20270105000000_event_listing_fields.sql` **before** the change that makes
 the API read and send the new fields (the city filter, summary, access
 details, postcode). The app before that change never touches them, so it can
-go any time before. It adds the generated `public.events.city` (the city a
+go any time before. If the API change deploys first, it still works: the
+fields are absent, `?city=` lists nothing, and a save that sends one is a 503
+(`listing_fields_unavailable`) until the migration is in (docs/architecture.md,
+"Event listing fields"). It adds the generated `public.events.city` (the city a
 venue pin is within 25 km of), `summary`, `access_details`, `postcode` with
 their checks, `private.event_city` and `events_city_starts_idx`, and replaces
 `create_event_draft`, `edit_event_draft`, `admin_edit_event` and
