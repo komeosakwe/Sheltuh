@@ -119,6 +119,8 @@ describe("/organisers/join before signing in", () => {
     renderFlow();
     const heading = await screen.findByRole("heading", { level: 1, name: INVITED });
     expect(heading).toHaveAccessibleDescription(/approved straight away\. This link works once, until/);
+    // The two buttons say what to do: no line saying it first (minimalism audit, join #2).
+    expect(screen.queryByText("Sign in or create an account to continue.")).toBeNull();
     expect(viewOrganiserLink).toHaveBeenCalledWith(TOKEN);
     expect(window.location.hash).toBe("");
     expect(window.location.pathname).toBe("/organisers/join");
@@ -217,7 +219,10 @@ describe("/organisers/join signed in", () => {
 
     const heading = await screen.findByRole("heading", { level: 1, name: "Add your profile picture" });
     await waitFor(() => expect(heading).toHaveFocus());
-    expect(screen.getByText(/you need one to use your dashboard/)).toBeInTheDocument();
+    // The intro: the approval and what to add; why it's needed and where it shows are the field's own notes, said once
+    // (minimalism audit, join #1).
+    expect(heading).toHaveAccessibleDescription(/is an approved organiser\. Add your logo, or a photo of you\.$/);
+    expect(screen.getAllByText(/You can’t use your dashboard or publish an event without it\./)).toHaveLength(1);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(push).not.toHaveBeenCalled();
     const picker = screen.getByLabelText(/^Profile picture or logo/, { selector: "input" });

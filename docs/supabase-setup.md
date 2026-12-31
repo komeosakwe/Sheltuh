@@ -22,8 +22,8 @@ Stripe (payments) and Vercel (hosting).
    `20261002000000_whos_going_hardening.sql`,
    `20261003000000_messages.sql`, then
    `20261004000000_messaging_hardening.sql`.
-   (Or use the CLI: `npx supabase link --project-ref <ref>` then
-   `npx supabase db push`.) Every later migration file goes in the same way,
+   (Or use the CLI, which also records what it applied:
+   [`runbooks.md`](runbooks.md#database-changes).) Every later migration file goes in the same way,
    in filename order, up to the newest: see the "Go-live checklist" in
    [`DEPLOYMENT.md`](DEPLOYMENT.md), which also lists `CRON_SECRET`, the cron
    schedules, the `charge.refunded` webhook, the email footer banner, the
@@ -446,6 +446,56 @@ they sent that are still pending stop working (the page says the invite was
 withdrawn) and can't be resent by another admin; send new ones if those
 people should still join. Deleting the account has the same effect.
 
+### Two-step sign-in for admins (optional)
+
+Admins can add a second step to their sign-in: a 6-digit code from an
+authenticator app (TOTP), entered on the website. It's built on Supabase
+Auth's multi-factor authentication, and is off until the switch below is set.
+Design: `docs/architecture.md`, "Two-step sign-in for admins".
+
+Do these in order. The switch comes last, so nobody is asked for a code
+before they can produce one.
+
+1. **Supabase**: in the dashboard, open Authentication → Multi-Factor (in
+   some versions of the dashboard it sits under Authentication → Sign In /
+   Providers) and check that **TOTP (authenticator app)** is enabled, for
+   both enrolling and verifying. It is on by default for new projects. Do
+   this for the production project and for any dev project you test on. The
+   dashboard's wording changes from time to time; the setting to look for is
+   the app authenticator / TOTP factor.
+2. **Every admin** signs in on the website, opens Admin → Two-step sign-in
+   (`/admin/two-step`), chooses **Set up**, scans the QR code with an
+   authenticator app (or types the key in) and enters the code the app
+   shows. The page then says "On". Keep the app: it's needed on every new
+   sign-in from then on.
+3. **Vercel**: set `ADMIN_REQUIRE_MFA=1` on the Production environment
+   (server-only, never `NEXT_PUBLIC_`), then redeploy so it takes effect.
+4. Check: sign out and back in as an admin and open `/admin`. It asks for a
+   code, and the admin pages follow once it's entered. A member's sign-in is
+   unchanged.
+
+With the switch on:
+
+- An admin enters a code once per sign-in on each browser. The session keeps
+  it until they sign out.
+- An admin who hasn't set up an app yet is walked through it the first time
+  they open the admin pages.
+- The phone app has no code entry yet. An admin signed in there still sees
+  and checks in their own organiser's events, but not Sheltüh-run events:
+  use the website's door check-in for those (Admin → Door check-in).
+- Cron jobs, organisers and members are not affected.
+
+**To turn it off**, remove `ADMIN_REQUIRE_MFA` (or set it to anything but
+`1`) and redeploy. Admins' apps stay set up.
+
+**An admin who has lost their phone** can't produce a code, and can't remove
+the app themselves. Remove their factor in the Supabase dashboard
+(Authentication → Users → the user → remove their MFA factors), or with the
+secret key from your machine (`supabase.auth.admin.mfa.deleteFactor`); they
+then set up a new app the next time they open the admin pages. At least two
+admins should have working apps before the switch goes on, so one can always
+get to the dashboard for the other.
+
 ### Optional: sample data for a dev project
 
 ```bash
@@ -691,15 +741,20 @@ Opt-ins are deleted 30 days after their event ends, conversations (with
 their messages) 12 months after their last message, and resolved reports 2
 years after they were resolved, by `private.purge_social_data()`, which also
 clears stale rate-limit counters. Open reports are never deleted. Nothing
-runs it automatically until you schedule it once:
+runs it until it's scheduled:
 
 1. Integrations → **Cron** → enable it (this installs the `pg_cron`
    extension).
-2. Create a job: name `purge-social-data`, schedule `17 3 * * *` (daily at
-   03:17 UTC), type "SQL snippet", with the command
-   `select private.purge_social_data();`
+2. Run `supabase/migrations/20261231000100_retention_jobs.sql` in the SQL
+   editor. It schedules this job and the two below (analytics, operational
+   data) under the names and schedules shown here, and is safe to run again;
+   `select private.retention_jobs_scheduled();` then answers `true`. If Cron
+   was enabled after the migrations were applied, run the file again. See
+   `docs/schedules.md`, "Supabase Cron", for the hourly check that reports a
+   job that is missing or hasn't run.
 
-Or in the SQL editor, once Cron is enabled:
+What that file runs for this job (the same command as scheduling it by hand
+before the file existed; a job made that way is taken over in place):
 
 ```sql
 select cron.schedule('purge-social-data', '17 3 * * *', $$select private.purge_social_data()$$);
@@ -720,7 +775,8 @@ counted, per-event view rate-limit counters once idle for a day, and the
 door check-in log and tickets' check-in times 25 months after their event
 ends, by `private.purge_analytics()`. Nothing about visitors is stored in the first
 place (no cookie, IP address or user id), so this only bounds how long the
-aggregate numbers are kept. Schedule it alongside the job above:
+aggregate numbers are kept. `20261231000100_retention_jobs.sql` schedules it
+alongside the job above, as:
 
 ```sql
 select cron.schedule('purge-analytics', '27 3 * * *', $$select private.purge_analytics()$$);
@@ -797,7 +853,7 @@ to organisers: verify the request comes from that address, then run the one
 call below with their address. The same person can be a buyer on some
 orders and, on others, the holder of a ticket someone sent them ("Ticket
 transfers" below), so `private.withdraw_buyer_details` does both, in one
-transaction (`20261231000200_account_deletion.sql`): it clears the name and
+transaction (`20270101000000_account_deletion.sql`): it clears the name and
 the notice stamp on every order bought with the address that has them (the
 Orders view then shows "—", as for an order made before the feature), then
 stamps every ticket they accepted with it (the order keeps the entry as "1
@@ -1377,7 +1433,8 @@ were accepted, withdrawn or expired, refunds Stripe reported before their
 payment was recorded and refund status marks (after 35 days), checkout
 attempts (after 2 days) and resolved payment exceptions (2 years after
 resolution; open ones are never deleted), by
-`private.purge_operational_data()`:
+`private.purge_operational_data()`, scheduled by
+`20261231000100_retention_jobs.sql` as:
 
 ```sql
 select cron.schedule('purge-operational-data', '37 3 * * *', $$select private.purge_operational_data()$$);
@@ -1754,6 +1811,130 @@ behaviours aren't covered by the automated tests):
    after the token is verified (`docs/architecture.md`, "Accepted risks
    (account invites)"). Delete any unconfirmed accounts an abandoned test
    left in Authentication → Users.
+
+### Account deletion
+
+Members delete their own accounts at `/account/delete` once
+`ACCOUNT_DELETION=1` (docs/architecture.md, "Account deletion";
+docs/DEPLOYMENT.md, "Account deletion" for turning it on). Two migrations:
+`20270101000000_account_deletion.sql`, then, as a separate query,
+`20270101000100_account_deletion_email.sql`. This section is what's left to
+do by hand.
+
+**The log.** Every deletion leaves one row: the account's id and when.
+Nothing else about the person, and no email. Rows are deleted after 35 days
+(`purge-account-deletions`, docs/schedules.md), so do the two jobs below
+within that time.
+
+```sql
+select user_id, deleted_at from private.account_deletions order by deleted_at desc limit 100;
+```
+
+**Erasing deleted accounts from PostHog (weekly, while PostHog is on).**
+PostHog knows a signed-in person by their Supabase user id (its
+`distinct_id`). Once a week, list the week's deletions and delete each
+person in PostHog: People, search for the id, open the person, **Delete
+person**, and tick "delete all events" too. An id PostHog doesn't know
+needs nothing (they never used the site signed in while PostHog was on, or
+they had opted out). Visits that were never signed in carry no account
+link, so they can't be found from an account.
+
+```sql
+select user_id from private.account_deletions where deleted_at > now() - interval '8 days' order by deleted_at;
+```
+
+**After restoring a database backup.** A restore brings back every account
+deleted since the backup was taken. Before the site goes back up, copy the
+log out of the database you are about to replace (the query above, without
+the 8-day filter), restore, then delete those accounts again. Each call is
+one deletion, exactly as the member's own; `gone` means the backup was
+newer than that deletion, and anything else but `deleted` means look at
+that account by hand:
+
+```sql
+select d.user_id, r.result
+from (values ('<user id>'::uuid), ('<user id>'::uuid)) as d(user_id),
+     lateral private.delete_account(d.user_id) r;
+```
+
+Each of these queues the "Your Sheltüh account is deleted" note again. To
+not send it twice, delete the queued notes straight after, before the next
+outbox run (every 5 minutes):
+
+```sql
+delete from private.email_outbox where kind = 'account_deleted' and status = 'pending';
+```
+
+If the log itself was lost with the database (the backup is all there is),
+deletions made after the backup can't be listed: say so to the owner, who
+decides whether the people affected have to be told.
+
+**The note.** A deletion emails "Your Sheltüh account is deleted" to the
+account's confirmed address. Until it's sent, the outbox job holds that
+address (the only place a deleted account's email is kept); it's cleared
+when the note is sent, and the job is deleted after 7 days either way.
+Notes still waiting, without showing an address:
+
+```sql
+select id, status, attempts, next_attempt_at, last_error, created_at
+from private.email_outbox where kind = 'account_deleted' and status <> 'sent' order by id;
+```
+
+**Accounts we close ourselves.** The page sends some people to support
+instead: hosts (they're told why), and accounts that get one neutral line,
+"We need to close this account for you." Never tell the person which of
+these applied. To see why for yourself (verify the request comes from the
+account's address first):
+
+```sql
+select u.id,
+       u.raw_app_meta_data ->> 'role' = 'admin' as is_admin,
+       private.account_needs_support(u.id) as is_host,
+       exists (select 1 from private.social_suspensions s where s.user_id = u.id) as suspended,
+       exists (select 1 from public.user_blocks b where b.blocked_id = u.id) as blocked_by_someone,
+       exists (select 1 from private.user_reports r where r.reported_user_id = u.id and r.status = 'open') as open_report,
+       exists (select 1 from public.conversations c where c.initiator_id = u.id and c.status = 'declined') as request_declined,
+       private.account_closed_by_support(u.id) as closed_by_support
+from auth.users u where lower(u.email) = lower('<address>');
+```
+
+`closed_by_support` true with the four before it false means the account
+appears as the team member who acted somewhere (a review, a moderation
+entry, an email change and so on): a past or present member of the team.
+
+What to do is the owner's call each time; the usual answers:
+
+- **A host:** settle upcoming events, refunds and payouts with them first,
+  then close the host page and the account (reply within 30 days).
+- **An open report:** resolve it first (Admin, Reports). If nothing else
+  holds the account, the person can then delete it themselves.
+- **Suspended, blocked or declined:** deleting the account would let the
+  person start again with those gone. Either keep the account and stop
+  showing their details instead (the statement below withdraws their name
+  from organisers' order lists; ban the user in Supabase, Authentication,
+  Users, so it can't be signed in to), or, if the owner decides the records
+  can go, remove them and delete.
+- **A team member's account:** keep it, with admin access removed and the
+  user banned, so the records keep saying who acted. Delete only if the
+  owner decides those names can go.
+
+Withdrawing someone's details without deleting the account (the same as
+"Withdrawing someone's details" above, as one call):
+
+```sql
+select * from private.withdraw_buyer_details('<address>');
+```
+
+Deleting an account for someone who can't sign in, or once nothing holds it
+(the member's own deletion, exactly; it answers `host` or `support` and
+changes nothing if something still does):
+
+```sql
+select * from private.delete_account('<user id>');
+```
+
+Never delete a user from Supabase's Authentication page instead: that
+skips the order and ticket steps and the log.
 
 ## 2. Stripe (Connect)
 

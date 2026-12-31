@@ -70,7 +70,7 @@ describe("TicketSelector, every tier sold out (§6.11)", () => {
     expect(screen.queryByText("Order summary")).toBeNull();
     expect(screen.queryByRole("button", { name: /Checkout/ })).toBeNull();
     expect(screen.queryByRole("list", { name: "How booking works" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "Sold out. Join the waitlist." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Join the waitlist" })).toBeInTheDocument();
     const join = screen.getByRole("button", { name: "Join waitlist" });
     expect(join).toHaveClass("btn-signal", "btn-lg", "w-full");
   });
@@ -232,7 +232,7 @@ describe("WaitlistBlock (signed in)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Leave the waitlist" }));
     await waitFor(() => expect(leaveWaitlist).toHaveBeenCalledWith({ eventId: "evt-1", getToken: expect.any(Function) }));
-    const again = await screen.findByRole("heading", { name: "Sold out. Join the waitlist." });
+    const again = await screen.findByRole("heading", { name: "Join the waitlist" });
     await waitFor(() => expect(again).toHaveFocus());
     expect(screen.getAllByRole("status").some((el) => el.textContent === "You’ve left the waitlist.")).toBe(true);
   });

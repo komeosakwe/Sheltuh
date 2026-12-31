@@ -2,6 +2,7 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { isSupabaseConfigured, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config";
+import { supabaseStorageKey } from "./lazy-browser";
 
 let client: SupabaseClient | undefined;
 
@@ -17,11 +18,22 @@ let client: SupabaseClient | undefined;
  * OAuthCallback.tsx). The email flows (sign-up, resend, password reset) also
  * send a code challenge now; their emailed codes are still verified with
  * `verifyOtp`, which PKCE doesn't change.
+ *
+ * Loaded only through lib/supabase/lazy-browser.ts (`loadSupabaseBrowserClient`),
+ * so the SDK isn't in every page's JavaScript: import this module nowhere else.
  */
 export function getSupabaseBrowserClient(): SupabaseClient | undefined {
   if (!isSupabaseConfigured) return undefined;
+  // supabase-js's default storage key, named here so lib/supabase/lazy-browser.ts reads the same one.
+  const storageKey = supabaseStorageKey();
   client ??= createClient(SUPABASE_URL as string, SUPABASE_PUBLISHABLE_KEY as string, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: "pkce" },
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+      flowType: "pkce",
+      ...(storageKey ? { storageKey } : {}),
+    },
   });
   return client;
 }

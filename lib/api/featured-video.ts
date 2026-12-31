@@ -92,6 +92,15 @@ export function featuredVideoEmbedUrl(video: FeaturedVideo): string {
   return `https://player.vimeo.com/video/${encodeURIComponent(video.id)}?dnt=1&autoplay=1`;
 }
 
+/**
+ * YouTube's still for a video, from its static image host (no cookies). Vimeo
+ * has no static still without calling its API, so there is none for it:
+ * nothing is requested from Vimeo before the visitor presses play.
+ */
+export function featuredVideoThumbnailUrl(video: FeaturedVideo): string | null {
+  return video.provider === "youtube" ? `https://i.ytimg.com/vi/${encodeURIComponent(video.id)}/hqdefault.jpg` : null;
+}
+
 /** The video's page on its own site (a plain link, e.g. "Watch on YouTube"). */
 export function featuredVideoPageUrl(video: FeaturedVideo): string {
   return video.provider === "youtube"

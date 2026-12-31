@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { HttpError } from "./http";
 import { withArrayTypes } from "./postgres-arrays";
 
 /**
@@ -127,15 +128,54 @@ export const QUERY_TIMEOUT_MS = 20_000;
 export const CANCEL_GRACE_SECONDS = 5;
 
 /**
+ * The longest a query waits for a free connection before it is turned away
+ * (503, DATABASE_BUSY_MESSAGE): half of QUERY_TIMEOUT_MS, so a request behind
+ * a slow spell is answered while its caller is still there, instead of
+ * queueing without end.
+ */
+export const QUEUE_MAX_WAIT_MS = 10_000;
+
+/** What a caller is told when its query was turned away after QUEUE_MAX_WAIT_MS. */
+export const DATABASE_BUSY_MESSAGE = "Sheltüh is busy. Try again in a moment.";
+
+/** At most one "turned away" log line in this long: under load every waiter would write the same one. */
+const BUSY_LOG_INTERVAL_MS = 60_000;
+
+/**
  * At most `max` of the given tasks run at once; the rest wait their turn, in order.
  * Also how one report keeps from taking every connection (handlers/insights.ts).
+ *
+ * With `maxWaitMs`, a task that has waited that long for its turn is given
+ * up on: it leaves the line, never runs, and its promise rejects with a 503
+ * (DATABASE_BUSY_MESSAGE; `onTurnedAway`, if given, is called first). Without
+ * it a task waits as long as it takes.
  */
-export function concurrencyLimit(max: number) {
+export function concurrencyLimit(max: number, options: { maxWaitMs?: number; onTurnedAway?: () => void } = {}) {
+  const { maxWaitMs, onTurnedAway } = options;
   let active = 0;
   const waiting: (() => void)[] = [];
+  /** Resolves when a finishing task hands this one its slot; rejects, out of the line, after `maxWaitMs`. */
+  const turn = () =>
+    new Promise<void>((resolve, reject) => {
+      const giveUp = () => {
+        const place = waiting.indexOf(start);
+        // Already handed its slot: it runs.
+        if (place === -1) return;
+        waiting.splice(place, 1);
+        onTurnedAway?.();
+        reject(new HttpError(503, DATABASE_BUSY_MESSAGE));
+      };
+      const timer = maxWaitMs === undefined ? undefined : setTimeout(giveUp, maxWaitMs);
+      const start = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      waiting.push(start);
+    });
   return async function run<T>(task: () => Promise<T>): Promise<T> {
     // A finishing task hands its slot straight to the next in line, so nothing that arrives in between can take it too.
-    if (active >= max) await new Promise<void>((resolve) => waiting.push(resolve));
+    // One that gave up waiting never held a slot: its rejection leaves here, before the `finally` that passes one on.
+    if (active >= max) await turn();
     else active += 1;
     try {
       return await task();
@@ -210,7 +250,18 @@ export function createPostgresDb(databaseUrl: string): Db {
   // queries onto busy connections, and through Supabase's transaction pooler a pipelined
   // query can stall until the platform kills the request (organiser analytics, which runs
   // a dozen queries at once, hung for 300s in production, 31 Oct 2026, with the database idle).
-  const limit = concurrencyLimit(POOL_MAX);
+  // A query that has waited QUEUE_MAX_WAIT_MS for one of them is turned away (503) rather than left in a line with
+  // no end: its request would otherwise wait until the platform ends it, holding a place others are behind.
+  let lastBusyLog = 0;
+  const limit = concurrencyLimit(POOL_MAX, {
+    maxWaitMs: QUEUE_MAX_WAIT_MS,
+    onTurnedAway() {
+      const now = Date.now();
+      if (now - lastBusyLog < BUSY_LOG_INTERVAL_MS) return;
+      lastBusyLog = now;
+      console.warn(`Database: a query waited ${QUEUE_MAX_WAIT_MS} ms for a connection and was turned away.`);
+    },
+  });
   return {
     query<T>(text: string, params: unknown[] = [], options: QueryOptions = {}) {
       const { signal } = options;

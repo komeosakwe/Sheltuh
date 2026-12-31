@@ -121,7 +121,11 @@ describe("Admin hub", () => {
       "/admin/campaign-links",
       "/admin/sales",
       "/admin/events?status=published&view=door",
+      "/admin/two-step",
     ]);
+    expect(within(manage).getByRole("link", { name: "Two-step sign-in" })).toHaveAccessibleDescription(
+      "A code from your phone when you sign in to admin.",
+    );
     expect(within(manage).getByRole("link", { name: "Door check-in 2 events in the next 24 hours" })).toHaveAccessibleDescription(
       "Sheltüh-run events only. Organisers run their own doors.",
     );

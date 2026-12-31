@@ -11,7 +11,6 @@ import { useMapLocate } from "@/components/map/useMapLocate";
 import SceneMapEventCard from "@/components/map/SceneMapEventCard";
 import { Button } from "@/components/ui/Button";
 import { filterChipClass } from "@/components/ui/FilterChip";
-import Strap from "@/components/ui/Strap";
 import { useIsDesktop } from "@/components/ui/useIsDesktop";
 import SearchBar from "@/components/SearchBar";
 import { LoadingIndicator, ProgressLoader, useLoadingProgress } from "@/components/ui/ProgressLoader";
@@ -710,9 +709,9 @@ function SceneMapView({
 
   return (
     <div className="flex flex-col gap-6 lg:gap-8">
-      {/* The proposal's headline: the brand's Ü shown through BrandU, read as "Sheltüh near you."; the eyebrow names the page. */}
+      {/* The proposal's headline: the brand's Ü shown through BrandU, read as "Sheltüh near you." No "Nearby" eyebrow:
+          it said the same (minimalism audit, fan #38). */}
       <header className="flex flex-col">
-        <Strap label="Nearby" rule={false} className="rise mb-4" />
         <h1 className="display-l break-words lg:display-xl">
           <BrandU spoken="Sheltuh near you.">SHELTÜH NEAR YOÜ.</BrandU>
         </h1>

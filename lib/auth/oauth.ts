@@ -1,4 +1,3 @@
-import { isAuthError, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { DEFAULT_AFTER_SIGN_IN, safeNextPath } from "@/lib/safe-next-path";
 import { parseAuthProviders, type OAuthProvider } from "./oauth-providers";
 
@@ -6,6 +5,10 @@ import { parseAuthProviders, type OAuthProvider } from "./oauth-providers";
  * Signing in with Google or Apple: Supabase Auth's hosted OAuth, a full-page
  * redirect with PKCE that comes back to /auth/callback (components/auth/
  * OAuthCallback.tsx), which exchanges the code for a session once.
+ *
+ * Nothing here imports Supabase's SDK (lib/auth/AuthContext.tsx, on every page,
+ * uses this module): the code exchange's errors are read in
+ * lib/auth/oauth-exchange-error.ts.
  */
 
 export {
@@ -165,13 +168,6 @@ const ERROR_KINDS: Record<string, OAuthErrorKind> = {
 export function oauthErrorKind(errorCode: string | null | undefined, error: string | null | undefined): OAuthErrorKind {
   if (errorCode) return Object.hasOwn(ERROR_CODE_KINDS, errorCode) ? ERROR_CODE_KINDS[errorCode] : "unknown";
   if (error) return Object.hasOwn(ERROR_KINDS, error) ? ERROR_KINDS[error] : "unknown";
-  return "unknown";
-}
-
-/** The kind for a failed code exchange (what `completeOAuthSignIn` rejects with). */
-export function oauthExchangeErrorKind(err: unknown): OAuthErrorKind {
-  if (isAuthRetryableFetchError(err)) return "network";
-  if (isAuthError(err) && err.code) return oauthErrorKind(err.code, null);
   return "unknown";
 }
 

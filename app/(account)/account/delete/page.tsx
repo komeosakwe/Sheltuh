@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: "How to delete your Sheltüh account, what’s deleted and what’s kept.",
 };
 
-/** Delete your account (docs/design/account-deletion.md §5.2), in the account frame. */
+/** Delete your account (docs/architecture.md, "Account deletion"), in the account frame. */
 export default function DeleteAccountPage() {
   return <AccountDeletion selfServe={accountDeletionEnabled()} />;
 }

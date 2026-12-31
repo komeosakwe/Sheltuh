@@ -122,10 +122,11 @@ describe("/community (demo)", () => {
     for (const photo of COMMUNITY_COLLAGE.flat()) expect(photo.blurDataURL).toMatch(/^data:image\/webp;base64,[A-Za-z0-9+/=]{20,200}$/);
   });
 
-  it("Local discovery: its line, the soonest upcoming events as the one EventCard, and See events on Nearby", async () => {
+  it("Local discovery: no line under its title, the soonest upcoming events as the one EventCard, and See events on Nearby", async () => {
     await renderPage();
     const section = screen.getByRole("region", { name: LOCAL_DISCOVERY.title });
-    expect(within(section).getByText(LOCAL_DISCOVERY.body)).toBeInTheDocument();
+    // Minimalism audit, fan #29: the line only said what the link says.
+    expect(section).not.toHaveTextContent("Find scenes near you");
     const upcoming = await getUpcomingEvents(NOW);
     const titles = within(within(section).getByRole("list", { name: LOCAL_DISCOVERY.title })).getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
     // The soonest six, in order (no remembered place, so no state goes first).
@@ -154,17 +155,21 @@ describe("/community (demo)", () => {
     await renderPage();
     const section = screen.getByRole("region", { name: "Scenes by city" });
     const links = within(section).getAllByRole("link");
-    expect(links.map((a) => a.getAttribute("data-city"))).toEqual(["Melbourne", "Sydney", "Brisbane", "Perth", "Adelaide"]);
+    const { scenes: all, allPlaced } = cityScenes(await getUpcomingEvents(NOW), (e) => e.coordinates ?? null);
+    expect(allPlaced).toBe(true);
+    // Every event counted: a city with none upcoming is left out (minimalism audit, fan #31).
+    const scenes = all.filter((scene) => scene.events.length > 0);
+    expect(scenes.length).toBeLessThan(all.length);
+    expect(links.map((a) => a.getAttribute("data-city"))).toEqual(
+      ["Melbourne", "Sydney", "Brisbane", "Perth", "Adelaide"].filter((_, i) => all[i].events.length > 0),
+    );
     for (const link of links) {
       const city = link.getAttribute("data-city") ?? "";
       expect(link).toHaveAttribute("href", `/map?near=${city}`);
       expect(link).toHaveAccessibleName(`Events near ${city} on Nearby`);
     }
-    const { scenes, allPlaced } = cityScenes(await getUpcomingEvents(NOW), (e) => e.coordinates ?? null);
-    expect(allPlaced).toBe(true);
     scenes.forEach((scene, i) => {
-      const n = scene.events.length;
-      expect(links[i]).toHaveTextContent(n > 0 ? `${n} upcoming` : "No upcoming events");
+      expect(links[i]).toHaveTextContent(`${scene.events.length} upcoming`);
       for (const category of scene.categories) expect(links[i]).toHaveTextContent(category);
     });
     expect(scenes[0].events.length).toBeGreaterThan(0);

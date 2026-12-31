@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
+import AccountLoadFailed from "@/components/auth/AccountLoadFailed";
 import PointerFocus from "@/components/a11y/PointerFocus";
 import AnalyticsIdentity from "@/components/analytics/AnalyticsIdentity";
 import AnalyticsPageviews from "@/components/analytics/AnalyticsPageviews";
@@ -101,6 +102,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                     <HideOnSwipe>
                       <Nav />
                     </HideOnSwipe>
+                    {/* Only when a stored session couldn't be restored (sign-in's code didn't download). */}
+                    <AccountLoadFailed />
                     {/* useSearchParams needs a Suspense boundary to keep pages static. */}
                     <Suspense fallback={null}>
                       <RouteProgress />

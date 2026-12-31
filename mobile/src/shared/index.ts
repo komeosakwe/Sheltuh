@@ -401,6 +401,7 @@ export {
   ORGANISER_APPLICATION_ITEM,
   RECENT_SIGN_IN_MINUTES,
   SALES_RECORDS_KEPT,
+  SUPPORT_CLOSES_ACCOUNT,
 } from "@/lib/account-deletion";
 export { SUPPORT_EMAIL } from "@/lib/contact";
 export { DISPLAY_NAME_MAX, endSentence, validateDisplayName } from "@/lib/display-name";

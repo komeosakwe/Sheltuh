@@ -209,14 +209,14 @@ describe("Manage event — sections", () => {
 });
 
 describe("Manage event — focus around sections", () => {
-  it("Done goes back to the section's row; Remove goes to the next row, else the + button back for it", async () => {
+  it("Back to event goes back to the section's row; Remove goes to the next row, else the + button back for it", async () => {
     renderManage();
     fireEvent.click(screen.getByRole("button", { name: "+ Lineup" }));
     fireEvent.click(screen.getByRole("button", { name: "+ Playlist" }));
     const lineupRow = () => document.querySelector<HTMLElement>("[data-field-row='Lineup']");
     const playlistRow = () => document.querySelector<HTMLElement>("[data-field-row='Playlist']");
-    // The Playlist panel is open; Done closes it, back to its row (its "+ Playlist" is gone).
-    fireEvent.click(within(document.querySelector("[data-section-fields='playlist']")?.closest("dialog") as HTMLElement).getByRole("button", { name: "Done" }));
+    // The Playlist panel is open; Back to event closes it, back to its row (its "+ Playlist" is gone).
+    fireEvent.click(within(document.querySelector("[data-section-fields='playlist']")?.closest("dialog") as HTMLElement).getByRole("button", { name: "Back to event" }));
     await waitFor(() => expect(playlistRow()).toHaveFocus());
     // Remove the lineup: on to the next section's row.
     fireEvent.click(lineupRow() as HTMLElement);
@@ -390,7 +390,7 @@ describe("Manage event — a live event's Save changes", () => {
     expect(updateLiveEvent).not.toHaveBeenCalled();
 
     fireEvent.change(note, { target: { value: "Phones stay in the pouch." } });
-    fireEvent.click(within(document.getElementById("panel-live-tickets") as HTMLElement).getByRole("button", { name: "Done" }));
+    fireEvent.click(within(document.getElementById("panel-live-tickets") as HTMLElement).getByRole("button", { name: "Back to event" }));
     (document.activeElement as HTMLElement | null)?.blur();
     updateLiveEvent.mockRejectedValue(new ApiError(400, "Please fix the highlighted fields.", { ticketNote: "Keep it shorter." }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));

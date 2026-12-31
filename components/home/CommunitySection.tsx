@@ -60,8 +60,8 @@ function Faces() {
 }
 
 /**
- * "Find your people." (the proposal, redesign PR 3): the home's community section. An eyebrow,
- * the dotted section-title h2, the proposal's lede and "Explore communities" (→ /community),
+ * "Find your people." (the proposal, redesign PR 3): the home's community section. The dotted
+ * section-title h2 (no eyebrow or lede: minimalism audit, fan #35) and "Explore communities" (→ /community),
  * then the compact orange "See who's going." band: its one line (the proposal's first half: no
  * communities to follow yet), the illustrative faces, a real example when the page has one (a
  * live thresholded count or the demo's sample count, with a footnote saying which) and one black
@@ -99,13 +99,12 @@ export default function CommunitySection({ className = "" }: { className?: strin
       // order at every width (Round 2 §0). From 640px Explore communities sits on the head's row, at its right.
       className={`grid grid-cols-1 gap-y-6 focus:outline-none sm:grid-cols-[1fr_auto] sm:items-end sm:gap-x-8 md:gap-y-8 lg:gap-y-12 ${className}`.trim()}
     >
+      {/* The title alone: no "Community" eyebrow or lede over the band's own introduction (minimalism audit, fan #35). */}
       <div className="min-w-0">
-        <p className="eyebrow text-muted">Community</p>
-        <h2 id="home-people" className="mt-2 heading-section-l flex items-center gap-3">
+        <h2 id="home-people" className="heading-section-l flex items-center gap-3">
           <DotsMark size="sm" className="text-signal" />
           Find your people.
         </h2>
-        <p className="mt-2 body-l text-muted">The people and creative scenes behind the events.</p>
       </div>
       <ButtonLink href="/community" variant="solid" className="w-full sm:w-auto">
         Explore communities

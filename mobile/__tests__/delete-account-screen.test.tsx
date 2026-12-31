@@ -11,6 +11,8 @@ import { SocialSignInError, type OAuthProvider } from "~/auth/social-sign-in";
 import {
   ADMIN_HEADING,
   ADMIN_REFUSED,
+  SUPPORT_BODY,
+  SUPPORT_HEADING,
   CANCEL_FAILED,
   CANCEL_TRY_AGAIN,
   CONFIRM_REFUSED,
@@ -567,6 +569,35 @@ describe("Delete account", () => {
       expect(screen.queryByText(HOST_REFUSED)).toBeNull();
       await waitFor(() => expect(announceQueued).toHaveBeenCalledWith(ADMIN_REFUSED, { queue: true }));
       expect(focusedWords()).toContain(ADMIN_HEADING);
+    });
+  });
+
+  describe("support mode", () => {
+    it("our support team closes it: the one neutral line, a way to email them, the lists, and no button", async () => {
+      api(deletionState({ mode: "support" }));
+      await renderScreen(signedIn());
+      expect(await screen.findByRole("header", { name: SUPPORT_HEADING })).toBeTruthy();
+      expect(screen.getByText(SUPPORT_BODY)).toBeTruthy();
+      expect(screen.getByText(DELETED_WITH_ACCOUNT[0] ?? "")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Delete account" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Request deletion" })).toBeNull();
+    });
+
+    it("on a 409 needs_support, shows support mode and says its line", async () => {
+      let preview = deletionState({ recentSignIn: true });
+      api(
+        () => preview,
+        () => {
+          preview = deletionState({ mode: "support", recentSignIn: true });
+          throw new ApiError(409, SUPPORT_BODY, undefined, { code: "needs_support" });
+        },
+      );
+      await renderScreen(signedIn());
+      await screen.findByRole("button", { name: "Delete account" });
+      await deleteAndConfirm(alert);
+      expect(await screen.findByRole("header", { name: SUPPORT_HEADING })).toBeTruthy();
+      await waitFor(() => expect(announceQueued).toHaveBeenCalledWith(SUPPORT_BODY, { queue: true }));
+      expect(focusedWords()).toContain(SUPPORT_HEADING);
     });
   });
 

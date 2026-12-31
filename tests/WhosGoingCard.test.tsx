@@ -32,6 +32,7 @@ vi.mock("@/lib/api/going", () => ({
   listGoingAttendees: (...args: unknown[]) => api.listGoingAttendees(...args),
   setGoing: vi.fn(),
   unsetGoing: vi.fn(),
+  getMyInterest: () => Promise.resolve({ interested: false, open: false }),
 }));
 vi.mock("@/lib/api/profiles", () => ({
   getMyProfile: (...args: unknown[]) => api.getMyProfile(...args),

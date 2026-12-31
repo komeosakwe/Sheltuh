@@ -70,7 +70,9 @@
 --     account doesn't exist; 'not_requested' when it has no open request
 --     (cancelled, or never asked: nothing changed); else delete_account's
 --     own answer and email ('deleted', which completes the request through
---     the foreign key; 'host' while something is still behind the organiser;
+--     the foreign key and queues delete_account's confirming note; 'host'
+--     while something is still behind the organiser; 'support' when
+--     private.account_closed_by_support holds, so support closes it by hand;
 --     'admin').
 --   * private.email_outbox kind `account_deletion_request`: the admins'
 --     "a host asked to delete their account" email, keyed on the new column
@@ -82,8 +84,10 @@
 --     without a kind it leases only its allowlist, so a previous release
 --     never takes this one; this release asks for it by name. Both outbox
 --     kind checks are wrapped with the new kind and column, so every kind
---     the database already has (`host_sale` included) keeps its rule. Needs
---     20261227000000_host_sale_emails.sql (host_sale_event_id).
+--     the database already has (`host_sale` and `account_deleted` included)
+--     keeps its rule. Needs 20261227000000_host_sale_emails.sql
+--     (host_sale_event_id) and 20270101000100_account_deletion_email.sql
+--     (account_deleted_email).
 --
 -- Locks, in order: the account (key share; delete_account and
 -- complete_account_deletion take it for update), then the account's
@@ -99,7 +103,7 @@
 -- and has execute revoked from PUBLIC, anon and authenticated. Only the API
 -- (lib/server/handlers/account-deletion.ts) and support (the SQL editor) use
 -- them. Needs the UPDATE privilege on auth.users (the key share lock), as
--- 20261203000000_ticket_transfers.sql and 20261231000200_account_deletion.sql
+-- 20261203000000_ticket_transfers.sql and 20270101000000_account_deletion.sql
 -- already do.
 --
 -- Additive: a new table, four functions, a trigger, a new outbox column and
@@ -190,7 +194,7 @@ begin
                   and follow_id is null and event_id is null and organiser_id is null
                   and payment_exception_id is null and ops_event_id is null and onboarding_id is null
                   and reminder_id is null and message_recipient_id is null and ticket_transfer_id is null
-                  and host_sale_event_id is null
+                  and host_sale_event_id is null and account_deleted_email is null
              else account_deletion_request_id is null and (%s) end)$sql$,
     v_kinds, v_keys);
 end;

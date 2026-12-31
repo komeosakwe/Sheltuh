@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import ReceivedTicket from "@/components/tickets/ReceivedTicket";
+import { sampleEvents } from "@/lib/sample-events";
 import { ApiError } from "@/lib/api/client";
 import type { ReceivedTicket as ReceivedTicketRecord } from "@/lib/api/types";
 import type { AuthContextValue } from "@/lib/auth/AuthContext";
@@ -10,7 +11,8 @@ import { ticketLine } from "./test-utils/ticketLines";
 
 const getReceivedTicket = vi.fn();
 vi.mock("@/lib/api/ticket-transfers", () => ({ getReceivedTicket: (...args: unknown[]) => getReceivedTicket(...args) }));
-vi.mock("@/lib/api/public-events", () => ({ getPublicEventBySlug: () => Promise.reject(new Error("not loaded in this test")) }));
+const { publicEvent } = vi.hoisted(() => ({ publicEvent: vi.fn() }));
+vi.mock("@/lib/api/public-events", () => ({ getPublicEventBySlug: (...args: unknown[]) => publicEvent(...args) }));
 const { api } = vi.hoisted(() => ({ api: { configured: true } }));
 vi.mock("@/lib/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/client")>()),
@@ -59,6 +61,7 @@ function renderPage(auth: Partial<AuthContextValue> = { status: "signed-in", ema
 
 beforeEach(() => {
   api.configured = true;
+  publicEvent.mockReset().mockRejectedValue(new Error("not loaded in this test"));
 });
 
 afterEach(() => {
@@ -83,11 +86,25 @@ describe("ReceivedTicket", () => {
     const details = screen.getByRole("region", { name: "Ticket details" });
     expect(within(details).getByText("#0B5C2F8E")).toHaveClass("font-mono");
     expect(within(details).queryByText(/^(Total paid|Order)$/i)).toBeNull();
-    expect(within(details).getByText("Alex paid for this ticket, so the order and receipt stay with Alex.")).toBeInTheDocument();
+    // The ticket's type alone (no "· 1 of 1": minimalism audit, received #3).
+    expect(within(details).getByText("Second release")).toBeInTheDocument();
+    expect(within(details).queryByText(/1 of 1/)).toBeNull();
+    // Who refunds it is said once, in the help line (received #2), until the event's own policy replaces that line.
+    expect(within(details).queryByText(/paid for this ticket/)).toBeNull();
+    expect(screen.getByText(/Refunds go through Alex, who bought it\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /View event page/ })).toHaveAttribute("href", "/events/here-and-now");
     expect(screen.getByRole("button", { name: /Show ticket/ })).toBeInTheDocument();
     // Back to the list it's on.
     expect(screen.getByRole("link", { name: "My tickets" })).toHaveAttribute("href", "/tickets");
+  });
+
+  it("with the event's refund policy in the help line, Ticket details says the order stays with the buyer", async () => {
+    publicEvent.mockResolvedValue({ ...sampleEvents[0], slug: RECEIVED.eventSlug, refundPolicy: "no_change_of_mind" });
+    getReceivedTicket.mockResolvedValue(RECEIVED);
+    renderPage();
+    const details = await screen.findByRole("region", { name: "Ticket details" });
+    expect(await within(details).findByText("Alex paid for this ticket, so the order and receipt stay with Alex.")).toBeInTheDocument();
+    expect(screen.queryByText(/Refunds go through Alex/)).toBeNull();
   });
 
   it("the event's line on the ticket and its last entry, while the event is listed", async () => {

@@ -46,7 +46,7 @@ cron_command as (
 ),
 -- The jobs a file's data needs, by the function each runs (the name a job was scheduled under doesn't matter).
 needs_cron(version, fn) as (
-  values ('20261231000200', 'private.purge_account_deletions')
+  values ('20270101000000', 'private.purge_account_deletions')
 )
 select version, file, coalesce(applied, false) as applied,
        case when applied then
@@ -490,27 +490,11 @@ select version, file, coalesce(applied, false) as applied,
       and exists (select 1 from fn where proname = 'unset_event_interest')
       and exists (select 1 from fn where proname = 'event_interest_state')
       and exists (select 1 from fn where proname = 'purge_social_data' and prosrc like '%private.event_interest%')),
-    ('20261231000200', 'account_deletion',
-      to_regclass('private.account_deletions') is not null
-      and exists (select 1 from fn where proname = 'delete_account')
-      and exists (select 1 from fn where proname = 'account_needs_support')
-      and exists (select 1 from fn where proname = 'withdraw_buyer_details')
-      and exists (select 1 from fn where proname = 'purge_account_deletions')
-      and to_regclass('public.orders_named_email_idx') is not null
-      and to_regclass('private.ticket_transfers_withdrawable_email_idx') is not null
-      and to_regclass('public.ticket_check_ins_actor_idx') is not null
-      and to_regclass('public.event_moderation_log_actor_idx') is not null),
-    ('20261231000300', 'account_deletion_requests',
-      to_regclass('private.account_deletion_requests') is not null
-      and to_regclass('private.account_deletion_requests_open_key') is not null
-      and exists (select 1 from fn where proname = 'request_account_deletion')
-      and exists (select 1 from fn where proname = 'withdraw_account_deletion')
-      and exists (select 1 from fn where proname = 'complete_account_deletion')
-      and exists (select 1 from pg_trigger where tgname = 'account_deletion_requests_guard' and not tgisinternal)
-      and exists (select 1 from col where attrelid = to_regclass('private.email_outbox')
-                     and attname = 'account_deletion_request_id')
-      and exists (select 1 from outbox_check where conname = 'email_outbox_kind_check'
-                     and def like '%account_deletion_request%')),
+    -- Applied, not "scheduled": whether the jobs are in pg_cron is `select private.retention_jobs_scheduled();`.
+    ('20261231000100', 'retention_jobs',
+      to_regclass('private.retention_job_watch') is not null
+      and exists (select 1 from fn where proname = 'retention_jobs')
+      and exists (select 1 from fn where proname = 'retention_jobs_scheduled')),
     ('20261231000400', 'member_social',
       to_regclass('private.member_privacy') is not null
       and to_regclass('private.member_follows') is not null
@@ -538,6 +522,38 @@ select version, file, coalesce(applied, false) as applied,
       and exists (select 1 from fn where proname = 'file_profile_report' and prosrc like '%add_to_open_report%')
       and exists (select 1 from fn where proname = 'admin_remove_profile_content' and prosrc like '%private.profile_covers%')
       and exists (select 1 from fn where proname = 'resolve_report_seen')
-      and exists (select 1 from fn where proname = 'purge_social_data' and prosrc like '%reported_cover_sha256%'))
+      and exists (select 1 from fn where proname = 'purge_social_data' and prosrc like '%reported_cover_sha256%')),
+    ('20270101000000', 'account_deletion',
+      to_regclass('private.account_deletions') is not null
+      and exists (select 1 from fn where proname = 'delete_account')
+      and exists (select 1 from fn where proname = 'account_needs_support')
+      and exists (select 1 from fn where proname = 'account_closed_by_support')
+      and exists (select 1 from fn where proname = 'withdraw_buyer_details')
+      and exists (select 1 from fn where proname = 'purge_account_deletions')
+      and to_regclass('public.orders_named_email_idx') is not null
+      and to_regclass('private.ticket_transfers_withdrawable_email_idx') is not null
+      and to_regclass('public.ticket_check_ins_actor_idx') is not null
+      and to_regclass('public.event_moderation_log_actor_idx') is not null
+      and to_regclass('private.order_transfers_last_admin_idx') is not null
+      and to_regclass('private.ticket_transfers_cancel_admin_idx') is not null),
+    ('20270101000100', 'account_deletion_email',
+      exists (select 1 from col where attrelid = to_regclass('private.email_outbox') and attname = 'account_deleted_email')
+      and exists (select 1 from pg_constraint where conrelid = to_regclass('private.email_outbox') and conname = 'email_outbox_kind_check'
+                   and pg_get_constraintdef(oid) like '%account_deleted%')
+      and to_regclass('private.email_outbox_account_deleted_idx') is not null),
+    -- Applied, not "scheduled" (as for retention_jobs above).
+    ('20270101000200', 'retention_jobs_account_deletions',
+      exists (select 1 from fn where proname = 'retention_jobs' and prosrc like '%purge-account-deletions%')),
+    ('20270101000300', 'account_deletion_requests',
+      to_regclass('private.account_deletion_requests') is not null
+      and to_regclass('private.account_deletion_requests_open_key') is not null
+      and exists (select 1 from fn where proname = 'request_account_deletion')
+      and exists (select 1 from fn where proname = 'withdraw_account_deletion')
+      and exists (select 1 from fn where proname = 'complete_account_deletion')
+      and exists (select 1 from pg_trigger where tgname = 'account_deletion_requests_guard' and not tgisinternal)
+      and exists (select 1 from col where attrelid = to_regclass('private.email_outbox')
+                     and attname = 'account_deletion_request_id')
+      and exists (select 1 from outbox_check where conname = 'email_outbox_kind_check'
+                     and def like '%account_deletion_request%'))
   ) as m(version, file, applied)
  order by version;

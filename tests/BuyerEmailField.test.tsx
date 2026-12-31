@@ -68,14 +68,14 @@ describe("BuyerEmailField", () => {
     expect(input).toHaveAttribute("enterkeyhint", "done");
     expect(input).toBeRequired();
     expect(input).toHaveClass("min-h-12", "text-base");
-    // Signed out: nothing about an account or Who's Going.
-    expect(input).toHaveAccessibleDescription("Tickets are sent here.");
+    // Signed out: no hint (the label says where the tickets go; minimalism audit, fan #13), nothing about an account.
+    expect(input).toHaveAccessibleDescription("");
     expect(screen.queryByRole("button", { name: "Not you? Sign out" })).toBeNull();
   });
 
   it("the details notice, when asked for, comes after the field and describes it", () => {
     render(<Harness detailsNotice />);
-    expect(field()).toHaveAccessibleDescription(`Tickets are sent here. ${DETAILS_NOTICE}`);
+    expect(field()).toHaveAccessibleDescription(DETAILS_NOTICE);
     const notice = screen.getByText(DETAILS_NOTICE);
     expect(field().compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -171,14 +171,14 @@ describe("BuyerEmailField", () => {
     const input = field();
     expect(screen.getByRole("alert")).toHaveTextContent("That email address looks mistyped.");
     expect(input).toHaveAttribute("aria-invalid", "true");
-    expect(input).toHaveAccessibleDescription("Tickets are sent here. That email address looks mistyped. Did you mean mia@gmail.com?");
+    expect(input).toHaveAccessibleDescription("That email address looks mistyped. Did you mean mia@gmail.com?");
     expect(screen.getByRole("button", { name: "Use this" })).toBeInTheDocument();
   });
 
   it("signed in: the account's hint, and Not you? Sign out, a 44px button", () => {
     const onSignOut = vi.fn();
     render(<Harness initial="mia@example.com" onSignOut={onSignOut} />);
-    expect(field()).toHaveAccessibleDescription("Tickets are sent here. Use your account email to join Who’s Going.");
+    expect(field()).toHaveAccessibleDescription("Use your account email to join Who’s Going.");
     const out = screen.getByRole("button", { name: "Not you? Sign out" });
     expect(out).toHaveClass("min-h-11");
     fireEvent.click(out);

@@ -1,50 +1,38 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import InlineReauth, { signedInAgainMessage } from "@/components/auth/InlineReauth";
 import { track } from "@/lib/analytics";
-import { ApiError, type GetToken } from "@/lib/api/client";
-import { SUPPORT_EMAIL } from "@/lib/contact";
+import { ApiError } from "@/lib/api/client";
 import BeforeYouGo from "@/components/events/BeforeYouGo";
-import AdminOrganiserPicker, { type PickedOrganiser } from "@/components/admin/AdminOrganiserPicker";
+import { type PickedOrganiser } from "@/components/admin/AdminOrganiserPicker";
 import EventClipField, { clipStatusText } from "@/components/dashboard/EventClipField";
 import EventExtraPhotosField, { EXTRA_PHOTOS_INPUT_ID, useExtraPhotos } from "@/components/dashboard/EventExtraPhotosField";
 import EventImageField from "@/components/dashboard/EventImageField";
 import FormattingToolbar, { formattingHint, useTextFormatting } from "@/components/dashboard/FormattingToolbar";
-import { PAYOUTS_SETUP_HREF, PayoutsNeededNotice, PayoutsPublishError } from "@/components/dashboard/PayoutsRequired";
+import { PAYOUTS_SETUP_HREF, PayoutsPublishError } from "@/components/dashboard/PayoutsRequired";
 import RefundPolicyField from "@/components/dashboard/RefundPolicyField";
-import MessageHoldersPanel from "@/components/dashboard/MessageHoldersPanel";
 import ReleaseTicketsPanel from "@/components/dashboard/ReleaseTicketsPanel";
 import TicketLockPanel from "@/components/dashboard/TicketLockPanel";
 import {
-  locationChange,
   PLACES_UNAVAILABLE_NOTE,
   useVenueLocation,
   VENUE_LOCATION_ERROR_ID,
   VENUE_LOCATION_ID,
-  VenuePinStep,
-  VenuePlaceLink,
   venuePlaceKey,
 } from "@/components/dashboard/VenueLocationField";
 import type { PickedPlace } from "@/components/dashboard/VenuePlaceSearch";
-import VenueSuburbField, {
+import {
   hasZoneChoice,
   useVenuePlace,
   VENUE_SUBURB_ID,
   VENUE_TIME_ZONE_ID,
-  VenueZoneField,
   venueZoneName,
-  type VenuePlaceState,
   type VenueResolution,
 } from "@/components/dashboard/VenueSuburbField";
-import SeatingChoiceField, {
-  initialSeatingChoice,
-  seatMapHref,
-  seatMapLinkLabel,
-  type SeatingChoice,
-} from "@/components/dashboard/SeatingChoice";
+import SeatingChoiceField, { initialSeatingChoice, seatMapHref, type SeatingChoice } from "@/components/dashboard/SeatingChoice";
 import { ClipSyncError, useEventClip, type ClipRoutes } from "@/components/dashboard/useEventClip";
 import EditorBar from "@/components/dashboard/editor/EditorBar";
 import EditorCard from "@/components/dashboard/editor/EditorCard";
@@ -71,28 +59,21 @@ import ManageEventLayout from "@/components/dashboard/editor/manage/ManageEventL
 import {
   canAddSection,
   emptySection,
-  SectionFields,
   sectionDrafts,
   sectionInputIdForPath,
   sectionInputs,
   sectionPanelName,
-  sectionSummary,
   type SectionDraft,
 } from "@/components/dashboard/editor/manage/SectionsEditor";
-import WhosGoingOption from "@/components/dashboard/editor/manage/WhosGoingOption";
 import { PAYOUT_ACCOUNT_FALLBACK, usePayoutAccount } from "@/components/dashboard/usePayoutAccount";
-import { InsightsBox, useEventInsights } from "@/components/dashboard/editor/manage/ManageInsights";
+import { useEventInsights } from "@/components/dashboard/editor/manage/ManageInsights";
 import {
   BODY_S_STRONG,
   CategoryChips,
-  CoverCard,
-  FieldRow,
   MANAGE_TITLE_CLASS,
   ManageTabs,
   ManageTopBar,
   ModerationNote,
-  OPTION_CONTROL_CLASS,
-  OptionRow,
   TitleBlock,
   manageButtonClass,
   type ManageTab,
@@ -110,26 +91,9 @@ import {
   whenLine,
 } from "@/components/dashboard/editor/manage/manage-summary";
 import { saveBlob } from "@/components/analytics/ExportCsvButton";
-import DashMenu, { type DashMenuItem } from "@/components/dashboard/ui/DashMenu";
 import { downloadEventOrdersCsv } from "@/lib/api/event-orders";
-import DashSelect from "@/components/dashboard/ui/DashSelect";
-import {
-  AgeIcon,
-  CalendarIcon,
-  ChevronDownIcon,
-  FeeIcon,
-  HostIcon,
-  LinkIcon,
-  MusicIcon,
-  PinIcon,
-  RefundIcon,
-  TagIcon,
-  TextIcon,
-  TicketIcon,
-  UsersIcon,
-} from "@/components/dashboard/ui/icons";
 import FormattedText from "@/components/ui/FormattedText";
-import PublishChecklist, { PublishReady, type ChecklistRow } from "@/components/dashboard/editor/PublishChecklist";
+import PublishChecklist, { PublishReady } from "@/components/dashboard/editor/PublishChecklist";
 import OrganiserLogoField, { focusLogoPicker, LOGO_PICKER_ID } from "@/components/dashboard/OrganiserLogoField";
 import {
   PUBLISH_REFUSAL_ID,
@@ -138,16 +102,13 @@ import {
   type PublishOutcome,
 } from "@/components/dashboard/editor/PublishParts";
 import StepNav from "@/components/dashboard/editor/StepNav";
-import TicketTypeFields from "@/components/dashboard/editor/TicketTypeFields";
 import {
-  cleanTicketType,
   groupTicketPreset,
   formKeyedFieldErrors,
   draftErrors,
   errorFieldLabel,
   LOCATION_REQUIRED_TEXT,
   parseExternalPriceFrom,
-  PLATFORM_FREE_ONLY,
   stepComplete,
   stepOfControlId,
   stepOfErrorKey,
@@ -179,14 +140,6 @@ import {
   adminUploadEventImage,
 } from "@/lib/api/admin";
 import {
-  adminAttachClip,
-  adminDeleteClip,
-  adminRequestClipUpload,
-  attachClip,
-  deleteClip,
-  requestClipUpload,
-} from "@/lib/api/clips";
-import {
   createEventDraft,
   deleteEventImage,
   isPayoutsRequiredError,
@@ -203,19 +156,7 @@ import {
 } from "@/lib/api/events";
 import { isLogoRequiredError } from "@/lib/api/logo-required";
 import { isPlacesUnavailableError } from "@/lib/api/places";
-import { EVENT_EDIT_CONFLICT_CODE } from "@/lib/api/types";
-import type {
-  AdminEventRecord,
-  BannerFit,
-  EventRecord,
-  ImageDisplayInput,
-  ImageFocus,
-  LogoRequiredCode,
-  OrganiserRecord,
-  PublishEventConflictCode,
-  TicketTypeBelowHeld,
-  TicketTypeInput,
-} from "@/lib/api/types";
+import type { AdminEventRecord, EventRecord, OrganiserRecord, TicketTypeBelowHeld, TicketTypeInput } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/AuthContext";
 import { useAccountOwner } from "@/lib/auth/useAccountOwner";
 import { normaliseBeforeYouGo, validateBeforeYouGo, type BeforeYouGoPart } from "@/lib/before-you-go";
@@ -225,15 +166,14 @@ import {
   AGE_RESTRICTION_TIGHTENED_CODE,
   AGE_RESTRICTIONS,
   ageRestrictionTightens,
-  isAgeRestriction,
   type AgeRestriction,
 } from "@/lib/age-restriction";
 import { validateEventSections, type EventSectionType } from "@/lib/event-sections";
 import { describeBookingFeeShort } from "@/lib/fees";
 import { eventZone, formatAud, formatEventDateShort, formatEventTime, formatTimeAgo, toDateTimeInputParts } from "@/lib/format";
-import { LAST_ENTRY_DATE_MESSAGE, lastEntryDate, lastEntryNeedsDate, resolveLastEntry, type LastEntryTyped } from "@/lib/last-entry";
+import { lastEntryDate, lastEntryNeedsDate, type LastEntryTyped } from "@/lib/last-entry";
 import { assignPoster } from "@/lib/live/assign-poster";
-import { normaliseTicketNote, TICKET_NOTE_LABEL, TICKET_NOTE_MAX_LENGTH, ticketNoteLength } from "@/lib/ticket-note";
+import { normaliseTicketNote, TICKET_NOTE_LABEL } from "@/lib/ticket-note";
 import {
   apiReviewReason,
   organiserEventStatus,
@@ -244,373 +184,60 @@ import {
 import { groupTicketsEnabled } from "@/lib/group-tickets-flag";
 import { formatFeedPriceParts } from "@/lib/pricing";
 import { DEFAULT_REFUND_POLICY, isValidRefundDays, type RefundPolicy } from "@/lib/refund-policy";
-import { EVENTS_HREF, eventQrHref } from "@/lib/organiser-nav";
+import { EVENTS_HREF } from "@/lib/organiser-nav";
 import { sellsPaidTicketsOnSheltuh, type TicketingMode } from "@/lib/ticketing";
-import { placeName, placeQuery, sameStreetLine } from "@/lib/place";
-import { localToUtcIso, PLATFORM_TIME_ZONE, zoneShortLabel } from "@/lib/time-zones";
-import { EVENT_CATEGORIES, type Coordinates, type FeePolicy } from "@/lib/types";
-import { CARD_TITLE, FORM_HINT, FORM_INPUT, FORM_LABEL, TEXT_LINK } from "@/components/dashboard/editor/form-styles";
+import { placeName, sameStreetLine } from "@/lib/place";
+import { PLATFORM_TIME_ZONE, zoneShortLabel } from "@/lib/time-zones";
+import { EVENT_CATEGORIES, type FeePolicy } from "@/lib/types";
+import { FORM_HINT, FORM_INPUT, FORM_LABEL, TEXT_LINK } from "@/components/dashboard/editor/form-styles";
+import { StepPanel } from "@/components/dashboard/editor/StepPanel";
+import { adminClipRoutes, ORGANISER_CLIP_ROUTES } from "@/components/dashboard/editor/clip-routes";
+import {
+  invalidControlIds,
+  isPlatformManaged,
+  isStaleEditError,
+  isUnanswered,
+  MANAGE_PANELS,
+  moderationNoteAt,
+  newTicketType,
+  orderedErrorKeys,
+  panelOfControlId,
+  sameDetails,
+  saveLabel,
+  startInstant,
+} from "@/components/dashboard/editor/editor-helpers";
+import {
+  addSectionId,
+  AGE_SELECT_ID,
+  errorId,
+  LIVE_SAVE_ID,
+  MANAGE_SHOW_MORE_ID,
+  PAYOUTS_NEEDED_ID,
+  SECTION_TITLE,
+} from "@/components/dashboard/editor/editor-ids";
+import type { ManagePanel, Props, PublishedEvent, PublishRefusalCode } from "@/components/dashboard/editor/editor-types";
+import { PICTURE_SUBMIT_ERROR, PUBLISH_REFUSALS } from "@/components/dashboard/editor/publish-refusals";
+import { fieldError as fieldErrorOf, invalidProps as invalidPropsOf } from "@/components/dashboard/editor/field-errors";
+import { eventInputFromForm } from "@/components/dashboard/editor/event-input";
+import { useEventPhoto } from "@/components/dashboard/editor/useEventPhoto";
+import { PriceFromField } from "@/components/dashboard/editor/PriceFromField";
+import { DateFields } from "@/components/dashboard/editor/DateFields";
+import { VenueFields } from "@/components/dashboard/editor/VenueFields";
+import { TicketNoteCard } from "@/components/dashboard/editor/TicketNoteCard";
+import { AdminOrganiserCard, AdminPublishCard, AdminTicketingCard } from "@/components/dashboard/editor/AdminCards";
+import { TicketTypesCard, TicketTypesStepCard } from "@/components/dashboard/editor/TicketTypesCard";
+import { publishChecklist } from "@/components/dashboard/editor/publish-checklist";
+import { ManageMoreMenu } from "@/components/dashboard/editor/manage/ManageMoreMenu";
+import { ManageFieldRows } from "@/components/dashboard/editor/manage/ManageFieldRows";
+import { ManageOptions } from "@/components/dashboard/editor/manage/ManageOptions";
+import { ManageSettingsPanel } from "@/components/dashboard/editor/manage/ManageSettingsPanel";
+import { LiveManagePanels } from "@/components/dashboard/editor/manage/LiveManagePanels";
+import { AddMoreRow, SectionPanels, SectionRows } from "@/components/dashboard/editor/manage/SectionRows";
 
-/** A card's title when it's a child's legend (seating, refunds, where tickets are sold): the same as EditorCard's h3. */
-const SECTION_TITLE = CARD_TITLE;
-
-/** Under Venue name after a Google pick that was an address, not a venue (handlePicked). */
-export const VENUE_NAME_HINT = "Google found an address, not a venue name. Add the venue’s name.";
-const VENUE_NAME_HINT_ID = "venueName-hint";
-const LAST_ENTRY_HINT_ID = "lastEntry-hint";
-const LAST_ENTRY_LABEL_ID = "lastEntry-label";
-/** Last entry's date input, shown for an event of 24 hours or more (lib/last-entry.ts lastEntryNeedsDate). */
-const LAST_ENTRY_DATE_ID = "lastEntry-date";
-const TICKET_NOTE_HINT_ID = "ticketNote-hint";
-/** What the publishing checklist says about payouts (the Submit for review button's description). */
-const PAYOUTS_NEEDED_ID = "publish-payouts-needed";
-/** The line on the ticket's counter is read out (politely) only this close to the limit, not on every keystroke. */
-const TICKET_NOTE_NEAR_LIMIT = 10;
-
-interface OrganiserProps {
-  getToken: GetToken;
-  mode?: "organiser";
-  initial?: EventRecord;
-  onSaved: (record: EventRecord) => void;
-  /**
-   * The organiser's `payoutsEnabled` (GET /api/organisers/me); undefined while
-   * it isn't known. False: an event with paid Sheltüh tickets says, by its
-   * tickets and where it's published, that payouts come first, and Publish…
-   * isn't offered (it's refused with 409 `payouts_required`). Saving a draft
-   * never needs them.
-   */
-  payoutsEnabled?: boolean;
-  /**
-   * Reads the organiser again (they may have set payouts up in another tab): `payoutsEnabled` follows, and it resolves
-   * with whether they're on. Rejects when it couldn't be read. Called while payouts are what's stopping a publish, when
-   * the Publish panel opens and when the tab is shown again.
-   */
-  onCheckPayouts?: () => Promise<boolean>;
-  /** False: the organiser has no logo yet, so "Before you publish" suggests adding one (advisory). Unset: not shown. */
-  organiserHasLogo?: boolean;
-  /**
-   * The organiser's `eventReviewRequired` (an admin checks their events before
-   * they go live): Publish… says it will be sent for review, and why.
-   */
-  eventReviewRequired?: boolean;
-  /** The organiser's name, for the preview of a new event (a saved event's own is used otherwise). */
-  organiserName?: string;
-  /**
-   * How a saved event is laid out: `steps` (the default) is the three-step editor a new event is
-   * made in; `manage` is the Manage event page (/dashboard/[eventId], Latte's FINAL frame
-   * 807:11475), the same form arranged as a title block, rows that open their editors in a panel,
-   * and the settings beside them. A new event (no `initial`) always has the steps.
-   */
-  layout?: "steps" | "manage";
-  onReload?: never;
-  reauthForm?: never;
-  onReauthNeeded?: never;
-}
-
-/**
- * Admin authoring (/admin/events/new and /admin/events/[eventId]/edit): any
- * status is editable, a new event picks its organiser (or creates a
- * platform-managed one), ticketing is editable, saving can publish, and an
- * edit carries the version it started from (a conflict is reported, with
- * `onReload` to fetch the latest version). Every admin route answers with an
- * AdminEventRecord, and that's what `onSaved` gets.
- */
-interface AdminProps {
-  getToken: GetToken;
-  mode: "admin";
-  initial?: AdminEventRecord;
-  onSaved: (record: AdminEventRecord) => void;
-  payoutsEnabled?: never;
-  onCheckPayouts?: never;
-  organiserHasLogo?: never;
-  eventReviewRequired?: never;
-  organiserName?: never;
-  layout?: never;
-  /** Fetch the latest version after a save conflict (remount the editor with it). */
-  onReload?: () => void;
-  /**
-   * The admin edit page has one sign-in form for the editor and its Trending
-   * panel (InlineReauth's fields have fixed ids). `onReauthNeeded(true)`: a
-   * save found the session expired; `(false)`: it no longer needs the form.
-   * `reauthForm`: this editor shows the form (default true); otherwise the
-   * message points to the Trending panel's, below it.
-   */
-  reauthForm?: boolean;
-  onReauthNeeded?: (needed: boolean) => void;
-}
-
-type Props = OrganiserProps | AdminProps;
-
-/** The publish response: the event, and (from the API, when it says) why it was sent to review (apiReviewReason). */
-type PublishedEvent = EventRecord & { reviewReason?: string };
-
-/**
- * A publish refused with a 409 other than payouts (those have their own message and link), or with the 400 for an
- * organiser without a profile picture (`logo_required`).
- */
-type PublishRefusalCode = Exclude<PublishEventConflictCode, "payouts_required"> | LogoRequiredCode | PictureRefusalCode;
-
-/**
- * The editor's own refusals about the picture field, never sent: `picture_uploading` (Publish now, Send for review or
- * Submit for review pressed while the picture it needs is still on its way up), `picture_just_saved` (the API refused
- * for want of one, but the picture finished saving after the publish was sent).
- */
-type PictureRefusalCode = "picture_uploading" | "picture_just_saved";
-
-/** Said by the buttons when the organiser has no profile picture (the API's refusal, lib/server/logo-refusal.ts), and why. */
-const LOGO_REQUIRED_TEXT = "Add a profile picture before you publish or submit. It\u2019s shown on your profile and event pages.";
-/** Said by the buttons (never sent) when publishing or submitting is pressed while the picture it needs is uploading. */
-export const PICTURE_UPLOADING_TEXT = "Your picture is still uploading. Try again once it\u2019s saved.";
-/** The picture field's error when the bar's Submit for review is pressed without one (as the join flow's Continue). */
-export const PICTURE_SUBMIT_ERROR = "Add a profile picture before you submit.";
-
-/** What each refusal says by the buttons; `reload`: it offers to reload the page. */
-const PUBLISH_REFUSALS: Record<PublishRefusalCode, { text: string; reload: boolean }> = {
-  event_ended: {
-    text: "This event has already ended, so it can\u2019t be published.",
-    reload: false,
-  },
-  in_review: {
-    text: "This event is already waiting for review (it was sent from another tab or device). Reload the page to see it.",
-    reload: true,
-  },
-  event_changed: {
-    text: "This event\u2019s ticket link changed while it was being published. Your changes were saved: reload the page, then publish again.",
-    reload: true,
-  },
-  location_required: { text: LOCATION_REQUIRED_TEXT, reload: false },
-  // The API's own words (lib/server/logo-refusal.ts), with the picture field under it to add one (publishControls).
-  logo_required: { text: LOGO_REQUIRED_TEXT, reload: false },
-  picture_uploading: { text: PICTURE_UPLOADING_TEXT, reload: false },
-  picture_just_saved: {
-    text: "Your picture finished saving just after this was sent, so nothing was published. Try again now.",
-    reload: false,
-  },
-};
-
-/** The Manage event page's editors, each opened from its row (EditorPanel); the panel's element id is `panel-{name}`. */
-type ManagePanel =
-  | "cover"
-  | "when"
-  | "venue"
-  | "tickets"
-  | "refunds"
-  | "publish"
-  | "live-tickets"
-  | "live-details"
-  | "message"
-  | "settings"
-  | "promo-codes"
-  // A section's own panel (SectionsEditor.tsx sectionPanelName).
-  | `section-${string}`;
-
-// "live-tickets": a live event's line on the ticket is there (its own Tickets panel isn't drawn then).
-const MANAGE_PANELS: readonly ManagePanel[] = ["cover", "when", "venue", "tickets", "refunds", "publish", "live-tickets"];
-
-/** The panel a control is in, for a control that isn't on the page yet (the last entry's date, only for a long event). */
-function panelOfControlId(id: string): ManagePanel | null {
-  if (id.startsWith("start-") || id.startsWith("end-") || id.startsWith("lastEntry")) return "when";
-  if (id.startsWith("refund")) return "refunds";
-  if (id.startsWith("publish")) return "publish";
-  if (id.startsWith("event-image") || id.startsWith("event-clip")) return "cover";
-  if (stepOfControlId(id) === 2) return "tickets";
-  return null;
-}
-
-/** The newest note-bearing decision in the event's log (rejected, or taken off), for the date by Sheltüh's note. */
-function moderationNoteAt(record: EventRecord): string | undefined {
-  let newest: string | undefined;
-  for (const entry of record.moderationLog ?? []) {
-    if ((entry.action === "rejected" || entry.action === "unpublished") && (!newest || Date.parse(entry.at) > Date.parse(newest)))
-      newest = entry.at;
-  }
-  return newest;
-}
-
-function isPlatformManaged(record: EventRecord | AdminEventRecord | undefined): boolean {
-  return Boolean(record && "organiserPlatformManaged" in record && record.organiserPlatformManaged);
-}
-
-/** The organiser's clip routes (their own draft or rejected event). */
-const ORGANISER_CLIP_ROUTES: ClipRoutes<EventRecord> = {
-  request: requestClipUpload,
-  attach: attachClip,
-  remove: deleteClip,
-};
-
-/** The admin's clip routes (any event, any status), with the save's note for the event's log. */
-function adminClipRoutes(reason: string): ClipRoutes<AdminEventRecord> {
-  const note = reason || undefined;
-  return {
-    request: adminRequestClipUpload,
-    attach: (eventId, input, getToken) => adminAttachClip(eventId, { ...input, ...(note ? { reason: note } : {}) }, getToken),
-    remove: (eventId, getToken) => adminDeleteClip(eventId, getToken, note),
-  };
-}
-
-/** A new ticket type, with the event's Booking fee choice (who pays it on this ticket once it has a price). */
-function newTicketType(feePolicy: FeePolicy): TicketTypeInput {
-  return {
-    id: crypto.randomUUID(),
-    name: "",
-    priceCents: 0,
-    feePolicy,
-    quantityAvailable: 20,
-  };
-}
-
-/**
- * The date and time inputs as the frames draw them (the calendar icon ours, on the left; no clock): the browser's own
- * picker button is hidden, and a click anywhere on the input opens its picker instead. Typing works as before.
- */
-const PICKER_INPUT = "[&::-webkit-calendar-picker-indicator]:hidden";
-function openPicker(event: MouseEvent<HTMLInputElement>) {
-  try {
-    event.currentTarget.showPicker?.();
-  } catch {
-    // Not allowed here (a cross-origin frame) or not supported: the input still takes typing.
-  }
-}
-
-/**
- * A date or time input with a value, while it isn't focused: its own text (the browser's "08/01/2027", "08:00 PM") is
- * hidden, and PickerText draws the value as the frames write it ("Fri 8 Jan 2027", "8:00 pm"). Focused, the input's
- * own segments show again, to type in. Screen readers read the input itself.
- */
-const PICKER_VALUE_HIDDEN = "[&:not(:focus)]:text-transparent";
-const PICKER_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const PICKER_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** "2027-01-08" → "Fri 8 Jan 2027" (a calendar date: no zone); "" for anything else. */
-export function pickerDate(value: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return "";
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-  return `${PICKER_DAYS[weekday]} ${day} ${PICKER_MONTHS[month - 1]} ${year}`;
-}
-
-/** "20:00" → "8:00 pm", "00:30" → "12:30 am"; "" for anything else. */
-export function pickerTime(value: string): string {
-  const match = /^(\d{2}):(\d{2})/.exec(value);
-  if (!match) return "";
-  const hours = Number(match[1]);
-  return `${hours % 12 || 12}:${match[2]} ${hours < 12 ? "am" : "pm"}`;
-}
-
-/** The value drawn over its input (PICKER_VALUE_HIDDEN), at the input's text position; gone while the input has focus. */
-function PickerText({ value, className }: { value: string; className: string }) {
-  if (!value) return null;
-  return (
-    <span
-      aria-hidden="true"
-      className={`pointer-events-none absolute top-1/2 -translate-y-1/2 font-mono text-sm leading-[1.3] whitespace-nowrap text-foreground peer-focus:hidden ${className}`}
-    >
-      {value}
-    </span>
-  );
-}
-
-/** A field error's element id: the control's id plus "-error" (`refundDays` → `refundDays-error`). */
-function errorId(key: string): string {
-  return `${key}-error`;
-}
-
-/** A 409 for an edit made to a version that's changed since: a live edit's `event_changed`, a draft's `event_edit_conflict`. */
-function isStaleEditError(err: unknown): boolean {
-  return err instanceof ApiError && err.status === 409 && (err.body?.code === "event_changed" || err.body?.code === EVENT_EDIT_CONFLICT_CODE);
-}
-
-/** The Manage page's Age select (its errors are focused there). */
-const AGE_SELECT_ID = "option-age-select";
-
-/** A live event's Save changes, in the Manage page's top bar. */
-const LIVE_SAVE_ID = "live-save-changes";
-
-/** The Manage page's Show more (the "Before you go" rows). */
-const MANAGE_SHOW_MORE_ID = "manage-show-more";
-
-/** A "+ Link", "+ Lineup", "+ Playlist" or "+ New section" button. */
-function addSectionId(type: EventSectionType): string {
-  return `add-section-${type}`;
-}
-
-/**
- * The control to focus for each error (this form's, or the API's
- * fieldErrors), in the form's order: the first one present is focused when
- * a save doesn't validate or is refused. A zone error goes to the zone
- * choice while it's shown (`zoneChoice`), else to the suburb it comes from;
- * a "Before you go" error to its first input with one (`beforeYouGoId`).
- */
-function invalidControlIds(
-  errors: Record<string, string>,
-  ticketCount: number,
-  start: { date: string },
-  end: { date: string },
-  zoneChoice: boolean,
-  beforeYouGoId: string,
-  sectionsId: string = "",
-): string[] {
-  const order: [string, string][] = [
-    ["organiserId", "organiserId"],
-    ["title", "title"],
-    ["description", "description"],
-    ["beforeYouGo", beforeYouGoId],
-    ["venueName", "venueName"],
-    ["venueAddress", "venueAddress"],
-    ["suburb", VENUE_SUBURB_ID],
-    ["state", VENUE_SUBURB_ID],
-    ["timeZone", zoneChoice ? VENUE_TIME_ZONE_ID : VENUE_SUBURB_ID],
-    ["location", VENUE_LOCATION_ID],
-    ["start", start.date ? "start-time" : "start-date"],
-    ["end", end.date ? "end-time" : "end-date"],
-    ["lastEntry", errors.lastEntry === LAST_ENTRY_DATE_MESSAGE ? LAST_ENTRY_DATE_ID : "lastEntry"],
-    ["externalTicketUrl", "externalTicketUrl"],
-    ["externalPriceFromCents", "externalPriceFromCents"],
-    ["ticketTypes", "add-ticket-type"],
-  ];
-  for (let i = 0; i < ticketCount; i++) {
-    for (const field of ["name", "price", "admits", "qty", "lock"]) order.push([`ticket-${i}-${field}`, `ticket-${i}-${field}`]);
-  }
-  order.push(["ticketNote", "ticketNote"], ["refundDays", "refundDays"], ["ageRestriction", AGE_SELECT_ID], ["sections", sectionsId], ["extraPhotos", EXTRA_PHOTOS_INPUT_ID]);
-  return order.filter(([key, id]) => errors[key] && id).map(([, id]) => id);
-}
-
-/** The event's start as an instant, once both parts are filled in and real (in the event's zone); undefined otherwise. */
-function startInstant(start: { date: string; time: string }, timeZone: string): string | undefined {
-  if (!start.date || !start.time) return undefined;
-  try {
-    return localToUtcIso(start.date, start.time, timeZone);
-  } catch {
-    // Not a real local time yet (half-typed, or in the daylight-saving gap): no preview date.
-    return undefined;
-  }
-}
-
-/** A request that may have been carried out though no answer (or no usable one) came back. */
-function isUnanswered(err: unknown): boolean {
-  return err instanceof ApiError && (err.status === 0 || err.status >= 500);
-}
-
-/** Two records of one event with the same details: everything but its photos, clip, sales, log and the settings saved on their own. */
-function sameDetails(a: AdminEventRecord, b: AdminEventRecord): boolean {
-  const details = (record: AdminEventRecord) =>
-    JSON.stringify({
-      ...record,
-      imageUrl: undefined,
-      imageFocus: undefined,
-      bannerFit: undefined,
-      extraPhotos: undefined,
-      clip: undefined,
-      ticketsSold: undefined,
-      moderationLog: undefined,
-      curation: undefined,
-      whosGoingShown: undefined,
-      whosGoingLocked: undefined,
-      updatedAt: undefined,
-    });
-  return details(a) === details(b);
-}
+// Moved to the editor's own modules; still exported from here for the pages and tests that import them.
+export { pickerTime, pickerDate } from "@/components/dashboard/editor/PickerInput";
+export { PICTURE_SUBMIT_ERROR, PICTURE_UPLOADING_TEXT } from "@/components/dashboard/editor/publish-refusals";
+export { VENUE_NAME_HINT } from "@/components/dashboard/editor/editor-ids";
 
 export default function EventEditor(props: Props) {
   const { getToken, initial, onReload } = props;
@@ -742,9 +369,6 @@ export default function EventEditor(props: Props) {
   const [refundDays, setRefundDays] = useState(initial?.refundDays !== undefined ? String(initial.refundDays) : "");
   // The line on every ticket (Sheltüh-ticketed events only), as typed; sent cleaned, blank clears it.
   const [ticketNote, setTicketNote] = useState(initial?.ticketNote ?? "");
-  // Its length as the limit counts it, for the counter under it.
-  const ticketNoteUsed = ticketNoteLength(ticketNote);
-  const ticketNoteLeft = TICKET_NOTE_MAX_LENGTH - ticketNoteUsed;
   // The age restriction (lib/age-restriction.ts; null: not said) and the event page's sections as typed (SectionsEditor.tsx),
   // with the sections' errors by the API's paths (`sections[0].items[1].url`).
   const [ageRestriction, setAgeRestriction] = useState<AgeRestriction | null>(initial?.ageRestriction ?? null);
@@ -771,32 +395,11 @@ export default function EventEditor(props: Props) {
   // Admin: ticket types the last save cut to fewer than are sold and held in checkouts (AdminEventRecord.belowHeld).
   const [belowHeld, setBelowHeld] = useState<TicketTypeBelowHeld[]>([]);
 
-  const [imageFile, setImageFile] = useState<Blob | null>(null);
-  const [imageRemoved, setImageRemoved] = useState(false);
-  // Where the photo's subject is (null: the middle), and whether it's changed since the last save.
-  const [imageFocus, setImageFocus] = useState<ImageFocus | null>(initial?.imageFocus ?? null);
-  const [focusChanged, setFocusChanged] = useState(false);
-  // How the home banner shows the photo (crop to fill, or whole), and whether it's changed since the last save.
-  const [bannerFit, setBannerFit] = useState<BannerFit>(initial?.bannerFit ?? "crop");
-  const [fitChanged, setFitChanged] = useState(false);
-  // The new photo, focus and fit as now chosen, for a save that ends after they were changed again (syncImage): a
-  // save marks them saved only if they're still what it sent.
-  const chosenDisplay = useRef({
-    imageFile,
-    imageRemoved,
-    imageFocus,
-    bannerFit,
-    fitChanged,
-  });
-  useEffect(() => {
-    chosenDisplay.current = {
-      imageFile,
-      imageRemoved,
-      imageFocus,
-      bannerFit,
-      fitChanged,
-    };
-  }, [imageFile, imageRemoved, imageFocus, bannerFit, fitChanged]);
+  // The event's main photo as chosen here, until a save sends it (useEventPhoto.ts).
+  const { imageFile, imageRemoved, imageFocus, bannerFit, syncImage, changeFocus, changeBannerFit, changePending, changeRemoved } = useEventPhoto(
+    initial,
+    saveToken,
+  );
   // An admin's extra photos, waiting to be saved with the event (EventExtraPhotosField).
   const extraPhotos = useExtraPhotos();
   // Admin: a photo or clip request after the event was saved got no answer, so whether it went through, and with it
@@ -1401,171 +1004,36 @@ export default function EventEditor(props: Props) {
       return null;
     }
 
-    const input: EventInput = {
-      title: title.trim(),
-      description: description.trim(),
+    return eventInputFromForm({
+      title,
+      description,
       category,
-      venueName: venueName.trim(),
-      venueAddress: venueAddress.trim(),
-      ...(place.kind === "found"
-        ? {
-            suburb: place.place.name,
-            state: place.place.state,
-            timeZone: place.place.timeZone,
-          }
-        : { suburb: venue.suburb.trim() }),
+      venueName,
+      venueAddress,
+      place,
+      venue,
       start,
       end,
-      ticketTypes: external ? [] : ticketTypes.map(cleanTicketType),
-      // Always sent, so clearing every row clears them (null). Otherwise the rows as on screen, blank ones
-      // included: the API cleans them and drops the blank ones itself, and its "Row N" is then the row shown.
-      beforeYouGo: normaliseBeforeYouGo(beforeYouGo) ? beforeYouGo : null,
-      // Always sent, so clearing it clears it (null). draftErrors checked it's complete and in range, so a typed
-      // time always resolves here: its date as typed (24 hours or more), else from the start.
-      lastEntry: lastEntryTime ? resolveLastEntry(start, end, lastEntryTyped) : null,
-    };
-    // The Manage page's age restriction and sections, always sent from there (null clears them). The steps don't have
-    // them, so they're left as stored (absent).
-    if (manage) {
-      input.ageRestriction = ageRestriction;
-      input.sections = sections.length > 0 ? sectionInputs(sections) : null;
-    }
-    // The venue's location: only when it differs from what's saved (absent keeps it; null removes it).
-    const location = locationChange(venueLocation.input, current?.location);
-    if (location !== undefined) input.location = location;
-    // The refund policy is for tickets sold here: an external event's is left as stored (not sent).
-    // As is the line on the ticket: there's no Sheltüh ticket to put it on. Cleaned, and null when blank (cleared).
-    if (!external) {
-      input.refundPolicy = refundPolicy;
-      if (refundPolicy === "days_before") input.refundDays = refundDaysNumber();
-      input.ticketNote = normaliseTicketNote(ticketNote);
-    }
-    // Ticketing is sent by an admin, and for an organiser's external event
-    // (unchanged, so saving never turns it back into a Sheltüh-ticketed one).
-    if (isAdmin || external) {
-      input.ticketingMode = ticketingMode;
-      input.externalTicketUrl = external ? (isAdmin ? externalTicketUrl.trim() : (initial?.externalTicketUrl ?? null)) : null;
-      input.externalFree = external && externalFree;
-      // The organiser's own price, for a paid external event; null clears a stored one.
-      input.externalPriceFromCents = external && !externalFree ? parseExternalPriceFrom(externalPrice) : null;
-    }
-    return input;
-  }
-
-  /**
-   * Applies a pending photo change to a saved event through `upload` or
-   * `remove` (the organiser's routes or the admin's, which answer with the
-   * same kind of record they're given); returns the latest record. A new
-   * photo goes up with its focus point; then a changed focus (on the saved
-   * photo) and/or banner fit go in one `display` request. When that second
-   * request fails after an upload, `kept` gets the uploaded record (the photo
-   * is saved; the fit stays pending, sent again on the next save), to keep it
-   * here and tell the page of an existing event, as syncClip's `kept` does.
-   * A focus or fit changed again while this runs stays pending (it isn't what
-   * this save sent), so the next save sends it.
-   */
-  async function syncImage<R extends EventRecord>(
-    record: R,
-    upload: (eventId: string, image: Blob, getToken: GetToken, focus?: ImageFocus | null) => Promise<R>,
-    remove: (eventId: string, getToken: GetToken) => Promise<R>,
-    display: (eventId: string, change: ImageDisplayInput, getToken: GetToken) => Promise<R>,
-    kept: (record: R) => void,
-  ): Promise<R> {
-    let latest = record;
-    let uploaded = false;
-    // Still as this save sent it (the same focus object, the same fit), or changed again since.
-    const focusSent = () => chosenDisplay.current.imageFocus === imageFocus;
-    const fitSaved = (saved: BannerFit) => chosenDisplay.current.bannerFit === saved;
-    /**
-     * With no fit edit still to send, the control shows the fit now stored: a remove and a new pick made while
-     * this save ran put it at the old record's fit, and the photo it replaces keeps this one's (CodeRabbit, PR #61).
-     * Not while the photo is marked removed (no fit then).
-     */
-    const showStoredFit = (saved: BannerFit) => {
-      const now = chosenDisplay.current;
-      if (now.imageRemoved || (now.fitChanged && now.bannerFit !== saved)) return;
-      setBannerFit(saved);
-    };
-    if (imageFile) {
-      latest = await upload(record.eventId, imageFile, saveToken, imageFocus);
-      uploaded = true;
-      // Only the photo this upload saved is done: one picked while it went up stays pending (with its focus and
-      // fit), for the next save.
-      if (chosenDisplay.current.imageFile === imageFile) {
-        setImageFile(null);
-        if (focusSent()) setFocusChanged(false);
-      }
-    } else if (imageRemoved && record.imageUrl) {
-      // The fit goes with the photo.
-      const updated = await remove(record.eventId, saveToken);
-      setImageRemoved(false);
-      if (chosenDisplay.current.imageFile) {
-        // A new photo was picked while the delete ran: it keeps the focus and fit chosen for it. The server has no
-        // fit now (a new photo starts at crop), so any other fit is still to send.
-        setFitChanged(chosenDisplay.current.bannerFit !== "crop");
-      } else {
-        setFocusChanged(false);
-        setBannerFit("crop");
-        setFitChanged(false);
-      }
-      return updated;
-    }
-    if (!latest.imageUrl || imageRemoved) return latest;
-    const change: ImageDisplayInput = {};
-    if (focusChanged && !uploaded) change.focus = imageFocus;
-    // A replaced photo keeps its fit, so after an upload only a fit that differs is sent.
-    if (fitChanged && (latest.bannerFit ?? "crop") !== bannerFit) change.bannerFit = bannerFit;
-    if (change.focus === undefined && change.bannerFit === undefined) {
-      if (fitChanged && fitSaved(latest.bannerFit ?? "crop")) setFitChanged(false);
-      showStoredFit(latest.bannerFit ?? "crop");
-      return latest;
-    }
-    try {
-      const updated = await display(latest.eventId, change, saveToken);
-      const saved = change.bannerFit ?? latest.bannerFit ?? "crop";
-      if (focusSent()) setFocusChanged(false);
-      if (fitSaved(saved)) setFitChanged(false);
-      showStoredFit(saved);
-      return updated;
-    } catch (err) {
-      if (uploaded) kept(latest);
-      throw err;
-    }
-  }
-
-  function changeFocus(focus: ImageFocus | null) {
-    setImageFocus(focus);
-    setFocusChanged(true);
-  }
-
-  function changeBannerFit(fit: BannerFit) {
-    setBannerFit(fit);
-    setFitChanged(true);
-  }
-
-  /** Discarding a new pick brings back the saved photo, and with it its saved focus and fit. */
-  function changePending(image: Blob | null) {
-    setImageFile(image);
-    if (image === null) {
-      setImageFocus(savedRecord?.imageFocus ?? null);
-      setFocusChanged(false);
-      setBannerFit(savedRecord?.bannerFit ?? "crop");
-      setFitChanged(false);
-    }
-  }
-
-  /** Removing the saved photo drops its focus and fit with it. */
-  function changeRemoved(removedNow: boolean) {
-    setImageRemoved(removedNow);
-    if (removedNow) {
-      setImageFocus(null);
-      setFocusChanged(false);
-      setBannerFit("crop");
-      setFitChanged(false);
-    } else if (imageRemoved) {
-      // A new pick after removing: it replaces the saved photo, which keeps its fit.
-      setBannerFit(savedRecord?.bannerFit ?? "crop");
-    }
+      external,
+      ticketTypes,
+      beforeYouGo,
+      lastEntryTime,
+      lastEntryTyped,
+      manage,
+      ageRestriction,
+      sections,
+      venueLocation,
+      current,
+      refundPolicy,
+      refundDaysNumber,
+      ticketNote,
+      isAdmin,
+      ticketingMode,
+      externalTicketUrl,
+      initial,
+      externalFree,
+      externalPrice,
+    });
   }
 
   /** The event's details as a save sends them, to tell whether they changed since. */
@@ -2175,84 +1643,23 @@ export default function EventEditor(props: Props) {
     }
   }
 
-  const moreItems: DashMenuItem[] = [
-    {
-      key: "preview",
-      label: "Preview event page",
-      onSelect: () => setPreviewOpen(true),
-    },
-    {
-      key: "copy-link",
-      label: "Copy event link",
-      disabled: !publicPath,
-      onSelect: () => publicPath && copyEventLink(publicPath),
-    },
-    // A link per place the event is shared, at the end of its Insights page. A draft's too: links can be made before launch.
-    ...(current
-      ? [
-          {
-            key: "tracking-links",
-            label: "Tracking links",
-            href: `/dashboard/events/${eventPath}/analytics#links`,
-          },
-        ]
-      : []),
-    {
-      key: "duplicate",
-      label: "Duplicate event",
-      onSelect: () => void duplicateEvent(),
-    },
-    {
-      key: "attendees",
-      label: "Download attendee list",
-      aside: "CSV",
-      disabled: !buyersOpen,
-      onSelect: () => void downloadAttendees(),
-    },
-    // Beyond the frame's rows: what the page offered before, kept (the poster code, the seat map, messaging holders).
-    ...(publicPath && current
-      ? [
-          {
-            key: "qr-code",
-            label: "QR code",
-            href: eventQrHref(current.eventId),
-            dividerBefore: true,
-          },
-        ]
-      : []),
-    ...(!external && current
-      ? [
-          {
-            key: "seat-map",
-            label: seatMapLinkLabel(current.seating),
-            href: seatMapHref(current.eventId, false),
-            dividerBefore: !publicPath,
-          },
-        ]
-      : []),
-    ...(published && current
-      ? [
-          {
-            key: "message",
-            label: "Message ticket holders",
-            onSelect: () => setPanel("message"),
-          },
-        ]
-      : []),
-    // Saving without sending it for review: the frames' only primary is Submit (which saves first), so it lives here.
-    ...(!locked
-      ? [
-          {
-            key: "save",
-            label: saving ? "Saving…" : "Save changes",
-            dividerBefore: true,
-            onSelect: () => formRef.current?.requestSubmit(),
-          },
-        ]
-      : []),
-  ];
   const moreMenu = (
-    <DashMenu label={<>More ⋯</>} menuLabel="More actions" triggerClassName={manageButtonClass("outline")} items={moreItems} look="list" />
+    <ManageMoreMenu
+      setPreviewOpen={setPreviewOpen}
+      publicPath={publicPath}
+      copyEventLink={copyEventLink}
+      current={current}
+      eventPath={eventPath}
+      duplicateEvent={duplicateEvent}
+      buyersOpen={buyersOpen}
+      downloadAttendees={downloadAttendees}
+      external={external}
+      published={published}
+      setPanel={setPanel}
+      locked={locked}
+      saving={saving}
+      onSave={() => formRef.current?.requestSubmit()}
+    />
   );
   // A live event's own page; before it has one, the preview (a draft never sent has none: drawn disabled).
   const viewButton = publicPath ? (
@@ -2285,118 +1692,34 @@ export default function EventEditor(props: Props) {
    * edited. Once it's live only the tickets can change (more released, the order they open in): those rows open that.
    */
   function manageFieldRows(editable: boolean) {
-    const open = (name: ManagePanel) => (editable ? () => setPanel(name) : undefined);
-    const liveTickets = !editable && published && !external ? () => setPanel("live-tickets") : undefined;
-    // Live, the date and the venue can't change here: their rows say who can change them.
-    const liveDetails = !editable && published ? () => setPanel("live-details") : undefined;
-    const ticketsPanel = editable ? "panel-tickets" : "panel-live-tickets";
     return (
-      <>
-        <FieldRow
-          icon={<CalendarIcon />}
-          name="Date and time"
-          mono
-          placeholder={!rowWhen}
-          flagged={flagMissing && !rowWhen}
-          onOpen={open("when") ?? liveDetails}
-          controls={editable ? "panel-when" : "panel-live-details"}
-        >
-          {rowWhen || "Add date and time"}
-        </FieldRow>
-        <FieldRow
-          icon={<PinIcon />}
-          name="Venue"
-          mono
-          placeholder={!rowVenue || (flagMissing && venueMissingAddress)}
-          flagged={flagMissing && (!rowVenue || venueMissingAddress)}
-          onOpen={open("venue") ?? liveDetails}
-          controls={editable ? "panel-venue" : "panel-live-details"}
-        >
-          {flagMissing && venueMissingAddress ? "Add the venue address" : rowVenue || "Add a venue"}
-        </FieldRow>
-        {!external && (
-          <FieldRow
-            icon={<UsersIcon />}
-            name="Capacity"
-            placeholder={!rowCapacity}
-            onOpen={open("tickets") ?? liveTickets}
-            controls={ticketsPanel}
-          >
-            {rowCapacity ?? "Set capacity"}
-          </FieldRow>
-        )}
-        <FieldRow
-          icon={<TicketIcon />}
-          name="Tickets"
-          placeholder={!rowTickets}
-          flagged={flagMissing && !rowTickets}
-          onOpen={open("tickets") ?? liveTickets}
-          controls={ticketsPanel}
-        >
-          {rowTickets ?? "Add tickets"}
-        </FieldRow>
-        {/* Who's hosting is the organiser's public profile: it's changed there. */}
-        <FieldRow icon={<HostIcon />} name="Host" href="/dashboard/profile">
-          Hosted by {organiserName}
-        </FieldRow>
-      </>
-    );
-  }
-
-  /** The cover and the settings beside the rows (frame: "Options"), then the insights box. */
-  /**
-   * A setting's value where it can't be chosen here (while the event is in review or live), drawn
-   * as the frames draw every value: the select's box with its chevron. It opens what can be done instead: the live
-   * event's Tickets panel, or the Settings panel saying why it can't change and who can change it.
-   */
-  function settingButton(key: string, value: string, opens: "settings" | "live-tickets" | "promo-codes") {
-    return (
-      <button
-        id={`option-${key}-button`}
-        type="button"
-        aria-labelledby={`option-${key} option-${key}-button`}
-        aria-haspopup="dialog"
-        aria-controls={`panel-${opens}`}
-        onClick={() => setPanel(opens)}
-        className={OPTION_CONTROL_CLASS}
-      >
-        {value}
-        <ChevronDownIcon className="size-5" />
-      </button>
+      <ManageFieldRows
+        editable={editable}
+        setPanel={setPanel}
+        published={published}
+        external={external}
+        rowWhen={rowWhen}
+        flagMissing={flagMissing}
+        rowVenue={rowVenue}
+        venueMissingAddress={venueMissingAddress}
+        rowCapacity={rowCapacity}
+        rowTickets={rowTickets}
+        organiserName={organiserName}
+      />
     );
   }
 
   const settingsPanel = (
-    <EditorPanel name="settings" open={panel === "settings"} onClose={closePanel("settings")} title="Settings" note={null}>
-      <dl className="flex flex-col gap-4 text-foreground">
-        <div className="flex flex-col gap-2">
-          <dt className={BODY_S_STRONG}>Age</dt>
-          <dd className="text-sm">{ageWord}</dd>
-        </div>
-        {!external && (
-          <>
-            <div className="flex flex-col gap-2">
-              <dt className={BODY_S_STRONG}>Booking fee</dt>
-              <dd className="text-sm">{feeWord}</dd>
-            </div>
-            <div className="flex flex-col gap-2">
-              <dt className={BODY_S_STRONG}>Refunds</dt>
-              <dd className="text-sm">{refundWord}</dd>
-            </div>
-          </>
-        )}
-      </dl>
-      {locked && (
-        <p className="body-s text-muted">
-          {published ? "A live event’s" : "While it’s in review, an event’s"} booking fee and refunds can&rsquo;t be changed here. To
-          change one, email{" "}
-          <a href={`mailto:${SUPPORT_EMAIL}`} className="text-foreground underline underline-offset-4">
-            {SUPPORT_EMAIL}
-          </a>
-          .
-        </p>
-      )}
-    </EditorPanel>
+    <ManageSettingsPanel
+      panel={panel}
+      closePanel={closePanel}
+      ageWord={ageWord}
+      external={external}
+      feeWord={feeWord}
+      refundWord={refundWord}
+      locked={locked}
+      published={published}
+    />
   );
 
   // The saved event's promo codes, live or not. Its requests and forms are its own, so it's never put in the event's form.
@@ -2407,7 +1730,6 @@ export default function EventEditor(props: Props) {
         open={panel === "promo-codes"}
         onClose={closePanel("promo-codes")}
         title="Promo codes"
-        note={null}
         doneVariant="outline"
       >
         <PromoCodesPanel event={current} open={panel === "promo-codes"} getToken={getToken} />
@@ -2419,133 +1741,40 @@ export default function EventEditor(props: Props) {
    * restriction can still change (the rest open what can be done instead).
    */
   function manageOptions(editable: boolean, live = false) {
-    // The photo as the photo field shows it; a live event's (public) photo once it can't be edited (no field then).
-    const coverUrl = photoUrl ?? (!editable && published ? current?.imageUrl : undefined);
     return (
-      <>
-        <CoverCard
-          poster={poster}
-          imageUrl={coverUrl}
-          imageFocus={coverUrl ? (photoUrl ? imageFocus : current?.imageFocus) : null}
-          title={title}
-          onEdit={editable ? () => setPanel("cover") : undefined}
-          empty={editable && !hasPhoto}
-        />
-        <OptionRow icon={<TicketIcon />} label="Tickets" labelId="option-tickets">
-          {editable ? (
-            <button
-              id="option-tickets-button"
-              type="button"
-              aria-labelledby="option-tickets option-tickets-button"
-              aria-haspopup="dialog"
-              aria-controls="panel-tickets"
-              onClick={() => setPanel("tickets")}
-              className={OPTION_CONTROL_CLASS}
-            >
-              {ticketKind}
-              <ChevronDownIcon className="size-5" />
-            </button>
-          ) : (
-            settingButton("tickets", ticketKind, published && !external ? "live-tickets" : "settings")
-          )}
-        </OptionRow>
-        {!external && (
-          <OptionRow icon={<FeeIcon />} label="Booking fee" labelId="option-fee">
-            {editable && feeChoice !== "none" ? (
-              // Who pays it on every paid ticket at once (the Tickets panel's Booking fee card is the same choice).
-              <DashSelect
-                aria-labelledby="option-fee"
-                value={feeChoice}
-                onChange={(e) => {
-                  const policy = e.target.value;
-                  if (policy !== "buyer-pays" && policy !== "organiser-absorbs") return;
-                  chooseFeePolicy(policy);
-                }}
-                options={[
-                  { value: "buyer-pays", label: "Buyers pay" },
-                  { value: "organiser-absorbs", label: "You pay" },
-                  ...(feeChoice === "mixed" ? [{ value: "mixed", label: "Mixed", disabled: true }] : []),
-                ]}
-              />
-            ) : (
-              settingButton("fee", feeWord, "settings")
-            )}
-          </OptionRow>
-        )}
-        {promoCodesPanel && (
-          <OptionRow icon={<TagIcon />} label="Promo codes" labelId="option-promo-codes">
-            {settingButton("promo-codes", "Manage", "promo-codes")}
-          </OptionRow>
-        )}
-        {!external && (
-          <OptionRow icon={<RefundIcon />} label="Refunds" labelId="option-refunds">
-            {editable ? (
-              <button
-                id="option-refunds-button"
-                type="button"
-                aria-labelledby="option-refunds option-refunds-button"
-                aria-haspopup="dialog"
-                aria-controls="panel-refunds"
-                onClick={() => setPanel("refunds")}
-                className={OPTION_CONTROL_CLASS}
-              >
-                {refundWord}
-                <ChevronDownIcon className="size-5" />
-              </button>
-            ) : (
-              settingButton("refunds", refundWord, "settings")
-            )}
-          </OptionRow>
-        )}
-        {/* "Option · Age" (frame 807:11475): who can come, chosen here; relaxed only once tickets have sold. */}
-        <div className="flex flex-col gap-2">
-          <OptionRow icon={<AgeIcon />} label="Age" labelId="option-age">
-            {editable || live ? (
-              <DashSelect
-                id={AGE_SELECT_ID}
-                aria-labelledby="option-age"
-                aria-invalid={errors.ageRestriction ? true : undefined}
-                aria-describedby={errors.ageRestriction ? errorId("ageRestriction") : places.sold > 0 ? "option-age-hint" : undefined}
-                value={ageRestriction ?? ""}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setAgeRestriction(isAgeRestriction(value) ? value : null);
-                  clearErrors("ageRestriction");
-                }}
-                options={ageOptions}
-              />
-            ) : (
-              settingButton("age", ageWord, "settings")
-            )}
-          </OptionRow>
-          {(editable || live) && places.sold > 0 && !errors.ageRestriction && (
-            <p id="option-age-hint" className="body-s text-muted">
-              Tickets have sold, so it can only be relaxed.
-            </p>
-          )}
-          {fieldError("ageRestriction")}
-        </div>
-        {/* "Option · Who's going": saved at once. Only for events ticketed on Sheltüh (the people going are its buyers). */}
-        {!external && current && (
-          <WhosGoingOption
-            eventId={current.eventId}
-            shown={current.whosGoingShown ?? true}
-            locked={current.whosGoingLocked ?? false}
-            getToken={saveToken}
-            // Not while the form is saving: both move the version, and the save would be refused as changed meanwhile.
-            disabled={saving || submitting}
-            onSaved={(setting) => setVersion(setting.updatedAt)}
-          />
-        )}
-        <InsightsBox
-          insightsHref={`/dashboard/events/${eventPath}/analytics`}
-          sold={places.sold}
-          spots={places.spots}
-          external={external}
-          state={insights}
-          stage={neverSent ? "draft" : published ? "live" : "not_live"}
-        />
-      </>
+      <ManageOptions
+        editable={editable}
+        live={live}
+        photoUrl={photoUrl}
+        published={published}
+        current={current}
+        poster={poster}
+        imageFocus={imageFocus}
+        title={title}
+        setPanel={setPanel}
+        hasPhoto={hasPhoto}
+        ticketKind={ticketKind}
+        external={external}
+        feeChoice={feeChoice}
+        chooseFeePolicy={chooseFeePolicy}
+        feeWord={feeWord}
+        promoCodesPanel={promoCodesPanel}
+        refundWord={refundWord}
+        errors={errors}
+        clearErrors={clearErrors}
+        places={places}
+        ageRestriction={ageRestriction}
+        setAgeRestriction={setAgeRestriction}
+        ageOptions={ageOptions}
+        ageWord={ageWord}
+        saveToken={saveToken}
+        saving={saving}
+        submitting={submitting}
+        setVersion={setVersion}
+        eventPath={eventPath}
+        insights={insights}
+        neverSent={neverSent}
+      />
     );
   }
 
@@ -2567,159 +1796,42 @@ export default function EventEditor(props: Props) {
   }
 
   function liveManagePanels(ticketNote: ReactNode = null) {
-    if (!published || !current) return null;
     return (
-      <>
-        {/* A live event's tickets: more released, and the order they open in (the rows open it). */}
-        <EditorPanel
-          name="live-tickets"
-          open={panel === "live-tickets"}
-          onClose={closePanel("live-tickets")}
-          title="Tickets"
-          subtitle="Release more, or change the order they go on sale."
-          note={null}
-        >
-          <ReleaseTicketsPanel event={current} getToken={getToken} onChanged={() => void catchUpAfterTicketChange()} />
-          <TicketLockPanel event={current} getToken={getToken} onChanged={() => void catchUpAfterTicketChange()} />
-          {ticketNote}
-        </EditorPanel>
-        <EditorPanel
-          name="live-details"
-          open={panel === "live-details"}
-          onClose={closePanel("live-details")}
-          title="Date and venue"
-          note={null}
-        >
-          <dl className="flex flex-col gap-4 text-foreground">
-            <div className="flex flex-col gap-2">
-              <dt className={BODY_S_STRONG}>Date and time</dt>
-              <dd className="font-mono text-sm">{rowWhen || "Not set"}</dd>
-            </div>
-            <div className="flex flex-col gap-2">
-              <dt className={BODY_S_STRONG}>Venue</dt>
-              <dd className="font-mono text-sm">{rowVenue || "Not set"}</dd>
-            </div>
-          </dl>
-          <p className="body-s text-muted">
-            A live event&rsquo;s date, time and venue can&rsquo;t be changed here, as buyers have tickets for them. To change
-            them, email{" "}
-            <a href={`mailto:${SUPPORT_EMAIL}`} className="text-foreground underline underline-offset-4">
-              {SUPPORT_EMAIL}
-            </a>
-            .
-          </p>
-        </EditorPanel>
-        <EditorPanel
-          name="message"
-          open={panel === "message"}
-          onClose={closePanel("message")}
-          title="Message ticket holders"
-          note={null}
-        >
-          <MessageHoldersPanel event={current} getToken={getToken} />
-        </EditorPanel>
-      </>
+      <LiveManagePanels
+        ticketNote={ticketNote}
+        published={published}
+        current={current}
+        panel={panel}
+        closePanel={closePanel}
+        getToken={getToken}
+        catchUpAfterTicketChange={catchUpAfterTicketChange}
+        rowWhen={rowWhen}
+        rowVenue={rowVenue}
+      />
     );
   }
 
   /** "+ Link", "+ Lineup", "+ Playlist" (frame 807:11475, "Add more": the 48px outlined buttons), then Show more. */
   function addMoreRow(showMoreButton: ReactNode) {
-    const kinds = [
-      { type: "links", label: "+ Link" },
-      { type: "lineup", label: "+ Lineup" },
-      { type: "playlist", label: "+ Playlist" },
-    ] as const;
-    return (
-      <div data-add-more="" className="flex flex-wrap items-center gap-2">
-        {kinds
-          .filter((kind) => canAddSection(sections, kind.type))
-          .map((kind) => (
-            <button
-              key={kind.type}
-              id={addSectionId(kind.type)}
-              type="button"
-              data-add-section={kind.type}
-              aria-haspopup="dialog"
-              onClick={() => addSection(kind.type)}
-              className={manageButtonClass("outline")}
-            >
-              {kind.label}
-            </button>
-          ))}
-        {showMoreButton}
-      </div>
-    );
+    return <AddMoreRow showMoreButton={showMoreButton} sections={sections} addSection={addSection} />;
   }
 
   /** The sections added (each a row that opens its panel), then "More to say? + New section" (frame: "New section"). */
   function sectionRows() {
-    const icons = { links: <LinkIcon />, lineup: <UsersIcon />, playlist: <MusicIcon />, custom: <TextIcon /> };
-    return (
-      <>
-        {sections.map((draft, index) => {
-          const summary = sectionSummary(draft);
-          const name = sectionPanelName(draft);
-          const flagged = Object.keys(sectionErrors).some((key) => key === `sections[${index}]` || key.startsWith(`sections[${index}].`));
-          return (
-            <FieldRow
-              key={draft.id}
-              id={`section-row-${draft.id}`}
-              icon={icons[draft.type]}
-              name={summary.name}
-              placeholder={summary.empty}
-              flagged={flagged}
-              onOpen={() => setPanel(name)}
-              controls={`panel-${name}`}
-            >
-              {summary.text}
-            </FieldRow>
-          );
-        })}
-        {canAddSection(sections, "custom") && (
-          <div data-new-section="" className="flex flex-wrap items-center justify-center gap-4">
-            <p className="text-base leading-[1.3] tracking-[-0.0075em] text-muted">More to say?</p>
-            <button
-              id={addSectionId("custom")}
-              type="button"
-              data-add-section="custom"
-              aria-haspopup="dialog"
-              onClick={() => addSection("custom")}
-              className={manageButtonClass("outline")}
-            >
-              + New section
-            </button>
-          </div>
-        )}
-      </>
-    );
+    return <SectionRows sections={sections} sectionErrors={sectionErrors} setPanel={setPanel} addSection={addSection} />;
   }
 
   /** Each section's panel: its fields, and Remove this section. Kept mounted (EditorPanel), as the other panels are. */
-  const sectionPanels = sections.map((draft, index) => {
-    const name = sectionPanelName(draft);
-    const title = { links: "Links", lineup: "Lineup", playlist: "Playlist", custom: "Your section" }[draft.type];
-    return (
-      <EditorPanel
-        key={draft.id}
-        name={name}
-        open={panel === name}
-        onClose={() => {
-          closePanel(name)();
-          // Back to its row (the "+ …" that opened it is gone now). Removed, there's no row: removeSection chose.
-          document.getElementById(`section-row-${draft.id}`)?.focus();
-        }}
-        title={title}
-      >
-        <SectionFields
-          draft={draft}
-          index={index}
-          errors={sectionErrors}
-          onChange={(next) => changeSection(index, next)}
-          onRemove={() => removeSection(index)}
-        />
-      </EditorPanel>
-    );
-  });
+  const sectionPanels = (
+    <SectionPanels
+      sections={sections}
+      panel={panel}
+      closePanel={closePanel}
+      sectionErrors={sectionErrors}
+      changeSection={changeSection}
+      removeSection={removeSection}
+    />
+  );
 
   if (locked && !liveEdit) {
     const lockedNotice = outcome ? (
@@ -2743,11 +1855,12 @@ export default function EventEditor(props: Props) {
         </p>
       </div>
     );
+    // Messaging ticket holders is the Manage page's (its More ⋯ opens it in a panel): the API answers only the event's
+    // own organiser, so an admin's editor has none, and an event just published here has no holders yet.
     const livePanels = published && current && (
       <>
         <ReleaseTicketsPanel event={current} getToken={getToken} />
         <TicketLockPanel event={current} getToken={getToken} />
-        <MessageHoldersPanel event={current} getToken={getToken} />
       </>
     );
     if (manage && current) {
@@ -2846,99 +1959,16 @@ export default function EventEditor(props: Props) {
 
   /** A field's error wiring: aria-invalid, and aria-describedby pointing at its error, while it has one. */
   function invalidProps(key: string) {
-    return {
-      "aria-invalid": errors[key] ? true : undefined,
-      "aria-describedby": errors[key] ? errorId(key) : undefined,
-    };
+    return invalidPropsOf(errors, key);
   }
 
   // An external event's optional "Price from (A$)": the organiser's own price, shown as "From A$x".
-  const priceFromField = (
-    <div className="flex flex-col gap-2">
-      <label htmlFor="externalPriceFromCents" className={FORM_LABEL}>
-        Price from (A$)
-      </label>
-      <input
-        id="externalPriceFromCents"
-        type="number"
-        placeholder="Optional"
-        inputMode="decimal"
-        min={0.01}
-        max={10000}
-        step={0.5}
-        value={externalPrice}
-        onChange={(e) => {
-          setExternalPrice(e.target.value);
-          clearErrors("externalPriceFromCents");
-        }}
-        {...invalidProps("externalPriceFromCents")}
-        className={FORM_INPUT}
-      />
-      {fieldError("externalPriceFromCents")}
-    </div>
-  );
+  const priceFromField = <PriceFromField externalPrice={externalPrice} setExternalPrice={setExternalPrice} errors={errors} clearErrors={clearErrors} />;
 
   /** A field's error message, with the id invalidProps points at. */
   function fieldError(name: string) {
-    if (!errors[name]) return null;
-    return (
-      // The frames' error: the field's stroke turns Signal Orange (FORM_INPUT) and this says what to do, in Body/S, after the alert glyph (error-icon: never colour alone, brand-supplement.md §2.2).
-      <p id={errorId(name)} className="text-sm leading-[1.3] tracking-[-0.0075em] text-foreground error-icon">
-        {errors[name]}
-      </p>
-    );
+    return fieldErrorOf(errors, name);
   }
-
-  /** Last entry's inputs' description: the hint, and the error while there is one. */
-  const lastEntryDescribedBy = {
-    "aria-invalid": errors.lastEntry ? true : undefined,
-    "aria-describedby": errors.lastEntry ? `${LAST_ENTRY_HINT_ID} ${errorId("lastEntry")}` : LAST_ENTRY_HINT_ID,
-  } as const;
-
-  /** Whether a last entry input now holds a partly typed value (validity.badInput), so Clear is offered for it. */
-  function notePartialLastEntry(part: "time" | "date", input: HTMLInputElement) {
-    const bad = input.validity.badInput;
-    setLastEntryPartial((prev) => (prev[part] === bad ? prev : { ...prev, [part]: bad }));
-  }
-
-  /**
-   * Clear: no last entry. A partly typed value isn't in state (it reads as ""), so the inputs are emptied too.
-   * With a mouse or trackpad, focus goes back to the input to type another; on touch it stays on Clear, since
-   * focusing a time input there opens its picker again (iOS).
-   */
-  function clearLastEntry() {
-    if (!lastEntryClearable) return;
-    if (lastEntryRef.current) lastEntryRef.current.value = "";
-    if (lastEntryDayRef.current) lastEntryDayRef.current.value = "";
-    setLastEntryTime("");
-    setLastEntryDay("");
-    setLastEntryPartial({ time: false, date: false });
-    clearErrors("lastEntry");
-    const finePointer = typeof window.matchMedia === "function" && window.matchMedia("(pointer: fine)").matches;
-    if (finePointer) (lastEntryDated ? lastEntryDayRef : lastEntryRef).current?.focus();
-  }
-
-  const lastEntryTimeInput = (
-    <input
-      ref={lastEntryRef}
-      id="lastEntry"
-      type="time"
-      aria-label={lastEntryDated ? "Last entry time" : undefined}
-      value={lastEntryTime}
-      {...lastEntryDescribedBy}
-      onChange={(e) => {
-        const time = e.target.value;
-        setLastEntryTime(time);
-        // A first time for an event that asks for the date too: on the day a time alone would give, to change.
-        if (lastEntryDated && time && !lastEntryDay) setLastEntryDay(lastEntryDate(start, time) ?? "");
-        notePartialLastEntry("time", e.currentTarget);
-        clearErrors("lastEntry");
-      }}
-      onBlur={(e) => notePartialLastEntry("time", e.currentTarget)}
-      onKeyUp={(e) => notePartialLastEntry("time", e.currentTarget)}
-      className={`${FORM_INPUT} min-w-0 ${lastEntryDated ? "" : "w-32 sm:w-40"}`.trim()}
-    />
-  );
 
   /** Shows a step the person chose (the rail, Next, Back): its title is scrolled to and focused, which announces it. */
   function goToStep(next: EditorStep) {
@@ -3068,45 +2098,20 @@ export default function EventEditor(props: Props) {
         ? "This event has already ended"
         : null;
   // What publishing still needs, and nothing else: no row for what's done, or optional.
-  const need = (key: string, name: string, ok: boolean, word: string, goTo: { label: string; id: string }): ChecklistRow[] =>
-    ok ? [] : [{ key, name, word, goTo }];
-  const checklist: ChecklistRow[] = [
-    ...need("title", "Title", !problems.title, "Add a title", { label: "Title", id: "title" }),
-    ...need("description", "Description", !problems.description, "Add a description", { label: "Description", id: "description" }),
-    ...need("venue", "Venue", !problems.venueName && !problems.venueAddress && !problems.suburb, "Add the venue", {
-      label: "Venue",
-      id: problems.venueName ? "venueName" : problems.venueAddress ? "venueAddress" : VENUE_SUBURB_ID,
-    }),
-    ...need("pin", "Venue pin", venueLocation.hasPin, LOCATION_REQUIRED_TEXT, { label: "Venue", id: VENUE_LOCATION_ID }),
-    ...need("when", "Date and time", !problems.start && !problems.end && !dateProblem, dateProblem ?? "Add the start and end", {
-      label: "Date and time",
-      id: problems.start ? (start.date ? "start-time" : "start-date") : end.date ? "end-time" : "end-date",
-    }),
-    ...need("tickets", "Tickets", !ticketProblem, (ticketProblem && problems[ticketProblem]) || "Fix the ticket types", {
-      label: "Tickets",
-      id: ticketProblem ? (controlForKey(ticketProblem) ?? "add-ticket-type") : "add-ticket-type",
-    }),
-    ...(external
-      ? []
-      : need("refund", "Refund policy", !problems.refundDays, "Enter the refund days", { label: "Tickets", id: "refundDays" })),
-    // Asked for once: the server's refusal, when it's shown, has the link.
-    ...(payoutsNeeded && !payoutsError
-      ? [
-          {
-            key: "payouts",
-            name: "Payouts",
-            word: "Needed to sell paid tickets. Save your changes first.",
-            wordId: PAYOUTS_NEEDED_ID,
-            payoutsLink: true,
-          },
-        ]
-      : []),
-    // The picture field is in this panel (with Publish…): Go to focuses its picker.
-    ...need("logo", "Profile picture", !(showPicture && logoNeeded), "Add one before publishing", {
-      label: "profile picture",
-      id: LOGO_PICKER_ID,
-    }),
-  ];
+  const checklist = publishChecklist({
+    problems,
+    venueLocation,
+    dateProblem,
+    start,
+    end,
+    ticketProblem,
+    controlForKey,
+    external,
+    payoutsNeeded,
+    payoutsError,
+    showPicture,
+    logoNeeded,
+  });
 
   const stepIntro: Record<EditorStep, { title: string; intro?: ReactNode }> = {
     1: { title: "Build your event page" },
@@ -3245,42 +2250,18 @@ export default function EventEditor(props: Props) {
     </>
   );
   const adminOrganiserCard = (
-    <>
-      {isAdmin && (
-        <EditorCard title="Event organiser">
-          {/* Once it's created, whose it is (the steps' left column has no summary to say so). */}
-          {(initial || createdId) && (
-            <p className="text-sm leading-[1.3] text-foreground">
-              {`${current?.organiserName ?? organiser?.displayName ?? ""}${platformManaged ? " (platform-managed)" : ""}`.trim() || "Organiser not loaded"}
-            </p>
-          )}
-          {!initial && !createdId && (
-            <AdminOrganiserPicker
-              getToken={saveToken}
-              value={organiser}
-              onChange={(picked) => {
-                setOrganiser(picked);
-                setErrors((prev) => {
-                  const next = { ...prev };
-                  delete next.organiserId;
-                  return next;
-                });
-              }}
-              error={errors.organiserId}
-            />
-          )}
-          {/* Frame 807:12529 adds "Payouts go to Sheltüh.": not so (a platform-managed organiser sells free tickets
-              only, PLATFORM_FREE_ONLY), so that half isn't shown. */}
-          {!initial && !createdId && <p className={FORM_HINT}>Platform-managed = run by Sheltüh, no organiser account.</p>}
-          {initial?.status === "published" && <p className="text-sm text-muted">Published: changes go live when you save.</p>}
-          {platformManaged && (
-            <p className="border-l-2 border-foreground px-4 py-2 text-sm text-muted">
-              {PLATFORM_FREE_ONLY} Its events are checked in at the door by an admin.
-            </p>
-          )}
-        </EditorCard>
-      )}
-    </>
+    <AdminOrganiserCard
+      isAdmin={isAdmin}
+      initial={initial}
+      createdId={createdId}
+      current={current}
+      organiser={organiser}
+      setOrganiser={setOrganiser}
+      platformManaged={platformManaged}
+      saveToken={saveToken}
+      errors={errors}
+      setErrors={setErrors}
+    />
   );
   const photoFields = (
     <>
@@ -3288,9 +2269,9 @@ export default function EventEditor(props: Props) {
         getToken={getToken}
         existingUrl={savedRecord?.imageUrl}
         pending={imageFile}
-        onPendingChange={changePending}
+        onPendingChange={(image) => changePending(image, savedRecord)}
         removed={imageRemoved}
-        onRemovedChange={changeRemoved}
+        onRemovedChange={(removedNow) => changeRemoved(removedNow, savedRecord)}
         focus={imageFocus}
         onFocusChange={changeFocus}
         bannerFit={bannerFit}
@@ -3377,7 +2358,7 @@ export default function EventEditor(props: Props) {
           className={`${FORM_INPUT} field-sizing-content min-h-24 resize-none`}
         />
         <p id="description-hint" className={FORM_HINT}>
-          Shown under the title. 2–3 sentences.{" "}
+          2–3 sentences.{" "}
           <span className="sr-only">{formattingHint(descriptionFormatting.apple)}</span>
         </p>
         {fieldError("description")}
@@ -3399,312 +2380,62 @@ export default function EventEditor(props: Props) {
     </>
   );
   const venueFields = (
-    <>
-      <VenuePlaceLink
-        location={venueLocation}
-        getToken={saveToken}
-        onPicked={handlePicked}
-        venueName={venueName}
-        venueAddress={venueAddress}
-        suburb={venue.place ? placeName(venue.place.name, venue.place.state) : venue.suburb}
-        error={errors.location}
-      />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-2 sm:col-span-1">
-          <label htmlFor="venueName" className={FORM_LABEL}>
-            Venue name
-          </label>
-          <input
-            id="venueName"
-            value={venueName}
-            {...invalidProps("venueName")}
-            aria-describedby={
-              [errors.venueName ? errorId("venueName") : "", venueNameHint ? VENUE_NAME_HINT_ID : ""].filter(Boolean).join(" ") || undefined
-            }
-            onChange={(e) => {
-              setVenueName(e.target.value);
-              setVenueNameHint(false);
-            }}
-            className={FORM_INPUT}
-          />
-          {fieldError("venueName")}
-          {/* Said as it appears (a pick is made elsewhere in the card), and read with the field after. */}
-          <p id={VENUE_NAME_HINT_ID} aria-live="polite" className="text-xs text-muted empty:sr-only">
-            {venueNameHint ? VENUE_NAME_HINT : ""}
-          </p>
-        </div>
-        <div className="sm:col-span-1">
-          <VenueSuburbField
-            venue={venue}
-            suburbError={errors.suburb ?? errors.state}
-            timeZoneError={errors.timeZone}
-            startsAt={startInstant(start, timeZone)}
-            // The place (and with it the zone) comes from the suburb: all three errors go with it.
-            onSuburbEdit={() => clearErrors("suburb", "state", "timeZone")}
-          />
-        </div>
-        <div className="flex flex-col gap-2 sm:col-span-2">
-          <label htmlFor="venueAddress" className={FORM_LABEL}>
-            Address
-          </label>
-          <input
-            id="venueAddress"
-            value={venueAddress}
-            {...invalidProps("venueAddress")}
-            onChange={(e) => setVenueAddress(e.target.value)}
-            className={FORM_INPUT}
-          />
-          {fieldError("venueAddress")}
-        </div>
-        {zoneChoice && (
-          // A row of its own, so the zones' names have room.
-          <div className="sm:col-span-2">
-            <VenueZoneField venue={venue} timeZoneError={errors.timeZone} onZoneEdit={() => clearErrors("timeZone")} />
-          </div>
-        )}
-      </div>
-      {venueLocation.mode !== "search" && (
-        // A stacking context of its own: Leaflet's panes (z-index up to 700) can't paint over the sticky bar.
-        <div className="isolate">
-          <VenuePinStep
-            location={venueLocation}
-            suburbCentre={suburbCentre(venue)}
-            waiting={Boolean(venue.suburb.trim()) && venue.loading}
-            suburbTyped={Boolean(venue.suburb.trim())}
-            suburbLabel={venue.place ? placeName(venue.place.name, venue.place.state) : ""}
-            onEdit={() => clearErrors("location")}
-          />
-        </div>
-      )}
-    </>
+    <VenueFields
+      venueLocation={venueLocation}
+      saveToken={saveToken}
+      handlePicked={handlePicked}
+      venueName={venueName}
+      setVenueName={setVenueName}
+      venueAddress={venueAddress}
+      setVenueAddress={setVenueAddress}
+      venue={venue}
+      errors={errors}
+      clearErrors={clearErrors}
+      venueNameHint={venueNameHint}
+      setVenueNameHint={setVenueNameHint}
+      start={start}
+      timeZone={timeZone}
+      zoneChoice={zoneChoice}
+    />
   );
   const dateFields = (
-    <>
-      <div className="flex flex-col gap-4">
-        <fieldset className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-          <legend className="sr-only">Starts ({zoneName})</legend>
-          <div className="flex min-w-0 flex-col gap-2">
-            <label htmlFor="start-date" className={FORM_LABEL}>
-              Starts · date
-            </label>
-            <div className="relative">
-              <input
-                id="start-date"
-                type="date"
-                {...invalidProps("start")}
-                value={start.date}
-                onChange={(e) => setStart((s) => ({ ...s, date: e.target.value }))}
-                onClick={openPicker}
-                className={`${FORM_INPUT} peer h-[38px] min-w-0 pl-11 font-mono text-sm ${PICKER_INPUT} ${start.date ? PICKER_VALUE_HIDDEN : ""}`}
-              />
-              <CalendarIcon className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-foreground" />
-              <PickerText value={pickerDate(start.date)} className="left-[45px]" />
-            </div>
-          </div>
-          <div className="flex min-w-0 flex-col gap-2">
-            <label htmlFor="start-time" className={FORM_LABEL}>
-              Time
-            </label>
-            <div className="relative">
-              <input
-                id="start-time"
-                type="time"
-                aria-label="Start time"
-                {...invalidProps("start")}
-                value={start.time}
-                onChange={(e) => setStart((s) => ({ ...s, time: e.target.value }))}
-                onClick={openPicker}
-                className={`${FORM_INPUT} peer h-9 min-w-0 font-mono text-sm ${PICKER_INPUT} ${start.time ? PICKER_VALUE_HIDDEN : ""}`}
-              />
-              <PickerText value={pickerTime(start.time)} className="left-[17px]" />
-            </div>
-          </div>
-          <div className="sm:col-span-2 empty:hidden">{fieldError("start")}</div>
-        </fieldset>
-        <fieldset className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-          <legend className="sr-only">Ends ({zoneName})</legend>
-          <div className="flex min-w-0 flex-col gap-2">
-            <label htmlFor="end-date" className={FORM_LABEL}>
-              Ends · date
-            </label>
-            <div className="relative">
-              <input
-                id="end-date"
-                type="date"
-                {...invalidProps("end")}
-                value={end.date}
-                onChange={(e) => setEnd((s) => ({ ...s, date: e.target.value }))}
-                onClick={openPicker}
-                className={`${FORM_INPUT} peer h-[38px] min-w-0 pl-11 font-mono text-sm ${PICKER_INPUT} ${end.date ? PICKER_VALUE_HIDDEN : ""}`}
-              />
-              <CalendarIcon className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-foreground" />
-              <PickerText value={pickerDate(end.date)} className="left-[45px]" />
-            </div>
-          </div>
-          <div className="flex min-w-0 flex-col gap-2">
-            <label htmlFor="end-time" className={FORM_LABEL}>
-              Time
-            </label>
-            <div className="relative">
-              <input
-                id="end-time"
-                type="time"
-                aria-label="End time"
-                {...invalidProps("end")}
-                value={end.time}
-                onChange={(e) => setEnd((s) => ({ ...s, time: e.target.value }))}
-                onClick={openPicker}
-                className={`${FORM_INPUT} peer h-9 min-w-0 font-mono text-sm ${PICKER_INPUT} ${end.time ? PICKER_VALUE_HIDDEN : ""}`}
-              />
-              <PickerText value={pickerTime(end.time)} className="left-[17px]" />
-            </div>
-          </div>
-          <div className="sm:col-span-2 empty:hidden">{fieldError("end")}</div>
-        </fieldset>
-        {/* Last entry: a time; an event of 24 hours or more asks for its date too (as Starts and Ends, a
-                  group named by the label with the inputs named on their own). */}
-        {!(manage || showLastEntry || errors.lastEntry) ? (
-          <button
-            type="button"
-            onClick={() => {
-              setShowLastEntry(true);
-              // Into the field it opened, once it's there.
-              requestAnimationFrame(() => document.getElementById(lastEntryDated ? LAST_ENTRY_DATE_ID : "lastEntry")?.focus());
-            }}
-            className={TEXT_LINK}
-          >
-            + Last entry (optional)
-          </button>
-        ) : (
-        <div
-          role={lastEntryDated ? "group" : undefined}
-          aria-labelledby={lastEntryDated ? LAST_ENTRY_LABEL_ID : undefined}
-          className="flex min-w-0 flex-col gap-1"
-        >
-          <label id={LAST_ENTRY_LABEL_ID} htmlFor={lastEntryDated ? LAST_ENTRY_DATE_ID : "lastEntry"} className={FORM_LABEL}>
-            Last entry ({zoneName}, optional)
-          </label>
-          <div className="flex flex-wrap items-center gap-x-3">
-            {lastEntryDated ? (
-              <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2">
-                <input
-                  ref={lastEntryDayRef}
-                  id={LAST_ENTRY_DATE_ID}
-                  type="date"
-                  aria-label="Last entry date"
-                  min={start.date}
-                  max={end.date}
-                  value={lastEntryDay}
-                  {...lastEntryDescribedBy}
-                  onChange={(e) => {
-                    setLastEntryDay(e.target.value);
-                    notePartialLastEntry("date", e.currentTarget);
-                    clearErrors("lastEntry");
-                  }}
-                  onBlur={(e) => notePartialLastEntry("date", e.currentTarget)}
-                  onKeyUp={(e) => notePartialLastEntry("date", e.currentTarget)}
-                  className={`${FORM_INPUT} min-w-0`}
-                />
-                {lastEntryTimeInput}
-              </div>
-            ) : (
-              lastEntryTimeInput
-            )}
-            {/* A time input can't be emptied on iOS: Clear does it. Always there (aria-disabled with nothing to
-                      clear), so the row doesn't shift and focus has somewhere to stay (clearLastEntry). The text
-                      lines up 12px after the input; its target is 44px wide. */}
-            <button
-              ref={lastEntryClearRef}
-              type="button"
-              aria-label="Clear last entry"
-              aria-disabled={lastEntryClearable ? undefined : true}
-              onClick={clearLastEntry}
-              className="-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-sm text-foreground underline underline-offset-2 aria-disabled:cursor-not-allowed aria-disabled:text-muted aria-disabled:no-underline"
-            >
-              Clear
-            </button>
-          </div>
-          <p id={LAST_ENTRY_HINT_ID} className="text-xs leading-4 text-muted">
-            {ticketingMode === "external"
-              ? "The latest time people can get in. Shown on the event page."
-              : "The latest time people can get in. Shown on tickets and the event page."}
-          </p>
-          {fieldError("lastEntry")}
-        </div>
-        )}
-      </div>
-      {/* Always there (never display:none), so it's announced when its text changes; out of the
-                layout while empty (sr-only), so the card's gap doesn't count it. */}
-      <p data-zone-note="" aria-live="polite" className="-mt-1 text-sm text-foreground empty:sr-only">
-        {zoneNote}
-      </p>
-    </>
+    <DateFields
+      zoneName={zoneName}
+      start={start}
+      setStart={setStart}
+      end={end}
+      setEnd={setEnd}
+      errors={errors}
+      clearErrors={clearErrors}
+      manage={manage}
+      showLastEntry={showLastEntry}
+      setShowLastEntry={setShowLastEntry}
+      lastEntryDated={lastEntryDated}
+      lastEntryTime={lastEntryTime}
+      setLastEntryTime={setLastEntryTime}
+      lastEntryDay={lastEntryDay}
+      setLastEntryDay={setLastEntryDay}
+      lastEntryClearable={lastEntryClearable}
+      setLastEntryPartial={setLastEntryPartial}
+      lastEntryRef={lastEntryRef}
+      lastEntryDayRef={lastEntryDayRef}
+      lastEntryClearRef={lastEntryClearRef}
+      ticketingMode={ticketingMode}
+      zoneNote={zoneNote}
+    />
   );
   const adminTicketingCard = (
-    <>
-      {isAdmin && (
-        <EditorCard titled={false}>
-          <fieldset className="flex flex-col gap-3">
-            <legend className="mb-3">
-              <h3 className={SECTION_TITLE}>Where are tickets sold?</h3>
-            </legend>
-            <div className="flex flex-wrap gap-x-5 text-sm text-foreground">
-              <label className="flex min-h-11 items-center gap-2">
-                <input
-                  type="radio"
-                  name="ticketingMode"
-                  value="sheltuh"
-                  checked={ticketingMode === "sheltuh"}
-                  onChange={() => setTicketingMode("sheltuh")}
-                />
-                On Sheltüh
-              </label>
-              <label className="flex min-h-11 items-center gap-2">
-                <input
-                  type="radio"
-                  name="ticketingMode"
-                  value="external"
-                  checked={ticketingMode === "external"}
-                  onChange={() => setTicketingMode("external")}
-                />
-                On another site
-              </label>
-            </div>
-            {fieldError("ticketingMode")}
-            {ticketingMode === "external" && (
-              <>
-                <div className="flex flex-col gap-2">
-                  <label htmlFor="externalTicketUrl" className={FORM_LABEL}>
-                    Ticket page address
-                  </label>
-                  <input
-                    id="externalTicketUrl"
-                    type="url"
-                    inputMode="url"
-                    placeholder="https://"
-                    value={externalTicketUrl}
-                    onChange={(e) => setExternalTicketUrl(e.target.value)}
-                    aria-invalid={Boolean(errors.externalTicketUrl)}
-                    aria-describedby={errors.externalTicketUrl ? "externalTicketUrl-error" : undefined}
-                    className={FORM_INPUT}
-                  />
-                  {errors.externalTicketUrl && (
-                    <p id="externalTicketUrl-error" className="text-sm text-danger error-icon">
-                      {errors.externalTicketUrl}
-                    </p>
-                  )}
-                </div>
-                <label className="flex min-h-11 items-center gap-2 text-sm text-foreground">
-                  <input type="checkbox" checked={externalFree} onChange={(e) => setExternalFree(e.target.checked)} />
-                  Entry is free
-                </label>
-                {!externalFree && priceFromField}
-              </>
-            )}
-          </fieldset>
-        </EditorCard>
-      )}
-    </>
+    <AdminTicketingCard
+      isAdmin={isAdmin}
+      ticketingMode={ticketingMode}
+      setTicketingMode={setTicketingMode}
+      externalTicketUrl={externalTicketUrl}
+      setExternalTicketUrl={setExternalTicketUrl}
+      externalFree={externalFree}
+      setExternalFree={setExternalFree}
+      errors={errors}
+      priceFromField={priceFromField}
+    />
   );
   const externalTicketsCard = (
     <>
@@ -3763,112 +2494,26 @@ export default function EventEditor(props: Props) {
       </EditorCard>
     );
   const ticketTypesCard = (
-    <>
-      {ticketingMode === "sheltuh" && (
-        <EditorCard
-          title="Ticket types"
-          action={
-            <div className="flex flex-wrap gap-2 sm:justify-end">
-              <button
-                id="add-ticket-type"
-                type="button"
-                // A ticket added after another waits for the one above to sell out by default
-                // (owner decision, Nov 2026: releases); one untick sells them side by side.
-                onClick={() => setTicketTypes((prev) => [...prev, { ...newTicketType(newTicketFeePolicy()), opensAfterPrevious: prev.length > 0 }])}
-                aria-describedby={errors.ticketTypes ? errorId("ticketTypes") : undefined}
-                className="btn btn-outline min-h-11 shrink-0"
-              >
-                Add ticket type
-              </button>
-              {/* Group tickets (NEXT_PUBLIC_GROUP_TICKETS): beside it, not in a sub-setting. Not with a seat map. */}
-              {groupsEnabled && !reservedSeating && (
-                <button id="add-group-ticket" type="button" onClick={addGroupTicket} className="btn btn-outline min-h-11 shrink-0">
-                  Add a group ticket
-                </button>
-              )}
-            </div>
-          }
-        >
-          {payoutsNeeded && <PayoutsNeededNotice />}
-          {errors.ticketTypes && (
-            <p id="ticketTypes-error" className="text-sm text-danger error-icon">
-              {errors.ticketTypes}
-            </p>
-          )}
-          {ticketTypes.map((ticket, index) => (
-            <TicketTypeFields
-              key={ticket.id}
-              ticket={ticket}
-              index={index}
-              count={ticketTypes.length}
-              isAdmin={isAdmin}
-              errors={errors}
-              groups={{
-                enabled: groupsEnabled,
-                reservedSeating,
-                sold: (savedRecord ?? initial)?.ticketsSold?.[ticket.id] ?? 0,
-              }}
-              feeChoice={feesDiffer}
-              onChange={(patch) => updateTicket(index, patch)}
-              onRemove={() => removeTicket(index)}
-            />
-          ))}
-        </EditorCard>
-      )}
-    </>
+    <TicketTypesCard
+      ticketingMode={ticketingMode}
+      ticketTypes={ticketTypes}
+      setTicketTypes={setTicketTypes}
+      newTicketFeePolicy={newTicketFeePolicy}
+      errors={errors}
+      groupsEnabled={groupsEnabled}
+      reservedSeating={reservedSeating}
+      addGroupTicket={addGroupTicket}
+      payoutsNeeded={payoutsNeeded}
+      isAdmin={isAdmin}
+      savedRecord={savedRecord}
+      initial={initial}
+      feesDiffer={feesDiffer}
+      updateTicket={updateTicket}
+      removeTicket={removeTicket}
+    />
   );
   const ticketNoteCard = (
-    <>
-      {ticketingMode === "sheltuh" && (
-        <EditorCard title="On the ticket">
-          <div className="flex flex-col gap-2">
-            <label htmlFor="ticketNote" className={FORM_LABEL}>
-              {TICKET_NOTE_LABEL} (optional)
-            </label>
-            <input
-              id="ticketNote"
-              type="text"
-              value={ticketNote}
-              // No native maxLength: it counts UTF-16 units, so an emoji would take two of the limit's code
-              // points. The limit is checked on save (validateTicketNote, by code point after NFC, as the API).
-              autoComplete="off"
-              aria-invalid={errors.ticketNote ? true : undefined}
-              aria-describedby={errors.ticketNote ? `${TICKET_NOTE_HINT_ID} ${errorId("ticketNote")}` : TICKET_NOTE_HINT_ID}
-              onChange={(e) => {
-                setTicketNote(e.target.value);
-                clearErrors("ticketNote");
-              }}
-              className={FORM_INPUT}
-            />
-            <div className="flex items-start justify-between gap-3">
-              <p id={TICKET_NOTE_HINT_ID} className="text-xs leading-4 text-muted">
-                Only people with tickets see it. For example: Phones stay in the pouch.
-              </p>
-              {/* The count as the limit counts it (cleaned, by code point). Read only near the limit. */}
-              <p
-                data-ticket-note-count=""
-                className={`shrink-0 text-xs leading-4 tabular-nums ${ticketNoteLeft < 0 ? "text-danger" : "text-muted"}`}
-              >
-                <span aria-hidden="true">
-                  {ticketNoteUsed}/{TICKET_NOTE_MAX_LENGTH}
-                </span>
-                <span className="sr-only">
-                  {ticketNoteUsed} of {TICKET_NOTE_MAX_LENGTH} characters
-                </span>
-              </p>
-            </div>
-            <p aria-live="polite" className="sr-only">
-              {ticketNoteLeft < 0
-                ? `${-ticketNoteLeft} ${-ticketNoteLeft === 1 ? "character" : "characters"} too many`
-                : ticketNoteLeft <= TICKET_NOTE_NEAR_LIMIT
-                  ? `${ticketNoteLeft} ${ticketNoteLeft === 1 ? "character" : "characters"} left`
-                  : ""}
-            </p>
-            {fieldError("ticketNote")}
-          </div>
-        </EditorCard>
-      )}
-    </>
+    <TicketNoteCard ticketingMode={ticketingMode} ticketNote={ticketNote} setTicketNote={setTicketNote} errors={errors} clearErrors={clearErrors} />
   );
   const refundCard = (
     <>
@@ -4027,43 +2672,16 @@ export default function EventEditor(props: Props) {
     </>
   );
   const adminPublishCard = (
-    <>
-      {isAdmin && (
-        <EditorCard title="Save and publish">
-          {initial && (
-            <div className="flex flex-col gap-2">
-              <label htmlFor="admin-reason" className={FORM_LABEL}>
-                Note for the event&rsquo;s log (optional; the organiser sees it)
-              </label>
-              <textarea
-                id="admin-reason"
-                rows={2}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                aria-invalid={Boolean(errors.reason)}
-                aria-describedby={errors.reason ? "admin-reason-error" : "admin-reason-hint"}
-                className={FORM_INPUT}
-              />
-              {errors.reason ? (
-                <p id="admin-reason-error" className="text-sm text-danger error-icon">
-                  {errors.reason}
-                </p>
-              ) : (
-                <p id="admin-reason-hint" className="text-xs text-muted">
-                  Needed to change where an approved event&rsquo;s tickets are sold.
-                </p>
-              )}
-            </div>
-          )}
-          {initial?.status !== "published" && (
-            <label className="flex min-h-11 items-center gap-2 text-sm text-foreground">
-              <input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} />
-              {initial || createdId ? "Publish when saved" : "Publish straight away"}
-            </label>
-          )}
-        </EditorCard>
-      )}
-    </>
+    <AdminPublishCard
+      isAdmin={isAdmin}
+      initial={initial}
+      createdId={createdId}
+      reason={reason}
+      setReason={setReason}
+      publish={publish}
+      setPublish={setPublish}
+      errors={errors}
+    />
   );
 
   /**
@@ -4317,7 +2935,6 @@ export default function EventEditor(props: Props) {
                 open={panel === "venue"}
                 onClose={closePanel("venue")}
                 title="Venue"
-                subtitle="Publishing needs a confirmed pin."
               >
                 <div
                   id={VENUE_LOCATION_ID}
@@ -4354,7 +2971,7 @@ export default function EventEditor(props: Props) {
                 onClose={closePanel("publish")}
                 title={removed ? "Resubmit for review" : "Publish"}
                 subtitle={stepIntro[3].intro}
-                note={null}
+                done={false}
               >
                 {reauthInPublishPanel && reauthNotice}
                 {/* The page's status line is behind this modal panel (inert): signing in again here is said here. */}
@@ -4546,107 +3163,26 @@ export default function EventEditor(props: Props) {
     formRef.current?.requestSubmit(saveRef.current ?? undefined);
   }
 
-  const ticketTypesStepCard = ticketingMode === "sheltuh" && (
-    <EditorCard title="Ticket types" helper="Buyers pick from these. You can add more later.">
-      {payoutsNeeded && <PayoutsNeededNotice />}
-      {errors.ticketTypes && (
-        <p id="ticketTypes-error" className="text-sm leading-[1.3] text-foreground">
-          {errors.ticketTypes}
-        </p>
-      )}
-      <ul className="flex flex-col gap-4">
-        {ticketTypes.map((ticket, index) => {
-          const ticketErrors = Object.keys(errors).some((key) => key.startsWith(`ticket-${index}-`));
-          const open = openTickets.has(ticket.id) || ticketErrors;
-          const waits = index > 0 && ticket.opensAfterPrevious;
-          const fieldsId = `ticket-${index}-fields`;
-          return (
-            <li key={ticket.id} data-ticket-row={index} className="flex flex-col gap-4 rounded-control border border-surface-border p-4">
-              <div className="flex items-center gap-4">
-                <div className="flex min-w-0 flex-1 flex-col gap-2">
-                  <p className="text-sm leading-[1.3] font-medium tracking-[-0.0075em] break-words text-foreground">
-                    {ticket.name.trim() || `Ticket ${index + 1}`}
-                  </p>
-                  <p className="font-mono text-sm leading-[1.3] text-muted">
-                    {ticket.quantityAvailable} tickets ·{" "}
-                    {waits ? `On sale when ${ticketTypes[index - 1]?.name.trim() || "the one above"} sells out` : "On sale now"}
-                  </p>
-                </div>
-                <p className="shrink-0 text-xl leading-[1.2] font-bold tracking-[-0.0075em] text-foreground">
-                  {ticket.priceCents > 0 ? formatAud(ticket.priceCents) : "Free"}
-                </p>
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  aria-controls={fieldsId}
-                  aria-label={`${open ? "Done editing" : "Edit"} ${ticket.name.trim() || `ticket ${index + 1}`}`}
-                  onClick={() =>
-                    setOpenTickets((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(ticket.id)) next.delete(ticket.id);
-                      else next.add(ticket.id);
-                      return next;
-                    })
-                  }
-                  className="-my-3 inline-flex min-h-11 shrink-0 items-center text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground underline underline-offset-4"
-                >
-                  {open ? "Done" : "Edit"}
-                </button>
-              </div>
-              <div id={fieldsId} hidden={!open}>
-                <TicketTypeFields
-                  ticket={ticket}
-                  index={index}
-                  count={ticketTypes.length}
-                  isAdmin={isAdmin}
-                  errors={errors}
-                  groups={{
-                    enabled: groupsEnabled,
-                    reservedSeating,
-                    sold: (savedRecord ?? initial)?.ticketsSold?.[ticket.id] ?? 0,
-                  }}
-                  feeChoice={feesDiffer}
-                  onChange={(patch) => updateTicket(index, patch)}
-                  onRemove={() => removeTicket(index)}
-                />
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      <button
-        id="add-ticket-type"
-        type="button"
-        // A ticket added after another waits for the one above to sell out by default
-        // (owner decision, Nov 2026: releases); one untick sells them side by side.
-        onClick={() => {
-          const added = newTicketType(newTicketFeePolicy());
-          setOpenTickets((prev) => new Set(prev).add(added.id));
-          setTicketTypes((prev) => [...prev, { ...added, opensAfterPrevious: prev.length > 0 }]);
-        }}
-        aria-describedby={errors.ticketTypes ? errorId("ticketTypes") : undefined}
-        className="flex min-h-13 w-full items-center gap-2 rounded-control border border-dashed border-foreground px-4 text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground hover:bg-surface"
-      >
-        <span aria-hidden="true" className="text-base">
-          +
-        </span>
-        Add ticket type
-      </button>
-      {/* Group tickets (NEXT_PUBLIC_GROUP_TICKETS): beside it, not in a sub-setting. Not with a seat map. */}
-      {groupsEnabled && !reservedSeating && (
-        <button
-          id="add-group-ticket"
-          type="button"
-          onClick={addGroupTicket}
-          className="flex min-h-13 w-full items-center gap-2 rounded-control border border-dashed border-foreground px-4 text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground hover:bg-surface"
-        >
-          <span aria-hidden="true" className="text-base">
-            +
-          </span>
-          Add a group ticket
-        </button>
-      )}
-    </EditorCard>
+  const ticketTypesStepCard = (
+    <TicketTypesStepCard
+      ticketingMode={ticketingMode}
+      ticketTypes={ticketTypes}
+      setTicketTypes={setTicketTypes}
+      newTicketFeePolicy={newTicketFeePolicy}
+      errors={errors}
+      groupsEnabled={groupsEnabled}
+      reservedSeating={reservedSeating}
+      addGroupTicket={addGroupTicket}
+      payoutsNeeded={payoutsNeeded}
+      isAdmin={isAdmin}
+      savedRecord={savedRecord}
+      initial={initial}
+      feesDiffer={feesDiffer}
+      updateTicket={updateTicket}
+      removeTicket={removeTicket}
+      openTickets={openTickets}
+      setOpenTickets={setOpenTickets}
+    />
   );
   const ticketNoteStepShown = showTicketNote || Boolean(errors.ticketNote);
   const seatingRefundsCard = ticketingMode === "sheltuh" && (
@@ -4776,7 +3312,6 @@ export default function EventEditor(props: Props) {
                 <EditorCard
                   title="Venue"
                   titleId="venue-heading"
-                  helper="Publishing needs a confirmed pin."
                   id={VENUE_LOCATION_ID}
                   tabIndex={-1}
                   role="group"
@@ -4889,68 +3424,5 @@ export default function EventEditor(props: Props) {
       />
       {previewSheet}
     </form>
-  );
-}
-
-/** Orders the keys of an error record as the form is laid out: step 1's fields, then tickets, then the note; the rest last. */
-function orderedErrorKeys(keys: string[], ticketCount: number): string[] {
-  const order = ["organiserId", "title", "description", "beforeYouGo", "venueName", "venueAddress", "suburb", "state", "timeZone", "location", "start", "end", "lastEntry", "image", "extraPhotos", "externalTicketUrl", "externalPriceFromCents", "ticketTypes"];
-  for (let i = 0; i < ticketCount; i++) order.push(`ticket-${i}-name`, `ticket-${i}-price`, `ticket-${i}-admits`, `ticket-${i}-qty`, `ticket-${i}-lock`);
-  order.push("ticketNote", "refundPolicy", "refundDays", "reason");
-  const known = order.filter((key) => keys.includes(key));
-  return [...known, ...keys.filter((key) => !order.includes(key))];
-}
-
-/** The suburb's centre in the ABS table (where the pin map starts without a pin), once the table and the suburb are known. */
-function suburbCentre(venue: VenuePlaceState): Coordinates | null {
-  if (!venue.location || !venue.place) return null;
-  const locality = venue.location.findLocality(placeQuery({ suburb: venue.place.name, state: venue.place.state }));
-  return locality ? { lat: locality.lat, lng: locality.lng } : null;
-}
-
-/**
- * The save button's words. Saving a new event with reserved seating goes on to
- * its seat map, and says so.
- */
-function saveLabel(isAdmin: boolean, existing: boolean, created: boolean, reserved: boolean): string {
-  const toSeats = reserved && !existing;
-  if (isAdmin) {
-    if (existing) return "Save changes";
-    if (toSeats) return created ? "Save and set up seats" : "Create event and set up seats";
-    return created ? "Save changes" : "Create event";
-  }
-  return toSeats ? "Save draft and set up seats" : "Save draft";
-}
-
-/**
- * One step's panel: its title and intro, then its cards. Hidden (never unmounted) unless it's the current
- * step, so what was typed, the pending photo and the clip draft stay while the person moves around.
- */
-function StepPanel({
-  n,
-  step,
-  title,
-  intro,
-  titleRef,
-  children,
-}: {
-  n: EditorStep;
-  step: EditorStep;
-  title: string;
-  intro?: ReactNode;
-  titleRef: Ref<HTMLHeadingElement>;
-  children: ReactNode;
-}) {
-  return (
-    // Its cards 16 apart on a phone (frame 807:12351), 24 from 1280 (807:11955).
-    <div hidden={step !== n} data-step-panel={n} className="flex flex-col gap-4 xl:gap-6">
-      {/* The frames give a step no heading of its own (the step list says where you are): one for screen readers,
-          focused when the step changes. */}
-      <h2 ref={step === n ? titleRef : undefined} tabIndex={-1} className="sr-only">
-        {title}
-      </h2>
-      {intro && <p className="text-sm leading-[1.3] tracking-[-0.0075em] text-muted">{intro}</p>}
-      {children}
-    </div>
   );
 }

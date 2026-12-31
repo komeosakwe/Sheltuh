@@ -11,6 +11,7 @@ import type {
 import { requireAdmin, requireVerifiedCaller } from "../auth";
 import { AuthAdminError, type AuthAdmin } from "../auth-admin";
 import { clientIp, clientKey } from "../client-key";
+import { rateLimitSecret as sharedRateLimitSecret } from "../client-limits";
 import type { Db } from "../db";
 import type { Deps } from "../deps";
 import { sendOnboardingEmailsSoon } from "../email-outbox";
@@ -402,12 +403,7 @@ export const viewInvite: Handler = async (req, _params, deps) => {
  * (logged): the per-client limit then fails open.
  */
 function rateLimitSecret(deps: Deps): string | undefined {
-  try {
-    return deps.stripeWebhookSecret();
-  } catch {
-    console.error("STRIPE_WEBHOOK_SECRET isn't set: the invite link requests' per-client limit was skipped.");
-    return undefined;
-  }
+  return sharedRateLimitSecret(deps, "the invite link requests' per-client limit was skipped");
 }
 
 /** One hit on this client's "Create account" counter: false when it's over. Fails open (logged) without a secret or client IP. */

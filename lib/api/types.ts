@@ -1912,7 +1912,8 @@ export type EmailOutboxKind =
   | "transfer_expired"
   | "transfer_ticket"
   | "account_deletion_request"
-  | "host_sale";
+  | "host_sale"
+  | "account_deleted";
 
 export const EMAIL_OUTBOX_KINDS: readonly EmailOutboxKind[] = [
   "ticket_email",
@@ -1933,6 +1934,7 @@ export const EMAIL_OUTBOX_KINDS: readonly EmailOutboxKind[] = [
   "transfer_ticket",
   "account_deletion_request",
   "host_sale",
+  "account_deleted",
 ];
 
 // ---------------------------------------------------------------------------
@@ -3983,7 +3985,10 @@ export interface UsernameCheck {
  * GET /api/me/account-deletion: what deleting the caller's account would do
  * (docs/architecture.md, "Account deletion"). `mode`: `delete` (they can,
  * with DELETE /api/me), `host` (an organiser with a Stripe account or any
- * event: support deletes it) or `admin` (never self-deleted). `recentSignIn`:
+ * event: support deletes it), `support` (our support team closes it for
+ * another reason, which is never said: lib/account-deletion.ts
+ * SUPPORT_CLOSES_ACCOUNT is all the page shows) or `admin` (never
+ * self-deleted). `recentSignIn`:
  * this session signed in within lib/account-deletion.ts
  * RECENT_SIGN_IN_MINUTES, so DELETE /api/me won't answer 403
  * `recent_sign_in_required` for that reason. `upcoming`: distinct events
@@ -4010,7 +4015,7 @@ export interface AccountDeletionState {
   requestedAt?: string | null;
 }
 
-export type AccountDeletionMode = "delete" | "host" | "admin";
+export type AccountDeletionMode = "delete" | "host" | "support" | "admin";
 
 /**
  * A host's request to have their account deleted (docs/architecture.md,
@@ -4052,7 +4057,8 @@ export interface DeleteAccountInput {
  * DELETE /api/me's error `code`s: 400 `confirm_required`, or
  * `invalid_apple_authorization_code` (fieldErrors.appleAuthorizationCode); 403
  * `recent_sign_in_required` (sign in again on this device first); 409
- * `host_account` / `admin_account`; 503 `try_again` (with Retry-After:
+ * `host_account` / `admin_account` / `needs_support` (our support team
+ * closes this account; the answer never says why); 503 `try_again` (with Retry-After:
  * nothing was changed) or `account_deletion_unavailable` (this server can't
  * delete accounts yet, GET /api/me/account-deletion included: say to contact
  * support; nothing was changed).
@@ -4063,6 +4069,7 @@ export type DeleteAccountErrorCode =
   | "recent_sign_in_required"
   | "host_account"
   | "admin_account"
+  | "needs_support"
   | "try_again"
   | "account_deletion_unavailable";
 

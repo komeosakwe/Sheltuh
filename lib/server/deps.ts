@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { after } from "next/server";
 import Stripe from "stripe";
 import { SUPPORT_EMAIL } from "@/lib/contact";
@@ -37,6 +37,14 @@ export interface Deps {
   checkAccessToken: VerifyAccessToken;
   stripe(): Stripe;
   stripeWebhookSecret(): string;
+  /**
+   * RATE_LIMIT_SECRET (optional, server-only): what the anonymous rate
+   * limits' client and order keys are salted with (./client-limits.ts
+   * rateLimitSecretOf), on its own so it can be rotated without touching the
+   * webhook. Undefined when unset: the keys are then salted with
+   * STRIPE_WEBHOOK_SECRET, as before this variable existed.
+   */
+  rateLimitSecret(): string | undefined;
   /** The signing secret of the endpoint for connected accounts' events (hosts' payout status); undefined when there isn't one. */
   stripeConnectWebhookSecret(): string | undefined;
   /**
@@ -220,6 +228,8 @@ export function proBillingFromEnv(env: Readonly<Record<string, string | undefine
 
 /** The public event page's route, as revalidatePath takes a route pattern (every slug at once). */
 export const EVENT_PAGE_ROUTE = "/events/[slug]";
+/** The cache tag on the /events page's server read of its first page (lib/server/events-page.ts). */
+export const EVENTS_FEED_TAG = "events-feed";
 /** How long a cached event page is served before it's rendered again (app/events/[slug]/page.tsx `revalidate`). */
 export const EVENT_PAGE_REVALIDATE_SECONDS = 60;
 
@@ -269,6 +279,7 @@ export function getDeps(): Deps {
       return stripe;
     },
     stripeWebhookSecret: () => requireEnv("STRIPE_WEBHOOK_SECRET"),
+    rateLimitSecret: () => process.env.RATE_LIMIT_SECRET?.trim() || undefined,
     stripeConnectWebhookSecret: () => process.env.STRIPE_CONNECT_WEBHOOK_SECRET?.trim() || undefined,
     // A literal process.env.NEXT_PUBLIC_… reference: Next inlines it at build time, so the server checks the
     // same value the browser's bundle was built with.
@@ -369,6 +380,8 @@ export function getDeps(): Deps {
         revalidatePath(EVENT_PAGE_ROUTE, "page");
         // The home page's HTML holds the same events (app/page.tsx).
         revalidatePath("/", "page");
+        // So is /events' first page (lib/server/events-page.ts): dropped at once, so the next visit reads it afresh.
+        revalidateTag(EVENTS_FEED_TAG, { expire: 0 });
       } catch (err) {
         // The change itself is saved; the pages catch up within EVENT_PAGE_REVALIDATE_SECONDS.
         console.error("Event pages not revalidated:", redactForLog(err instanceof Error ? err.message : "unknown error"));

@@ -10,6 +10,7 @@ import EventFilterBar, { type PricingFilter } from "@/components/EventFilterBar"
 import NearbyResults, { NEAR_MAX_EVENTS } from "@/components/search/NearbyResults";
 import { listPublicEvents, type PublicEvent } from "@/lib/api/public-events";
 import type { Locality } from "@/lib/location";
+import { FEED_EAGER_PHOTOS, FEED_MAX_AGE_MS, feedListParams, readPagesUntilNewCard, type LiveFeedInitial } from "@/lib/event-feed";
 import { onePerGroup } from "@/lib/event-group";
 import { adaptPublicEvent } from "@/lib/live/adapt";
 import type { EventCategory, SheltuhEvent } from "@/lib/types";
@@ -27,16 +28,15 @@ interface Props {
   /** Starting filters (from /events?category=&pricing=); "Reset filters" still clears to all. */
   initialCategory?: EventCategory | "all";
   initialPricing?: PricingFilter;
+  /**
+   * The first page for the starting filters as the page's server render read it (/events, live:
+   * lib/server/events-page.ts), so the cards are in the HTML: shown from the first paint, with no loading
+   * state and no request of the browser's own until a filter changes or "Load more" is pressed.
+   */
+  initialPage?: LiveFeedInitial;
 }
 
 type Status = "loading" | "loaded" | "error";
-
-// Bounds the "skip past a page with no new card that still has a cursor"
-// loop below, so a pathological run of such pages can't hang a request.
-const MAX_PAGES_WITHOUT_A_CARD = 10;
-
-/** What makes a card its own: the event, or the group its dates share. */
-const cardKey = ({ id, group }: Pick<SheltuhEvent, "id" | "group">) => (group ? `group:${group.id}` : id);
 
 // Near a suburb, the soonest NEAR_MAX_EVENTS matches are read (4 pages of the
 // API's largest page, the HOME_WEEKEND_TOP_UP_MAX_PAGES precedent) and then
@@ -63,16 +63,27 @@ export default function LiveEventFeed({
   near,
   initialCategory = "all",
   initialPricing = "all",
+  initialPage,
 }: Props) {
+  // The server's copy (adapted once, as every load is) and the clock it was read against.
+  const [serverCopy] = useState(() =>
+    initialPage ? { events: initialPage.items.map(adaptPublicEvent), now: new Date(initialPage.readAt) } : null,
+  );
+  // True while the cards on screen are the server's copy for the starting filters: the first load is skipped
+  // (or, for an old copy, made quietly).
+  const showingServerCopy = useRef(serverCopy !== null);
+
   const [category, setCategory] = useState<EventCategory | "all">(initialCategory);
   const [pricing, setPricing] = useState<PricingFilter>(initialPricing);
   const [onOrAfter, setOnOrAfter] = useState("");
 
   // Every date loaded, and the cards they make: one for an event with several dates.
-  const [events, setEvents] = useState<SheltuhEvent[]>([]);
-  const cards = useMemo(() => onePerGroup(events, new Date()), [events]);
-  const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
-  const [status, setStatus] = useState<Status>("loading");
+  const [events, setEvents] = useState<SheltuhEvent[]>(() => serverCopy?.events ?? []);
+  // The server's copy is drawn against its own clock, so the browser's first render matches the HTML.
+  const serverClock = serverCopy && events === serverCopy.events ? serverCopy.now : undefined;
+  const cards = useMemo(() => onePerGroup(events, serverClock ?? new Date()), [events, serverClock]);
+  const [nextCursor, setNextCursor] = useState<string | undefined>(initialPage?.nextCursor);
+  const [status, setStatus] = useState<Status>(serverCopy ? "loaded" : "loading");
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [capped, setCapped] = useState(false);
@@ -103,24 +114,11 @@ export default function LiveEventFeed({
     setOnOrAfter("");
   }
 
-  // Fetches pages from `cursor` onward, reading past any page that adds no
-  // card to `shown` but still carries a nextCursor (a filter can legitimately
-  // leave a whole page with no matches without the result set being
-  // exhausted, and a page can hold only other dates of events already shown)
-  // until one adds a card or it genuinely runs out. What it read past is kept.
+  // Fetches pages from `cursor` onward until one adds a card to `shown` (lib/event-feed.ts readPagesUntilNewCard),
+  // or near a suburb, the soonest NEAR_MAX_EVENTS.
   const fetchPageWithNewCard = useCallback(
     async (cursor: string | undefined, shown: SheltuhEvent[], myRequestId: number): Promise<FetchResult | "stale"> => {
-      // The filters only: the suburb (`near`) and any position never go to the API.
-      const filters = {
-        category: category === "all" ? undefined : category,
-        pricing: pricing === "all" ? undefined : pricing,
-        onOrAfter: onOrAfter || undefined,
-        q: query || undefined,
-        // Events that haven't ended, then (after them) ones that ended in the last 2 weeks, which the
-        // card marks "Ended". Near mode orders by distance, so it keeps to upcoming events only.
-        upcoming: true,
-        recent: !nearMode,
-      } as const;
+      const filters = feedListParams({ category, pricing, onOrAfter, query, nearMode });
       if (nearMode) {
         // Near mode: read the soonest pages, then the results are ordered by distance.
         const items: PublicEvent[] = [];
@@ -140,17 +138,9 @@ export default function LiveEventFeed({
         }
         return { items, nextCursor: undefined, capped: cur !== undefined };
       }
-      const known = new Set(shown.map(cardKey));
-      const items: PublicEvent[] = [];
-      let cur = cursor;
-      for (let i = 0; i < MAX_PAGES_WITHOUT_A_CARD; i++) {
-        const page = await listPublicEvents({ ...filters, cursor: cur });
-        if (requestIdRef.current !== myRequestId) return "stale";
-        items.push(...page.items);
-        cur = page.nextCursor;
-        if (!cur || page.items.some((item) => !known.has(cardKey({ id: item.eventId, group: item.group })))) break;
-      }
-      return { items, nextCursor: cur, capped: false };
+      const page = await readPagesUntilNewCard(listPublicEvents, filters, cursor, shown, () => requestIdRef.current !== myRequestId);
+      if (page === "stale") return "stale";
+      return { items: page.items, nextCursor: page.nextCursor, capped: false };
     },
     [category, pricing, onOrAfter, query, nearMode],
   );
@@ -160,6 +150,7 @@ export default function LiveEventFeed({
       // null: from scratch, replacing what's there; otherwise after the events shown.
       const replace = shown === null;
       const myRequestId = requestIdRef.current;
+      showingServerCopy.current = false;
       if (replace) {
         setStatus("loading");
         setEvents([]);
@@ -212,8 +203,40 @@ export default function LiveEventFeed({
   // Refetches page one, from scratch, whenever a filter changes — never
   // appends onto results gathered under a different filter combination.
   useEffect(() => {
+    // The server's copy is this page (the starting filters, no date, no search, no suburb): nothing to load while
+    // it's current. Twice in a row in development's Strict Mode, so it's cleared only when a load starts.
+    const onServerCopy =
+      showingServerCopy.current &&
+      category === initialCategory &&
+      pricing === initialPricing &&
+      onOrAfter === "" &&
+      !query &&
+      !nearMode;
+    if (onServerCopy && initialPage && Date.now() - initialPage.readAt <= FEED_MAX_AGE_MS) return;
     requestIdRef.current += 1;
     let cancelled = false;
+    if (onServerCopy) {
+      // An old copy (Back or Forward reuses the page's server data): read the page again, keeping these cards on
+      // screen with no loading state, and swap when the new ones arrive. If that fails, the copy stays (it's
+      // still the page's events, as when the home's own refresh fails); "Load more" and a filter change load as ever.
+      const myRequestId = requestIdRef.current;
+      queueMicrotask(() => {
+        if (cancelled) return;
+        fetchPageWithNewCard(undefined, [], myRequestId)
+          .then((result) => {
+            if (result === "stale" || requestIdRef.current !== myRequestId) return;
+            showingServerCopy.current = false;
+            setEvents(result.items.map(adaptPublicEvent));
+            setNextCursor(result.nextCursor);
+          })
+          .catch((err: unknown) => {
+            console.error("Events not refreshed; the page's copy stays:", err instanceof Error ? err.message : "unknown error");
+          });
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
     // Deferred via queueMicrotask (rather than calling load() synchronously
     // here) so the effect body itself never calls setState directly — only
     // the microtask callback does, matching the pattern used elsewhere in
@@ -311,7 +334,7 @@ export default function LiveEventFeed({
             <NearbyResults events={events} origin={near} capped={capped} />
           ) : (
             <>
-              <EventResults events={cards} heading="Events" listRef={listRef} />
+              <EventResults events={cards} heading="Events" listRef={listRef} now={serverClock} priorityCount={initialPage ? FEED_EAGER_PHOTOS : 0} />
               {nextCursor && (
                 <Button
                   ref={loadMoreRef}

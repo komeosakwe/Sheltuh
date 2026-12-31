@@ -13,7 +13,7 @@ import {
 import { FORM_LABEL, FORM_INPUT } from "@/components/dashboard/editor/form-styles";
 
 /** Under the group's heading (lib/before-you-go.ts has the limits it gives). */
-export const BEFORE_YOU_GO_HINT = `What people should know before they arrive. Up to ${BEFORE_YOU_GO_MAX_ITEMS} short rows. No links.`;
+export const BEFORE_YOU_GO_HINT = `Up to ${BEFORE_YOU_GO_MAX_ITEMS} rows. No links.`;
 const HINT_ID = "beforeYouGo-hint";
 /** The group's own error (the API's fieldErrors.beforeYouGo, or the list's): the first input is described by it. */
 export const BEFORE_YOU_GO_GROUP_ERROR_ID = "beforeYouGo-error";

@@ -29,10 +29,13 @@ import { createTestDb } from "./helpers/test-db";
 
 const MISSING = [
   "20261231000000_event_interest.sql",
-  "20261231000200_account_deletion.sql",
-  "20261231000300_account_deletion_requests.sql",
+  "20261231000100_retention_jobs.sql",
   "20261231000400_member_social.sql",
   "20261231000500_profile_extras_event_reports.sql",
+  "20270101000000_account_deletion.sql",
+  "20270101000100_account_deletion_email.sql",
+  "20270101000200_retention_jobs_account_deletions.sql",
+  "20270101000300_account_deletion_requests.sql",
 ];
 
 let api: TestApi;

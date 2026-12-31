@@ -257,9 +257,6 @@ export default function PromoCodeForm({
       />
 
       <div className="flex flex-col gap-3">
-        <p className={FORM_HINT}>
-          Anyone with the code can use it. If it’s only for some people, pick one that’s hard to guess and set a limit.
-        </p>
         {failure && (
           <Notice key={failure.n} tone="danger" role="alert">
             {failure.text}

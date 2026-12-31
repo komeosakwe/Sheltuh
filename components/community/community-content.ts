@@ -14,7 +14,6 @@ export const PANEL_LINE = "mt-2 text-xl leading-7 font-semibold text-muted";
 
 export const LOCAL_DISCOVERY = {
   title: "Local discovery",
-  body: "Find scenes near you through Nearby and your local feed.",
 } as const;
 
 /** The owner's newer "Your visibility, your choice" card (13 Nov 2026). */

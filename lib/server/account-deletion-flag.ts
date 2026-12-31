@@ -10,7 +10,9 @@
  * with nothing read or changed (requireAccountDeletion,
  * ./handlers/account-deletion.ts), just as before its migrations: the website
  * and the app send people to support instead. /account/delete signed out,
- * /help and /privacy say so too.
+ * /help and /privacy say so too. Its migrations:
+ * 20270101000000_account_deletion.sql, 20270101000100_account_deletion_email.sql
+ * and 20270101000300_account_deletion_requests.sql.
  *
  * Server-only (never NEXT_PUBLIC_). The routes read it when called, so tests
  * can stub it; those three pages are static, so they read it when they're

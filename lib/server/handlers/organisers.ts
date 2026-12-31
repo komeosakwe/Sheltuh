@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import type Stripe from "stripe";
 import { featuredVideoKey, parseFeaturedVideoUrl, type FeaturedVideo } from "@/lib/api/featured-video";
 import { requireCaller } from "../auth";
+import { stripeErrorLabel } from "../checkout-attempts";
 import { PG_UNIQUE_VIOLATION, pgErrorCode, type Db } from "../db";
 import type { Deps } from "../deps";
 import { subjectLine } from "../email";
@@ -288,32 +290,104 @@ async function editApprovedProfile(db: Db, userId: string, existing: OrganiserRe
 }
 
 /**
- * POST /api/organisers/me/connect/onboard — creates (or reuses) the
- * organiser's Stripe Connect Express account and returns a fresh onboarding
- * link. Stripe collects identity and bank details directly; Sheltüh never
- * sees them. A new account is saved only onto an organiser that still has
- * none: when another request saved one first (a double click), or the
- * organiser was deleted meanwhile (its owner deleted their account), this
- * request's account is deleted in Stripe (best-effort) and it answers 409,
- * or 404 for an organiser that's gone.
+ * What the organiser is told when Stripe refuses or can't be reached during
+ * payouts setup. Stripe's own message stays on the server: it is written for
+ * the platform (its Connect profile, a field it was sent), not for the
+ * organiser.
  */
+const PAYOUTS_SETUP_UNAVAILABLE = "Payouts setup isn't available right now. Try again in a moment.";
+
 /**
- * Stripe refused to start onboarding (e.g. the platform's Connect profile
- * isn't finished, or a field it was sent is invalid). Its message names the
- * fix, so pass it on (capped) instead of a bare "Something went wrong";
- * anything that isn't a Stripe API error still becomes a 500.
+ * A Stripe API error during payouts setup becomes a 502 with
+ * PAYOUTS_SETUP_UNAVAILABLE. Its type, code and message are logged (redacted,
+ * capped), and the error rides along as the 502's `cause`, so error tracking
+ * (route.ts, scrubbed by lib/sentry/scrub.ts) shows it beside the response.
+ * Anything that isn't a Stripe API error still becomes a 500.
  */
 function stripeOnboardingError(err: unknown): never {
   const e = err as { type?: unknown; message?: unknown } | null;
   if (e && typeof e.type === "string" && e.type.startsWith("Stripe") && typeof e.message === "string") {
-    console.error("Stripe Connect onboarding refused:", redactForLog(e.message));
-    throw new HttpError(502, `Stripe couldn't start payouts setup: ${e.message.slice(0, 300)}`);
+    console.error(`Stripe Connect onboarding refused (${stripeErrorLabel(err)}):`, redactForLog(e.message));
+    const refused = new HttpError(502, PAYOUTS_SETUP_UNAVAILABLE);
+    refused.cause = err;
+    throw refused;
   }
   throw err;
 }
 
+/** The organiser's Stripe account as stored now, if any. */
+async function storedStripeAccountId(db: Db, organiserId: string): Promise<string | null> {
+  const [row] = await db.query<{ stripe_account_id: string | null }>(
+    `select stripe_account_id from public.organisers where id = $1`,
+    [organiserId],
+  );
+  return row?.stripe_account_id ?? null;
+}
+
 /**
- * Deletes a Connect account this request created but couldn't save (connectOnboard's lost race): nobody has
+ * The organiser's Stripe Connect Express account, made the first time.
+ *
+ * Requests at once (a double click, two tabs) send Stripe the same
+ * idempotency key, so Stripe makes one account and answers each with it. The
+ * key also carries a digest of the details sent: Stripe refuses a key used
+ * again with other parameters, so an organiser who has changed their contact
+ * email or website since an earlier try gets another key.
+ *
+ * The id is stored only where none is yet (`stripe_account_id is null`); a
+ * request that finds one already stored uses that one, so every request ends
+ * with the same account. A request Stripe turned away while another was
+ * still creating the account does the same once that one has stored it.
+ */
+async function ensureStripeAccount(deps: Deps, record: OrganiserRecord): Promise<string> {
+  if (record.stripeAccountId) return record.stripeAccountId;
+  const details = createHash("sha256")
+    .update(JSON.stringify([record.contactEmail, record.websiteUrl ?? null]))
+    .digest("hex")
+    .slice(0, 16);
+  let createdId: string;
+  try {
+    const account = await deps.stripe().accounts.create(
+      {
+        // Stripe's recommended way to describe an Express account: organisers
+        // get the Express dashboard, Stripe collects their details, and the
+        // platform pays Stripe's fees and covers losses (refunds, disputes).
+        controller: {
+          stripe_dashboard: { type: "express" },
+          requirement_collection: "stripe",
+          fees: { payer: "application" },
+          losses: { payments: "application" },
+        },
+        country: "AU",
+        email: record.contactEmail,
+        capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
+        business_profile: { url: record.websiteUrl },
+        metadata: { organiserId: record.organiserId },
+      },
+      { idempotencyKey: `connect-account-${record.organiserId}-${details}` },
+    );
+    createdId = account.id;
+  } catch (err) {
+    const stored = await storedStripeAccountId(deps.db, record.organiserId);
+    if (stored) return stored;
+    return stripeOnboardingError(err);
+  }
+  const [saved] = await deps.db.query<{ stripe_account_id: string }>(
+    `update public.organisers set stripe_account_id = $2
+      where id = $1 and stripe_account_id is null
+      returning stripe_account_id`,
+    [record.organiserId, createdId],
+  );
+  if (saved) return saved.stripe_account_id;
+  // Not saved: another request stored its own first (a double click after the details changed, so another key),
+  // or the organiser was deleted meanwhile (its owner deleted their account). This request's account is unused.
+  const stored = await storedStripeAccountId(deps.db, record.organiserId);
+  if (stored !== createdId) await discardUnusedAccount(deps.stripe(), createdId);
+  if (!stored) throw new HttpError(404, "No organiser application found.");
+  return stored;
+}
+
+/**
+ * Deletes a Connect account this request created but couldn't save (ensureStripeAccount's lost race): nobody has
  * onboarded on it, so nothing is lost. Best-effort: a failure is logged with the account id and Stripe's error
  * code only (no email, no message: Stripe's can quote what it was sent), for support to delete it in Stripe.
  */
@@ -329,46 +403,23 @@ async function discardUnusedAccount(stripe: Stripe, accountId: string): Promise<
   }
 }
 
+/**
+ * POST /api/organisers/me/connect/onboard — creates (or reuses) the
+ * organiser's Stripe Connect Express account and returns a fresh onboarding
+ * link. Stripe collects identity and bank details directly; Sheltüh never
+ * sees them. A new account is saved only onto an organiser that still has
+ * none: when another request saved one first (a double click), or the
+ * organiser was deleted meanwhile (its owner deleted their account), this
+ * request's account is deleted in Stripe (best-effort) and it answers 409,
+ * or 404 for an organiser that's gone.
+ */
 export const connectOnboard: Handler = async (req, _params, deps) => {
   const caller = await requireCaller(req, deps.verifyAccessToken);
   const record = await requireApprovedOrganiser(deps.db, caller);
-  const stripe = deps.stripe();
   const siteUrl = deps.siteUrl();
+  const stripeAccountId = await ensureStripeAccount(deps, record);
 
-  let stripeAccountId = record.stripeAccountId;
-  if (!stripeAccountId) {
-    const account = await stripe.accounts.create({
-      // Stripe's recommended way to describe an Express account: organisers
-      // get the Express dashboard, Stripe collects their details, and the
-      // platform pays Stripe's fees and covers losses (refunds, disputes).
-      controller: {
-        stripe_dashboard: { type: "express" },
-        requirement_collection: "stripe",
-        fees: { payer: "application" },
-        losses: { payments: "application" },
-      },
-      country: "AU",
-      email: record.contactEmail,
-      capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
-      business_profile: { url: record.websiteUrl },
-      metadata: { organiserId: record.organiserId },
-    }).catch(stripeOnboardingError);
-    // Saved only if the organiser is still there with no account: a second click (or tab) that created its own
-    // meanwhile, or an account deletion that removed the application, leaves this one unused.
-    const saved = await deps.db.query(
-      `update public.organisers set stripe_account_id = $2 where id = $1 and stripe_account_id is null returning id`,
-      [record.organiserId, account.id],
-    );
-    if (saved.length === 0) {
-      await discardUnusedAccount(stripe, account.id);
-      const [still] = await deps.db.query(`select 1 from public.organisers where id = $1`, [record.organiserId]);
-      if (!still) throw new HttpError(404, "No organiser application found.");
-      throw new HttpError(409, "Payouts setup was already started — refresh and try again.");
-    }
-    stripeAccountId = account.id;
-  }
-
-  const link = await stripe.accountLinks.create({
+  const link = await deps.stripe().accountLinks.create({
     account: stripeAccountId,
     type: "account_onboarding",
     refresh_url: `${siteUrl}/dashboard/payouts?refresh=1`,

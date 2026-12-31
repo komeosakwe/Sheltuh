@@ -9,6 +9,7 @@ import { AgreeNote } from "@/components/auth/LegalNote";
 import PasswordField from "@/components/auth/PasswordField";
 import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { usePreloadAuth } from "@/lib/auth/usePreloadAuth";
 import { emailError, passwordError } from "@/lib/auth/password-rules";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { withNext } from "@/lib/safe-next-path";
@@ -27,6 +28,7 @@ type Field = "email" | "password";
  */
 export default function SignupForm({ next }: { next?: string } = {}) {
   const auth = useAuth();
+  usePreloadAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

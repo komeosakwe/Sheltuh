@@ -133,6 +133,6 @@ test.describe("Admin orders on a 390px phone", () => {
     await expect(cards.getByRole("listitem")).toHaveCount(2);
     await expect(cards.getByRole("listitem").first()).toContainText("buyer.number.1@a-rather-long-example-domain.example");
     await noSidewaysScroll(page);
-    expect((await page.getByLabel("Search orders").boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect((await page.getByLabel("Search by name, email or reference").boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
 });

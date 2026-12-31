@@ -79,6 +79,21 @@ describe("At the door", () => {
     expect(within(door()).queryByRole("table")).toBeNull();
   });
 
+  it("nothing scanned, more than a day before the event: not shown", async () => {
+    at(Date.parse("2026-10-23T09:00:00.000Z") - DAY - 60_000);
+    await show({ attendance: attendance(["General", 0, 48]), waitlistCount: 0 });
+    expect(screen.queryByRole("region", { name: "At the door" })).toBeNull();
+    // With the waitlist empty too, not even their empty row (it would leave a gap in the page).
+    expect(document.querySelector("[data-attendance-waitlist]")).toBeNull();
+  });
+
+  it("nothing scanned days before, but someone on the waitlist: the row holds the waitlist alone", async () => {
+    at(Date.parse("2026-10-23T09:00:00.000Z") - 3 * DAY);
+    await show({ attendance: attendance(["General", 0, 48]), waitlistCount: 3 });
+    expect(screen.queryByRole("region", { name: "At the door" })).toBeNull();
+    expect(waitlist().closest("[data-attendance-waitlist]")).not.toBeNull();
+  });
+
   it("nothing scanned, event still to come: Not scanned yet", async () => {
     at(ENDED - DAY);
     await show({ attendance: attendance(["General", 0, 140]) });
@@ -139,18 +154,13 @@ describe("Waitlist", () => {
     expect(waitlist()).toHaveTextContent("People who asked to hear if tickets free up. Counted now, whatever the dates above.");
   });
 
-  it("empty: before the end, how it opens; after it, just that; once deleted, no record", async () => {
-    at(ENDED - DAY);
-    await show({ waitlistCount: 0 });
-    expect(waitlist()).toHaveTextContent("No one is on the waitlist. People can join when the event sells out.");
-    cleanup();
-    at(ENDED + DAY);
-    await show({ waitlistCount: 0 });
-    expect(within(waitlist()).getByText("No one is on the waitlist.")).toBeInTheDocument();
-    cleanup();
-    at(ENDED + 30 * DAY);
-    await show({ waitlistCount: 0 });
-    expect(waitlist()).toHaveTextContent("No record. Waitlists are deleted 30 days after an event ends.");
+  it("empty: not shown, before or after the event", async () => {
+    for (const now of [ENDED - DAY, ENDED + DAY, ENDED + 30 * DAY]) {
+      at(now);
+      await show({ waitlistCount: 0 });
+      expect(screen.queryByRole("region", { name: "Waitlist" })).toBeNull();
+      cleanup();
+    }
   });
 
   it("isn't shown for an older response", async () => {

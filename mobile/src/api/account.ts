@@ -22,6 +22,7 @@ import { isRecord } from "./json";
  * - `signed-out`: 401, the session is over (or the account is already gone);
  * - `recent-sign-in`: 403 `recent_sign_in_required`, this session didn't sign in within the last 10 minutes;
  * - `host` / `admin`: 409 `host_account` / `admin_account`, support deletes it (nothing changed);
+ * - `support`: 409 `needs_support`, our support team closes this account (never says why; nothing changed);
  * - `delete-instead`: 409 `delete_instead` (a host's request, from an account that isn't a host any more);
  * - `rate-limited`: 429, `retryAfterMs` when the server said;
  * - `try-again`: 503 `try_again`, the account was busy (nothing changed);
@@ -36,6 +37,7 @@ export type AccountDeletionErrorKind =
   | "recent-sign-in"
   | "host"
   | "admin"
+  | "support"
   | "delete-instead"
   | "rate-limited"
   | "try-again"
@@ -68,6 +70,7 @@ function deleteCodeOf(error: ApiError): DeleteAccountErrorCode | AccountDeletion
     case "recent_sign_in_required":
     case "host_account":
     case "admin_account":
+    case "needs_support":
     case "delete_instead":
     case "try_again":
     case "account_deletion_unavailable":
@@ -94,7 +97,15 @@ export function accountDeletionErrorKind(error: ApiError): AccountDeletionErrorK
     case 403:
       return code === "recent_sign_in_required" ? "recent-sign-in" : "failed";
     case 409:
-      return code === "admin_account" ? "admin" : code === "host_account" ? "host" : code === "delete_instead" ? "delete-instead" : "failed";
+      return code === "admin_account"
+        ? "admin"
+        : code === "host_account"
+          ? "host"
+          : code === "needs_support"
+            ? "support"
+            : code === "delete_instead"
+              ? "delete-instead"
+              : "failed";
     default:
       return "failed";
   }
@@ -109,7 +120,7 @@ export function toAccountDeletionError(error: unknown): AccountDeletionError | R
   return new AccountDeletionError("failed", error instanceof Error ? error.message : "Something went wrong.", 0);
 }
 
-const MODES: readonly AccountDeletionMode[] = ["delete", "host", "admin"];
+const MODES: readonly AccountDeletionMode[] = ["delete", "host", "support", "admin"];
 
 function isMode(value: unknown): value is AccountDeletionMode {
   return MODES.some((known) => known === value);

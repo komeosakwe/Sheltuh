@@ -89,7 +89,6 @@ function Attendees() {
     <div data-attendees="" className="flex flex-col gap-6">
       <div data-account-head="" className="flex flex-col gap-2">
         <h1 className="dash-h1 break-words">Attendees</h1>
-        <p className="dash-body-m text-muted">Who&rsquo;s coming, event by event.</p>
       </div>
       <div role="group" aria-label="Show events" className="flex flex-wrap gap-2">
         {FILTERS.map((item) => (
@@ -166,6 +165,15 @@ function unscannedWords(event: OrganiserEventSummary, now: number | null): strin
   return scans === "not-scanned" ? "Not scanned" : scans === "deleted" ? "No record" : undefined;
 }
 
+/** Before the start this close, the door's counts mean something even at 0: from the event's day. */
+const EVENT_DAY_MS = 24 * 60 * 60_000;
+
+/** It's the event's day, or later (an ended event always is; no clock yet counts as before). */
+function eventDay(event: OrganiserEventSummary, now: number | null): boolean {
+  if (event.stage === "ended") return true;
+  return now !== null && now >= Date.parse(event.startsAt) - EVENT_DAY_MS;
+}
+
 /** One event: its pill, name, date and place, then its counts and the ways on (Orders; Check-in while it's live). */
 function AttendeeCard({ event }: { event: OrganiserEventSummary }) {
   const now = useMinuteNow();
@@ -198,18 +206,21 @@ function AttendeeCard({ event }: { event: OrganiserEventSummary }) {
       ) : (
         <dl className="flex flex-col rounded-control bg-surface px-4">
           {[
-            { label: "Tickets", value: attendance?.tickets },
-            { label: "Checked in", value: attendance?.checkedIn, words: unscannedWords(event, now) },
-            { label: "Passed on", value: attendance?.transfers },
-          ].map((stat) => (
-            // One row each, label left and count right (as Payouts' year rows): three side by side don't fit a card.
-            <div key={stat.label} className="flex items-center justify-between gap-4 border-b border-surface-border py-2.5 last:border-b-0">
-              <dt className="dash-body-s text-muted">{stat.label}</dt>
-              <dd className="text-lg leading-[1.2] font-bold tabular-nums">
-                {stat.words ?? (stat.value === undefined ? "–" : formatCount(stat.value))}
-              </dd>
-            </div>
-          ))}
+            { label: "Tickets", value: attendance?.tickets, door: false },
+            { label: "Checked in", value: attendance?.checkedIn, words: unscannedWords(event, now), door: true },
+            { label: "Passed on", value: attendance?.transfers, door: true },
+          ]
+            // Before the event's day, a 0 checked in or passed on says nothing yet.
+            .filter((stat) => !stat.door || stat.value !== 0 || eventDay(event, now))
+            .map((stat) => (
+              // One row each, label left and count right (as Payouts' year rows): three side by side don't fit a card.
+              <div key={stat.label} className="flex items-center justify-between gap-4 border-b border-surface-border py-2.5 last:border-b-0">
+                <dt className="dash-body-s text-muted">{stat.label}</dt>
+                <dd className="text-lg leading-[1.2] font-bold tabular-nums">
+                  {stat.words ?? (stat.value === undefined ? "–" : formatCount(stat.value))}
+                </dd>
+              </div>
+            ))}
         </dl>
       )}
       {!external && (

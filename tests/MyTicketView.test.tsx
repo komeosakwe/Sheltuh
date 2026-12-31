@@ -84,7 +84,7 @@ const pagePager = (name: "Previous ticket" | "Next ticket") => within(pageTicket
 describe("MyTicketView (Latte's 1201 My ticket frames)", () => {
   it("the order line in orange Mono, then the event's name as the h1 with its date and venue (805:9140)", () => {
     render(<MyTicketView order={ORDER} sessionId="ord_1" />);
-    expect(screen.getByText("Order #A90133C9 Confirmed")).toHaveClass("font-mono", "text-signal-text");
+    expect(screen.getByText("Confirmed")).toHaveClass("font-mono", "text-signal-text");
     expect(h1()).toHaveTextContent("Here & Now");
     expect(h1()).toHaveClass("heading-ticket");
     expect(screen.getByText("Sat 14 Nov · 5:00 – 9:00 pm AEDT")).toHaveClass("font-mono", "text-muted");
@@ -736,7 +736,7 @@ describe("the demo's sample ticket (no API)", () => {
     render(<DemoTicket />);
     expect(h1()).toHaveTextContent(sample.event.title);
     expect(within(pageTickets()).getByRole("article")).toHaveTextContent(sample.event.title);
-    expect(screen.getByText("Order #DEMO0001 Confirmed")).toBeInTheDocument();
+    expect(screen.getByText("Confirmed")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "QR code for ticket K7QM-2XPD" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Wallet/ })).toBeNull();
     const { order } = sample;

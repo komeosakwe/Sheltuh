@@ -4,8 +4,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { SheltuhEvent } from "@/lib/types";
 
 /*
- * Nearby (/map) around the map itself (redesign PR 5): the brand h1 under
- * the "Nearby" eyebrow, the list first and by default on phones and
+ * Nearby (/map) around the map itself (redesign PR 5): the brand h1 (no
+ * eyebrow), the list first and by default on phones and
  * tablets (the rules' Layout board) with ?view=map opening the map, and
  * the orange "Buy tickets" on every list row from lg. Mounts the real
  * SceneMap (demo path), as tests/SceneMap.test.tsx does for the markers.
@@ -107,10 +107,10 @@ async function renderMap() {
 }
 
 describe("/map around the map", () => {
-  it("has the brand line as its h1, read as 'Sheltuh near you.', under the eyebrow Nearby", async () => {
+  it("has the brand line as its h1, read as 'Sheltuh near you.', with no eyebrow over it", async () => {
     await renderMap();
-    // "Map" names the screen, not the goal (the audit): the page is Nearby.
-    expect(screen.getByText("Nearby")).toBeInTheDocument();
+    // "Map" names the screen, not the goal (the audit); no "Nearby" eyebrow saying what the h1 says (minimalism audit, fan #38).
+    expect(screen.queryByText("Nearby", { selector: "header *" })).toBeNull();
     expect(screen.queryByText("Map", { selector: "header *" })).toBeNull();
     const h1 = screen.getByRole("heading", { level: 1 });
     expect(h1).toHaveAccessibleName("Sheltuh near you.");

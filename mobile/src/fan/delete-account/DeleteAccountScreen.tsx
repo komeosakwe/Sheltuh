@@ -35,6 +35,8 @@ import { useDeleteFlow, type FocusRequest } from "./useDeleteFlow";
 import {
   ADMIN_BODY,
   ADMIN_HEADING,
+  SUPPORT_BODY,
+  SUPPORT_HEADING,
   ADMIN_REFUSED,
   APPLE_CONFIRMS,
   APPLE_FALLBACK_SUPPORT,
@@ -186,7 +188,10 @@ export function DeleteAccountScreen() {
     const next = await reload();
     if (!next) return true;
     if (next.mode === "delete") setFocusRequest({ target: "notice" });
-    else setFocusRequest({ target: "mode", ...(next.mode === "admin" ? { say: ADMIN_REFUSED } : {}) });
+    else {
+      const say = next.mode === "admin" ? ADMIN_REFUSED : next.mode === "support" ? SUPPORT_BODY : undefined;
+      setFocusRequest({ target: "mode", ...(say ? { say } : {}) });
+    }
     return true;
   };
 
@@ -402,6 +407,26 @@ export function DeleteAccountScreen() {
   }
 
   const lists = <Lists deleted={deletedWithAccount(deletion.withdrawsBuyerDetails)} kept={keptAfterDeletion(deletion.withdrawsBuyerDetails)} withPrivacy />;
+
+  if (deletion.mode === "support") {
+    return (
+      <>
+        {header}
+        <Screen>
+          {title}
+          {signedInAs}
+          <UpcomingTickets upcoming={deletion.upcoming} email={email} />
+          <View style={styles.section}>
+            <Section title={SUPPORT_HEADING} titleRef={modeHeadingRef}>
+              <AppText>{SUPPORT_BODY}</AppText>
+              {supportLink}
+            </Section>
+          </View>
+          {lists}
+        </Screen>
+      </>
+    );
+  }
 
   if (deletion.mode === "admin") {
     return (

@@ -261,7 +261,7 @@ export default function EventImageField({
                 Show the whole photo in the home banner
               </label>
               <p id="event-banner-fit-hint" className="max-w-sm text-xs text-muted">
-                If your event is featured at the top of the home page, show the whole photo instead of cropping it. Unticked, it&rsquo;s cropped around your focus point.
+                Unticked, it&rsquo;s cropped around your focus point.
               </p>
             </div>
             {/* The banner as it shows from 1024px (5:2) and on a phone (4:5): whole on the photo's blurred backdrop

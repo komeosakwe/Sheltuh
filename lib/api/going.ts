@@ -101,12 +101,13 @@ export async function unsetExternalGoing(eventId: string, getToken: GetToken) {
 // Count only: the total is getGoingSummary's `interestedCount`.
 const interestBase = (eventId: string) => `/events/${encodeURIComponent(eventId)}/interested/me`;
 
+/** `open` false (the button hides) for an external or ended event, and before the server's migration is applied. */
 export async function getMyInterest(eventId: string, getToken: GetToken) {
   const token = await getToken();
   return apiFetch<MyEventInterest>(interestBase(eventId), { token });
 }
 
-/** "I'm going" without a ticket. ApiError 403 (unverified email), 404 (not published), 409 (external or ended), 429 (rate limit). Idempotent. */
+/** "I'm going" without a ticket. ApiError 403 (unverified email), 404 (not published), 409 (external or ended), 429 (rate limit), 503 (not available yet). Idempotent. */
 export async function setInterested(eventId: string, getToken: GetToken) {
   const token = await getToken();
   return ownChange(eventId, () => apiFetch<MyEventInterest>(interestBase(eventId), { method: "PUT", token }));

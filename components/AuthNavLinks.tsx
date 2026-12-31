@@ -26,6 +26,14 @@ export const headerNavClass = "umlaut umlaut-nav flex min-h-11 items-center labe
 /** The header's outlined nav buttons ("Admin" and "For organisers", the 1201 "Nav button"): globals.css `nav-button`. */
 const headerButtonClass = "umlaut nav-button";
 
+/*
+ * Prefetching (L8): the header is on every page and a Link prefetches its page as soon as it's on screen, so the
+ * secondary links (For organisers, Admin, Messages; seldom followed from any one page, or dynamic pages whose prefetch
+ * gives little) don't: a click loads the page as usual. The places, the logo and Sign in keep Next's default. The
+ * drawer's and the avatar menu's links only show (and prefetch) once the person opens them, so they keep it too.
+ * An approved organiser's dashboard is still prefetched on purpose (useNavAccount).
+ */
+
 /**
  * A row in the phone drawer's account list (navigation-search.md §5.3 and §5.16, the "Menu drawer
  * / Mobile" board): 64px to tap, a hairline above it, the 18px label 12px under the hairline.
@@ -47,7 +55,7 @@ const NOT_CONFIGURED = "Accounts aren't configured in this environment yet";
 export function HeaderAccount({ account }: { account: NavAccount }) {
   const { auth, current, unreadCount, organisersHref, organisersCurrent } = account;
   const organisers = (
-    <Link href={organisersHref} aria-current={organisersCurrent} className={headerButtonClass}>
+    <Link href={organisersHref} aria-current={organisersCurrent} className={headerButtonClass} prefetch={false}>
       For organisers
     </Link>
   );
@@ -77,7 +85,7 @@ export function HeaderAccount({ account }: { account: NavAccount }) {
       {/* Admin: outlined like For organisers, before it (807:10904); its dots show on the admin's pages. No count, as
           the frame draws none (the owner's call): what's waiting is on the admin hub and sub-nav. */}
       {auth.isAdmin && (
-        <Link href="/admin" aria-current={current("/admin")} data-outline-current="" className={headerButtonClass}>
+        <Link href="/admin" aria-current={current("/admin")} data-outline-current="" className={headerButtonClass} prefetch={false}>
           Admin
         </Link>
       )}
@@ -89,6 +97,7 @@ export function HeaderAccount({ account }: { account: NavAccount }) {
         aria-current={current("/messages")}
         data-admin-area={current("/admin") ? "" : undefined}
         className="umlaut nav-outline"
+        prefetch={false}
       >
         Messages
         <UnreadBadge count={unreadCount} tone="signal" shape="pill" />

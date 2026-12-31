@@ -11,10 +11,19 @@ import { ORGANISERS_HREF } from "@/lib/organiser-nav";
  * Rendered on the server (and without the root layout's NavAccountProvider) as the For organisers
  * page, which is what every signed-out visitor gets.
  */
-export default function OrganisersLink({ className, children }: { className?: string; children: ReactNode }) {
+export default function OrganisersLink({
+  className,
+  children,
+  prefetch,
+}: {
+  className?: string;
+  children: ReactNode;
+  /** Link's own: `false` for a link on every page that's seldom followed (the footer's). */
+  prefetch?: false;
+}) {
   const href = useOptionalNavAccount()?.organisersHref ?? ORGANISERS_HREF;
   return (
-    <Link href={href} className={className}>
+    <Link href={href} className={className} prefetch={prefetch}>
       {children}
     </Link>
   );

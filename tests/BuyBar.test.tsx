@@ -32,6 +32,7 @@ vi.mock("@/lib/api/orders", () => ({
 vi.mock("@/lib/api/going", () => ({
   getGoingSummary: vi.fn().mockResolvedValue({ count: 0, closed: true, countHidden: false }),
   getMyGoingStatus: vi.fn().mockResolvedValue({ going: false }),
+  getMyInterest: vi.fn().mockResolvedValue({ interested: false, open: true }),
   listGoingAttendees: vi.fn().mockResolvedValue({ attendees: [] }),
   setGoing: vi.fn(),
   unsetGoing: vi.fn(),
@@ -226,7 +227,7 @@ describe("the buy bar once tickets are chosen", () => {
     expect(barAmount()).toBe("A$293.00");
   });
 
-  it("a free booking: the total is A$0 with no booking fee, and the button reads Free tickets", async () => {
+  it("a free-only event: the bar says just Free, there's no Order summary, and the button reads Free tickets", async () => {
     createCheckoutSession.mockReturnValue(new Promise(() => {}));
     render(
       <FakeAuthProvider value={fakeAuthValue({ email: "mia@example.com" })}>
@@ -234,9 +235,11 @@ describe("the buy bar once tickets are chosen", () => {
       </FakeAuthProvider>,
     );
     fireEvent.click(more("Free entry"));
-    expect(barAmount()).toBe("A$0.00");
-    expect(barAmount()).toBe(summaryTotal());
-    expect(barNote()).toBe("Total · no booking fee");
+    // Minimalism audit, fan #9: no total or fee to explain on an event whose every ticket is free.
+    expect(barAmount()).toBe("Free");
+    expect(barNote()).toBe("");
+    expect(screen.queryByRole("heading", { name: "Order summary" })).toBeNull();
+    expect(screen.queryByText("Booking fees")).toBeNull();
     typeName();
     await act(async () => {
       fireEvent.click(within(bar()).getByRole("button", { name: "Free tickets" }));
@@ -555,6 +558,37 @@ describe("while the section's own Checkout is on screen", () => {
     observer.show(total(), 1);
     observer.show(checkout(), 1);
     expect(bar()).toHaveClass("invisible");
+  });
+
+  it("a free-only event (no Total to read): gives way to the section's own Free tickets alone", () => {
+    const observer = stubObserver();
+    render(<EventDetailsView event={live("brunswick-zine-fair")} demo={false} />);
+    fireEvent.click(more("Free entry"));
+    const own = within(document.getElementById("tickets") as HTMLElement).getByRole("button", { name: "Free tickets" });
+    expect(observer.watches(own)).toBe(true);
+    observer.show(own, 1);
+    expect(bar()).toHaveClass("invisible");
+    observer.show(own, 0);
+    expect(bar()).not.toHaveClass("invisible");
+  });
+
+  it("sold out: gives way to the waitlist form's own Join waitlist (minimalism audit, fan #10)", () => {
+    const observer = stubObserver();
+    const base = live("neon-static");
+    render(
+      <EventDetailsView
+        event={{ ...base, soldOut: true, ticketTypes: base.ticketTypes.map((t) => ({ ...t, soldOut: true, remaining: 0 })) }}
+        demo={false}
+      />,
+    );
+    const join = screen.getByRole("button", { name: "Join waitlist" });
+    expect(within(bar()).getByRole("link", { name: "Join waitlist" })).toBeInTheDocument();
+    expect(observer.watches(join)).toBe(true);
+    expect(bar()).not.toHaveClass("invisible");
+    observer.show(join, 1);
+    expect(bar()).toHaveClass("invisible");
+    observer.show(join, 0);
+    expect(bar()).not.toHaveClass("invisible");
   });
 
   it("never hides while focus is in it; it does once focus has moved on", () => {

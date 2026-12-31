@@ -399,7 +399,7 @@ export function StoryShareDesktop({
             <CloseIcon className="size-6" />
           </button>
         </div>
-        <p className="body-s text-muted">Instagram stories are posted from your phone. Download the card here, or scan to open it on your phone.</p>
+        {/* No line describing Download image and the QR card below: they say it themselves (minimalism audit, fan #42). */}
         <TemplatePicker event={event} value={share.template} onChange={share.setTemplate} thumbWidth={72} />
         <div className="flex flex-col gap-6">
           <a href={share.image} download={share.fileName} className={buttonClass("signal", "md", "w-full")}>

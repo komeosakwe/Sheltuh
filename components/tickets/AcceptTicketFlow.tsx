@@ -405,7 +405,8 @@ function OfferView({
         <h1 ref={headingRef} tabIndex={-1} className={titleClass}>
           {sender} sent you a ticket
         </h1>
-        <p className="body-m text-muted">Accept it to get your own QR code for the door.</p>
+        {/* No "Accept it to get your own QR code" line: the ticket below says "Accept to get your QR" (minimalism
+            audit, accept #2). */}
       </div>
 
       <FullTicket
@@ -482,7 +483,8 @@ function OfferView({
       {/* Signed in, by the Accept button (the frames'; signed out, the page says so once they're in). */}
       {signedIn && (
         <div className="body-s flex flex-col gap-2 text-muted">
-          <p>Once you accept, {sender}’s copy stops working. If you decline, it goes back to {sender}.</p>
+          {/* What declining does is the decline box's to say (minimalism audit, accept #3). */}
+          <p>Once you accept, {sender}’s copy stops working.</p>
           {/* Not in the frame: what accepting shares, and with whom (the Privacy Act's collection notice). */}
           <p>
             Your name and email are shared with the organiser of this event. {sender} will see your name, and your email (partly hidden) if it isn’t the one they sent this to.

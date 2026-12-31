@@ -81,7 +81,7 @@ describe("/search?near= (owner round of 24 Oct 2026)", () => {
   });
 
   it.each<[Params, string]>([
-    [{}, "Find an event"],
+    [{}, "Search"],
     [{ q: "jazz" }, "“jazz”"],
     [{ near: "Fitzroy" }, "Events near Fitzroy"],
     [{ q: "jazz", near: "fitzroy" }, "“jazz” near Fitzroy"],

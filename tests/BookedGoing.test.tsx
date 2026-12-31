@@ -136,7 +136,7 @@ async function openPage({ bought = false, prompt = false, auth = fakeAuthValue({
   if (!bought) return screen.findByRole("img", { name: /^QR code for ticket/ }, SLOW);
   fireEvent.click(await screen.findByRole("dialog", { name: "You’re in." }, SLOW));
   const dialog = screen.getByRole("dialog", { name: "Share that you’re going." });
-  if (!prompt) fireEvent.click(within(dialog).getByRole("button", { name: "View your ticket" }));
+  if (!prompt) fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
   return dialog;
 }
 const signedOut = () => fakeAuthValue({ status: "signed-out", email: undefined, userId: undefined });
@@ -628,7 +628,7 @@ describe("where it is", () => {
     const dialog = await openPage({ bought: true, prompt: true });
     await screen.findByText("Who’s going", undefined, SLOW);
     expect(dialog.querySelector("[data-booked-going]")).toBeNull();
-    fireEvent.click(within(dialog).getByRole("button", { name: "View your ticket" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     const box = await offer();
     expect(document.querySelectorAll("[data-booked-going]")).toHaveLength(1);
     expect(screen.getByRole("region", { name: "Your tickets" }).nextElementSibling?.firstElementChild).toBe(box);
@@ -663,7 +663,7 @@ describe("nothing offered, and the ticket and share as ever", () => {
     const dialog = await openPage({ bought: true, prompt: true });
     await nothingOffered();
     expect(within(dialog).getByRole("button", { name: "Copy event link" })).toBeEnabled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "View your ticket" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await nothingOffered();
   });
 
@@ -681,7 +681,7 @@ describe("nothing offered, and the ticket and share as ever", () => {
     api.getMyGoingStatus.mockReturnValue(new Promise(() => {}));
     const dialog = await openPage({ bought: true, prompt: true });
     expect(within(dialog).getByRole("button", { name: "Share to story" })).toBeEnabled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "View your ticket" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.getByRole("img", { name: /^QR code for ticket/ })).toBeInTheDocument();
     expect(screen.queryByRole("region", OFFER)).toBeNull();
   });

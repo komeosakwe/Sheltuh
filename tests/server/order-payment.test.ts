@@ -793,7 +793,7 @@ describe("rate limits", () => {
         expect((await runHandler(getOrderPayment, req, { sessionId: first }, deps)).status).toBe(200);
       }
       expect(await limitCounters()).toEqual([]);
-      expect(error).toHaveBeenCalledWith("STRIPE_WEBHOOK_SECRET isn't set: the payment page's rate limits were skipped.");
+      expect(error).toHaveBeenCalledWith("RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET): the payment page's rate limits were skipped.");
       expect(JSON.stringify(error.mock.calls)).not.toContain(IP);
       expect(JSON.stringify(error.mock.calls)).not.toContain(first);
     });
@@ -876,7 +876,7 @@ describe("rate limits", () => {
       });
       expect((await runHandler(createCheckout, req, { eventId: event.eventId }, deps)).status).toBe(201);
       expect(await limitCounters()).toEqual([]);
-      expect(error).toHaveBeenCalledWith("STRIPE_WEBHOOK_SECRET isn't set: the per-client checkout limit was skipped.");
+      expect(error).toHaveBeenCalledWith("RATE_LIMIT_SECRET isn't set (nor STRIPE_WEBHOOK_SECRET): the per-client checkout limit was skipped.");
     });
   });
 });

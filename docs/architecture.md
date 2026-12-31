@@ -83,6 +83,22 @@ iframe served by Stripe), with the publishable key
 - **Admin is `app_metadata.role = "admin"` on the Supabase user.** Only a
   secret key can set it (`scripts/promote-admin.ts`). The API re-reads it
   from Supabase Auth on every request.
+- **Two-step sign-in for admins (optional, `ADMIN_REQUIRE_MFA=1`).** With
+  the switch on, an account with the admin role is treated as an admin only
+  on a session that has also entered a code from its authenticator app
+  (Supabase Auth MFA, TOTP; the session's access token then says
+  `aal: "aal2"`). The level is read from the token's payload only after
+  Supabase Auth has accepted that same token (`getUser`, which checks its
+  signature, expiry and session), in `tokenChecks` (`lib/server/auth.ts`).
+  On any other session the caller is an ordinary member (`isAdmin` false,
+  everywhere it's read), and `requireAdmin` answers 403 with
+  `code: "mfa_required"`. The admin pages then ask for the code, or walk an
+  admin with no app through setting one up (`components/admin/TwoStepGate.tsx`),
+  and carry on; `/admin/two-step` turns it on and off for the signed-in
+  admin. All MFA calls go from the browser to Supabase Auth
+  (`lib/auth/two-step.ts`); the API stores nothing. Off by default, so
+  admins can set up before it's required. Owner steps:
+  `docs/supabase-setup.md`, "Two-step sign-in for admins".
 
 ## Tables (`supabase/migrations/`)
 
@@ -126,6 +142,7 @@ iframe served by Stripe), with the publishable key
 | `private.host_sale_email_opt_outs` | `organiser_id` | Organisers who turned sale emails off (no row: on). Deleted with the organiser. RLS on, no grants. |
 | `private.email_job_recipients` | `(job_id, recipient_hash)` | Which admins already have a review job's email (the lower-cased address's SHA-256 only), so a retry skips them. Deleted with the job. |
 | `private.cron_runs` | `name` | One row per cron route (only `email_outbox` so far): when its last run finished and that run's counts (claimed, sent, retrying, failed), written by the route. Read by `GET /api/admin/emails/health`. Nothing personal. |
+| `private.retention_job_watch` | `job_name` | When the hourly check on the data retention jobs (`lib/server/retention-jobs.ts`, run by `GET /api/cron/payouts`) first saw each `pg_cron` job scheduled, so one that hasn't had time to run isn't reported as overdue; a job no longer scheduled is forgotten (`20261231000100_retention_jobs.sql`; `docs/schedules.md`, "Supabase Cron"). Nothing personal. |
 | `private.event_waitlist` | `id` | One entry per `(event_id, email_key)` (see "Waitlist"): the address as typed and `private.email_key` of it, `user_id` (only when a member joined with their own verified email; deleted with the account), `confirmed_at` (on the list from then: join order), `unsubscribed_at` (left), `notified_at` and `notify_count`. Deleted with the event, and by `purge_social_data` 30 days after the event ends. Never shown to organisers except as a count. |
 | `private.event_waitlist_tokens` | `token_hash` | SHA-256 hashes of emailed waitlist tokens, never the tokens: `confirm` (a guest's join link, 24 hours, used once) and `leave` (one per notification email, valid while the entry exists). Deleted with the entry; expired confirmation links a week after expiry. |
 | `profiles` | `user_id` | A member's social identity: `display_name` (1–40 characters), `adult_confirmed_at` (required: no profile without an 18+ confirmation). Deleted with the Supabase account. `social_suspended_at` is deprecated and ignored (see `private.social_suspensions`). Member profile fields (see "Member profiles"): `public_id` (random uuid, unique: the opaque `profileId`, never the user id; a recreated profile gets a new one), `profile_visible` (opt-in, default false), `bio` (1–200 characters) and `instagram_handle` (Instagram's username pattern, check constraint), both optional. |
@@ -169,8 +186,8 @@ iframe served by Stripe), with the publishable key
 | `private.user_report_additions` | `id` | What the same person reported again while their event or profile report was open (`20261231000500_profile_extras_event_reports.sql`; see "Event reports"): `report_id`, `reason`, `details`, `created_at`. Deleted with the report. Index `(report_id, id)`. |
 | `private.report_photos` | `sha256` | Profile reports' photo and cover copies, once per distinct image (`sha256 = sha256(image)`, check constraint), however many reports take it. `last_used_at` is bumped whenever a report takes it. Deleted by `purge_social_data` once no report references it and it's been unused for a day. |
 | `private.ticket_transfers` | `id` | One offer of a ticket to someone (see "Ticket transfers"): the ticket (`ticket_code`, its identity; never changes), its order and event, who sent it (`sender_kind` `buyer` or `holder`; `sender_user_id` when signed in), the typed names (`sender_name`, `recipient_name`, `person_name_ok`) and address (`recipient_email`), `status` pending → accepted / declined / cancelled / expired, `expires_at`; once accepted the account (`accepted_user_id`), its verified email then (`accepted_email`), the confirmed `holder_name`, `holder_notice_at` (the organiser notice shown), and the recipient's own door credential `issued_code` and pass id `wallet_serial`. Checks tie every status to its columns; `ticket_transfers_guard` allows only a decision from pending, `superseded_at` and `holder_details_withdrawn_at` set once, and the foreign keys' set-null. Partial unique indexes: one pending offer and one current holding per ticket, issued codes and serials unique. Declined, cancelled and expired offers are deleted 30 days after their event; accepted ones are kept. |
-| `private.account_deletions` | `id` (identity) | One row per account deleted by `delete_account` (`20261231000200_account_deletion.sql`; see "Account deletion"): the account's id (`user_id`, no foreign key: the row outlives the account) and `deleted_at`. Nothing else about the person. Read by hand: the owner erases those people from PostHog, and re-applies the deletions after a backup restore (`docs/supabase-setup.md`). Deleted 35 days after the deletion (`purge_account_deletions`; `lib/retention.ts` `ACCOUNT_DELETION_LOG_DAYS`). RLS on, no grants. |
-| `private.account_deletion_requests` | `id` (identity) | A host's request for support to delete their account (`20261231000300_account_deletion_requests.sql`; see "Account deletion", "Host requests"): `user_id` (`on delete set null`), `status` `open` / `completed` / `withdrawn`, `requested_at`, `resolved_at` (null exactly while open). No email, name or free text. At most one open request per account (`account_deletion_requests_open_key`, partial unique), and an open one always names its account (`account_deletion_requests_open_has_user`). `account_deletion_requests_guard` (before update): an open request whose `user_id` is nulled (the account deleted) becomes `completed`; a request that closes drops its admin email if still `pending`; a closed request stays closed, `requested_at` never changes and `user_id` only ever becomes null (23514 otherwise). `account_deletion_requests_user_idx` (`user_id` where not null) serves the foreign key's set null and the 24-hour re-email check. Kept indefinitely: a closed row holds nothing about anyone once the account is gone, but a `withdrawn` one keeps its `user_id` for as long as the account exists (the record that this account once asked and cancelled, and what the 24-hour check reads); no purge yet. RLS on, no grants. |
+| `private.account_deletions` | `id` (identity) | One row per account deleted by `delete_account` (`20270101000000_account_deletion.sql`; see "Account deletion"): the account's id (`user_id`, no foreign key: the row outlives the account) and `deleted_at`. Nothing else about the person. Read by hand: the owner erases those people from PostHog, and re-applies the deletions after a backup restore (`docs/supabase-setup.md`). Deleted 35 days after the deletion (`purge_account_deletions`; `lib/retention.ts` `ACCOUNT_DELETION_LOG_DAYS`). RLS on, no grants. |
+| `private.account_deletion_requests` | `id` (identity) | A host's request for support to delete their account (`20270101000300_account_deletion_requests.sql`; see "Account deletion", "Host requests"): `user_id` (`on delete set null`), `status` `open` / `completed` / `withdrawn`, `requested_at`, `resolved_at` (null exactly while open). No email, name or free text. At most one open request per account (`account_deletion_requests_open_key`, partial unique), and an open one always names its account (`account_deletion_requests_open_has_user`). `account_deletion_requests_guard` (before update): an open request whose `user_id` is nulled (the account deleted) becomes `completed`; a request that closes drops its admin email if still `pending`; a closed request stays closed, `requested_at` never changes and `user_id` only ever becomes null (23514 otherwise). `account_deletion_requests_user_idx` (`user_id` where not null) serves the foreign key's set null and the 24-hour re-email check. Kept indefinitely: a closed row holds nothing about anyone once the account is gone, but a `withdrawn` one keeps its `user_id` for as long as the account exists (the record that this account once asked and cancelled, and what the 24-hour check reads); no purge yet. RLS on, no grants. |
 | `private.member_privacy` | `user_id` | A member's account-wide switches (`20261231000400_member_social.sql`; see "Member privacy"): `show_as_going` (default true), `show_been_to` (default false), `open_follows` (default true), `updated_at`. No row means the defaults. Keyed on the account, not the profile, so recreating a profile doesn't turn an opted-out member back on; deleted with the account |
 | `private.member_follows` | `(follower_id, followed_id)` | A member following a member (`20261231000400_member_social.sql`; see "Following members"): `status` `requested`, `accepted` or `declined`, `status_at`, and `withdrawn` (the follower took a declined request back, or a block or a profile's deletion ended it). Both reference `auth.users`, `on delete cascade`; not yourself (check). Withdrawn declines are deleted 30 days after the decline (`purge_social_data`). Index `(followed_id, status, status_at desc)`. Separate from `organiser_follows` |
 | `private.order_accounts` | `order_id` | The account that made an order (`20261231000400_member_social.sql`; see "Been to"): `user_id`, `created_at`. Written after a signed-in checkout for the account's own confirmed email (`lib/server/order-account.ts`, best effort); none for guests or for orders from before the file. Used only to decide which events other members may see on a Been to. Deleted with the order or the account (index on `user_id`) |
@@ -213,6 +230,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `unset_event_interest` | Deletes the member's tap; works in any event state. Idempotent. |
 | `event_interest_state` | One row for a published event: `open` (Sheltüh-ticketed and not ended) and whether the given member tapped. The count is read by `GET /events/{id}/going` (`INTERESTED_COUNT` in `lib/server/handlers/going.ts`), which applies the threshold. |
 | `purge_social_data` | Retention: deletes Who's Going opt-ins 30 days after their event ended, withdrawn declines of member follow requests after 30 days, profile moderation log entries after 2 years, username change clocks that never completed a claim and then username holds once they've run out (clock rows before name rows, the order claims lock them in; see "Usernames"), follower-email unsubscribe tokens after 90 days, report photos no report references (after a day unused), rate-limit rows idle for a day, external "going" taps and ticketless "I'm going" taps (`event_interest`) 30 days after their event ended, conversations (with their messages) 12 months after their last message, resolved reports 2 years after resolution, pair records with no conversation 12 months after the pair's first request, and the waitlist (see "Waitlist": entries 30 days after their event ended, unconfirmed entries 8 days after their last link, entries 30 days after their person left, expired confirmation links after a week). Idempotent. Scheduled daily with Supabase Cron (`docs/supabase-setup.md`), not by a migration. |
+| `retention_jobs`, `retention_jobs_scheduled` | The retention jobs as `(job_name, schedule, command)` (four since `20270101000200_retention_jobs_account_deletions.sql`), the list `20261231000100_retention_jobs.sql` schedules with `pg_cron` and `lib/server/retention-jobs.ts` mirrors; and whether every one of them is in `cron.job` now, active, on its schedule and with its command (false without `pg_cron`; `cron.job` is read through `execute`, so the function exists on a database without it). Neither is `security definer`. |
 | `request_conversation` | A first message to the member behind an `attendeeId`, checked in one step: the sender isn't suspended and is opted in to the same event, which is open; the recipient isn't suspended; neither blocks the other; the pair has no conversation yet and none on record (`conversation_pairs`: a pair whose conversation went with a deleted profile is `unavailable`); the sender is within both rate limits; and the recipient is within their cap on requests received (over it, `unavailable`). Locks the sender's profile first (`for no key update`, so it doesn't block the other member's FK checks and mutual requests can't deadlock). Two members requesting each other at once: the pair's primary key makes the second insert fail, which rolls back its rate-limit hits (and the recipient's count) and returns `exists` (409). The recipient's profile or account deleted mid-call is `unavailable`. Returns `sent`, `sender_suspended`, `not_going`, `unavailable`, `self`, `exists` or `rate_limited`. |
 | `send_message` | Locks the sender's profile, then the conversation, then checks visibility (blocks, the other member's suspension, a declined request), that the sender isn't waiting on their own request, and the rate limit, before inserting. A reply to a request accepts it; a reply and a decline racing can't both win. Returns `sent`, `sender_suspended`, `not_found`, `awaiting_reply` or `rate_limited`. |
 | `file_report` | Checks the reporter is in the conversation (and the message is the other member's), takes the rate limit and copies the evidence into the report in one step. Key-share-locks the conversation, then the message, when it finds them, so a profile deletion or retention purge waits for the report; one already under way means the report finds nothing (`not_found`, 404). The reported account deleted mid-call (a foreign-key failure) or a deadlock with an account deletion is also `not_found`, never a 500. |
@@ -334,10 +352,10 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `cancel_ticket_transfer` | The buyer's (with the order it must belong to, a buyer's offer only, and the signed-in account or null for the paying browser) or support's (with a reason) cancel of a pending, unexpired offer: order (share; `owner_only` as the send's), ticket (update), transfer (update). `cancelled`, `not_pending`, `not_found`, `owner_only`. No email. |
 | `accept_ticket_transfer` | The accept, by the link token's hash, for any verified account: first an advisory lock on the account (its accepts one at a time, so `held_cap` is exact), then event, order, ticket, transfer locked in that order; an overdue offer is expired then (its email queued) and `unavailable`; `closed`, `ticket_unavailable`, `own_ticket`, `held_cap`, `user_unavailable`, `code_taken`; the account's allowance last (`rate_limited`, nothing written). Then the new code and serial, the notice time, a re-send's previous holding superseded, the giver's Who's Going opt-in removed unless they still hold a ticket for the event, and the `transfer_accepted` and `transfer_ticket` jobs. `already_accepted` for the same account again. |
 | `decline_ticket_transfer` | Declines a pending, unexpired offer by the link token's hash (no sign-in), queuing `transfer_declined`; else `unavailable`. |
-| `withdraw_buyer_details` | Support's withdrawal of one address (`20261231000200_account_deletion.sql`; `docs/supabase-setup.md`, "Withdrawing someone's details"), also run by `delete_account`: clears `buyer_name` and `details_notice_at` on every order with that `buyer_email` (exact address, ignoring case; only orders that have a name: `orders_named_email_idx`), then stamps `holder_details_withdrawn_at` on every accepted transfer with that `accepted_email` (`ticket_transfers_withdrawable_email_idx`), in that order (orders before transfers, as everywhere). Returns `orders_cleared` and `holdings_withdrawn`. Idempotent. A null or blank address raises 22023. Not security definer; search_path pinned. |
-| `delete_account` | A member's own account deletion, in one statement (`DELETE /me`; `20261231000200_account_deletion.sql`; see "Account deletion"): `lock_timeout` 5 seconds for the transaction; locks the `auth.users` row `for update` (`gone` when there's none); `admin` for an admin (`app_metadata.role`), nothing written; locks the account's organiser (`for update`) and answers `host` when `account_needs_support` says so, nothing written, else deletes it; for a confirmed email only, `withdraw_buyer_details` and the waitlist rows of that exact address; stamps `holder_details_withdrawn_at` on tickets the account accepted; logs the deletion (`account_deletions`); then `delete from auth.users`, which cascades or sets null everything else. Returns `deleted` and the email (only if confirmed; for a confirmation message, never stored). From deleting the organiser on, it's one exception block: a row that must be kept (23503, or 23001 from PostgreSQL 18) rolls all of it back and answers `host`, its constraint named in the database's log. Not security definer; search_path pinned. |
-| `account_needs_support` | Whether support has to delete the account, the one rule of the preview, `delete_account` and `request_account_deletion` (`20261231000200_account_deletion.sql`): its organiser has a Stripe account or any event, or a row in `public` or `private` refers to the organiser or the account by a foreign key that neither cascades nor sets null. The keys are read from the catalog, so a table added later is covered. Reads only; search_path pinned. |
-| `request_account_deletion` | A host's deletion request, in one statement (`POST /me/account-deletion`; `20261231000300_account_deletion_requests.sql`; see "Account deletion", "Host requests"): `lock_timeout` 5 seconds for the transaction (55P03: 503 `try_again`); key-share-locks the `auth.users` row first (`user_unavailable` when there's none); `admin` for an admin; `not_host` unless `account_needs_support` (`delete_account`'s rule); `exists` with the open request's time; `rate_limited` past `p_limit` new requests per `p_window` (`take_rate_limit`, bucket `account_deletion_requests`, taken only for a new request); else inserts the open request (`on conflict` on the open key: concurrent calls make one), `requested`, and its `account_deletion_request` outbox job unless the account withdrew a request in the last 24 hours or 20 have been queued platform-wide in 24 hours (`take_platform_rate_limit`, bucket `account_deletion_request_emails`, as the ops alerts; taken only for a job about to be queued). A request closed between its insert attempt and its read is retried; a third miss raises 40001. Not security definer; search_path pinned. |
+| `withdraw_buyer_details` | Support's withdrawal of one address (`20270101000000_account_deletion.sql`; `docs/supabase-setup.md`, "Withdrawing someone's details"), also run by `delete_account`: clears `buyer_name` and `details_notice_at` on every order with that `buyer_email` (exact address, ignoring case; only orders that have a name: `orders_named_email_idx`), then stamps `holder_details_withdrawn_at` on every accepted transfer with that `accepted_email` (`ticket_transfers_withdrawable_email_idx`), in that order (orders before transfers, as everywhere). Returns `orders_cleared` and `holdings_withdrawn`. Idempotent. A null or blank address raises 22023. Not security definer; search_path pinned. |
+| `delete_account` | A member's own account deletion, in one statement (`DELETE /me`; `20270101000000_account_deletion.sql`; see "Account deletion"): `lock_timeout` 5 seconds for the transaction; locks the `auth.users` row `for update` (`gone` when there's none); `admin` for an admin (`app_metadata.role`), nothing written; locks the account's organiser (`for update`) and answers `host` when `account_needs_support` says so, nothing written, else deletes it; for a confirmed email only, `withdraw_buyer_details` and the waitlist rows of that exact address; stamps `holder_details_withdrawn_at` on tickets the account accepted; logs the deletion (`account_deletions`); then `delete from auth.users`, which cascades or sets null everything else. Returns `deleted` and the email (only if confirmed; for a confirmation message, never stored). From deleting the organiser on, it's one exception block: a row that must be kept (23503, or 23001 from PostgreSQL 18) rolls all of it back and answers `host`, its constraint named in the database's log. Not security definer; search_path pinned. |
+| `account_needs_support` | Whether support has to delete the account, the one rule of the preview, `delete_account` and `request_account_deletion` (`20270101000000_account_deletion.sql`): its organiser has a Stripe account or any event, or a row in `public` or `private` refers to the organiser or the account by a foreign key that neither cascades nor sets null. The keys are read from the catalog, so a table added later is covered. Reads only; search_path pinned. |
+| `request_account_deletion` | A host's deletion request, in one statement (`POST /me/account-deletion`; `20270101000300_account_deletion_requests.sql`; see "Account deletion", "Host requests"): `lock_timeout` 5 seconds for the transaction (55P03: 503 `try_again`); key-share-locks the `auth.users` row first (`user_unavailable` when there's none); `admin` for an admin; `not_host` unless `account_needs_support` (`delete_account`'s rule); `exists` with the open request's time; `rate_limited` past `p_limit` new requests per `p_window` (`take_rate_limit`, bucket `account_deletion_requests`, taken only for a new request); else inserts the open request (`on conflict` on the open key: concurrent calls make one), `requested`, and its `account_deletion_request` outbox job unless the account withdrew a request in the last 24 hours or 20 have been queued platform-wide in 24 hours (`take_platform_rate_limit`, bucket `account_deletion_request_emails`, as the ops alerts; taken only for a job about to be queued). A request closed between its insert attempt and its read is retried; a third miss raises 40001. Not security definer; search_path pinned. |
 | `withdraw_account_deletion` | The account's open deletion request becomes `withdrawn`, resolved now (`POST /me/account-deletion/cancel`, and support's): `withdrawn`, or `none` with none open. `lock_timeout` 5 seconds (55P03: 503 `try_again`). One conditional update of the request alone. Not security definer; search_path pinned. |
 | `complete_account_deletion` | Support's last step for a host's request, once the host page is closed (`docs/supabase-setup.md`, "Host deletion requests"): `lock_timeout` 5 seconds; the `auth.users` row `for update` first (`gone` when there's none), then the open request `for update` (`not_requested` when there's none: cancelled, or never asked; nothing changed); then `delete_account`'s own answer and email (`deleted` completes the request through the foreign key; `host`, `admin`). A cancel that commits first wins; one that comes later waits, then finds nothing open. Not security definer; search_path pinned. |
 | `purge_account_deletions` | Retention: deletes `account_deletions` rows 35 days after the deletion. Idempotent. Scheduled daily with Supabase Cron (`docs/supabase-setup.md`). |
@@ -600,7 +618,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      whether Apple Pay still needs
      `/.well-known/apple-developer-merchantid-domain-association` (if Stripe's
      error message asks for it, serve it from `public/.well-known/`;
-     `proxy.ts` matches only `/checkout/pay`); that with destination charges
+     `proxy.ts` doesn't match it); that with destination charges
      and no `on_behalf_of` the platform's payment method settings and
      domains apply, not the connected account's; Link's availability in
      Australia. Afterpay, Klarna, Zip and PayPal stay off (no buy-now-pay-later
@@ -898,11 +916,11 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
   v4.0.1 ask the merchant to confirm its site isn't susceptible to attacks
   from scripts that could affect the e-commerce system; check the current
   SAQ and Stripe's guidance before going live. **Follow-up: a strict
-  Content Security Policy (nonces) on `/checkout/pay`.** It's being added
-  as `Content-Security-Policy-Report-Only` on `/checkout/pay` first (the
-  frontend's change), to be enforced once its reports are clean; any later
-  site-wide CSP has to allow Stripe's hosts (Stripe publishes the list; it
-  wasn't verified here).
+  Content Security Policy (nonces) on `/checkout/pay`.** It's sent
+  as `Content-Security-Policy-Report-Only` on `/checkout/pay` for now,
+  to be enforced once its reports are clean. It is the site's one policy
+  ("Content Security Policy" below), which allows Stripe's hosts (Stripe
+  publishes the list; it wasn't verified here).
 - **The client secret goes to whoever has the order id.** The same model as
   the other `/orders/by-session` routes: the id is `ord_` + 32 hex, a
   UUIDv4, so 122 random bits (6 of its 128 are fixed by the format), sent
@@ -958,9 +976,11 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
   there. An "open in your browser" hint would be a product decision.
 - **Wallet iframes and the CSP.** Wallets and Link run inside Stripe's
   iframe, which our Report-Only policy doesn't govern; no CSP change is
-  expected (unverified: the sandbox run must show no violations). There's
-  no `Permissions-Policy` header today; any future one must allow
-  `payment`.
+  expected (unverified: the sandbox run must show no violations). The
+  site's `Permissions-Policy` header (`lib/security-headers.ts`) doesn't
+  name `payment`, so the browser's default applies and Stripe.js can hand
+  the feature to its frames; it must stay that way
+  (`tests/next-config.test.ts`).
 - **Stripe.js on the payment page only.** Better for privacy, but Stripe's
   fraud checks (Radar) get fewer signals than with Stripe.js on every page.
 - **Redirect-based payment methods** (if enabled in the Dashboard) can
@@ -3088,9 +3108,11 @@ and the device that paid keeps a token for the order in its browser storage.
   no longer showing the address. Open item if support changes turn out to be
   abused.
 - **One secret for many keys.** The order access token is derived from
-  `STRIPE_WEBHOOK_SECRET`, as the client and order keys are; a separate
+  `STRIPE_WEBHOOK_SECRET`, as the client and order keys are unless
+  `RATE_LIMIT_SECRET` is set (then only the token is); a separate
   `ORDER_ACCESS_SECRET` (rotated on its own, without touching the webhook)
-  isn't built. Open item.
+  isn't built: moving the token to another secret would stop the links
+  already emailed from working. Open item.
 - **A Who's Going opt-in made by the old address's account isn't withdrawn**,
   as with refunds today.
 - **Two scans**: the account check reads `auth.users` by `lower(email)` (as
@@ -3904,13 +3926,23 @@ client in `lib/api/going.ts`).
   - GET: 401 signed out, 404 not published.
   - PUT and DELETE share a limit of 30 an hour per member (bucket
     `event_interest`, separate from `external_going`).
+- **On the website** (Dec 2026, `components/WhosGoing.tsx`). On a
+  Sheltüh-ticketed event, a signed-in member whose verified email holds no
+  ticket sees the same "I'm going" toggle as an external event's
+  (`components/ExternalGoing.tsx`, sharing its `GoingToggle`), with a "Get
+  a ticket" link beside it. Ticket holders keep Who's Going's own "Add
+  yourself". Signed out: "Sign in to say you're going" with the same link
+  `ExternalGoing` uses; unverified email: the same message to verify
+  first. The button shows only while `GET /interested/me` says `open`, so
+  an external or ended event, a failed request, or a server before the
+  migration shows no button and no error. `interestedCount` is shown from
+  three, as "N people said they're going", apart from Who's Going's count.
 - **For the app.** On a Sheltüh-ticketed event: a ticket holder uses Who's
   Going (`PUT /going/me`); anyone else uses `PUT /interested/me`. The app
   (`mobile/`) shows the two numbers separately, each only when shown (null
   or hidden below 3): `count` as the ticket holders on Who's Going,
   `interestedCount` as the people who said they're going. Never add them
-  (a person can be in both) or show a difference between them. A web UI
-  isn't built yet.
+  (a person can be in both) or show a difference between them.
 - **Deploy order.** Migration first. Until it's applied (`eventInterestReady`,
   `lib/server/schema-ready.ts`), interest reads as closed and has no count
   (`interestedCount` null; `GET` and `DELETE /interested/me`
@@ -8475,10 +8507,18 @@ unchanged.
   IPv4-mapped one as IPv4. Only a keyed
   SHA-256 is stored (`client_rate_limits`), never the address; the salt is
   derived (HMAC, labelled `sheltuh/client-key/v1`) from
-  `STRIPE_WEBHOOK_SECRET`, which paid checkout needs anyway, so there's no
-  new environment variable, and rotating that secret only restarts the
-  counters. It fails open, with a log line that carries no request detail,
-  when there's no usable IP header (never on Vercel) or the secret isn't set.
+  `RATE_LIMIT_SECRET` when that is set, else from `STRIPE_WEBHOOK_SECRET`
+  (which paid checkout needs anyway, and what every key was salted with
+  before `RATE_LIMIT_SECRET` existed; `lib/server/client-limits.ts`
+  `rateLimitSecretOf`, the one place every client and order key gets its
+  secret). Wherever this document says a limit fails open "without
+  `STRIPE_WEBHOOK_SECRET`", read "with neither of the two set". Rotating
+  the secret in use only restarts the counters (and the client binding of
+  checkout attempts in progress: "Checkout idempotency"). It fails open,
+  with a log line that carries no request detail, when there's no usable IP
+  header (never on Vercel) or neither secret is set; the second is also
+  reported to error tracking once per server instance (`reportOpsNotice`,
+  "Rate limits are off: RATE_LIMIT_SECRET isn't set").
 - **Back from the payment page.** A paid checkout's 201 (seated `{url,
   holdExpiresAt, orderId}`, general admission `{url, orderId}`, both
   `private, no-store`; `url` is `/checkout/pay?order={orderId}`) carries the
@@ -8600,7 +8640,8 @@ are set, Google Play's listing or an App Store search.
 ## Account deletion
 
 A member deletes their own account straight away, in one database call
-(`private.delete_account`, `20261231000200_account_deletion.sql`), which
+(`private.delete_account`, `20270101000000_account_deletion.sql`; the
+outbox's part is `20270101000100_account_deletion_email.sql`), which
 ends with `delete from auth.users`: our foreign keys and Supabase Auth's
 cascade or set null the rest, in the same transaction. There is no Supabase
 Auth admin call, so there is no partial state and no Supabase secret key
@@ -8656,7 +8697,7 @@ asks Supabase Auth, which no longer knows the user).
   table added later needs no change here): nothing is written. A
   host asks support instead ("Host requests" below); an admin emails
   support.
-- **Host requests** (`20261231000300_account_deletion_requests.sql`,
+- **Host requests** (`20270101000300_account_deletion_requests.sql`,
   ported from PR #130 and limited to hosts). `POST /api/me/account-deletion`
   records one open request per account (`private.account_deletion_requests`,
   `request_account_deletion`): idempotent, no body, no recent sign-in
@@ -8705,6 +8746,33 @@ asks Supabase Auth, which no longer knows the user).
   one, and a withdrawn one once its account is deleted, hold only an id,
   a status and two times. A withdrawn one whose account still exists keeps
   the account id: the record that it asked and cancelled.
+- **Closed by support.** `private.account_closed_by_support` (`support`, 409
+  `needs_support`, preview mode `support`; nothing is written) sends two
+  more kinds of account to support, so that deleting an account never
+  removes something the team still relies on. One: a record about the
+  account that its deletion would remove or loosen: a suspension, a block
+  of it by another member, an open report about it, or a message request
+  of its own that was declined. Two: the account's id in a column that
+  records which member of our team did something (reviews, moderation,
+  email changes, payout and payment decisions, invites, exports and the
+  like), so those records keep naming who acted. The page and the API say
+  one neutral line for all of them (`SUPPORT_CLOSES_ACCOUNT`,
+  `lib/account-deletion.ts`) and never which applied. A member's own
+  blocks, the reports they made, resolved reports about them and requests
+  they declined hold nothing up. `tests/server/account-deletion.test.ts`
+  fails when a new set-null column on `auth.users` is in neither of its two
+  lists (a team member's action, or the member's own).
+- **The note.** For a confirmed address the deletion queues one short email
+  ("Your Sheltüh account is deleted": it's done, tickets still work from
+  their emails, write to support if it wasn't you;
+  `lib/server/account-deleted-email.ts`) as an outbox job of kind
+  `account_deleted`, in the deletion's own transaction, sent straight after
+  the response (`sendAccountDeletedEmailSoon`) or by the outbox cron. The
+  account is gone by then, so the job carries the address: the only place
+  it is held, cleared as soon as the note is sent, and the job is deleted
+  after 7 days either way (`ACCOUNT_DELETED_EMAIL_DAYS`,
+  `private.purge_account_deletions`). An unconfirmed address gets none. The
+  address is never logged, and the outbox's admin pages show counts only.
 - **Order of work** (`delete_account`): `lock_timeout` 5 seconds; the
   account row `for update` (before anything else it locks; writes that
   reference it wait, then fail their foreign key instead of leaving
@@ -8712,12 +8780,17 @@ asks Supabase Auth, which no longer knows the user).
   order or a ticket transfer and then waits on the account can deadlock
   with the deletion, and a deletion Postgres cancels is a 503 `try_again`,
   nothing changed); the admin check; the organiser row `for
-  update`, then the host check or its deletion; the confirmed-email steps;
-  the accepted-ticket stamp by account; the log row
-  (`private.account_deletions`); the delete. From the organiser's deletion
+  update`, then the host check, the closed-by-support check, or its
+  deletion; the confirmed-email steps; the accepted-ticket stamp by account;
+  the log row (`private.account_deletions`); the delete; then, for a
+  confirmed address, the note's outbox job. From the organiser's deletion
   on it's all or nothing: a foreign key that refuses undoes the lot and
   answers `host`, and the API answers the same 409 `host_account` to one
-  that only refuses at commit (a deferred key), never a 500.
+  that only refuses at commit (a deferred key), never a 500. One that finds
+  no account while its token was accepted a moment before (`gone`, or the
+  allowance's foreign key) asks Supabase Auth again (`checkAccessToken`):
+  204 only if the token is now refused, otherwise a 500, so "deleted" is
+  never answered on the database's word alone.
   `tests/server/account-deletion.test.ts` checks that every foreign key into
   `auth.users`, and into every table the deletion cascades to, is cascade or
   set null, except `organisers.owner_user_id` (restrict: the function
@@ -8919,9 +8992,9 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /orders/by-session/{orderId}/wallet/google?ticket={n}` · `…/wallet/apple?ticket={n}` | public (id is the credential, as the ticket page; see "Wallet passes"). Google: 302 to `https://pay.google.com/gp/v/save/{jwt}`; Apple: 200 `application/vnd.apple.pkpass`. `private, no-store`. 404 malformed (no query), the wallet not configured (no query), unknown, not paid, the event not published, or no ticket `n`; 400 `fieldErrors.ticket`; 429 over 30 a minute from this client, or 60 a minute for this order |
 | `GET /orders/by-session/{orderId}/payment` | public (id is the credential), read-only. `OrderPaymentLookup` (see "Payment flow", step 2), `private, no-store`: `{status: "open", clientSecret, expiresAt, …summary}`, `{status: "processing", delayed}`, `{status: "done"}`, or `{status: "closed" \| "sold_out", eventTitle, eventSlug?, seated}` (`closed` also when the event is no longer published or has ended while the session is open); 404 malformed (no query), unknown or a guest's free booking; 409 still being set up; 503 `code: "payment_provider_unavailable"` when Stripe can't be asked; 429 over 30 reads a minute from this client, or 20 Stripe reads a minute for this order; 500 an open session without a client secret |
 | `GET /health` | public, for an uptime monitor: one hit on a per-client limit (30 a minute per keyed IP, `client_rate_limits` bucket `health`; fails open like the others), then `select 1`, both within a 3-second limit after which the queries are cancelled; 200 `{ok: true}`, 429 `{ok: false}` with `Retry-After` past the limit, else 503 `{ok: false}` (the failure logged with its SQLSTATE only); `no-store`, nothing else in the body (`lib/server/handlers/health.ts`; docs/DEPLOYMENT.md, "Uptime monitoring") |
-| `GET /cron/email-outbox` | Vercel Cron, and on Hobby Supabase Cron + `pg_net` (`Authorization: Bearer $CRON_SECRET`, 401 otherwise): sends due outbox jobs (ops alerts first, then tickets, waitlist, followers, admin review emails, then the admins' `event_published`, `organiser_joined` and `account_deletion_request` emails, then the ticket transfer emails, then event reminders, messages to ticket holders and the welcome emails, last hosts' sale emails), first queueing member welcomes (`queue_member_welcomes`), event reminders (`queue_event_reminders`) and hosts' sale emails (`queue_host_sale_emails`), records the run, then refreshes Trending and sweeps stale clip objects (see "Trending"), returns counts `{claimed, sent, retrying, failed}`; after a run that sent something, reports still-overdue jobs to Sentry. Every 5 minutes |
-| `GET /cron/trending` | The same secret, 401 otherwise: rebuilds the trending snapshot, returns `{eligible, ranked}`. Callable but no longer scheduled in `vercel.json`: the email outbox's daily run refreshes trending (and sweeps stale clip objects) after its drain, since the payouts job took trending's slot (the Hobby plan allows two crons) |
-| `GET /cron/payouts` | Vercel Cron, hourly at :30 UTC (same secret, 401 otherwise): sends the organiser shares that are due (see "Delayed payouts"), returns `{claimed, sent, retrying, held, failed, leaseLost}`, records the run for `GET /admin/transfers` |
+| `GET /cron/email-outbox` | Vercel Cron, and on Hobby Supabase Cron + `pg_net` (`Authorization: Bearer $CRON_SECRET`, 401 otherwise): sends due outbox jobs (ops alerts first, then tickets, waitlist, followers, admin review emails, then the admins' `event_published`, `organiser_joined` and `account_deletion_request` emails, then the ticket transfer emails, then the notes that confirm an account deletion (`account_deleted`), then event reminders, messages to ticket holders and the welcome emails, last hosts' sale emails), first queueing member welcomes (`queue_member_welcomes`), event reminders (`queue_event_reminders`) and hosts' sale emails (`queue_host_sale_emails`), records the run, then refreshes Trending and sweeps stale clip objects (see "Trending"), returns counts `{claimed, sent, retrying, failed}`; after a run that sent something, reports still-overdue jobs to Sentry. Every 5 minutes |
+| `GET /cron/trending` | The same secret, 401 otherwise: rebuilds the trending snapshot, returns `{eligible, ranked}`. Callable but not scheduled in `vercel.json`: the email outbox's run, every 5 minutes, refreshes trending (and sweeps stale clip objects) after its drain (docs/schedules.md) |
+| `GET /cron/payouts` | Vercel Cron, hourly at :30 UTC (same secret, 401 otherwise): sends the organiser shares that are due (see "Delayed payouts"), returns `{claimed, sent, retrying, held, failed, leaseLost}`, records the run for `GET /admin/transfers`; then checks the database's data retention jobs and raises an ops notice when one is missing, switched off, changed or overdue (`lib/server/retention-jobs.ts`; nothing without `pg_cron`; never fails the run; `docs/schedules.md`) |
 | `GET /organisers/me/payouts?limit&cursor` | organiser (404 without an application). `OrganiserPayouts`: per event paid out / pending / sent, before refunds, refunded, fees absorbed, paid at; this year's totals and the statement years; 429 over 60 a minute; `private, no-store` (see "Delayed payouts") |
 | `GET /organisers/me/payouts/statement.csv?year=YYYY` | organiser (404 without an application). One year's statement as CSV: per event, gross, refunds, fees absorbed, amount, paid or due date; no buyer data; 400 bad year; 429 over 20 an hour; `private, no-store` (see "Delayed payouts") |
 | `GET /admin/transfers?status&limit&cursor` · `POST /admin/transfers/{transferId}/action` `{action}` | admin. The delayed payouts queue and its retry / release / cancel (see "Delayed payouts"); 409 `code`: `transfer_in_progress`, `transfer_state_conflict`, `transfer_not_payable`, `transfer_exists_in_stripe`; 503 `transfer_stripe_unavailable` |
@@ -8934,7 +9007,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /admin/payment-exceptions?status&cursor&limit` · `POST /admin/payment-exceptions/{exceptionId}/resolve` `{note}` | admin. `AdminPaymentException` (see "Refunds made in Stripe"): status `open` (default, oldest first) or `resolved` (newest resolution first); order by short reference only, no buyer data; `urgent` for a refund that didn't complete after its order was voided. Resolve: note 1–500 characters (400), 404 unknown, 409 already resolved. No UI yet |
 | `POST /organisers/apply` · `GET /organisers/me` · `PATCH /organisers/me` | signed in. GET: `private, no-store`; the record carries `eventReviewRequired` (an admin's review switch: "Publishing events"). PATCH: a rejected application is resubmitted in full (back to pending); an approved organiser edits their profile (see "Organiser profiles"); pending is a 409 |
 | `GET /organisers/{organiserId}/profile` | public (approved organisers only; anything else, or a non-uuid id, is a 404). 200: `public, max-age=0, s-maxage=60, stale-while-revalidate=120` ("CDN windows") |
-| `POST /organisers/me/connect/onboard` · `…/connect/refresh` | organiser. Onboard: a new Connect account is saved only while the organiser has none (`… and stripe_account_id is null`); a request that loses that race (a double click) deletes its own new account in Stripe (best-effort, a failure logged with the account id) and answers 409, or 404 when the organiser was deleted meanwhile (its owner deleted their account) |
+| `POST /organisers/me/connect/onboard` · `…/connect/refresh` | organiser. Onboard makes the Stripe Connect account once: the create carries an idempotency key from the organiser id (plus a digest of the contact email and website sent, as Stripe refuses a key reused with other details), and the id is stored only where none is yet, so requests at once all end with the one stored account. A Stripe refusal is a 502 with a fixed message; Stripe's own wording is logged, not returned. A Connect account this request made but couldn't store (another request stored a different one first, or the organiser was deleted meanwhile) is deleted in Stripe, best effort (logged with its id and Stripe's code only). |
 | `GET /organisers/me/payout-account` | organiser (404 without an application). `PayoutAccount`: `{ account: { bankName, last4 } \| null }`, the AUD bank Stripe pays into (`accounts.listExternalAccounts`, the default for AUD, else the first AUD one), read from Stripe each time, never stored or logged; null when not approved, no account, payouts off, no AUD bank, or a Stripe error (logged as type/code only); 429 over 30 in 10 minutes (`payout_account`); `private, no-store`. Changing the bank stays on the onboarding link |
 | `GET /organisers/me/sale-emails` · `PUT /organisers/me/sale-emails` `{enabled}` | approved organiser (403 otherwise), their own setting. 200 `SaleEmailsSetting`: `{available, enabled}` (`available: false` while the database lacks the migration; PUT is then 503). PUT: 400 fieldErrors `enabled` (exactly one boolean); 429 over 30 changes an hour. `private, no-store`. See "Sale emails" |
 | `POST /events` · `PATCH /events/{id}` · `POST /events/{id}/submit` | organiser (own events). Body adds optional `state` and `timeZone`, together or neither (see "Events: state and time zone"). Body adds `ticketingMode` (absent: `sheltuh` on POST; on PATCH, the stored ticketing is kept), `externalTicketUrl`, `externalFree`, `externalPriceFromCents` (see "External ticketing"). Body adds optional `location` (`{source: "places", placeId, pin?}`, `{source: "manual_pin", pin}` or `null`; absent: none on POST, kept on PATCH; see "Venue location"): 400 `fieldErrors.location` (shape, bounds, too far from the suburb, unknown or non-Australian Google place, or a kept Google place in another state after the suburb or state changed) or `fieldErrors.suburb` (a new Google place is in another state); 503 `fieldErrors.location`, `code: "places_unavailable"` (a new Google place couldn't be checked). PATCH: 409 unless draft or rejected; 409 (fieldErrors on the field) changing the mode or link of an event that has been approved before; optional `expectedUpdatedAt`: 409 `event_edit_conflict` when the event changed since (see "Editing a draft: version check" above). Submit (always to review; the publish route below is the editor's): 409 `payouts_required` or `location_required` (`fieldErrors.location`); 400 `code: "logo_required"` (`fieldErrors.logo`) for a draft or rejected event whose organiser has no profile picture (logo) |
@@ -9083,7 +9156,13 @@ or as tested elsewhere.
   soon as its query settles, 5 seconds after the cancel at the latest, and a
   new one takes its place. That covers a request that gives up while its
   connection is still opening, which used to strand the connection: its slot
-  in the pool was not given back. **TLS:** for any host that isn't this machine, TLS
+  in the pool was not given back. Never more queries are in flight than
+  connections; the rest wait in line, in order, for at most 10 seconds
+  (`QUEUE_MAX_WAIT_MS`). One that has waited that long leaves the line, is
+  never sent, and its request answers 503 "Sheltüh is busy. Try again in a
+  moment." (a 503 isn't reported to error tracking; one log line a minute at
+  most says queries were turned away; `tests/db-concurrency.test.ts`,
+  `tests/server/db-queue-wait.test.ts`). **TLS:** for any host that isn't this machine, TLS
   is always required. postgres.js connects in plain text unless told
   otherwise, so `connectPostgres` (used by the app and by
   `scripts/seed-dev-data.ts`) reads how postgres.js itself resolved the
@@ -9137,7 +9216,7 @@ the same URL that someone ran that search moments ago.
 
 | Response | Header | Stale for at most |
 |---|---|---|
-| Feed `GET /events` (home, /events, map; not a search with `q`, which is `private, no-store`) | `public, max-age=0, s-maxage=60, stale-while-revalidate=120` | about 3 minutes (its items' `goingCount` too) |
+| Feed `GET /events` (home, /events, map; not a search with `q`, which is `private, no-store`) | `public, max-age=0, s-maxage=60, stale-while-revalidate=120` | about 3 minutes (its items' `goingCount` too). The `/events` page's own HTML holds its first page from a server-side copy kept as long (see "First load") |
 | Organiser profile `GET /organisers/{id}/profile` | the same | about 3 minutes |
 | Event `GET /events/slug/{slug}` (event and seat pages) | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (the seat page's reload after a map change adds `?seatMapVersion={v}`, a new cache key, so it never gets a copy from before the change) |
 | Going counts `GET /events/{id}/going` (`count`, `interestedCount`) and `…/external-going` | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (also behind the live Who's Going names list) |
@@ -9278,9 +9357,14 @@ What a crawler gets without running the page's JavaScript.
   `DeleteAccountErrorCode`, `AccountDeletionRequestState`,
   `AccountDeletionRequestErrorCode` in `lib/api/types.ts`, shared with the app
   (`mobile/shared-modules.json`): `lib/account-deletion.ts` (the window,
-  the confirm word, what's deleted and kept) and `lib/retention.ts`; schema
-  `supabase/migrations/20261231000200_account_deletion.sql` and
-  `20261231000300_account_deletion_requests.sql`; Sign in with
+  the confirm word, what's deleted and kept) and `lib/retention.ts`; the
+  switch `lib/server/account-deletion-flag.ts`; page
+  `app/(account)/account/delete/page.tsx` (`components/account/AccountDeletion.tsx`,
+  `components/account/deletion/`); the note that confirms a deletion
+  `lib/server/account-deleted-email.ts`; schema
+  `supabase/migrations/20270101000000_account_deletion.sql`,
+  `20270101000100_account_deletion_email.sql` and
+  `20270101000300_account_deletion_requests.sql`; Sign in with
   Apple revocation `lib/server/apple-sign-in.ts` (`createAppleSignIn`,
   wired as `Deps.appleSignIn`; the id_token's payload through
   `unverifiedJwsPayload` in `lib/server/token-claims.ts`); tests
@@ -9289,7 +9373,9 @@ What a crawler gets without running the page's JavaScript.
   only),
   `tests/server/apple-sign-in.test.ts` (stubbed Apple; helpers
   `tests/server/helpers/apple.ts`), `tests/server/token-claims.test.ts`,
-  `tests/account-deletion-copy.test.ts`, `tests/api-me.test.ts`.
+  `tests/server/verify-access-token.test.ts`, `tests/AccountDeletion.test.tsx`,
+  `tests/account-deletion-copy.test.ts`, `tests/api-me.test.ts`,
+  `e2e/account-delete.spec.ts`.
 - My tickets (`GET /api/me/tickets`): `lib/server/handlers/my-tickets.ts`
   (`listMyTickets`; its own file so the `issued_code` source scan covers it),
   route `app/api/me/tickets/route.ts`, client `listMyTickets` in
@@ -9390,7 +9476,22 @@ What a crawler gets without running the page's JavaScript.
   `components/dashboard/JoinedWelcome.tsx` (on the Overview); tests
   `tests/server/organiser-links.test.ts`, `tests/OrganiserLinksAdmin.test.tsx`,
   `tests/OrganiserJoinFlow.test.tsx`, `e2e/organiser-links.spec.ts`.
-- `lib/auth/AuthContext.tsx`: Supabase Auth in the browser.
+- `lib/auth/AuthContext.tsx`: Supabase Auth in the browser. Supabase's SDK
+  isn't in every page's JavaScript (only `lib/supabase/browser.ts`,
+  `lib/auth/end-every-session.ts` and `lib/auth/oauth-exchange-error.ts`
+  import it in the browser, and nothing every page loads imports them):
+  `lib/supabase/lazy-browser.ts` loads the client at once when this
+  browser's session key is in localStorage, and otherwise on the first
+  account action, on the sign-in forms (`usePreloadAuth`), or when another
+  tab stores a session (the `storage` event; also checked on `pageshow` and
+  when the tab is shown again). `lib/auth/end-every-session.ts` downloads
+  with it, and Sign out's 15-second limit starts before either. A failed
+  download is `AuthConnectionError` (`lib/auth/connection-error.ts`, "Couldn’t
+  connect…"); for a stored session the person isn't shown signed out but
+  `accountLoadFailed` (`components/auth/AccountLoadFailed.tsx`, Try again;
+  retried when back online). ESLint keeps `getSupabaseBrowserClient` to
+  `lazy-browser.ts`. A signed-out visitor browsing never downloads the SDK.
+  Tests `tests/AuthLazyClient.test.tsx`, `tests/AccountLoadFailed.test.tsx`.
 - Human check (see that section): `lib/auth/turnstile.ts` (the site key,
   the script loader, the captcha-failure copy), `lib/auth/useHumanCheck.ts`,
   `components/auth/HumanCheckField.tsx`; tests `tests/HumanCheck.test.tsx`,
@@ -10410,7 +10511,7 @@ no browser hand-off, no in-app browser.
 
 Account deletion with these accounts is a store blocker until two things
 are live: Apple's token revocation on `DELETE /api/me` (Supabase doesn't
-revoke; built with account deletion) and the app's delete screen with a
+revoke; not part of the website's account deletion) and the app's delete screen with a
 Google or Apple re-authentication (an account made with one has no
 password; not built yet).
 
@@ -10644,14 +10745,15 @@ lock-out warning: `supabase-setup.md`, "Human check on email sign-in".
   origin. Its iframe is Cloudflare's. On `/verify` it's added only once
   "Resend code" is pressed (confirming the code isn't guarded), and the
   page takes the `?email=` it was sent with out of the address bar once it's
-  in the field. Pages served on their own have no script policy, just
-  `frame-ancestors 'none'`, which doesn't restrict the script or the
-  iframe (`e2e/checkout-csp.spec.ts`). `/checkout/pay` has one (`proxy.ts`,
-  `lib/csp.ts`), and a policy stays with its document: after a client-side
+  in the field. The sign-in pages served on their own have no script
+  policy, just `frame-ancestors 'none'`, which doesn't restrict the script
+  or the iframe (`e2e/checkout-csp.spec.ts`). The signed-in areas and
+  `/checkout/pay` have one (`proxy.ts`, `lib/csp.ts`; "Content Security
+  Policy"), and a policy stays with its document: after a client-side
   navigation from there to `/login` (or to a page with an expired-session
-  sign-in box) the payment page's policy still applies. So it allows
+  sign-in box) that policy still applies. So it allows
   `https://challenges.cloudflare.com` (`TURNSTILE_ORIGIN`) in `script-src`
-  and `frame-src`, and any future site-wide policy must too.
+  and `frame-src`.
 - **The widget** (`useHumanCheck`, `HumanCheckField`, under the submit
   button): managed mode, `appearance: "interaction-only"` (invisible unless
   Cloudflare wants a tap), the site's Light or Dark theme (rendered again on
@@ -11038,10 +11140,98 @@ node:crypto, never forge).
 - **Text buttons** until the official badges are added
   (`docs/wallet-setup.md`, "Official badges").
 
-## First load (home and event page)
+## Content Security Policy
+
+`lib/csp.ts` builds the site's one Content Security Policy; `proxy.ts` sends
+it with a fresh nonce per request. Where:
+
+| Pages | Header | Notes |
+| --- | --- | --- |
+| `/admin`, `/dashboard` and `/messages` with everything beneath them (`SIGNED_IN_AREAS`); `/account` and `/profile` (`SIGNED_IN_PAGES`) | `Content-Security-Policy` (enforced) | `CSP_ENFORCE=off` sends it as Report-Only instead, without a code change (`docs/DEPLOYMENT.md`, "Content Security Policy"). |
+| `/checkout/pay` | `Content-Security-Policy-Report-Only` | Until a run against Stripe's sandbox shows no violations ("Accepted risks (embedded checkout)"). |
+| Every other page | none from `proxy.ts` | They keep `next.config.ts`'s `frame-ancestors 'none'`. Most are prerendered or cached, and a nonce needs a page rendered per request. `/tickets` and `/saved` (the same account frame) are in this group for now. |
+
+Every response also carries `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: strict-origin-when-cross-origin` (the pages whose address
+carries a code or token keep their stricter rule) and a `Permissions-Policy`
+(`lib/security-headers.ts`, sent by `next.config.ts`): the camera (the door
+scanner) and the location ("near me") for this origin only; the microphone,
+screen capture, USB, serial, HID, MIDI and the motion sensors off; everything
+else, `payment` above all, left at the browser's default.
+
+- **One policy for the whole site.** A policy stays with the document it
+  came with, so after a client-side navigation from `/dashboard` to the
+  home page, an event or `/login`, the dashboard's policy still applies. So
+  it names what any page loads, each taken from the module that uses it:
+
+  | Directive | Allowed, besides this origin | For |
+  | --- | --- | --- |
+  | `script-src` | this request's nonce and `'strict-dynamic'`; the theme script's hash; `'wasm-unsafe-eval'`; Stripe.js's hosts and Cloudflare Turnstile's (for browsers without `'strict-dynamic'`) | Next's own scripts and what they load; the inline theme script (`THEME_INIT_SCRIPT`, which can't carry a nonce); the door scanner's WebAssembly QR reader. No `'unsafe-inline'`; `'unsafe-eval'` in `next dev` only. |
+  | `style-src` | `'unsafe-inline'` | React writes `style` attributes into the HTML; the maps and the emails' preview carry `<style>`. No style nonce (it would switch `'unsafe-inline'` off). |
+  | `img-src` | `data:`, `blob:`; the map tiles' hosts (`lib/map-tiles.ts`: Esri, Mapbox); YouTube's still host (`lib/api/featured-video.ts`); `*.stripe.com`; `NEXT_PUBLIC_SITE_URL`'s origin | Photos picked in a form, members' photos, QR codes; the maps; an organiser's featured video; the admin's email preview on a deployment that isn't the public address. |
+  | `font-src` | `NEXT_PUBLIC_SITE_URL`'s origin | The fonts are self-hosted; the emails' preview loads them from the public address. |
+  | `connect-src` | `NEXT_PUBLIC_SUPABASE_URL`'s origin; `NEXT_PUBLIC_SENTRY_DSN`'s origin; Stripe's API and Checkout | Sign-in and a clip's upload; browser error reports. PostHog (`/ingest`) and Vercel's analytics are this origin. `ws:` in `next dev` only (HMR). |
+  | `media-src` | `blob:`; `NEXT_PUBLIC_SUPABASE_URL`'s origin | An event clip: its address here answers with a signed Storage one. |
+  | `frame-src` | Stripe's frames; Turnstile; the YouTube (no-cookie) and Vimeo players | The payment form; the human check; an organiser's featured video. The editor's and the emails' previews are `srcdoc` frames, which need no entry. |
+  | `worker-src`, `manifest-src` | this origin only | The service worker, the web app manifest. |
+  | `object-src`, `base-uri` | `'none'` | |
+  | `form-action` | this origin only | |
+  | `frame-ancestors` | `'none'` | The same rule `next.config.ts` sends everywhere. |
+  | `upgrade-insecure-requests` | | Only when the page itself came over https (a local `next start` is plain http). |
+
+- **A nonce needs a page rendered per request.** Next reads the nonce from
+  the policy in the request's headers (set by `proxy.ts`) and puts it on
+  its scripts while rendering. A prerendered page has none, and its scripts
+  would be refused. So the signed-in areas' layouts and pages export
+  `dynamic = "force-dynamic"` (`app/admin/layout.tsx`,
+  `app/dashboard/layout.tsx`, `app/(account)/messages/layout.tsx`,
+  `app/(account)/account/page.tsx`, `app/(account)/profile/page.tsx`), as
+  `/checkout/pay` awaits `connection()`. They were shells that fetch their
+  data in the browser, so nothing else changes; their HTML is `no-store`.
+  The same goes for an address with no page: the not-found page is
+  prerendered, so each area has a catch-all page
+  (`app/(not-found)/{admin,dashboard,messages}/[...missing]/page.tsx`, a
+  route group so they sit outside the areas' layouts) that calls
+  `notFound()` per request: the same page and the same 404, with the nonce
+  on its scripts (Next draws a not-found thrown this way in the browser, not
+  in the first HTML). `/account` and `/profile` have nothing beneath them,
+  so only the pages themselves are matched. **A new page under one of these paths
+  must render per request too**, and a new signed-in area needs its path in
+  both `lib/csp.ts` and `proxy.ts`'s matcher (`tests/proxy.test.ts` checks
+  that they agree, and that every page they cover renders per request).
+- **The payment page is always its own document.** Every way in to
+  `/checkout/pay` is a full page load (`window.location`, a plain link), so
+  it never inherits an enforced policy from a signed-in page: Stripe's form
+  runs under the Report-Only copy only.
+- **`proxy.ts` replaces `next.config.ts`'s policy on those responses.** Both
+  set `Content-Security-Policy`; the proxy's is the one sent (it has the same
+  `frame-ancestors 'none'`). With `CSP_ENFORCE=off` the proxy sets only the
+  Report-Only header and `next.config.ts`'s stays.
+- **A link's prefetch doesn't run the proxy** (the matcher's `missing`
+  rules): only the page itself carries a policy.
+- **Adding a third party.** A new script, embed, image host or API the
+  browser calls directly has to be added in `lib/csp.ts` (and its test), or
+  the signed-in pages refuse it, including after a client-side navigation
+  from one of them to the page that uses it. Check with the browser's
+  console: a refused load is logged there, naming the Content Security
+  Policy ("Refused to …", or "… violates the following Content Security
+  Policy directive").
+- **Not done:** the public pages (they would have to give up prerendering
+  and CDN caching for a nonce, or use hashes); `/tickets` and `/saved`; a
+  report endpoint (violations are only in the visitor's console); enforcing
+  on `/checkout/pay`.
+
+Tests: `tests/proxy.test.ts` (the policy, the areas, the switch),
+`tests/next-config.test.ts` (the site-wide headers), `e2e/signed-in-csp.spec.ts`
+(the final headers, the nonce on every script, no violation on each area's
+pages, after a client-side navigation and at the door scanner) and
+`e2e/checkout-csp.spec.ts` (the payment page).
+
+## First load (home, /events and event page)
 
 Most visitors arrive on a phone from an Instagram link, so the first HTML of
-`/` and `/events/[slug]` carries the first screen, and little competes with it.
+`/`, `/events` and `/events/[slug]` carries the first screen, and little
+competes with it.
 
 - **Home.** In live mode `app/page.tsx` reads the feed and the trending list
   on the server (`lib/server/home-page.ts`: the same public handlers the API
@@ -11054,6 +11244,28 @@ Most visitors arrive on a phone from an Instagram link, so the first HTML of
   mode is unchanged (sample data, no read). The page hydrates against the
   server's clock (`renderedAt`) so "today" matches the HTML. Tests:
   `tests/server/home-page-render.test.ts`, `tests/HomeWeekendLive.test.tsx`.
+- **`/events`.** In live mode `app/events/page.tsx` reads the feed's first
+  page for the URL's starting filters on the server (`lib/server/events-page.ts`:
+  the `GET /api/events` handler in process, with the query the browser's feed
+  sends, built by the shared `lib/event-feed.ts`) and hands it to
+  `LiveEventFeed`, which shows it with no loading state and makes no request
+  of its own until a filter changes or "Load more" is pressed (it continues
+  from the server's cursor). A copy older than 3 minutes (Back/Forward
+  hands the page's server data back) is refreshed quietly: its cards stay
+  until the new page arrives, and stay if that fails. The page is rendered per request (its filters
+  are in the URL), so the read is cached per filter pair with
+  `unstable_cache` for 60 seconds, as the CDN shares the feed; a copy older
+  than the feed's whole CDN window (3 minutes) is never shown, and
+  `revalidateEventPages()` drops the copies at once (tag `events-feed`; the
+  key includes the deployment, so a new deploy never reads an old build's copy). The
+  cards are drawn against the read's clock (`readAt`) so hydration matches.
+  A failed read renders the loading state and the browser's fetch, as
+  before. Demo mode passes the sample feed the same way. This took the
+  list's push on "After dark" below it (CLS 0.28 on a phone, measured locally) to about 0. Tests:
+  `tests/server/events-page-render.test.ts`, `tests/LiveEventFeed.test.tsx`,
+  `tests/EventsPageParamsLive.test.tsx`.
+- **Footer links** don't prefetch (`prefetch={false}`): the footer is on
+  every page and its links are seldom followed.
 - **Event page.** There is no `app/events/[slug]/loading.tsx`: with one,
   React sent the page's content out of line and the first paint was the
   loading screen. `EventPageLoading` is still what `LiveEventDetails` shows
@@ -11130,9 +11342,9 @@ switched on**, and none of it runs in demo mode, in tests or on `/admin`.
   `skipTrailingSlashRedirect` is true and `redirects()` puts the redirect back
   for every other path (`/about/` -> `/about`, 308; `/ingest/...` excluded).
   Both are absent when analytics is off, so nothing changes then. No CSP
-  change: the site's only CSP is `frame-ancestors 'none'` plus the Report-Only
-  policy on `/checkout/pay`, whose `connect-src 'self'` already covers
-  `/ingest`, and PostHog loads no scripts at run time
+  change: the site's policy ("Content Security Policy") has `connect-src
+  'self'`, which already covers `/ingest`, and PostHog loads no scripts at
+  run time
   (`disable_external_dependency_loading`; remote config is not fetched). The
   service worker never intercepts it (it only handles same-origin GETs for
   build output and images).
@@ -11365,7 +11577,7 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   (2) a Privacy Policy update naming each network, what it receives (page views,
   purchase value, hashed email if Conversions API is used), and that it is used
   for advertising; (3) a Content Security Policy and `connect-src` review (the
-  checkout page's Report-Only policy would need their hosts); (4) a server-side
+  site's policy, `lib/csp.ts`, would need their hosts); (4) a server-side
   Conversions API option so hashed buyer details never need to reach the browser;
   (5) organiser sign-off, since buyer data is organisers' data; (6) keeping the
   tags off `/checkout/*`, `/auth/*` and the emailed-link pages (among them `/tickets/accept`, whose
@@ -11398,9 +11610,8 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   one-way ownership transfer, moving door check-in to the new owner), and
   any reminder emails (deliberately none: Spam Act).
 - Organiser logos, later: logos
-  on event cards and the Following list, and logos for platform-managed
-  organisers (an admin upload; today only the organiser's own account can
-  upload, and a platform-managed organiser has none).
+  on event cards and the Following list. (An admin can add a
+  platform-managed organiser's first logo: `POST /admin/organisers/{id}/logo`.)
 - Reserved seating, later (plan): live block/unblock (SQL runbook for now,
   `docs/supabase-setup.md`), a move-seat tool (likewise), standing areas on
   the map, venue templates, Realtime, the Companion Card flow, and
@@ -11419,8 +11630,9 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   cancel route's comments) once hosted Checkout Sessions created before
   embedded checkout have all expired (24 hours after that deploy). The
   cancel route itself stays: the seat page uses it.
-- A strict Content Security Policy on `/checkout/pay` (see "Accepted risks
-  (embedded checkout)").
+- Enforcing the Content Security Policy on `/checkout/pay` (see "Accepted
+  risks (embedded checkout)"), and sending it on the public pages, `/tickets`
+  and `/saved` (see "Content Security Policy").
 - Drop `private.claim_outbox_jobs` (superseded by `claim_email_outbox` in
   `20261024000200_organiser_follows.sql`) once the deploy window is over.
 - Drop `private.claim_email_outbox` (superseded by `lease_outbox_jobs` in
@@ -11430,7 +11642,6 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   deploy window is over.
 - An admin page for payment exceptions (the API exists:
   `GET /api/admin/payment-exceptions`).
-- Delayed payouts' pages: the organiser's per-event amounts on the Payouts panel and the admin transfer queue (`/admin/payouts`) read the APIs in "Delayed payouts"; until they ship the APIs are the interface.
 
 - Drop `private.claim_email_jobs` (superseded by `claim_outbox_jobs` in
   `20261024000000_waitlist.sql`, kept only so a deploy still running the
@@ -11443,16 +11654,9 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   `tests/server/schema-grants.test.ts`.
 - Per-event door staff accounts for check-in (everyone on the door shares
   the organiser's login; see "Accepted limits (check-in)"), and an offline
-  mode for the scanner.
+  mode for the website's scanner (the native app's door has one:
+  `mobile/src/door/`, `mobile/README.md`).
 - Analytics beyond stages A and B (see "Organiser analytics").
-- Admin trending UI (F5): curation has an API (`…/admin/events/{id}/curation`),
-  but there's no admin read of the ranked snapshot yet.
-- Venue location, the editor's side (A-F2): the venue search (an APG
-  combobox over `lib/api/places.ts`, with Google Maps attribution), prefill,
-  "Can't find it on Google Maps?" and the pin step (`VenuePinMap`), and the
-  admin queue's "Linked to Google Maps / Pinned / Address only" line. Until
-  it ships, organisers can't add a location, so `publish` and `submit`
-  answer 409 `location_required` for every event.
 - Venue location, later: legacy events have no pin (no backfill; the maps
   place them at their suburb's centre); wallet passes and the calendar file
   don't carry the pin or the directions link yet.
@@ -11469,8 +11673,9 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   their event (B-D7; they see the reason on the draft meanwhile); a daily
   digest instead of one admin email per self-published event, at scale;
   organisers editing a published event (B-D5: not planned for now).
-- Who's Going beyond increment 2: no admin UI for suspensions or the
-  per-event switch (SQL only, `docs/supabase-setup.md`), and an opt-in isn't
+- Who's Going beyond increment 2: an admin suspends a member only by
+  resolving a report (`/admin/reports`); lifting a suspension and the
+  per-event switch are SQL only (`docs/supabase-setup.md`), and an opt-in isn't
   revisited if the member later changes their email or the order stops being
   `paid`.
 - Messages: no realtime delivery or email notifications (clients poll), no

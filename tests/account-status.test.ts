@@ -6,8 +6,8 @@ import { accountStatusForToken } from "@/lib/auth/account-status";
 
 const getUser = vi.fn();
 let configured = true;
-vi.mock("@/lib/supabase/browser", () => ({
-  getSupabaseBrowserClient: () => (configured ? { auth: { getUser: (jwt: string) => getUser(jwt) } } : undefined),
+vi.mock("@/lib/supabase/lazy-browser", () => ({
+  loadSupabaseBrowserClient: async () => (configured ? { auth: { getUser: (jwt: string) => getUser(jwt) } } : undefined),
 }));
 
 beforeEach(() => {

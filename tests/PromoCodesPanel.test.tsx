@@ -225,7 +225,7 @@ describe("PromoCodesPanel: a new code", () => {
     // Only paid tickets are offered.
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     fireEvent.click(screen.getByRole("checkbox", { name: /General admission/ }));
-    type("Limit (optional)", "50");
+    type("Order limit (optional)", "50");
     const lastDay = inDays(10).slice(0, 10);
     type("Last day (optional)", lastDay);
     fireEvent.click(button("Create code"));
@@ -240,12 +240,39 @@ describe("PromoCodesPanel: a new code", () => {
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["MATES5", "EARLY20"]);
   });
 
+  it("still focuses the form when New code is pressed before the list's effects have run", async () => {
+    let answer: (list: { items: PromoCode[] }) => void = () => {};
+    api.listPromoCodes.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { container } = render(<PromoCodesPanel event={EVENT} open getToken={getToken} />);
+    // Resume as soon as New code is in the DOM: a microtask after React's commit,
+    // before its passive effects (a later scheduler task) have run. Busy machines
+    // (CI) hit this between the list showing and the click.
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const shown = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!screen.queryByRole("button", { name: "New code" })) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(container, { childList: true, subtree: true });
+      });
+      answer({ items: [code()] });
+      await shown;
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    fireEvent.click(button("New code"));
+    await waitFor(() => expect(screen.getByLabelText("Code")).toHaveFocus());
+  });
+
   it("shows every mistake at its field, focuses the first and sends nothing", async () => {
     await open();
     type("Code", "a!");
     type("Percent off each ticket", "120");
     fireEvent.click(screen.getByRole("radio", { name: "Choose tickets" }));
-    type("Limit (optional)", "0");
+    type("Order limit (optional)", "0");
     type("Last day (optional)", "2020-01-01");
     fireEvent.click(button("Create code"));
     await waitFor(() => expect(screen.getByLabelText("Code")).toHaveFocus());
@@ -253,7 +280,7 @@ describe("PromoCodesPanel: a new code", () => {
     expect(screen.getByLabelText("Code")).toHaveAccessibleDescription(/^Use 3 to 20 letters and numbers\./);
     expect(screen.getByLabelText("Percent off each ticket")).toHaveAccessibleDescription(/^Enter a whole number from 1 to 100\./);
     expect(screen.getByRole("group", { name: "Tickets" })).toHaveAccessibleDescription("Choose at least one ticket.");
-    expect(screen.getByLabelText("Limit (optional)")).toHaveAccessibleDescription(/^Enter a whole number from 1 to 100,000/);
+    expect(screen.getByLabelText("Order limit (optional)")).toHaveAccessibleDescription(/^Enter a whole number from 1 to 100,000/);
     expect(screen.getByLabelText("Last day (optional)")).toHaveAccessibleDescription(/^Choose today or later\./);
     expect(api.createPromoCode).not.toHaveBeenCalled();
     type("Code", "EARLY20");
@@ -379,7 +406,8 @@ describe("PromoCodesPanel: a code that's there", () => {
     toggle("EARLY20").focus();
     fireEvent.click(toggle("EARLY20"));
     await waitFor(() => expect(screen.queryByRole("switch")).toBeNull());
-    expect(more("EARLY20")).toHaveFocus();
+    // The focus moves in an effect after the row re-renders without its switch.
+    await waitFor(() => expect(more("EARLY20")).toHaveFocus());
     expect(said()).toContain("EARLY20 is on, but its last day is over.");
   });
 
@@ -403,8 +431,8 @@ describe("PromoCodesPanel: a code that's there", () => {
   it("Edit sends only what changed; an emptied limit clears it", async () => {
     await open([code({ maxUses: 50, endsOn: "2026-01-02", status: "ended" })]);
     choose("EARLY20", "Edit");
-    await waitFor(() => expect(screen.getByLabelText("Limit (optional)")).toHaveFocus());
-    type("Limit (optional)", "");
+    await waitFor(() => expect(screen.getByLabelText("Order limit (optional)")).toHaveFocus());
+    type("Order limit (optional)", "");
     api.updatePromoCode.mockResolvedValue(code({ endsOn: "2026-01-02", status: "ended" }));
     fireEvent.click(button("Save"));
     // Saved: the form closes and the focus goes back to what opened it.
@@ -417,10 +445,10 @@ describe("PromoCodesPanel: a code that's there", () => {
   it("Edit with nothing changed sends nothing; a bad limit is said at its field", async () => {
     await open([code({ maxUses: 50 })]);
     choose("EARLY20", "Edit");
-    type("Limit (optional)", "1.5");
+    type("Order limit (optional)", "1.5");
     fireEvent.click(button("Save"));
-    expect(screen.getByLabelText("Limit (optional)")).toHaveAccessibleDescription(/^Enter a whole number/);
-    type("Limit (optional)", "50");
+    expect(screen.getByLabelText("Order limit (optional)")).toHaveAccessibleDescription(/^Enter a whole number/);
+    type("Order limit (optional)", "50");
     fireEvent.click(button("Save"));
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     expect(api.updatePromoCode).not.toHaveBeenCalled();
@@ -440,6 +468,37 @@ describe("PromoCodesPanel: a code that's there", () => {
     expect(said()).toContain("EARLY20 deleted.");
     // The last code went, so the form is back, and has the focus.
     await waitFor(() => expect(screen.getByLabelText("Code")).toHaveFocus());
+  });
+
+  it("still focuses Cancel when Delete is pressed before the row's effects have run", { timeout: 10_000 }, async () => {
+    await open([code()]);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+    try {
+      choose("EARLY20", "Copy code");
+      expect(await rowOf("EARLY20").findByText("Copied")).toBeInTheDocument();
+      fireEvent.click(more("EARLY20"));
+      // Resume as soon as "Copied" has gone (its timer re-renders the row): a microtask
+      // after React's commit, before its passive effects (a later scheduler task) have
+      // run. A press landing in that gap (a busy machine, a slow phone) is this one.
+      const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      scope.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        await new Promise<void>((resolve) => {
+          const observer = new MutationObserver(() => {
+            if (rowOf("EARLY20").queryByText("Copied")) return;
+            observer.disconnect();
+            resolve();
+          });
+          observer.observe(document.body, { childList: true, subtree: true });
+        });
+      } finally {
+        scope.IS_REACT_ACT_ENVIRONMENT = true;
+      }
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+      await waitFor(() => expect(button("Cancel")).toHaveFocus());
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("a used code can't be deleted: said at once, or when the server says so", async () => {

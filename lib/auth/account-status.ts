@@ -1,7 +1,7 @@
 "use client";
 
 import { isAuthApiError, isAuthRetryableFetchError } from "@supabase/supabase-js";
-import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { loadSupabaseBrowserClient } from "@/lib/supabase/lazy-browser";
 
 /**
  * Whether the account an access token belongs to still exists, asked of Supabase Auth itself (GET /user with that
@@ -14,7 +14,13 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 export type AccountStatus = "gone" | "exists" | "unknown";
 
 export async function accountStatusForToken(token: string): Promise<AccountStatus> {
-  const client = getSupabaseBrowserClient();
+  let client: Awaited<ReturnType<typeof loadSupabaseBrowserClient>>;
+  try {
+    client = await loadSupabaseBrowserClient();
+  } catch {
+    // The SDK couldn't be loaded (offline): no answer about the account.
+    return "unknown";
+  }
   if (!client) return "unknown";
   try {
     const { data, error } = await client.auth.getUser(token);

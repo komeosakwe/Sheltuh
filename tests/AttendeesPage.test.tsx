@@ -100,7 +100,7 @@ describe("Attendees", () => {
     expect(screen.getByRole("button", { name: "Past" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("an ended event nobody scanned says Not scanned, never 0; one still on keeps its 0", async () => {
+  it("an ended event nobody scanned says Not scanned, never 0; one on today keeps its 0; one days away hides them", async () => {
     getOrganiserEventsSummary.mockResolvedValue({
       items: [
         event("evt-old", "Summer Sessions", {
@@ -108,7 +108,11 @@ describe("Attendees", () => {
           endsAt: new Date(Date.now() - 86_400_000).toISOString(),
           attendance: { tickets: 140, checkedIn: 0, transfers: 0 },
         }),
-        event("evt-on", "Here & Now", { attendance: { tickets: 64, checkedIn: 0, transfers: 0 } }),
+        event("evt-on", "Here & Now", {
+          startsAt: new Date(Date.now() + 3_600_000).toISOString(),
+          attendance: { tickets: 64, checkedIn: 0, transfers: 0 },
+        }),
+        event("evt-later", "Later On", { attendance: { tickets: 12, checkedIn: 0, transfers: 0 } }),
       ],
       counts: COUNTS,
     });
@@ -117,6 +121,7 @@ describe("Attendees", () => {
       within(await screen.findByRole("article", { name })).getAllByRole("definition").map((d) => d.textContent);
     expect(await values("Summer Sessions")).toEqual(["140", "Not scanned", "0"]);
     expect(await values("Here & Now")).toEqual(["64", "0", "0"]);
+    expect(await values("Later On")).toEqual(["12"]);
   });
 
   it("says when the events couldn't load, and Try again loads them", async () => {

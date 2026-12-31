@@ -6,7 +6,7 @@ import { fieldClass } from "@/components/ui/Field";
 import { Notice, Panel } from "@/components/ui/Section";
 import { compareSales, formatCount } from "@/lib/analytics-format";
 import { formatAudExact } from "@/lib/format";
-import { createTrackingLink, deleteTrackingLink, listTrackingLinks } from "@/lib/api/analytics";
+import { createTrackingLink, deleteTrackingLink, isQrLink, listTrackingLinks } from "@/lib/api/analytics";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import { MAX_TRACKING_LINKS_PER_EVENT, type TrackingLink } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/AuthContext";
@@ -64,7 +64,14 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const tableRef = useRef<HTMLDivElement>(null);
-  const pendingFocus = useRef<{ kind: "copy"; linkId: string } | { kind: "delete"; linkId: string } | { kind: "input" } | { kind: "cancel" } | null>(null);
+  /**
+   * Where focus goes once a change is on screen. It's state, set with the change, so only the render that
+   * shows it acts on it: a flag in a ref could be used up by an earlier render's effect still waiting to run
+   * (Delete pressed straight after the list appeared, on a slow device), and focus would be left on the page.
+   */
+  const [focusTo, setFocusTo] = useState<
+    { kind: "copy"; linkId: string } | { kind: "delete"; linkId: string } | { kind: "input" } | { kind: "cancel" } | null
+  >(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -88,9 +95,8 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
 
   // Moves focus once the DOM it points at has rendered.
   useEffect(() => {
-    const target = pendingFocus.current;
+    const target = focusTo;
     if (!target) return;
-    pendingFocus.current = null;
     if (target.kind === "input") inputRef.current?.focus();
     else if (target.kind === "cancel") cancelRef.current?.focus();
     else {
@@ -104,7 +110,7 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
       );
       (visible[0] ?? any)?.focus();
     }
-  });
+  }, [focusTo]);
 
   useEffect(() => {
     if (!copied) return;
@@ -132,7 +138,7 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
       setFresh(link.linkId);
       setLabel("");
       setAnnouncement(`Link created: ${link.label}.`);
-      pendingFocus.current = { kind: "input" };
+      setFocusTo({ kind: "input" });
     } catch (err) {
       const { message, atCap: full } = createErrorMessage(err, label);
       if (full) setAttempt((n) => n + 1);
@@ -156,12 +162,12 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
   function askDelete(link: TrackingLink) {
     setConfirming(link);
     setDeleteError(null);
-    pendingFocus.current = { kind: "cancel" };
+    setFocusTo({ kind: "cancel" });
   }
 
   function cancelDelete() {
     if (!confirming) return;
-    pendingFocus.current = { kind: "delete", linkId: confirming.linkId };
+    setFocusTo({ kind: "delete", linkId: confirming.linkId });
     setConfirming(null);
     setDeleteError(null);
   }
@@ -176,7 +182,7 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
       const index = links.findIndex((l) => l.linkId === link.linkId);
       const remaining = links.filter((l) => l.linkId !== link.linkId);
       const next = remaining[index] ?? remaining[index - 1];
-      pendingFocus.current = next ? { kind: "copy", linkId: next.linkId } : { kind: "input" };
+      setFocusTo(next ? { kind: "copy", linkId: next.linkId } : { kind: "input" });
       setState({ status: "ready", links: remaining });
       setConfirming(null);
       setAnnouncement(`Deleted ${link.label}.`);
@@ -194,8 +200,8 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
   return (
     <Panel title="Tracking links" titleId="links">
       <p className="mb-6 max-w-xl text-sm leading-relaxed">
-        One link per place you share this event. We count the views and sales through each, best seller first. Sales
-        count when someone buys in the same visit. Nothing identifies who clicks.
+        Make a link for each place you share this event. Sales count when someone buys in the same visit. Nothing
+        identifies who clicks.
       </p>
 
       {state.status === "loading" && <LoadingState text="Loading links…" />}
@@ -321,6 +327,12 @@ export default function TrackingLinks({ eventId, getToken }: { eventId: string; 
                 The link will still open your event, but nothing more will be counted under it. What it&rsquo;s
                 counted so far stays in your analytics, without its label.
               </p>
+              {isQrLink(confirming) && (
+                <p className="mt-1 max-w-xl text-sm">
+                  Your event&rsquo;s QR code counts its visits under this link: it stops counting, and you&rsquo;ll get a
+                  different code next time.
+                </p>
+              )}
               {deleteError && (
                 <div className="mt-3">
                   <Notice tone="danger" role="alert">

@@ -1,11 +1,11 @@
-import { DELETE_ACCOUNT_CONFIRM, RECENT_SIGN_IN_MINUTES } from "@/lib/account-deletion";
+import { DELETE_ACCOUNT_CONFIRM, RECENT_SIGN_IN_MINUTES, SUPPORT_CLOSES_ACCOUNT } from "@/lib/account-deletion";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { accountDeletionEnabled } from "../account-deletion-flag";
 import { APPLE_AUTHORIZATION_CODE_PATTERN, isAppleConfigProblem, type AppleSignIn } from "../apple-sign-in";
-import { requireCaller, type Caller } from "../auth";
+import { AuthUnavailableError, requireCaller, type Caller } from "../auth";
 import { PG_FOREIGN_KEY_VIOLATION, PG_RESTRICT_VIOLATION, pgErrorCode, type Db } from "../db";
 import type { Deps } from "../deps";
-import { sendReviewEmailsSoon } from "../email-outbox";
+import { sendAccountDeletedEmailSoon, sendReviewEmailsSoon } from "../email-outbox";
 import { HttpError, noContentPrivate, okPrivate, readJson, retryAfterHeader, tooManyRequests, windowSeconds, type RateWindow } from "../http";
 import type { Handler } from "../route";
 import { tablesReady } from "../schema-ready";
@@ -66,8 +66,15 @@ export const ACCOUNT_DELETION_REQUEST_RATE_LIMIT = { bucket: "account_deletion_r
   window: RateWindow;
 };
 
-/** Whether 20261231000200_account_deletion.sql and 20261231000300_account_deletion_requests.sql are applied. */
-const accountDeletionReady = tablesReady("private.account_deletions", "private.account_deletion_requests");
+/**
+ * Whether the three migrations are applied: 20270101000000_account_deletion.sql,
+ * 20270101000100_account_deletion_email.sql and 20270101000300_account_deletion_requests.sql.
+ */
+const accountDeletionReady = tablesReady(
+  "private.account_deletions",
+  "private.email_outbox_account_deleted_idx",
+  "private.account_deletion_requests",
+);
 
 /**
  * 503 `account_deletion_unavailable` while ACCOUNT_DELETION is off
@@ -96,6 +103,26 @@ function retryable(err: unknown, message: string = TRY_AGAIN): unknown {
   return new HttpError(503, message, undefined, { code: "try_again" }, retryAfterHeader(TRY_AGAIN_SECONDS));
 }
 
+/**
+ * The deletion found no account (`gone`), or the allowance's row could no
+ * longer reference it: 204 only once Supabase Auth itself refuses the token,
+ * so "deleted" is never answered on our word alone. A token Auth still
+ * accepts, or one it couldn't check, is an error (500): the page says
+ * nothing was confirmed, and the person tries again or writes to support.
+ */
+async function goneForSure(req: Request, deps: Pick<Deps, "checkAccessToken">): Promise<Response> {
+  const token = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+  let caller: Caller | null;
+  try {
+    caller = token ? await deps.checkAccessToken(token) : null;
+  } catch (err) {
+    if (!(err instanceof AuthUnavailableError)) throw err;
+    throw new Error("Account deletion: the account's row is gone, and its token couldn't be checked.");
+  }
+  if (caller) throw new Error("Account deletion: the account's row is gone, but its token is still accepted.");
+  return noContentPrivate();
+}
+
 /** A timestamp from the database as ISO 8601 (postgres.js gives a Date, PGlite a Date or a string). */
 const isoOf = (value: Date | string): string => new Date(value).toISOString();
 
@@ -106,10 +133,12 @@ const isoOf = (value: Date | string): string => new Date(value).toISOString();
  * `account_deletion_unavailable` while switched off or before the migrations (as every route here).
  *
  * One statement. `mode`: `admin` for an admin (the token's app_metadata, the
- * rule private.delete_account applies), else `host` when support has to
+ * rule private.delete_account applies; with or without two-step sign-in), else `host` when support has to
  * delete it (private.account_needs_support, the deletion's own rule: a
  * Stripe account, any event, drafts included, or a row that must be kept),
- * else `delete`. `upcoming`: distinct events that haven't
+ * else `support` when our support team closes it for another reason
+ * (private.account_closed_by_support; the answer never says which), else
+ * `delete`. `upcoming`: distinct events that haven't
  * ended (in progress included, whatever their status: the tickets still
  * work) the caller holds a ticket for, by private.member_held_tickets, split
  * into bought (by the verified email only; an unverified one counts none)
@@ -131,6 +160,7 @@ export const getAccountDeletion: Handler = async (req, _params, { db, verifyAcce
     received: number;
     host_name: string | null;
     is_host: boolean;
+    by_support: boolean;
     requested_at: Date | string | null;
   }>(
     `with held as (
@@ -143,13 +173,16 @@ export const getAccountDeletion: Handler = async (req, _params, { db, verifyAcce
             (select count(distinct event_id)::int from held where received) as received,
             o.display_name as host_name,
             private.account_needs_support($1) as is_host,
+            private.account_closed_by_support($1) as by_support,
             (select r.requested_at from private.account_deletion_requests r
               where r.user_id = $1 and r.status = 'open') as requested_at
        from (select 1) one
        left join public.organisers o on o.owner_user_id = $1`,
     [caller.userId, email],
   );
-  const mode = caller.isAdmin ? "admin" : row.is_host ? "host" : "delete";
+  // `mfaRequired`: an admin on a session that hasn't passed two-step sign-in (ADMIN_REQUIRE_MFA) is still an admin to
+  // private.delete_account, which reads the role itself, so the page says so too.
+  const mode = caller.isAdmin || caller.mfaRequired ? "admin" : row.is_host ? "host" : row.by_support ? "support" : "delete";
   const requestedAt = row.requested_at === null ? null : isoOf(row.requested_at);
   const state: AccountDeletionState = {
     mode,
@@ -231,10 +264,14 @@ function revokeAppleAfterDeletion(
  * deleting your own account is never gated on verification). Deletes the
  * caller's account at once (private.delete_account, one statement and so one
  * transaction). 204, `private, no-store`: deleted, or already gone (a
- * concurrent deletion). 400 `confirm_required` (fieldErrors.confirm); 401;
+ * concurrent deletion; only once Supabase Auth refuses the token too,
+ * goneForSure). A deletion queues a short note to the confirmed address
+ * (the outbox's `account_deleted` job, sent straight after the response).
+ * 400 `confirm_required` (fieldErrors.confirm); 401;
  * 403 `recent_sign_in_required` (no sign-in on this session within
- * RECENT_SIGN_IN_MINUTES); 409 `host_account` / `admin_account` (nothing
- * changed); 429 past ACCOUNT_DELETION_RATE_LIMIT; 503 `try_again` with
+ * RECENT_SIGN_IN_MINUTES); 409 `host_account` / `admin_account` /
+ * `needs_support` (nothing changed; `needs_support` never says why); 429 past
+ * ACCOUNT_DELETION_RATE_LIMIT; 503 `try_again` with
  * Retry-After on a deadlock, serialization failure or lock timeout (nothing
  * changed). In that order: the body, then recency, then the allowance.
  *
@@ -262,7 +299,8 @@ function revokeAppleAfterDeletion(
  * Sheltüh under Apple ID, Sign in with Apple. The Apple subjects are read
  * before the deletion, whose cascade removes them.
  */
-export const deleteMe: Handler = async (req, _params, { db, verifyAccessToken, appleSignIn, defer }) => {
+export const deleteMe: Handler = async (req, _params, deps) => {
+  const { db, verifyAccessToken, appleSignIn, defer } = deps;
   const caller = await requireCaller(req, verifyAccessToken);
   await requireAccountDeletion(db);
   const body = await readJson(req);
@@ -284,9 +322,9 @@ export const deleteMe: Handler = async (req, _params, { db, verifyAccessToken, a
       limit.window,
     ]);
   } catch (err) {
-    // The allowance's row references the account: a deletion that committed meanwhile makes it fail, and the
-    // account is gone (only here: the same code from the deletion itself means it was rolled back).
-    if (pgErrorCode(err) === PG_FOREIGN_KEY_VIOLATION) return noContentPrivate();
+    // The allowance's row references the account: a deletion that committed meanwhile makes it fail (only here: the
+    // same code from the deletion itself means it was rolled back).
+    if (pgErrorCode(err) === PG_FOREIGN_KEY_VIOLATION) return goneForSure(req, deps);
     throw retryable(err);
   }
   if (!allowed) throw tooManyRequests("Too many attempts to delete this account. Try again later.", windowSeconds(limit.window));
@@ -309,11 +347,15 @@ export const deleteMe: Handler = async (req, _params, { db, verifyAccessToken, a
 
   switch (result) {
     case "deleted":
+      // The note that confirms it was queued with the deletion; whatever this doesn't send, the cron route does.
+      sendAccountDeletedEmailSoon(deps);
       if (appleCode !== undefined) revokeAppleAfterDeletion(defer, apple, appleCode, appleSubjects);
       return noContentPrivate();
     case "gone":
       // Deleted by another call meanwhile: that call owns any revocation.
-      return noContentPrivate();
+      return goneForSure(req, deps);
+    case "support":
+      throw new HttpError(409, SUPPORT_CLOSES_ACCOUNT, undefined, { code: "needs_support" });
     case "host":
       throw new HttpError(409, HOST_ACCOUNT, undefined, { code: "host_account" });
     case "admin":
