@@ -118,12 +118,30 @@ function wrap(children: ReactNode, auth: AuthContextValue) {
   );
 }
 
+// The saved times are in November 2026, and a date in the current year is shown without its year: pin only the clock's
+// date (timers stay real) so the expected text doesn't change when the year does.
+const NOW = Date.parse("2026-12-01T00:00:00.000Z");
+const RealDate = Date;
+class PinnedDate extends RealDate {
+  constructor(...args: ConstructorParameters<DateConstructor> | []) {
+    if (args.length === 0) super(NOW);
+    else super(...(args as ConstructorParameters<DateConstructor>));
+  }
+  static now() {
+    return NOW;
+  }
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockRequest.mockReset();
   clearTicketsStore();
+  global.Date = PinnedDate as DateConstructor;
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  global.Date = RealDate;
+  jest.restoreAllMocks();
+});
 
 describe("Tickets list", () => {
   it("lists Upcoming then Past, says the load once, saves the first page, and opens a ticket held in memory", async () => {
