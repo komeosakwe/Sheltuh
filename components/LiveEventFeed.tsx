@@ -29,10 +29,14 @@ interface Props {
   initialCategory?: EventCategory | "all";
   initialPricing?: PricingFilter;
   /**
-   * The page is one category's (/whats-on/[category]): initialCategory stays the filter, the Category field
+   * The page is one category's (an Australia page, /art): initialCategory stays the filter, the Category field
    * isn't shown and "Reset filters" keeps it.
    */
   categoryFixed?: boolean;
+  /** The same for initialPricing (/free): no Price field, and "Reset filters" keeps it. */
+  pricingFixed?: boolean;
+  /** An Australia page: upcoming events only, on every request ("Load more" and a filter change too). */
+  upcomingOnly?: boolean;
   /**
    * The first page for the starting filters as the page's server render read it (/events, live:
    * lib/server/events-page.ts), so the cards are in the HTML: shown from the first paint, with no loading
@@ -69,6 +73,8 @@ export default function LiveEventFeed({
   initialCategory = "all",
   initialPricing = "all",
   categoryFixed = false,
+  pricingFixed = false,
+  upcomingOnly = false,
   initialPage,
 }: Props) {
   // The server's copy (adapted once, as every load is) and the clock it was read against.
@@ -101,7 +107,7 @@ export default function LiveEventFeed({
   // earlier request is discarded instead of overwriting newer results.
   const requestIdRef = useRef(0);
 
-  const hasActiveFilters = (!categoryFixed && category !== "all") || pricing !== "all" || onOrAfter !== "";
+  const hasActiveFilters = (!categoryFixed && category !== "all") || (!pricingFixed && pricing !== "all") || onOrAfter !== "";
   const progress = useLoadingProgress(status === "loading");
   const listRef = useRef<HTMLUListElement>(null);
   const loadMoreRef = useRef<HTMLButtonElement>(null);
@@ -116,7 +122,7 @@ export default function LiveEventFeed({
 
   function resetFilters() {
     if (!categoryFixed) setCategory("all");
-    setPricing("all");
+    if (!pricingFixed) setPricing("all");
     setOnOrAfter("");
   }
 
@@ -124,7 +130,7 @@ export default function LiveEventFeed({
   // or near a suburb, the soonest NEAR_MAX_EVENTS.
   const fetchPageWithNewCard = useCallback(
     async (cursor: string | undefined, shown: SheltuhEvent[], myRequestId: number): Promise<FetchResult | "stale"> => {
-      const filters = feedListParams({ category, pricing, onOrAfter, query, nearMode });
+      const filters = feedListParams({ category, pricing, onOrAfter, query, nearMode, upcomingOnly });
       if (nearMode) {
         // Near mode: read the soonest pages, then the results are ordered by distance.
         const items: PublicEvent[] = [];
@@ -148,7 +154,7 @@ export default function LiveEventFeed({
       if (page === "stale") return "stale";
       return { items: page.items, nextCursor: page.nextCursor, capped: false };
     },
-    [category, pricing, onOrAfter, query, nearMode],
+    [category, pricing, onOrAfter, query, nearMode, upcomingOnly],
   );
 
   const load = useCallback(
@@ -295,6 +301,7 @@ export default function LiveEventFeed({
       <EventFilterBar
         categories={categories}
         showCategory={!categoryFixed}
+        showPricing={!pricingFixed}
         category={category}
         onCategoryChange={setCategory}
         pricing={pricing}

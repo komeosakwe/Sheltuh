@@ -47,6 +47,7 @@ function pageRequest(path: string): Request {
 export async function readEventsFirstPage(
   category: CategoryFilter,
   pricing: PricingFilter,
+  upcomingOnly = false,
   deps: () => EventsReadDeps = getDeps,
 ): Promise<LiveFeedInitial> {
   // The handler reads `db` and `defer` only for this request (no search, so no rate limit and no caller).
@@ -57,30 +58,36 @@ export async function readEventsFirstPage(
     if (response.status !== 200) throw new Error(`status ${response.status}`);
     return (await response.json()) as Paginated<PublicEvent>;
   };
-  // The starting filters, no date, no search, no suburb: the browser's first request on /events.
-  const params = feedListParams({ category, pricing, onOrAfter: "", nearMode: false });
+  // The starting filters, no date, no search, no suburb: the browser's first request on /events (or, upcoming
+  // only, on an Australia page: lib/listing-pages.ts).
+  const params = feedListParams({ category, pricing, onOrAfter: "", nearMode: false, upcomingOnly });
   const page = await readPagesUntilNewCard(list, params, undefined, []);
   if (page === "stale") throw new Error("stale");
   // As sent (JSON): plain data a client component can take as a prop, nothing else.
   return JSON.parse(JSON.stringify({ mode: "live", items: page.items, nextCursor: page.nextCursor, readAt })) as LiveFeedInitial;
 }
 
+// The arguments are part of the cache key: one copy per category, pricing and upcoming-only.
 const cachedFirstPage = unstable_cache(
-  (category: CategoryFilter, pricing: PricingFilter) => readEventsFirstPage(category, pricing),
+  (category: CategoryFilter, pricing: PricingFilter, upcomingOnly: boolean) => readEventsFirstPage(category, pricing, upcomingOnly),
   ["events-first-page", FEED_CACHE_VERSION],
   { revalidate: FEED_CACHE_SECONDS, tags: [EVENTS_FEED_TAG] },
 );
 
-/** /events' first page for its server render, or null when it couldn't be read. */
+/**
+ * /events' first page for its server render, or null when it couldn't be read. `upcomingOnly`: an Australia
+ * page's (no recently ended events), as its feed then asks for (components/LiveEventFeed.tsx).
+ */
 export async function readLiveEventsPage(
   category: CategoryFilter,
   pricing: PricingFilter,
+  upcomingOnly = false,
 ): Promise<LiveFeedInitial | null> {
   try {
-    const cached = await cachedFirstPage(category, pricing);
+    const cached = await cachedFirstPage(category, pricing, upcomingOnly);
     // A long-unvisited pair's copy is served once while it's read again in the background: not to this visitor.
     if (Date.now() - cached.readAt <= FEED_MAX_AGE_MS) return cached;
-    return await readEventsFirstPage(category, pricing);
+    return await readEventsFirstPage(category, pricing, upcomingOnly);
   } catch (err) {
     console.error("Events page rendered without its events:", redactForLog(err instanceof Error ? err.message : "unknown error"));
     return null;

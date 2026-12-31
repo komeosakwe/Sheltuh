@@ -49,7 +49,7 @@ const props = { params: Promise.resolve({}), searchParams: Promise.resolve({}) }
 
 type StaticMetadata = (p: typeof props, parent: ResolvingMetadata) => Promise<Metadata>;
 const STATIC_PAGES: [string, string, StaticMetadata][] = [
-  ["/events", "What’s on — Sheltüh", eventsMetadata],
+  ["/events", "Events in Australia: What’s On & Tickets | Sheltüh", eventsMetadata],
   ["/about", "About — Sheltüh", aboutMetadata],
   ["/map", "Nearby — Sheltüh", mapMetadata],
   ["/help", "Help & FAQs — Sheltüh", helpMetadata],

@@ -1634,19 +1634,33 @@ Spaces (`third-space`, `20261231000050_event_category_third_space.sql`).
 Music and Pop Ups kept their old values, so stored events and
 `/events?category=live-music` links still work.
 
-- **Category pages**: each offered category has its own page,
-  `/whats-on/{slug}` (`app/whats-on/[category]/page.tsx`,
-  `lib/category-pages.ts`): `fashion`, `art`, `music`, `pop-ups`,
-  `third-spaces`, each mapped to its stored value. Not under `/events/`,
-  where any slug is an event's page. Its own title, description, canonical
-  and h1, and the `/events` listing for that category (the same cached
-  server read), with the category fixed (no Category field; "Reset filters"
-  keeps it) and links to the other categories. Built for those five slugs
-  only (`dynamicParams = false`): anything else, retired categories
-  included, is a 404. In the sitemap. The home's category chips are links
-  to these pages (`role="button"`, `aria-pressed`) that a plain press, Enter
-  or Space intercepts to filter the home as before; a new tab opens the
-  page. `/events?category=` still works.
+- **Category pages** (the Australia pages): each home tab has its own page at
+  the root, a static folder each (`app/{slug}/page.tsx`, about ten lines:
+  `revalidate = 60` and its metadata, rendering
+  `components/events/ListingPage.tsx`), all from `lib/listing-pages.ts`:
+  `/fashion`, `/art`, `/live-music` (label Music), `/pop-ups`,
+  `/third-spaces`, each mapped to its stored value, and `/free`, which is the
+  `pricing=free` filter, not a category. Each has the SEO spec's title
+  ("… | Sheltüh", on these pages only), description (its "book your tickets"
+  is "get tickets", since some events sell elsewhere), canonical, h1 (the
+  brand display style) and intro, and the `/events` listing with its category
+  or Free fixed (no Category or Price field; "Reset filters" keeps it) and
+  **upcoming events only**: the first screen is the cached `/events` server
+  read with `upcomingOnly` (part of the `unstable_cache` key), and the
+  browser's feed ("Load more", a filter change) asks `upcoming=1` without
+  `recent=1` too; demo mode lists the sample events that haven't ended.
+  `/events` has the spec's words (`EVENTS_PAGE_COPY`) and keeps its filters
+  and recently ended events. A row of links (`CategoryLinks`) joins the
+  pages, the current one `aria-current`. The home's category chips are plain
+  links to them ("All events" to `/events`; the owner, 31 Dec 2026): they no
+  longer filter the home, whose own filters are All events' Price and Date.
+  The search suggestions' categories open them too. In the sitemap, in the
+  Google tag's allowlist (exact paths only), and dropped from the cache with
+  the event pages (`Deps.revalidateEventPages`, one `revalidatePath` per
+  literal path). The old `/whats-on/{slug}` pages (PR 226) redirect for good
+  (308, `next.config.ts`): `music` to `/live-music`, the others to the same
+  slug, and `/whats-on` to `/events`; any other `/whats-on` address is a
+  404. `/events?category=` still works.
 
 - **Retired**: `workshop` and `theatre` (`RETIRED_EVENT_CATEGORIES`). Never
   dropped and no event rewritten. Not offered in any picker, filter, chip or

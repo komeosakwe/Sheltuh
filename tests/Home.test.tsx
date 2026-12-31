@@ -48,14 +48,14 @@ describe("Home (demo data, Wed 21 Oct 2026; the proposal, redesign PR 3)", () =>
     const banner = document.querySelector("[data-home-banner]") as HTMLElement;
     const h1 = screen.getByRole("heading", { level: 1 });
     const carousel = screen.getByRole("region", { name: "Popular right now" });
-    const chips = screen.getByRole("group", { name: "Browse by category" });
+    const chips = screen.getByRole("navigation", { name: "Browse by category" });
     const weekend = screen.getByRole("region", { name: "This weekend" });
     expect(banner.contains(h1)).toBe(true);
     expect(banner.contains(carousel)).toBe(true);
     expect(h1.compareDocumentPosition(carousel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(carousel.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(chips.compareDocumentPosition(weekend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(chips).getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(chips).getByRole("link", { name: "All events" })).toHaveAttribute("href", "/events");
   });
 
   it("every card is an upcoming event, none is shown twice in a section above All events, and All events lists each once", async () => {

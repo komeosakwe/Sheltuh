@@ -1,14 +1,13 @@
 import Link from "next/link";
 import { SelectedDots, filterChipClass } from "@/components/ui/FilterChip";
-import { CATEGORY_PAGES, CATEGORY_PAGE_PREFIX } from "@/lib/category-pages";
-import type { EventCategory } from "@/lib/types";
+import { LISTING_PAGES, type ListingSlug } from "@/lib/listing-pages";
 
 /**
- * A category page's way to the others (app/whats-on/[category]/page.tsx): plain links, so a search engine
- * follows them too. "All events" (/events) first, then each category's page; the page's own is marked
+ * An Australia page's way to the others (components/events/ListingPage.tsx): plain links, so a search engine
+ * follows them too. "All events" (/events) first, then each category's page and Free; the page's own is marked
  * (`aria-current`, filled, the two dots) and still a link.
  */
-export default function CategoryLinks({ current, className = "" }: { current: EventCategory; className?: string }) {
+export default function CategoryLinks({ current, className = "" }: { current: ListingSlug; className?: string }) {
   return (
     <nav aria-label="Event categories" className={className}>
       <ul className="flex flex-wrap gap-2">
@@ -17,15 +16,11 @@ export default function CategoryLinks({ current, className = "" }: { current: Ev
             All events
           </Link>
         </li>
-        {CATEGORY_PAGES.map((page) => {
-          const selected = page.category === current;
+        {LISTING_PAGES.map((page) => {
+          const selected = page.slug === current;
           return (
             <li key={page.slug}>
-              <Link
-                href={`${CATEGORY_PAGE_PREFIX}/${page.slug}`}
-                aria-current={selected ? "page" : undefined}
-                className={filterChipClass(selected)}
-              >
+              <Link href={page.path} aria-current={selected ? "page" : undefined} className={filterChipClass(selected)}>
                 {selected && <SelectedDots />}
                 {page.label}
               </Link>

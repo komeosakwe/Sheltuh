@@ -216,7 +216,7 @@ test.describe("home with few events", () => {
     await expect(carousel.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/organisers/apply");
     await expect(carousel.getByRole("button")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "All events" }).first()).toHaveAttribute("href", "/events");
-    await expect(page.getByRole("group", { name: "Browse by category" })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Browse by category" })).toHaveCount(0);
   });
 });
 
@@ -646,22 +646,15 @@ for (const width of [320, 390]) {
 test.describe("the category chips and All events", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("a category chip filters the listings in the page (no navigation), the one Category control", async ({ page }) => {
+  test("a category chip opens its own page (the owner, 31 Dec 2026); the home has no Category control", async ({ page }) => {
     await openHome(page);
-    const chips = page.getByRole("group", { name: "Browse by category" });
-    await expect(chips.getByRole("button", { name: "All events", exact: true })).toHaveAttribute("aria-pressed", "true");
-    const art = chips.getByRole("button", { name: "Art" });
-    await expect(async () => {
-      if ((await art.getAttribute("aria-pressed")) !== "true") await art.click();
-      await expect(art).toHaveAttribute("aria-pressed", "true", { timeout: 1_000 });
-    }).toPass({ timeout: 30_000 });
-    await expect(page).toHaveURL(/\/$/);
-    const arts = sampleEvents.filter((e) => e.category === "art").map((e) => e.title);
-    const listed = await titlesIn(page, "All events");
-    expect(listed.length).toBeGreaterThan(0);
-    for (const title of listed) expect(arts).toContain(title.trim());
     await expect(page.getByRole("combobox", { name: "Category" })).toHaveCount(0);
     await expect(page.getByRole("form", { name: "Filter events" }).getByRole("combobox")).toHaveCount(2);
+    const chips = page.getByRole("navigation", { name: "Browse by category" });
+    await expect(chips.getByRole("link", { name: "All events", exact: true })).toHaveAttribute("href", "/events");
+    await chips.getByRole("link", { name: "Art", exact: true }).click();
+    await expect(page).toHaveURL(/\/art$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Art events in Australia");
   });
 
   test("Reset filters clears them and moves focus to the All events heading", async ({ page }) => {
@@ -777,7 +770,7 @@ for (const width of [390, 768, 1280]) {
           // The header (with its search icon, which from lg grows into the bar).
           page.locator("header"),
           banner,
-          page.getByRole("group", { name: "Browse by category" }),
+          page.getByRole("navigation", { name: "Browse by category" }),
           page.getByRole("region", { name: "This weekend" }),
           page.getByRole("region", { name: "All events" }),
           page.locator("#find-your-people"),
