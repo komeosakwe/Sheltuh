@@ -1,10 +1,18 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Metadata, ResolvingMetadata } from "next";
+import * as forgotPasswordRoute from "@/app/forgot-password/page";
+import * as loginRoute from "@/app/login/page";
+import * as mapRoute from "@/app/map/page";
+import * as submitRoute from "@/app/organisers/submit/page";
 import robots from "@/app/robots";
+import * as signupRoute from "@/app/signup/page";
+import * as swipeRoute from "@/app/swipe/page";
+import * as verifyRoute from "@/app/verify/page";
 import sitemap, { revalidate } from "@/app/sitemap";
-import { CATEGORY_PAGE_PATHS } from "@/lib/category-pages";
-import { getUpcomingEvents } from "@/lib/data";
+import { LISTING_PAGE_PATHS, LISTING_PAGES } from "@/lib/listing-pages";
+import { getUpcomingEvents, isFreeEvent } from "@/lib/data";
 import { buildRobots, ROBOTS_ALLOW_API, ROBOTS_DISALLOW } from "@/lib/robots";
 import { buildSitemap, SITEMAP_STATIC_PATHS } from "@/lib/sitemap";
 
@@ -39,7 +47,7 @@ function allowed(target: string): boolean {
 
 describe("robots.txt", () => {
   it("lets crawlers read the public pages", () => {
-    for (const page of ["/", "/events", "/events/neon-static", "/organisers/8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11", "/organisers/apply", "/map", "/community", "/about", "/pricing", "/help", "/privacy", "/terms", "/purchase-terms", "/refunds", "/sitemap.xml"]) {
+    for (const page of ["/", "/events", "/events/neon-static", "/organisers/8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11", "/organisers", "/organisers/apply", "/map", "/community", "/about", "/pricing", "/help", "/privacy", "/terms", "/purchase-terms", "/refunds", "/sitemap.xml"]) {
       expect(allowed(page), page).toBe(true);
     }
   });
@@ -144,19 +152,61 @@ describe("robots.txt", () => {
   });
 });
 
+/** The sign-in and utility pages: kept out of search results (noindex), their links still followed. */
+const NOINDEX_FOLLOW_PAGES: readonly (readonly [string, { metadata?: Metadata }])[] = [
+  ["/login", loginRoute],
+  ["/signup", signupRoute],
+  ["/forgot-password", forgotPasswordRoute],
+  ["/verify", verifyRoute],
+  ["/organisers/submit", submitRoute],
+  ["/swipe", swipeRoute],
+];
+
+describe("the sign-in and utility pages", () => {
+  it.each(NOINDEX_FOLLOW_PAGES)("%s: noindex, follow, and crawlable so the noindex is read", (page, route) => {
+    expect(route.metadata?.robots).toEqual({ index: false, follow: true });
+    expect(route.metadata?.title).toEqual(expect.any(String));
+    expect(allowed(page), page).toBe(true);
+  });
+
+  it("/map stays indexable (no robots of its own), and crawlable", async () => {
+    const metadata = await mapRoute.generateMetadata({} as never, Promise.resolve({}) as ResolvingMetadata);
+    expect(metadata.robots).toBeUndefined();
+    expect(allowed("/map")).toBe(true);
+  });
+});
+
 describe("sitemap.xml", () => {
-  it("lists the static pages, the category pages, then events and organisers, each at its canonical address", () => {
+  it("lists the static pages, the Australia pages, then events and organisers, each at its canonical address", () => {
     const built = buildSitemap(ORIGIN, {
       events: [{ key: "neon-static", lastModified: "2027-01-02T03:04:05.000Z" }, { key: "open-studio" }],
       organisers: [{ key: "8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11", lastModified: "2026-12-01T00:00:00.000Z" }],
-    });
+    }, LISTING_PAGE_PATHS);
     expect(built).toEqual([
       ...SITEMAP_STATIC_PATHS.map((page) => ({ url: `https://sheltuh.test${page}` })),
-      ...["fashion", "art", "music", "pop-ups", "third-spaces"].map((slug) => ({ url: `https://sheltuh.test/whats-on/${slug}` })),
+      ...["fashion", "art", "live-music", "pop-ups", "third-spaces", "free"].map((slug) => ({ url: `https://sheltuh.test/${slug}` })),
       { url: "https://sheltuh.test/events/neon-static", lastModified: "2027-01-02T03:04:05.000Z" },
       { url: "https://sheltuh.test/events/open-studio" },
       { url: "https://sheltuh.test/organisers/8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11", lastModified: "2026-12-01T00:00:00.000Z" },
     ]);
+  });
+
+  it("lists only the Australia pages it's given (those with upcoming events), in their own order", () => {
+    const urls = buildSitemap(ORIGIN, { events: [], organisers: [] }, ["/free", "/fashion", "/not-a-listing"]).map((entry) => entry.url);
+    expect(urls.slice(SITEMAP_STATIC_PATHS.length)).toEqual(["https://sheltuh.test/fashion", "https://sheltuh.test/free"]);
+    expect(buildSitemap(ORIGIN, { events: [], organisers: [] }, []).map((entry) => entry.url)).toEqual(
+      SITEMAP_STATIC_PATHS.map((page) => `https://sheltuh.test${page}`),
+    );
+  });
+
+  it("leaves out /map (only \"Loading…\" in its HTML) and the noindex sign-in and utility pages", () => {
+    for (const page of ["/map", ...NOINDEX_FOLLOW_PAGES.map(([page]) => page)]) {
+      expect(SITEMAP_STATIC_PATHS as readonly string[], page).not.toContain(page);
+    }
+  });
+
+  it("lists the For organisers page and its application", () => {
+    expect(SITEMAP_STATIC_PATHS).toEqual(expect.arrayContaining(["/organisers", "/organisers/apply"]));
   });
 
   it("every static page is a real page, crawlable, and none is a private one", () => {
@@ -168,13 +218,15 @@ describe("sitemap.xml", () => {
     }
   });
 
-  it("every category page is crawlable and served by the category route", () => {
-    expect(existsSync(path.join(root, "app", "whats-on", "[category]", "page.tsx"))).toBe(true);
-    for (const page of CATEGORY_PAGE_PATHS) expect(allowed(page), page).toBe(true);
+  it("every Australia page is a real page of its own, and crawlable", () => {
+    for (const page of LISTING_PAGE_PATHS) {
+      expect(existsSync(path.join(root, "app", page, "page.tsx")), page).toBe(true);
+      expect(allowed(page), page).toBe(true);
+    }
   });
 
   it("is empty without a configured origin: a sitemap can't hold relative addresses", () => {
-    expect(buildSitemap(undefined, { events: [{ key: "neon-static" }], organisers: [] })).toEqual([]);
+    expect(buildSitemap(undefined, { events: [{ key: "neon-static" }], organisers: [] }, LISTING_PAGE_PATHS)).toEqual([]);
   });
 
   it("is rebuilt at most every 10 minutes", () => {
@@ -190,12 +242,32 @@ describe("sitemap.xml", () => {
     const upcoming = await getUpcomingEvents();
     expect(upcoming.length).toBeGreaterThan(0);
     expect(urls.slice(0, SITEMAP_STATIC_PATHS.length)).toEqual(SITEMAP_STATIC_PATHS.map((page) => `${ORIGIN}${page}`));
-    expect(urls.filter((url) => url.startsWith(`${ORIGIN}/whats-on/`))).toEqual(CATEGORY_PAGE_PATHS.map((page) => `${ORIGIN}${page}`));
+    // The Australia pages with upcoming sample events, in their order; an empty one is left out (noindex).
+    const listed = LISTING_PAGES.filter((page) =>
+      upcoming.some((e) => (page.category === "all" || e.category === page.category) && (page.pricing !== "free" || isFreeEvent(e))),
+    );
+    expect(listed.length).toBeGreaterThan(0);
+    expect(urls.filter((url) => LISTING_PAGE_PATHS.some((page) => url === `${ORIGIN}${page}`))).toEqual(
+      listed.map((page) => `${ORIGIN}${page.path}`),
+    );
+    expect(urls.slice(SITEMAP_STATIC_PATHS.length, SITEMAP_STATIC_PATHS.length + listed.length)).toEqual(
+      listed.map((page) => `${ORIGIN}${page.path}`),
+    );
     expect(urls.filter((url) => url.startsWith(`${ORIGIN}/events/`))).toEqual(upcoming.map((event) => `${ORIGIN}/events/${event.slug}`));
     expect(urls.filter((url) => /\/organisers\/(?!apply$)/.test(url)).length).toBeGreaterThan(0);
     expect(new Set(urls).size).toBe(urls.length);
 
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
     expect(await sitemap()).toEqual([]);
+  });
+
+  it("demo mode, once every sample event has ended: no Australia page, as each is empty (and noindex)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2099-01-01T00:00:00.000Z"));
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", ORIGIN);
+    expect(await getUpcomingEvents()).toEqual([]);
+    const urls = (await sitemap()).map((entry) => entry.url);
+    for (const page of LISTING_PAGE_PATHS) expect(urls, page).not.toContain(`${ORIGIN}${page}`);
+    expect(urls).toContain(`${ORIGIN}/events`);
   });
 });

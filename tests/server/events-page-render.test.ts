@@ -102,7 +102,7 @@ describe("readEventsFirstPage: the /events page's server-side read", () => {
     const unpublished = await publishedEvent(api, organiser, admin, { title: "Hidden Unpublished", ...inDays(14) });
     await api.call(adminUnpublishEvent, { token: admin.token, params: { eventId: unpublished.eventId }, method: "POST" });
 
-    const read = await readEventsFirstPage("all", "all", deps);
+    const read = await readEventsFirstPage("all", "all", false, deps);
     // The browser's first request on /events (lib/event-feed.ts feedListParams): upcoming=1&recent=1, no cursor.
     const answer = await api.call(listPublicEvents, { query: { upcoming: "1", recent: "1" } });
     expect(answer.status).toBe(200);
@@ -121,12 +121,27 @@ describe("readEventsFirstPage: the /events page's server-side read", () => {
   it("reads with the page's starting filters", async () => {
     const workshop = await publishedEvent(api, organiser, admin, { title: "A Workshop", category: "workshop", ...inDays(10) });
     await publishedEvent(api, organiser, admin, { title: "A Gig", category: "live-music", ...inDays(11) });
-    const read = await readEventsFirstPage("workshop", "all", deps);
+    const read = await readEventsFirstPage("workshop", "all", false, deps);
     expect(read.items.map((item) => item.eventId)).toEqual([workshop.eventId]);
   });
 
+  it("upcoming only (an Australia page): the feed's request without the recently ended events", async () => {
+    const upcoming = await publishedEvent(api, organiser, admin, { title: "Still To Come", ...inDays(10) });
+    const ended = await publishedEvent(api, organiser, admin, { title: "Just Ended", ...inDays(11) });
+    await api.db.query(`update public.events set starts_at = now() - interval '3 days', ends_at = now() - interval '2 days' where id = $1`, [
+      ended.eventId,
+    ]);
+    // /events keeps the recently ended tail...
+    expect((await readEventsFirstPage("all", "all", false, deps)).items.map((item) => item.eventId)).toEqual([upcoming.eventId, ended.eventId]);
+    // ...an Australia page asks as its feed does (upcoming=1, no recent) and lists the upcoming ones only.
+    const read = await readEventsFirstPage("all", "all", true, deps);
+    const answer = await api.call(listPublicEvents, { query: { upcoming: "1" } });
+    expect(read.items).toEqual(JSON.parse(JSON.stringify((answer.body as { items: PublicEvent[] }).items)));
+    expect(read.items.map((item) => item.eventId)).toEqual([upcoming.eventId]);
+  });
+
   it("a failed read throws (so it's never cached), and the page's read is then null, logged without details", async () => {
-    await expect(readEventsFirstPage("all", "all", () => ({ ...api.deps, db: failingDb }))).rejects.toThrow();
+    await expect(readEventsFirstPage("all", "all", false, () => ({ ...api.deps, db: failingDb }))).rejects.toThrow();
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     mode.deps = { ...api.deps, db: failingDb };
     expect(await readLiveEventsPage("all", "all")).toBeNull();

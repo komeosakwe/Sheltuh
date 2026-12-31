@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/Section";
 import SubmitEventForm from "@/components/SubmitEventForm";
+import { NOINDEX_FOLLOW } from "@/lib/share-metadata";
 
 export const metadata: Metadata = {
   title: "Submit an event — Sheltüh",
+  robots: NOINDEX_FOLLOW,
 };
 
 export default function SubmitEventPage() {

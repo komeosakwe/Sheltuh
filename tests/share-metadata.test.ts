@@ -43,7 +43,7 @@ describe("demo event metadata", () => {
     expect(metadata.title).toBe("Neon Static — Sheltüh");
     // Fri 25 Sep 2026, 8 pm in Melbourne (AEST); ICU versions spell September "Sep" or "Sept", as everywhere lib/format.ts is used.
     expect(metadata.description).toMatch(/^Fri 25 Sept? 2026, 8:00 pm · Warehouse 9, Collingwood, VIC\. A night of fuzzed-out guitars/);
-    expect(metadata.description!.length).toBeLessThanOrEqual(200);
+    expect(metadata.description!.length).toBeLessThanOrEqual(155);
     expect(metadata.alternates).toEqual({ canonical: "https://demo.sheltuh.test/events/neon-static" });
     expect(metadata.openGraph).toMatchObject({
       type: "website",
@@ -134,6 +134,22 @@ describe("share metadata helpers", () => {
     );
     expect(metadata.description).toBe("Loud nights in small rooms.");
     expect(metadata.openGraph?.description).toBe("Loud nights in small rooms.");
+  });
+
+  it("event and organiser descriptions: at most 155 characters (what Google shows), cut at a word with an ellipsis", () => {
+    const long = `${"Loud guitars and analog synths in a small warm room. ".repeat(8)}The end.`;
+    const base = { slug: "x", title: "X", venueName: "The Tote", suburb: "Collingwood", startsAt: "2027-03-06T09:00:00.000Z" };
+    const event = eventShareDescription({ ...base, description: long });
+    expect(event.length).toBeLessThanOrEqual(155);
+    expect(event.length).toBeGreaterThan(140);
+    expect(event).toMatch(/^Sat 6 Mar 2027, 8:00 pm · The Tote, Collingwood, VIC\. Loud guitars .*[a-z]…$/);
+    const organiser = organiserMetadata({ organiserId: "org-1", displayName: "Northside Noise", description: long }, "https://sheltuh.example");
+    const bio = String(organiser.description);
+    expect(bio.length).toBeLessThanOrEqual(155);
+    expect(bio).toMatch(/[a-z]…$/);
+    // Whole words only: what's before the ellipsis is the start of the bio, ending at a space in it.
+    expect(long.startsWith(`${bio.slice(0, -1)} `)).toBe(true);
+    expect(organiser.openGraph?.description).toBe(bio);
   });
 
   it("eventShareDescription: date and place even with an empty description", () => {

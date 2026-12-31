@@ -1,6 +1,7 @@
 import type { Metadata, ResolvingMetadata } from "next";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
 import { ButtonLink } from "@/components/ui/Button";
+import { ORGANISERS_HREF } from "@/lib/organiser-nav";
 import { staticPageMetadata } from "@/lib/share-metadata";
 
 /** Its own title and description, with a canonical URL (no query string) and link preview (lib/share-metadata.ts). */
@@ -25,7 +26,7 @@ export default function AboutPage() {
       </ContentSection>
       <ContentSection title="Have something on?">
         <div>
-          <ButtonLink href="/organisers/apply">Apply as an organiser</ButtonLink>
+          <ButtonLink href={ORGANISERS_HREF}>Sell tickets on Sheltüh</ButtonLink>
         </div>
       </ContentSection>
       <ContentSection title="Credits">
