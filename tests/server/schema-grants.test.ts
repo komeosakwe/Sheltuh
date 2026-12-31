@@ -1102,6 +1102,33 @@ describe("Data API lock-out", () => {
     expect(checks.map((c) => c.conname)).toEqual(["events_age_restriction_check", "events_sections_check"]);
   });
 
+  it("the event listing fields: event_city pins search_path, isn't security definer or client-executable; the checks exist; city is generated", async () => {
+    const names = ["event_city"];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const checks = await db.query<{ conname: string }>(
+      `select conname from pg_constraint where conrelid = 'public.events'::regclass
+          and conname in ('events_summary_check', 'events_access_details_check', 'events_postcode_check') order by 1`,
+    );
+    expect(checks.map((c) => c.conname)).toEqual(["events_access_details_check", "events_postcode_check", "events_summary_check"]);
+    // No grants of their own (the table's lock-out covers them; checked above for every column).
+    const columns = await db.query<{ column_name: string; is_nullable: string; column_default: string | null; is_generated: string }>(
+      `select column_name, is_nullable, column_default, is_generated from information_schema.columns
+        where table_schema = 'public' and table_name = 'events' and column_name in ('city', 'summary', 'access_details', 'postcode')
+        order by 1`,
+    );
+    expect(columns).toEqual([
+      { column_name: "access_details", is_nullable: "YES", column_default: null, is_generated: "NEVER" },
+      { column_name: "city", is_nullable: "YES", column_default: null, is_generated: "ALWAYS" },
+      { column_name: "postcode", is_nullable: "YES", column_default: null, is_generated: "NEVER" },
+      { column_name: "summary", is_nullable: "YES", column_default: null, is_generated: "NEVER" },
+    ]);
+  });
+
   it("every `public` and `private` function pins its search_path", async () => {
     // A function without a pinned search_path resolves names through the
     // caller's (Supabase's Security Advisor: "Function Search Path Mutable").

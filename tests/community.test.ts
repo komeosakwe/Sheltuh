@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cityScenes, COMMUNITY_CITIES } from "@/lib/community";
+import { CITY_RADIUS_KM } from "@/lib/cities";
 import { NEAR_FRAME_RADIUS_KM } from "@/lib/map-near";
 import { matchesHomeFilters, NO_HOME_FILTERS, hasHomeFilters } from "@/lib/home-filters";
 import type { Coordinates, SheltuhEvent } from "@/lib/types";
@@ -30,8 +31,9 @@ const NEWTOWN = { lat: -33.8978, lng: 151.1795 };
 describe("cityScenes (/community's Scenes by city)", () => {
   it("lists the proposal's five cities, in its order", () => {
     expect(COMMUNITY_CITIES.map((c) => c.name)).toEqual(["Melbourne", "Sydney", "Brisbane", "Perth", "Adelaide"]);
-    // Nearby's own radius around a place.
-    expect(NEAR_FRAME_RADIUS_KM).toBe(25);
+    // The city pages' radius (lib/cities.ts), the same as Nearby's own radius around a place.
+    expect(CITY_RADIUS_KM).toBe(25);
+    expect(NEAR_FRAME_RADIUS_KM).toBe(CITY_RADIUS_KM);
   });
 
   it("counts each city's events within 25 km of its centre, soonest first; the categories by how many, at most three", () => {

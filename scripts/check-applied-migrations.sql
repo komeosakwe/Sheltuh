@@ -485,6 +485,21 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'add_library_cover')
       and exists (select 1 from fn where proname = 'pick_library_cover')
       and exists (select 1 from fn where proname = 'admin_set_library_cover')
-      and exists (select 1 from fn where proname = 'admin_put_organiser_cover'))
+      and exists (select 1 from fn where proname = 'admin_put_organiser_cover')),
+    ('20270105000000', 'event_listing_fields',
+      exists (select 1 from fn where proname = 'event_city')
+      and exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'city'
+                     and not attisdropped and attgenerated = 's' and atttypid = 'text'::regtype)
+      and exists (select 1 from col where attrelid = to_regclass('public.events') and attname = 'summary')
+      and exists (select 1 from col where attrelid = to_regclass('public.events') and attname = 'access_details')
+      and exists (select 1 from col where attrelid = to_regclass('public.events') and attname = 'postcode')
+      and exists (select 1 from pg_constraint where conname = 'events_summary_check')
+      and exists (select 1 from pg_constraint where conname = 'events_access_details_check')
+      and exists (select 1 from pg_constraint where conname = 'events_postcode_check')
+      and to_regclass('public.events_city_starts_idx') is not null
+      and exists (select 1 from fn where proname = 'create_event_draft' and prosrc like '%accessDetails%')
+      and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%accessDetails%')
+      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%accessDetails%')
+      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%accessDetails%'))
   ) as m(version, file, applied)
  order by version;
