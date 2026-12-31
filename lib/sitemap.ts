@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { CITY_PAGE_PATHS } from "./city-paths";
 import { LISTING_PAGE_PATHS } from "./listing-pages";
 import { absoluteUrl } from "./share-metadata";
 
@@ -9,7 +10,9 @@ import { absoluteUrl } from "./share-metadata";
  * Only pages anyone can open signed out, each at its canonical address: the
  * home page, the listings, the static pages, each Australia page (/art, /free:
  * lib/listing-pages.ts) that has upcoming events (an empty one is noindex:
- * lib/server/listing-pages.ts), every published event that hasn't ended, and every
+ * lib/server/listing-pages.ts), each city page (/melbourne, /melbourne/art:
+ * lib/city-pages.ts) with at least three (lib/server/city-pages.ts), every
+ * published event that hasn't ended, and every
  * approved organiser with a published event. Never an account,
  * dashboard, admin, checkout or emailed-link page (lib/robots.ts keeps those
  * out of crawling too), and never search results or sign-in forms.
@@ -56,12 +59,15 @@ export interface SitemapEntries {
  * NEXT_PUBLIC_SITE_URL). A sitemap may only hold absolute URLs, so without an
  * origin (a deployment with no address of its own configured) it is empty
  * rather than guessed from a request. `listingPaths`: the Australia pages to
- * list (those with upcoming events), in LISTING_PAGE_PATHS' order.
+ * list (those with upcoming events), in LISTING_PAGE_PATHS' order. `cityPaths`:
+ * the city pages to list (those with enough upcoming events:
+ * lib/server/city-pages.ts), in CITY_PAGE_PATHS' order.
  */
 export function buildSitemap(
   origin: string | undefined,
   entries: SitemapEntries,
   listingPaths: readonly string[],
+  cityPaths: readonly string[],
 ): MetadataRoute.Sitemap {
   if (!origin) return [];
   const page = (path: string, lastModified?: string) => ({
@@ -71,6 +77,7 @@ export function buildSitemap(
   return [
     ...SITEMAP_STATIC_PATHS.map((path) => page(path)),
     ...LISTING_PAGE_PATHS.filter((path) => listingPaths.includes(path)).map((path) => page(path)),
+    ...CITY_PAGE_PATHS.filter((path) => cityPaths.includes(path)).map((path) => page(path)),
     ...entries.events.map(({ key, lastModified }) => page(`/events/${encodeURIComponent(key)}`, lastModified)),
     ...entries.organisers.map(({ key, lastModified }) => page(`/organisers/${encodeURIComponent(key)}`, lastModified)),
   ];

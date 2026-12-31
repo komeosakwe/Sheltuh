@@ -102,9 +102,11 @@ describe("an Australia page's metadata (live)", () => {
 });
 
 describe("the sitemap's Australia pages (live)", () => {
-  // Art and Free have upcoming events, Music's read failed, the rest are empty.
+  // Art and Free have upcoming events, Music's read failed, the rest are empty. Of the city pages (a city's read:
+  // lib/server/city-pages.ts), only /sydney has the three events it needs to be listed.
   beforeEach(() => {
-    readLiveEventsPage.mockImplementation(async (category: string, pricing: string) => {
+    readLiveEventsPage.mockImplementation(async (category: string, pricing: string, _upcoming: boolean, city?: string) => {
+      if (city) return city === "sydney" && category === "all" && pricing === "all" ? page([item("s1"), item("s2"), item("s3")]) : page([]);
       if (category === "art") return page([item("e1")]);
       if (pricing === "free") return page([item("e2", "pop-up")]);
       if (category === "live-music") return null;
@@ -115,6 +117,7 @@ describe("the sitemap's Australia pages (live)", () => {
   it("lists the pages with upcoming events (or an unreadable one), in their order, on the pages' own reads", async () => {
     expect(await indexableListingPaths()).toEqual(["/art", "/live-music", "/free"]);
     for (const p of LISTING_PAGES) expect(readLiveEventsPage).toHaveBeenCalledWith(p.category, p.pricing, true);
+    expect(readLiveEventsPage).toHaveBeenCalledTimes(LISTING_PAGES.length);
   });
 
   it("/sitemap.xml leaves the empty ones out, and keeps /events", async () => {
@@ -124,6 +127,7 @@ describe("the sitemap's Australia pages (live)", () => {
       `${ORIGIN}/art`,
       `${ORIGIN}/live-music`,
       `${ORIGIN}/free`,
+      `${ORIGIN}/sydney`,
     ]);
     expect(urls).toContain(`${ORIGIN}/events`);
     for (const empty of ["/fashion", "/pop-ups", "/third-spaces"]) expect(urls).not.toContain(`${ORIGIN}${empty}`);

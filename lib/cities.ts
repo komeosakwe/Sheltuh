@@ -1,6 +1,9 @@
+import { CITY_SLUGS, type CitySlug } from "./city-paths";
 import { distanceKm } from "./geo";
 import type { StateCode } from "./time-zones";
-import type { Coordinates } from "./types";
+import type { Coordinates, SheltuhEvent } from "./types";
+
+export type { CitySlug };
 
 /**
  * The cities that have their own listing pages, and which of them an event is in.
@@ -12,13 +15,13 @@ import type { Coordinates } from "./types";
  * the centres and the radius there must stay these (tests/server/event-listing-fields.test.ts checks them
  * against `cityAt`). Changing the rule means a migration that drops and re-adds that column.
  *
+ * The slugs and the pages' addresses alone are lib/city-paths.ts, for code that needs only those.
+ *
  * Browser-safe: no server or API imports.
  */
 
 /** An event this close to a city's centre, or closer, is in that city (inclusive). /community uses the same radius. */
 export const CITY_RADIUS_KM = 25;
-
-export type CitySlug = "melbourne" | "sydney" | "brisbane" | "perth";
 
 export interface City {
   /** The page's address segment and the stored `events.city` value ("melbourne"). */
@@ -32,37 +35,41 @@ export interface City {
   line: string;
 }
 
-/** The cities with pages, in the order they're shown. */
-export const CITIES: readonly City[] = [
-  {
-    slug: "melbourne",
+/** Each city's details, by slug (a Record, so every slug in CITY_SLUGS has them). */
+const CITY_DETAILS: Record<CitySlug, Omit<City, "slug">> = {
+  melbourne: {
     label: "Melbourne",
     state: "VIC",
     centre: { lat: -37.8136, lng: 144.9631 },
     line: "From Brunswick band rooms to Fitzroy galleries and basements in the CBD.",
   },
-  {
-    slug: "sydney",
+  sydney: {
     label: "Sydney",
     state: "NSW",
     centre: { lat: -33.8688, lng: 151.2093 },
     line: "From Marrickville warehouses to Newtown stages and Chippendale galleries.",
   },
-  {
-    slug: "brisbane",
+  brisbane: {
     label: "Brisbane",
     state: "QLD",
     centre: { lat: -27.4698, lng: 153.0251 },
     line: "From Fortitude Valley venues to West End markets.",
   },
-  {
-    slug: "perth",
+  perth: {
     label: "Perth",
     state: "WA",
     centre: { lat: -31.9523, lng: 115.8613 },
     line: "From nights in Northbridge to galleries and markets in Fremantle.",
   },
-];
+};
+
+/** The city with this slug (a known one). */
+export function cityFor(slug: CitySlug): City {
+  return { slug, ...CITY_DETAILS[slug] };
+}
+
+/** The cities with pages, in the order they're shown (CITY_SLUGS'). */
+export const CITIES: readonly City[] = CITY_SLUGS.map(cityFor);
 
 /** The city for a slug from the address, or undefined (unknown, or not in its exact lower-case form). */
 export function cityBySlug(slug: string): City | undefined {
@@ -83,4 +90,12 @@ export function cityAt(lat: number | null | undefined, lng: number | null | unde
     if (!best || km < best.km || (km === best.km && city.slug < best.city.slug)) best = { city, km };
   }
   return best?.city ?? null;
+}
+
+/**
+ * Whether an event is in the city: its stored city (live), else (the demo's sample events, which have none) the
+ * same rule worked out from its venue pin (cityAt).
+ */
+export function isEventInCity(event: Pick<SheltuhEvent, "city" | "coordinates">, slug: CitySlug): boolean {
+  return (event.city ?? cityAt(event.coordinates?.lat, event.coordinates?.lng)?.slug) === slug;
 }
