@@ -366,6 +366,10 @@ export function errorFieldLabel(key: string): string {
       return "Note";
     case "ageRestriction":
       return "Age";
+    case "summary":
+      return "Summary";
+    case "accessDetails":
+      return "Access details";
     case "sections":
       return "Sections";
     default:

@@ -166,7 +166,8 @@ describe("the organiser's create and edit", () => {
     const list = await api.call(listMyEvents, { token: organiser.token });
     expect(list.body.items[0]).not.toHaveProperty("sections");
 
-    const none = await draftEvent(api, organiser, { title: "Plain" });
+    // No age limit chosen (publishing needs one; a draft doesn't).
+    const none = await draftEvent(api, organiser, { title: "Plain", ageRestriction: null });
     expect(none).not.toHaveProperty("ageRestriction");
     expect(none).not.toHaveProperty("sections");
     expect(await stored(none.eventId)).toEqual({ age: null, sections: null });

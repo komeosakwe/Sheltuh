@@ -10,6 +10,7 @@ import type { AdminEventRecord, EventRecord } from "@/lib/api/types";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { showStep } from "./test-utils/editorSteps";
 import { CONFIRMED_PIN_LOCATION, pinMapDrag, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { LISTING_READY } from "./test-utils/listingReady";
 
 /**
  * The editor's venue location (owner decisions A-D1 to A-D3, 27 Oct 2026):
@@ -89,7 +90,8 @@ const EVENT: EventRecord = {
   eventId: "evt-1",
   slug: "night-market",
   title: "Night Market",
-  description: "Stalls and music.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Venue",
   venueAddress: "1 Test St",

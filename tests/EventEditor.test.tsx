@@ -8,6 +8,7 @@ import { SessionExpiredError } from "@/lib/auth/session-token";
 import { callsTokenFirst, fakeAuthValue, FakeAuthProvider, switchableSession } from "./test-utils/fakeAuth";
 import { showStep } from "./test-utils/editorSteps";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { LISTING_READY } from "./test-utils/listingReady";
 
 // The suburb table, stubbed: these tests aren't about the suburb (tests/VenueSuburbField.test.tsx is).
 vi.mock("@/lib/location-loader", async () => (await import("./test-utils/locationStub")).locationLoaderStub());
@@ -50,7 +51,8 @@ const BASE_EVENT: EventRecord = {
   eventId: "evt-1",
   slug: "test-event",
   title: "Test Event",
-  description: "A test event.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Venue",
   venueAddress: "1 Test St",
@@ -338,7 +340,7 @@ const OTHER = { userId: "user-other", email: "other@example.com" };
 /** Fills a new event's required fields (its default ticket is a free one, already valid once named). */
 function fillNewEvent() {
   fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Night Market" } });
-  fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Stalls and music." } });
+  fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Stalls and music." } });
   fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Venue" } });
   fireEvent.change(screen.getByLabelText("Address"), { target: { value: "1 Test St" } });
   fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Fitzroy" } });
@@ -559,9 +561,9 @@ describe("EventEditor — bold, italic and underline in the description", () => 
   it("formats the selected words from the toolbar or the keyboard, says how in the hint, and saves the markers", async () => {
     updateEventDraft.mockResolvedValue({ ...BASE_EVENT });
     renderEditor({ description: "Doors at seven. Bring ID." });
-    const description = screen.getByLabelText("Short description") as HTMLTextAreaElement;
+    const description = screen.getByLabelText("Description") as HTMLTextAreaElement;
     expect(description).toHaveAccessibleDescription(
-      "2–3 sentences. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style.",
+      "What happens, who it’s for and what to expect, in your own words. At least 100 words to publish. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style.",
     );
     expect(screen.getByRole("group", { name: "Format text" })).toBeInTheDocument();
 
@@ -581,7 +583,7 @@ describe("EventEditor — bold, italic and underline in the description", () => 
   it("keeps the hint with the field's error", async () => {
     renderEditor({ description: "" });
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-    const description = screen.getByLabelText("Short description");
+    const description = screen.getByLabelText("Description");
     await waitFor(() => expect(description).toHaveAttribute("aria-invalid", "true"));
     expect(description.getAttribute("aria-describedby")).toBe("description-hint description-error");
   });

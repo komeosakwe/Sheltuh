@@ -122,7 +122,7 @@ function seatingGroup() {
 
 function fillNewEventWithoutTickets() {
   fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Neon Static" } });
-  fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Four bands." } });
+  fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Four bands." } });
   fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Tote" } });
   fireEvent.change(screen.getByLabelText("Address"), { target: { value: "71 Johnston St" } });
   fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Collingwood" } });
@@ -175,6 +175,8 @@ describe("EventEditor seating — organiser, new event", () => {
     const [input] = createEventDraft.mock.calls[0];
     expect(Object.keys(input).sort()).toEqual(
       [
+        "accessDetails",
+        "ageRestriction",
         "beforeYouGo",
         "category",
         "description",
@@ -184,6 +186,7 @@ describe("EventEditor seating — organiser, new event", () => {
         "start",
         "state",
         "suburb",
+        "summary",
         "ticketNote",
         "ticketTypes",
         "timeZone",
@@ -196,6 +199,8 @@ describe("EventEditor seating — organiser, new event", () => {
     // Left blank: no last entry and no line on the ticket (null, as the API takes them).
     expect(input.lastEntry).toBeNull();
     expect(input.ticketNote).toBeNull();
+    // Nor a summary, access details or age limit (a draft doesn't need them).
+    expect(input).toMatchObject({ summary: null, accessDetails: null, ageRestriction: null });
     expect(input.refundPolicy).toBe("no_change_of_mind");
     // Left blank: no note (null, as the API takes a blank one).
     expect(input.beforeYouGo).toBeNull();

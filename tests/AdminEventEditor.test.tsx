@@ -106,7 +106,7 @@ function renderEditor(props: Partial<AdminEditorProps> = {}) {
 
 function fillEventFields() {
   fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Neon Static" } });
-  fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Four bands." } });
+  fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Four bands." } });
   fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Tote" } });
   fireEvent.change(screen.getByLabelText("Address"), { target: { value: "71 Johnston St" } });
   fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Collingwood" } });

@@ -9,6 +9,7 @@ import { AGE_RESTRICTION_TIGHTENED } from "@/lib/age-restriction";
 import { TICKETING_LINK_REFUSED } from "@/lib/event-sections";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { LISTING_READY } from "./test-utils/listingReady";
 
 // The Manage event page's new fields (FINAL frame 807:11475): Age, Show who's going, the sections ("+ Link", "+ Lineup",
 // "+ Playlist", "+ New section"), and a live event's Save changes (PATCH /events/{id}/live).
@@ -72,7 +73,8 @@ const EVENT: EventRecord = {
   eventId: "evt-1",
   slug: "neon-static",
   title: "Neon Static",
-  description: "Four bands.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Tote",
   venueAddress: "71 Johnston St",
@@ -107,7 +109,7 @@ const saveDraft = () => fireEvent.submit(document.querySelector("form") as HTMLF
 describe("Manage event — Age", () => {
   it("offers Not set, All ages, 15+, 16+ and 18+, and a draft's save sends the choice", async () => {
     updateEventDraft.mockResolvedValue({ ...EVENT, ageRestriction: "18_plus" });
-    renderManage();
+    renderManage({ ageRestriction: undefined });
     expect([...ageSelect().options].map((o) => o.text)).toEqual(["Not set", "All ages", "15+", "16+", "18+"]);
     expect(ageSelect()).toHaveValue("");
     fireEvent.change(ageSelect(), { target: { value: "18_plus" } });
@@ -299,6 +301,9 @@ describe("Manage event — a live event's Save changes", () => {
       ageRestriction: "all_ages",
       sections: null,
       ticketNote: null,
+      // As on screen (a live event's summary and access details can change too).
+      summary: LISTING_READY.summary,
+      accessDetails: LISTING_READY.accessDetails,
     });
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ description: "Five bands." })));
     expect(screen.getByText("Saved. Your event page shows the changes now.")).toBeInTheDocument();

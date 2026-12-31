@@ -1190,11 +1190,13 @@ after the fact, and a few kinds go to the review queue first.
   - An organiser's draft (or rejected) event: `POST /events/{id}/publish`
     → `published`, or → `pending_review` when an exception below applies
     (the response's `status` says which). It needs a confirmed venue
-    location first (409 `location_required`; see "Venue location"), and a
-    profile picture (below).
+    location first (409 `location_required`; see "Venue location"), a
+    profile picture (below), and what a listing needs (400
+    `listing_incomplete`; see "Listing requirements").
   - `POST /events/{id}/submit` (always → `pending_review`) is kept for the
     previous editor and the deploy window, unchanged apart from
-    `location_required` and the profile picture (see "Not built yet").
+    `location_required`, the profile picture and what a listing needs (see
+    "Not built yet").
   - Admins: `pending_review` → `published` (approve) or `rejected`;
     `published` → draft (unpublish, with an optional reason); an admin's
     create or edit can publish directly ("Admin authoring"); a takedown
@@ -1688,6 +1690,63 @@ sends a non-empty one is a 503 `code: "listing_fields_unavailable"` with
 fieldErrors on each, nothing saved (the database's earlier functions would
 drop the keys, and its live edit refuses them); one that only clears them
 saves without them. `tests/server/event-listing-fields-before-migration.test.ts`.
+
+### Listing requirements
+
+What an organiser's event needs before it's published or sent for review
+(SEO round 3, owner decision; `lib/listing-requirements.ts`, shared by the
+API and the editor): a **summary**, **access details**, an **About** (the
+description) of at least 100 words, and an **age limit** (any value,
+All ages included).
+
+- **The API** (`lib/server/listing-refusal.ts` `refuseIncompleteListing`,
+  the source of truth): the organiser's `POST /events/{id}/publish` and
+  `POST /events/{id}/submit` of a **draft or rejected** event, after who
+  may and whose event and after the profile picture, before the database
+  call: 400 `code: "listing_incomplete"`, "Add the missing details before
+  you publish.", fieldErrors on each missing field ("Add a one-line
+  summary.", "Add the access details.", "Write at least 100 words about the
+  event (you have N).", "Choose an age limit."), nothing written. Like the
+  profile picture, **no migration** and nothing already live is touched: a
+  repeat publish of a live event is still the 200, live edits never need
+  them, and saving a draft never does. **Admins are exempt**: admin
+  authoring's create or edit with `publish`, and approving an event already
+  waiting for review (sent before the rule).
+- **Words** (`wordCount`): runs of letters or digits, apostrophes and
+  hyphens inside them included, counted on the plain text (bold, italic and
+  underline markers removed). Punctuation and emoji alone aren't words.
+- **Before the listing fields' migration** the summary and access details
+  can't be stored, so they aren't asked for (the API reads
+  `listingFieldsReady`; the editor after a 503
+  `listing_fields_unavailable`): About and the age limit still are.
+- **The editor** (`components/dashboard/EventEditor.tsx`,
+  `components/dashboard/editor/ListingFields.tsx`): Summary (one line, a
+  counter to 100) under the title, the description (now labelled
+  "Description", with a word count) after it, and a "Good to know" card
+  (Age limit, Access details with a counter to 300) before the venue; the
+  Manage page has the same fields in its Event page, the age limit in its
+  own place. Admins see the fields without "Needed to publish." and are
+  never stopped. Publish now and Submit for review check the same rule
+  first: each missing field says so, in the error summary too, the first is
+  focused, and nothing is sent; the steps' Check it has a Good to know row,
+  and the Manage Publish panel lists each one with the way to it. The
+  API's 400 is shown the same way, by the fields it names.
+- **A 503 `listing_fields_unavailable`** (the database is older than the
+  code): "Nothing was saved: the summary and access details can't be saved
+  yet. What you typed is still here. Save again to save everything else."
+  Both fields keep what was typed, each says it can't be saved yet, and
+  every save after it (the page stays open) leaves them out.
+- **Event photo at least 720 px wide**, organisers in the web editor only
+  (`MIN_POSTER_WIDTH`, `lib/image.ts` `prepareEventImage`'s `minWidth`):
+  "Use an image at least 720 px wide.", checked before upload; a wider one
+  is never shrunk below 720 px. The API doesn't refuse narrower photos
+  (admins, the app, and the upload tests' small fixtures), and photos
+  already saved are untouched. A server check in
+  `lib/server/event-image.ts` is a possible follow-up.
+- **Duplicate** copies the summary, access details and age limit with the
+  rest of the event page.
+- **Postcode** isn't asked for in the editor yet (owner, SEO round 3: "no
+  postcode yet"); the API takes it as before.
 
 ## Event categories
 

@@ -809,6 +809,23 @@ export type PublishEventConflictCode =
 export type LogoRequiredCode = "logo_required";
 
 /**
+ * The 400's `code` when an organiser's POST /api/events/{eventId}/publish or
+ * /submit is refused because the event is missing what a listing needs
+ * (lib/listing-requirements.ts): fieldErrors on each of `summary`,
+ * `accessDetails`, `description` (About, under 100 words) and
+ * `ageRestriction` still missing. Only for a draft or rejected event; admins'
+ * routes never refuse it (lib/server/listing-refusal.ts).
+ */
+export type ListingIncompleteCode = "listing_incomplete";
+
+/**
+ * The 503's `code` when a save sends a summary, access details or postcode
+ * before the database can store them (lib/server/listing-fields.ts):
+ * nothing was saved; the same save without them goes through.
+ */
+export type ListingFieldsUnavailableCode = "listing_fields_unavailable";
+
+/**
  * Why POST /api/events/{eventId}/publish sent the event to review instead of
  * live (PublishEventResponse.reviewReason): the first of these that applied,
  * in this order.

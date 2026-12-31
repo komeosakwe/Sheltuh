@@ -7,6 +7,7 @@ import type { AdminEventRecord, EventRecord } from "@/lib/api/types";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { showStep } from "./test-utils/editorSteps";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { LISTING_READY } from "./test-utils/listingReady";
 
 /**
  * Round 2 Part 2: "Show the whole photo in the home banner" (event_images.banner_fit). Offered only
@@ -75,7 +76,8 @@ const EVENT: EventRecord = {
   eventId: "evt-1",
   slug: "test-event",
   title: "Test Event",
-  description: "A test event.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Venue",
   venueAddress: "1 Test St",

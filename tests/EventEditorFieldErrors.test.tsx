@@ -6,6 +6,7 @@ import type { EventRecord } from "@/lib/api/types";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { showStep } from "./test-utils/editorSteps";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { LISTING_READY } from "./test-utils/listingReady";
 
 // The suburb table, stubbed: these tests aren't about the suburb (tests/VenueSuburbField.test.tsx is).
 vi.mock("@/lib/location-loader", async () => (await import("./test-utils/locationStub")).locationLoaderStub());
@@ -47,7 +48,8 @@ const EVENT: EventRecord = {
   eventId: "evt-1",
   slug: "neon-static",
   title: "Neon Static",
-  description: "Four bands.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Tote",
   venueAddress: "71 Johnston St",
@@ -80,7 +82,7 @@ describe("EventEditor — field errors are tied to their fields", () => {
   it.each([
     ["title", "Event name", "Enter an event title.", undefined],
     // The formatting hint (Bold, Italic, Underline) describes it too.
-    ["description", "Short description", "Enter a description.", "description-hint"],
+    ["description", "Description", "Enter a description.", "description-hint"],
     ["venueName", "Venue name", "Enter a venue name.", undefined],
     ["venueAddress", "Address", "Add the street address — buyers need it to find you.", undefined],
   ])("%s: aria-invalid, and described by its error", async (id, label, message, hint) => {

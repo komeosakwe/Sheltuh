@@ -5,7 +5,7 @@ import { getPublicEventBySlug } from "@/lib/server/handlers/public-events";
 import { getPublicOrganiserProfile } from "@/lib/server/handlers/public-organisers";
 import { bioExcerpt } from "@/lib/server/records";
 import { TestApi } from "./helpers/api";
-import { approvedOrganiser, eventInput, publishedEvent, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, eventInput, publishedEvent, setLiveDescription, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 // Bold, italic and underline in event descriptions and organiser bios (lib/formatted-text.ts):
@@ -61,7 +61,9 @@ describe("formatted event descriptions", () => {
   });
 
   it("are public as typed, with the organiser's bio excerpt plain (no markers)", async () => {
-    const live = await publishedEvent(api, organiser, admin, { description: FORMATTED });
+    const live = await publishedEvent(api, organiser, admin);
+    // Its About edited since (publishing needed 100 words).
+    await setLiveDescription(api, live.eventId, FORMATTED);
     const res = await api.call(getPublicEventBySlug, { params: { slug: live.slug } });
     expect(res.status).toBe(200);
     expect(res.body.description).toBe(FORMATTED);
