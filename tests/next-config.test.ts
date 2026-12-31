@@ -292,12 +292,26 @@ describe("public/auth: Google's G is committed (docs/auth-logos.md)", () => {
 });
 
 /** Pages that moved: a permanent redirect each, so links already out there still work. */
-const PAGE_REDIRECTS = [{ source: "/partners", destination: "/organisers", permanent: true }];
+const PAGE_REDIRECTS = [
+  { source: "/partners", destination: "/organisers", permanent: true },
+  // The category pages (PR 226) moved to the Australia pages at the root; /whats-on had no page of its own.
+  { source: "/whats-on", destination: "/events", permanent: true },
+  { source: "/whats-on/fashion", destination: "/fashion", permanent: true },
+  { source: "/whats-on/art", destination: "/art", permanent: true },
+  { source: "/whats-on/music", destination: "/live-music", permanent: true },
+  { source: "/whats-on/pop-ups", destination: "/pop-ups", permanent: true },
+  { source: "/whats-on/third-spaces", destination: "/third-spaces", permanent: true },
+];
 
 describe("redirects", () => {
-  it("sends /partners to the For organisers page, for good, with no page left behind it", async () => {
+  it("sends each moved page to its new address, for good (308), with no page left behind it and a page where it goes", async () => {
     expect(await nextConfig.redirects?.()).toEqual(expect.arrayContaining(PAGE_REDIRECTS));
-    for (const { source } of PAGE_REDIRECTS) expect(existsSync(path.join(process.cwd(), "app", source, "page.tsx"))).toBe(false);
+    for (const { source, destination } of PAGE_REDIRECTS) {
+      expect(existsSync(path.join(process.cwd(), "app", source, "page.tsx")), source).toBe(false);
+      expect(existsSync(path.join(process.cwd(), "app", destination, "page.tsx")), destination).toBe(true);
+    }
+    // The old dynamic route is gone: any other /whats-on address is a 404, as before.
+    expect(existsSync(path.join(process.cwd(), "app", "whats-on"))).toBe(false);
   });
 
   it("leaves /organisers alone: it's the For organisers page itself, beside an organiser's own /organisers/{id}", async () => {

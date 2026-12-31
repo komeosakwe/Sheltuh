@@ -26,7 +26,7 @@ import HomeSectionHead from "./HomeSectionHead";
 /** The page's one load error (docs/design/mobile-redesign.md §6.3.4). */
 export const HOME_LOAD_ERROR = "Couldn’t load events. Check your connection and try again.";
 
-/** All events' section id: the category chips control it. */
+/** All events' section id. */
 export const HOME_ALL_EVENTS_ID = "home-all-events";
 
 /**
@@ -58,9 +58,10 @@ const ROW_ITEM = "flex w-72 min-w-0 shrink-0 snap-start md:w-[calc((100%-1.5rem)
  * first page doesn't repeat them.
  * A section with no cards renders nothing.
  *
- * The chips (category, Free) and All events' dropdowns (Price, Date) are one set of filters (lib/home-filters.ts): they narrow
- * This weekend, From organisers you follow and All events (not the carousel, which is above the
- * chips); a section with nothing left is hidden, and All events says so with Reset filters.
+ * The category chips open their own pages (/events, the Australia pages: lib/listing-pages.ts). All events' dropdowns
+ * (Price, Date) are the home's filters (lib/home-filters.ts): they narrow This weekend, From organisers you follow and
+ * All events (not the carousel, which is above them); a section with nothing left is hidden, and All events says so
+ * with Reset filters.
  *
  * The banner is black under the slogan while the events load. Under the chips (or in their place) the page's
  * loading skeleton, its one load error (with Try again), or, with nothing upcoming at all, a note saying so. Try again keeps the error (and its focused
@@ -129,7 +130,7 @@ export default function HomeEventSections() {
         </p>
 
         {(loading || anyUpcoming) && (
-          <CategoryRow filters={filters} onChange={setFilters} controls={HOME_ALL_EVENTS_ID} className="mt-4" />
+          <CategoryRow className="mt-4" />
         )}
 
         {state.status === "error" && (

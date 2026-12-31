@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import CategoryRow from "@/components/home/CategoryRow";
+import { HOME_CATEGORIES } from "@/components/home/CategoryRow";
 import HomeAllEvents, { ALL_EVENTS_PAGE, ALL_EVENTS_PAGE_MD, ALL_EVENTS_PAGE_PHONE } from "@/components/home/HomeAllEvents";
 import { HOME_GRID } from "@/components/ui/grids";
 import { NO_HOME_FILTERS, type HomeFilters } from "@/lib/home-filters";
@@ -51,10 +51,19 @@ function Harness({
   preferredState?: "VIC";
 }) {
   const [filters, setFilters] = useState<HomeFilters>(NO_HOME_FILTERS);
-  // As the home has them: the chips above set the category, on the same filters.
+  // The section honours a category in its filters (lib/home-filters.ts). The home's chips no longer set one (they
+  // open the Australia pages), so these stand-in toggles do, as the chips did.
   return (
     <>
-      <CategoryRow filters={filters} onChange={setFilters} />
+      {HOME_CATEGORIES.map(({ label, category }) => (
+        <button
+          key={category}
+          type="button"
+          onClick={() => setFilters({ ...filters, category: filters.category === category ? "all" : category })}
+        >
+          {label}
+        </button>
+      ))}
       <HomeAllEvents
         id="home-all-events"
         events={events}

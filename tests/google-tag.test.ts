@@ -92,6 +92,14 @@ describe("isGoogleTagPath: public pages only", () => {
     "/organisers/",
     "/organisers/apply",
     "/organisers/org-123",
+    // The Australia pages (lib/listing-pages.ts): fixed addresses, nothing personal in them.
+    "/fashion",
+    "/art",
+    "/live-music",
+    "/pop-ups",
+    "/third-spaces",
+    "/free",
+    "/free/",
   ])("loads on %s", (path) => expect(isGoogleTagPath(path)).toBe(true));
 
   it.each([
@@ -128,6 +136,11 @@ describe("isGoogleTagPath: public pages only", () => {
     "/checkout/success",
     "/events/neon-static/story-card",
     "/somewhere-new",
+    // Only the exact pages: nothing under them, and not the old addresses (they redirect).
+    "/art/anything",
+    "/free/abc",
+    "/whats-on",
+    "/whats-on/art",
   ])("never on %s", (path) => expect(isGoogleTagPath(path)).toBe(false));
 });
 

@@ -6,12 +6,17 @@ import { isApiConfigured } from "@/lib/api/client";
 import { getFeedEvents } from "@/lib/data";
 import type { EventFeedInitial } from "@/lib/event-feed";
 import { parseEventFilterParams, type EventFilterParams } from "@/lib/event-filter-params";
+import { EVENTS_PAGE_COPY } from "@/lib/listing-pages";
 import { readLiveEventsPage } from "@/lib/server/events-page";
 import { staticPageMetadata } from "@/lib/share-metadata";
 
-/** Its own title and description, with a canonical URL (no query string) and link preview (lib/share-metadata.ts). */
+/**
+ * Its own title and description (the SEO spec's, lib/listing-pages.ts), with a canonical URL (no query string)
+ * and link preview (lib/share-metadata.ts).
+ */
 export function generateMetadata(_props: PageProps<"/events">, parent: ResolvingMetadata): Promise<Metadata> {
-  return staticPageMetadata({ title: "What’s on — Sheltüh", description: "What’s on across Australia: curated creative events. The price you see is what you pay.", path: "/events" }, parent);
+  const { title, description } = EVENTS_PAGE_COPY;
+  return staticPageMetadata({ title, description, path: "/events" }, parent);
 }
 
 /**
@@ -33,8 +38,8 @@ export default async function EventsPage({ searchParams }: PageProps<"/events">)
 
   return (
     <Page>
-      {/* The brand line, in the display face (it has no U, so no Ü). */}
-      <PageHeader brand eyebrow="Events · Australia" title="What’s on." />
+      {/* The spec's heading and intro, the heading in the brand's display face. */}
+      <PageHeader brand eyebrow="Events · Australia" title={EVENTS_PAGE_COPY.heading} intro={<p>{EVENTS_PAGE_COPY.intro}</p>} />
       {/* key: a new ?category=/?pricing= starts a fresh feed with those filters. */}
       <EventFeed key={`${category}|${pricing}`} initialCategory={category} initialPricing={pricing} initial={initial} />
       {/* "After dark", the editorial card, after the listings (moved off the home,
