@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { organiserPageLink } from "@/lib/event-url";
 import {
   displayHandle,
   formatJoined,
   handleFromProfileUrl,
   isHttpUrl,
+  isOrganiserSlug,
   organiserProfilePath,
   publicOrganiserUrl,
   reportOrganiserHref,
@@ -290,5 +292,27 @@ describe("organiser profile addresses", () => {
     expect(reportOrganiserHref("Static Collective", "static-collective", undefined, "support@sheltuh.com.au")).toBe(
       `mailto:support@sheltuh.com.au?subject=${encodeURIComponent("Report: Static Collective (/organisers/static-collective)")}`,
     );
+  });
+  it("uses the organiser's slug over their id when they have one (docs/architecture.md, \"Organiser addresses\")", () => {
+    const id = "0b6f4a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b";
+    expect(organiserProfilePath(id, "mkay-presents")).toBe("/organisers/mkay-presents");
+    expect(organiserProfilePath(id, undefined)).toBe(`/organisers/${id}`);
+    expect(organiserProfilePath(id, "")).toBe(`/organisers/${id}`);
+    expect(publicOrganiserUrl(id, "https://sheltuh.com.au", "mkay-presents")).toBe("https://sheltuh.com.au/organisers/mkay-presents");
+    expect(reportOrganiserHref("M.Kay", id, "https://sheltuh.com.au", "support@sheltuh.com.au", "mkay-presents")).toBe(
+      `mailto:support@sheltuh.com.au?subject=${encodeURIComponent("Report: M.Kay (https://sheltuh.com.au/organisers/mkay-presents)")}`,
+    );
+    expect(organiserPageLink("https://sheltuh.com.au", id, "mkay-presents")).toBe("https://sheltuh.com.au/organisers/mkay-presents");
+    // The app passes no slug: its links open the app only by id.
+    expect(organiserPageLink("https://sheltuh.com.au", id)).toBe(`https://sheltuh.com.au/organisers/${id}`);
+  });
+
+  it("tells an address from an id or anything else, as the database's organisers_slug_format", () => {
+    for (const slug of ["mkay-presents", "mkay-presents-2", "host", "a", "2b", "a".repeat(80)]) {
+      expect(isOrganiserSlug(slug), slug).toBe(true);
+    }
+    for (const other of ["", "Mkay", "a--b", "-a", "a-", "a b", "mkay_ent", "ü", "a".repeat(81), "0b6f4a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b", "0B6F4A52-3C1D-4E8F-9A7B-1C2D3E4F5A6B"]) {
+      expect(isOrganiserSlug(other), other).toBe(false);
+    }
   });
 });

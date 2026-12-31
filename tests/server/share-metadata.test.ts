@@ -160,11 +160,11 @@ describe("live event metadata (generateMetadata on /events/[slug])", () => {
     }
   });
 
-  it("a long description is cut at a word, with the whole description at most 200 characters", async () => {
+  it("a long description is cut at a word, with the whole description at most 155 characters (what Google shows)", async () => {
     const long = `${"Loud guitars and analog synths. ".repeat(20)}The end.`;
     const event = await publishedEvent(api, organiser, admin, { description: long });
     const { description } = await eventMeta(event.slug);
-    expect(description!.length).toBeLessThanOrEqual(200);
+    expect(description!.length).toBeLessThanOrEqual(155);
     expect(description).toMatch(/^Sat 6 Mar 2027, 8:00 pm · The Tote, Collingwood, VIC\. Loud guitars/);
     expect(description).toMatch(/[a-z]…$/);
   });
@@ -283,8 +283,12 @@ describe("live organiser metadata (generateMetadata on /organisers/[organiserId]
   const orgMeta = (id: string, d: () => Pick<Deps, "db" | "siteUrl"> = deps) => liveOrganiserMetadata(id, d);
 
   it("an approved organiser: name, bio excerpt and canonical, no images (the segment's card supplies them)", async () => {
-    const url = `${SITE_URL}/organisers/${organiser.organiserId}`;
+    // The canonical address is their slug's (20270104000000_organiser_slugs.sql), by either key.
+    const [{ slug }] = await api.db.query<{ slug: string }>(`select slug from public.organisers where id = $1`, [organiser.organiserId]);
+    expect(slug).toMatch(/^static-collective(-\d+)?$/);
+    const url = `${SITE_URL}/organisers/${slug}`;
     const description = "Warehouse gigs in Collingwood.";
+    expect(await orgMeta(slug)).toEqual(await orgMeta(organiser.organiserId));
     expect(await orgMeta(organiser.organiserId)).toEqual({
       title: "Static Collective — Sheltüh",
       description,
@@ -311,7 +315,8 @@ describe("live organiser metadata (generateMetadata on /organisers/[organiserId]
       token: applicant.token,
       body: { ...application, displayName: "Pending Secret" },
     });
-    for (const id of [applied.body.organiserId as string, crypto.randomUUID(), "not-a-uuid"]) {
+    // An address nobody has (a pending applicant has none yet), and one that can't be an address, too.
+    for (const id of [applied.body.organiserId as string, crypto.randomUUID(), "not-a-uuid", "pending-secret", "Not A Slug"]) {
       expect(await orgMeta(id), id).toEqual(ORGANISER_NOT_FOUND_METADATA);
     }
     expect(ORGANISER_NOT_FOUND_METADATA.robots).toEqual({ index: false, follow: false });
@@ -500,6 +505,9 @@ describe("the organiser's preview card (app/organisers/[organiserId]/opengraph-i
     const share = await findPublicOrganiserShare(api.db, organiser.organiserId);
     expect(share?.logoVersion).toMatch(/^\d+$/);
     expect(organiserCardId(share!)).not.toBe(plain.id);
+    // The page at its address (20270104000000_organiser_slugs.sql) has the same card.
+    expect(share?.slug).toMatch(/^static-collective(-\d+)?$/);
+    expect((await organiserCardImages({ params: { organiserId: share!.slug! } }))[0].id).toBe(organiserCardId(share!));
     const logo = await findPublicOrganiserLogo(api.db, organiser.organiserId);
     expect((await sharp(Buffer.from(logo!)).metadata()).format).toBe("webp");
 
@@ -516,7 +524,7 @@ describe("the organiser's preview card (app/organisers/[organiserId]/opengraph-i
       token: applicant.token,
       body: { ...application, displayName: "Pending Secret" },
     });
-    for (const id of [applied.body.organiserId as string, crypto.randomUUID(), "not-a-uuid"]) {
+    for (const id of [applied.body.organiserId as string, crypto.randomUUID(), "not-a-uuid", "pending-secret"]) {
       const images = await organiserCardImages({ params: { organiserId: id } });
       expect(images, id).toEqual([expect.objectContaining({ id: BRAND_CARD_ID, alt: "Sheltüh" })]);
       expect(JSON.stringify(images)).not.toContain("Pending Secret");

@@ -35,7 +35,7 @@ import {
 import { changeLogMissing } from "./order-email-view";
 import { orderReference } from "./order-reference";
 import { buildOrderNotReservedEmail } from "./order-refund-email";
-import { EVENT_SELECT, ORDER_SELECT, paymentExceptionDetails, paymentExceptionUrgent, toEvent, toOrder } from "./records";
+import { EVENT_SELECT, ORDER_SELECT, organiserSlugOf, paymentExceptionDetails, paymentExceptionUrgent, toEvent, toOrder } from "./records";
 import { raiseOpsNotice } from "./ops-notice";
 import { buildTicketEmail } from "./ticket-email";
 import {
@@ -693,6 +693,7 @@ async function deliverFollowerEmail(deps: Deps, followId: string): Promise<Outco
       email: string | null;
       email_confirmed: boolean;
       organiser_name: string;
+      organiser_slug: string | null;
       approved: boolean;
       user_id: string;
     }>(
@@ -701,7 +702,7 @@ async function deliverFollowerEmail(deps: Deps, followId: string): Promise<Outco
       // as timestamptz through new Date(), hence `$n::text::timestamptz` below.
       `select f.organiser_id, f.user_id, f.notify_new_events as notify, coalesce(f.notified_through, f.created_at)::text as since,
               u.email, u.email_confirmed_at is not null as email_confirmed,
-              o.display_name as organiser_name, o.status = 'approved' as approved
+              o.display_name as organiser_name, ${organiserSlugOf("o")} as organiser_slug, o.status = 'approved' as approved
          from public.organiser_follows f
          join auth.users u on u.id = f.user_id
          join public.organisers o on o.id = f.organiser_id
@@ -748,8 +749,8 @@ async function deliverFollowerEmail(deps: Deps, followId: string): Promise<Outco
       followId,
     ]);
     // "More from people you follow": up to three other approved organisers this member follows (names and ids only).
-    const alsoFollowing = await deps.db.query<{ id: string; name: string }>(
-      `select o.id, o.display_name as name from public.organiser_follows f
+    const alsoFollowing = await deps.db.query<{ id: string; name: string; slug: string | null }>(
+      `select o.id, o.display_name as name, ${organiserSlugOf("o")} as slug from public.organiser_follows f
          join public.organisers o on o.id = f.organiser_id
         where f.user_id = $1 and f.organiser_id <> $2 and o.status = 'approved'
         order by f.created_at desc, o.id limit ${FOLLOWER_EMAIL_MAX_ALSO_FOLLOWING}`,
@@ -761,6 +762,7 @@ async function deliverFollowerEmail(deps: Deps, followId: string): Promise<Outco
         to: follow.email,
         organiserName: follow.organiser_name,
         organiserId: follow.organiser_id,
+        ...(follow.organiser_slug ? { organiserSlug: follow.organiser_slug } : {}),
         events: events.slice(0, FOLLOWER_EMAIL_MAX_EVENTS),
         total: events.length,
         siteUrl,
@@ -1483,6 +1485,8 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
         eventTitle: row.event_title,
         organiserName: row.organiser_name,
         organiserId: row.organiser_id,
+        // The event's organiser is the message's: the same page.
+        ...(event?.organiserSlug ? { organiserSlug: event.organiserSlug } : {}),
         subject: row.subject,
         body: row.body,
         siteUrl: deps.siteUrl(),

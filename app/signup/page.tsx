@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import AuthShell from "@/components/auth/AuthShell";
 import OAuthButtons from "@/components/auth/OAuthButtons";
 import SignupForm from "@/components/auth/SignupForm";
+import { NOINDEX_FOLLOW } from "@/lib/share-metadata";
 
-export const metadata: Metadata = { title: "Sign up — Sheltüh" };
+export const metadata: Metadata = { title: "Sign up — Sheltüh", robots: NOINDEX_FOLLOW };
 
 export default async function SignupPage({ searchParams }: PageProps<"/signup">) {
   const { next: raw } = await searchParams;

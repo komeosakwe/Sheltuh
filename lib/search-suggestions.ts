@@ -1,11 +1,12 @@
 import { cardMetaParts } from "./event-card";
 import { cardTitle, onePerGroup, stateArea } from "./event-group";
+import { categoryPagePath } from "./listing-pages";
 import type { SuggestedEvents } from "./suggested-events";
 import type { EventCategory } from "./types";
 
-/** A category's listing: /events filtered to it (the search suggestions' URL). */
+/** A category's listing (the search suggestions' URL): its Australia page (/art), else /events filtered to it. */
 export function categoryHref(category: EventCategory): string {
-  return `/events?category=${encodeURIComponent(category)}`;
+  return categoryPagePath(category) ?? `/events?category=${encodeURIComponent(category)}`;
 }
 
 /** At most this many events under "Coming up". */
@@ -24,7 +25,7 @@ export interface SearchSuggestionGroup {
 
 /**
  * What the empty search field suggests (the owner's "suggest events to search up", Nov 2026):
- * "Categories", each opening /events filtered to it (the words alone wouldn't find them: a search
+ * "Categories", each opening its Australia page (/art; the words alone wouldn't find them: a search
  * reads titles, venues and places, not categories), then "Coming up", the first few of `events`
  * (already upcoming and in the order the page lists them; the home puts the saved suburb's state
  * first; an event with several dates once), each opening its page. No events (the page passes none, or none are left) leaves

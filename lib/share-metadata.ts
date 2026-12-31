@@ -3,7 +3,7 @@ import { formatEventDateKey, formatEventDateShort, formatEventTime, zoneSuffix }
 import { plainText } from "./formatted-text";
 import { eventPlaceName, placeNameParts } from "./place";
 import type { StateCode } from "./time-zones";
-import { ORGANISER_PAGE_TITLE, ORGANISER_UNAVAILABLE_TITLE, organiserPageTitle } from "./organiser-profile";
+import { ORGANISER_PAGE_TITLE, ORGANISER_UNAVAILABLE_TITLE, organiserPageTitle, organiserProfilePath } from "./organiser-profile";
 
 /**
  * Link-preview metadata (Open Graph, Twitter/X cards, canonical) for public
@@ -20,8 +20,11 @@ import { ORGANISER_PAGE_TITLE, ORGANISER_UNAVAILABLE_TITLE, organiserPageTitle }
 export const SITE_NAME = "Sheltüh";
 export const OG_LOCALE = "en_AU";
 
-/** Longest description an excerpt is cut to: most previews show 2 lines, Google about 155 characters. */
-export const SHARE_DESCRIPTION_MAX = 200;
+/**
+ * Longest description an excerpt is cut to (at a word, with an ellipsis): about what Google shows of a meta
+ * description, so a search result isn't cut mid-sentence; link previews show 2 lines, less than this.
+ */
+export const SHARE_DESCRIPTION_MAX = 155;
 
 /** The configured public origin ("https://sheltuh.com.au"), or undefined when unset or not a URL. */
 export function siteOrigin(value: string | undefined = process.env.NEXT_PUBLIC_SITE_URL): string | undefined {
@@ -220,6 +223,13 @@ export function eventMetadata(event: EventShareFields, origin: string | undefine
 export const NOINDEX: Metadata["robots"] = { index: false, follow: false };
 
 /**
+ * Kept out of search results, its links still followed: a public page that isn't worth a result of its own (sign
+ * in, sign up, a password reset, the swipe tool, an Australia page with no events yet). Crawlers must still be
+ * allowed to fetch it (never in lib/robots.ts' disallow list), or they can't read this.
+ */
+export const NOINDEX_FOLLOW: Metadata["robots"] = { index: false, follow: true };
+
+/**
  * An unknown slug, or an event that isn't published (draft, in review,
  * rejected or unpublished): the same metadata for all of them, so nothing
  * tells them apart, and nothing about the event.
@@ -235,6 +245,8 @@ export const EVENT_METADATA_UNAVAILABLE: Metadata = { title: SITE_NAME };
 /** The fields of an approved organiser's public profile that its link preview uses. */
 export interface OrganiserShareFields {
   organiserId: string;
+  /** Their page's address, when they have one: the canonical URL is `/organisers/{slug}`. */
+  slug?: string;
   displayName: string;
   description: string;
   /** When they have a logo, its version (changes with the logo): the preview card's cache key. */
@@ -252,7 +264,7 @@ export function organiserMetadata(organiser: OrganiserShareFields, origin: strin
     {
       title: organiserPageTitle(organiser.displayName),
       description: bio || `Events by ${organiser.displayName} on ${SITE_NAME}.`,
-      path: `/organisers/${encodeURIComponent(organiser.organiserId)}`,
+      path: organiserProfilePath(organiser.organiserId, organiser.slug),
     },
     origin,
     null,

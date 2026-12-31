@@ -141,14 +141,15 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
       expect(Array.from(text.children).map((el) => plain(el.textContent))).toEqual([
         "Music",
         "Glasshouse Sessions",
-        "Sun 18 Oct · 7pmCarlton, VIC · The Conservatory",
+        "Sun 18 Oct · 7pmThe Conservatory, Carlton, VIC",
       ]);
-      // Round 2 §1.5: when (the date and time, kept by the owner's amendment), then where (location · venue), one block.
+      // Round 2 §1.5: when (the date and time, kept by the owner's amendment), then where (venue, suburb, then the
+      // city, the state until the API has it: search spec, 31 Dec 2026), one block.
       const metaBlock = text.children[2] as HTMLElement;
       expect(metaBlock.className).not.toMatch(/gap-|space-y-/);
       expect(Array.from(metaBlock.children).map((el) => plain(el.textContent))).toEqual([
         "Sun 18 Oct · 7pm",
-        "Carlton, VIC · The Conservatory",
+        "The Conservatory, Carlton, VIC",
       ]);
       expect(text.children[1].tagName).toBe("H3");
       // The title is Bootzy, at most two lines; the meta lines are black, regular, as written (never in capitals).
@@ -182,7 +183,7 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
     // The heading is named by the title too, for heading navigation.
     expect(screen.getByRole("heading", { level: 3 })).toHaveAccessibleName("Glasshouse Sessions");
     expect(cardRoot(container)).toHaveTextContent("Sun 18 Oct · 7pm");
-    expect(cardRoot(container)).toHaveTextContent("Carlton, VIC · The Conservatory");
+    expect(cardRoot(container)).toHaveTextContent("The Conservatory, Carlton, VIC");
     expect(cardRoot(container)).toHaveTextContent("From A$37.60");
     expect(cardRoot(container)).toHaveTextContent(`${getSampleGoing(event.id).count} going`);
   });
@@ -195,35 +196,53 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
     expect(where(container)).toBeNull();
   });
 
-  it("puts location · venue on the where line, whichever exists alone, as entered (owner decision D4: 'Suburb, STATE')", () => {
+  it("puts venue, suburb, then the state (the city's place until the API has it) on the where line, whichever exists alone, as entered", () => {
     const { container } = render(<EventCard event={{ ...event, suburb: "" }} mode="live" />);
     expect(metaText(container)).toBe("Sun 18 Oct · 7pm");
     expect(whereText(container)).toBe("The Conservatory");
     cleanup();
     const long = { ...event, suburb: "Fortitude Valley", state: "QLD" as const };
     const again = render(<EventCard event={long} mode="live" />);
-    expect(whereText(again.container)).toBe("Fortitude Valley, QLD · The Conservatory");
+    expect(whereText(again.container)).toBe("The Conservatory, Fortitude Valley, QLD");
     cleanup();
     const noVenue = render(<EventCard event={{ ...event, venueName: " " }} mode="live" />);
     expect(whereText(noVenue.container)).toBe("Carlton, VIC");
+    cleanup();
+    // A suburb stored with its state (the suburb table's "Richmond NSW") never says it twice.
+    const named = render(<EventCard event={{ ...event, suburb: "Richmond NSW", state: "NSW" as const }} mode="live" />);
+    expect(whereText(named.container)).toBe("The Conservatory, Richmond, NSW");
   });
 
   // Visual QA (PR 1): a long word breaks, so a narrow card never scrolls the page sideways.
-  it("keeps each meta line to plain text, three lines at most", () => {
+  it("keeps each meta line to text (the when line's date and time in a <time>), three lines at most", () => {
     const { container } = render(<EventCard event={event} mode="live" />);
     for (const line of [meta(container), where(container) as HTMLElement]) {
-      expect(line.children).toHaveLength(0);
       expect(line).toHaveClass("line-clamp-3", "break-words");
     }
     expect(meta(container).textContent).toBe("Sun 18 Oct · 7pm");
-    expect(where(container)?.textContent).toBe("Carlton, VIC\u00a0· The Conservatory");
+    expect(Array.from(meta(container).children).map((el) => el.tagName)).toEqual(["TIME"]);
+    expect(where(container)?.children).toHaveLength(0);
+    expect(where(container)?.textContent).toBe("The Conservatory, Carlton, VIC");
+  });
+
+  // Search spec (31 Dec 2026): the date and time in a <time>, its dateTime the start in the event's own zone.
+  it("wraps the date and time in a <time> whose dateTime is the start, with the zone's offset; the text is unchanged", () => {
+    const { container } = render(<EventCard event={event} mode="live" />);
+    const time = meta(container).querySelector("time");
+    expect(time).toHaveAttribute("dateTime", "2026-10-18T19:00:00+11:00");
+    expect(time?.textContent).toBe("Sun 18 Oct · 7pm");
+    cleanup();
+    // Perth has no daylight saving: +08:00, and the date and time as Perth reads them.
+    const perth = { ...event, state: "WA" as const, timeZone: "Australia/Perth" as const, startsAt: "2026-10-17T15:30:00.000Z" };
+    const again = render(<EventCard event={perth} mode="live" />);
+    expect(meta(again.container).querySelector("time")).toHaveAttribute("dateTime", "2026-10-17T23:30:00+08:00");
   });
 
   it("names a zone outside Melbourne's with the time (visual QA)", () => {
     const perth = { ...event, state: "WA" as const, timeZone: "Australia/Perth" as const, suburb: "Fremantle" };
     const { container } = render(<EventCard event={perth} mode="live" />);
     expect(metaText(container)).toBe("Sun 18 Oct · 4pm Perth time");
-    expect(whereText(container)).toBe("Fremantle, WA · The Conservatory");
+    expect(whereText(container)).toBe("The Conservatory, Fremantle, WA");
   });
 
   it("shows a half-past time with its minutes, as the mocks' '7:30PM'", () => {
@@ -236,7 +255,11 @@ describe("EventCard anatomy (the rules' Cards board)", () => {
     const running: SheltuhEvent = { ...event, startsAt: "2026-10-15T00:00:00.000Z", endsAt: "2026-11-01T08:00:00.000Z" };
     const { container } = render(<EventCard event={running} mode="live" />);
     expect(metaText(container)).toBe("Now on · until Sun 1 Nov");
-    expect(whereText(container)).toBe("Carlton, VIC · The Conservatory");
+    // The <time> holds the end ("until …"), and its dateTime is the end's; "Now on · until " is outside it.
+    const time = meta(container).querySelector("time");
+    expect(time?.textContent).toBe("Sun 1 Nov");
+    expect(time).toHaveAttribute("dateTime", "2026-11-01T19:00:00+11:00");
+    expect(whereText(container)).toBe("The Conservatory, Carlton, VIC");
     expect(document.body).not.toHaveTextContent(/today|left|hurry/i);
   });
 
@@ -488,12 +511,18 @@ describe("EventCard media: organiser artwork", () => {
     expect(container.querySelector("[data-art-backdrop]")).not.toBeNull();
   });
 
-  it("the photo's alt is the event's title, in the hidden media box, so the card's one link keeps its name", () => {
+  it("the photo's alt is 'Poster for [title] at [venue]', in the hidden media box, so the card's one link keeps its name", () => {
     const { container } = render(<EventCard event={{ ...event, imageUrl: "/photo.jpg" }} mode="live" />);
     const img = container.querySelector("[data-card-media] img");
-    expect(img).toHaveAttribute("alt", event.title);
+    expect(img).toHaveAttribute("alt", "Poster for Glasshouse Sessions at The Conservatory");
     expect(img?.closest("[aria-hidden='true']")).not.toBeNull();
-    expect(screen.queryByRole("img", { name: event.title })).toBeNull();
+    // Not announced: a screen reader hears the title once, from the card's link.
+    expect(screen.queryAllByRole("img")).toHaveLength(0);
+    expect(cardLink(event)).toHaveAccessibleName("Glasshouse Sessions");
+    cleanup();
+    // No venue: the title alone.
+    const noVenue = render(<EventCard event={{ ...event, venueName: "", imageUrl: "/photo.jpg" }} mode="live" />);
+    expect(noVenue.container.querySelector("[data-card-media] img")).toHaveAttribute("alt", "Poster for Glasshouse Sessions");
   });
 
   it("grid: a landscape photo still fills the box", () => {

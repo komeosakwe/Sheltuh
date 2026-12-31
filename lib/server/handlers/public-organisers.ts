@@ -2,7 +2,6 @@ import { PROFILE_PAST_EVENT_LIMIT } from "@/lib/organiser-profile";
 import type { Deps } from "../deps";
 import { withEventGroups } from "../event-groups";
 import { HttpError, okPublic } from "../http";
-import { isUuid } from "../pagination";
 import { EVENT_SELECT, PUBLIC_EVENT_SELECT, findPublicOrganiserRow, toPublicEventFromRow, toPublicOrganiserProfile } from "../records";
 import type { Handler } from "../route";
 import { queryWithTicketsLeft } from "../ticket-holds";
@@ -15,8 +14,9 @@ export const PROFILE_EVENT_LIMIT = 24;
 const NOT_FOUND = "Organiser not found.";
 
 /**
- * An approved organiser's public profile, or null for anything else (pending,
- * rejected, suspended, unknown, or not a uuid). The one read behind
+ * An approved organiser's public profile, by their id or their page's address
+ * (slug), or null for anything else (pending, rejected, suspended, unknown, or
+ * neither a uuid nor a slug). The one read behind
  * GET /api/organisers/[organiserId]/profile and the profile page's own server
  * render (lib/server/event-page.ts). Only public columns are read
  * (findPublicOrganiserRow), events are published ones in the public event
@@ -27,15 +27,14 @@ const NOT_FOUND = "Organiser not found.";
  * can't be read (withEventGroups).
  */
 export async function readPublicOrganiserProfile(
-  organiserId: string,
+  idOrSlug: string,
   req: Request,
   deps: Pick<Deps, "db" | "defer">,
 ): Promise<PublicOrganiserProfile | null> {
   const { db } = deps;
-  if (!isUuid(organiserId)) return null;
-
-  const row = await findPublicOrganiserRow(db, organiserId);
+  const row = await findPublicOrganiserRow(db, idOrSlug);
   if (!row) return null;
+  const organiserId = row.id as string;
 
   // One instant for both queries, so an event ending between them can't be
   // listed twice or not at all.
@@ -61,9 +60,11 @@ export async function readPublicOrganiserProfile(
 }
 
 /**
- * GET /api/organisers/[organiserId]/profile — public, unauthenticated. Only an
- * approved organiser has a profile; anything else (pending, rejected, unknown,
- * or not a uuid) is the same 404 (readPublicOrganiserProfile). Nothing depends
+ * GET /api/organisers/[organiserId]/profile — public, unauthenticated. The
+ * segment is the organiser's id or their page's address (slug), and either
+ * answers the same profile. Only an approved organiser has a profile; anything
+ * else (pending, rejected, unknown, or neither) is the same 404
+ * (readPublicOrganiserProfile). Nothing depends
  * on who's asking, so a 200 is shared at the CDN like the feed
  * (PUBLIC_EVENTS_CACHE_CONTROL: up to about 3 minutes stale, an organiser's
  * own edits included). Errors are `private, no-store`.

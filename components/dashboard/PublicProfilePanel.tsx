@@ -21,6 +21,7 @@ import { useSignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { useKeptWhileSignedOut } from "@/lib/auth/useKeptWhileSignedOut";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
+import { organiserProfilePath } from "@/lib/organiser-profile";
 import { withNext } from "@/lib/safe-next-path";
 
 /** Where signing in from here comes back to. */
@@ -125,7 +126,7 @@ const LINK_CLASS = "underline underline-offset-4 hover:decoration-2";
  * Public profile card under both columns (last on phones), in the same card style.
  */
 function ProfileEditor({ organiser }: { organiser: OrganiserRecord }) {
-  const profileHref = `/organisers/${encodeURIComponent(organiser.organiserId)}`;
+  const profileHref = organiserProfilePath(organiser.organiserId, organiser.slug);
 
   return (
     <div data-organiser-settings="" className="grid gap-6 md:grid-cols-2 md:items-start">

@@ -7,7 +7,7 @@ import { inheritedShareImages, pageShareMetadata, siteOrigin } from "@/lib/share
 export async function generateMetadata(_props: PageProps<"/pricing">, parent: ResolvingMetadata): Promise<Metadata> {
   return pageShareMetadata(
     {
-      title: "Pricing for hosts — Sheltüh",
+      title: "Event Ticketing Fees & Pricing | Sheltüh",
       description: `Host events on Sheltüh for A$0 a month. The ticket fee is ${describeBookingFeeShort()} per paid ticket, with no fee on free tickets.`,
       path: PRICING_HREF,
     },
