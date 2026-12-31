@@ -1,5 +1,5 @@
-import { useState, type ReactNode, type RefObject } from "react";
-import { Pressable, StyleSheet, View, type HostInstance } from "react-native";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Animated, Pressable, StyleSheet, View, type HostInstance } from "react-native";
 import { isUuid } from "~/api/ids";
 import { ageTagLabel, categoryLabel, eventZone, formatEventPageLastEntry, hasEnded, type SheltuhEvent } from "~/shared";
 import { brand, radius, space } from "~/theme/tokens";
@@ -16,7 +16,7 @@ import { EventImage } from "./EventImage";
 import { EventSections } from "./EventSections";
 import { feedMetaLine } from "./figma-labels";
 import { GoingButton } from "./GoingButton";
-import { GoingTiles } from "./GoingTiles";
+import { GoingTiles, useYouArrive } from "./GoingTiles";
 import { GoodToKnow, goodToKnowRows } from "./GoodToKnow";
 import { HostRow } from "./HostRow";
 import { useLargeText } from "./large-text";
@@ -76,6 +76,9 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onD
   const rowLines = goingRowLines(going, imGoing?.going === true && !ended, { via: imGoing?.via ?? null, ended });
   const counted = going.going !== null || going.saying !== null;
   const quiet = rowLines[0] === GOING_EMPTY_LABEL;
+  const you = imGoing?.going === true && !ended;
+  // In the page, not the row: the row is drawn three ways, and changing between them mustn't cut the arrival short.
+  const moving = useYouArrive(useArriveKey(you, imGoing?.busy === true));
   return (
     <>
       <View>
@@ -142,15 +145,15 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onD
               hitSlop={{ top: 6, bottom: 6 }}
               onPress={() => goingRowRef && onGoingRow(goingRowRef)}
             >
-              <GoingLine lines={rowLines} quiet={quiet} />
+              <GoingLine lines={rowLines} quiet={quiet} you={you} moving={moving} />
             </Pressable>
           ) : !quiet ? (
             <View testID={counted ? "going-count" : "going-empty"} style={[styles.going, ended && styles.went]} accessible accessibilityLabel={rowLines.join(". ")}>
-              <GoingLine lines={rowLines} quiet={false} />
+              <GoingLine lines={rowLines} quiet={false} you={you} moving={moving} />
             </View>
           ) : (
             <View testID="going-empty" style={[styles.going, ended && styles.went]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <GoingLine lines={rowLines} quiet />
+              <GoingLine lines={rowLines} quiet you={you} moving={moving} />
             </View>
           )}
           {imGoing?.shown ? <GoingButton going={imGoing.going} busy={imGoing.busy} title={event.title} onPress={imGoing.press} /> : null}
@@ -238,18 +241,35 @@ function withStop(text: string): string {
   return /[?.!]$/.test(text) ? text : `${text}.`;
 }
 
-/** The going row's left side: the brand tiles and what the row says (muted while there's nothing to go on). */
-function GoingLine({ lines, quiet }: { lines: readonly string[]; quiet: boolean }) {
+/**
+ * A new key each time a tap here makes the account going (the change the tap made at once, with its request out):
+ * your square arrives then (03 C). Never as the page reads that you're already going, or comes back from checkout.
+ */
+function useArriveKey(you: boolean, busy: boolean): number {
+  const [key, setKey] = useState(0);
+  const was = useRef(you);
+  useLayoutEffect(() => {
+    if (you && !was.current && busy) setKey((n) => n + 1);
+    was.current = you;
+  }, [you, busy]);
+  return key;
+}
+
+/**
+ * The going row's left side: the brand tiles (your square in front once you're going) and what the row says (muted
+ * while there's nothing to go on). As your square arrives the tiles and the words shift the place they've moved.
+ */
+function GoingLine({ lines, quiet, you, moving }: { lines: readonly string[]; quiet: boolean; you: boolean; moving: ReturnType<typeof useYouArrive> }) {
   return (
     <>
-      <GoingTiles />
-      <View style={styles.goingWords}>
+      <GoingTiles you={you} motion={moving} />
+      <Animated.View style={[styles.goingWords, moving.others]}>
         {lines.map((line, index) => (
           <AppText key={line} variant="fBodyS" tone={quiet || index > 0 ? "muted" : undefined}>
             {line}
           </AppText>
         ))}
-      </View>
+      </Animated.View>
     </>
   );
 }

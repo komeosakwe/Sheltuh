@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
-import { AccessibilityInfo, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, type HostInstance } from "react-native";
+import { AccessibilityInfo, Animated, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, type HostInstance } from "react-native";
 import { focusOn } from "./announce";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFanLook } from "~/theme/fan-look";
@@ -10,7 +10,7 @@ import { Button } from "./Button";
 import { textActionLook } from "./fan-look";
 import { IconButton } from "./IconButton";
 import { stripBottom } from "./Screen";
-import { useReducedMotion } from "./useReducedMotion";
+import { useSheetMotion } from "./sheet-motion";
 
 /** Behind the sheet: App v8's `overlay/dim`. */
 const SCRIM = figma.dim;
@@ -80,8 +80,8 @@ interface Props {
 }
 
 /**
- * A bottom sheet (docs/design/app-fan-b1.md §5.7) on RN's Modal, as the door's UndoSheet builds it: a scrim that
- * closes it, a panel anchored to the bottom that scrolls inside at 90% of the screen, modal to screen readers,
+ * A bottom sheet (docs/design/app-fan-b1.md §5.7) on RN's Modal, as the door's UndoSheet builds it: it slides up as
+ * its scrim fades in (sheet-motion.ts, the owner's 11 B), and a scrim that closes it, a panel anchored to the bottom that scrolls inside at 90% of the screen, modal to screen readers,
  * with focus moved to its title on open and back to the opener on close. Its look is the one in scope
  * (`useFanLook()`, which reaches inside the Modal): App v8's raised dark sheet (FanLook.sheet), or the earlier light
  * one, each with the Figma's grabber (drawn only: the scrim, the close button, back and escape close it).
@@ -104,7 +104,7 @@ export function Sheet({
   returnFocusTo,
   children,
 }: Props) {
-  const reducedMotion = useReducedMotion();
+  const moving = useSheetMotion(visible);
   const look = useFanLook();
   const palette = sheetPalette(look);
   const figmaFooter = look.sheetFooter === "pair";
@@ -130,23 +130,35 @@ export function Sheet({
 
   return (
     <Modal
-      visible={visible}
+      visible={moving.mounted}
       transparent
       statusBarTranslucent
-      animationType={reducedMotion ? "none" : "fade"}
+      // Our own motion (sheet-motion.ts): the system's would move or fade the scrim and the panel as one.
+      animationType="none"
       onRequestClose={onClose}
       onDismiss={onClosed}
     >
-      <PaletteScope palette={palette}>
-        <KeyboardAvoidingView enabled={keyboard} behavior="padding" style={styles.scrim}>
+      <PaletteScope key={moving.opening} palette={palette}>
+        {/* Closing, it's gone already for touch and for screen readers (focus is back on the opener); only the slide is left. */}
+        <KeyboardAvoidingView
+          enabled={keyboard}
+          behavior="padding"
+          style={styles.scrim}
+          pointerEvents={moving.closing ? "none" : "auto"}
+          accessibilityElementsHidden={moving.closing}
+          importantForAccessibility={moving.closing ? "no-hide-descendants" : "auto"}
+        >
+          <Animated.View testID="sheet-scrim" pointerEvents="none" style={[styles.scrimFill, moving.scrim]} />
           <Pressable style={styles.dismiss} accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} />
-          <View
+          <Animated.View
             testID="sheet-panel"
-            accessibilityViewIsModal
+            accessibilityViewIsModal={!moving.closing}
             onAccessibilityEscape={onClose}
+            onLayout={moving.onPanelLayout}
             style={[
               styles.panel,
               { backgroundColor: palette.card, borderColor: palette.surfaceBorder, paddingBottom: menu || head ? stripBottom(insets.bottom) : insets.bottom + space(2) },
+              moving.panel,
             ]}
           >
             <View
@@ -236,7 +248,7 @@ export function Sheet({
                 <Button hug variant="signal" label={primary.label} accessibilityLabel={primary.accessibilityLabel} onPress={primary.onPress} />
               </View>
             ) : null}
-          </View>
+          </Animated.View>
         </KeyboardAvoidingView>
       </PaletteScope>
     </Modal>
@@ -244,7 +256,8 @@ export function Sheet({
 }
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1, backgroundColor: SCRIM, justifyContent: "flex-end" },
+  scrim: { flex: 1, justifyContent: "flex-end" },
+  scrimFill: { ...StyleSheet.absoluteFill, backgroundColor: SCRIM },
   dismiss: { flex: 1 },
   panel: {
     maxHeight: "90%",

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, Alert, AppState, Pressable, Text, type AppStateStatus, type HostInstance } from "react-native";
+import { AccessibilityInfo, Alert, Animated, AppState, Pressable, Text, type AppStateStatus, type HostInstance } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { ApiClient } from "~/api/client";
 import { MemberError } from "~/api/member";
@@ -12,7 +12,7 @@ import { MemberProvider, OFFLINE_MESSAGE, OFFLINE_TITLE, useAccountFlow, useMemb
 import { FollowButton } from "~/fan/FollowButton";
 import { SaveButton } from "~/fan/SaveButton";
 import { PaletteScope } from "~/theme/palette";
-import { dark } from "~/theme/tokens";
+import { dark, motion } from "~/theme/tokens";
 import { eventId, fakeApi, HOST_ID } from "./fan-fixtures";
 import { fakeAuth } from "./fake-auth";
 
@@ -606,6 +606,36 @@ describe("MemberProvider", () => {
       await act(async () => held.save[0]?.reject(new MemberError("failed", "No answer.", 0)));
       expect(announce).not.toHaveBeenCalled();
     });
+  });
+
+  it("Save's fill settles in only on a tap that saves (02 B): never as the saved ids load, and unsaving is instant", async () => {
+    const { calls, held } = heldCalls();
+    const settles = jest.spyOn(Animated, "timing");
+    const grown = () => settles.mock.calls.filter((call) => (call[1] as Animated.TimingAnimationConfig).duration === motion.quick);
+    try {
+      await renderProvider(
+        calls,
+        SIGNED_IN,
+        {},
+        <>
+          <SaveButton eventId={EVENT} title="Here & Now" />
+          <SaveButton eventId={OTHER_EVENT} title="Somewhere Else" />
+        </>,
+      );
+      // The other event is saved already: it's drawn filled, still.
+      await waitFor(() => expect(screen.getByRole("button", { name: "Save Somewhere Else" }).props.accessibilityState).toMatchObject({ selected: true }));
+      expect(grown()).toHaveLength(0);
+      await fireEvent.press(screen.getByRole("button", { name: "Save Here & Now" }));
+      expect(screen.getByRole("button", { name: "Save Here & Now" }).props.accessibilityState).toMatchObject({ selected: true });
+      expect(grown()).toEqual([[expect.anything(), expect.objectContaining({ toValue: 1, useNativeDriver: true })]]);
+      await act(async () => held.save[0]?.resolve(true));
+      await fireEvent.press(screen.getByRole("button", { name: "Save Here & Now" }));
+      await act(async () => held.unsave[0]?.resolve(false));
+      expect(screen.getByRole("button", { name: "Save Here & Now" }).props.accessibilityState).toMatchObject({ selected: false });
+      expect(grown()).toHaveLength(1);
+    } finally {
+      settles.mockRestore();
+    }
   });
 
   it("Save and Follow stop showing busy once the ids read has failed (their taps still work)", async () => {

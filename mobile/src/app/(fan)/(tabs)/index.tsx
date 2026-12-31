@@ -319,7 +319,7 @@ export default function SceneScreen() {
               }
               ListFooterComponent={
                 state.status === "ready" && state.events.length > 0 ? (
-                  <FeedFooter next={state.next} loadingMore={state.loadingMore} moreError={state.moreError} onLoadMore={loadMore} />
+                  <FeedFooter shape="card" next={state.next} loadingMore={state.loadingMore} moreError={state.moreError} onLoadMore={loadMore} />
                 ) : undefined
               }
               onEndReached={() => {
@@ -426,7 +426,7 @@ function Body({
         )}
         {state.status === "ready" ? (
           // Nothing matched in the pages read so far, but there are more to read.
-          <FeedFooter next={state.next} loadingMore={state.loadingMore} moreError={state.moreError} onLoadMore={onLoadMore} />
+          <FeedFooter shape="card" next={state.next} loadingMore={state.loadingMore} moreError={state.moreError} onLoadMore={onLoadMore} />
         ) : null}
       </View>
     );

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
 import { isValidElement } from "react";
-import { AccessibilityInfo, Alert, AppState, Platform, Share, StyleSheet, type AppStateStatus, type RefreshControlProps } from "react-native";
+import { AccessibilityInfo, Alert, Animated, AppState, Platform, Share, StyleSheet, type AppStateStatus, type RefreshControlProps } from "react-native";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient, type RequestOptions } from "~/api/client";
 import { joinWhosGoing } from "~/api/going";
 import { ownGoing } from "~/api/own-going";
@@ -24,7 +24,7 @@ import { trackingRefs } from "~/fan/tracking-refs";
 import { FRESH_FOR_MS, saleChanged } from "~/fan/sale-changed";
 import { TICKETS_IN_BASKETS } from "~/fan/tickets-held";
 import { adaptPublicEvent, formatAud, FREE_TICKETS_LIMIT_TEXT, getTicketBuyerTotalCents, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent, type PublicOrganiserProfile } from "~/shared";
-import { brand, dark, fanLook, figma, radius, type FanLook } from "~/theme/tokens";
+import { brand, dark, fanLook, figma, motion, radius, type FanLook } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
 import { calendarUrl } from "~/fan/checkout/done-share";
 import { peopleStore } from "~/fan/people/people-store";
@@ -535,6 +535,43 @@ describe("the event page", () => {
       // Going already: the row says so.
       await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
       expect(await screen.findByRole("header", { name: "You’re going" })).toBeTruthy();
+    });
+
+    it("your square arrives at the front of the row on the tap that makes you going (03 C), never as the page reads it", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      let going = false;
+      const mine = (method: string) => {
+        if (method === "PUT") going = true;
+        if (method === "DELETE") going = false;
+        return { going, open: true };
+      };
+      const slides = jest.spyOn(Animated, "timing");
+      try {
+        await openEvent(publicEvent(1, { title: "Here & Now", ...EXTERNAL }), {}, { mine });
+        await screen.findByRole("button", { name: "I’m going to Here & Now" });
+        expect(screen.queryByTestId("going-tile-you", { includeHiddenElements: true })).toBeNull();
+        const arrivals = () => slides.mock.calls.filter((call) => (call[1] as Animated.TimingAnimationConfig).duration === motion.base);
+        await fireEvent.press(screen.getByRole("button", { name: "I’m going to Here & Now" }));
+        expect(await screen.findByRole("button", { name: "Going to Here & Now" })).toBeTruthy();
+        expect(screen.getByTestId("going-tile-you", { includeHiddenElements: true })).toBeTruthy();
+        // Your square in, and the tiles and words shifting back: the two values, once.
+        expect(arrivals()).toHaveLength(2);
+        // Undone: your square goes at once, nothing moves.
+        await fireEvent.press(screen.getByRole("button", { name: "Going to Here & Now" }));
+        expect(await screen.findByRole("button", { name: "I’m going to Here & Now" })).toBeTruthy();
+        expect(screen.queryByTestId("going-tile-you", { includeHiddenElements: true })).toBeNull();
+        expect(arrivals()).toHaveLength(2);
+        // Opened again already going: the square is there, still.
+        await screen.unmount();
+        slides.mockClear();
+        going = true;
+        await openEvent(publicEvent(1, { title: "Here & Now", ...EXTERNAL }), {}, { mine });
+        expect(await screen.findByRole("button", { name: "Going to Here & Now" })).toBeTruthy();
+        expect(screen.getByTestId("going-tile-you", { includeHiddenElements: true })).toBeTruthy();
+        expect(arrivals()).toHaveLength(0);
+      } finally {
+        slides.mockRestore();
+      }
     });
 
     it("on a Sheltüh-ticketed event without a ticket: leads to the tickets, never a ticketless going", async () => {

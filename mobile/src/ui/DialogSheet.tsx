@@ -1,13 +1,13 @@
 import { stripBottom } from "./Screen";
 import { useEffect, useRef, type ReactNode } from "react";
-import { Modal, Pressable, StyleSheet, View, type TextInstance } from "react-native";
+import { Animated, Modal, Pressable, StyleSheet, View, type TextInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PaletteScope } from "~/theme/palette";
 import { dark, figma, radius, space, type Palette } from "~/theme/tokens";
 import { focusOn } from "./announce";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
-import { useReducedMotion } from "./useReducedMotion";
+import { useSheetMotion } from "./sheet-motion";
 
 /** App v8's grey sheet: Dark's colours on the raised `#303030`. */
 const raised: Palette = { ...dark, card: figma.raised };
@@ -44,22 +44,31 @@ interface Props {
  */
 export function DialogSheet({ visible, title, body, secondary, primary, onDismiss, dismissLabel, busyLabel, children }: Props) {
   const insets = useSafeAreaInsets();
-  const reducedMotion = useReducedMotion();
+  const moving = useSheetMotion(visible);
   const titleRef = useRef<TextInstance>(null);
   useEffect(() => {
     if (visible) return focusOn(titleRef);
     return undefined;
   }, [visible]);
   return (
-    <Modal visible={visible} transparent statusBarTranslucent animationType={reducedMotion ? "none" : "fade"} onRequestClose={onDismiss}>
-      <PaletteScope palette={raised}>
-        <View style={styles.scrim}>
+    // It slides up as its scrim fades in, as every sheet does (sheet-motion.ts, the owner's 11 B).
+    <Modal visible={moving.mounted} transparent statusBarTranslucent animationType="none" onRequestClose={onDismiss}>
+      <PaletteScope key={moving.opening} palette={raised}>
+        {/* Closing, it's gone already for touch and for screen readers; only the slide is left. */}
+        <View
+          style={styles.scrim}
+          pointerEvents={moving.closing ? "none" : "auto"}
+          accessibilityElementsHidden={moving.closing}
+          importantForAccessibility={moving.closing ? "no-hide-descendants" : "auto"}
+        >
+          <Animated.View pointerEvents="none" style={[styles.scrimFill, moving.scrim]} />
           <Pressable style={styles.dismiss} accessibilityRole="button" accessibilityLabel={dismissLabel ?? primary.label} onPress={onDismiss} />
-          <View
+          <Animated.View
             testID="dialog-sheet"
-            accessibilityViewIsModal
+            accessibilityViewIsModal={!moving.closing}
             onAccessibilityEscape={onDismiss}
-            style={[styles.panel, { paddingBottom: stripBottom(insets.bottom), paddingLeft: space(2) + insets.left, paddingRight: space(2) + insets.right }]}
+            onLayout={moving.onPanelLayout}
+            style={[styles.panel, { paddingBottom: stripBottom(insets.bottom), paddingLeft: space(2) + insets.left, paddingRight: space(2) + insets.right }, moving.panel]}
           >
             <View style={styles.grabber} />
             <AppText ref={titleRef} variant="fH3" accessibilityRole="header" style={styles.title}>
@@ -79,7 +88,7 @@ export function DialogSheet({ visible, title, body, secondary, primary, onDismis
                 <Button variant="signal" label={primary.label} hint={primary.hint} busy={busyLabel !== undefined} busyLabel={busyLabel} onPress={primary.onPress} />
               </View>
             </View>
-          </View>
+          </Animated.View>
         </View>
       </PaletteScope>
     </Modal>
@@ -87,7 +96,8 @@ export function DialogSheet({ visible, title, body, secondary, primary, onDismis
 }
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1, backgroundColor: figma.dim, justifyContent: "flex-end" },
+  scrim: { flex: 1, justifyContent: "flex-end" },
+  scrimFill: { ...StyleSheet.absoluteFill, backgroundColor: figma.dim },
   dismiss: { flex: 1 },
   panel: {
     backgroundColor: figma.raised,

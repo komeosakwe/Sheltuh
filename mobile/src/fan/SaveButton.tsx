@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { PressableInstance } from "react-native";
 import { figma } from "~/theme/tokens";
 import { IconButton } from "~/ui/IconButton";
@@ -16,18 +16,31 @@ export function SaveButton({ eventId, title, onPress, compact = false, glass, li
   const self = useRef<PressableInstance>(null);
   const saved = member.isSaved(eventId);
   const pending = member.isPending("save", eventId);
+  const filled = saved && !listed;
+  // The fill settles in (02 B) only after a tap here that saved: never as saved state loads, so a feed of saved
+  // events doesn't all move at once. Unsaving is instant.
+  const tapped = useRef(false);
+  const wasFilled = useRef(filled);
+  const [settleKey, setSettleKey] = useState(0);
+  useLayoutEffect(() => {
+    if (filled && !wasFilled.current && tapped.current) setSettleKey((key) => key + 1);
+    if (filled !== wasFilled.current) tapped.current = false;
+    wasFilled.current = filled;
+  }, [filled]);
   return (
     <IconButton
       ref={self}
       // On a tile (S1, U1) it's grey.
-      icon={saved && !listed ? "savedFilled" : "saved"}
+      icon={filled ? "savedFilled" : "saved"}
       color={compact === 16 && (listed || !saved) ? figma.heart : undefined}
       label={`Save ${title}`}
       selected={saved}
       compact={compact}
       glass={glass}
       busy={pending || waitingOnIds(member)}
+      settle={{ key: settleKey, outline: "saved" }}
       onPress={() => {
+        tapped.current = true;
         onPress?.();
         member.toggleSave(eventId, self);
       }}

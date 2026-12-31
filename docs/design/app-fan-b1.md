@@ -1132,11 +1132,15 @@ reaches this screen (the Post tab sends them through sign-up or sign-in first).
 | What | How | Reduced motion (`AccessibilityInfo.isReduceMotionEnabled` + listener) |
 | --- | --- | --- |
 | Pressed fills | instant | same |
-| Save fill, Follow label flip | instant swap | same |
-| Image load | expo-image `transition` 150 ms cross-fade | 0 |
-| Sheet | Modal `fade` (system timing) | `none` |
-| Stack push/pop (account and application screens too) | Expo Router defaults (platform) | `animation: "none"` |
+| Save fill (owner's pick 02 B, 31 Dec 2026) | on a tap that saves only: the filled bookmark grows from 60% to full inside the outline, 150 ms, ease-settle (`motion.quick`, `easing.settle`); never as saved state loads; unsaving instant | the fill fades in, 100 ms |
+| Follow label flip | instant swap | same |
+| Image load (04 B) | expo-image `transition` 150 ms cross-fade over the grey box, ease-out, first load only (`skipOnCacheHit: "all"`) | 0 |
+| Sheet, dialog sheet (11 B) | Modal `animationType="none"` with our own motion (`ui/sheet-motion.ts`): scrim fades in 150 ms while the panel slides up from its own height, 200 ms, ease-out; closing 150 ms ease-in, then the Modal goes. A closing sheet is at once out of reach of touch and screen readers | scrim and panel fade only, 100 ms each way |
+| Stack push/pop (account and application screens too) | Expo Router defaults (platform); the event page (12 D) is pushed from the right on both platforms (`animation: "ios_from_right"`: iOS's default; on Android react-native-screens' iOS-style push instead of the fade-through) | `animation: "none"` |
 | Tab re-tap scroll to top | animated | not animated |
+| Tab bar's selected square (09 C) | the old square fades out where it is while the new one fades in, 150 ms ease-out (native driver); nothing travels; the orange icon and name change on the touch | jumps |
+| "I'm going" (03 C, reverses whos-going.md §6 "no sliding" for the app) | on the tap that makes you going: your square (signal orange, a tick) slides in from 8 left and fades in at the front of the going row while the brand tiles and the words shift back the one place (16) they moved, 200 ms ease-settle; never as the page reads that you're going; undoing is instant | your square fades in, 100 ms; nothing slides |
+| Feed or list loading (06 D) | flat grey placeholders in the list's own shape (first page, and one for the next page), no spinner, no shimmer; Button busy and the checkout's confirming keep their spinner | same |
 | "Add more links" reveal, password rules appearing | instant | same |
 | Header divider, "Copied", "New code sent." | instant | same |
 

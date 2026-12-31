@@ -1,4 +1,5 @@
 import { Image, type ImageTransition } from "expo-image";
+import { motion } from "~/theme/tokens";
 
 /**
  * Where the app's photos and logos are kept once loaded: in memory as well as on disk. On iOS (the new
@@ -8,9 +9,12 @@ import { Image, type ImageTransition } from "expo-image";
  */
 export const IMAGE_CACHE = "memory-disk" as const;
 
-/** The fade a photo or logo comes in with: only on its first load, not when it comes from either cache. */
+/**
+ * The fade a photo or logo comes in with, over the grey box already drawn (the owner's 04 B): motion.quick, ease-out,
+ * only on its first load, not when it comes from either cache. Reduce Motion: none (it's there at once).
+ */
 export function imageFade(reducedMotion: boolean): ImageTransition | null {
-  return reducedMotion ? null : { duration: 150, skipOnCacheHit: "all" };
+  return reducedMotion ? null : { duration: motion.quick, timing: "ease-out", skipOnCacheHit: "all" };
 }
 
 /** How many of the feed's cards have their images loaded ahead: the ones the sheet shows first, and the next. */

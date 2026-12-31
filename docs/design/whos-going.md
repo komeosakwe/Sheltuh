@@ -378,7 +378,7 @@ Add inside the existing `@media (prefers-reduced-motion: no-preference)` block i
 .fade-in { animation: fade-in 0.15s ease-out both; }
 ```
 
-No count-up animation on the numeral, no avatar stacking or sliding.
+No count-up animation on the numeral, no avatar stacking or sliding on the web. The app's going row is the exception the owner picked (31 Dec 2026, 03 C "the stack slides"): see `docs/design/app-fan-b1.md` §7.
 
 ## 7. Accessibility
 

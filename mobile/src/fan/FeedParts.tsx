@@ -1,4 +1,4 @@
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { figma, radius, space } from "~/theme/tokens";
@@ -10,16 +10,19 @@ import { Icon } from "~/ui/Icon";
 import { TextLink } from "~/ui/TextLink";
 import type { FeedNext } from "./useEventFeed";
 
-/** Two static placeholder feed items (a host row, the card) while the first page loads: no shimmer. */
-export function FeedPlaceholder() {
+/**
+ * Static placeholder feed items (a host row, the card) while the first page loads (two) or the next (one): flat grey
+ * shapes, no loader, no shimmer (the owner's 06 D). `label`: what a screen reader hears, said as busy.
+ */
+export function FeedPlaceholder({ count = 2, label = "Loading events" }: { count?: number; label?: string } = {}) {
   const look = useFanLook();
   const palette = usePalette();
   const bar = (height: number, width: `${number}%` | number) => (
     <View style={{ height, width, borderRadius: radius.control, backgroundColor: palette.surface }} />
   );
   return (
-    <View accessible accessibilityLabel="Loading events" accessibilityState={{ busy: true }} style={styles.placeholders}>
-      {[0, 1].map((key) => (
+    <View testID="feed-placeholder" accessible accessibilityLabel={label} accessibilityState={{ busy: true }} style={styles.placeholders}>
+      {Array.from({ length: count }, (_, key) => (
         <View key={key} style={styles.placeholder}>
           <View style={styles.hostPlaceholder}>
             <View style={{ width: 32, height: 32, borderRadius: thumbRadius(look, 32), backgroundColor: palette.surface }} />
@@ -35,13 +38,16 @@ export function FeedPlaceholder() {
   );
 }
 
-/** Three static placeholder rows (an 80 box and bars) while a list of EventRows loads: "Searching", "Loading saved events". */
-export function RowPlaceholders({ label }: { label: string }) {
+/**
+ * Static placeholder rows (an 80 box and bars) while a list of rows loads (three) or its next page (one): "Searching",
+ * "Loading saved events". Flat grey shapes, no loader, no shimmer (06 D).
+ */
+export function RowPlaceholders({ label, count = 3 }: { label: string; count?: number }) {
   const palette = usePalette();
   const bar = (height: number, width: `${number}%`) => <View style={{ height, width, borderRadius: radius.control, backgroundColor: palette.surface }} />;
   return (
-    <View accessible accessibilityLabel={label} accessibilityState={{ busy: true }}>
-      {[0, 1, 2].map((key) => (
+    <View testID="row-placeholders" accessible accessibilityLabel={label} accessibilityState={{ busy: true }}>
+      {Array.from({ length: count }, (_, key) => (
         <View key={key} style={styles.rowPlaceholder}>
           <View style={[styles.rowPlaceholderImage, { backgroundColor: palette.surface }]} />
           <View style={styles.rowPlaceholderText}>
@@ -84,24 +90,29 @@ export function RefreshNotice({ text, alert = false, onRetry }: { text?: string;
   );
 }
 
-/** The list's end: loading the next page, Load more, the end line, or the next page's error. */
+/**
+ * The list's end: the next page loading (one more placeholder in the list's own shape, 06 D: no spinner), Load more,
+ * the end line, or the next page's error.
+ */
 export function FeedFooter({
   next,
   loadingMore,
   moreError,
   onLoadMore,
   loadingLabel = "Loading more events",
+  shape = "row",
 }: {
-  /** What the spinner is said as while the next page loads. */
+  /** What the placeholder is said as (busy) while the next page loads. */
   loadingLabel?: string;
+  /** The list's items: the feed's cards, or rows (the default). */
+  shape?: "card" | "row";
   next: FeedNext;
   loadingMore: boolean;
   moreError: string | null;
   onLoadMore: () => void;
 }) {
-  const palette = usePalette();
   let body;
-  if (loadingMore) body = <ActivityIndicator color={palette.foreground} style={styles.spinner} accessibilityLabel={loadingLabel} />;
+  if (loadingMore) body = shape === "card" ? <FeedPlaceholder count={1} label={loadingLabel} /> : <RowPlaceholders count={1} label={loadingLabel} />;
   else if (moreError) {
     body = (
       <View style={styles.moreError} accessibilityRole="alert">
@@ -160,7 +171,6 @@ const styles = StyleSheet.create({
   noticeLine: { flex: 1, flexDirection: "row", alignItems: "center", columnGap: space(1), paddingVertical: space(1) },
   noticeText: { flex: 1 },
   footer: { paddingTop: space(4), alignItems: "stretch" },
-  spinner: { height: 48 },
   moreError: { rowGap: space(1) },
   centred: { textAlign: "center" },
   // App v8's `Search bar`: 40 tall, radius 8, 16 in, the icon 8 from the words. Its touch area reaches 48.

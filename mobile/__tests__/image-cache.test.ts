@@ -11,7 +11,7 @@ describe("image cache", () => {
 
   it("keeps images in memory and on disk, and fades only a first load (none with Reduce Motion)", () => {
     expect(IMAGE_CACHE).toBe("memory-disk");
-    expect(imageFade(false)).toEqual({ duration: 150, skipOnCacheHit: "all" });
+    expect(imageFade(false)).toEqual({ duration: 150, timing: "ease-out", skipOnCacheHit: "all" });
     expect(imageFade(true)).toBeNull();
   });
 

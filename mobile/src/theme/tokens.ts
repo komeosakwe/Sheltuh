@@ -202,6 +202,30 @@ export function space(steps: number): number {
 /** The least height and width of anything tappable. */
 export const TARGET_MIN = 48;
 
+/**
+ * Motion (the owner's picks, 31 Dec 2026: sheltuh-notes motion/MOTION-DECISIONS.md, timings from its options board).
+ * Durations in ms: `press` press feedback in, `quick` fades and state changes, `base` sheets and moves, `mark` the two
+ * dots joining once, `moment` the longest one-off (a rise). Under Reduce Motion an animation takes `reduced` (a fade
+ * only) or none. Transform and opacity only, on the native driver; nothing overshoots.
+ */
+export const motion = { press: 100, quick: 150, base: 200, mark: 400, moment: 600, reduced: 100 } as const;
+
+/**
+ * The curves, as cubic Béziers for `Easing.bezier`: `settle` for things arriving (they slow into place and stop),
+ * `move` for things going between two places, `out` and `in` for plain fades (CSS's ease-out and ease-in).
+ */
+export const easing = {
+  settle: [0.2, 0.7, 0.2, 1],
+  move: [0.2, 0, 0, 1],
+  out: [0, 0, 0.58, 1],
+  in: [0.42, 0, 1, 1],
+} as const satisfies Record<string, readonly [number, number, number, number]>;
+
+/** How far each of the two dots travels to join, in a mark `width` wide: the web's 12.5 of the mark's 109.84 units. */
+export function dotsJoinShift(width: number): number {
+  return (width * 12.5) / 109.84;
+}
+
 /** Instrument Sans, one family name per weight (the TTFs in assets/fonts, from app/fonts/og). */
 export const fonts = {
   regular: "InstrumentSans-Regular",

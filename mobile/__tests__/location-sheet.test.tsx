@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
 import { AccessibilityInfo, Linking } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -257,6 +257,8 @@ describe("the location sheet", () => {
     await fireEvent.press(card);
     expect(modals()).toHaveLength(1);
     await fireEvent.press(screen.getByRole("button", { name: "Close" }));
-    expect(modals()).toHaveLength(0);
+    // Gone at once for screen readers and touch; the Modal itself once the sheet has slid away (11 B).
+    expect(screen.queryByTestId("sheet-panel")).toBeNull();
+    await waitFor(() => expect(modals()).toHaveLength(0));
   });
 });

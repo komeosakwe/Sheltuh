@@ -1,12 +1,14 @@
-import { useState, type ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type AccessibilityActionEvent } from "react-native";
+import { useEffect, useState, type ReactNode } from "react";
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type AccessibilityActionEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatMessageTime, formatSeatLine, speakSeatLine, ticketNameWithGroup, ticketQrLabel } from "~/shared";
 import { usePalette } from "~/theme/palette";
-import { brand, figma, light, radius, space, type } from "~/theme/tokens";
+import { brand, figma, light, motion, radius, space, type } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
-import { Icon } from "~/ui/Icon";
+import { DotMotif, JoiningDots } from "~/ui/Dots";
 import { IconButton } from "~/ui/IconButton";
+import { reducedFade, timing } from "~/ui/motion";
+import { useMotionPreference } from "~/ui/useReducedMotion";
 import { AT_THE_DOOR } from "./ticket-words";
 import { TicketQr } from "./TicketQr";
 import type { PassTicket } from "./ticket-view";
@@ -72,6 +74,10 @@ export function TicketPass({ ticket, holderName, timeZone, now, width, card }: P
   const holder = [holderName, ticketNameWithGroup(ticket.ticketTypeName, ticket.group)].filter((part): part is string => Boolean(part)).join(" · ");
   const plate = (
     <View style={[styles.plate, { width: card ? undefined : width }]}>
+      {/* The brand's two dots, centred at the top of the plate: the ticket's framing mark (the owner's S3 B). */}
+      <View testID="plate-mark">
+        <DotMotif width={32} />
+      </View>
       {checkedIn ? null : ticket.offerTo !== undefined ? (
         <View style={styles.offer}>
           <AppText variant="label" style={styles.ink}>
@@ -83,34 +89,19 @@ export function TicketPass({ ticket, holderName, timeZone, now, width, card }: P
         </View>
       ) : (
         <View style={styles.status}>
-          <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <View style={styles.dot} />
-            <View style={styles.dot} />
-          </View>
           <AppText variant="label" style={styles.ink}>
             Ready to scan
           </AppText>
         </View>
       )}
       <View style={styles.qr}>
-        <View style={checkedIn ? styles.faded : null}>
-          <TicketQr code={ticket.ticketCode} checkedIn={checkedIn} />
-        </View>
         {ticket.checkedInAt !== null ? (
-          <View style={styles.stampLayer}>
-            <View style={styles.stamp} accessible accessibilityLabel={`Checked in, ${formatMessageTime(ticket.checkedInAt, now, timeZone)}`}>
-              <View style={styles.stampRow}>
-                <Icon name="check" size={20} color={brand.ink} />
-                <AppText variant="heading" style={styles.ink}>
-                  Checked in
-                </AppText>
-              </View>
-              <AppText variant="label" style={styles.ink}>
-                {`${formatMessageTime(ticket.checkedInAt, now, timeZone)} · Enjoy the night`}
-              </AppText>
-            </View>
-          </View>
-        ) : null}
+          <CheckedIn label={`Checked in, ${formatMessageTime(ticket.checkedInAt, now, timeZone)}`} time={formatMessageTime(ticket.checkedInAt, now, timeZone)}>
+            <TicketQr code={ticket.ticketCode} checkedIn={checkedIn} />
+          </CheckedIn>
+        ) : (
+          <TicketQr code={ticket.ticketCode} checkedIn={checkedIn} />
+        )}
       </View>
       {holder ? (
         <AppText variant="metaM" style={[styles.ink, styles.centred]}>
@@ -208,6 +199,49 @@ export function TicketPass({ ticket, holderName, timeZone, now, width, card }: P
   );
 }
 
+/**
+ * The check-in stamp landing (the owner's 07 D, "the stamp's dots join"), over the QR it dims: as it's drawn (the
+ * plate opening on a checked-in ticket, or the ticket learning of its check-in while the plate is open) the stamp
+ * fades in over motion.quick carrying the two dots, which join from 100 over motion.mark, while the QR dims to 15%
+ * over motion.quick. Its words are readable at 150, the whole of it still at 500. Reduce Motion: the dots already
+ * joined, the stamp and the dimming a motion.reduced fade. One change, no flashing (WCAG 2.3.1).
+ */
+function CheckedIn({ label, time, children }: { label: string; time: string; children: ReactNode }) {
+  const reducedMotion = useMotionPreference();
+  const [landed] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    // Until the phone says whether it wants less motion (a moment), the stamp waits.
+    if (reducedMotion === null) return undefined;
+    const run = reducedMotion ? reducedFade(landed, 1) : timing(landed, 1, motion.quick, "out");
+    run.start();
+    return () => run.stop();
+  }, [reducedMotion, landed]);
+  const qrOpacity = landed.interpolate({ inputRange: [0, 1], outputRange: [1, QR_DIMMED] });
+  return (
+    <>
+      <Animated.View testID="checked-in-qr" style={{ opacity: qrOpacity }}>
+        {children}
+      </Animated.View>
+      <View style={styles.stampLayer}>
+        <Animated.View testID="checked-in-stamp" style={[styles.stamp, { opacity: landed }]} accessible accessibilityLabel={label}>
+          <JoiningDots width={32} color={brand.ink} fade={false} joinDelay={STAMP_DOTS_AT} reducedMotion={reducedMotion} />
+          <AppText variant="heading" style={styles.ink}>
+            Checked in
+          </AppText>
+          <AppText variant="label" style={styles.ink}>
+            {`${time} · Enjoy the night`}
+          </AppText>
+        </Animated.View>
+      </View>
+    </>
+  );
+}
+
+/** The checked-in QR's opacity, under the stamp. */
+const QR_DIMMED = 0.15;
+/** When the stamp's dots start to join (07 D: 100 in, as the stamp finishes fading in). */
+export const STAMP_DOTS_AT = 100;
+
 /** 112 wide, as F3 draws it: the 25-module symbol, bare on the cream, at 4.5 points a module. */
 const SMALL_QR_POINTS = 4.5;
 
@@ -280,8 +314,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     columnGap: space(1),
   },
-  dots: { flexDirection: "row", columnGap: 2 },
-  dot: { width: 4, height: 4, borderRadius: 1, backgroundColor: brand.signal },
   offer: { minHeight: 24, alignItems: "center" },
   ink: { color: brand.ink },
   lightMuted: { color: light.muted },
@@ -300,7 +332,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     rowGap: space(0.5),
   },
-  stampRow: { flexDirection: "row", alignItems: "center", columnGap: space(1) },
   centred: { textAlign: "center" },
   code: { alignItems: "center", rowGap: space(0.5) },
   codeText: { fontVariant: ["tabular-nums"], letterSpacing: 1 },

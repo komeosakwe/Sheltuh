@@ -8,6 +8,9 @@ import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
 import { useReducedMotion } from "~/ui/useReducedMotion";
 
+/** The event page's push: from the right on both platforms (see the screen below). */
+const EVENT_PUSH = { animation: "ios_from_right" } as const;
+
 /** The tabs open first; an event or a host is pushed over them. */
 export const unstable_settings = { anchor: "(tabs)" };
 
@@ -16,7 +19,7 @@ export const unstable_settings = { anchor: "(tabs)" };
  * browsing without an account"): until an account is in, only A1 Welcome and the account screens are there, and any
  * other page (a link, Back past them) goes to Welcome; once one is in, Welcome goes and the map shows, then the page
  * a link asked for while they were shut (src/fan/sign-in-first.ts). Stack pushes and pops use the platform's
- * animation, none under Reduce Motion.
+ * animation (an event page's from the right on Android too), none under Reduce Motion.
  */
 export default function FanLayout() {
   const reducedMotion = useReducedMotion();
@@ -50,7 +53,10 @@ export default function FanLayout() {
         >
           <Stack.Protected guard={open} redirectTo="welcome">
             <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="events/[slug]" />
+            {/* A card to its event page: pushed from the right (the owner's 12 D), the platform's own push. iOS's
+                default already is; on Android it's react-native-screens' iOS-style push (the page in from the right
+                as the list moves a third left) rather than Android's fade-through. None under Reduce Motion. */}
+            <Stack.Screen name="events/[slug]" options={reducedMotion ? undefined : EVENT_PUSH} />
             <Stack.Screen name="organisers/[organiserId]" />
             <Stack.Screen name="tickets/index" />
             <Stack.Screen name="tickets/view" />

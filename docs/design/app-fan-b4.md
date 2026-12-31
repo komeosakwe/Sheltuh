@@ -898,13 +898,16 @@ Only what the focused element doesn't say is announced, so nothing is read twice
 | Stepper count, panel total, button label | instant | same |
 | Checkout modal | fullScreenModal, platform default | `animation: "none"` |
 | PaymentSheet | Stripe's own (not ours to change) | Stripe follows the system setting |
-| Outcome replacing content | instant swap | same |
+| Outcome replacing content | instant swap, except "You’re in." (01 B, owner's pick 31 Dec 2026): a 48 signal-orange dot motif above the heading fades in (0–150 ms), its dots join once (150–550 ms, ease-settle); "You’re in." rises 16 and fades in from 200 ms, the event's lines from 300 ms (600 ms each, ease-settle). The move to Share stays at 1,800 ms; a tap still skips | dots shown joined; the words fade in, 100 ms. With a screen reader the words are there at once |
 | Countdown | text changes each second; urgent switch instant | same |
 | Confirming spinner | `ActivityIndicator` | still shown: it's the only progress cue, and it carries `busy` |
 | Ticket pager | `FlatList` paging (`scrollToIndex` animated) | `animated: false` |
-| Checked-in stamp, notices | instant | same |
+| Checked-in stamp (07 D) | as the plate draws it checked in (opened, or learning of it while open): the stamp fades in, 150 ms, carrying the two dots in ink, which join from 100 ms over 400 ms (ease-settle); the QR dims to 15% over 150 ms. The words are readable at 150 ms | dots joined; stamp and dimming fade, 100 ms |
+| Notices | instant | same |
 
 Nothing pulses, loops or shimmers. There's no confetti on Done.
+
+The ticket's white plate carries the brand's two dots (a 32 motif, signal orange) centred at its top as its framing mark (S3 B); "Ready to scan" sits under them without the small dots it had beside it.
 
 ## 9. Dependencies, out of scope, proposals
 

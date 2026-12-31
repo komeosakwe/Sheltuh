@@ -138,6 +138,8 @@ describe("Who's going", () => {
     expect(screen.queryByRole("link", { name: "Sam Lee" })).toBeNull();
     // Still open as far as the page knows: it's there again once this screen is back.
     expect(mockClose).not.toHaveBeenCalled();
+    // The sheet slides away (11 B) while the face's page opens over it.
+    await waitFor(() => expect(screen.queryByTestId("sheet-panel", { includeHiddenElements: true })).toBeNull());
     await act(async () => mockFocus.current?.());
     expect(await screen.findByRole("link", { name: "Sam Lee" })).toBeTruthy();
     expect(reads()).toBe(2);

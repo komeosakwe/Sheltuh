@@ -1,17 +1,20 @@
 import { Image } from "expo-image";
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, View, type PressableInstance, type TextInstance } from "react-native";
+import { AccessibilityInfo, Animated, Pressable, ScrollView, StyleSheet, View, type PressableInstance, type TextInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePalette } from "~/theme/palette";
-import { radius, space, TARGET_MIN } from "~/theme/tokens";
+import { motion, radius, space, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { announceQueued, focusOn } from "~/ui/announce";
 import { Button } from "~/ui/Button";
+import { JoiningDots } from "~/ui/Dots";
 import { Icon, type IconName } from "~/ui/Icon";
 import { IconButton } from "~/ui/IconButton";
 import { IMAGE_CACHE } from "~/ui/image-cache";
+import { reducedFade, timing } from "~/ui/motion";
 import { topBarTop } from "~/ui/Screen";
 import { Sheet } from "~/ui/Sheet";
+import { useMotionPreference } from "~/ui/useReducedMotion";
 import { EventImage } from "../EventImage";
 import { ADD_YOURSELF_TITLE, ADDED, AddYourself, type AddYourselfFailure } from "../people/AddYourself";
 import {
@@ -95,28 +98,84 @@ export function YoureGoing(props: Props) {
   return moment === "in" ? <YoureIn {...props} onContinue={() => setMoment("share")} /> : <ShareIt {...props} />;
 }
 
+/** "You’re in." rises from WORDS_AT, the event's lines from LINES_AT (the owner's 01 B: after the dots start to join). */
+export const WORDS_AT = 200;
+export const LINES_AT = 300;
+/** How far the words rise into place (the web's `.rise`: 1rem). */
+const RISE = space(2);
+
+/**
+ * The words' arrival (01 B): each group rises RISE and fades in over motion.moment with ease-settle, from its delay.
+ * Reduce Motion: they fade in over motion.reduced. A screen reader: they're there at once (nothing is hidden while
+ * focus moves to the heading), and focus goes to it then.
+ */
+function useWordsArrive(reducedMotion: boolean | null, titleRef: { current: TextInstance | null }) {
+  const [words] = useState(() => new Animated.Value(0));
+  const [lines] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    // Until the phone says whether it wants less motion, the words wait (a moment), unmoved.
+    if (reducedMotion === null) return undefined;
+    let run: Animated.CompositeAnimation | null = null;
+    let cancelFocus: (() => void) | null = null;
+    let gone = false;
+    const start = (screenReader: boolean) => {
+      if (gone) return;
+      if (screenReader) {
+        words.setValue(1);
+        lines.setValue(1);
+        cancelFocus = focusOn(titleRef);
+        return;
+      }
+      run = reducedMotion
+        ? Animated.parallel([reducedFade(words, 1), reducedFade(lines, 1)])
+        : Animated.parallel([timing(words, 1, motion.moment, "settle", WORDS_AT), timing(lines, 1, motion.moment, "settle", LINES_AT)]);
+      run.start();
+    };
+    AccessibilityInfo.isScreenReaderEnabled().then(start, () => start(false));
+    return () => {
+      gone = true;
+      run?.stop();
+      cancelFocus?.();
+    };
+  }, [reducedMotion, words, lines, titleRef]);
+  const rise = (value: Animated.Value) => ({
+    opacity: value,
+    transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [reducedMotion ? 0 : RISE, 0] }) }],
+  });
+  return { words: rise(words), lines: rise(lines) };
+}
+
 function YoureIn({ event, when, email, people, onContinue }: Props & { onContinue: () => void }) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
+  const reducedMotion = useMotionPreference();
   const titleRef = useRef<TextInstance>(null);
-  useEffect(() => focusOn(titleRef), []);
+  const arrive = useWordsArrive(reducedMotion, titleRef);
   return (
     <View testID="youre-in" style={[styles.fill, { backgroundColor: palette.background }]}>
       <ScrollView contentContainerStyle={[styles.in, { paddingTop: topBarTop(insets.top) + space(2), paddingBottom: insets.bottom + space(2) }]}>
-        <AppText ref={titleRef} variant="fDisplay" accessibilityRole="header" style={styles.centred}>
-          {YOURE_IN}
-        </AppText>
-        <AppText variant="fBodyMStrong" style={styles.centred}>
-          {event.title}
-        </AppText>
-        <AppText variant="fMonoRegular" tone="muted" style={styles.centred}>
-          {when}
-        </AppText>
-        {email ? (
-          <AppText variant="fBodyS" tone="muted" style={styles.centred}>
-            {ticketsSentTo(people, email)}
+        {/* The brand's two dots, centred above the heading, join once: connected (01 B). */}
+        <View style={styles.mark}>
+          <JoiningDots reducedMotion={reducedMotion} />
+        </View>
+        <Animated.View testID="youre-in-words" style={arrive.words}>
+          <AppText ref={titleRef} variant="fDisplay" accessibilityRole="header" style={styles.centred}>
+            {YOURE_IN}
           </AppText>
-        ) : null}
+        </Animated.View>
+        <Animated.View testID="youre-in-lines" style={[styles.lines, arrive.lines]}>
+          <AppText variant="fBodyMStrong" style={styles.centred}>
+            {event.title}
+          </AppText>
+          <AppText variant="fMonoRegular" tone="muted" style={styles.centred}>
+            {when}
+          </AppText>
+          {email ? (
+            <AppText variant="fBodyS" tone="muted" style={styles.centred}>
+              {ticketsSentTo(people, email)}
+            </AppText>
+          ) : null}
+        </Animated.View>
       </ScrollView>
       {/* A tap anywhere moves on. Last, so a screen reader hears what's booked first. */}
       <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel={CONTINUE} onPress={onContinue} />
@@ -281,6 +340,9 @@ const styles = StyleSheet.create({
   column: { width: "100%", maxWidth: 560, alignSelf: "center" },
   centred: { textAlign: "center" },
   in: { flexGrow: 1, justifyContent: "center", paddingHorizontal: space(3), rowGap: space(1.5) },
+  // The dots 12 over the heading's gap (24 in all), as the web's mark sits above "You’re in.".
+  mark: { alignItems: "center", marginBottom: space(1.5) },
+  lines: { rowGap: space(1.5) },
   body: { marginTop: space(1) },
   status: { marginTop: space(1) },
   card: { alignSelf: "center", width: CARD.width, height: CARD.height, borderRadius: radius.card, overflow: "hidden", marginTop: space(2) },

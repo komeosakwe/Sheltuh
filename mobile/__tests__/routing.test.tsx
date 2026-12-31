@@ -1,8 +1,7 @@
 import { router, Stack } from "expo-router";
 import { act, fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
-import { AccessibilityInfo, Alert, Linking, Platform, StyleSheet, type AlertButton } from "react-native";
-import { figma } from "~/theme/tokens";
-import { TAB_SPRING, tintAt } from "~/ui/TabBar";
+import { AccessibilityInfo, Alert, Animated, Linking, Platform, StyleSheet, type AlertButton } from "react-native";
+import { figma, motion } from "~/theme/tokens";
 import { ApiError, type ApiClient } from "~/api/client";
 import { UPDATE_BODY, UPDATE_TITLE } from "~/app-update/UpdateScreen";
 import { updateRequired } from "~/app-update/update-required";
@@ -48,9 +47,16 @@ import { Profiler, type ComponentType } from "react";
 import { Image } from "expo-image";
 import { forgetPrefetched } from "~/ui/image-cache";
 
-// The modules the tab bar calls (Reanimated's Jest mock, expo-haptics' stand-in), to spy on.
-const Reanimated = jest.requireMock<typeof import("react-native-reanimated")>("react-native-reanimated");
+// The module the tab bar ticks with (expo-haptics' stand-in), to spy on.
 const Haptics = jest.requireActual<typeof import("expo-haptics")>("expo-haptics");
+
+/** Tab `at`'s selected square's style (TabBar's cross-fading square). */
+const squareOf = (at: number) => StyleSheet.flatten(screen.getByTestId(`tab-square-${at}`).props.style);
+/** How much of tab `at`'s orange shows. */
+const tintOf = (at: number) => StyleSheet.flatten(screen.getByTestId(`tab-tint-${at}`).props.style).opacity;
+/** The square fades `timing` was asked for, toward `toValue` (shown 1, hidden 0): motion.quick, as only the tab bar's are here. */
+const squareFades = (timing: jest.SpyInstance, toValue: number) =>
+  timing.mock.calls.map((call) => call[1] as Animated.TimingAnimationConfig).filter((config) => config.toValue === toValue && config.duration === motion.quick);
 
 // The fonts are there at once; the crypto polyfill needs no native module.
 jest.mock("~/fan/map/locate", () => ({
@@ -327,74 +333,63 @@ describe("the app's routes", () => {
     expect(tabs).toHaveLength(4);
     for (const tab of tabs) expect(StyleSheet.flatten(tab.props.style)).toMatchObject({ flex: 1 });
     expect((288 - 2 - 16) / 4).toBeGreaterThanOrEqual(48);
-    // The selected square is one cell, radius 8 (rectangular, never a pill), under the first tab.
-    const square = () => StyleSheet.flatten(screen.getByTestId("tab-indicator").props.style);
-    expect(square()).toMatchObject({ width: 67.5, borderRadius: 8, backgroundColor: figma.selected, transform: [{ translateX: 0 }] });
-    // The tabs draw no square of their own once it slides.
+    // The selected square is the whole tab, radius 8 (rectangular, never a pill), under the first tab only.
+    expect(squareOf(0)).toMatchObject({ borderRadius: 8, backgroundColor: figma.selected, opacity: 1 });
+    for (const at of [1, 2, 3]) expect(squareOf(at).opacity).toBe(0);
+    // The tabs draw no fill of their own.
     expect(StyleSheet.flatten(screen.getByTestId("tab-mark-index").props.style).backgroundColor).toBeUndefined();
     expect(StyleSheet.flatten(screen.getByTestId("tab-mark-saved").props.style).backgroundColor).toBeUndefined();
     // No "+" between the tabs.
     expect(within(list).queryByRole("tab", { name: "Post an event" })).toBeNull();
   });
 
-  it("slides the selected square to the tab pressed on the UI thread, with a spring and a light tick", async () => {
+  it("cross-fades the selected square to the tab pressed (nothing travels), on the native driver, with a light tick", async () => {
     await openApp(SIGNED_IN);
     await screen.findByRole("header", { name: "For you" });
-    const list = screen.getByTestId("tab-list");
-    await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
-    const spring = jest.spyOn(Reanimated, "withSpring");
+    const fade = jest.spyOn(Animated, "timing");
     const tick = jest.spyOn(Haptics, "selectionAsync").mockResolvedValue(undefined);
     try {
       await fireEvent.press(screen.getByRole("tab", { name: "Saved" }));
-      // Two cells along (2 × 67.5), as a Reanimated spring (Reanimated's Jest mock lands it at once).
-      await waitFor(() => expect(spring).toHaveBeenCalledWith(135, TAB_SPRING));
+      // The new square fades in and the old one out where it is, motion.quick each, ease-out, on the native driver.
+      await waitFor(() => expect(squareFades(fade, 1)).toHaveLength(1));
+      expect(squareFades(fade, 0)).toHaveLength(1);
+      expect(squareFades(fade, 1)[0]).toMatchObject({ duration: motion.quick, useNativeDriver: true });
       expect(tick).toHaveBeenCalledTimes(1);
-      await waitFor(() => expect(StyleSheet.flatten(screen.getByTestId("tab-indicator").props.style).transform).toEqual([{ translateX: 135 }]));
-      // Pressing the tab already selected doesn't tick again.
+      await waitFor(() => expect(screen.getByRole("tab", { name: "Saved" }).props.accessibilityState).toMatchObject({ selected: true }));
+      // Pressing the tab already selected doesn't tick or fade again.
       await fireEvent.press(screen.getByRole("tab", { name: "Saved" }));
       expect(tick).toHaveBeenCalledTimes(1);
+      expect(squareFades(fade, 1)).toHaveLength(1);
     } finally {
-      spring.mockRestore();
+      fade.mockRestore();
       tick.mockRestore();
     }
     expect(screen.getByRole("tab", { name: "Saved" }).props.accessibilityState).toMatchObject({ selected: true });
   });
 
-  it("chooses a tab as the finger lands: the square and the orange move at once, the screen a frame later", async () => {
+  it("chooses a tab as the finger lands: the orange at once and the fade started, the screen a frame later", async () => {
     await openApp(SIGNED_IN);
     await screen.findByRole("header", { name: "For you" });
-    const list = screen.getByTestId("tab-list");
-    await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
-    const spring = jest.spyOn(Reanimated, "withSpring");
+    const fade = jest.spyOn(Animated, "timing");
     const tick = jest.spyOn(Haptics, "selectionAsync").mockResolvedValue(undefined);
     try {
+      expect(tintOf(0)).toBe(1);
+      expect(tintOf(2)).toBe(0);
       await act(async () => fireEvent(screen.getByRole("tab", { name: "Saved" }), "pressIn"));
-      // On the touch-down: the square's spring and the tick, before the navigation.
-      expect(spring).toHaveBeenCalledWith(135, TAB_SPRING);
+      // On the touch-down: the orange moves, the squares start their fade and the tick, before the navigation.
+      expect(tintOf(2)).toBe(1);
+      expect(tintOf(0)).toBe(0);
+      expect(squareFades(fade, 1)).toHaveLength(1);
       expect(tick).toHaveBeenCalledTimes(1);
       await waitFor(() => expect(screen.getByRole("tab", { name: "Saved" }).props.accessibilityState).toMatchObject({ selected: true }));
-      // The release that follows isn't a second press.
+      // The release that follows isn't a second press, and the navigation doesn't start the fade again.
       await fireEvent.press(screen.getByRole("tab", { name: "Saved" }));
       expect(tick).toHaveBeenCalledTimes(1);
-      expect(spring).toHaveBeenCalledTimes(1);
+      expect(squareFades(fade, 1)).toHaveLength(1);
     } finally {
-      spring.mockRestore();
+      fade.mockRestore();
       tick.mockRestore();
     }
-  });
-
-  it("turns a tab orange as the square comes under it, and grey as it leaves", async () => {
-    // Under the tab: all orange; half a cell away: half; a cell or more: none.
-    expect(tintAt(135, 67.5, 2)).toBe(1);
-    expect(tintAt(101.25, 67.5, 2)).toBe(0.5);
-    expect(tintAt(67.5, 67.5, 2)).toBe(0);
-    expect(tintAt(0, 67.5, 3)).toBe(0);
-    await openApp(SIGNED_IN);
-    await screen.findByRole("header", { name: "For you" });
-    const list = screen.getByTestId("tab-list");
-    await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
-    expect(StyleSheet.flatten(screen.getByTestId("tab-tint-0").props.style).opacity).toBe(1);
-    expect(StyleSheet.flatten(screen.getByTestId("tab-tint-1").props.style).opacity).toBe(0);
   });
 
   it("builds every tab at the start, and a switch renders only the tab coming in (the map, still up, not even that)", async () => {
@@ -452,7 +447,7 @@ describe("the app's routes", () => {
       expect(before.length).toBeGreaterThan(0);
       for (const photo of before) {
         expect(photo.props.cachePolicy).toBe("memory-disk");
-        expect(photo.props.transition).toEqual({ duration: 150, skipOnCacheHit: "all" });
+        expect(photo.props.transition).toEqual({ duration: 150, timing: "ease-out", skipOnCacheHit: "all" });
       }
       // The feed's photo (and its host's logo, when it has one) asked for ahead, once.
       const photoUrl = mockApi.assetUrl(publicEvent(1).imageUrl);
@@ -524,19 +519,21 @@ describe("the app's routes", () => {
 
   it("jumps the selected square with Reduce Motion on", async () => {
     const reduce = jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
-    const spring = jest.spyOn(Reanimated, "withSpring");
+    const fade = jest.spyOn(Animated, "timing");
     try {
       await openApp(SIGNED_IN);
       await screen.findByRole("header", { name: "For you" });
-      const list = screen.getByTestId("tab-list");
-      await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
       await fireEvent.press(screen.getByRole("tab", { name: "Me" }));
-      await waitFor(() => expect(StyleSheet.flatten(screen.getByTestId("tab-indicator").props.style).transform).toEqual([{ translateX: 202.5 }]));
-      expect(spring).not.toHaveBeenCalledWith(202.5, expect.anything());
+      await waitFor(() => expect(screen.getByRole("tab", { name: "Me" }).props.accessibilityState).toMatchObject({ selected: true }));
+      expect(tintOf(3)).toBe(1);
+      expect(squareOf(3).opacity).toBe(1);
+      expect(squareOf(0).opacity).toBe(0);
+      expect(squareFades(fade, 1)).toHaveLength(0);
+      expect(squareFades(fade, 0)).toHaveLength(0);
     } finally {
       // Back to the setup's answer (motion allowed) for the tests after this one.
       reduce.mockResolvedValue(false);
-      spring.mockRestore();
+      fade.mockRestore();
     }
   });
 
