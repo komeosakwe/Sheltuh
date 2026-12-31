@@ -9,8 +9,12 @@ export interface MemberSubject {
 export interface EventSubject {
   event: { eventId?: string; slug: string; title: string };
 }
+/** A message in an event's chat, and the name of who sent it (src/fan/chat). */
+export interface ChatMessageSubject {
+  chatMessage: { messageId: string; name: string };
+}
 /** Who or what a report is about, for the report page: in memory only, never route params. */
-export type ReportSubject = MemberSubject | EventSubject;
+export type ReportSubject = MemberSubject | EventSubject | ChatMessageSubject;
 
 let subject: ReportSubject | null = null;
 

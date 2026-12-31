@@ -46,7 +46,12 @@ export type IconName =
   | "receipt"
   | "refund"
   | "cancel"
-  | "flag";
+  | "flag"
+  | "chat"
+  | "block"
+  | "hide"
+  | "eye"
+  | "trash";
 
 interface Drawing {
   /** The drawing's grid: Latte's icons are drawn on 24 (the tab bar's and the large icon buttons'), 20 or 18. */
@@ -174,6 +179,13 @@ const DRAWINGS: Record<IconName, Drawing> = {
   refund: { grid: 24, width: 1.5, paths: ["M4.5 5V9.5H9M4.9 9.3C6.1 6.2 8.8 4.5 12 4.5C16.14 4.5 19.5 7.86 19.5 12C19.5 16.14 16.14 19.5 12 19.5C8.4 19.5 5.4 17 4.7 13.6"] },
   cancel: { grid: 24, width: 1.5, paths: ["M20 12C20 16.42 16.42 20 12 20C7.58 20 4 16.42 4 12C4 7.58 7.58 4 12 4C16.42 4 20 7.58 20 12Z", "M6.5 6.5L17.5 17.5"] },
   flag: { grid: 24, width: 1.5, paths: ["M6 20.5V4.5H17L14.5 8.5L17 12.5H6"] },
+  // Event chat's (docs/design/event-chat.md §2.4), on 24: a speech box with a square tail, a barred circle, the eye
+  // (struck through to hide), and a bin.
+  chat: { grid: 24, width: 1.5, paths: ["M3 4H21V17H11L7 21V17H3Z"] },
+  block: { grid: 24, width: 1.5, paths: ["M21 12C21 16.97 16.97 21 12 21C7.03 21 3 16.97 3 12C3 7.03 7.03 3 12 3C16.97 3 21 7.03 21 12Z", "M5.6 5.6L18.4 18.4"] },
+  hide: { grid: 24, width: 1.5, paths: ["M3 12C5 8 8.3 6 12 6C15.7 6 19 8 21 12C19 16 15.7 18 12 18C8.3 18 5 16 3 12Z", "M15 12C15 13.66 13.66 15 12 15C10.34 15 9 13.66 9 12C9 10.34 10.34 9 12 9C13.66 9 15 10.34 15 12Z", "M4 4L20 20"] },
+  eye: { grid: 24, width: 1.5, paths: ["M3 12C5 8 8.3 6 12 6C15.7 6 19 8 21 12C19 16 15.7 18 12 18C8.3 18 5 16 3 12Z", "M15 12C15 13.66 13.66 15 12 15C10.34 15 9 13.66 9 12C9 10.34 10.34 9 12 9C13.66 9 15 10.34 15 12Z"] },
+  trash: { grid: 24, width: 1.5, paths: ["M4 6H20M9 6V3H15V6M6 6L7 21H17L18 6"] },
   offline: {
     grid: 20,
     width: 1.6,

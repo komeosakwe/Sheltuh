@@ -8,6 +8,7 @@ import { useApiClient } from "~/api/useApiClient";
 import { useNow } from "~/ui/useNow";
 import { viewBeacons } from "~/fan/beacons";
 import { useBackTo } from "~/fan/back-to";
+import { CommunityCard, useChatEntry } from "~/fan/chat/CommunityCard";
 import { EndedBar, EventActionBar, type EventActionBarHandle } from "~/fan/EventActionBar";
 import { ticketTarget, type TicketTarget } from "~/fan/checkout-link";
 import { openNativeCheckout } from "~/fan/checkout/checkout-draft";
@@ -31,7 +32,7 @@ import { useGoing } from "~/fan/useGoing";
 import { useImGoing } from "~/fan/useImGoing";
 import { useMissedOut } from "~/fan/useMissedOut";
 import { useOrganiserProfile } from "~/fan/useOrganiserProfile";
-import { goesToSeatPage, hasEnded, parseTrackingRef } from "~/shared";
+import { eventZone, goesToSeatPage, hasEnded, parseTrackingRef } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { IconButton } from "~/ui/IconButton";
@@ -100,15 +101,20 @@ export default function EventScreen() {
   // what's left, and the going: a buyer shown as going has joined Who's Going. Not on the first focus, which the load
   // itself covers.
   const focusedBefore = useRef(false);
+  // Times back on this page: the chat's row reads its unread count again.
+  const [visits, setVisits] = useState(0);
   useFocusEffect(
     useCallback(() => {
       if (focusedBefore.current) {
         reload({ silent: true });
         refreshGoing();
+        setVisits((n) => n + 1);
       }
       focusedBefore.current = true;
     }, [reload, refreshGoing]),
   );
+  // The event's chat, when this account has a way in (hidden otherwise: signed out, before it opens, sold elsewhere).
+  const chat = useChatEntry(api, event, visits);
 
   // The view, once per event per run of the app (beacons.ts), credited to the link it was opened from.
   const eventId = event?.id ?? null;
@@ -203,6 +209,15 @@ export default function EventScreen() {
                 }}
                 hostFacts={profile}
                 onHost={openHost}
+                community={
+                  chat ? (
+                    <CommunityCard
+                      chat={chat}
+                      zone={eventZone(event.timeZone)}
+                      onOpenChat={() => router.push({ pathname: "/chat/[eventId]", params: { eventId: event.id, slug: event.slug } })}
+                    />
+                  ) : undefined
+                }
               />
               <MoreEvents
                 key={event.id}

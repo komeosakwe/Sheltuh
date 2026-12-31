@@ -25,6 +25,9 @@ interface SheetAction {
   label: string;
   onPress: () => void;
   accessibilityLabel?: string;
+  /** On its way ("Joining…"): the button says `busyLabel` and can't be pressed. */
+  busy?: boolean;
+  busyLabel?: string;
 }
 
 interface Props {
@@ -76,6 +79,8 @@ interface Props {
   onEndReached?: () => void;
   /** The control that opened it: screen-reader focus goes back to it on close. */
   returnFocusTo?: RefObject<HostInstance | null>;
+  /** The bottom bar's `primary` across the sheet's width (event chat's Join chat), not hugging its label. */
+  primaryFull?: boolean;
   children: ReactNode;
 }
 
@@ -102,6 +107,7 @@ export function Sheet({
   keyboard = false,
   onEndReached,
   returnFocusTo,
+  primaryFull = false,
   children,
 }: Props) {
   const reducedMotion = useReducedMotion();
@@ -232,8 +238,16 @@ export function Sheet({
             </ScrollView>
             {primary && !pair && look.sheet !== "light" ? (
               // App v8's bottom bar: a hairline, then the one orange button, centred.
-              <View style={[styles.bottomBar, { borderTopColor: palette.surfaceBorder }]}>
-                <Button hug variant="signal" label={primary.label} accessibilityLabel={primary.accessibilityLabel} onPress={primary.onPress} />
+              <View style={[styles.bottomBar, primaryFull && styles.fullBar, { borderTopColor: palette.surfaceBorder }]}>
+                <Button
+                  hug={!primaryFull}
+                  variant="signal"
+                  label={primary.label}
+                  accessibilityLabel={primary.accessibilityLabel}
+                  busy={primary.busy}
+                  busyLabel={primary.busyLabel}
+                  onPress={primary.onPress}
+                />
               </View>
             ) : null}
           </View>
@@ -258,6 +272,8 @@ const styles = StyleSheet.create({
   // F1b: the rows start 21 from the sheet's top.
   menuGrabber: { marginBottom: space(1) },
   bottomBar: { borderTopWidth: 1, alignItems: "center", paddingTop: space(1), marginHorizontal: -space(2), marginTop: 4 },
+  // Event chat's pinned footer (docs/design/event-chat.md §5.2): 16 above, the button the column's width.
+  fullBar: { alignItems: "stretch", paddingTop: space(2), paddingHorizontal: space(2) },
   header: { minHeight: TARGET_MIN, flexDirection: "row", alignItems: "center", columnGap: space(1) },
   // D1: the title 28 from the sheet's top, 24 to the first group. E6: 37 from it, its line right under it.
   displayHead: { minHeight: 29 },

@@ -44,6 +44,7 @@ import { factColor } from "../fact-tone";
 import { FanHeader } from "../FanHeader";
 import { useLargeText } from "../large-text";
 import { peopleStore } from "../people/people-store";
+import { CommunityCard, useChatEntry } from "../chat/CommunityCard";
 import { CachedNotice } from "./CachedNotice";
 import { deviceTicketsCache } from "./device";
 import { SendTicketForm, WaitingToAccept } from "./SendTicket";
@@ -146,6 +147,8 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
   const [shareFailed, setShareFailed] = useState(false);
   // The poster: the event's photo, read like the event page reads it (the order itself carries none).
   const event = useEvent(api, view?.eventListed && view.eventSlug ? view.eventSlug : "").state;
+  // The event's chat, when this account has a way in (docs/design/event-chat.md §5.1).
+  const chat = useChatEntry(api, event.status === "ready" ? event.event : null, focused);
   const poster = (aspect: number) =>
     event.status === "ready" ? <EventImage event={event.event} uri={api?.assetUrl(event.event.imageUrl)} aspect={aspect} radius={0} /> : null;
   // The scroll view's height: the card fits it (its top padding and the body's top margin aside), QR in view.
@@ -199,6 +202,15 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
           onShown={setIndex}
           poster={poster}
           room={viewport ? viewport - space(3) : undefined}
+          community={
+            chat && event.status === "ready" ? (
+              <CommunityCard
+                chat={chat}
+                zone={eventZone(event.event.timeZone)}
+                onOpenChat={() => router.push({ pathname: "/chat/[eventId]", params: { eventId: event.event.id, slug: event.event.slug } })}
+              />
+            ) : null
+          }
           waiting={
             api && item?.kind === "order" && live?.transfer ? (
               <WaitingToAccept key={live.transfer.transferId} api={api} orderId={item.orderId} offer={live.transfer} onCancelled={show} onUnsure={reload} />
@@ -369,6 +381,7 @@ function TicketBody({
   poster,
   room,
   waiting,
+  community,
 }: {
   view: TicketView;
   passes: PassTicket[];
@@ -379,6 +392,8 @@ function TicketBody({
   room: number | undefined;
   /** Under the ticket in view while someone has yet to accept it: "Waiting", and Cancel the send. */
   waiting: ReactNode;
+  /** The event's chat (src/fan/chat/CommunityCard.tsx), under the ticket, when this account has a way in. */
+  community?: ReactNode;
 }) {
   const zone = eventZone(view.eventTimeZone);
   let ended: ReactNode = null;
@@ -425,6 +440,7 @@ function TicketBody({
           {view.ticketNote}
         </AppText>
       ) : null}
+      {community ? <View style={styles.community}>{community}</View> : null}
     </View>
   );
 }
@@ -973,6 +989,8 @@ const styles = StyleSheet.create({
   note: { marginTop: space(1) },
   link: { textDecorationLine: "underline" },
   main: { marginTop: space(2), rowGap: space(2) },
+  // docs/design/event-chat.md §5.1: 32 above.
+  community: { marginTop: space(2) },
   centred: { textAlign: "center" },
   menu: { rowGap: space(2) },
   // H1: 57 rows, 8 apart, the first 20 under the sheet's top.

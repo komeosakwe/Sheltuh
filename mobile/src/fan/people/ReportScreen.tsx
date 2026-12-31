@@ -3,6 +3,7 @@ import { useState } from "react";
 import { AccessibilityInfo, Linking, Pressable, StyleSheet, View } from "react-native";
 import { ApiError, isRouteMissing, type ApiClient } from "~/api/client";
 import { getEventBySlug, NotFoundError } from "~/api/events";
+import { reportEventChatMessage } from "~/api/event-chat";
 import { reportEvent, reportMember } from "~/api/people";
 import { useApiClient } from "~/api/useApiClient";
 import { PageAction, SettingsScreen } from "~/fan/account/SettingsScreen";
@@ -15,7 +16,8 @@ import { ResultScreen } from "~/ui/ResultScreen";
 import { StateMessage } from "~/ui/StateMessage";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
-import { peopleStore, type EventSubject, type MemberSubject } from "./people-store";
+import { REPORT_MESSAGE, REPORT_NOTE, REPORT_SENT_BODY, REPORT_SENT_TITLE } from "~/fan/chat/chat-words";
+import { peopleStore, type ChatMessageSubject, type EventSubject, type MemberSubject } from "./people-store";
 
 /** The website's reasons, in its order (components/messages/ReportDialog.tsx). */
 export const REPORT_REASONS: readonly { value: ReportReason; label: string }[] = [
@@ -43,6 +45,10 @@ interface ReportKind<R extends string> {
   subtitle: string;
   reasons: readonly { value: R; label: string }[];
   sent: string;
+  /** The sent page's title, when it isn't H10's "Thanks for telling us". */
+  sentTitle?: string;
+  /** A line under the details ("We won't tell…"). */
+  note?: string;
   send: (api: ApiClient, reason: R, details: string | undefined) => Promise<unknown>;
   /** For a failure that trying again won't mend: the same report as an email. Null for one that might. */
   emailFor?: (error: unknown, reason: string, details: string) => string | null;
@@ -83,14 +89,29 @@ function aboutEvent({ event }: EventSubject): ReportKind<EventReportReason> {
   };
 }
 
+/** A message in an event's chat (docs/design/event-chat.md §5.8): the member reasons, and the chat's own words. */
+function aboutChatMessage({ chatMessage }: ChatMessageSubject): ReportKind<ReportReason> {
+  return {
+    title: REPORT_MESSAGE,
+    subtitle: chatMessage.name,
+    reasons: REPORT_REASONS,
+    sent: REPORT_SENT_BODY(chatMessage.name),
+    sentTitle: REPORT_SENT_TITLE,
+    note: REPORT_NOTE(chatMessage.name),
+    send: (api, reason, details) => reportEventChatMessage(api, { chatMessageId: chatMessage.messageId, reason, ...(details ? { details } : {}) }),
+  };
+}
+
 /**
- * App v8's report page: a reason and anything to add (H9), then its "sent" (H10). About a member from U3, or an event
- * from its page or a ticket.
+ * App v8's report page: a reason and anything to add (H9), then its "sent" (H10). About a member from U3, an event
+ * from its page or a ticket, or a message in an event's chat.
  */
 export function ReportScreen() {
   const [subject] = useState(() => peopleStore.subject());
   if (!subject) return <NoSubject />;
-  return "event" in subject ? <ReportForm kind={aboutEvent(subject)} /> : <ReportForm kind={aboutMember(subject)} />;
+  if ("event" in subject) return <ReportForm kind={aboutEvent(subject)} />;
+  if ("chatMessage" in subject) return <ReportForm kind={aboutChatMessage(subject)} />;
+  return <ReportForm kind={aboutMember(subject)} />;
 }
 
 function useBack() {
@@ -144,7 +165,7 @@ function ReportForm<R extends string>({ kind }: { kind: ReportKind<R> }) {
     );
   };
 
-  if (state === "sent") return <ResultScreen title="Thanks for telling us" body={kind.sent} action={{ label: "Done", onPress: back }} />;
+  if (state === "sent") return <ResultScreen title={kind.sentTitle ?? "Thanks for telling us"} body={kind.sent} action={{ label: "Done", onPress: back }} />;
 
   return (
     <SettingsScreen
@@ -196,6 +217,11 @@ function ReportForm<R extends string>({ kind }: { kind: ReportKind<R> }) {
           })}
         </View>
         <TextField subtle label="Tell us more (optional)" value={details} onChangeText={setDetails} multiline minHeight={87} help={over > 0 ? `${over} over` : undefined} />
+        {kind.note ? (
+          <AppText variant="fBodyS" tone="muted">
+            {kind.note}
+          </AppText>
+        ) : null}
         <TextLink label="How we use reports" hint="Opens our privacy policy" onPress={() => openSitePage(privacyUrl())} />
       </View>
     </SettingsScreen>

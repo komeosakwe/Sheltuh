@@ -18,6 +18,9 @@ interface Action {
   hint?: string;
 }
 
+/** The main action's look: orange, or the danger outline for deleting, blocking or leaving (event chat's confirms). */
+type PrimaryAction = Action & { variant?: "signal" | "danger" };
+
 interface Props {
   visible: boolean;
   title: string;
@@ -26,7 +29,7 @@ interface Props {
   /** The way out (outline, at the left): "Leave", "Pay by card". */
   secondary: Action;
   /** The main action (orange, at the right): "Keep buying", "Try again". */
-  primary: Action;
+  primary: PrimaryAction;
   /** The scrim, Android's back button and VoiceOver's escape: the safe choice (usually `primary`'s, staying put). */
   onDismiss: () => void;
   /** What the scrim is called: `primary`'s label unless the safe choice is the other one ("Cancel", not "Block"). */
@@ -76,7 +79,7 @@ export function DialogSheet({ visible, title, body, secondary, primary, onDismis
                 <Button variant="outline" label={secondary.label} hint={secondary.hint} disabled={busyLabel !== undefined} onPress={secondary.onPress} />
               </View>
               <View style={styles.half}>
-                <Button variant="signal" label={primary.label} hint={primary.hint} busy={busyLabel !== undefined} busyLabel={busyLabel} onPress={primary.onPress} />
+                <Button variant={primary.variant ?? "signal"} label={primary.label} hint={primary.hint} busy={busyLabel !== undefined} busyLabel={busyLabel} onPress={primary.onPress} />
               </View>
             </View>
           </View>

@@ -47,6 +47,8 @@ interface Props {
   hostFacts?: HostFacts | null;
   /** The going row's left side, for focus to come back to. */
   goingRowRef?: RefObject<HostInstance | null>;
+  /** The event's community rows (its chat, src/fan/chat/CommunityCard.tsx), under who's going, when there's a way in. */
+  community?: ReactNode;
 }
 
 /**
@@ -57,7 +59,7 @@ interface Props {
  * there and never blank: the brand tiles (GoingTiles) and what can honestly be said (goingRowLines) on the left, the
  * Going button on the right.
  */
-export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onDate, actions, onGoingRow, goingRowRef, missedOut = false, hostFacts = null }: Props) {
+export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onDate, actions, onGoingRow, goingRowRef, missedOut = false, hostFacts = null, community }: Props) {
   const large = useLargeText();
   const zone = eventZone(event.timeZone);
   const ended = hasEnded(event, now);
@@ -160,6 +162,8 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onD
             {imGoing.error}
           </AppText>
         ) : null}
+        {/* docs/design/event-chat.md §5.1: 24 above, 32 below (the column's 16 and 8 more, and 16 more). */}
+        {community ? <View style={styles.community}>{community}</View> : null}
         {description || more ? (
           <View style={styles.about}>
             {description ? (
@@ -275,5 +279,6 @@ const styles = StyleSheet.create({
   went: { minHeight: 24 },
   goingWords: { flex: 1 },
   about: { rowGap: space(1) },
+  community: { marginTop: space(1), marginBottom: space(2) },
   pressed: { opacity: 0.6 },
 });
