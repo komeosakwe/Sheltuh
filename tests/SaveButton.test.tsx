@@ -116,6 +116,11 @@ describe("SaveButton — live", () => {
     expect(bar()).toBeNull(); // a normal tap needs no bar: the fill is the feedback
   });
 
+  it("the card's white square has an ink edge, so it stays clear of cream poster letters", async () => {
+    const button = await readyHeart();
+    expect(button.firstElementChild).toHaveClass("ring-1", "ring-ink");
+  });
+
   // docs/design/motion.md, "Save": the fill settles only on the tap that saves, never as a saved heart loads.
   it("settles the fill only on the tap that saves", async () => {
     const fill = () => heart().querySelector("[data-heart-fill]");

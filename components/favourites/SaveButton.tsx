@@ -32,7 +32,8 @@ function classes(variant: SaveButtonVariant, saved: boolean, onPoster: boolean) 
       };
     // An event card's photo corner (the rules' card anatomy and icon button): a 32px white
     // rounded square with a black heart, in a 48px target, and a 40px one from 1024px with a fine
-    // pointer (brand-supplement.md §1.4).
+    // pointer (brand-supplement.md §1.4). A 1px ink edge keeps the square clear of cream poster letters
+    // (the scene word, docs/design/motion.md) and pale photos.
     // White and black in both themes (it sits on a photo, which can be dark or light): the mark pins
     // its tokens to Light (data-surface="paper", below), so its cream hover is cream in Dark too, not
     // Dark's near-black under the black heart; `!` because that unlayered rule paints the mark white.
@@ -41,7 +42,7 @@ function classes(variant: SaveButtonVariant, saved: boolean, onPoster: boolean) 
     case "overlay":
       return {
         target: "group/save flex size-12 items-center justify-center rounded-control focus-visible:outline-hidden! lg-fine:size-10",
-        mark: "flex size-8 items-center justify-center rounded-control bg-paper text-ink motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-active/save:scale-90 group-hover/save:bg-hover! group-focus-visible/save:ring-2 group-focus-visible/save:ring-ink group-focus-visible/save:ring-offset-2 group-focus-visible/save:ring-offset-paper",
+        mark: "flex size-8 items-center justify-center rounded-control bg-paper text-ink ring-1 ring-ink motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-active/save:scale-90 group-hover/save:bg-hover! group-focus-visible/save:ring-2 group-focus-visible/save:ring-ink group-focus-visible/save:ring-offset-2 group-focus-visible/save:ring-offset-paper",
         icon: `size-5 ${heart}`.trim(),
       };
     // The This weekend card's photo corner (owner's mockup, 8 Nov 2026): a 32px rounded square of

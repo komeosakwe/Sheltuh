@@ -13,9 +13,9 @@ const LINE_SHIFTS = ["-translate-x-10", "-translate-x-28", "-translate-x-44"] as
 export default function InkBand({ className = "" }: { className?: string }) {
   const line = `${SCENES} `.repeat(4);
   return (
-    <div aria-hidden="true" data-ink-band="" className={`overflow-hidden bg-ink py-2 text-paper select-none ${className}`.trim()}>
+    <div aria-hidden="true" data-ink-band="" className={`overflow-hidden bg-ink py-3 text-paper select-none ${className}`.trim()}>
       {LINE_SHIFTS.map((shift) => (
-        <p key={shift} className={`display-l whitespace-nowrap ${shift}`}>
+        <p key={shift} className={`display-l lg:display-xl leading-none whitespace-nowrap ${shift}`}>
           {line}
         </p>
       ))}

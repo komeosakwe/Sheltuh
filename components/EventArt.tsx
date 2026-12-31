@@ -178,7 +178,10 @@ function renderPattern(poster: EventPoster) {
  * own colourway (assignPoster: the brand's colours only). Decorative, like every pattern; never a number.
  */
 function renderSceneWord(poster: EventPoster, scene: string) {
-  const line = `${scene.toLocaleUpperCase("en-AU")} `.repeat(5);
+  const word = scene.toLocaleUpperCase("en-AU");
+  // A scene of two words ("POP UPS") is kept whole between its repeats: "POP UPS · POP UPS", not "POP UPS POP UPS".
+  const gap = word.includes(" ") ? " · " : " ";
+  const line = `${word}${gap}`.repeat(5);
   return (
     <svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" data-art-scene="" className="absolute inset-0 h-full w-full">
       {[0, 1, 2].map((i) => (

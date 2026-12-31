@@ -370,7 +370,6 @@ function EventSlide({ event, now, priority }: { event: SheltuhEvent; now: Date; 
             fill, a portrait poster aside. */}
         <EventArt
           poster={event.poster}
-          scene={categoryLabel(event)}
           imageUrl={event.imageUrl}
           imageFocus={event.imageFocus}
           imgClassName={event.bannerFit === "whole" ? WHOLE_PHOTO_POSITION : event.imageFocus ? undefined : FOCUS_DEFAULTS}

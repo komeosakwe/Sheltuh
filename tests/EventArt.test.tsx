@@ -23,6 +23,8 @@ describe("EventArt", () => {
     expect(scene).not.toBeNull();
     expect(scene?.textContent).toMatch(/MUSIC MUSIC/);
     expect(scene?.querySelector("text")).toHaveAttribute("fill", "#f00");
+    rerender(<EventArt poster={poster} title="Neon Static" scene="Pop Ups" />);
+    expect(container.querySelector("[data-art-scene]")?.textContent).toMatch(/POP UPS · POP UPS/);
     rerender(<EventArt poster={poster} title="Neon Static" scene="Music" imageUrl="/events/x.jpg" />);
     expect(container.querySelector("[data-art-scene]")).toBeNull();
   });
