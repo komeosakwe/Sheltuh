@@ -5,6 +5,7 @@ import {
   eventMeta,
   formatWeekCount,
   highlightLine,
+  organiserProfileComplete,
   salesLine,
 } from "@/lib/organiser-dashboard";
 
@@ -51,5 +52,16 @@ describe("organiser dashboard words", () => {
     expect(formatLongWeekdayDate(NOW)).toBe("Tuesday, 17 November");
     // 11:30 pm UTC on the 16th is already the 17th in Melbourne.
     expect(formatLongWeekdayDate(new Date("2026-11-16T23:30:00.000Z"))).toBe("Tuesday, 17 November");
+  });
+});
+
+describe("organiserProfileComplete", () => {
+  const base = { description: "Warehouse nights.", logoUrl: "/api/organisers/o/logo?v=1" };
+  it("needs a logo, a bio and a link (website or any social profile)", () => {
+    expect(organiserProfileComplete({ ...base, websiteUrl: "https://hereandnow.example" })).toBe(true);
+    expect(organiserProfileComplete({ ...base, soundcloudHandle: "hereandnow" })).toBe(true);
+    expect(organiserProfileComplete(base)).toBe(false);
+    expect(organiserProfileComplete({ ...base, logoUrl: undefined, websiteUrl: "https://hereandnow.example" })).toBe(false);
+    expect(organiserProfileComplete({ ...base, description: "  ", websiteUrl: "https://hereandnow.example" })).toBe(false);
   });
 });

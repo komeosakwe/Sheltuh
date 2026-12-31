@@ -73,6 +73,7 @@ async function signedInOrganiser(page: Page) {
           highlight: null,
           upcoming: [],
           draftsCount: 0,
+          eventsCount: 0,
           performance: [],
         },
       });
@@ -114,6 +115,18 @@ test.describe("desktop 1440", () => {
     const logOut = sidebar.getByRole("button", { name: "Log out" });
     expect(await logOut.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(255, 72, 0)");
     await noSidewaysScroll(page);
+  });
+
+  test("forced colours: the current place is outlined (the orange fill is dropped)", async ({ page }) => {
+    await page.emulateMedia({ forcedColors: "active" });
+    await signedInOrganiser(page);
+    await page.goto("/dashboard/events");
+    const nav = page.locator("[data-organiser-sidebar]").getByRole("navigation", { name: "Organiser" });
+    const events = nav.getByRole("link", { name: "Events" });
+    await expect(events).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
+    await expect(events).toHaveCSS("outline-style", "solid");
+    await expect(events).toHaveCSS("outline-width", "2px");
+    await expect(nav.getByRole("link", { name: "Payouts" })).toHaveCSS("outline-style", "none");
   });
 
   test("the nav goes between the pages, marking each; a page inside a place marks it with aria-current=true", async ({ page }) => {

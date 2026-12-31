@@ -77,6 +77,7 @@ async function signedInOrganiser(page: Page, { hinted = false, recordDelayMs = 0
           highlight: null,
           upcoming: [],
           draftsCount: 0,
+          eventsCount: 0,
           performance: [],
         },
       });

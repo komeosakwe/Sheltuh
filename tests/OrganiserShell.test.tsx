@@ -309,6 +309,25 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(button).toHaveTextContent("Log out");
   });
 
+  it("the sidebar's Log out says it's logging out, and a polite live region announces it (not a status, so a page's own stays the only one)", async () => {
+    let fail: (err: Error) => void = () => {};
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
+    renderShell("/dashboard", fakeAuthValue({ signOut }));
+    expect(within(sidebar()).queryByRole("status")).toBeNull();
+    const status = sidebar().querySelector<HTMLElement>('[aria-live="polite"]');
+    if (!status) throw new Error("No live region in the sidebar");
+    expect(status).toHaveClass("sr-only");
+    expect(status).toHaveTextContent("");
+    const button = within(sidebar()).getByRole("button", { name: "Log out" });
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveTextContent("Logging out…");
+    expect(status).toHaveTextContent("Logging out…");
+    await act(async () => fail(new SignOutEverywhereError(new Error("Failed to fetch"))));
+    expect(status).toHaveTextContent("");
+    expect(button).toHaveTextContent("Log out");
+  });
+
   it("the page column is the skip link's target (past the sidebar), not when there's no frame", () => {
     renderShell();
     const main = document.querySelector("[data-organiser-main]");
@@ -336,7 +355,10 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(current(within(drawer).getByRole("navigation", { name: "Organiser" }))).toEqual([["Payouts", "page"]]);
     // « is first, so it's where focus lands when the drawer opens.
     expect(within(drawer).getAllByRole("button")[0]).toHaveAccessibleName("Hide organiser menu");
-    expect(within(drawer).getByRole("button", { name: "Log out" })).toBeInTheDocument();
+    // The same sidebar as on a desktop: the tile, the orange current place and Log out.
+    expect(drawer.querySelector('[data-organiser-mark="tile"]')).toBeInTheDocument();
+    expect(within(drawer).getByRole("link", { name: "Payouts" })).toHaveClass("bg-signal");
+    expect(within(drawer).getByRole("button", { name: "Log out" })).toHaveClass("text-signal");
 
     fireEvent.click(within(drawer).getByRole("button", { name: "Hide organiser menu" }));
     expect(screen.queryByRole("dialog")).toBeNull();

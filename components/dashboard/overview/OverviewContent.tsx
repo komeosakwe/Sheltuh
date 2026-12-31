@@ -98,6 +98,9 @@ function useOverview(enabled: boolean) {
  *   "No events yet" block.
  * - A new organiser also gets the get-set-up steps card under the heading (GetStarted: profile, an event, payouts),
  *   from what's on record only. The frame with events (807:11407) has no steps card, so it's for new organisers only.
+ * - Just joined (`?welcome=organiser`): an organiser with events gets "Welcome, {name}!" and the welcome notice
+ *   (JoinedWelcome), which takes focus. A new organiser's heading already welcomes them and the steps say the rest, so
+ *   there's no notice: focus goes to the heading instead. Neither while the numbers load.
  * - Loading: grey skeleton blocks where the page will be (no spinner) and "Loading your dashboard…".
  * - Error: the heading stays, a card saying it couldn't load with Try again, and grey blocks under it.
  *
@@ -150,6 +153,15 @@ function Overview({ organiser, overview }: { organiser: OrganiserRecord; overvie
   const name = organiser.displayName;
   const isNew = data !== null && !data.hasEvents;
 
+  // Just joined as a new organiser: the heading ("Welcome to Sheltüh") and the steps already welcome them, so there's
+  // no notice repeating it; arriving puts focus on the heading instead. Until the numbers say which it is, neither.
+  const arrivalFocused = useRef(false);
+  useLayoutEffect(() => {
+    if (!welcome || !isNew || arrivalFocused.current) return;
+    arrivalFocused.current = true;
+    headingRef.current?.focus();
+  }, [welcome, isNew]);
+
   return (
     <div data-overview="" className="@container flex flex-col gap-5 md:gap-6">
       {load.status === "loading" ? (
@@ -169,7 +181,7 @@ function Overview({ organiser, overview }: { organiser: OrganiserRecord; overvie
           </p>
         </div>
       )}
-      {welcome && <JoinedWelcome name={name} />}
+      {welcome && data !== null && !isNew && <JoinedWelcome name={name} />}
       {/* No profile picture (logo): needed for their next publish. Under the heading once the page has loaded. */}
       {load.status === "error" && (
         <>

@@ -212,7 +212,17 @@ for (const vp of [
               highlight: null,
               upcoming: [],
               draftsCount: 0,
+              eventsCount: 0,
               performance: [],
+            },
+          });
+        }
+        // With nothing on the Overview, the Events tab's counts say whether there's any event at all: none (new).
+        if (path === "/api/organisers/me/events/summary") {
+          return route.fulfill({
+            json: {
+              items: [],
+              counts: { all: 0, live: 0, drafts: 0, past: 0, byStage: { live: 0, sold_out: 0, ended: 0, in_review: 0, changes_needed: 0, unpublished: 0, draft: 0 } },
             },
           });
         }
@@ -264,7 +274,13 @@ for (const vp of [
       await next.click();
 
       await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
-      await expect(page.getByText("Welcome to Sheltüh, Neon Collective.")).toBeVisible({ timeout: 30_000 });
+      // A new organiser (no events yet): one welcome, the heading, which takes focus; no notice repeating it, and the
+      // Create event step says it's reviewed.
+      const welcome = page.getByRole("heading", { level: 1, name: "Welcome to Sheltüh, Neon Collective" });
+      await expect(welcome).toBeVisible({ timeout: 30_000 });
+      await expect(welcome).toBeFocused();
+      await expect(page.locator("[data-joined-welcome]")).toHaveCount(0);
+      await expect(page.locator('[data-get-started-step="event"]')).toContainText("Build your event page, add tickets, then submit it for review.");
       expect(joins).toEqual([
         {
           body: { token: TOKEN, displayName: "Neon Collective", categories: ["live-music"] },

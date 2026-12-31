@@ -50,6 +50,7 @@ const OVERVIEW = {
   highlight: HERE,
   upcoming: [HERE, OPEN],
   draftsCount: 2,
+  eventsCount: 5,
   performance: [
     { eventId: "evt-here", title: "Here & Now", stage: "live", free: false, ticketsSold: 86, capacity: 120, grossCents: 223_000, netCents: 210_000, ticketsThisWeek: 23, ticketsPreviousWeek: 20, deltaPct: 15 },
     { eventId: "evt-open", title: "Open Studio", stage: "live", free: true, ticketsSold: 12, capacity: 40, grossCents: 0, netCents: 0, ticketsThisWeek: 9, ticketsPreviousWeek: 10, deltaPct: -10 },

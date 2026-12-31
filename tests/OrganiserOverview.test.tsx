@@ -130,6 +130,7 @@ function overview(overrides: Partial<OrganiserOverview> = {}): OrganiserOverview
       }),
     ],
     draftsCount: 2,
+    eventsCount: 5,
     performance: [
       performance(),
       performance({ eventId: "evt-open", title: "Open Studio", free: true, ticketsSold: 12, capacity: 40, grossCents: 0, deltaPct: -10 }),
@@ -481,6 +482,17 @@ describe("Overview — a new organiser, loading and errors", () => {
 });
 
 describe("Overview — the welcome after joining with an organiser link", () => {
+  /** A new organiser's numbers: nothing selling, upcoming or in draft (and the Events tab's counts say none at all). */
+  const nothingYet = () =>
+    overview({
+      thisWeek: { ...overview().thisWeek, ticketsSold: 0, views: 0, newFollowers: 0 },
+      highlight: null,
+      upcoming: [],
+      draftsCount: 0,
+      eventsCount: 0,
+      performance: [],
+    });
+
   it("says welcome once (?welcome=organiser), focused, and takes the parameter out of the address bar", async () => {
     organiser = { organiserId: "org-1", status: "approved", displayName: "Neon Collective", ...SET_UP };
     getOrganiserOverview.mockResolvedValue(overview());
@@ -494,6 +506,36 @@ describe("Overview — the welcome after joining with an organiser link", () => 
     expect(within(box as HTMLElement).getByRole("link", { name: "your profile" })).toHaveAttribute("href", "/dashboard/profile");
     expect(window.location.search).toBe("");
     expect(window.location.pathname).toBe("/dashboard");
+  });
+
+  it("a new organiser: one welcome (the heading, focused on arrival), no notice; the steps say the rest", async () => {
+    organiser = { organiserId: "org-1", status: "approved", displayName: "Neon Collective", description: "Warehouse nights." };
+    getOrganiserOverview.mockResolvedValue(nothingYet());
+    window.history.replaceState(null, "", "/dashboard?welcome=organiser");
+    renderOverview();
+    const heading = await screen.findByRole("heading", { level: 1, name: "Welcome to Sheltüh, Neon Collective" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(document.querySelector("[data-joined-welcome]")).toBeNull();
+    expect(screen.getAllByText(/Welcome/)).toEqual([heading]);
+    // The steps say the rest: the event step is to do, with Create event.
+    const event = document.querySelector<HTMLElement>('[data-get-started-step="event"]');
+    expect(event).toHaveTextContent("Build your event page, add tickets, then submit it for review.");
+    expect(window.location.search).toBe("");
+  });
+
+  it("while the numbers load, no notice yet (new or not isn't known), and nothing takes focus", () => {
+    getOrganiserOverview.mockReturnValue(new Promise(() => {}));
+    window.history.replaceState(null, "", "/dashboard?welcome=organiser");
+    renderOverview();
+    expect(screen.getByRole("heading", { level: 1, name: "Overview" })).not.toHaveFocus();
+    expect(document.querySelector("[data-joined-welcome]")).toBeNull();
+  });
+
+  it("a new organiser's heading isn't focused without it", async () => {
+    getOrganiserOverview.mockResolvedValue(nothingYet());
+    window.history.replaceState(null, "", "/dashboard");
+    renderOverview();
+    expect(await screen.findByRole("heading", { level: 1, name: "Welcome to Sheltüh, Here & Now" })).not.toHaveFocus();
   });
 
   it("says nothing without it", async () => {
@@ -560,7 +602,7 @@ describe("Overview — asked for alongside the organiser record", () => {
     renderOverview(auth());
     expect(getOrganiserOverview).toHaveBeenCalledTimes(1);
     // The gate still waits for the record before showing anything of the organiser's.
-    expect(screen.queryByRole("heading", { name: /Welcome back/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Welcome/ })).toBeNull();
   });
 
   it("without the hint, or for anyone who isn't an approved organiser, nothing is asked for", () => {
@@ -625,6 +667,7 @@ describe("Overview — a switch of accounts (the frame stays mounted)", () => {
     expect(getOrganiserOverview).toHaveBeenCalledTimes(2);
     answer(bNumbers());
     const week = await screen.findByRole("region", { name: "This week" });
+    expect(screen.getByRole("heading", { level: 1, name: "Welcome back, Other Rooms!" })).toBeInTheDocument();
     expect(within(week).getByText("+3")).toBeInTheDocument();
     noAs();
   });
