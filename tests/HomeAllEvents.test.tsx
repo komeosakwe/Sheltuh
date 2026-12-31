@@ -255,7 +255,7 @@ describe("HomeAllEvents", () => {
   it("with no match: the empty state with Reset filters (focus to the heading after) and See all events, and no bottom link", async () => {
     render(<Harness />);
     pick("Pop Ups");
-    expect(screen.getByText("No events match your filters")).toBeInTheDocument();
+    expect(screen.getByText("No events match your filters.")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "All events" })).toBeNull();
     const section = screen.getByRole("region", { name: "All events" });
     expect(section.querySelector("[data-all-events-more]")).toBeNull();
@@ -284,8 +284,8 @@ describe("HomeAllEvents", () => {
     expect(status()).toHaveTextContent(new RegExp(`^${LATER.length} of the loaded events match$`));
 
     pick("Pop Ups");
-    expect(screen.queryByText("No events match your filters")).toBeNull();
-    expect(within(section).getByText("None of the events loaded here match your filters")).toBeInTheDocument();
+    expect(screen.queryByText("No events match your filters.")).toBeNull();
+    expect(within(section).getByText("Nothing loaded matches.")).toBeInTheDocument();
     expect(within(section).getByText("The full list has more events, and some of them may match.")).toBeInTheDocument();
     await announced();
     expect(status()).toHaveTextContent(/^0 of the loaded events match$/);

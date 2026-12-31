@@ -341,7 +341,9 @@ export default function LiveEventFeed({
           {cards.length === 0 ? (
             <EmptyState
               voice
-              title={hasActiveFilters || query ? "No events match your filters" : "No events yet"}
+              // The results' own heading (EventResults' "Events") isn't there with none, so this is it.
+              headingLevel={2}
+              title={hasActiveFilters || query ? "No events match your filters." : "No events yet."}
               action={
                 hasActiveFilters ? <Button onClick={resetFilters}>Reset filters</Button> : undefined
               }

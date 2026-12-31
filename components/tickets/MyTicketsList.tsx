@@ -397,8 +397,8 @@ function TicketLists({
   if (total === 0 && items.length === 0 && !more?.section) {
     return (
       // As EmptyState's voice: a rule, then a Bootzy statement with no mark (docs/design/motion.md, "Empty states").
-      <div data-empty-voice="" className="flex flex-col items-start gap-4 border-t border-foreground py-12">
-        <div className="flex flex-col gap-1">
+      <div data-empty-voice="" className="flex flex-col items-start gap-6 border-t border-foreground py-12">
+        <div className="flex flex-col gap-3">
           <p tabIndex={-1} data-my-tickets-focus="" className="display-m text-balance outline-offset-2">
             No tickets yet.
           </p>
