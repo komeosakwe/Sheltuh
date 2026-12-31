@@ -8,6 +8,7 @@ import { cardKey, type EventFeedInitial } from "@/lib/event-feed";
 import type { ListingSlug } from "@/lib/listing-pages";
 import { NOINDEX_FOLLOW, staticPageMetadata } from "@/lib/share-metadata";
 import { readLiveEventsPage } from "./events-page";
+import { concurrencyLimit } from "./db";
 
 /**
  * A city page's server read (lib/city-pages.ts: /melbourne, /melbourne/art), and what it decides: whether the page
@@ -82,6 +83,10 @@ export async function cityPageMetadata(page: CityPage, parent: ResolvingMetadata
  * throws for a read (one that fails is left out), and works out no page's words.
  */
 export async function indexableCityPaths(): Promise<string[]> {
-  const reads = await Promise.all(cityListings().map(async (page) => [page, await readCityFirstScreen(page)] as const));
+  // A few at a time, so a cold rebuild doesn't hold every database connection at once.
+  const limit = concurrencyLimit(3);
+  const reads = await Promise.all(
+    cityListings().map((page) => limit(async () => [page, await readCityFirstScreen(page)] as const)),
+  );
   return reads.filter(([page, initial]) => cityPageHasEnough(page, initial) === true).map(([page]) => page.path);
 }
