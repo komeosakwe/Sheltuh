@@ -1,6 +1,6 @@
 import { request as httpRequest } from "node:http";
 import { expect } from "vitest";
-import { application, eventInput } from "../../tests/server/helpers/fixtures";
+import { application, eventInput, LISTING_COMPLETE } from "../../tests/server/helpers/fixtures";
 import type { Journey, JourneyResponse, User } from "./index";
 
 /**
@@ -40,9 +40,12 @@ export async function approvedOrganiser(j: Journey, admin: User): Promise<User &
   return { ...user, organiserId };
 }
 
-/** Drafted, submitted and approved: published. */
+/**
+ * Drafted, submitted and approved: published. The draft has what a listing needs (LISTING_COMPLETE, and eventInput's
+ * About; lib/listing-requirements.ts), unless the overrides say otherwise, so the submit isn't refused.
+ */
 export async function publishedEvent(j: Journey, organiser: User, admin: User, overrides: Record<string, unknown> = {}) {
-  const draft = await j.request("POST", "/api/events", { token: organiser.token, body: eventInput(overrides) });
+  const draft = await j.request("POST", "/api/events", { token: organiser.token, body: { ...LISTING_COMPLETE, ...eventInput(overrides) } });
   expect(draft.status).toBe(201);
   const eventId = draft.body.eventId as string;
   expect((await j.request("POST", `/api/events/${eventId}/submit`, { token: organiser.token })).status).toBe(200);

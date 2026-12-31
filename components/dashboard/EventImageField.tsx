@@ -6,6 +6,7 @@ import EventFocusControl from "@/components/dashboard/EventFocusControl";
 import { fetchPrivateEventImage } from "@/lib/api/events";
 import type { GetToken } from "@/lib/api/client";
 import { ImageError, prepareEventImage } from "@/lib/image";
+import { POSTER_TOO_NARROW } from "@/lib/listing-requirements";
 import type { BannerFit, EventPoster, ImageFocus } from "@/lib/types";
 import { FORM_HINT, FORM_LABEL, TEXT_LINK } from "@/components/dashboard/editor/form-styles";
 
@@ -52,6 +53,12 @@ interface Props {
   onPreviewUrl?: (url: string | null) => void;
   /** Under the photo's button (the editor's "Add a short clip (optional)"). */
   children?: ReactNode;
+  /**
+   * The narrowest photo taken, in pixels (an organiser's poster: lib/listing-requirements.ts MIN_POSTER_WIDTH): a
+   * narrower pick is refused here, before upload, and the hint says so. Unset: any width (an admin's). A photo already
+   * saved is never refused.
+   */
+  minWidth?: number;
 }
 
 /** Photo picker for the event editor: preview, replace and remove. Upload happens when the event is saved. */
@@ -73,6 +80,7 @@ export default function EventImageField({
   title,
   onPreviewUrl,
   children,
+  minWidth,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   // `locked` as now, for a photo whose preparation (downsizing) ends after publishing started.
@@ -125,7 +133,7 @@ export default function EventImageField({
     setPickError(null);
     if (!file) return;
     try {
-      const prepared = await prepareEventImage(file);
+      const prepared = await prepareEventImage(file, minWidth ? { minWidth, narrowMessage: POSTER_TOO_NARROW } : {});
       if (lockedNow.current) {
         // Publishing started meanwhile: it goes with the photo it started with; this one isn't taken. Said here (for
         // when this step is shown again) and where it's seen now (onLockedPick).
@@ -157,7 +165,8 @@ export default function EventImageField({
         Event photo
       </p>
       <p id="event-image-hint" className={`${FORM_HINT} -mt-2`}>
-        Landscape works best. JPEG, PNG or WebP — only use images you have the rights to.
+        Landscape works best{minWidth ? `, at least ${minWidth} px wide` : ""}. JPEG, PNG or WebP — only use images you have
+        the rights to.
       </p>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
         {/* The photo (or the generated artwork it shows until there's one), 200 × 112, radius 8. A portrait photo is
@@ -304,7 +313,14 @@ export default function EventImageField({
         </details>
       )}
       {(pickError || error) && (
-        <p id="event-image-error" className="text-sm text-danger error-icon">
+        // A refused pick (too small, not a photo) is said at once: nothing else changes on screen, and focus stays
+        // on the picker. Keyed, so a new one is a new alert rather than a quiet change of an old error's words.
+        <p
+          key={pickError ? "pick" : "error"}
+          id="event-image-error"
+          role={pickError ? "alert" : undefined}
+          className="text-sm text-danger error-icon"
+        >
           {pickError ?? error}
         </p>
       )}

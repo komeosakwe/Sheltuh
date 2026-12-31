@@ -30,7 +30,17 @@ import {
   ORGANISER_NOT_FOUND_METADATA,
 } from "@/lib/share-metadata";
 import { SITE_URL, TestApi } from "./helpers/api";
-import { application, approvedOrganiser, draftEvent, publishedEvent, removeOrganiserLogo, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
+import {
+  application,
+  approvedOrganiser,
+  draftEvent,
+  LISTING_DESCRIPTION,
+  publishedEvent,
+  removeOrganiserLogo,
+  setLiveDescription,
+  setUpPayouts,
+  signUpAdmin,
+} from "./helpers/fixtures";
 import { testPng } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
 
@@ -96,9 +106,9 @@ const failingDb: Db = {
 
 describe("live event metadata (generateMetadata on /events/[slug])", () => {
   it("a published event: title, description, canonical, Open Graph and a large Twitter card", async () => {
-    const event = await publishedEvent(api, organiser, admin, {
-      description: "Four bands,\n\none warehouse.   Bring earplugs.",
-    });
+    const event = await publishedEvent(api, organiser, admin);
+    // Its About edited since (publishing needed 50 words): this is about how it's cleaned for the description.
+    await setLiveDescription(api, event.eventId, "Four bands,\n\none warehouse.   Bring earplugs.");
     const url = `${SITE_URL}/events/${event.slug}`;
     // Sat 6 Mar 2027, 8 pm in Melbourne (AEDT).
     const description = "Sat 6 Mar 2027, 8:00 pm · The Tote, Collingwood, VIC. Four bands, one warehouse. Bring earplugs.";
@@ -243,7 +253,7 @@ describe("live event metadata (generateMetadata on /events/[slug])", () => {
     expect(await findPublicEventShare(api.db, event.slug)).toEqual({
       slug: event.slug,
       title: "Neon Static",
-      description: "Four bands, one warehouse.",
+      description: LISTING_DESCRIPTION,
       venueName: "The Tote",
       suburb: "Collingwood",
       timeZone: "Australia/Melbourne",

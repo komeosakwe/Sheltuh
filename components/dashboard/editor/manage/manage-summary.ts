@@ -208,5 +208,10 @@ export function duplicateEventInput(record: EventRecord, newId: () => string): E
     ...(record.refundPolicy === "days_before" && record.refundDays ? { refundDays: record.refundDays } : {}),
     ...(record.beforeYouGo && record.beforeYouGo.length > 0 ? { beforeYouGo: record.beforeYouGo } : {}),
     ...(record.ticketNote ? { ticketNote: record.ticketNote } : {}),
+    // What a listing needs (lib/listing-requirements.ts), so the copy can be published as the original was. The
+    // summary and access details are only on a record once the database has them.
+    ...(record.ageRestriction ? { ageRestriction: record.ageRestriction } : {}),
+    ...(record.summary ? { summary: record.summary } : {}),
+    ...(record.accessDetails ? { accessDetails: record.accessDetails } : {}),
   };
 }

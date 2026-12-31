@@ -6,6 +6,7 @@ import { sendReviewEmailsSoon, sendSelfPublishEmailsSoon } from "../email-outbox
 import { HttpError, okPrivate } from "../http";
 import { locationRequired } from "../location-refusal";
 import { refuseWithoutLogo } from "../logo-refusal";
+import { refuseIncompleteListing } from "../listing-refusal";
 import { PAYOUTS_REQUIRED_TO_PUBLISH, payoutsRefused, payoutsRequired } from "../payouts-refusal";
 import type { Handler } from "../route";
 import type { EventRecord } from "../types";
@@ -115,7 +116,11 @@ function refuseTicketingLinks(event: Pick<EventRecord, "status" | "ticketingMode
  * Sheltüh-ticketed event's sections linking to a ticketing site
  * (refuseTicketingLinks). 400 `code: "logo_required"` (fieldErrors.logo): a
  * draft or rejected event whose organiser has no profile picture (logo) yet
- * (refuseWithoutLogo). The emails are sent after the response (Deps.defer).
+ * (refuseWithoutLogo). 400 `code: "listing_incomplete"` (fieldErrors on
+ * `summary`, `accessDetails`, `description`, `ageRestriction`): a draft or
+ * rejected event missing what a listing needs (refuseIncompleteListing,
+ * lib/listing-requirements.ts), checked after the logo. The emails are sent
+ * after the response (Deps.defer).
  */
 export const publishEvent: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   const caller = await requireCaller(req, deps.verifyAccessToken);
@@ -123,6 +128,7 @@ export const publishEvent: Handler<{ eventId: string }> = async (req, { eventId 
   const event = await requireOwnEvent(deps.db, organiser.organiserId, eventId);
   refuseTicketingLinks(event);
   refuseWithoutLogo(organiser, event);
+  await refuseIncompleteListing(deps.db, event);
 
   // The link judged here is passed on; private.publish_event refuses ('stale') if the stored one differs.
   const externalUrl = event.ticketingMode === "external" ? (event.externalTicketUrl ?? null) : null;

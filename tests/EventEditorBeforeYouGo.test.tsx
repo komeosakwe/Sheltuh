@@ -135,7 +135,7 @@ describe("EventEditor — Before you go", () => {
     const details = screen.getByRole("heading", { name: "Basics" }).closest("section");
     expect(details).not.toBeNull();
     if (details) expect(within(details as HTMLElement).getByRole("group", { name: "Before you go (optional)" })).toBe(group());
-    expect(screen.getByLabelText("Short description").compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByLabelText("Description").compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Three empty rows, the owner's reference as their placeholders; each row a group with a labelled Label and Value.
     expect(rowCount()).toBe(3);
@@ -244,7 +244,7 @@ describe("EventEditor — Before you go", () => {
     renderEditor(null);
     expect(rowCount()).toBe(3);
     fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Neon Static" } });
-    fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Four bands." } });
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Four bands." } });
     type(0, "label", ROWS[0].label);
     type(0, "value", ROWS[0].value);
     type(1, "label", ROWS[1].label);

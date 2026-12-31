@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EventEditor from "@/components/dashboard/EventEditor";
 import type { EventRecord } from "@/lib/api/types";
+import { ImageError } from "@/lib/image";
+import { MIN_POSTER_WIDTH, POSTER_TOO_NARROW } from "@/lib/listing-requirements";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
 
@@ -134,5 +136,19 @@ describe("EventEditor photo focus", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Remove photo" }));
     await waitFor(() => expect(screen.queryByRole("slider", { name: "Focus" })).toBeNull());
+  });
+
+  it("a photo too narrow for an organiser is refused at once, said as an alert (focus stays on the picker)", async () => {
+    prepareEventImage.mockRejectedValue(new ImageError(POSTER_TOO_NARROW));
+    renderEditor();
+    await slider();
+    fireEvent.change(document.getElementById("event-image") as HTMLInputElement, {
+      target: { files: [new File(["x"], "small.jpg", { type: "image/jpeg" })] },
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("This photo is too small. Choose one at least 720 pixels wide.");
+    expect(alert).toHaveAttribute("id", "event-image-error");
+    expect(prepareEventImage).toHaveBeenCalledWith(expect.any(File), { minWidth: MIN_POSTER_WIDTH, narrowMessage: POSTER_TOO_NARROW });
+    expect(uploadEventImage).not.toHaveBeenCalled();
   });
 });

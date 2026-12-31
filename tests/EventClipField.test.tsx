@@ -9,6 +9,7 @@ import { CLIP_MESSAGES, MAX_CLIP_BYTES } from "@/lib/clip-rules";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { showStep } from "./test-utils/editorSteps";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { LISTING_READY } from "./test-utils/listingReady";
 
 /**
  * The event editor's clip field (docs/design/event-clips.md §5.4), behind
@@ -98,7 +99,8 @@ const EVENT: EventRecord = {
   eventId: "evt-1",
   slug: "test-event",
   title: "Test Event",
-  description: "A test event.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Venue",
   venueAddress: "1 Test St",
@@ -557,7 +559,7 @@ describe("EventClipField: when the clip step fails after the event saved (M2)", 
     );
     openClip();
     fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Test Event" } });
-    fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "A test event." } });
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "A test event." } });
     fireEvent.change(screen.getByLabelText(/^Venue name/), { target: { value: "The Venue" } });
     fireEvent.change(screen.getByLabelText("Address"), { target: { value: "1 Test St" } });
     fireEvent.change(screen.getByLabelText(/^Suburb/), { target: { value: "Fitzroy" } });
