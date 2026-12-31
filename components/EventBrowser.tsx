@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/Section";
 import EventFilterBar, { type PricingFilter } from "@/components/EventFilterBar";
 import NearbyResults from "@/components/search/NearbyResults";
-import { matchesPricing } from "@/lib/data";
+import { matchesPriceFilter } from "@/lib/data";
 import { FEED_EAGER_PHOTOS } from "@/lib/event-feed";
 import { eventZone, formatEventDateKey } from "@/lib/format";
 import type { Locality } from "@/lib/location";
@@ -78,7 +78,7 @@ export default function EventBrowser({
     return events
       .filter((event) => matchesQuery(event, query))
       .filter((event) => category === "all" || event.category === category)
-      .filter((event) => matchesPricing(event, pricing))
+      .filter((event) => matchesPriceFilter(event, pricing))
       // Each event's own local date, as the live feed's onOrAfter reads it.
       .filter((event) => onOrAfter === "" || formatEventDateKey(event.startsAt, eventZone(event.timeZone)) >= onOrAfter)
       // Soonest first; ended events (the feed's last 2 weeks) keep the order they came in, after the rest.
@@ -92,7 +92,7 @@ export default function EventBrowser({
   const hasActiveFilters = (!categoryFixed && category !== "all") || (!pricingFixed && pricing !== "all") || onOrAfter !== "";
   // An Australia page counts its own events only (that category's, or the free ones).
   const total = events.filter(
-    (event) => (!categoryFixed || event.category === category) && (!pricingFixed || matchesPricing(event, pricing)),
+    (event) => (!categoryFixed || event.category === category) && (!pricingFixed || matchesPriceFilter(event, pricing)),
   ).length;
   const summary = `Showing ${filteredEvents.length} of ${total} events`;
 

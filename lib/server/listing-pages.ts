@@ -1,7 +1,7 @@
 import type { Metadata, ResolvingMetadata } from "next";
 import { cache } from "react";
 import { isApiConfigured } from "@/lib/api/client";
-import { getUpcomingEvents, matchesPricing } from "@/lib/data";
+import { getUpcomingEvents, matchesPriceFilter } from "@/lib/data";
 import type { EventFeedInitial } from "@/lib/event-feed";
 import { LISTING_PAGES, listingPage, type ListingPage, type ListingSlug } from "@/lib/listing-pages";
 import { NOINDEX_FOLLOW, staticPageMetadata } from "@/lib/share-metadata";
@@ -47,7 +47,7 @@ export function listingHasEvents(page: ListingPage, initial: EventFeedInitial | 
   if (!initial) return undefined;
   if (initial.mode === "live") return initial.items.length > 0 || Boolean(initial.nextCursor);
   return initial.events.some(
-    (event) => (page.category === "all" || event.category === page.category) && matchesPricing(event, page.pricing),
+    (event) => (page.category === "all" || event.category === page.category) && matchesPriceFilter(event, page.pricing),
   );
 }
 
@@ -60,12 +60,11 @@ export function listingIndexable(page: ListingPage, initial: EventFeedInitial | 
 }
 
 /** An empty page: kept out of the index, its links (the other pages, the events) still followed. */
-export const EMPTY_LISTING_ROBOTS: Metadata["robots"] = NOINDEX_FOLLOW;
 
 /** An Australia page's metadata (app/{slug}/page.tsx): its own words, and noindex while it has no upcoming events. */
 export async function listingPageMetadata(page: ListingPage, parent: ResolvingMetadata): Promise<Metadata> {
   const [metadata, initial] = await Promise.all([staticPageMetadata(page, parent), readListingFirstScreenOnce(page)]);
-  return listingIndexable(page, initial) ? metadata : { ...metadata, robots: EMPTY_LISTING_ROBOTS };
+  return listingIndexable(page, initial) ? metadata : { ...metadata, robots: NOINDEX_FOLLOW };
 }
 
 /** The Australia pages to list in the sitemap (app/sitemap.ts), in their order: each one with upcoming events. */

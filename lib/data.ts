@@ -38,7 +38,7 @@ export function isPaidEvent(event: SheltuhEvent): boolean {
  * Whether `event` passes the Price filter (the demo feed's, and an Australia page's: /free). An event with no
  * ticket types yet is neither free nor paid.
  */
-export function matchesPricing(event: SheltuhEvent, pricing: PricingFilter): boolean {
+export function matchesPriceFilter(event: SheltuhEvent, pricing: PricingFilter): boolean {
   if (pricing === "all") return true;
   return pricing === "free" ? isFreeEvent(event) : isPaidEvent(event);
 }

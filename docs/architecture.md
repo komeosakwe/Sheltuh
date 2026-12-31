@@ -8610,8 +8610,10 @@ What a crawler gets without running the page's JavaScript.
   HTML is only "Loading…" until its script runs; it stays indexable), the
   category pages with upcoming events, every published event that hasn't
   ended and every approved organiser
-  with a published event (ended or not), rebuilt at most every 10
-  minutes. Empty without `NEXT_PUBLIC_SITE_URL`. If the database can't be
+  with a published event (ended or not). The route's ceiling is 10
+  minutes, but the category listings reuse the events feed's 60-second
+  cached read, so in practice it is rebuilt at most once a minute and
+  right after a publish. Empty without `NEXT_PUBLIC_SITE_URL`. If the database can't be
   read the previous copy keeps being served; only a build falls back to the
   static pages alone.
 - **`/robots.txt`** (`app/robots.ts`, `lib/robots.ts`): signed-in areas,
