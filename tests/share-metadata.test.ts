@@ -20,7 +20,11 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
   isApiConfigured: false,
 }));
 const getDeps = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/server/deps", () => ({ getDeps }));
+vi.mock("@/lib/server/deps", async (importOriginal) => ({
+  // The rest as it is (the event page's reads name the feed's cache tag: lib/server/events-page.ts).
+  ...(await importOriginal<typeof import("@/lib/server/deps")>()),
+  getDeps,
+}));
 
 const SITE_IMAGE = { url: "https://sheltuh.test/opengraph-image?x", width: 1200, height: 630, alt: "Sheltüh" };
 const parent = Promise.resolve({

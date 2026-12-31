@@ -97,7 +97,7 @@ describe("More events (nothing near)", () => {
 });
 
 describe("the organiser page's structured data", () => {
-  const profile = {
+  const profile: PublicOrganiserProfile = {
     organiserId: "8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11",
     displayName: "Static Collective",
     description: "**Warehouse** gigs\n\nin Collingwood.",
@@ -107,7 +107,8 @@ describe("the organiser page's structured data", () => {
     memberSince: "2026-01",
     logoUrl: "/api/organisers/8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11/logo?v=3",
     upcomingEvents: [],
-  } as PublicOrganiserProfile;
+    recentEvents: [],
+  };
 
   it("an Organization with their page, plain-text bio, logo and https profiles", () => {
     expect(organiserJsonLd(profile, "https://sheltuh.test")).toEqual({
